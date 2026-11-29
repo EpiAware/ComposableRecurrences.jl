@@ -94,20 +94,15 @@ ntrace(m, S) = isstateless(m) ? 0 : nstate(m, S)
 @doc raw"""
 Return the names of a modifier's trace rows for `S` strata, or `nothing`.
 
-A named tuple of row counts ``n_1, \dots, n_J``, in row order and
-summing to [`ComposableRecurrences.ntrace`](@ref),
+A named tuple of row counts ``n_1, \dots, n_J``, in row order and summing
+to [`ComposableRecurrences.ntrace`](@ref) ``n_r``,
 
 ```math
 \sum_{j=1}^{J} n_j = n_r ,
 ```
 
-makes a call return the modifier's trace as a named tuple of views of
-its matrix, the ``j``th holding rows ``\sum_{i<j} n_i + 1`` to
-``\sum_{i \le j} n_i``, each with a column per step.
-The default, `nothing`, returns the trace as one matrix.
-[`ComposableRecurrences.Allocate`](@ref) with
-`trace_imports = Val(true)` names its rows, with `imports` the part of
-each stratum's value its import term placed.
+makes a call return the trace as a named tuple of views of its matrix, one
+per name; `nothing`, the default, returns one matrix.
 
 # Arguments
 - `m`: the modifier.

@@ -68,11 +68,13 @@ end
 struct _NoTrace{O}
     out::O
 end
-function _sinks(::Val{false}, h, ::Type{Tp}, ms, states, S, T, picks) where {Tp}
+function _sinks(
+        ::Val{false}, h, ::Type{Tp}, ms, states, S, T, picks = nothing
+    ) where {Tp}
     return nothing
 end
 function _sinks(
-        ::Val{:trace}, h, ::Type{Tp}, ms, states, S, T, picks
+        ::Val{:trace}, h, ::Type{Tp}, ms, states, S, T, picks = nothing
     ) where {Tp}
     ons = picks === nothing ? map(_ -> true, ms) : picks
     return map(ms, states, ons) do m, s, on

@@ -535,9 +535,7 @@ end
         yt, tr = r(R; history = h, record = (:trace,))
         _, tr0 = r0(R; history = h, record = (:trace,))
         @test yt ≈ y
-        # With imports the trace's rows are named.
-        a, a0 = only(tr.modifiers), only(tr0.modifiers)
-        @test a isa NamedTuple ? all(map(≈, a, a0)) : a ≈ a0
+        @test only(tr.modifiers) ≈ only(tr0.modifiers)
         # The pullback of a step against a local Jacobian; the empty groups'
         # totals and fractions get zero cotangents.
         θ = case === :plain ? vec(pad(TT)) : vcat(vec(pad(TT)), vec(pad(FF)))
@@ -576,7 +574,7 @@ end
 end
 
 @testitem "Allocate: a trace's rows are named, with the imports" begin
-    using ComposableRecurrences, ForwardDiff, LinearAlgebra, Mooncake, Test
+    using ComposableRecurrences, LinearAlgebra, Test
     CR = ComposableRecurrences
     S, T = 5, 12
     P = [
@@ -629,27 +627,19 @@ end
         @test vcat(values(a)...) == only(last(first(whole)).modifiers)
         U = spill === nothing ? R[:, 3:end] .* out.trace.pressure : a.spilled
         @test a.imports ≈ naive(U, a.pattern, tot, fr)
+        # The imports are the part of the step's output the import term
+        # placed: the rest is the remaining total shared by `U`.
+        for t in 1:T, (p, zs) in enumerate(groups)
+            rest = (1 - fr[p, t + 2]) * tot[p, t + 2] .* U[zs, t] ./
+                sum(U[zs, t])
+            @test out.y[zs, t] .- a.imports[zs, t] ≈ rest
+        end
         # A part not built is empty, as are its named rows.
         empty = r(
             R; history = h, start = 3, stop = T + 2, record = (:pressure,)
         )
         @test all(x -> size(x) == (0, 0), empty.trace.modifiers.split)
         @test typeof(empty.trace) == typeof(out.trace)
-        # Gradients through every row, against ForwardDiff of plain AD.
-        W = [sin(k + t) for k in 1:S, t in 1:T]
-        function loss(op, x)
-            f, g = reshape(x[1:(2T + 4)], 2, T + 2), reshape(x[(2T + 5):end], S, T + 2)
-            q = Recurrence([0.5, 0.3]; modifiers = (; split = split(f, spill)))
-            o = op(q)(g; history = h, start = 3, stop = T + 2, record = (:split,))
-            return sum(sum(W .* x) for x in o.trace.modifiers.split) + sum(o.y)
-        end
-        x = vcat(vec(fr), vec(R))
-        expected = ForwardDiff.gradient(z -> loss(CR.NoAdjoint, z), x)
-        f = z -> loss(identity, z)
-        n0 = CR._PULLBACK_CALLS[]
-        rule = Mooncake.build_rrule(f, x)
-        @test Mooncake.value_and_gradient!!(rule, f, x)[2][2] ≈ expected
-        @test CR._PULLBACK_CALLS[] > n0
     end
     # Below the floor the pattern places `φ r T` with `r = Σ h / ε` and the
     # spilled values the rest of `φ T`; with no pattern at all they place

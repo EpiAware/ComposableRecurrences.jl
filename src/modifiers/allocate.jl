@@ -115,12 +115,8 @@ sum is below ``\epsilon``, then
   `imports`.
   Without it the trace is the state after each step, which costs less to
   record.
-  It is a `Val`, not a `Bool`, so the choice is part of the type: a
-  reverse-mode backend that compiles its own pass need not carry a
-  `Bool`'s value through to the type when the model is built inside the
-  gradient.
-  In one such backend a `Bool` passed for it made the gradient about 1.1
-  times as slow, with the imports traced or without them.
+  It is a `Val`, not a `Bool`, so the choice is part of the type even when
+  the model is built inside a gradient.
 
 # Examples
 ```jldoctest

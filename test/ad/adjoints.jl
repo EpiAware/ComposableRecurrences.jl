@@ -2570,6 +2570,48 @@ end
     @test ReverseDiff.gradient(flat, reduce(vcat, rows)) ≈ g
 end
 
+@testitem "Allocate: gradients through its traced imports against ForwardDiff of plain AD" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra, Mooncake, Enzyme
+    CR = ComposableRecurrences
+    S, T = 5, 8
+    P = [
+        0.6 0.2 0.1 0.05 0.05; 0.1 0.5 0.2 0.1 0.1; 0.1 0.1 0.6 0.1 0.1;
+        0.05 0.05 0.1 0.7 0.1; 0.1 0.1 0.1 0.1 0.6
+    ]
+    M = Matrix(0.9I, S, S) .+ 0.02
+    M ./= sum(M; dims = 1)
+    groups = [1:2, 3:5]
+    tot = [10.0 + t for p in 1:2, t in 1:(T + 2)]
+    h = ones(S, 2)
+    W = [sin(k + t) for k in 1:S, t in 1:T]
+    # Every row of the trace and the output, the fraction and the gain
+    # differentiated, with and without a spill.
+    function loss(wrap, x, spill)
+        f = reshape(x[1:(2T + 4)], 2, T + 2)
+        g = reshape(x[(2T + 5):end], S, T + 2)
+        # The module by its name: `CR` is a global the loss must not read.
+        split = ComposableRecurrences.Allocate(
+            groups, TimeVarying(PerStratum(tot));
+            imports = (TimeVarying(PerStratum(f)), P), spill,
+            trace_imports = Val(true)
+        )
+        q = wrap(Recurrence([0.5, 0.3]; modifiers = (; split)))
+        o = q(g; history = h, start = 3, stop = T + 2, record = (:split,))
+        return sum(sum(W .* r) for r in o.trace.modifiers.split) + sum(o.y)
+    end
+    x = vcat(fill(0.2, 2T + 4), fill(1.2, S * (T + 2)))
+    for spill in (nothing, CR.Redistribute(M, 0.3))
+        g = ForwardDiff.gradient(z -> loss(CR.NoAdjoint, z, spill), x)
+        f = z -> loss(identity, z, spill)
+        n0 = CR._PULLBACK_CALLS[]
+        rule = Mooncake.build_rrule(f, x)
+        @test Mooncake.value_and_gradient!!(rule, f, x)[2][2] ≈ g
+        @test CR._PULLBACK_CALLS[] > n0
+        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+        @test Enzyme.gradient(mode, Enzyme.Const(f), x)[1] ≈ g
+    end
+end
+
 @testitem "Recurrence: a record of some trace parts against plain AD of the whole trace" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, ForwardDiff, LinearAlgebra
     using ComposableRecurrences: Depletion, Transform, NoAdjoint,
