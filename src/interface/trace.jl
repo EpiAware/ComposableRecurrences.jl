@@ -91,6 +91,52 @@ CR.ntrace(CR.Transform(clamp, 0.0, 1.0), 3), CR.ntrace(CR.Depletion(100.0), 3)
 """
 ntrace(m, S) = isstateless(m) ? 0 : nstate(m, S)
 
+@doc raw"""
+Return the names of a modifier's trace rows for `S` strata, or `nothing`.
+
+A named tuple of row counts ``n_1, \dots, n_J``, in row order and summing
+to [`ComposableRecurrences.ntrace`](@ref) ``n_r``,
+
+```math
+\sum_{j=1}^{J} n_j = n_r ,
+```
+
+makes a call return the trace as a named tuple of views of its matrix, one
+per name; `nothing`, the default, returns one matrix.
+
+# Arguments
+- `m`: the modifier.
+- `S`: the number of strata.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+P = [0.0 1.0 0.0; 1.0 0.0 0.0; 0.0 0.0 1.0]
+m = CR.Allocate(
+    [1:2, 3:3], 10.0; imports = (0.2, P), trace_imports = Val(true)
+)
+CR.trace_rows(m, 3)
+
+# output
+
+(pattern = 3, imports = 3)
+```
+"""
+trace_rows(m, S) = nothing
+
+# A modifier's trace as a call returns it: one matrix, or a named tuple of
+# views of its rows (`trace_rows`), so naming them copies nothing. A trace
+# not built has no rows, so each named part is empty too.
+_named_rows(m, x, S) = _named_rows(trace_rows(m, S), x)
+_named_rows(::Nothing, x) = x
+function _named_rows(rows::NamedTuple{N}, x) where {N}
+    stops = accumulate(+, values(rows))
+    starts = map((n, b) -> b - n + 1, values(rows), stops)
+    return NamedTuple{N}(map((a, b) -> _rows(x, a, b), starts, stops))
+end
+_rows(x, a, b) = view(x, size(x, 1) == 0 ? (1:0) : (a:b), :)
+
 # By default the trace is the state after the step.
 function forward!(m, ::Trace, r, v, s, v′, s′, t)
     _copy_trace!(r, s′)
