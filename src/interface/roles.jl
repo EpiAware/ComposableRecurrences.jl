@@ -339,8 +339,8 @@ accept any `Real` arguments.
 Without one the partials come from a local forward-mode derivative, which
 needs `ForwardDiff` loaded.
 The package's rules for `min` and `max` give the first argument the
-cotangent on a tie, so a NaN or a tie of `0.0` and `-0.0` can differ from
-`ForwardDiff`'s convention.
+cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention,
+which also varies between its versions.
 
 # Examples
 ```jldoctest

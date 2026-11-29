@@ -706,10 +706,9 @@ end
         @test y ≈ y0 && all(∂ .≈ ∂0)
     end
     # On a tie the first argument takes the cotangent, as the forward-mode
-    # derivative gives.
+    # derivative gives with ForwardDiff 1; older versions can differ.
     for f in (min, max)
-        @test CR._partials(f, (0.5, 0.5)) ==
-            CR._forward_value_and_derivative(f, (0.5, 0.5))[2]
+        @test CR._partials(f, (0.5, 0.5)) === (1.0, 0.0)
     end
     # A user's rule for a type they own, read from the map's value; a closure
     # has none and keeps the forward-mode derivative.
