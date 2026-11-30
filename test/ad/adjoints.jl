@@ -2487,6 +2487,25 @@ end
     end
 end
 
+@testitem "Joined history: Mooncake's rules for the join and the padded trace" tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ComposableRecurrences, Mooncake
+    using Random: Xoshiro
+    CR = ComposableRecurrences
+    for P in (Float64, Float32)
+        h, y = P.(reshape(1:6, 2, 3)), P.(reshape(7:16, 2, 5))
+        cases = (
+            (CR._join_history, (h, y)), (CR._join_history, (vec(h), vec(y))),
+            (CR._pad_front, (y, 3)), (CR._pad_front, (vec(y), 3)),
+        )
+        for (f, args) in cases
+            Mooncake.TestUtils.test_rule(
+                Xoshiro(1), f, args...;
+                is_primitive = true, perf_flag = :none, mode = Mooncake.ReverseMode
+            )
+        end
+    end
+end
+
 @testitem "Computed kernels with change points: Mooncake and Enzyme against the padded hazard" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme
     using ComposableRecurrences: Survival, Primary
