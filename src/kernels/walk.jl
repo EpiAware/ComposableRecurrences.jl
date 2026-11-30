@@ -20,8 +20,13 @@ _walk_scratch(x, ::Type, dims, keep) = nothing
 @generated function _walk_scratch(
         x::Derived{F, A}, ::Type{Tp}, dims, keep
     ) where {F, A, Tp}
-    calls = (:(_walk_scratch(x.args[$j], Tp, dims, keep)) for j in 1:fieldcount(A))
-    return :(($(calls...),))
+    calls = (
+        :(_walk_scratch(x.args[$j], Tp, dims, keep)) for j in 1:fieldcount(A)
+    )
+    return quote
+        $(Expr(:meta, :inline))
+        return ($(calls...),)
+    end
 end
 function _walk_scratch(x::Survival, ::Type{Tp}, dims, keep) where {Tp}
     return _WalkScratch(
