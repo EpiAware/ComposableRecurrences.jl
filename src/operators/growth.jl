@@ -59,9 +59,11 @@ end
 
 # The root on primal values; automatic differentiation does not trace it.
 function _growth_root(R, g)
-    # A NaN in gives a NaN growth rate, as a NaN value passes the checks.
+    # NaN passes, as in the value checks, so a sampler's proposal gives NaN
+    # rather than an error.
     if isnan(R) || any(w -> isnan(_primal_value(w)), g)
-        return oftype(log(float(R)) / float(_primal_value(first(g))), NaN)
+        T = promote_type(typeof(R), typeof(_primal_value(first(g))))
+        return float(T)(NaN)
     end
     R > 0 || throw(ArgumentError("R must be positive, got $R"))
     G = M = zero(float(_primal_value(first(g))))

@@ -341,8 +341,7 @@ function _check_nonnegative(name, x)
     return _check_values(name, x, v -> _primal_value(v) >= 0, "non-negative")
 end
 _check_values(name, x, ok, what) = nothing
-# A NaN passes, so a value computed from a sampler's proposal gives a NaN
-# output, which the sampler rejects, rather than an error that ends the run.
+# NaN passes, so a sampler's proposal gives a NaN output, not an error.
 _meets(ok, v) = ok(v) || isnan(_primal_value(v))
 function _check_values(name, x::Real, ok, what)
     _meets(ok, x) || throw(ArgumentError("$name is $what, got $x"))

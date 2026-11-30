@@ -9,21 +9,34 @@
     R = fill(1.2, S, T)
     run(m) = Recurrence([0.5, 0.3]; modifiers = (m,))(R; history = h)
     # A movement whose columns sum to NaN, as an overflowing kernel gives.
+    # Each stratum receives from the NaN column, so every output is NaN,
+    # where the valid movement gives none.
     M = fill(1 / 3, S, S)
     bad = copy(M)
     bad[:, 2] .= NaN
-    @test all(isnan, run(CR.Redistribute(bad))[2, :])
+    @test all(isfinite, run(CR.Redistribute(M)))
+    @test all(isnan, run(CR.Redistribute(bad)))
     @test_throws "must sum to one" run(CR.Redistribute(2 .* M))
+    # A violation beside a NaN column still throws.
+    worse = copy(bad)
+    worse[:, 3] .= 2 / 3
+    @test_throws "must sum to one" run(CR.Redistribute(worse))
     # The same as the spill of an `Allocate` with imports, checked at `Init`.
+    spill(K) = CR.Redistribute(K, fill(0.1, S))
     split(K) = CR.Allocate(
-        [1:2, 3:3], 6.0; imports = (0.1, M), spill = CR.Redistribute(K, fill(0.1, S))
+        [1:2, 3:3], 6.0; imports = (0.1, M), spill = spill(K)
     )
-    @test any(isnan, run(split(bad)))
+    @test all(isfinite, run(split(M)))
+    @test all(isnan, run(split(bad)))
     # A share and a pool's start, checked at construction.
-    @test any(isnan, run(CR.Depletion(CR.Flow(1 => 0, NaN; form = CR.Share()))))
+    share(d) = CR.Depletion(CR.Flow(1 => 0, d; form = CR.Share()))
+    @test all(isfinite, run(share(0.2)))
+    @test all(isnan, run(share(NaN)))
     @test_throws "between 0 and 1" CR.Flow(1 => 0, 1.5; form = CR.Share())
-    @test any(isnan, run(CR.Depletion(10.0; pools = (S = NaN,))))
-    @test_throws "non-negative" CR.Depletion(10.0; pools = (S = -1.0,))
+    start(x) = CR.Depletion(10.0; pools = (S = x,))
+    @test all(isfinite, run(start(5.0)))
+    @test all(isnan, run(start(NaN)))
+    @test_throws "non-negative" start(-1.0)
     # The growth rate of a NaN reproduction number or interval.
     g = [0.2, 0.5, 0.3]
     @test isnan(CR.growth_rate(NaN, g))
