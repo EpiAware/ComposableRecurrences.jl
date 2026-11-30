@@ -155,12 +155,7 @@ end
 
 # == Increments of a kernel's weights held as a table ==
 
-# The increments of a table of a kernel's weights, alone or normalised, are
-# read as each cohort's column is walked, `F_i - F_{i-1}`, and their total is
-# the last entry, `F_L`, the sum telescoping; their cotangents go back to
-# the table in closed form. These are the weights of a cumulative
-# distribution held as a table, as `kernel_weights` returns them. A call on
-# a device takes the dense kernel before it reaches them.
+# Read in place, `F_i - F_{i-1}`, with the total `F_L` as the sum telescopes.
 const _TableIncrements = Increments{<:_KernelTable}
 const _TableMapped = Union{_TableIncrements, Normalised{<:_TableIncrements}}
 _table_mapped(x) = x isa _TableMapped
@@ -170,9 +165,10 @@ _table_of(x::Normalised) = _table_of(x.x)
 Base.@propagate_inbounds _table_entry(t::AbstractMatrix, k, i, τ) = t[i, τ]
 Base.@propagate_inbounds _table_entry(t::AbstractArray{<:Any, 3}, k, i, τ) =
     t[k, i, τ]
-# The scale of cohort `τ`'s increments and the slope of its floor: one under
-# `Increments`, and the inverse of the total under `Normalised`.
-_table_scale(x::_TableIncrements, t, k, τ, L) = (true, false)
+# The scale of cohort `τ`'s increments and the slope of its total's floor.
+function _table_scale(x::_TableIncrements, t, k, τ, L)
+    return one(eltype(t)), zero(eltype(t))
+end
 function _table_scale(x::Normalised, t, k, τ, L)
     total = @inbounds _table_entry(t, k, L, τ)
     return inv(_safe_total(total)), _safe_slope(total)
@@ -222,10 +218,6 @@ function _increments_axpy!(Y, k, r, t, k0, τ, i0, imax, a)
     return Y
 end
 
-# The serial bodies of a convolution, as those of a normalised kernel (see
-# `computed.jl`): `Y` takes each cohort's weights times its input; the
-# reverse pass `X̄` (when given), `Y` (when given), and the cotangent of the
-# table, mirror `t̄`.
 function _table_convolve!(Y, x, X, m, start)
     stop = start + size(Y, 1) - 1
     t = _table_of(x)
@@ -235,13 +227,18 @@ function _table_convolve!(Y, x, X, m, start)
     for k0 in _table_groups(t, ks), τ in cohorts
         imax, i0 = _imax(τ, L, 0, stop), max(1, start - τ + 1)
         imax < i0 && continue
-        s, _ = _table_scale(x, t, k0, τ, L)
+        s = first(_table_scale(x, t, k0, τ, L))
         for k in _table_group(t, ks, k0)
             xk = @inbounds X[m + τ, k] * s
             _increments_axpy!(Y, k, τ - start, t, k0, τ, i0, imax, xk)
         end
     end
     return Y
+end
+# The kernel's mirror `c̄` back to the table's, then the reverse pass.
+function _table_back_through!(X̄, Y, c̄, c, X, Ȳ, m, start)
+    t̄ = _table_mirror(cotangent(c̄, :x), c.x)
+    return _table_back!(X̄, Y, t̄, c.x, X, Ȳ, m, start)
 end
 # With `W̄_i = Σ_k x_k Ȳ[τ + i - start, k]`, the weights `s u_i` send
 # `s (W̄_i - W̄_{i+1})` to `F_i` through the increments, and the total

@@ -644,9 +644,13 @@ end
         check(tr(k), (xs, nothing, 1, T), sin.(xs))
     end
     # A table of one stratum's weights serves each stratum of the series.
-    shared = CR.Normalised(CR.Increments(K))
-    check(conv(shared), (xs, true, nothing, nothing, 1, T), sin.(xs))
-    check(tr(CR.Increments(K)), (xs, nothing, 2, T), sin.(xs[:, 2:T]))
+    for shared in (CR.Normalised(CR.Increments(K)), CR.Increments(K))
+        check(conv(shared), (xs, true, nothing, nothing, 1, T), sin.(xs))
+        late = (xs, true, nothing, nothing, 3, T)
+        check(conv(shared), late, sin.(xs[:, 3:T]))
+        check(tr(shared), (xs, nothing, 2, T), sin.(xs[:, 2:T]))
+        check(tr(shared), (xs, nothing, 3, T - 2), sin.(xs[:, 3:(T - 2)]))
+    end
     # Another executor fills the dense kernel in blocks.
     threaded = CR.Threaded(; min_work = 0, ntasks = 2)
     Base.ScopedValues.with(CR.EXECUTOR => threaded) do
