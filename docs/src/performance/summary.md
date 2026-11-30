@@ -151,3 +151,4 @@ performance_summary("transform") # hide
 
 The tables read `benchmark/results/docs.csv`, so the docs build times nothing.
 Each example is a case in `test/ADFixtures/src/matrix_cases.jl`, timed at the docs tier, and `task -t benchmark/Taskfile.yml matrix-docs` regenerates the file.
+The [full benchmark grid](https://github.com/EpiAware/ComposableRecurrences.jl/tree/benchmarks/full) is timed weekly on `main` and published with its commit and date.
