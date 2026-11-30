@@ -3488,6 +3488,7 @@ function backend_plain_scenarios()
             [
                 growth, coupling,
                 "Recurrence user coupling without a pullback",
+                "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
                 "Recurrence user coupling holding a matrix",
                 "Recurrence modifier with a vector field read by time",
