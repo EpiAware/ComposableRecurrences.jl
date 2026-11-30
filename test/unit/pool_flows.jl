@@ -388,9 +388,8 @@ end
     end
 end
 
-@testitem "Depletion flows: named flows name the trace's rows" begin
+@testitem "Depletion flows: named flows name the trace's rows" setup = [AdjointCheck] begin
     using ComposableRecurrences, Test
-    CR = ComposableRecurrences
     # Two groups of two pools: unconfirmed patients confirmed at a share,
     # and confirmed patients leaving at a share.
     function flows(a, b; named = true)
@@ -411,11 +410,11 @@ end
     out, ref = run(named), run(plain)
     # Each flow's amounts, a row per group, are the plain trace's rows.
     m = ref.trace.modifiers.d
+    @test out.trace.modifiers.d isa NamedTuple
     @test out.trace.modifiers.d.confirm == m[1:2, :]
     @test out.trace.modifiers.d.leave == m[3:4, :]
     @test out.y == ref.y
     # The name is part of the type, so a model built per draw infers.
-    # (The module's full name, as the alias is not a constant here.)
     function per_draw(a, b)
         M = ComposableRecurrences
         return M.Depletion(
@@ -425,14 +424,22 @@ end
         )
     end
     @test (@inferred per_draw(0.4, 0.2)) isa CR.Depletion
-    # A rebuild keeps the name; a name repeats only in error.
     f = CR.Flow(:u => 0, 0.2; form = CR.Share(), name = :out)
     g = CR.constructorof(typeof(f))(f.from, f.to, 0.3, f.form)
     @test CR._flow_name(g) === :out
     @test_throws "a flow's name is a Symbol" CR.Flow(:u => 0, 0.2; name = "out")
-    twice = CR.Depletion(
+    mixed = CR.Depletion(
+        f, CR.Flow(:c => 0, 0.1; form = CR.Share()); pools = (:u, :c)
+    )
+    @test CR.trace_rows(mixed, 4) === nothing
+    @test_throws "one name each" CR.Depletion(
         f, CR.Flow(:c => 0, 0.1; form = CR.Share(), name = :out);
         pools = (:u, :c)
     )
-    @test_throws "one name each" CR.trace_rows(twice, 2)
+    # The trace's pullback reads through the named rows.
+    r = Recurrence([0.6, 0.3]; modifiers = (named,))
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:4, t in 1:8]
+    @test pullback_matches(
+        CR._WithTrace(r), recargs(R, nothing, [h h])...
+    )
 end
