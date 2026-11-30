@@ -332,6 +332,8 @@ function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing
     )
+    # A number becomes an array here, before the rules, as they add a
+    # history's cotangent into an array in place.
     h = _seed_history(history, x)
     return adjoint_call(route, x, gain, add, h, start, stop)
 end

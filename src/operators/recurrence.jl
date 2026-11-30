@@ -766,9 +766,9 @@ end
 
 # Without a history the run starts from zeros, with the strata of a
 # strata × time input.
-function _empty_history(gain, add)
-    return _empty_history(gain isa AbstractMatrix ? gain : add)
-end
+_empty_history(gain, add) = _empty_history(_layout_like(gain, add))
+# The input whose layout, a vector or strata × time, a history takes.
+_layout_like(gain, add) = gain isa AbstractMatrix ? gain : add
 _empty_history(x::AbstractMatrix) = similar(x, Bool, size(x, 1), 0)
 _empty_history(x) = zeros(Bool, 0)
 
@@ -789,11 +789,8 @@ end
 # The history, modifier states and first time of a call: seeded from
 # `history`, or resumed from `state`.
 function _resume(history, ::Nothing, start, gain, add)
-    h = history === nothing ? _empty_history(gain, add) : history
-    return h, nothing, start
-end
-function _resume(history::Number, ::Nothing, start, gain, add)
-    h = _seed_history(history, gain isa AbstractMatrix ? gain : add)
+    h = history === nothing ? _empty_history(gain, add) :
+        _seed_history(history, _layout_like(gain, add))
     return h, nothing, start
 end
 function _resume(history, state::State, start, gain, add)

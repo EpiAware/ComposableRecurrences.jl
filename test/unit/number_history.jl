@@ -35,6 +35,10 @@
     @test_throws "seed of length 1" p(ones(3); history = 2.0, stop = 3)
     # A number seeds one stratum, and is not a state.
     @test_throws DimensionMismatch Recurrence([0.9])(ones(2, 5); history = 2.0)
+    @test_throws DimensionMismatch c(ones(2, 4); history = 2.0)
+    # A Primary() delay has no column for a history, a number included.
+    q = Convolution(TimeVarying(ones(2, 4), CR.Primary()))
+    @test_throws ArgumentError q(x; history = 2.0)
     _, st = Recurrence([0.9])(R; history = [1.0], record = (:state,))
     @test_throws "not both" Recurrence([0.9])(R; history = 2.0, state = st)
 end
