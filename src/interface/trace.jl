@@ -23,7 +23,7 @@ the step, the value it passes on ``y_t`` and the overflow
 the queue ``Q_{t-1}`` (zero without one), with rows for each pool, then
 the values passed on, then the overflows, each over the strata or groups;
 without a draw it records the amount each flow moves, a row per flow over
-the groups.
+the groups, by name when every flow is named.
 [`ComposableRecurrences.Redistribute`](@ref) records its arrivals, its
 state.
 A modifier records its trace with

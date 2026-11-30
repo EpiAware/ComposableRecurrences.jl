@@ -1269,6 +1269,18 @@ function ntrace(m::Depletion, S)
     return (_npools(m) + 2) * _ngroups(B, S)
 end
 ntrace(m::_Drawless, S) = length(only(m.pieces)) * (S ÷ _npools(m))
+# Each flow's amounts are a row per group, flow by flow, so named flows
+# name them; unless every flow is named the trace stays one matrix.
+function trace_rows(m::_Drawless, S)
+    names = map(_flow_name, only(m.pieces))
+    any(isnothing, names) && return nothing
+    allunique(names) || _repeated_flow_names(names)
+    G = S ÷ _npools(m)
+    return NamedTuple{names}(map(_ -> G, names))
+end
+@noinline function _repeated_flow_names(names)
+    throw(ArgumentError("a Depletion's flows have one name each, got $names"))
+end
 
 function forward!(m::_Pointwise, ::Trace, r, v, s, v′, s′, t)
     pools, drawn, left = r

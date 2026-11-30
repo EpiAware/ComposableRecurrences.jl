@@ -162,6 +162,10 @@ Rates are not checked.
 # Keyword Arguments
 - `form`: `Hazard()`, the default, `Share()`, `Truncate()`,
   `Truncate(κ)` or `Split()`.
+- `name`: `nothing`, the default, or a `Symbol`.
+  When every flow of a `Depletion` without a draw is named, its trace
+  returns the amount each moves by name
+  (see [`ComposableRecurrences.trace_rows`](@ref)).
 
 # Examples
 ```jldoctest
@@ -176,7 +180,7 @@ waning.form, transfers.to
 (ComposableRecurrences.Hazard(), 0)
 ```
 """
-struct Flow{D, F <: _FlowForm, E, P, G}
+struct Flow{D, F <: _FlowForm, E, P, G, N}
     "The pool the flow leaves, by name or position; a tuple for `Split()`."
     from::E
     "The one pool it enters, by name or position, or `0` when it leaves."
@@ -186,12 +190,13 @@ struct Flow{D, F <: _FlowForm, E, P, G}
     "How the demand moves: `Hazard()`, `Share()`, `Truncate` or `Split()`."
     form::F
     Base.@constprop :aggressive function Flow(
-            from, to, demand, form::F
+            from, to, demand, form::F, name = nothing
         ) where {F}
         d = _check_flow(from, to, demand, form)
         # A share is a fraction of the pool it leaves.
         form isa Share && _check_unit(:demand, d)
-        return new{typeof(d), F, typeof(from), (from, to), typeof(to)}(
+        _check_flow_name(name)
+        return new{typeof(d), F, typeof(from), (from, to), typeof(to), name}(
             from, to, d, form
         )
     end
@@ -199,11 +204,12 @@ struct Flow{D, F <: _FlowForm, E, P, G}
     # device arrays the host cannot read entry by entry, so those entries are
     # not checked; a number's share still is.
     function Flow(
-            ::_Placed, ::Type{E}, ::Val{P}, demand, form::F
-        ) where {E, P, F}
+            ::_Placed, ::Type{E}, ::Val{P}, demand, form::F,
+            ::Val{N} = Val(nothing)
+        ) where {E, P, F, N}
         d = _check_flow(P[1], P[2], demand, form)
         form isa Share && d isa Real && _check_unit(:demand, d)
-        return new{typeof(d), F, typeof(P[1]), P, typeof(P[2])}(
+        return new{typeof(d), F, typeof(P[1]), P, typeof(P[2]), N}(
             P[1], P[2], d, form
         )
     end
@@ -211,16 +217,26 @@ end
 
 # Literal ends, as in `Flow(:S => :V, r)`, reach the type by constant
 # propagation, so a `Depletion` of such flows infers.
-Base.@constprop :aggressive function Flow(pools::Pair, demand; form = Hazard())
-    return Flow(_end(pools.first), _end(pools.second), demand, form)
+Base.@constprop :aggressive function Flow(
+        pools::Pair, demand; form = Hazard(), name = nothing
+    )
+    return Flow(_end(pools.first), _end(pools.second), demand, form, name)
 end
-function Flow(pools, demand; form = Hazard())
+function Flow(pools, demand; form = Hazard(), name = nothing)
     throw(
         ArgumentError(
             "a flow joins pools given as from => to, got " * _describe(pools)
         )
     )
 end
+
+# A flow's name, which names its row of a `Depletion`'s trace.
+_check_flow_name(::Union{Nothing, Symbol}) = nothing
+@noinline function _check_flow_name(name)
+    throw(ArgumentError("a flow's name is a Symbol, got $(_describe(name))"))
+end
+# A flow's name, from its type.
+_flow_name(::Flow{<:Any, <:Any, <:Any, <:Any, <:Any, N}) where {N} = N
 
 # The checks on a flow's ends, form and demand that read no demand entries;
 # returns the demand.
@@ -309,11 +325,11 @@ _to(::Flow{<:Any, <:Any, <:Any, P}) where {P} = P[2]
 # A rebuild from its fields, as a local derivative or a kernel launch
 # makes, keeps its ends, so its type infers; new ends make a new `Flow`.
 function ConstructionBase.constructorof(
-        ::Type{<:Flow{<:Any, <:Any, E, P}}
-    ) where {E, P}
+        ::Type{<:Flow{<:Any, <:Any, E, P, <:Any, N}}
+    ) where {E, P, N}
     return function (from, to, d, form)
         (from, to) == P || _moved_ends(from, to, d, form)
-        return Flow(_Placed(), E, Val(P), d, form)
+        return Flow(_Placed(), E, Val(P), d, form, Val(N))
     end
 end
 
@@ -380,7 +396,10 @@ function _placed(f::Flow{<:Any, <:Any, <:Any, P}, ::Val{names}) where {P, names}
     from === nothing && _unknown_pool(_first_unknown(P[1], names), names, f)
     to === nothing && _unknown_pool(P[2], names, f)
     _check_split_placed(from, to, f)
-    return Flow(_Placed(), typeof(from), Val((from, to)), f.demand, f.form)
+    return Flow(
+        _Placed(), typeof(from), Val((from, to)), f.demand, f.form,
+        Val(_flow_name(f))
+    )
 end
 # An end's position among `names`: `0` outside, `nothing` for a name that is
 # not a pool or a position past the last.
