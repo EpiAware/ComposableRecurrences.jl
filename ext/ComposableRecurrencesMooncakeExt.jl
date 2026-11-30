@@ -133,10 +133,11 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_check_given), Any}
 # Nor is the `Allocate` constructor's check and flattening of its groups,
 # which handles only integers.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_flat_groups), Any}
+# Change points' starts are integers, so carry no derivative.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_start_times), Any}
 
-# Change points' real values, read from their pairs in one pass: traced, each
-# pair's read costs a closure call and a tangent per entry.
+# Traced, each pair's read of a change point's value costs a closure call and
+# a tangent per entry.
 Mooncake.@is_primitive(
     Mooncake.DefaultCtx, Mooncake.ReverseMode,
     Tuple{typeof(_stack_values), Type{P}, typeof(last), Vector{Pair{Int, P}}} where {
