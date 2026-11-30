@@ -29,9 +29,7 @@ const MAX_SENTENCE_WORDS = 35
 const MAX_CODE_CHARS = 80
 # Sources still holding a longer sentence or code line, marked broken, in
 # the form of `PENDING_WORDING`.
-const PENDING_SENTENCE_LENGTH = (
-    "docs/src/developer/testing.md",
-)
+const PENDING_SENTENCE_LENGTH = ()
 const PENDING_CODE_LENGTH = (
     "README.md",
     "docs/src/developer/extending-performance.md",

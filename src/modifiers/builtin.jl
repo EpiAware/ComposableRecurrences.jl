@@ -272,6 +272,9 @@ end
     return -s * em, s * e
 end
 
+# Kept beside the local derivative for the empty pool: with an exponent
+# above one a dual pass multiplies the zero pool by the infinite slope of
+# its power, where this product form stays finite.
 @inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
     α, N = _alpha_value(θ.α), θ.N
     r = s / N
@@ -350,20 +353,6 @@ const _DEPLETION_FLOOR = 1.0e-6
     p = _floor_power(max(r, zero(r)), _alpha_value(θ.α))
     y = max(p, oftype(r, _DEPLETION_FLOOR)) * v
     return y, s - y
-end
-
-@inline function step_pullback(::Floor, θ, v, s, ȳ, s̄′)
-    α, N = _alpha_value(θ.α), θ.N
-    r = s / N
-    p = _floor_power(max(r, zero(r)), α)
-    fl = oftype(p, _DEPLETION_FLOOR)
-    ḡ = ȳ - s̄′
-    f̄ = ḡ * v
-    z = zero(f̄ * p / N)
-    p > fl || return ḡ * fl, s̄′ + z, (; α = z, N = z)
-    ᾱ = _primal_value(r) <= 0 ? z : z + _times_log(α, r, f̄ * p)
-    s̄ = s̄′ + f̄ * α * _power_m1(r, α) / N
-    return ḡ * p, s̄, (; α = ᾱ, N = -f̄ * α * p / N)
 end
 
 @implements PieceInterface{(:pullback,)} Floor [

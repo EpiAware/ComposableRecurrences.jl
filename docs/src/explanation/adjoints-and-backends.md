@@ -67,7 +67,8 @@ The rule's reverse pass needs the product of its Jacobian's transpose with the o
 
 where a bar marks a cotangent and a prime the step's output.
 It takes that product from one evaluation of `step` on dual numbers, each float of ``(v, s, \theta)`` seeded with a partial of its own.
-The parameters are read at the stratum and time before the step, so the pass costs the same for one number, a `PerStratum`, a `TimeVarying` or a `Derived` parameter, and each cotangent goes back to the entry that was read.
+The parameters are read at the stratum and time before the step, so the pass costs the same for every parameter form.
+Each cotangent goes back to the entry that was read.
 A group step seeds its group's values and state in the same pass, and more than 24 floats take further passes.
 
 #### What it reaches

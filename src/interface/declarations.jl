@@ -280,6 +280,7 @@ function _unit_ok(m, θ, v, s, v̄, s̄)
         _theta_close(hand[3], loc[3])
 end
 _grads_close(a::Real, b::Real) = isapprox(a, b; rtol = 1.0e-8, atol = 1.0e-12)
+_grads_close(::Nothing, ::Nothing) = true
 _grads_close(::Nothing, b) = true
 _grads_close(a, ::Nothing) = true
 function _grads_close(a::Union{Tuple, NamedTuple}, b::Union{Tuple, NamedTuple})

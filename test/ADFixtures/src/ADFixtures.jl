@@ -1171,7 +1171,9 @@ struct DeepBuffer
     w::Int
 end
 @pointwise DeepBuffer
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.step(::DeepBuffer, θ, v, s) = (v, s)
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             ::DeepBuffer, ::ComposableRecurrences.Step, v, s, t
         )
@@ -1295,14 +1297,21 @@ struct TracedSmooth{A}
 end
 if isdefined(ComposableRecurrences, :_trace_series)
     @pointwise TracedSmooth
-    function ComposableRecurrences.forward!(
-            m::TracedSmooth, ::ComposableRecurrences.Step, v, s, t
-        )
-        for k in eachindex(v, s)
-            s[k] = m.a * s[k] + (1 - m.a) * v[k]
-            v[k] = s[k]
+    if PURE_STEP
+        function ComposableRecurrences.step(::TracedSmooth, θ, v, s)
+            s′ = θ.a * s + (1 - θ.a) * v
+            return s′, s′
         end
-        return nothing
+    else
+        function ComposableRecurrences.forward!(
+                m::TracedSmooth, ::ComposableRecurrences.Step, v, s, t
+            )
+            for k in eachindex(v, s)
+                s[k] = m.a * s[k] + (1 - m.a) * v[k]
+                v[k] = s[k]
+            end
+            return nothing
+        end
     end
     ComposableRecurrences.ntrace(::TracedSmooth, S) = 2S
     function ComposableRecurrences.forward!(
@@ -1364,6 +1373,7 @@ if USER_TRACES
     CR.blocks(::GatherDecay) = (1, 1)
     CR.uses_adjoint(::GatherDecay, ::CR.Step) = true
     CR.forward!(::GatherDecay, ::CR.Init, s, history) = (fill!(s, 0); nothing)
+    CR.pullback!(grads, ::GatherDecay, ::CR.Init, s, history) = nothing
     function CR.forward!(m::GatherDecay, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             s[k] = m.a * s[k] + v[k]
@@ -2362,6 +2372,7 @@ const _BEFORE_PURE_STEP = (
     :_StepDuals, :_local_pullback, :_scalar_pullback, :_value_pullback,
     :_jacobian_pullback, :_local_step!, :_step_duals, :_local_form_pullback,
     :_init_jacobian, :_check_rebuild, :_rebuild_scalar, :_param_tuple,
+    :_EntryParam, :_check_now,
 )
 function _supports(feature::Symbol)
     PURE_STEP && feature in _BEFORE_PURE_STEP && return true
@@ -2748,10 +2759,10 @@ function _unchecked_parts(w, θ)
     logh, logR, a, logκ, β = _unpack(θ, (S, L), (S, T), (1,), (S,), (T,))
     m = StrataCap(PerStratum(exp.(logκ)), TimeVarying(β))
     r0 = Recurrence(G0; coupling = ShareFirst(only(a)), modifiers = (m,))
-    r = Recurrence(
-        ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
-        nothing
-    )
+    r = PURE_STEP ? r0 : Recurrence(
+            ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
+            nothing
+        )
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
@@ -3470,6 +3481,25 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
     growth = "Growth rate from a reproduction number"
+    # With the pure step, a coupling or a modifier written with `forward!`
+    # and no `pullback!` takes plain AD on every backend.
+    if PURE_STEP
+        plain = Set(
+            [
+                growth, coupling,
+                "Recurrence user coupling without a pullback",
+                "Recurrence routes with a user coupling without a pullback",
+                "Recurrence user coupling holding a matrix",
+                "Recurrence modifier with a vector field read by time",
+                "Recurrence whole-step modifier without a pullback",
+                "Recurrence whole-step modifier holding a vector",
+                "Recurrence whole-step modifier reading a vector by time",
+                "Recurrence whole-step modifier branching at a tie (occupancy)",
+                "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
+            ]
+        )
+        return Dict("Enzyme reverse" => plain, "Mooncake reverse" => copy(plain))
+    end
     supports(:_reads_fewer) && return Dict(
         "Enzyme reverse" => Set([coupling, growth]), "Mooncake reverse" => Set([growth])
     )

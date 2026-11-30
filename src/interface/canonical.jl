@@ -54,7 +54,7 @@ function CR.step(::Smooth, θ, v, s)
     return s′, s′
 end
 r = Recurrence([0.5, 0.5]; modifiers = (Smooth(0.5),))
-r(1.2; history = ones(2), stop = 4)
+round.(r(1.2; history = ones(2), stop = 4); digits = 4)
 
 # output
 

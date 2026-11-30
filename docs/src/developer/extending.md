@@ -30,9 +30,9 @@ end
 nothing # hide
 ```
 
-`step` takes the parameters `θ`, the value `v` and the state `s` of one stratum at one time, and returns the new value and state.
-`θ` is a named tuple with one entry per field of the type, so `θ.a` is the field `a` read at this stratum and time.
-[`init`](@ref ComposableRecurrences.init) returns the starting state from the stratum's history, here its last value; without it the state starts at zero.
+The method `step` takes the parameters `θ`, the value `v` and the state `s` of one stratum at one time, and returns the new value and state.
+The parameters `θ` are a named tuple with one entry per field of the type, so `θ.a` is the field `a` read at this stratum and time.
+The method [`init`](@ref ComposableRecurrences.init) returns the starting state from the stratum's history, here its last value; without it the state starts at zero.
 
 The field `a` may be any [parameter](@ref ComposableRecurrences.param), and `step` stays the same: one number, [`PerStratum`](@ref) for one per stratum, [`TimeVarying`](@ref) for one per time, or `TimeVarying(PerStratum(A))` for both.
 A field that is not a parameter, such as an integer or an index vector, reaches `step` unchanged.
@@ -91,7 +91,7 @@ The new value and state are both ``s'``, so their cotangents add:
 
 where a bar marks a cotangent, ``\bar g`` is the summed cotangent and ``s`` is the state before the step.
 
-`step_pullback` takes the arguments of `step`, then the cotangents of the new value and state.
+The method takes the arguments of `step`, then the cotangents of the new value and state.
 It returns the cotangents of the old value and state, and a named tuple of the cotangents of the parameters, named as in `θ`.
 
 ```@example extending

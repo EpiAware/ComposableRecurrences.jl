@@ -595,24 +595,12 @@ end
     struct Scale{A}
         a::A
     end
-    CR.blocks(::Scale) = (1, 1)
-    function CR.forward!(m::Scale, ::CR.Step, v, s, t)
-        for k in eachindex(v)
-            v[k] *= CR.param(m.a, k, t)
-        end
-        return nothing
-    end
+    CR.step(::Scale, θ, v, s) = (v * θ.a, s)
     struct StatelessScale{A}
         a::A
     end
-    CR.blocks(::StatelessScale) = (1, 1)
     CR.isstateless(::StatelessScale) = true
-    function CR.forward!(m::StatelessScale, ::CR.Step, v, s, t)
-        for k in eachindex(v)
-            v[k] *= CR.param(m.a, k, t)
-        end
-        return nothing
-    end
+    CR.step(::StatelessScale, θ, v, s) = (v * θ.a, nothing)
     S, L, T = 3, 2, 4
     h = ones(S, L)
     R = fill(1.2, S, T)
@@ -1511,20 +1499,14 @@ end
     struct Capped{K}
         κ::K
     end
-    CR.blocks(::Capped) = (1, 1)
-    # Counts the Init calls on dual numbers, which only the derivative makes.
+    # Counts the `init` calls on dual numbers, which only the derivative
+    # makes.
     const DUAL_INITS = Ref(0)
-    function CR.forward!(::Capped, ::CR.Init, s, history)
+    function CR.init(::Capped, θ, history)
         eltype(history) <: ForwardDiff.Dual && (DUAL_INITS[] += 1)
-        s .= vec(sum(history; dims = 2))
-        return nothing
+        return sum(history)
     end
-    function CR.forward!(m::Capped, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] = v[k] * m.κ / (m.κ + v[k])
-        end
-        return nothing
-    end
+    CR.step(::Capped, θ, v, s) = (v * θ.κ / (θ.κ + v), s)
     m, h = Capped(5.0), ones(3, 4)
     init_back(s̄) = (; piece = (; κ = Ref(0.0)), s = s̄, history = zeros(3, 4))
     zero_grads, one_grads = init_back(zeros(3)), init_back(ones(3))
@@ -1783,6 +1765,7 @@ end
     CR.blocks(::Decay) = (1, 1)
     CR.uses_adjoint(::Decay, ::CR.Step) = true
     CR.forward!(::Decay, ::CR.Init, s, history) = (fill!(s, 0); nothing)
+    CR.pullback!(grads, ::Decay, ::CR.Init, s, history) = nothing
     function CR.forward!(m::Decay, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             s[k] = m.a * s[k] + v[k]

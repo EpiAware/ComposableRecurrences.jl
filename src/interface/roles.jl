@@ -245,6 +245,7 @@ function CR.forward!(m::Shared, ::CR.Step, v, s, t)
     v .+= m.b * sum(v)
     return nothing
 end
+CR.islinear(::Shared) = true
 r = Recurrence([0.5, 0.5]; modifiers = (Shared(1.0),))
 r(1.0; history = ones(2), stop = 4)
 
@@ -592,6 +593,14 @@ struct Mix{A}
 end
 function CR.forward!(m::Mix, ::CR.Step, v, s, t)
     v .*= CR.param.(Ref(m.a), eachindex(v), t)
+    return nothing
+end
+function CR.pullback!(grads, m::Mix, ::CR.Step, v, s, t)
+    ā = CR.cotangent(grads.piece, :a)
+    for k in eachindex(v)
+        CR.add_param!(ā, m.a, grads.v[k] * v[k], k, t)
+        grads.v[k] *= CR.param(m.a, k, t)
+    end
     return nothing
 end
 CR.param_rows(::Mix, S) = S

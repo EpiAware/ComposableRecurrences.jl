@@ -186,7 +186,7 @@ function _init_pass!(
     end
     return ḡ
 end
-_seeded_rows(::Nothing, D, rows, off, L) = rows
+_seeded_rows(::Nothing, ::Type{D}, rows::Tuple, off, L) where {D} = rows
 function _seeded_rows(h̄, ::Type{D}, rows::Tuple, off, L) where {D}
     return ntuple(i -> _SeededRow{D}(rows[i], off + (i - 1) * L), length(rows))
 end

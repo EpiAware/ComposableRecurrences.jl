@@ -1,6 +1,10 @@
 # Local forward-mode derivatives: one dual-number pass over the float leaves
 # of a small nested tuple, and the dual-number methods of the primal helpers.
 
+# The dual number of the local derivatives, and its value.
+const Dual = ForwardDiff.Dual
+const value = ForwardDiff.value
+
 # == The local tag ==
 
 # The tag of the pure step's local derivative and of a map's.
@@ -124,7 +128,10 @@ end
     return first(_shaped(x, _dual_grads(f, x, ȳ, xs)))
 end
 @inline _dual_grads(f::F, x, ȳ, ::Tuple{}) where {F} = ()
-@inline function _dual_grads(f::F, x, ȳ, xs::NTuple{N, T}) where {F, N, T}
+@inline function _dual_grads(
+        f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}
+    ) where {F, T, M}
+    N = M + 1
     N <= _DUAL_CHUNK && return _dual_pass(f, x, ȳ, xs, Val(N), 0)
     g = _dual_pass(f, x, ȳ, xs, Val(_DUAL_CHUNK), 0)
     for o in _DUAL_CHUNK:_DUAL_CHUNK:(N - 1)
@@ -136,8 +143,9 @@ end
 # One pass of width `W` that seeds leaves `o + 1` to `o + W`; the cotangents
 # of the other leaves come back zero.
 @inline function _dual_pass(
-        f::F, x, ȳ, xs::NTuple{N, T}, ::Val{W}, o
-    ) where {F, N, T, W}
+        f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}, ::Val{W}, o
+    ) where {F, T, M, W}
+    N = M + 1
     G = typeof(ForwardDiff.Tag(_StepTag(), T))
     xd = ntuple(i -> Dual{G}(xs[i], _unit(T, i - o, Val(W))), Val(N))
     y = f(first(_unflat(x, xd)))
@@ -192,7 +200,7 @@ _primal_value(x::Dual) = _primal_value(value(x))
 _primal_type(::Type{<:Dual{<:Any, V}}) where {V} = _primal_type(V)
 
 # The Jacobian `PieceInterface`'s pullback check compares with. One tag and
-# chunk for every piece, so the dual type is compiled once.
+# chunk for every part, so the dual type is compiled once.
 function _check_jacobian(f, x::AbstractVector{<:Real})
     tag = ForwardDiff.Tag(_check_jacobian, eltype(x))
     cfg = ForwardDiff.JacobianConfig(nothing, x, ForwardDiff.Chunk{1}(), tag)

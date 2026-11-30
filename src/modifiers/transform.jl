@@ -37,7 +37,7 @@ Values captured by `f` (a closure, or a callable struct with float fields)
 are not in ``\theta``, so the AD backend differentiates the
 [`Recurrence`](@ref) holding such a map.
 
-Three maps have their own pullbacks.
+Three maps have a spelling of their own.
 `Transform(+, b)` adds ``b_{t,i}`` where it sits in the tuple.
 After a [`ComposableRecurrences.Depletion`](@ref), the added values are
 neither scaled by nor drawn from the pool.
@@ -46,18 +46,17 @@ passing `B` as `add`.
 `Transform(clamp, lo, hi)` bounds each value to
 ``[\ell_{t,i}, u_{t,i}]``, the parameters `lo` and `hi`, with
 ``\ell_{t,i} \le u_{t,i}``.
-Its pullback sends the cotangent to the active bound, or to ``v_i`` when
+Its derivative sends the cotangent to the active bound, or to ``v_i`` when
 neither is.
 `Transform(*, γ)` scales each value by ``\gamma_{t,i}``.
 First in the modifiers, it scales the `add` values with the kernel's, so
 the gain acts on both before an [`ComposableRecurrences.Allocate`](@ref) or
 a draw.
-A `γ` that is a plain number has no cotangent, so its pullback adds none.
+A `γ` that is a plain number has no cotangent.
 
 It acts on a [`Recurrence`](@ref) and is a pure
 [step](@ref ComposableRecurrences.step), so pointwise.
-Its rule takes the map's local rule or the local forward-mode derivative,
-or a hand-written pullback for `+`, `clamp` and `*`.
+Its rule takes the map's local rule or the local forward-mode derivative.
 
 # Arguments
 - `f`: the map, called as `f(v)` or `f(v, θ)`.
@@ -154,11 +153,6 @@ const _GainParam = Union{Real, PerStratum, TimeVarying}
 # A pure step, so pointwise; a map that holds floats keeps them out of the
 # local derivative's reach, so the rule does not take it (`_step_rule`).
 isstateless(::Transform) = true
-# `+` without `b`, `clamp` and `*` have their own step pullbacks.
-_own_pullback(::Transform) = false
-_own_pullback(::Transform{typeof(+), Nothing}) = true
-_own_pullback(::Transform{typeof(clamp), <:Tuple{Any, Any}}) = true
-_own_pullback(::Transform{typeof(*), <:_GainParam}) = true
 # Float arguments shaped as the map's, to ask whether it has a local rule.
 _probe(::Nothing) = (0.0,)
 _probe(θ::Union{Tuple, NamedTuple}) = (0.0, map(_ -> 0.0, θ))
@@ -195,36 +189,11 @@ end
     return (; θ = map(@inline(d -> v̄ * d), ∂θ))
 end
 
-# Without `b`, `Transform(+)` is the identity.
-@inline function step_pullback(
-        ::Transform{typeof(+), Nothing}, θ, v, s, v̄, s̄
-    )
-    return v̄, s̄, (;)
-end
-
-# `y = γ v`.
-@inline function step_pullback(
-        ::Transform{typeof(*), <:_GainParam}, θ, v, s, v̄, s̄
-    )
-    return v̄ * θ.θ, s̄, (; θ = v̄ * v)
-end
-
-# `Transform(clamp, lo, hi)` matches `clamp`'s branches: above `hi`, then
-# below `lo`, else `v`.
-@inline function step_pullback(
-        ::Transform{typeof(clamp), <:Tuple{Any, Any}}, θ, v, s, v̄, s̄
-    )
-    lo, hi = θ.θ
-    z = zero(v̄)
-    v > hi && return z, s̄, (; θ = (z, v̄))
-    v < lo && return z, s̄, (; θ = (v̄, z))
-    return v̄, s̄, (; θ = (z, z))
-end
-
 # == Local derivative ==
 
 # `(∂f/∂v, ∂f/∂θ)`: from the map's local rule, or else the local
 # forward-mode derivative, one dual per scalar of `(v, θ)`.
+@inline _derivative(::typeof(clamp), v, θ) = _forward_derivative(clamp, v, θ)
 @inline function _derivative(f, v, θ)
     xs = _map_args(v, θ)
     _has_local(f, xs) || return _forward_derivative(f, v, θ)
@@ -239,7 +208,9 @@ _map_args(v, θ) = (v, θ)
 # Whether a modifier's step pullback reads its output, `grads.out`: a
 # `Transform` whose map has a local rule.
 _wants_output(m) = false
-_wants_output(m::Transform) = !_own_pullback(m) && _has_local(m.f, _probe(m.θ))
+_wants_output(m::Transform) = _has_local(m.f, _probe(m.θ))
+# `clamp` takes its bounds as two arguments, and has no local rule.
+_wants_output(::Transform{typeof(clamp)}) = false
 # Given the step's output, the local rule is not asked to recompute it.
 Base.@propagate_inbounds function _pure_pullback(
         grads::NamedTuple{(:piece, :v, :s, :out)}, m::Transform, v, s, t, k
@@ -265,7 +236,7 @@ end
 _forward_derivative(f, v::Real, θ::Real) = _forward_derivative(f, (v, θ))
 function _forward_derivative(f, v::Real, θ::Union{Tuple, NamedTuple})
     xs = _transform_seeds(promote(v, values(θ)...))
-    y = f(first(xs), _restructure(θ, Base.tail(xs)))
+    y = _call(f, first(xs), _restructure(θ, Base.tail(xs)))
     ∂ = _transform_partials(y, Val(length(xs)))
     return first(∂), _restructure(θ, Base.tail(∂))
 end

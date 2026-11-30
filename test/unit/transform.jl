@@ -381,7 +381,6 @@ end
             (θ -> TimeVarying(PerStratum(reshape(θ, 3, 2))), 0.5:0.1:1.0, 2),
         )
         m = CR.Transform(*, γ(θ))
-        @test CR._own_pullback(m)
         c = ModifierChecks.check_pullback(θ -> CR.Transform(*, γ(θ)), θ, v, s, t)
         @test c.v && c.s && c.θ
         @test any(!iszero, c.θ̄)
