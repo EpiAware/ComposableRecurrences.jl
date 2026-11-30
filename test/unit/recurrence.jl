@@ -495,6 +495,8 @@ end
         add = Derived(times, D, TimeVarying(PerStratum(f)))
         @test r(Derived(exp, D); history = h, add, stop = T) ≈ y
         @test r(TimeVarying(PerStratum(exp.(δ))); history = h, add = exp.(δ) .* f) ≈ y
+        # An array add sets the length.
+        @test r(Derived(exp, D); history = h, add = exp.(δ) .* f) ≈ y
         @test r(PerStratum([1.1, 0.9, 1.0]); history = h, stop = T) ≈
             r(repeat([1.1, 0.9, 1.0], 1, T); history = h)
         # From a later start, as an array is.
@@ -502,6 +504,8 @@ end
             r(exp.(δ); history = h, start = 4)
     end
     r = Recurrence([0.5, 0.3])
+    # A parameter has no length, so a call without an array needs stop.
+    @test_throws "stop is required" r(Derived(exp, D); history = h)
     @test_throws DimensionMismatch r(PerStratum([1.0, 2.0]); history = h, stop = T)
     @test_throws DimensionMismatch r(
         TimeVarying(PerStratum(δ)); history = h, stop = T + 1

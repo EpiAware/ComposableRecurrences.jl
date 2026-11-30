@@ -67,9 +67,6 @@ the call covers the absolute times `start:stop`:
     It may instead be a [parameter](@ref ComposableRecurrences.param),
     such as `PerStratum`, `TimeVarying` or a `Derived` of them, read at
     each stratum and absolute time.
-    So `Derived(exp, TimeVarying(PerStratum(δ)))` gives ``e^{\delta}``
-    without building the array, and its cotangent comes from the rule
-    rather than from a broadcast.
     A parameter has no length, so give `stop` unless `add` sets it.
   - `history`: the outputs at times `start - h` to `start - 1`, oldest
     first, length `h` for a single series or `S × h`; zeros when left out.
