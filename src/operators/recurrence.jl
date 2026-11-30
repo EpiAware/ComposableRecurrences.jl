@@ -1727,6 +1727,16 @@ function _copy_column!(R, x, t)
 end
 _record_states!(R::AbstractVector, s, t) = nothing
 _record_states!(::Nothing, s, t) = nothing
+# Row `r` of `H` into `v`. On a CPU matrix by index: `copyto!` from a row
+# view takes a generic strided path whose checks cost more than the short
+# copy.
+_copy_row!(v, H, r) = (copyto!(v, view(H, r, :)); nothing)
+function _copy_row!(v::Vector, H::Matrix, r)
+    @inbounds for k in eachindex(v)
+        v[k] = H[r, k]
+    end
+    return nothing
+end
 # The recorded state of stratum `k` entering step `t`, and of every stratum.
 _state_at(R::AbstractMatrix, k, t) = R[k, t]
 _state_at(R::AbstractVector, k, t) = R[k]

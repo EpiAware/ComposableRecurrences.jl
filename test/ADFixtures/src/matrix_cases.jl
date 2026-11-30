@@ -15,6 +15,7 @@ using ComposableRecurrences
 using ComposableRecurrences: Derived, Recent
 using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
 using LinearAlgebra: I, dot, mul!
+import Mooncake
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 using ..ADFixtures: supports, _TWIN_REQUIRES, IN_PLACE, @in_place, @pointwise, depletion,
     added, clamped, returning_state, returning_trace, returning_pressure, resumed
@@ -2049,11 +2050,15 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         Y = wrap(r)(; history = zeros(T, 3, 1), stop = n)
         return BVDPort.occupancy_outputs(Y, κ)
     end
+    # The backend's kernels take arrays: a view is copied, and an array
+    # passed on, as a copy costs a Mooncake gradient about 3 µs an input.
+    _occ_array(x::Vector) = x
+    _occ_array(x) = collect(x)
     function _bvd_occupancy_hand(kernel)
         return function (wrap, A_bvd, A_bg, deaths, recover, ruleout, κ, h)
             return kernel(
-                collect(A_bvd), collect(A_bg), collect(deaths), collect(recover),
-                collect(ruleout), κ, collect(h)
+                _occ_array(A_bvd), _occ_array(A_bg), _occ_array(deaths),
+                _occ_array(recover), _occ_array(ruleout), κ, _occ_array(h)
             )
         end
     end
@@ -2063,13 +2068,69 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         p = [1.1 + _noise(d, seed) for d in 1:L]
         return p ./ sum(p)
     end
+    # The kernel case's loss: the inputs copied out of `θ` and the outputs
+    # weighted, each with a Mooncake rule, so Mooncake differentiates only
+    # the kernel between them. The loss costs about 3.5 µs a call at T 200,
+    # against 28 µs for the slices and dots of `bvd_occupancy`'s, beside the
+    # backend's rule's 5 µs. Other backends differentiate the plain methods.
+    _occ_blocks(T) = (
+        1:T, (T + 1):(2T), (2T + 1):(3T), (3T + 1):(4T), (4T + 1):(5T),
+        (5T + 1):(5T + 1), (5T + 2):(6T + 1),
+    )
+    _occ_inputs(θ, T) = map(r -> θ[r], _occ_blocks(T))
+    _occ_score(W, ys...) = sum(k -> dot(view(W, k, :), ys[k]), 1:length(ys))
+    Mooncake.@is_primitive(
+        Mooncake.MinimalCtx, Tuple{typeof(_occ_inputs), Vector{Float64}, Int}
+    )
+    function Mooncake.rrule!!(
+            ::Mooncake.CoDual{typeof(_occ_inputs)},
+            θ::Mooncake.CoDual{Vector{Float64}}, T::Mooncake.CoDual{Int}
+        )
+        θ̄, n = Mooncake.tangent(θ), Mooncake.primal(T)
+        blocks = _occ_blocks(n)
+        out = Mooncake.zero_fcodual(_occ_inputs(Mooncake.primal(θ), n))
+        ȳ = Mooncake.tangent(out)
+        function occ_inputs_pullback!!(::Mooncake.NoRData)
+            for (r, ḡ) in zip(blocks, ȳ)
+                @inbounds for (i, j) in enumerate(r)
+                    θ̄[j] += ḡ[i]
+                end
+            end
+            return Mooncake.NoRData(), Mooncake.NoRData(), Mooncake.NoRData()
+        end
+        return out, occ_inputs_pullback!!
+    end
+    Mooncake.@is_primitive(
+        Mooncake.MinimalCtx,
+        Tuple{typeof(_occ_score), Matrix{Float64}, Vararg{Vector{Float64}, 5}}
+    )
+    function Mooncake.rrule!!(
+            ::Mooncake.CoDual{typeof(_occ_score)},
+            W::Mooncake.CoDual{Matrix{Float64}},
+            ys::Vararg{Mooncake.CoDual{Vector{Float64}}, 5}
+        )
+        Wp = Mooncake.primal(W)
+        val = _occ_score(Wp, map(Mooncake.primal, ys)...)
+        function occ_score_pullback!!(l̄::Float64)
+            for k in 1:5
+                ȳ = Mooncake.tangent(ys[k])
+                @inbounds for t in eachindex(ȳ)
+                    ȳ[t] += l̄ * Wp[k, t]
+                end
+            end
+            return ntuple(_ -> Mooncake.NoRData(), 7)
+        end
+        return Mooncake.zero_fcodual(val), occ_score_pullback!!
+    end
+
     # The backend's production shapes: admissions peaking mid-run, deaths
     # and recoveries delayed from them, rule-outs delayed from the non-case
     # admissions, and a confirmation hazard that rises and falls weekly.
     # Discharges are 0.8 of admissions, not all of them, so no pool drains
     # to its floor at zero, where the port and the hand loop break the tie
-    # on opposite sides.
-    function _bvd_occupancy(run)
+    # on opposite sides. `kernel` takes the loss with its own rules, so the
+    # arms time the kernels rather than the loss around them.
+    function _bvd_occupancy(run, kernel = false)
         return function (wrap, z::Size)
             (; T) = z
             # One weight vector per output, built outside the loss, and `dot`
@@ -2078,13 +2139,29 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
             # and broadcast sums, beside the backend's rule's 8 µs.
             Wm = _weights(5, T)
             W1, W2, W3, W4, W5 = (Wm[k, :] for k in 1:5)
-            f = function (θ)
-                A_bvd, A_bg, deaths, recover, ruleout, κ, h = _unpack(
-                    θ, (T,), (T,), (T,), (T,), (T,), (1,), (T,)
-                )
-                y = run(wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h)
-                return dot(W1, y.demand) + dot(W2, y.O_bvd) + dot(W3, y.O_conf) +
-                    dot(W4, y.O_susp) + dot(W5, y.abscond)
+            f = if kernel
+                function (θ)
+                    A_bvd, A_bg, deaths, recover, ruleout, κ, h =
+                        _occ_inputs(θ, T)
+                    y = run(
+                        wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h
+                    )
+                    return _occ_score(
+                        Wm, y.demand, y.O_bvd, y.O_conf, y.O_susp, y.abscond
+                    )
+                end
+            else
+                function (θ)
+                    A_bvd, A_bg, deaths, recover, ruleout, κ, h = _unpack(
+                        θ, (T,), (T,), (T,), (T,), (T,), (1,), (T,)
+                    )
+                    y = run(
+                        wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h
+                    )
+                    return dot(W1, y.demand) + dot(W2, y.O_bvd) +
+                        dot(W3, y.O_conf) + dot(W4, y.O_susp) +
+                        dot(W5, y.abscond)
+                end
             end
             # Names apart from the loss's own, so its closure captures none of
             # them: a captured variable assigned after it is boxed, and Enzyme
@@ -2117,6 +2194,23 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         )(identity, z),
     ]
     push!(TIERS["realistic"].cases, "bvd_occupancy")
+    push!(
+        CASES,
+        Case(
+            "bvd_occupancy_kernel",
+            "BVD occupancy, the kernels alone: the loss has its own rules",
+            _bvd_occupancy(_bvd_occupancy_rule, true), [1], false,
+        ),
+    )
+    BASELINES["bvd_occupancy_kernel"] = [
+        "loop" => z -> _bvd_occupancy(
+            _bvd_occupancy_hand(_occ_loop), true
+        )(identity, z),
+        "handrule" => z -> _bvd_occupancy(
+            _bvd_occupancy_hand(BVDRef.accumulate_occupancy), true
+        )(identity, z),
+    ]
+    push!(TIERS["realistic"].cases, "bvd_occupancy_kernel")
 
     # BVD's abscond-thinned discharge flows and two-clock confirmed stock,
     # each as the port spells it at epiforecasts/BVDOutbreakSize#1152
