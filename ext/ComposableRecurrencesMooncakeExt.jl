@@ -35,8 +35,7 @@ _mc(x::SubArray, dx::Mooncake.FData) = _view(_mc(parent(x), dx.data.parent), x)
 function _mc(x::Base.ReshapedArray, dx::Mooncake.FData)
     return _reshape(_mc(parent(x), dx.data.parent), x)
 end
-# A transpose's or adjoint's mirror wraps its parent's, so a cotangent added
-# at an entry lands at the transposed entry of the parent's.
+# A transpose or adjoint mirrors its parent, wrapped the same way.
 _mc(x::Transpose, dx::Mooncake.FData) = _wrap(transpose, _mc(parent(x), dx.data.parent))
 _mc(x::Adjoint, dx::Mooncake.FData) = _wrap(adjoint, _mc(parent(x), dx.data.parent))
 _mc(x::Union{Tuple, NamedTuple}, dx::Union{Tuple, NamedTuple}) = map(_mc, x, dx)
