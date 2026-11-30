@@ -91,7 +91,7 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
     # Matrix gain and add inputs have a slot per stratum and step, a fixed
     # kernel's goes through `kbuf`, and steps on the calling task
     # (`_steps_back!`) are not copied.
-    ādd, ḡain = _slots(ādd), _slots(ḡain)
+    ādd, ḡain = _input_slots(ādd, c.add), _input_slots(ḡain, gain)
     kslots = _kernel_slots(ḡ, kernel)
     work = S * _kwork(kernel, S, L)
     if _independent(coupling, kernel, modifiers, rec, H)
@@ -139,6 +139,11 @@ end
 
 _slots(x̄) = x̄
 _slots(x̄::AbstractMatrix) = _Owned(x̄)
+# A gain or add parameter's slots carry the parameter, so a step adds its
+# cotangent through `add_param!` (see `_ParamSlots`).
+_input_slots(x̄, x) = _slots(x̄)
+_input_slots(::Nothing, x::_ParamInput) = nothing
+_input_slots(x̄, x::_ParamInput) = _ParamSlots(_param_slots(x̄, x), x)
 # Takes the rule on device arrays (`_device_gate`): a fixed or dense
 # time-varying kernel, a pointwise or on-device dense coupling and
 # built-in modifiers whose steps run per stratum or per group.
@@ -425,8 +430,8 @@ end
 @inline function _gain_add_back!(acc, v̄k, pr, gain, C, t, τ, k)
     v̄k += _traced_force(pr, k, t)
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
-    @inbounds _add_slot!(acc.ḡain, v̄k * _pressure(C, pr, k, t), k, τ)
-    return @inbounds _at(gain, k, τ) * v̄k + _traced_pressure(pr, k, t)
+    γ = @inbounds _gain_back!(acc.ḡain, gain, v̄k * _pressure(C, pr, k, t), k, τ)
+    return γ * v̄k + _traced_pressure(pr, k, t)
 end
 # The pressure records with the cotangents `Q̄` of the trace's pressure,
 # which joins each step's pressure cotangent, and `F̄` of its force, which
@@ -450,9 +455,8 @@ end
 # passed back waits on one product.
 @inline function _core_back!(acc, v̄k, pr, gain, C::_PointwiseCoupling, t, τ, k)
     Pk = @inbounds pr.P[k, t]
-    gk = @inbounds _at(gain, k, τ)
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
-    @inbounds _add_slot!(acc.ḡain, v̄k * (_coef(C, k) * Pk), k, τ)
+    gk = @inbounds _gain_back!(acc.ḡain, gain, v̄k * (_coef(C, k) * Pk), k, τ)
     _coef_back!(acc.C̄, C, gk * v̄k * Pk, k)
     return (gk * _coef(C, k)) * v̄k
 end
@@ -467,8 +471,8 @@ end
     v̄k += _traced_force(pr, k, t)
     Pk = @inbounds pr.P[k, t]
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
-    @inbounds _add_slot!(acc.ḡain, v̄k * (_coef(C, k) * Pk), k, τ)
-    q̄k = @inbounds _at(gain, k, τ) * v̄k + _traced_pressure(pr, k, t)
+    gk = @inbounds _gain_back!(acc.ḡain, gain, v̄k * (_coef(C, k) * Pk), k, τ)
+    q̄k = gk * v̄k + _traced_pressure(pr, k, t)
     _coef_back!(acc.C̄, C, q̄k * Pk, k)
     return _coef(C, k) * q̄k
 end
@@ -633,6 +637,21 @@ _add_slot!(x̄::_Slot, v, k, t) = (x̄[] += v; nothing)
 Base.@propagate_inbounds _add_slot!(x̄::AbstractVector, v, k, t) = (x̄[t] += v; nothing)
 Base.@propagate_inbounds _add_slot!(x̄::AbstractMatrix, v, k, t) = (x̄[k, t] += v; nothing)
 Base.@propagate_inbounds _add_slot!(x̄::_Owned, v, k, t) = _add_slot!(x̄.x, v, k, t)
+function _add_slot!(x̄::_ParamSlots, v, k, t)
+    return add_param!(_unown(x̄.slots), x̄.x, v, k, t)
+end
+# Add `v` into the gain's slot and return the gain at `k, t`. A parameter
+# gain is read once for both, so a `Derived` map runs once.
+Base.@propagate_inbounds function _gain_back!(ḡ, gain, v, k, t)
+    _add_slot!(ḡ, v, k, t)
+    return _at(gain, k, t)
+end
+function _gain_back!(ḡ::_ParamSlots, gain, v, k, t)
+    m = _unown(ḡ.slots)
+    γ, ∂ = _param_partials(m, gain, k, t)
+    _add_param_partials!(m, gain, v, ∂, k, t)
+    return γ
+end
 
 # `grads.after` and `grads.pass` go to a modifier that asks (`_pass_buffer`).
 _stages_back!(::Tuple{}, m̄s, rec, s̄s, bufs, v̄, τ, t, y) = nothing

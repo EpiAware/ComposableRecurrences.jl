@@ -239,6 +239,21 @@ function _renewal(w, θ)
     return sum(W1 .* log.(y))
 end
 
+# The renewal with its gain given as a parameter, read in the step loop, on
+# the buffer run and on the one-lag scan.
+function _renewal_param_gain(w, θ)
+    g, logh, logR = _unpack(θ, (L,), (L,), (T,))
+    gain = Derived(exp, TimeVarying(logR))
+    y = w(Recurrence(g))(gain; history = exp.(logh), stop = T)
+    return sum(W1 .* log.(y))
+end
+function _scan_param_gain(w, θ)
+    logh, logR = _unpack(θ, (1,), (T,))
+    gain = Derived(exp, TimeVarying(logR))
+    y = w(Recurrence([0.9]))(gain; history = exp.(logh), stop = T)
+    return sum(W1 .* log.(y))
+end
+
 function _renewal_strata(w, θ)
     g, K, logh, logR = _unpack(θ, (L,), (S, S), (S, L), (S, T))
     dep = depletion(PerStratum(POP); form = ComposableRecurrences.Floor())
@@ -310,6 +325,25 @@ function _allocate(w, θ)
         GROUPS, TimeVarying(PerStratum(exp.(logtot)))
     )
     y = w(Recurrence(g; modifiers = (split,)))(exp.(logR); history = exp.(logh))
+    return sum(WS .* log.(y))
+end
+
+# The grouped totals with the gain and add given as parameters, read in the
+# step loop: the gain is `exp` of the log growth, and the add the gain times
+# a pre-grid force, so neither is built by broadcasting.
+_gain_times(d, f) = exp(d) * f
+function _param_inputs(w, θ)
+    g, logh, logR, force, logtot = _unpack(
+        θ, (L,), (S, L), (S, T), (S, T), (2, T)
+    )
+    split = ComposableRecurrences.Allocate(
+        GROUPS, TimeVarying(PerStratum(exp.(logtot)))
+    )
+    D = TimeVarying(PerStratum(logR))
+    add = Derived(_gain_times, D, TimeVarying(PerStratum(force)))
+    y = w(Recurrence(g; modifiers = (split,)))(
+        Derived(exp, D); history = exp.(logh), add, stop = T
+    )
     return sum(WS .* log.(y))
 end
 
@@ -1529,6 +1563,14 @@ gradient_rtol(precision::Symbol) =
 const _SCENARIOS = [
     ("Recurrence renewal", _renewal, () -> _flat(G0, zeros(L), LOGR[1, :])),
     (
+        "Recurrence renewal with its gain as a parameter", _renewal_param_gain,
+        () -> _flat(G0, zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence one-lag scan with its gain as a parameter", _scan_param_gain,
+        () -> _flat([0.0], LOGR[1, :]),
+    ),
+    (
         "Recurrence strata, coupling and depletion", _renewal_strata,
         () -> _flat(G0, K0, fill(log(5.0), S, L), LOGR),
     ),
@@ -1593,6 +1635,14 @@ const _SCENARIOS = [
         "Recurrence grouped totals (Allocate)", _allocate,
         () -> _flat(
             G0, fill(log(5.0), S, L), LOGR, [log(8.0 + p + t) for p in 1:2, t in 1:T]
+        ),
+    ),
+    (
+        "Recurrence gain and add as parameters (Allocate)", _param_inputs,
+        () -> _flat(
+            G0, fill(log(5.0), S, L), LOGR,
+            [0.5 + 0.1 * cos(a * t) for a in 1:S, t in 1:T],
+            [log(8.0 + p + t) for p in 1:2, t in 1:T]
         ),
     ),
     (
@@ -2268,6 +2318,9 @@ const _PROBES = Dict{Symbol, Function}(
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a reproduction number" => (:growth_rate,),
     "Recurrence grouped totals (Allocate)" => (:Allocate,),
+    "Recurrence gain and add as parameters (Allocate)" => (:_ParamInput,),
+    "Recurrence renewal with its gain as a parameter" => (:_ParamInput,),
+    "Recurrence one-lag scan with its gain as a parameter" => (:_ParamInput,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
     "Recurrence grouped totals with time-varying imports (Allocate)" =>
@@ -3173,6 +3226,12 @@ end
 # `test/reactant/` runs the scenarios without their twins, so only the
 # scenario names are listed.
 const REACTANT_BROKEN = Dict(
+    # The traced step reads a gain or add given as an array or a number;
+    # with a modifier the step runs on the host, which reads a parameter.
+    "a gain given as a parameter on the traced step" => [
+        "Recurrence renewal with its gain as a parameter",
+        "Recurrence one-lag scan with its gain as a parameter",
+    ],
     # The modifier is a user's, written with `if` on its values, which a
     # traced comparison cannot drive; written with `ifelse` it would trace.
     "a user modifier branches with `if` on a traced value" => [

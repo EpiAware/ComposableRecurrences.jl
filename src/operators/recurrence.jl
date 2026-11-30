@@ -64,6 +64,10 @@ the call covers the absolute times `start:stop`:
 
   - `gain`: a scalar, a length-`T` vector shared by every stratum, or
     `S × T`, read at absolute time `t`; one when left out.
+    It may instead be a [parameter](@ref ComposableRecurrences.param),
+    such as `PerStratum`, `TimeVarying` or a `Derived` of them, read at
+    each stratum and absolute time.
+    A parameter has no length, so give `stop` unless `add` sets it.
   - `history`: the outputs at times `start - h` to `start - 1`, oldest
     first, length `h` for a single series or `S × h`; zeros when left out.
     The recursion reads the last ``D`` outputs, with ``D`` at least `L`
@@ -72,7 +76,8 @@ the call covers the absolute times `start:stop`:
     A modifier's `Init` sees all of it.
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; `record = (:state,)` returns the next one.
-  - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`.
+  - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`,
+    or a parameter, as for `gain`.
   - `start`: the first time; `1`, or `state.t` when resuming.
     With `start = h + 1` the seed sits at times `1:h`, and the
     time-indexed inputs cover it.
@@ -1041,10 +1046,20 @@ end
 _named(modifiers, ::Val{nothing}) = modifiers
 _named(modifiers, ::Val{N}) where {N} = NamedTuple{N}(modifiers)
 
+# A gain or add given as a parameter, read at each stratum and absolute
+# time with `param` and reversed with `add_param!`, as a modifier's are.
+const _ParamInput = Union{PerStratum, TimeVarying, Derived}
+Base.@propagate_inbounds _at(x::_ParamInput, k, t) = param(x, k, t)
+_check_input(name, x) = _check_unwrapped(name, x)
+_check_input(name, x::_ParamInput) = (_check_param(name, x); nothing)
+_check_strata(name, x::_ParamInput, S) = _check_param_strata(name, x, S)
+_check_input_times(name, x, stop) = nothing
+_check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
+
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
-    _check_unwrapped(:gain, gain)
-    _check_unwrapped(:add, add)
+    _check_input(:gain, gain)
+    _check_input(:add, add)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
     _require_one_based(add)
@@ -1597,6 +1612,8 @@ function _checked_call(r::Recurrence, gain, add, h, s0, τ0, stop)
     # The constructor has rejected `Primary()` indexing in these.
     _check_times(:coupling, coupling, stop)
     _check_times(:modifiers, modifiers, stop)
+    _check_input_times(:gain, gain, stop)
+    _check_input_times(:add, add, stop)
     _check_device(h, (kernel, coupling, modifiers, gain, add, s0))
     _check_device_moves(h, modifiers)
     return (; L, D, S, T = stop - τ0 + 1, stop)
