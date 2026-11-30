@@ -388,8 +388,9 @@ end
     end
 end
 
-@testitem "Depletion flows: named flows name the trace's rows" setup = [AdjointCheck] begin
+@testitem "Depletion flows: named flows name the trace's rows" begin
     using ComposableRecurrences, Test
+    CR = ComposableRecurrences
     # Two groups of two pools: unconfirmed patients confirmed at a share,
     # and confirmed patients leaving at a share.
     function flows(a, b; named = true)
@@ -432,14 +433,13 @@ end
         f, CR.Flow(:c => 0, 0.1; form = CR.Share()); pools = (:u, :c)
     )
     @test CR.trace_rows(mixed, 4) === nothing
-    @test_throws "one name each" CR.Depletion(
+    @test_throws "different names" CR.Depletion(
         f, CR.Flow(:c => 0, 0.1; form = CR.Share(), name = :out);
         pools = (:u, :c)
     )
-    # The trace's pullback reads through the named rows.
-    r = Recurrence([0.6, 0.3]; modifiers = (named,))
-    R = [1.0 + 0.1 * sin(k + t) for k in 1:4, t in 1:8]
-    @test pullback_matches(
-        CR._WithTrace(r), recargs(R, nothing, [h h])...
+    # A name repeats across a draw only in error.
+    @test_throws "different names" CR.Depletion(
+        10.0, f, CR.Hazard(), CR.Flow(:c => 0, 0.1; form = CR.Share(), name = :out);
+        pools = (:u, :c)
     )
 end

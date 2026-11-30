@@ -239,6 +239,7 @@ const _Flows = Tuple{Flow, Vararg{Flow}}
 # The message is built only when a check fails.
 function _check_pieces(pieces::Tuple, n)
     _tuple_foreach(p -> _check_piece_pools(p, n), pieces)
+    _check_flow_names(_flow_names(pieces))
     _nqueues(pieces) <= 1 || throw(
         ArgumentError("one draw at most has overflow = :queue")
     )
@@ -246,10 +247,12 @@ function _check_pieces(pieces::Tuple, n)
 end
 function _check_piece_pools(fs::Tuple, n)
     _tuple_foreach(f -> _check_pool(f, n), fs)
-    _check_flow_names(map(_flow_name, fs))
     return nothing
 end
-# Named flows in a run differ in name; the names are in the type.
+# Each flow's name, over every run of flows; the names are in the type.
+_flow_names(pieces) = reduce((a, b) -> (a..., b...), map(_run_names, pieces))
+_run_names(fs::Tuple) = map(_flow_name, fs)
+_run_names(::Any) = ()
 function _check_flow_names(names)
     for i in eachindex(names), j in 1:(i - 1)
         isnothing(names[i]) || names[i] !== names[j] ||
@@ -258,7 +261,11 @@ function _check_flow_names(names)
     return nothing
 end
 @noinline function _repeated_flow_names(names)
-    throw(ArgumentError("a Depletion's flows have one name each, got $names"))
+    throw(
+        ArgumentError(
+            "the named flows of a Depletion have different names, got $names"
+        )
+    )
 end
 _check_piece_pools(d::_DrawFrom, n) = _check_drawn_pool(d.first, n)
 _check_piece_pools(d::_DrawInto, n) = _check_drawn_pool(d.pool, n)

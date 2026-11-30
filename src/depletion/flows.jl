@@ -166,7 +166,6 @@ Rates are not checked.
   When every flow of a `Depletion` without a draw is named, its trace
   returns the amount each moves by name
   (see [`ComposableRecurrences.trace_rows`](@ref)).
-  With any flow unnamed the trace is one matrix.
   Named flows in a `Depletion` have different names.
 
 # Examples
