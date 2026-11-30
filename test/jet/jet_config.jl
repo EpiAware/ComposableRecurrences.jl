@@ -82,3 +82,21 @@ let CR = ComposableRecurrences
     end
     println("JET: a plain call of independent strata compiles to one path")
 end
+
+# The reverse pass of a convolution whose kernel is a lag map over a nested
+# `Derived`, such as a mixture of two thinned delays, compiles to one path:
+# the walk's scratch infers through the lag map.
+let CR = ComposableRecurrences
+    T = 12
+    left = CR.Survival(0.05; from = 1)
+    mix = 0.3 * ([0.1, 0.5, 0.4] * left) + 0.7 * ([0.6, 0.3, 0.1] * left)
+    k = TimeVarying(1 - CR.Increments(mix), CR.Primary())
+    k̄ = CR._zero_mirror(Convolution(k)).kernel
+    X = ones(T, 1)
+    rep = JET.@report_opt target_modules = (CR,) CR._convolve_back!(
+        CR.Serial(), zero(X), k̄, k, X, ones(T, 1), 0, 1
+    )
+    reports = JET.get_reports(rep)
+    isempty(reports) || error("runtime dispatch in a lag map's reverse pass: $rep")
+    println("JET: a lag map over a nested Derived walks back on one path")
+end
