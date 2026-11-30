@@ -336,11 +336,18 @@ end
 # A device CSR coupling gives each stratum its own row, so the rows run as
 # one loop with no shared writes. Another device sparse form is converted
 # to CSR when the recurrence is built, through the array package's own
-# conversion.
+# conversion, and a form with no such conversion is refused.
 CR._stored_coupling(C::AbstractGPUSparseMatrixCSR) = C
 function CR._stored_coupling(C::AbstractGPUSparseMatrix)
     T = typeof(C)
-    return hasmethod(csr_type, Tuple{Type{T}}) ? csr_type(T)(C) : C
+    hasmethod(csr_type, Tuple{Type{T}}) || throw(
+        ArgumentError(
+            "a device sparse coupling of type $(nameof(T)) has no " *
+                "conversion to CSR form; convert it to the device's CSR " *
+                "sparse matrix before building the recurrence"
+        )
+    )
+    return csr_type(T)(C)
 end
 function CR.forward!(
         C::AbstractGPUSparseMatrixCSR, ::Pressure, q::AnyGPUArray, p, t

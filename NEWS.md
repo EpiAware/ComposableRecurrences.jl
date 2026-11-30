@@ -26,6 +26,8 @@
 - A call on device arrays (GPU arrays, such as `CuArray` or `JLArray`) whose kernel, coupling, modifier parameters, gain or add input, or resumed state holds a host array is now an `ArgumentError`.
   Before, such a call ran its strata loops with the host arrays inside device kernels, which works on JLArrays but not on a GPU.
   To migrate, move kernels and parameters to the device first, for example with `Adapt.adapt(CuArray, r)`, which moves every parameter of an operator `r`, or `Recurrence(cu(g))`.
+- A device sparse coupling in a form its array package cannot convert to CSR, such as COO or BSR, is an `ArgumentError` when the `Recurrence` is built.
+  To migrate, convert the coupling to the device's CSR sparse matrix first.
 
 - ForwardDiff is a weak dependency.
   A gradient through the local derivative of a coupling, modifier, depletion form or `Transform` without its own `pullback!` or `derivative` needs `using ForwardDiff`, and without it throws an `ArgumentError` that says so ([adjoints and backends][adjoints]).

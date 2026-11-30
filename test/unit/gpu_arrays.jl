@@ -557,6 +557,27 @@ end
     @test_throws "is a host array" r(x; history = h)
 end
 
+@testitem "JLArrays: a device sparse coupling with no conversion to CSR is an error" begin
+    using ComposableRecurrences, JLArrays
+    using GPUArrays: AbstractGPUSparseMatrixBSR, AbstractGPUSparseMatrixCOO
+    # JLArrays has only CSC and CSR device sparse matrices, so stubs with no
+    # `csr_type` stand in for the COO and BSR forms of a GPU array package.
+    struct StubSparseCOO <: AbstractGPUSparseMatrixCOO{Float64, Int} end
+    struct StubSparseBSR <: AbstractGPUSparseMatrixBSR{Float64, Int} end
+    Base.size(::Union{StubSparseCOO, StubSparseBSR}) = (2, 2)
+    g = JLArray([0.5, 0.5])
+    for C in (StubSparseCOO(), StubSparseBSR())
+        err = try
+            Recurrence(g; coupling = C)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin(string(nameof(typeof(C))), err.msg)
+        @test occursin("CSR", err.msg)
+    end
+end
+
 @testitem "JLArrays: coefficients from change points refuse a device" begin
     using ComposableRecurrences, JLArrays, Adapt
     using ComposableRecurrences: Transform, Primary
