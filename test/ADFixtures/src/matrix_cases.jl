@@ -2050,8 +2050,8 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         Y = wrap(r)(; history = zeros(T, 3, 1), stop = n)
         return BVDPort.occupancy_outputs(Y, κ)
     end
-    # The backend's kernels take arrays: a view is copied, and an array
-    # passed on, as a copy costs a Mooncake gradient about 3 µs an input.
+    # The backend's kernels take arrays: a view is copied, and an array is
+    # passed on without a copy, which a gradient would also differentiate.
     _occ_array(x::Vector) = x
     _occ_array(x) = collect(x)
     function _bvd_occupancy_hand(kernel)
@@ -2068,17 +2068,25 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         p = [1.1 + _noise(d, seed) for d in 1:L]
         return p ./ sum(p)
     end
-    # The kernel case's loss: the inputs copied out of `θ` and the outputs
-    # weighted, each with a Mooncake rule, so Mooncake differentiates only
-    # the kernel between them. The loss costs about 3.5 µs a call at T 200,
-    # against 28 µs for the slices and dots of `bvd_occupancy`'s, beside the
-    # backend's rule's 5 µs. Other backends differentiate the plain methods.
+    # Mooncake rules for the kernel case's loss, its inputs copied out of
+    # `θ` and its outputs weighted, so its arms time the kernels rather than
+    # the loss around them. Other backends differentiate the plain methods.
     _occ_blocks(T) = (
         1:T, (T + 1):(2T), (2T + 1):(3T), (3T + 1):(4T), (4T + 1):(5T),
         (5T + 1):(5T + 1), (5T + 2):(6T + 1),
     )
     _occ_inputs(θ, T) = map(r -> θ[r], _occ_blocks(T))
     _occ_score(W, ys...) = sum(k -> dot(view(W, k, :), ys[k]), 1:length(ys))
+    # The kernel case's loss, with the weights `W` one row per output.
+    function _occ_kernel_loss(run, wrap, W, T)
+        return function (θ)
+            A_bvd, A_bg, deaths, recover, ruleout, κ, h = _occ_inputs(θ, T)
+            y = run(wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h)
+            return _occ_score(
+                W, y.demand, y.O_bvd, y.O_conf, y.O_susp, y.abscond
+            )
+        end
+    end
     Mooncake.@is_primitive(
         Mooncake.MinimalCtx, Tuple{typeof(_occ_inputs), Vector{Float64}, Int}
     )
@@ -2134,50 +2142,37 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         return function (wrap, z::Size)
             (; T) = z
             # One weight vector per output, built outside the loss, and `dot`
-            # rather than a broadcast sum: at T 220 Mooncake's loss overhead
-            # is about 38 µs a call this way against 96 µs with row slices
-            # and broadcast sums, beside the backend's rule's 8 µs.
+            # rather than a broadcast sum, which Mooncake differentiates
+            # faster than row slices and broadcast sums.
             Wm = _weights(5, T)
+            kernel && return _occ_kernel_loss(run, wrap, Wm, T), _occ_theta(T)
             W1, W2, W3, W4, W5 = (Wm[k, :] for k in 1:5)
-            f = if kernel
-                function (θ)
-                    A_bvd, A_bg, deaths, recover, ruleout, κ, h =
-                        _occ_inputs(θ, T)
-                    y = run(
-                        wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h
-                    )
-                    return _occ_score(
-                        Wm, y.demand, y.O_bvd, y.O_conf, y.O_susp, y.abscond
-                    )
-                end
-            else
-                function (θ)
-                    A_bvd, A_bg, deaths, recover, ruleout, κ, h = _unpack(
-                        θ, (T,), (T,), (T,), (T,), (T,), (1,), (T,)
-                    )
-                    y = run(
-                        wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h
-                    )
-                    return dot(W1, y.demand) + dot(W2, y.O_bvd) +
-                        dot(W3, y.O_conf) + dot(W4, y.O_susp) +
-                        dot(W5, y.abscond)
-                end
+            f = function (θ)
+                A_bvd, A_bg, deaths, recover, ruleout, κ, h = _unpack(
+                    θ, (T,), (T,), (T,), (T,), (T,), (1,), (T,)
+                )
+                y = run(wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h)
+                return dot(W1, y.demand) + dot(W2, y.O_bvd) + dot(W3, y.O_conf) +
+                    dot(W4, y.O_susp) + dot(W5, y.abscond)
             end
-            # Names apart from the loss's own, so its closure captures none of
-            # them: a captured variable assigned after it is boxed, and Enzyme
-            # cannot prove the box read-only.
-            days = 1:T
-            A0 = @. 20 * exp(-((days - T / 2) / 20)^2) + 0.5
-            B0 = @. 30 * exp(-((days - T / 2) / 30)^2) + 2.0
-            θ = _flat(
-                A0, B0,
-                BVDRef.convolve_delay(0.3 .* A0, _occ_delay(15, 41)),
-                BVDRef.convolve_delay(0.5 .* A0, _occ_delay(20, 42)),
-                BVDRef.convolve_delay(0.8 .* B0, _occ_delay(8, 43)), [0.02],
-                @. 0.1 + 0.3 * abs(sin(days / 7))
-            )
-            return f, θ
+            return f, _occ_theta(T)
         end
+    end
+    # The inputs, built apart from the loss so its closure captures none of
+    # their names: a captured variable assigned after it is boxed, and Enzyme
+    # cannot prove the box read-only.
+    function _occ_theta(T)
+        days = 1:T
+        A0 = @. 20 * exp(-((days - T / 2) / 20)^2) + 0.5
+        B0 = @. 30 * exp(-((days - T / 2) / 30)^2) + 2.0
+        θ = _flat(
+            A0, B0,
+            BVDRef.convolve_delay(0.3 .* A0, _occ_delay(15, 41)),
+            BVDRef.convolve_delay(0.5 .* A0, _occ_delay(20, 42)),
+            BVDRef.convolve_delay(0.8 .* B0, _occ_delay(8, 43)), [0.02],
+            @. 0.1 + 0.3 * abs(sin(days / 7))
+        )
+        return θ
     end
     push!(
         CASES,
