@@ -2129,15 +2129,20 @@ push!(
 
 # The growth rate of a renewal from its reproduction number and generation
 # interval. It is a solve with no rule: every backend takes plain AD through
-# one Newton step from the root, which carries the implicit derivative.
+# one Newton step from the root, which carries the implicit derivative. The
+# interval is `exp` of its slice of `θ`, so it keeps a positive sum at any
+# input, the zeros a backend is prepared at included.
 function _growth_rate(w, θ)
-    logR, g = _unpack(θ, (1,), (L,))
-    return ComposableRecurrences.growth_rate(exp(only(logR)), g)^2
+    logR, logg = _unpack(θ, (1,), (L,))
+    return ComposableRecurrences.growth_rate(exp(only(logR)), exp.(logg))^2
 end
 
 push!(
     _SCENARIOS,
-    ("Growth rate from a reproduction number", _growth_rate, () -> _flat([log(1.6)], G0)),
+    (
+        "Growth rate from a reproduction number", _growth_rate,
+        () -> _flat([log(1.6)], log.(G0)),
+    ),
 )
 
 # The same over windows given by their first and last times: a gap, two
