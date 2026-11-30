@@ -2318,6 +2318,9 @@ const _PROBES = Dict{Symbol, Function}(
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a reproduction number" => (:growth_rate,),
     "Recurrence grouped totals (Allocate)" => (:Allocate,),
+    "Recurrence gain and add as parameters (Allocate)" => (:_ParamInput,),
+    "Recurrence renewal with its gain as a parameter" => (:_ParamInput,),
+    "Recurrence one-lag scan with its gain as a parameter" => (:_ParamInput,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
     "Recurrence grouped totals with time-varying imports (Allocate)" =>
