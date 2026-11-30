@@ -369,7 +369,7 @@ function _primal(c::Convolution, x, gain, add, history, start, stop)
     Tp, S, m, stop = _check_conv(kernel, x, gain, add, history, start, stop)
     if _fft_path(_method(c), kernel, Tp, x, stop - start + 1)
         Y = first(_fft_buffers(Tp, kernel, x, history, m, S, start, stop, gain, add))
-        return _finish(Y, x, gain, add, start)
+        return _finish_owned(Y, x, gain, add, start)
     end
     if _in_layout(Tp, kernel, x, history, start)
         Y = first(_layout_sums(Tp, kernel, x, stop))
@@ -399,7 +399,7 @@ function _convolve_public(
         ::_Buffered, ::Type{Tp}, kernel, x, gain, add, history, m, S, start, stop
     ) where {Tp}
     Y, _, _ = _conv_buffers(Tp, kernel, x, history, m, S, start, stop)
-    return _finish(Y, x, gain, add, start)
+    return _finish_owned(Y, x, gain, add, start)
 end
 function _convolve_public(
         ::_Gathered, ::Type{Tp}, kernel, x, gain, add, history, m, S, start, stop
@@ -792,11 +792,21 @@ function _finish(Y, x, gain, add, start)
     _unscaled(gain, add) && return _public(Y, axes(Y, 1), x)
     return _scaled_public(Y, x, gain, add, start)
 end
+# The same for a `Y` no one reads afterwards, so not the reverse pass's
+# cached one: a vector output is `Y`'s one column, scaled in place.
+_finish_owned(Y, x, gain, add, start) = _finish(Y, x, gain, add, start)
+function _finish_owned(Y::Matrix, x::AbstractVector, gain, add, start)
+    out = vec(Y)
+    _unscaled(gain, add) && return out
+    return _affine_column!(out, Y, gain, add, start)
+end
 function _scaled_public(Y::Array, x::AbstractVector, gain, add, start)
-    out = similar(Y, size(Y, 1))
-    @inbounds for j in eachindex(out)
-        t = start + j - 1
-        out[j] = _affine(gain, add, 1, t, Y[j, 1])
+    return _affine_column!(similar(Y, size(Y, 1)), Y, gain, add, start)
+end
+# Column 1 of `Y` scaled and shifted into `out`, which may share its memory.
+function _affine_column!(out, Y, gain, add, start)
+    @inbounds for j in axes(Y, 1)
+        out[j] = _affine(gain, add, 1, start + j - 1, Y[j, 1])
     end
     return out
 end

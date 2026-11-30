@@ -784,3 +784,30 @@ end
     CR.pullback!(grads, sp, CR.Run(), cache)
     @test M == vcat(W[1:1, :], zeros(1, 8))
 end
+
+@testitem "Convolution: a plain call returns its buffer's column" begin
+    using ComposableRecurrences, FFTW
+    CR = ComposableRecurrences
+    g, h, x = [0.0, 0.5, 0.3, 0.2], [1.0, 2.0, 3.0], collect(1.0:12.0)
+    gain, add = collect(0.5:0.5:6.0), collect(12.0:-1.0:1.0)
+    for method in (CR.Direct(), CR.FFTMethod())
+        c = Convolution(g; method)
+        # Against the copy the public layout makes, with and without the
+        # affine and from a late start.
+        Y = first(CR._conv_buffers(Float64, c.kernel, x, h, 3, 1, 1, 12))
+        @test c(x; history = h) ≈ CR._finish(Y, x, true, nothing, 1)
+        for (start, s) in ((1, 1:12), (4, 4:12))
+            Y = first(
+                CR._conv_buffers(Float64, c.kernel, x, h, 3, 1, start, 12)
+            )
+            ref = CR._finish(Y, x, gain, add, start)
+            @test c(x; gain, add, history = h, start) ≈ ref
+            @test ref ≈ gain[s] .* Y[:, 1] .+ add[s]
+        end
+    end
+    # No output copy beyond the input and lag-sum buffers.
+    c, xl = Convolution(g), rand(200)
+    call(c, x, h) = @allocated c(x; history = h)
+    call(c, xl, h)
+    @test call(c, xl, h) < sizeof(Float64) * (2 * length(xl) + length(h)) + 512
+end
