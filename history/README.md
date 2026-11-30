@@ -1,6 +1,6 @@
 # ComposableRecurrences.jl benchmark history
 
-Revisions: v0.1.0,b78b8be27c0595f6c97e1eea22990853180b37a7
+Revisions: v0.1.0,6dd32b05a068391cbe427df66efe6df661c7f5ba
 
 See `table.md` for the ratio summary and the PNG
 files in this folder for per-benchmark timelines.
