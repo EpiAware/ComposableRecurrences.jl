@@ -584,6 +584,27 @@ _strata_at(x::AbstractVector, τ, ks) = _traced(x)[τ]
 function _strata_at(x::AbstractMatrix, τ, ks)
     return vec(Reactant.Ops.dynamic_slice(_traced(x), [first(ks), τ], [length(ks), 1]))
 end
+# A parameter gain or add read for the strata `ks` at step `τ`.
+const _ParamInput = Union{
+    PerStratum, TimeVarying, ComposableRecurrences.Derived,
+    ComposableRecurrences.Gather,
+}
+_strata_at(x::_ParamInput, τ, ks) = _rows_at(x, τ, ks)
+# The same at any rows, as a `Gather` reads its source.
+_rows_at(x::Real, τ, rows) = x
+_rows_at(x::AbstractVector, τ, rows) = _traced(x)[τ]
+_rows_at(x::AbstractMatrix, τ, rows::AbstractUnitRange) = _strata_at(x, τ, rows)
+function _rows_at(x::AbstractMatrix, τ, rows)
+    n = size(x, 1)
+    return vec(Reactant.Ops.dynamic_slice(_traced(x), [1, τ], [n, 1]))[rows]
+end
+_rows_at(x::PerStratum, τ, rows) = _traced(x.x)[rows]
+_rows_at(x::TimeVarying{<:Any, <:AbstractVector}, τ, rows) = _rows_at(x.x, τ, rows)
+_rows_at(x::TimeVarying{<:Any, <:PerStratum}, τ, rows) = _rows_at(x.x.x, τ, rows)
+function _rows_at(x::ComposableRecurrences.Derived, τ, rows)
+    return x.f.(map(a -> _rows_at(a, τ, rows), x.args)...)
+end
+_rows_at(x::ComposableRecurrences.Gather, τ, rows) = _rows_at(x.p, τ, x.rows[rows])
 _coefs(C::UniformScaling, ks) = C.λ
 _coefs(C::Diagonal, ks) = _traced(C.diag)[ks]
 

@@ -254,6 +254,22 @@ function _scan_param_gain(w, θ)
     return sum(W1 .* log.(y))
 end
 
+# Strata with a gain per stratum and an add read from a per-group force,
+# itself a `Derived`, by each stratum of its group, as parameters, with no
+# modifiers, so the traced step of Reactant reads them too.
+const GATHER_ROWS = [1, 1, 2]
+function _param_gather(w, θ)
+    g, logh, logσ, logf = _unpack(θ, (L,), (S, L), (S,), (2, T))
+    σ = PerStratum(logσ)
+    force = Derived(exp, TimeVarying(PerStratum(logf)))
+    f = ComposableRecurrences.Gather(force, GATHER_ROWS)
+    add = Derived(_gain_times, σ, f)
+    y = w(Recurrence(g))(
+        Derived(exp, σ); history = exp.(logh), add, stop = T
+    )
+    return sum(WS .* log.(y))
+end
+
 function _renewal_strata(w, θ)
     g, K, logh, logR = _unpack(θ, (L,), (S, S), (S, L), (S, T))
     dep = depletion(PerStratum(POP); form = ComposableRecurrences.Floor())
@@ -1571,6 +1587,14 @@ const _SCENARIOS = [
         () -> _flat([0.0], LOGR[1, :]),
     ),
     (
+        "Recurrence gain per stratum and add read per group (Gather)",
+        _param_gather,
+        () -> _flat(
+            G0, fill(log(5.0), S, L), [0.1, -0.1, 0.05],
+            [log(0.5 + 0.1 * p) + 0.05 * sin(t) for p in 1:2, t in 1:T]
+        ),
+    ),
+    (
         "Recurrence strata, coupling and depletion", _renewal_strata,
         () -> _flat(G0, K0, fill(log(5.0), S, L), LOGR),
     ),
@@ -2321,6 +2345,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence gain and add as parameters (Allocate)" => (:_ParamInput,),
     "Recurrence renewal with its gain as a parameter" => (:_ParamInput,),
     "Recurrence one-lag scan with its gain as a parameter" => (:_ParamInput,),
+    "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
     "Recurrence grouped totals with time-varying imports (Allocate)" =>
@@ -3226,12 +3251,6 @@ end
 # `test/reactant/` runs the scenarios without their twins, so only the
 # scenario names are listed.
 const REACTANT_BROKEN = Dict(
-    # The traced step reads a gain or add given as an array or a number;
-    # with a modifier the step runs on the host, which reads a parameter.
-    "a gain given as a parameter on the traced step" => [
-        "Recurrence renewal with its gain as a parameter",
-        "Recurrence one-lag scan with its gain as a parameter",
-    ],
     # The modifier is a user's, written with `if` on its values, which a
     # traced comparison cannot drive; written with `ifelse` it would trace.
     "a user modifier branches with `if` on a traced value" => [
