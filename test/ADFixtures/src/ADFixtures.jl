@@ -234,6 +234,21 @@ function _renewal(w, θ)
     return sum(W1 .* log.(y))
 end
 
+# The renewal with its gain given as a parameter, read in the step loop, on
+# the buffer run and on the one-lag scan.
+function _renewal_param_gain(w, θ)
+    g, logh, logR = _unpack(θ, (L,), (L,), (T,))
+    gain = Derived(exp, TimeVarying(logR))
+    y = w(Recurrence(g))(gain; history = exp.(logh), stop = T)
+    return sum(W1 .* log.(y))
+end
+function _scan_param_gain(w, θ)
+    logh, logR = _unpack(θ, (1,), (T,))
+    gain = Derived(exp, TimeVarying(logR))
+    y = w(Recurrence([0.9]))(gain; history = exp.(logh), stop = T)
+    return sum(W1 .* log.(y))
+end
+
 function _renewal_strata(w, θ)
     g, K, logh, logR = _unpack(θ, (L,), (S, S), (S, L), (S, T))
     dep = depletion(PerStratum(POP); form = ComposableRecurrences.Floor())
@@ -1542,6 +1557,14 @@ gradient_rtol(precision::Symbol) =
 # `test_adjoint`.
 const _SCENARIOS = [
     ("Recurrence renewal", _renewal, () -> _flat(G0, zeros(L), LOGR[1, :])),
+    (
+        "Recurrence renewal with its gain as a parameter", _renewal_param_gain,
+        () -> _flat(G0, zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence one-lag scan with its gain as a parameter", _scan_param_gain,
+        () -> _flat([0.0], LOGR[1, :]),
+    ),
     (
         "Recurrence strata, coupling and depletion", _renewal_strata,
         () -> _flat(G0, K0, fill(log(5.0), S, L), LOGR),
