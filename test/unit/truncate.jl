@@ -63,7 +63,7 @@ end
         ȳ, s̄ = 0.7, -0.3
         κ̄ = Ref(0.0)
         grads = (; piece = (; κ = κ̄), v = ȳ, s = s̄)
-        back = CR._draw_back(grads, form(κ), v, s, 100.0)
+        back = CR._form_pullback(grads, form(κ), v, s, 100.0)
         expected = transpose(J) * [ȳ, s̄]
         @test collect(back) ≈ expected[1:3]
         κ === nothing || @test κ̄[] ≈ expected[4] atol = 1.0e-12

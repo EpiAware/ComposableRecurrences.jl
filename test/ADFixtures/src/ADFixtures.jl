@@ -36,6 +36,9 @@ export scenarios, backends, broken_scenario_names,
 # every role, with a pointwise modifier's step on stratum `k`'s scalars
 # returning `(v′, s′)`, so each user type here defines that method there.
 const IN_PLACE = isdefined(ComposableRecurrences, :forward!)
+# Whether a pointwise or blockwise modifier is written as a pure step,
+# `step(m, θ, v, s)`, which the rule differentiates locally.
+const PURE_STEP = isdefined(ComposableRecurrences, :step_pullback)
 
 # A `Depletion` with a form and a starting pool, spelled as the loaded release
 # takes it: as a draw and flows since `Depletion` took its pieces, with the
@@ -180,14 +183,23 @@ the scalar field is differentiated.
 struct ScalarDepletion{T}
     N::T
 end
-@in_place function ComposableRecurrences.forward!(
-        m::ScalarDepletion, ::ComposableRecurrences.Init, s, history
-    )
-    fill!(s, m.N)
-    return nothing
+if PURE_STEP
+    ComposableRecurrences.init(::ScalarDepletion, θ, history) = θ.N
+    function ComposableRecurrences.step(::ScalarDepletion, θ, v, s)
+        v′ = max(s / θ.N, 1.0e-6) * v
+        return v′, s - v′
+    end
+else
+    @in_place function ComposableRecurrences.forward!(
+            m::ScalarDepletion, ::ComposableRecurrences.Init, s, history
+        )
+        fill!(s, m.N)
+        return nothing
+    end
 end
 @pointwise ScalarDepletion
-if IN_PLACE
+if PURE_STEP
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::ScalarDepletion, ::ComposableRecurrences.Step, v, s, t
         )
@@ -1441,7 +1453,25 @@ end
 struct AddMeanHand{A}
     a::A
 end
-if IN_PLACE && isdefined(ComposableRecurrences, :blocks)
+if PURE_STEP
+    # With `total = s₁ + v` and `n = s₂ + 1` before the step, it gives
+    # `v′ = v + a total / n`, `s₁′ = total` and `s₂′ = n`.
+    for M in (AddMean, AddMeanHand)
+        @eval begin
+            CR.blocks(::$M) = (1, 2)
+            function CR.step(::$M, θ, v, s)
+                total, n = s[1] + v[1], s[2] + 1
+                return (v[1] + θ.a * total / n,), (total, n)
+            end
+        end
+    end
+    function CR.step_pullback(::AddMeanHand, θ, v, s, v̄, s̄)
+        total, n = s[1] + v[1], s[2] + 1
+        total̄ = s̄[1] + v̄[1] * θ.a / n
+        return (v̄[1] + total̄,), (total̄, s̄[2] - v̄[1] * θ.a * total / n^2),
+            (; a = v̄[1] * total / n)
+    end
+elseif IN_PLACE && isdefined(ComposableRecurrences, :blocks)
     for M in (AddMean, AddMeanHand)
         @eval begin
             CR.blocks(::$M) = (1, 2)
@@ -2325,7 +2355,16 @@ A scenario that needs a feature newer than the oldest of those lists it in
 `_REQUIRES`, and is left out where the loaded version lacks it.
 """
 supports(features::Symbol...) = all(_supports, features)
+# Names of the local derivative before the pure step, which scenarios of
+# that time still list: the pure step covers what each stood for.
+const _BEFORE_PURE_STEP = (
+    :_local_pressure!, :_read_pullback, :_block_local_back, :_reads_fewer,
+    :_StepDuals, :_local_pullback, :_scalar_pullback, :_value_pullback,
+    :_jacobian_pullback, :_local_step!, :_step_duals, :_local_form_pullback,
+    :_init_jacobian, :_check_rebuild, :_rebuild_scalar, :_param_tuple,
+)
 function _supports(feature::Symbol)
+    PURE_STEP && feature in _BEFORE_PURE_STEP && return true
     haskey(_PROBES, feature) && return _PROBES[feature]()
     return isdefined(ComposableRecurrences, feature)
 end
@@ -2383,6 +2422,7 @@ const _PROBES = Dict{Symbol, Function}(
     ),
     # Local derivatives whose dual numbers compare by value.
     :local_ties => function ()
+        isdefined(ComposableRecurrences, :_LocalTag) && return true
         ext = Base.get_extension(
             ComposableRecurrences, :ComposableRecurrencesForwardDiffExt
         )
@@ -2556,7 +2596,13 @@ struct Pool{N}
     N::N
 end
 @pointwise Pool
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.init(::Pool, θ, history) = θ.N
+    function ComposableRecurrences.step(::Pool, θ, v, s)
+        x = min(v, s)
+        return x, s - x
+    end
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::Pool, ::ComposableRecurrences.Init, s, history
         )
@@ -2582,7 +2628,11 @@ struct StrataCap{K, B}
     β::B
 end
 @pointwise StrataCap
-if IN_PLACE
+if PURE_STEP
+    function ComposableRecurrences.step(::StrataCap, θ, v, s)
+        return θ.β * v * θ.κ / (θ.κ + v), s
+    end
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::StrataCap, ::ComposableRecurrences.Step, v, s, t
         )

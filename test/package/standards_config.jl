@@ -135,7 +135,7 @@ const ONE_HOME = (
     ),
     "adjoint-routing" => (
         "docs/src/explanation/adjoints-and-backends.md",
-        ("local ForwardDiff step", "ConstructionBase.constructorof"),
+        ("one evaluation of `step` on dual numbers",),
     ),
     "adjoint-backends" => (
         "docs/src/explanation/adjoints-and-backends.md",

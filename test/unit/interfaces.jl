@@ -397,77 +397,6 @@ end
     end
 end
 
-@testitem "Interfaces: a pointwise Init writes each stratum's state from that stratum" begin
-    using ComposableRecurrences, Interfaces
-    CR = ComposableRecurrences
-    # Each stratum's state from its own parameter entry and history row
-    # passes; one from the whole history, or from a parameter read at a
-    # time other than 1, fails.
-    struct Start{N}
-        N::N
-    end
-    struct Total end
-    struct Later{N}
-        N::N
-    end
-    for M in (Start, Total, Later)
-        @eval CR.blocks(::$M) = (1, 1)
-    end
-    function CR.forward!(m::Start, ::CR.Init, s, history)
-        for k in eachindex(s)
-            s[k] = CR.param(m.N, k, 1) + history[k, end]
-        end
-        return nothing
-    end
-    CR.forward!(::Total, ::CR.Init, s, history) = (s .= sum(history); nothing)
-    function CR.forward!(m::Later, ::CR.Init, s, history)
-        for k in eachindex(s)
-            s[k] = CR.param(m.N, k, 2)
-        end
-        return nothing
-    end
-    args = (zeros(3), [1.0 2.0; 3.0 4.0; 5.0 6.0])
-    obj(m) = Interfaces.Arguments(; piece = m, role = CR.Init(), args)
-    pw = CR.PieceInterface{(:pointwise,)}
-    @test Interfaces.test(pw, Start, (obj(Start(PerStratum([1.0, 2.0, 3.0]))),); show = false)
-    @test Interfaces.test(pw, Start, (obj(Start(0.5)),); show = false)
-    @test !Interfaces.test(pw, Total, (obj(Total()),); show = false)
-    tv = TimeVarying([1.0, 2.0, 3.0])
-    @test !Interfaces.test(pw, Later, (obj(Later(tv)),); show = false)
-    # A modifier that cannot be rebuilt from its parameters is checked as
-    # it is, on the history alone.
-    struct Fixed{N}
-        N::N
-        Fixed(; N) = new{typeof(N)}(N)
-    end
-    CR.blocks(::Fixed) = (1, 1)
-    function CR.forward!(m::Fixed, ::CR.Init, s, history)
-        for k in eachindex(s)
-            s[k] = CR.param(m.N, k, 1) + history[k, end]
-        end
-        return nothing
-    end
-    fixed = Fixed(; N = PerStratum([1.0, 2.0, 3.0]))
-    @test CR._at_stratum(fixed, 2) === fixed
-    @test Interfaces.test(pw, Fixed, (obj(fixed),); show = false)
-    # Without a history, only the parameters are checked.
-    struct NoHistory{N}
-        N::N
-    end
-    CR.blocks(::NoHistory) = (1, 1)
-    function CR.forward!(m::NoHistory, ::CR.Init, s, history)
-        for k in eachindex(s)
-            s[k] = CR.param(m.N, k, 1)
-        end
-        return nothing
-    end
-    bare = Interfaces.Arguments(;
-        piece = NoHistory(PerStratum([1.0, 2.0, 3.0])), role = CR.Init(),
-        args = (zeros(3), nothing)
-    )
-    @test Interfaces.test(pw, NoHistory, (bare,); show = false)
-end
-
 @testitem "Interfaces: a pointwise step that broadcasts a per-stratum field fails" begin
     using ComposableRecurrences, Interfaces
     CR = ComposableRecurrences
@@ -597,15 +526,15 @@ end
         @test (v[2], s[2]) == CR._step(m, 3.0, 60.0, 1, 2)
         g = (; piece = nothing, v = [1.0, 1.0], s = [0.5, 0.5])
         CR.pullback!(g, m, CR.Step(), [2.0, 3.0], [70.0, 60.0], 1)
-        @test (g.v[2], g.s[2]) == CR._step_back(
+        @test (g.v[2], g.s[2]) == CR._step_pullback(
             (; piece = nothing, v = 1.0, s = 0.5), m, 3.0, 60.0, 1, 2
         )
     end
     grads = (; piece = (; θ = Ref(0.0)), v = 1.0, s = 0.5)
-    @test CR._step_back(grads, CR.Transform(+, 1.0), 2.0, 0.0, 1, 1) == (1.0, 0.5)
+    @test CR._step_pullback(grads, CR.Transform(+, 1.0), 2.0, 0.0, 1, 1) == (1.0, 0.5)
     @test grads.piece.θ[] == 1.0
     grads = (; piece = (; θ = (Ref(0.0), Ref(0.0))), v = 1.0, s = 0.0)
-    @test CR._step_back(grads, CR.Transform(clamp, 0.0, 1.0), 2.0, 0.0, 1, 1) == (0.0, 0.0)
+    @test CR._step_pullback(grads, CR.Transform(clamp, 0.0, 1.0), 2.0, 0.0, 1, 1) == (0.0, 0.0)
     @test grads.piece.θ[2][] == 1.0
     @test grads.piece.θ[1][] == 0.0
     # A form's public in-place step and pullback match its kernels; the
@@ -619,8 +548,8 @@ end
         g = (; piece = ᾱ, v = [1.0, 1.0], s = [0.5, 0.5], N = zeros(2))
         CR.pullback!(g, form, CR.Step(), [2.0, 3.0], [80.0, 1.5], 100.0)
         ᾱ1, ᾱ2 = (; α = Ref(0.0)), (; α = Ref(0.0))
-        CR._draw_back((; piece = ᾱ1, v = 1.0, s = 0.5), form, 2.0, 80.0, 100.0)
-        v̄, s̄, N̄ = CR._draw_back(
+        CR._form_pullback((; piece = ᾱ1, v = 1.0, s = 0.5), form, 2.0, 80.0, 100.0)
+        v̄, s̄, N̄ = CR._form_pullback(
             (; piece = ᾱ2, v = 1.0, s = 0.5), form, 3.0, 1.5, 100.0
         )
         @test (g.v[2], g.s[2], g.N[2], ᾱ.α[]) == (v̄, s̄, N̄, ᾱ1.α[] + ᾱ2.α[])
@@ -653,7 +582,7 @@ end
     @test CR.uses_adjoint(Halve(), CR.Step())
     @test CR._step(Halve(), 2.0, 1.0, 1, 3) == (1.0, 2.0)
     pointwise = (; piece = nothing, v = 1.0, s = 1.0)
-    @test CR._step_back(pointwise, Halve(), 2.0, 1.0, 1, 3) == (1.0, 1.0)
+    @test CR._step_pullback(pointwise, Halve(), 2.0, 1.0, 1, 3) == (1.0, 1.0)
     struct Swap end
     CR.blocks(::Swap) = (2, 0)
     function CR.forward!(::Swap, ::CR.Step, v::Tuple, s::Tuple, t, g)
@@ -682,7 +611,7 @@ end
     end
     @test CR._draw(Half(), 2.0, 5.0, 100.0) == (1.0, 4.0)
     form = (; piece = nothing, v = 1.0, s = 0.5)
-    @test CR._draw_back(form, Half(), 2.0, 5.0, 100.0) == (0.25, 0.5, 0.0)
+    @test CR._form_pullback(form, Half(), 2.0, 5.0, 100.0) == (0.25, 0.5, 0.0)
     # Copies, maps and broadcasts of a one-entry view are views of the same
     # entry.
     a = CR._At(Ref(2.0), 3)
@@ -727,7 +656,7 @@ end
     # A type made a modifier without a `forward!` for `Step()`, and not
     # blockwise, has no step to run.
     struct NoStep end
-    @test_throws "has no forward!(m, Step(), v, s, t)" CR.forward!(
+    @test_throws "has neither step(m, θ, v, s) nor forward!(m, Step(), v, s, t)" CR.forward!(
         NoStep(), CR.Step(), [1.0, 2.0], [0.0, 0.0], 1
     )
 end

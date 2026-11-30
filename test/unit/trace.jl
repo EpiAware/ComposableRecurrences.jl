@@ -400,13 +400,9 @@ end
     struct Smoothing{A}
         a::A
     end
-    CR.blocks(::Smoothing) = (1, 1)
-    function CR.forward!(m::Smoothing, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            s[k] = m.a * s[k] + (1 - m.a) * v[k]
-            v[k] = s[k]
-        end
-        return nothing
+    function CR.step(::Smoothing, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return s′, s′
     end
     CR.ntrace(::Smoothing, S) = 2S
     function CR.forward!(m::Smoothing, ::CR.Trace, r, v, s, v′, s′, t)
@@ -713,7 +709,7 @@ end
     end
     # A rebuild from the fields keeps the names.
     rebuilt = CR.ConstructionBase.constructorof(typeof(named))(
-        named.kernel, named.coupling, named.modifiers, named.rebuilds
+        named.kernel, named.coupling, named.modifiers
     )
     @test typeof(rebuilt) == typeof(named)
     # `forward` records the whole trace only, as the rule builds it.

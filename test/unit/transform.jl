@@ -192,11 +192,11 @@ end
     mirror() = (; f = (;), θ = (; r = (; x = zeros(S)), p = (; x = zeros(S))))
     m̄, m̄0 = mirror(), mirror()
     calls[] = 0
-    out = CR._step_back((; piece = m̄, v = 1.0, s = 0.0), m, 0.3, 0.0, 1, 2)
+    out = CR._step_pullback((; piece = m̄, v = 1.0, s = 0.0), m, 0.3, 0.0, 1, 2)
     @test calls[] == 1
     @test wrong[] == 0
     m0 = CR.Transform(nb, θ)
-    @test all(out .≈ CR._step_back((; piece = m̄0, v = 1.0, s = 0.0), m0, 0.3, 0.0, 1, 2))
+    @test all(out .≈ CR._step_pullback((; piece = m̄0, v = 1.0, s = 0.0), m0, 0.3, 0.0, 1, 2))
     @test m̄.θ.r.x ≈ m̄0.θ.r.x && m̄.θ.p.x ≈ m̄0.θ.p.x
 end
 
@@ -209,12 +209,12 @@ end
     @test eltype(y) == Float32
     m̄ = (; f = (;), θ = (; r = Ref(0.0f0), p = Ref(0.0f0)))
     grads = (; piece = m̄, v = 1.0f0, s = 0.0f0)
-    out = CR._step_back(grads, m, 0.3f0, 0.0f0, 1, 1)
+    out = CR._step_pullback(grads, m, 0.3f0, 0.0f0, 1, 1)
     @test out isa Tuple{Float32, Float32}
     @test m̄.θ.r[] isa Float32 && m̄.θ.r[] != 0
     # `CR` is a non-constant global here, so call through the module.
     function alloc(grads, m)
-        pb(grads, m) = ComposableRecurrences._step_back(grads, m, 0.3f0, 0.0f0, 1, 1)
+        pb(grads, m) = ComposableRecurrences._step_pullback(grads, m, 0.3f0, 0.0f0, 1, 1)
         pb(grads, m)
         return @allocated pb(grads, m)
     end
@@ -237,11 +237,11 @@ end
         a::T
     end
     (f::Scale)(v) = f.a * v
-    @test CR._local_derivative(CR.Transform(log1p))
-    @test CR._local_derivative(CR.Transform((v, θ) -> θ * v, 2.0))
-    @test !CR._local_derivative(CR.Transform(Scale(2.0)))
+    @test CR._step_rule(CR.Transform(log1p))
+    @test CR._step_rule(CR.Transform((v, θ) -> θ * v, 2.0))
+    @test !CR._step_rule(CR.Transform(Scale(2.0)))
     scaled(b) = v -> b * v
-    @test !CR._local_derivative(CR.Transform(scaled(0.3)))
+    @test !CR._step_rule(CR.Transform(scaled(0.3)))
     w = range(0.5, 2.0; length = 6)
     loss(a) = sum(
         w .* Recurrence([0.5, 0.5]; modifiers = (CR.Transform(Scale(a)),))(
@@ -283,7 +283,7 @@ end
         T = CR.param_eltype(m(r))
         θ̄ = (; r = Ref(zero(T)), p = Ref(zero(T)))
         grads = (; piece = (; θ = θ̄), v = 1.0, s = 0.0)
-        v̄, _ = CR._step_back(grads, m(r), 0.3, 0.0, 1, 1)
+        v̄, _ = CR._step_pullback(grads, m(r), 0.3, 0.0, 1, 1)
         return v̄, θ̄.p[]
     end
     ∂v(r) = ForwardDiff.derivative(v -> nb(v, (; r, p = 0.4)), 0.3)
@@ -306,12 +306,11 @@ end
     end
     (f::Shift)(v) = v + f.b
     grads = (; piece = nothing, v = 1.0, s = 0.0)
-    @test_throws "differentiated by the AD backend" CR._step_back(
-        grads, CR.Transform(Shift(0.5)), 0.3, 0.0, 1, 1
-    )
+    @test !CR._step_rule(CR.Transform(Shift(0.5)))
+    @test !CR.uses_adjoint(CR.Transform(Shift(0.5)), CR.Step())
     # Without a θ mirror only the value cotangent is returned.
     m = CR.Transform((v, θ) -> θ.a * v^2, (; a = 2.0))
-    @test CR._step_back(grads, m, 0.3, 0.0, 1, 1) == (1.2, 0.0)
+    @test CR._step_pullback(grads, m, 0.3, 0.0, 1, 1) == (1.2, 0.0)
     # Init has no parameters to pull back.
     @test CR.pullback!(grads, m, CR.Init(), zeros(2), ones(2, 1)) === nothing
 end
@@ -322,7 +321,6 @@ end
     # Each method runs on its own here, not only inlined into a caller.
     m = CR.Transform((v, θ) -> θ[1] * v^2 + θ[2], (2.0, 0.5))
     @test CR.ispointwise(m)
-    @test !CR._scalar_params(m)
     @test CR._forward_derivative(v -> v^2, 0.3, nothing) == (0.6, nothing)
     @test CR._forward_derivative((v, a) -> a * v^2, 0.3, 2.0) == (1.2, 0.09)
     # A Tuple of parameters keeps its form.
@@ -333,11 +331,12 @@ end
     @test ForwardDiff.value.(xs) == (0.3, 2.0)
     @test CR._transform_partials(xs[1] * xs[2], Val(2)) == (2.0, 0.3)
     θ̄ = (Ref(0.0), Ref(0.0))
-    @test CR._add_theta!(θ̄, m.θ, ∂θ, 2.0, 1, 1) === nothing
+    θ̄s = CR._theta_grads(∂θ, 2.0)
+    @test CR._add_theta!((; θ = θ̄), m, θ̄s, 1, 1) === nothing
     @test θ̄[1][] ≈ 0.18 && θ̄[2][] ≈ 2.0
     # The pullback with a Tuple of parameters.
     grads = (; piece = (; θ = (Ref(0.0), Ref(0.0))), v = 1.0, s = 0.0)
-    @test CR._step_back(grads, m, 0.3, 0.0, 1, 1)[1] ≈ 1.2
+    @test CR._step_pullback(grads, m, 0.3, 0.0, 1, 1)[1] ≈ 1.2
     @test grads.piece.θ[2][] ≈ 1.0
 end
 
@@ -366,39 +365,6 @@ end
     @test !rule(CR.Transform(Shift(0.1), PerStratum([1.0, 2.0])))
 end
 
-@testitem "Transform: maps with their own pullbacks need no dual numbers" begin
-    using ComposableRecurrences
-    CR = ComposableRecurrences
-    whys(m) = CR._dual_whys([0.5], CR.I, (m,))
-    # `clamp`, `+` without `b` and `*` take their own pullbacks, so a call
-    # without `ForwardDiff` still takes the rule.
-    @test isempty(whys(CR.Transform(clamp, 0.0, 2.0)))
-    @test isempty(whys(CR.Transform(clamp, 0.0, TimeVarying([1.0, 2.0]))))
-    @test isempty(whys(CR.Transform(+)))
-    # A map without a local rule takes the forward-mode derivative, which
-    # needs `ForwardDiff`.
-    @test length(whys(CR.Transform(^, 0.5))) == 1
-    @test length(whys(CR.Transform((v, θ) -> θ * v, 0.5))) == 1
-    # A map with a local rule needs none: the package's own for `*` and `+`,
-    # and a user's for a type they own.
-    @test isempty(whys(CR.Transform(*, 0.5)))
-    @test isempty(whys(CR.Transform(+, 0.5)))
-    struct Times end
-    (::Times)(v, θ) = θ * v
-    CR.pullback!(grads, ::Times, ::CR.Local, y, v, θ) = (θ, v)
-    @test isempty(whys(CR.Transform(Times(), 0.5)))
-    @test CR._wants_output(CR.Transform(Times(), 0.5))
-    @test !CR._wants_output(CR.Transform((v, θ) -> θ * v, 0.5))
-    # The reasons infer concretely when no modifier needs dual numbers, so a
-    # trimmed build resolves the call.
-    gain = CR.Transform(*, CR.Derived(exp, -0.01 * CR.Recent(7)))
-    ms = (gain, CR.Depletion(10.0))
-    @test isempty(whys(gain))
-    @test Base.return_types(
-        CR._dual_whys, (Vector{Float64}, typeof(CR.I), typeof(ms))
-    ) == [Vector{String}]
-end
-
 @testitem "Transform implements the role interface" begin
     using ComposableRecurrences, Interfaces
     CR = ComposableRecurrences
@@ -416,7 +382,6 @@ end
         )
         m = CR.Transform(*, γ(θ))
         @test CR._own_pullback(m)
-        @test !CR._needs_duals(m)
         c = ModifierChecks.check_pullback(θ -> CR.Transform(*, γ(θ)), θ, v, s, t)
         @test c.v && c.s && c.θ
         @test any(!iszero, c.θ̄)
