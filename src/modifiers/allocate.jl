@@ -424,7 +424,7 @@ function pullback!(
                 "device; read them on the host"
         )
     )
-    u, h = _spilled_and_pattern(nothing, spill, pattern, v, t)
+    u, h = _spilled_and_pattern(_field(grads, :after), spill, pattern, v, t)
     ū = spill === nothing ? grads.v : view(s̄′, 1:S)
     h̄ = view(s̄′, (n - S + 1):n)
     T̄ = cotangent(grads.piece, :total)
