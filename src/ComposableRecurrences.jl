@@ -95,7 +95,7 @@ include("docstrings.jl")
 
 export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 
-public Derived, Recent, Depletion, Flow, Share, Split, Redistribute,
+public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Allocate, Transform, Hazard, Floor, Truncate,
     Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
     Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
@@ -143,6 +143,8 @@ include("parameters/derived.jl")
 include("parameters/recent.jl")
 # `TimeVarying` coefficients given by change points.
 include("parameters/piecewise.jl")
+# A parameter read at another row, such as a value given per group.
+include("parameters/gather.jl")
 
 # depletion: `Depletion` forms, flows and pools.
 # Depletion forms that draw up to what the pool holds.

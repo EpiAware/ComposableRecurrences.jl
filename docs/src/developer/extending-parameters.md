@@ -21,7 +21,7 @@ const CR = ComposableRecurrences
 
 The whole mirror, or any entry, is `nothing` when the backend holds it constant.
 Read an entry with [`cotangent`](@ref ComposableRecurrences.cotangent), which returns `nothing` for such a field, and add to it with [`add_cotangent!`](@ref ComposableRecurrences.add_cotangent!), which skips `nothing`.
-For a modifier parameter, use `param` and `add_param!` instead, which accept every parameter form, including [`Derived`](@ref ComposableRecurrences.Derived) and [`Recent`](@ref ComposableRecurrences.Recent).
+For a modifier parameter, use `param` and `add_param!` instead, which accept every parameter form, including [`Derived`](@ref ComposableRecurrences.Derived), [`Gather`](@ref ComposableRecurrences.Gather) and [`Recent`](@ref ComposableRecurrences.Recent).
 Call `add_param!` for every parameter, even with a `nothing` mirror, as a `Recent` parameter still sends its cotangent to the outputs it read.
 
 ## [A per-stratum parameter](@id extending-param)

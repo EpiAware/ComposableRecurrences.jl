@@ -48,12 +48,13 @@ per_step = Recurrence(TimeVarying([g .* (1 + 0.05t) for t in 1:10]))
 Data are not slots and are not wrapped; their shapes are in [Data shapes](@ref explanation-data-shapes).
 Each slot accepts its own set of wrappers.
 
-| Slot | Bare | [`PerStratum`](@ref) | [`TimeVarying`](@ref) | [`Pairwise`](@ref) | `Pairwise` routes | [`Derived`](@ref ComposableRecurrences.Derived) | [`Recent`](@ref ComposableRecurrences.Recent) |
-|---|---|---|---|---|---|---|---|
-| `Recurrence` kernel | lags | yes | yes | yes | yes | in `TimeVarying(d, Primary())` | no |
-| `Convolution` kernel | lags | yes | yes | no | no | in `TimeVarying(d, Primary())` | no |
-| coupling | `S × S` or `λI`; `S × S × T` read as `TimeVarying` | no | yes | no | no | no | no |
-| modifier parameter | one value; `S × T` read as `TimeVarying(PerStratum(x))` | yes | yes | no | no | yes | yes |
+| Slot | Bare | [`PerStratum`](@ref) | [`TimeVarying`](@ref) | [`Pairwise`](@ref) | `Pairwise` routes | [`Derived`](@ref ComposableRecurrences.Derived) | [`Recent`](@ref ComposableRecurrences.Recent) | [`Gather`](@ref ComposableRecurrences.Gather) |
+|---|---|---|---|---|---|---|---|---|
+| `Recurrence` kernel | lags | yes | yes | yes | yes | in `TimeVarying(d, Primary())` | no | no |
+| `Convolution` kernel | lags | yes | yes | no | no | in `TimeVarying(d, Primary())` | no | no |
+| coupling | `S × S` or `λI`; `S × S × T` read as `TimeVarying` | no | yes | no | no | no | no | no |
+| modifier parameter | one value; `S × T` read as `TimeVarying(PerStratum(x))` | yes | yes | no | no | yes | yes | yes |
+| `Recurrence` gain and add | one value, length `T` or `S × T` | yes | yes | no | no | yes | no | yes |
 
 [`Primary`](@ref ComposableRecurrences.Primary) indexing is for kernels only; anywhere else it is an `ArgumentError`.
 
@@ -63,6 +64,7 @@ Each slot accepts its own set of wrappers.
 - [`Pairwise(A)`](@ref Pairwise): one kernel per pair of strata, receiving stratum first; `Pairwise(K₁ => k₁, K₂ => k₂)` sums routes, each a coupling and a kernel.
 - [`TimeVarying(x)`](@ref TimeVarying): a kernel, coupling or parameter that changes over time, time last.
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
+- [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter read by stratum `k` at row `rows[k]` of `p`, such as a value given per group read by each stratum of the group.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
 - [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`.
 - [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags; it fills on the host only.
