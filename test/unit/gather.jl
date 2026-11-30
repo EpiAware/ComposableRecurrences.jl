@@ -15,7 +15,8 @@
     h = ones(S, 2)
     r = Recurrence([0.5, 0.3])
     # As the add, and inside a Derived add.
-    @test r(; history = h, add = x, stop = T) ≈ r(; history = h, add = P[rows, :])
+    @test r(; history = h, add = x, stop = T) ≈
+        r(; history = h, add = P[rows, :])
     w = [0.5, 0.6, 0.7, 0.8, 0.9]
     a = Derived(*, PerStratum(w), x)
     @test r(; history = h, add = a, stop = T) ≈
@@ -25,6 +26,13 @@
     shift(b) = Recurrence([0.5, 0.3]; modifiers = (CR.Transform(+, b),))
     @test shift(x)(ones(S, T); history = h) ≈
         shift(gathered)(ones(S, T); history = h)
+    # As a population, each stratum's that of its group.
+    N = Gather(PerStratum([40.0, 60.0]), rows)
+    pool(n) = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(n),))
+    R = fill(1.5, S, T)
+    each = PerStratum([40.0, 40.0, 60.0, 60.0, 60.0])
+    @test pool(N)(R; history = h) ≈ pool(each)(R; history = h)
+    @test sprint(show, x) isa String
 end
 
 @testitem "Gather: checks" begin
@@ -41,6 +49,13 @@ end
     @test_throws "reads rows" CR.Transform(+, bad)
     @test_throws DimensionMismatch r(
         ; history = h, add = Gather(PerStratum([1.0, 2.0]), [1, 2]), stop = 4
+    )
+    # The upper bound of a time-varying parameter's rows, and a Derived's
+    # lower bound, as its rows are found when read.
+    tv = TimeVarying(PerStratum(ones(2, 3)))
+    @test_throws "2 rows" CR.Transform(+, Gather(tv, [1, 3]))
+    @test_throws "rows from 1" CR.Transform(
+        +, Gather(ComposableRecurrences.Derived(exp, tv), [0, 1])
     )
     # Its parameter is checked as any other is.
     kernel = TimeVarying(ones(2, 4))

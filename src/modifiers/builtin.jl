@@ -157,7 +157,8 @@ function _param_forms(name)
     return "$name is one value, PerStratum($name) with one per stratum, " *
         "TimeVarying($name) with one per time, " *
         "TimeVarying(PerStratum($name)) strata × time, or " *
-        "Derived(f, args...) computed from other parameters, or " *
+        "Derived(f, args...) computed from other parameters, " *
+        "Gather(p, rows) read at other rows of a parameter, or " *
         "Recent(w) read from the recurrence's outputs"
 end
 

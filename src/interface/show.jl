@@ -181,6 +181,7 @@ function _summary(t::Transform)
 end
 
 _summary(r::Recent) = _describe(r)
+_summary(g::Gather) = _describe(g)
 _summary(d::Derived) = string("Derived(", _formula(d), ")")
 _summary(s::Survival) = _formula(s)
 _summary(x::_LagMap) = _formula(x)

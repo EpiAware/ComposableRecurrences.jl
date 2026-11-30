@@ -188,7 +188,7 @@ ConstructionBase.constructorof(::Type{<:Depletion}) = _Depletion
 # no call returning it. A first argument that is a parameter, or an array
 # given where one was meant, is the population.
 const _Population = Union{
-    Real, PerStratum, TimeVarying, Derived, Recent, AbstractArray,
+    Real, PerStratum, TimeVarying, Derived, Recent, Gather, AbstractArray,
 }
 @inline function Depletion(N::_Population, pieces...)
     return _depletion(_population(N), pieces, nothing)
