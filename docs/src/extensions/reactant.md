@@ -2,8 +2,7 @@
 
 Loading Reactant lets operator calls on traced arrays compile with `Reactant.@compile`, which makes Reactant one of the [backends](@ref adjoint-backends).
 The time loop compiles to one loop, so the program does not grow with steps.
-With KernelAbstractions loaded too, a loop over at least [`TRACED_MIN_STRATA`](@ref ComposableRecurrences.TRACED_MIN_STRATA) strata runs as one kernel, so the program does not grow with strata either.
-Without KernelAbstractions such a loop is written out, one block a stratum.
+With KernelAbstractions loaded too, a large loop over strata [runs as one kernel](@ref extension-reactant-kernel-abstractions).
 Pass the history as a traced array too, to [join it](@ref explanation-returns) to a traced output.
 These blocks are not run in the docs build, which has no Reactant:
 
