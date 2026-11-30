@@ -13,7 +13,7 @@ using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
     _fft_convolve!, _fft_convolve_back!, _fit, _flat_groups, _hooked_plain,
     _movement, _movement_back!, _note_missing_duals, _plain_hook, _route, _run_forward,
     _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
-using LinearAlgebra: axpy!
+using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
 using Random: Xoshiro
 
@@ -35,6 +35,10 @@ _mc(x::SubArray, dx::Mooncake.FData) = _view(_mc(parent(x), dx.data.parent), x)
 function _mc(x::Base.ReshapedArray, dx::Mooncake.FData)
     return _reshape(_mc(parent(x), dx.data.parent), x)
 end
+# A transpose's or adjoint's mirror wraps its parent's, so a cotangent added
+# at an entry lands at the transposed entry of the parent's.
+_mc(x::Transpose, dx::Mooncake.FData) = _wrap(transpose, _mc(parent(x), dx.data.parent))
+_mc(x::Adjoint, dx::Mooncake.FData) = _wrap(adjoint, _mc(parent(x), dx.data.parent))
 _mc(x::Union{Tuple, NamedTuple}, dx::Union{Tuple, NamedTuple}) = map(_mc, x, dx)
 # A kernel's columns: each column's mirror from its own tangent. The fdata
 # of an array of arrays holds each element's full tangent, which for a view
@@ -53,6 +57,8 @@ _mc(x, ::NoFData) = _mc_struct(x, _ -> NoFData())
 end
 _view(::Nothing, x) = nothing
 _view(p, x) = view(p, x.indices...)
+_wrap(f, ::Nothing) = nothing
+_wrap(f, p) = f(p)
 _reshape(::Nothing, x) = nothing
 _reshape(p, x) = reshape(p, size(x))
 
