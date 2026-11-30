@@ -12,7 +12,7 @@ using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
     _convolve_masses, _convolve_masses_back!, _current,
     _fft_convolve!, _fft_convolve_back!, _fit, _flat_groups, _hooked_plain,
     _movement, _movement_back!, _note_missing_duals, _plain_hook, _route, _run_forward,
-    _run_pullback!, _Scan, _scan_rule, _untraced
+    _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
 using LinearAlgebra: axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
 using Random: Xoshiro
@@ -133,6 +133,32 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_check_given), Any}
 # Nor is the `Allocate` constructor's check and flattening of its groups,
 # which handles only integers.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_flat_groups), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_start_times), Any}
+
+# Change points' real values, read from their pairs in one pass: traced, each
+# pair's read costs a closure call and a tangent per entry.
+Mooncake.@is_primitive(
+    Mooncake.DefaultCtx, Mooncake.ReverseMode,
+    Tuple{typeof(_stack_values), Type{P}, typeof(last), Vector{Pair{Int, P}}} where {
+        P <: _IEEEFloat,
+    }
+)
+function Mooncake.rrule!!(
+        ::CoDual{typeof(_stack_values)}, ::CoDual, ::CoDual{typeof(last)},
+        ps::CoDual{Vector{Pair{Int, P}}}
+    ) where {P <: _IEEEFloat}
+    x, dx = primal(ps), tangent(ps)
+    v = P[last(p) for p in x]
+    dv = zero(v)
+    function stack_values_pb(::NoRData)
+        @inbounds for i in eachindex(dx)
+            t = dx[i]
+            dx[i] = typeof(t)((; first = t.fields.first, second = t.fields.second + dv[i]))
+        end
+        return NoRData(), NoRData(), NoRData(), NoRData()
+    end
+    return CoDual(v, dv), stack_values_pb
+end
 # The route a call takes, read from the sizes of its parts, carries no
 # derivative either. Traced, its walk over a part's fields dispatches on
 # each field's type, and for a field that is a view Julia 1.13 crashed

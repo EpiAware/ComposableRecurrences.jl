@@ -545,10 +545,11 @@ function _piecewise(ps::AbstractVector{<:Pair})
     isempty(ps) && throw(
         ArgumentError("TimeVarying needs at least one start => value pair")
     )
-    starts = [_start_time(p) for p in ps]
     V = _values_type(_value_type(eltype(ps)), last, ps)
-    return _Piecewise(_stack_values(V, last, ps), starts)
+    return _Piecewise(_stack_values(V, last, ps), _start_times(ps))
 end
+# Integers, so the AD extensions mark it as carrying no derivative.
+_start_times(ps) = [_start_time(p) for p in ps]
 _start_time(p::Pair{<:Integer}) = first(p)
 function _start_time(p::Pair)
     throw(

@@ -14,7 +14,7 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _keep_inputs, _leaf_paths, _note_missing_duals, _plain_hook, _probe_step_reads, _rebuild_leaves,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
-    _spawn_blocks, _spawn_chunks, _untraced, _wide_rule
+    _spawn_blocks, _spawn_chunks, _start_times, _untraced, _wide_rule
 using Enzyme: Enzyme, EnzymeRules, Annotation, Const, Active, BatchDuplicated,
     BatchDuplicatedNoNeed, Duplicated, DuplicatedNoNeed, MixedDuplicated
 using LinearAlgebra: Adjoint, Diagonal, Transpose
@@ -238,6 +238,7 @@ EnzymeRules.inactive(::typeof(_probe_step_reads), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_secondary), args...) = nothing
 # Nor is the `Depletion` constructor's check that its form has a step.
 EnzymeRules.inactive(::typeof(_check_form), args...) = nothing
+EnzymeRules.inactive(::typeof(_start_times), args...) = nothing
 # Nor is the `Allocate` constructor's check and flattening of its groups.
 EnzymeRules.inactive(::typeof(_flat_groups), args...) = nothing
 
