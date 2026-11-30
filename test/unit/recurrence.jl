@@ -1375,6 +1375,13 @@ end
     # A recorded force takes zeros over the history too; one not recorded
     # stays empty.
     @test isempty(j.trace.force)
+    # No times joins to an empty output, and a history whose strata differ
+    # from the output's is refused.
+    empty = Recurrence([0.9])(
+        ones(2, 0); history = zeros(2, 0), include_history = true, stop = 0
+    )
+    @test size(empty) == (2, 0)
+    @test_throws DimensionMismatch CR._join_history(ones(3, 2), ones(2, 4))
     f = r(R; history = h, record = (:force,))
     jf = r(R; history = h, record = (:force,), include_history = true)
     @test jf.trace.force == vcat(zeros(2), f.trace.force)
