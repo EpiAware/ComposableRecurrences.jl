@@ -22,6 +22,8 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence renewal | works (41.3 s / 5.9 µs) | works (2.7 s / 8.7 µs) |
 | Recurrence renewal with its gain as a parameter | works (2.3 s / 7.1 µs) | works (1.1 s / 9.6 µs) |
 | Recurrence one-lag scan with its gain as a parameter | works (1.9 s / 9.4 µs) | works (0.8 s / 6.7 µs) |
+| Recurrence one-lag scan with a number as its history | works (37.1 s / 5.2 µs) | works (2.4 s / 6.1 µs) |
+| Convolution with a number as its history | works (6.4 s / 4.0 µs) | works (0.7 s / 6.3 µs) |
 | Recurrence gain per stratum and add read per group (Gather) | works (11.0 s / 12.0 µs) | works (1.1 s / 49.0 µs) |
 | Recurrence strata, coupling and depletion | works (10.4 s / 10.4 µs) | works (1.2 s / 9.4 µs) |
 | Recurrence depletion with a differentiated heterogeneity | works (4.2 s / 12.2 µs) | works (1.1 s / 15.8 µs) |
@@ -169,6 +171,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence renewal with its gain as a parameter | reverse | cpu | 12 | works | 1.7e-14 | 1.1 | 9.6 | 7.9 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | forward | cpu | 12 | works | 4.4e-16 | 1.9 | 9.4 | 0.5 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | reverse | cpu | 12 | works | 7.8e-15 | 0.8 | 6.7 | 2.7 |  |  |
+| registry | Recurrence one-lag scan with a number as its history | forward | cpu | 12 | works | 2.2e-16 | 37.1 | 5.2 | 0.2 |  |  |
+| registry | Recurrence one-lag scan with a number as its history | reverse | cpu | 12 | works | 7.8e-15 | 2.4 | 6.1 | 3.1 |  |  |
+| registry | Convolution with a number as its history | forward | cpu | 12 | works | 0.0e+00 | 6.4 | 4.0 | 0.3 |  |  |
+| registry | Convolution with a number as its history | reverse | cpu | 12 | works | 1.4e-16 | 0.7 | 6.3 | 2.0 |  |  |
 | registry | Recurrence gain per stratum and add read per group (Gather) | forward | cpu | 12 | works | 2.8e-16 | 11.0 | 12.0 | 1.3 |  |  |
 | registry | Recurrence gain per stratum and add read per group (Gather) | reverse | cpu | 12 | works | 1.8e-15 | 1.1 | 49.0 | 17.0 |  |  |
 | registry | Recurrence strata, coupling and depletion | forward | cpu | 12 | works | 3.9e-16 | 10.4 | 10.4 | 1.3 |  |  |

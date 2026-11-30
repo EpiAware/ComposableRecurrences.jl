@@ -70,6 +70,7 @@ the call covers the absolute times `start:stop`:
     A parameter has no length, so give `stop` unless `add` sets it.
   - `history`: the outputs at times `start - h` to `start - 1`, oldest
     first, length `h` for a single series or `S × h`; zeros when left out.
+    A number is the one output before `start` of a single stratum.
     The recursion reads the last ``D`` outputs, with ``D`` at least `L`
     and at least the [`ComposableRecurrences.depth`](@ref) of each part,
     and a shorter history is zero-padded.
@@ -342,7 +343,7 @@ end
 _check_primary_seed(kernel, history, start) = nothing
 _check_primary_seed(::TimeVarying{Primary}, ::Nothing, start) = nothing
 @noinline function _check_primary_seed(::TimeVarying{Primary}, history, start)
-    m = size(history, ndims(history))
+    m = _seed_length(history)
     start > m || throw(
         ArgumentError(
             "a Primary() kernel reads the column of each value's own time, " *
@@ -765,9 +766,9 @@ end
 
 # Without a history the run starts from zeros, with the strata of a
 # strata × time input.
-function _empty_history(gain, add)
-    return _empty_history(gain isa AbstractMatrix ? gain : add)
-end
+_empty_history(gain, add) = _empty_history(_layout_like(gain, add))
+# The input whose layout, a vector or strata × time, a history takes.
+_layout_like(gain, add) = gain isa AbstractMatrix ? gain : add
 _empty_history(x::AbstractMatrix) = similar(x, Bool, size(x, 1), 0)
 _empty_history(x) = zeros(Bool, 0)
 
@@ -788,7 +789,8 @@ end
 # The history, modifier states and first time of a call: seeded from
 # `history`, or resumed from `state`.
 function _resume(history, ::Nothing, start, gain, add)
-    h = history === nothing ? _empty_history(gain, add) : history
+    h = history === nothing ? _empty_history(gain, add) :
+        _seed_history(history, _layout_like(gain, add))
     return h, nothing, start
 end
 function _resume(history, state::State, start, gain, add)
@@ -806,6 +808,14 @@ function _resume(history, state::State, start, gain, add)
     )
     return state.history, state.states, state.t
 end
+
+# A number seeds one lag of one stratum: a length-one history, with a row
+# when the inputs have a row per stratum.
+_seed_history(h, like) = h
+_seed_history(h::Number, like) = fill(h, 1)
+_seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
+_seed_length(h) = size(h, ndims(h))
+_seed_length(::Number) = 1
 
 # The run's buffer, `D + T` rows by `S` strata, with the history loaded.
 function _history_buffer(h, ::Type{Tp}, D, T, S) where {Tp}

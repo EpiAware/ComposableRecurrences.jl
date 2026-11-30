@@ -203,7 +203,8 @@ call covers the absolute times `start:stop`:
     `S × T`, read at time `t`; one when left out.
   - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`.
   - `history`: the inputs before `t = 1`, oldest first (any length `m`, or
-    `S × m`); earlier inputs are zero.
+    `S × m`, or a number for the one input of a single series before
+    `t = 1`); earlier inputs are zero.
     Not with a `Primary()` kernel, which has no column for them.
   - `start`: the first time; `1` by default.
   - `stop`: the last time; by default the common length of the
@@ -331,7 +332,10 @@ function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing
     )
-    return adjoint_call(route, x, gain, add, history, start, stop)
+    # A number becomes an array here, before the rules, as they add a
+    # history's cotangent into an array in place.
+    h = _seed_history(history, x)
+    return adjoint_call(route, x, gain, add, h, start, stop)
 end
 
 # A Convolution has no modifiers, so its cache holds no state.
@@ -339,7 +343,7 @@ function forward(
         c::Convolution, ::Run, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing
     )
-    return _run_forward(c, x, gain, add, history, start, stop)
+    return _run_forward(c, x, gain, add, _seed_history(history, x), start, stop)
 end
 
 # The cache keeps the lag sums `Y` before the gain, which the gain's cotangent
@@ -1375,7 +1379,7 @@ function _contributions(
         stop = nothing
     )
     op = _reroute(route, _Contributions(c))
-    return adjoint_call(op, x, gain, history, start, stop)
+    return adjoint_call(op, x, gain, _seed_history(history, x), start, stop)
 end
 
 # `contributions` routes through the rules as an operator of its own, with

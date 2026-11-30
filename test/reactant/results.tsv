@@ -6,6 +6,10 @@ works	2.7e-16	2.3	7.1	0.4				Recurrence renewal with its gain as a parameter	for
 works	1.7e-14	1.1	9.6	7.9				Recurrence renewal with its gain as a parameter	reverse	registry	cpu	12	0.0
 works	4.4e-16	1.9	9.4	0.5				Recurrence one-lag scan with its gain as a parameter	forward	registry	cpu	12	0.0
 works	7.8e-15	0.8	6.7	2.7				Recurrence one-lag scan with its gain as a parameter	reverse	registry	cpu	12	0.0
+works	2.2e-16	37.1	5.2	0.2				Recurrence one-lag scan with a number as its history	forward	registry	cpu	12	0.0
+works	7.8e-15	2.4	6.1	3.1				Recurrence one-lag scan with a number as its history	reverse	registry	cpu	12	0.0
+works	0.0e+00	6.4	4.0	0.3				Convolution with a number as its history	forward	registry	cpu	12	0.0
+works	1.4e-16	0.7	6.3	2.0				Convolution with a number as its history	reverse	registry	cpu	12	0.0
 works	2.8e-16	11.0	12.0	1.3				Recurrence gain per stratum and add read per group (Gather)	forward	registry	cpu	12	0.0
 works	1.8e-15	1.1	49.0	17.0				Recurrence gain per stratum and add read per group (Gather)	reverse	registry	cpu	12	0.0
 works	3.9e-16	10.4	10.4	1.3				Recurrence strata, coupling and depletion	forward	registry	cpu	12	0.0
