@@ -689,6 +689,7 @@ end
 # Whether `_private` copies every leaf of a mirror of type `T`.
 function _copyable_type(::Type{T}) where {T}
     T <: Union{Nothing, _Owned} && return true
+    T <: _ParamSlots && return _copyable_type(fieldtype(T, :slots))
     T <: Union{Base.RefValue{<:Number}, AbstractArray{<:Number}} && return true
     T <: Union{Tuple, NamedTuple} && isconcretetype(T) || return false
     return all(_copyable_type, fieldtypes(T))
@@ -703,6 +704,15 @@ function _add_into!(x::Union{Tuple, NamedTuple}, y::Union{Tuple, NamedTuple})
     return nothing
 end
 _add_into!(::_Owned, ::_Owned) = nothing
+
+# A parameter's slots with the parameter, which a step needs to add its
+# cotangent (`add_param!`); only the slots are copied and summed.
+struct _ParamSlots{M, X}
+    slots::M
+    x::X
+end
+_private(s::_ParamSlots) = _ParamSlots(_private(s.slots), s.x)
+_add_into!(a::_ParamSlots, b::_ParamSlots) = _add_into!(a.slots, b.slots)
 
 # == Shared cotangents on a kernel backend ==
 
@@ -729,6 +739,7 @@ struct _ScalarStack{V}
 end
 _stack(::Nothing, m, x) = nothing
 _stack(a::_Owned, m, x) = a
+_stack(s::_ParamSlots, m, x) = _ParamSlots(_stack(s.slots, m, x), s.x)
 function _stack(a::AbstractArray{T}, m, x) where {T <: Number}
     return _ArrayStack(fill!(similar(a, T, size(a)..., m), zero(T)))
 end
@@ -747,6 +758,7 @@ end
 
 _block(::Nothing, b) = nothing
 _block(a::_Owned, b) = a
+_block(s::_ParamSlots, b) = _ParamSlots(_block(s.slots, b), s.x)
 _block(s::_ArrayStack, b) = _last_slice(s.a, b)
 # No checks: a kernel cannot build their error strings.
 @inline function _last_slice(a::AbstractArray{T, N}, b) where {T, N}
@@ -791,6 +803,7 @@ function _reduce!(accs::Tuple{Any, _Stacked})
 end
 _add_stack!(::Nothing, ::Nothing) = nothing
 _add_stack!(::_Owned, ::_Owned) = nothing
+_add_stack!(a::_ParamSlots, s::_ParamSlots) = _add_stack!(a.slots, s.slots)
 function _add_stack!(x::AbstractArray, s::_ArrayStack)
     d = ndims(s.a)
     x .+= dropdims(sum(s.a; dims = d); dims = d)

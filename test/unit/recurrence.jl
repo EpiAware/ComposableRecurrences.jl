@@ -347,10 +347,12 @@ end
         g; modifiers = (Shifted((; b = primary)),)
     )
     @test Recurrence(g; modifiers = (Shifted(TimeVarying(ones(4))),)) isa Recurrence
-    # Call inputs are data, never wrapped.
-    @test_throws ArgumentError Recurrence(g)(TimeVarying(ones(5)); history = ones(3))
-    @test_throws "got TimeVarying(5-element" Recurrence(g)(
-        TimeVarying(ones(5)); history = ones(3)
+    # A call input is data or a parameter; a wrapper that is neither, such
+    # as a kernel's matrix over time, is rejected.
+    @test Recurrence(g)(TimeVarying(ones(5)); history = ones(3), stop = 5) ≈
+        Recurrence(g)(ones(5); history = ones(3))
+    @test_throws "got TimeVarying(" Recurrence(g)(
+        TimeVarying(ones(2, 5)); history = ones(3), stop = 5
     )
     # A seed or a state, and a resumed call starts where it left off.
     y, state = Recurrence(g)(
@@ -475,6 +477,36 @@ end
             [0.5, 0.5]; modifiers = (bad,)
         )(R; history = h)
     end
+end
+
+@testitem "Recurrence: gain and add as parameters" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived
+    S, T = 3, 10
+    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
+    f = [0.5 + 0.1 * cos(k * t) for k in 1:S, t in 1:T]
+    h = ones(S, 2)
+    times(d, x) = exp(d) * x
+    D = TimeVarying(PerStratum(δ))
+    for ms in ((), (ComposableRecurrences.Depletion(100.0),))
+        r = Recurrence([0.5, 0.3]; modifiers = ms)
+        y = r(exp.(δ); history = h, add = exp.(δ) .* f)
+        # Each parameter is read at the stratum and absolute time.
+        add = Derived(times, D, TimeVarying(PerStratum(f)))
+        @test r(Derived(exp, D); history = h, add, stop = T) ≈ y
+        @test r(TimeVarying(PerStratum(exp.(δ))); history = h, add = exp.(δ) .* f) ≈ y
+        @test r(PerStratum([1.1, 0.9, 1.0]); history = h, stop = T) ≈
+            r(repeat([1.1, 0.9, 1.0], 1, T); history = h)
+        # From a later start, as an array is.
+        @test r(Derived(exp, D); history = h, start = 4, stop = T) ≈
+            r(exp.(δ); history = h, start = 4)
+    end
+    r = Recurrence([0.5, 0.3])
+    @test_throws DimensionMismatch r(PerStratum([1.0, 2.0]); history = h, stop = T)
+    @test_throws DimensionMismatch r(
+        TimeVarying(PerStratum(δ)); history = h, stop = T + 1
+    )
+    @test_throws ArgumentError r(TimeVarying(δ); history = h, stop = T)
 end
 
 @testitem "Recurrence: absolute time and start" setup = [Reference, TestModifiers] begin

@@ -91,7 +91,7 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
     # Matrix gain and add inputs have a slot per stratum and step, a fixed
     # kernel's goes through `kbuf`, and steps on the calling task
     # (`_steps_back!`) are not copied.
-    ādd, ḡain = _slots(ādd), _slots(ḡain)
+    ādd, ḡain = _input_slots(ādd, c.add), _input_slots(ḡain, gain)
     kslots = _kernel_slots(ḡ, kernel)
     work = S * _kwork(kernel, S, L)
     if _independent(coupling, kernel, modifiers, rec, H)
@@ -139,6 +139,11 @@ end
 
 _slots(x̄) = x̄
 _slots(x̄::AbstractMatrix) = _Owned(x̄)
+# A gain or add parameter's slots carry the parameter, so a step adds its
+# cotangent through `add_param!` (see `_ParamSlots`).
+_input_slots(x̄, x) = _slots(x̄)
+_input_slots(::Nothing, x::_ParamInput) = nothing
+_input_slots(x̄, x::_ParamInput) = _ParamSlots(_param_slots(x̄, x), x)
 # Takes the rule on device arrays (`_device_gate`): a fixed or dense
 # time-varying kernel, a pointwise or on-device dense coupling and
 # built-in modifiers whose steps run per stratum or per group.
@@ -633,6 +638,9 @@ _add_slot!(x̄::_Slot, v, k, t) = (x̄[] += v; nothing)
 Base.@propagate_inbounds _add_slot!(x̄::AbstractVector, v, k, t) = (x̄[t] += v; nothing)
 Base.@propagate_inbounds _add_slot!(x̄::AbstractMatrix, v, k, t) = (x̄[k, t] += v; nothing)
 Base.@propagate_inbounds _add_slot!(x̄::_Owned, v, k, t) = _add_slot!(x̄.x, v, k, t)
+function _add_slot!(x̄::_ParamSlots, v, k, t)
+    return add_param!(_unown(x̄.slots), x̄.x, v, k, t)
+end
 
 # `grads.after` and `grads.pass` go to a modifier that asks (`_pass_buffer`).
 _stages_back!(::Tuple{}, m̄s, rec, s̄s, bufs, v̄, τ, t, y) = nothing

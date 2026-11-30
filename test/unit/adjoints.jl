@@ -903,6 +903,56 @@ end
     end
 end
 
+@testitem "Adjoint: gain and add as parameters" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived
+    S, T = 3, 6
+    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
+    f = [0.5 + 0.1 * cos(k * t) for k in 1:S, t in 1:T]
+    h = ones(S, 2)
+    times(d, x) = exp(d) * x
+    D = TimeVarying(PerStratum(δ))
+    gains = (
+        Derived(exp, D), PerStratum([1.1, 0.9, 1.0]),
+        TimeVarying(collect(range(1.0, 1.5; length = T))), D,
+    )
+    adds = (nothing, Derived(times, D, TimeVarying(PerStratum(f))), PerStratum(f[:, 1]))
+    ops = (
+        Recurrence([0.5, 0.3]),
+        Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(50.0),)),
+        Recurrence([0.5, 0.3]; coupling = fill(0.3, S, S)),
+    )
+    for r in ops, gain in gains, add in adds
+        @test pullback_matches(r, recargs(gain, add, h; stop = T)...)
+    end
+end
+
+@testitem "Adjoint: gain and add parameters in threaded blocks" tags = [:threads] setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived
+    using Base.ScopedValues: with
+    S, T = 5, 7
+    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
+    h = ones(S, 2)
+    # A gain every stratum reads at one time adds into shared entries.
+    gains = (
+        Derived(exp, TimeVarying(PerStratum(δ))),
+        TimeVarying(collect(range(1.0, 1.4; length = T))),
+    )
+    add = Derived(exp, TimeVarying(PerStratum(δ)))
+    ops = (
+        Recurrence([0.5, 0.3]),
+        Recurrence([0.5, 0.3]; modifiers = (CR.Allocate([1:2, 3:5], 6.0),)),
+    )
+    for ex in (CR.Threaded(; min_work = 0, ntasks = 2), CR.Threaded(; min_work = 0))
+        with(CR.EXECUTOR => ex) do
+            for r in ops, gain in gains
+                @test pullback_matches(r, recargs(gain, add, h; stop = T)...)
+            end
+        end
+    end
+end
+
 @testitem "Adjoint: Recurrence returning its state" setup = [AdjointCheck, AdjointModifiers] begin
     using ComposableRecurrences
     rng = Xoshiro(7)

@@ -308,6 +308,25 @@ function _allocate(w, θ)
     return sum(WS .* log.(y))
 end
 
+# The grouped totals with the gain and add given as parameters, read in the
+# step loop: the gain is `exp` of the log growth, and the add the gain times
+# a pre-grid force, so neither is built by broadcasting.
+_gain_times(d, f) = exp(d) * f
+function _param_inputs(w, θ)
+    g, logh, logR, force, logtot = _unpack(
+        θ, (L,), (S, L), (S, T), (S, T), (2, T)
+    )
+    split = ComposableRecurrences.Allocate(
+        GROUPS, TimeVarying(PerStratum(exp.(logtot)))
+    )
+    D = TimeVarying(PerStratum(logR))
+    add = Derived(_gain_times, D, TimeVarying(PerStratum(force)))
+    y = w(Recurrence(g; modifiers = (split,)))(
+        Derived(exp, D); history = exp.(logh), add, stop = T
+    )
+    return sum(WS .* log.(y))
+end
+
 # A `Redistribute` of a fixed movement matrix whose columns sum to 0.9,
 # with `leak = true`. Enzyme's rule tester perturbs the operator's matrix
 # itself by finite differences, which a matrix whose columns must sum to
@@ -1588,6 +1607,14 @@ const _SCENARIOS = [
         "Recurrence grouped totals (Allocate)", _allocate,
         () -> _flat(
             G0, fill(log(5.0), S, L), LOGR, [log(8.0 + p + t) for p in 1:2, t in 1:T]
+        ),
+    ),
+    (
+        "Recurrence gain and add as parameters (Allocate)", _param_inputs,
+        () -> _flat(
+            G0, fill(log(5.0), S, L), LOGR,
+            [0.5 + 0.1 * cos(a * t) for a in 1:S, t in 1:T],
+            [log(8.0 + p + t) for p in 1:2, t in 1:T]
         ),
     ),
     (
