@@ -827,7 +827,7 @@ end
     next = r(R; state = st, record = (:state,))
     @test next.y == y[4:end] && next.state.t == 7
     @test_throws "a tuple of the names" r(R; history = h, record = :state)
-    @test_throws "record names :state, :trace or :pressure; got :pools" r(
+    @test_throws ":pressure or :force; got :pools" r(
         R; history = h, record = (:pools,)
     )
     @test_throws "trace.pressure" r(R; history = h, record = (:pressures,))
@@ -862,7 +862,7 @@ end
     @test first(@inferred deep_forward(r, R, Val(()))) == first(forward(r, Run(), R))
     @test_throws "records :trace only" deep_forward(r, R, Val((:state,)))
     @test_throws "or such a tuple in a Val" deep(r, R, h, Val(:state))
-    @test_throws "record names :state, :trace or :pressure; got :pools" deep(
+    @test_throws ":pressure or :force; got :pools" deep(
         r, R, h, Val((:pools,))
     )
     @test_throws "once, got (:state, :state)" deep(r, R, h, Val((:state, :state)))
@@ -1336,6 +1336,12 @@ end
         @test a == hcat(zeros(size(b, 1), 2), b)
     end
     @test j.trace.pressure == vcat(zeros(2), out.trace.pressure)
+    # A recorded force takes zeros over the history too; one not recorded
+    # stays empty.
+    @test isempty(j.trace.force)
+    f = r(R; history = h, record = (:force,))
+    jf = r(R; history = h, record = (:force,), include_history = true)
+    @test jf.trace.force == vcat(zeros(2), f.trace.force)
     # A later start joins the history as given, and no history joins
     # nothing.
     @test r(R; history = h, start = 3, include_history = true) ==
