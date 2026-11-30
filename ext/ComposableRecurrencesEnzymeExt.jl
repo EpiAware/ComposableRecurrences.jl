@@ -7,14 +7,14 @@
 module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
-    _Current, _check_form, _check_now, _checked_call, _count_pullback,
+    _Current, _check_form, _checked_call, _count_pullback,
     _growth_root, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
-    _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
-    _keep_inputs, _leaf_paths, _note_missing_duals, _offset, _plain_hook, _probe_step_reads, _rebuild_leaves,
+    _fft_convolve_back!, _fft_convolve_terms!, _fit, _flat_groups, _is_leaf,
+    _keep_inputs, _leaf_paths, _offset, _plain_hook, _rebuild_leaves,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
-    _spawn_blocks, _spawn_chunks, _start_times, _untraced, _wide_rule
+    _spawn_blocks, _spawn_chunks, _start_times, _untraced
 using Enzyme: Enzyme, EnzymeRules, Annotation, Const, Active, BatchDuplicated,
     BatchDuplicatedNoNeed, Duplicated, DuplicatedNoNeed, MixedDuplicated
 using LinearAlgebra: Adjoint, Diagonal, Transpose
@@ -212,7 +212,6 @@ function EnzymeRules.augmented_primal(
         op::Annotation, args::Vararg{Annotation, N}
     ) where {N}
     VERSION < v"1.12" && _warn_scalar_loss(typeof(op.val), op, _active_operator)
-    _note_missing_duals(op.val)
     return EnzymeRules.AugmentedReturn(nothing, nothing, nothing)
 end
 function EnzymeRules.reverse(
@@ -224,16 +223,13 @@ end
 # The `Recurrence` constructor's checks of its parts, which rebuild them
 # with dual numbers and may log, are not differentiated.
 EnzymeRules.inactive(::typeof(_check_parts), args...) = nothing
-# Nor is the same check run by the call of an operator built before
-# ForwardDiff was loaded.
-EnzymeRules.inactive(::typeof(_check_now), args...) = nothing
 # Nor are a call's checks against its recurrence, which return only sizes.
 EnzymeRules.inactive(::typeof(_checked_call), args...) = nothing
 # Nor is `growth_rate`'s root on primal values: its last Newton step carries
 # the derivative.
 EnzymeRules.inactive(::typeof(_growth_root), args...) = nothing
-# The call-time count of a whole-step modifier's reads picks its route.
-EnzymeRules.inactive(::typeof(_probe_step_reads), args...) = nothing
+# Nor is the call-time check that picks its route.
+EnzymeRules.inactive(::typeof(_fit), args...) = nothing
 # Nor is its check that only the kernel takes `Primary()` indexing.
 EnzymeRules.inactive(::typeof(_check_secondary), args...) = nothing
 # Nor is the `Depletion` constructor's check that its form has a step.
@@ -290,22 +286,6 @@ function EnzymeRules.augmented_primal(
 end
 function EnzymeRules.reverse(
         ::EnzymeRules.RevConfig, ::Const{typeof(_untraced)}, ::Type{<:Const}, tape
-    )
-    return ()
-end
-
-# A reverse pass takes the rule for a wide call whose kernel is long against
-# its strata (`_wide_rule`); forward mode has no rule, so it keeps plain AD.
-# Julia 1.11 runs a call that returns a `Bool` without its rule, so there
-# `_wide_rule()` stays `false` and every wide call keeps plain AD.
-function EnzymeRules.augmented_primal(
-        config::EnzymeRules.RevConfig, ::Const{typeof(_wide_rule)}, ::Type{<:Const}
-    )
-    primal = EnzymeRules.needs_primal(config) ? true : nothing
-    return EnzymeRules.AugmentedReturn(primal, nothing, nothing)
-end
-function EnzymeRules.reverse(
-        ::EnzymeRules.RevConfig, ::Const{typeof(_wide_rule)}, ::Type{<:Const}, tape
     )
     return ()
 end

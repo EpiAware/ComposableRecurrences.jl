@@ -18,6 +18,8 @@
             a -> _stateless_ok(a.piece, a.role, a.args),
         pullback = "pullback! matches the `ForwardDiff` Jacobian of forward!" =>
             a -> !_checks_pullback(a) || _pullback_ok(a.piece, a.role, a.args),
+        step = "a pure step infers and its step_pullback matches its local derivative" =>
+            a -> _step_ok(a.piece, a.role, a.args),
     ),
 ) "An operator, coupling, modifier or depletion form with `forward` or
 `forward!` for a role.
@@ -49,10 +51,6 @@ M(v, s, t)_i = M_i(v_i, s_i, t), \\qquad i = 1, \\dots, S,
 
 where ``M`` is the modifier, ``v`` and ``s`` its value and state vectors at
 time ``t`` and ``S`` the number of strata.
-For `Init()` it checks that a pointwise modifier writes each ``s_k`` from
-stratum ``k`` only: the modifier rebuilt with the parameters it reads at
-stratum ``k`` and time 1, given a history whose other rows differ, writes
-the same ``s_k``.
 It passes any other modifier.
 The optional `blocks` component checks the same for a blockwise modifier
 ([`ComposableRecurrences.blocks`](@ref)), group by group, and passes any
@@ -68,8 +66,15 @@ Jacobian ``J`` of `forward!` from `ForwardDiff`: for a fixed cotangent
 ``\\bar o`` of the outputs it compares the cotangents of the type's float
 parameters and the role's inputs with ``J^\\top \\bar o`` at
 `rtol = 1e-8`.
-It needs `using ForwardDiff`, and passes with a note without it; it passes
-any other role and a type without a `pullback!`.
+It passes any other role and a type without a `pullback!`.
+
+The optional `step` component checks a modifier or depletion form written
+as a pure [`ComposableRecurrences.step`](@ref), at each stratum or group of
+its `Step()` arguments: the step's result type is inferred from its
+arguments, and a [`ComposableRecurrences.step_pullback`](@ref) gives the
+cotangents of the local forward-mode derivative at `rtol = 1e-8`, with no
+cotangent left out for a parameter the step depends on.
+It passes any other type and role.
 
 Test objects are `Arguments(; piece, role, args)`, with `kwargs` for `Run()`
 and `pullback = false` for an object the `pullback` component passes
@@ -172,40 +177,6 @@ function _pointwise_ok(m, ::Step, args)
     return v ≈ first.(pairs) && s ≈ last.(pairs)
 end
 
-# The Init derivative is taken stratum by stratum on the promise that each
-# stratum's state depends only on that stratum's inputs.
-function _pointwise_ok(m, ::Init, args)
-    _strata_loop(m) || return true
-    s, history = float(copy(args[1])), args[2]
-    forward!(m, Init(), s, history)
-    return all(eachindex(s)) do k
-        sk = zero(s)
-        h = _other_rows(history, k, length(s))
-        forward!(_at_stratum(m, k), Init(), sk, h)
-        sk[k] ≈ s[k]
-    end
-end
-# `m` rebuilt with the parameters it reads at stratum `k` and time 1, or
-# `m` itself when it has other float arrays or cannot be rebuilt.
-function _at_stratum(m, k)
-    _local_params(m) || return m
-    return try
-        first(_rebuild_scalar(m, _param_tuple(m, (k, 1))))
-    catch e
-        e isa Union{MethodError, ArgumentError, TypeError} || rethrow()
-        m
-    end
-end
-# A copy of `history` with every row but `k` changed.
-_other_rows(::Nothing, k, S) = nothing
-function _other_rows(history, k, S)
-    h = float(copy(history))
-    for i in eachindex(IndexLinear(), h)
-        (i - 1) % S + 1 == k || (h[i] = 2 * h[i] + 1)
-    end
-    return h
-end
-
 # == The blocks component ==
 
 # A blockwise modifier's vector Step matches its group Step on each group.
@@ -263,6 +234,67 @@ function _stateless_ok(m, ::Step, args)
     return isequal(s, s0)
 end
 
+# == The step component ==
+
+# A pure step at each stratum or group of its `Step()` arguments: the result
+# type infers, and a `step_pullback` agrees with the local derivative.
+_step_ok(piece, role, args) = true
+function _step_ok(m, ::Step, args::Tuple{Any, Any, Any})
+    _canonical(m) || return true
+    v, s, t = float(copy(args[1])), float(copy(args[2])), args[3]
+    args[3] isa AbstractFloat && return _form_step_ok(m, v, s, t)
+    return _units_ok(_blocks(m), m, v, s, t)
+end
+function _units_ok(::Nothing, m, v, s, t)
+    w = _probe_cotangent(2 * length(v))
+    return all(eachindex(v)) do k
+        sk = isstateless(m) ? nothing : s[k]
+        s̄k = isstateless(m) ? nothing : w[length(v) + k]
+        _unit_ok(m, _theta(m, k, t), v[k], sk, w[k], s̄k)
+    end
+end
+function _units_ok(::Val{B}, m, v, s, t) where {B}
+    nv, ns = B
+    G = length(v) ÷ nv
+    w = _probe_cotangent(nv + ns)
+    v̄, s̄ = Tuple(w[1:nv]), Tuple(w[(nv + 1):end])
+    return all(1:G) do g
+        vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
+        isstateless(m) && return _unit_ok(m, _theta(m, g, t), vg, nothing, v̄, nothing)
+        _unit_ok(m, _theta(m, g, t), vg, sg, v̄, s̄)
+    end
+end
+function _form_step_ok(f, v, s, N)
+    w = _probe_cotangent(2 * length(v))
+    return all(eachindex(v)) do k
+        _unit_ok(f, _form_theta(f, N), v[k], s[k], w[k], w[length(v) + k])
+    end
+end
+function _unit_ok(m, θ, v, s, v̄, s̄)
+    R = Core.Compiler.return_type(step, typeof((m, θ, v, s)))
+    isconcretetype(R) || return false
+    _has_step_pullback(m) || return true
+    hand = step_pullback(m, θ, v, s, v̄, s̄)
+    loc = _local_grads(m, θ, v, s, v̄, s̄, Val(true))
+    return _grads_close(hand[1], loc[1]) && _grads_close(hand[2], loc[2]) &&
+        _theta_close(hand[3], loc[3])
+end
+_grads_close(a::Real, b::Real) = isapprox(a, b; rtol = 1.0e-8, atol = 1.0e-12)
+_grads_close(::Nothing, b) = true
+_grads_close(a, ::Nothing) = true
+function _grads_close(a::Union{Tuple, NamedTuple}, b::Union{Tuple, NamedTuple})
+    return all(map(_grads_close, values(a), values(b)))
+end
+# A cotangent the hand pullback leaves out is zero in the local derivative.
+function _theta_close(hand::NamedTuple, loc::NamedTuple)
+    return all(keys(loc)) do k
+        haskey(hand, k) ? _grads_close(hand[k], loc[k]) : _all_zero(loc[k])
+    end
+end
+_all_zero(x::Real) = iszero(x)
+_all_zero(::Nothing) = true
+_all_zero(x::Union{Tuple, NamedTuple}) = all(_all_zero, values(x))
+
 # == The adjoint component ==
 
 # A type that declares its own `uses_adjoint` passes. Without this check the
@@ -295,7 +327,6 @@ function _pullback_matches(m, ::Step, args::Tuple{Any, Any, Any})
         forward!(_rebuild(m, view(z, 1:P)), Step(), vz, sz, t)
         return [vz; sz]
     end
-    J === nothing && return _no_jacobian()
     w = _probe_cotangent(nv + length(s))
     grads = (; piece = _zero_mirror(m), v = w[1:nv], s = w[(nv + 1):end])
     _vector_pullback!(grads, m, v, s, t)
@@ -310,19 +341,20 @@ function _form_pullback_matches(f, args)
     v, s, N = float(copy(args[1])), float(copy(args[2])), float(args[3])
     P, n = _nparams(f), length(v)
     J = _check_jacobian([_params(f); v; s; N]) do z
-        vz, sz = z[(P + 1):(P + n)], z[(P + n + 1):(end - 1)]
-        forward!(_rebuild(f, view(z, 1:P)), Step(), vz, sz, z[end])
-        return [vz; sz]
+        fz = _rebuild(f, view(z, 1:P))
+        out = [_draw(fz, z[P + k], z[P + n + k], z[end]) for k in 1:n]
+        return [first.(out); last.(out)]
     end
-    J === nothing && return _no_jacobian()
     w = _probe_cotangent(n + length(s))
-    grads = (;
-        piece = _zero_mirror(f), v = w[1:n], s = w[(n + 1):end],
-        N = zeros(eltype(w), n),
-    )
-    pullback!(grads, f, Step(), v, s, N)
-    ḡ = [_mirror_params(grads.piece, f); grads.v; grads.s]
-    return _close(J, w, [ḡ; sum(grads.N)])
+    f̄ = _zero_mirror(f)
+    w̄v, w̄s = w[1:n], w[(n + 1):end]
+    N̄ = zero(eltype(w))
+    for k in 1:n
+        g = (; piece = f̄, v = w̄v[k], s = w̄s[k])
+        w̄v[k], w̄s[k], N̄k = _form_pullback(g, f, v[k], s[k], N)
+        N̄ += N̄k
+    end
+    return _close(J, w, [_mirror_params(f̄, f); w̄v; w̄s; N̄])
 end
 # A coupling: input `p`, output `q`.
 function _pullback_matches(C, ::Pressure, args)
@@ -333,7 +365,6 @@ function _pullback_matches(C, ::Pressure, args)
         forward!(_rebuild(C, view(z, 1:P)), Pressure(), qz, z[(P + 1):end], t)
         return qz
     end
-    J === nothing && return _no_jacobian()
     w = _probe_cotangent(length(q))
     grads = (; piece = _zero_mirror(C), q = w, p = zero(p))
     pullback!(grads, C, Pressure(), nothing, p, t)
@@ -343,14 +374,6 @@ end
 # == Jacobians, seeds and mirrors ==
 
 _close(J, w, ḡ) = isapprox(transpose(J) * w, ḡ; rtol = 1.0e-8)
-
-# The Jacobian of `f` at `x`, from the dual-number extension, or `nothing`.
-_check_jacobian(f, x) = nothing
-function _no_jacobian()
-    @info "PieceInterface: the pullback check needs `using ForwardDiff`; " *
-        "it passes without it" maxlog = 1
-    return true
-end
 
 # A fixed, non-degenerate seed: entries of both signs and none zero.
 _probe_cotangent(n) = [cospi(0.37 * i + 0.105) for i in 1:n]
@@ -370,19 +393,4 @@ function _zero_mirror(x)
     isstructtype(typeof(x)) || return nothing
     names = fieldnames(typeof(x))
     return NamedTuple{names}(map(n -> _zero_mirror(getfield(x, n)), names))
-end
-
-# The entries of mirror `x̄` in the order of `_params(x)`.
-function _mirror_params(x̄, x)
-    θ̄ = zeros(float(param_eltype(x)), _nparams(x))
-    _walkparams!(_read_leaf!, x̄, x, θ̄, 0)
-    return θ̄
-end
-function _read_leaf!(x̄, ::AbstractFloat, θ̄, o)
-    x̄ === nothing || (θ̄[o + 1] = x̄[])
-    return o + 1
-end
-function _read_leaf!(x̄, x::AbstractArray, θ̄, o)
-    x̄ === nothing || copyto!(θ̄, o + 1, vec(x̄), 1, length(x))
-    return o + length(x)
 end

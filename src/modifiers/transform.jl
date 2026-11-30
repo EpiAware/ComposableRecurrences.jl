@@ -54,7 +54,8 @@ the gain acts on both before an [`ComposableRecurrences.Allocate`](@ref) or
 a draw.
 A `γ` that is a plain number has no cotangent, so its pullback adds none.
 
-It acts on a [`Recurrence`](@ref) and is pointwise.
+It acts on a [`Recurrence`](@ref) and is a pure
+[step](@ref ComposableRecurrences.step), so pointwise.
 Its rule takes the map's local rule or the local forward-mode derivative,
 or a hand-written pullback for `+`, `clamp` and `*`.
 
@@ -134,7 +135,7 @@ end
 @noinline function Transform(::typeof(clamp), θ = nothing)
     throw(ArgumentError("pass clamp's bounds as Transform(clamp, lo, hi)"))
 end
-# `Adapt` and the dual-number rebuild construct it from its fields.
+# `Adapt` constructs it from its fields.
 ConstructionBase.constructorof(::Type{<:Transform}) = _transform
 _transform(f, θ) = Transform{typeof(f), typeof(θ)}(f, θ)
 
@@ -150,22 +151,10 @@ const _GainParam = Union{Real, PerStratum, TimeVarying}
 
 # == Traits ==
 
-# Whether the local derivative covers every parameter. A closure's float
-# fields are out of its reach, so plain AD runs instead.
-_local_derivative(m::Transform) = param_eltype(m.f) <: Union{Bool, Integer}
-
-blocks(::Transform) = (1, 1)
+# A pure step, so pointwise; a map that holds floats keeps them out of the
+# local derivative's reach, so the rule does not take it (`_step_rule`).
 isstateless(::Transform) = true
-uses_adjoint(m::Transform, ::Step) = _local_derivative(m)
-# `+` without `b` and `clamp` have their own pullbacks (`_own_pullback`), so
-# a call needs no dual numbers for them, unless a parameter holds a
-# `Derived` map without closed-form partials.
-function _needs_duals(m::Transform)
-    return (
-        _local_derivative(m) && !_own_pullback(m) &&
-            !_has_local(m.f, _probe(m.θ))
-    ) || _derived_duals(m.θ)
-end
+# `+` without `b`, `clamp` and `*` have their own step pullbacks.
 _own_pullback(::Transform) = false
 _own_pullback(::Transform{typeof(+), Nothing}) = true
 _own_pullback(::Transform{typeof(clamp), <:Tuple{Any, Any}}) = true
@@ -174,14 +163,6 @@ _own_pullback(::Transform{typeof(*), <:_GainParam}) = true
 _probe(::Nothing) = (0.0,)
 _probe(θ::Union{Tuple, NamedTuple}) = (0.0, map(_ -> 0.0, θ))
 _probe(θ) = (0.0, 0.0)
-function _local_why(::Transform)
-    return "a `Transform` without a local rule for its map takes its local " *
-        "derivative with `ForwardDiff`; add `using ForwardDiff` for the " *
-        "faster rule"
-end
-_scalar_params(::Transform) = false
-_local_params(::Transform) = false
-_array_params(::Transform) = false
 
 _theta_pairs(::Nothing) = ()
 _theta_pairs(θ::Union{Tuple, NamedTuple}) = map(x -> :θ => x, Tuple(θ))
@@ -194,120 +175,80 @@ function forward!(m::Transform, ::Init, s, history)
 end
 pullback!(grads, ::Transform, ::Init, s, history) = nothing
 
-# The parameters at stratum `k` and absolute time `t`.
-_theta_at(::Nothing, k, t) = nothing
-_theta_at(θ::Union{Tuple, NamedTuple}, k, t) = map(x -> param(x, k, t), θ)
-_theta_at(θ, k, t) = param(θ, k, t)
-
 _call(f, v, ::Nothing) = f(v)
 _call(f, v, θ) = f(v, θ)
 _call(::typeof(clamp), v, θ::Tuple{Any, Any}) = clamp(v, θ...)
 
-function forward!(m::Transform, ::Step, v, s, t)
-    for k in eachindex(v)
-        v[k] = _call(m.f, v[k], _theta_at(m.θ, k, t))
-    end
-    return nothing
+@inline step(m::Transform, θ, v, s) = (_call(m.f, v, θ.θ), s)
+
+# == Step pullbacks ==
+
+# The map's partials scale the cotangent: from its local rule, or one
+# forward-mode evaluation of the map.
+@inline function step_pullback(m::Transform, θ, v, s, v̄, s̄)
+    ∂v, ∂θ = _derivative(m.f, v, θ.θ)
+    return v̄ * ∂v, s̄, _theta_grads(∂θ, v̄)
+end
+@inline _theta_grads(::Nothing, v̄) = (;)
+@inline _theta_grads(∂θ::Real, v̄) = (; θ = v̄ * ∂θ)
+@inline function _theta_grads(∂θ::Union{Tuple, NamedTuple}, v̄)
+    return (; θ = map(@inline(d -> v̄ * d), ∂θ))
 end
 
-# == Pullbacks ==
-
-function pullback!(grads, m::Transform, ::Step, v, s, t)
-    _local_derivative(m) || throw(
-        ArgumentError(
-            "a Transform whose map has float fields is differentiated by " *
-                "the AD backend; pass them in θ"
-        )
+# Without `b`, `Transform(+)` is the identity.
+@inline function step_pullback(
+        ::Transform{typeof(+), Nothing}, θ, v, s, v̄, s̄
     )
-    v̄, θ̄ = grads.v, cotangent(grads.piece, :θ)
-    for k in eachindex(v)
-        θk = _theta_at(m.θ, k, t)
-        ∂v, ∂θ = _derivative(m.f, v[k], θk, grads, k)
-        _add_theta!(θ̄, m.θ, ∂θ, v̄[k], k, t)
-        v̄[k] *= ∂v
-    end
-    return nothing
-end
-
-# Without `b`, `Transform(+)` is the identity. A map given its own pullback
-# here is listed in `_own_pullback` too, or it still asks for `ForwardDiff`.
-function pullback!(
-        grads, ::Transform{typeof(+), Nothing}, ::Step, v, s, t
-    )
-    return nothing
+    return v̄, s̄, (;)
 end
 
 # `y = γ v`.
-function pullback!(
-        grads, m::Transform{typeof(*), <:_GainParam}, ::Step, v, s, t
+@inline function step_pullback(
+        ::Transform{typeof(*), <:_GainParam}, θ, v, s, v̄, s̄
     )
-    v̄, γ̄ = grads.v, cotangent(grads.piece, :θ)
-    for k in eachindex(v)
-        add_param!(γ̄, m.θ, v̄[k] * v[k], k, t)
-        v̄[k] *= param(m.θ, k, t)
-    end
-    return nothing
+    return v̄ * θ.θ, s̄, (; θ = v̄ * v)
 end
 
 # `Transform(clamp, lo, hi)` matches `clamp`'s branches: above `hi`, then
 # below `lo`, else `v`.
-function pullback!(
-        grads, m::Transform{typeof(clamp), <:Tuple{Any, Any}}, ::Step,
-        v, s, t
+@inline function step_pullback(
+        ::Transform{typeof(clamp), <:Tuple{Any, Any}}, θ, v, s, v̄, s̄
     )
-    v̄ = grads.v
-    lo, hi = m.θ
-    θ̄ = _arg_mirrors(cotangent(grads.piece, :θ), m.θ)
-    l̄o, h̄i = θ̄ === nothing ? (nothing, nothing) : Tuple(θ̄)
-    for k in eachindex(v)
-        if v[k] > param(hi, k, t)
-            add_param!(h̄i, hi, v̄[k], k, t)
-            v̄[k] = zero(v̄[k])
-        elseif v[k] < param(lo, k, t)
-            add_param!(l̄o, lo, v̄[k], k, t)
-            v̄[k] = zero(v̄[k])
-        end
-    end
-    return nothing
+    lo, hi = θ.θ
+    z = zero(v̄)
+    v > hi && return z, s̄, (; θ = (z, v̄))
+    v < lo && return z, s̄, (; θ = (v̄, z))
+    return v̄, s̄, (; θ = (z, z))
 end
-
-# Add `ȳ ∂θ` into the mirror of `θ` at stratum `k` and time `t`. The mirror
-# holds `param_eltype`, a dual under forward-over-reverse, as each `∂θ`
-# depends on all of `(v, θ)`.
-_add_theta!(θ̄, ::Nothing, ∂θ, ȳ, k, t) = nothing
-function _add_theta!(θ̄, θ::Union{Tuple, NamedTuple}, ∂θ, ȳ, k, t)
-    θ̄ = _arg_mirrors(θ̄, θ)
-    θ̄ === nothing && return nothing
-    map(values(θ̄), values(θ), values(∂θ)) do b, x, d
-        add_param!(b, x, ȳ * d, k, t)
-    end
-    return nothing
-end
-_add_theta!(θ̄, θ, ∂θ, ȳ, k, t) = add_param!(θ̄, θ, ȳ * ∂θ, k, t)
 
 # == Local derivative ==
 
-# `(∂f/∂v, ∂f/∂θ)`: from the map's local rule, given the step's output from
-# `grads.out` where the reverse pass passes it and recomputed where it does
-# not, or else the local forward-mode derivative, one dual per scalar of
-# `(v, θ)`.
-function _derivative(f, v, θ, grads, k)
+# `(∂f/∂v, ∂f/∂θ)`: from the map's local rule, or else the local
+# forward-mode derivative, one dual per scalar of `(v, θ)`.
+@inline function _derivative(f, v, θ)
     xs = _map_args(v, θ)
     _has_local(f, xs) || return _forward_derivative(f, v, θ)
-    ∂ = _local_partials(f, _step_output(grads, f, v, θ, k), xs)
+    return _rule_derivative(f, _call(f, v, θ), xs, θ)
+end
+@inline function _rule_derivative(f, y, xs, θ)
+    ∂ = _local_partials(f, y, xs)
     return θ === nothing ? (only(∂), nothing) : ∂
 end
 _map_args(v, ::Nothing) = (v,)
 _map_args(v, θ) = (v, θ)
-function _step_output(grads::NamedTuple{N}, f, v, θ, k) where {N}
-    return :out in N ? @inbounds(grads.out[k]) : _call(f, v, θ)
-end
 # Whether a modifier's step pullback reads its output, `grads.out`: a
 # `Transform` whose map has a local rule.
 _wants_output(m) = false
 _wants_output(m::Transform) = !_own_pullback(m) && _has_local(m.f, _probe(m.θ))
-
-struct _TransformTag end
+# Given the step's output, the local rule is not asked to recompute it.
+Base.@propagate_inbounds function _pure_pullback(
+        grads::NamedTuple{(:piece, :v, :s, :out)}, m::Transform, v, s, t, k
+    )
+    θ = _theta(m, k, t)
+    ∂v, ∂θ = _rule_derivative(m.f, grads.out, _map_args(v, θ.θ), θ.θ)
+    _add_theta!(grads.piece, m, _theta_grads(∂θ, grads.v), k, t)
+    return grads.v * ∂v, grads.s
+end
 
 # The value of `f(xs...)` with its partial derivatives in each of its
 # scalar arguments, from one evaluation.
@@ -331,17 +272,6 @@ end
 
 _restructure(::Tuple, x) = x
 _restructure(::NamedTuple{K}, x) where {K} = NamedTuple{K}(x)
-
-# The seeds and the partials of the map's output are in the dual-number
-# extension; an output without the seeds' tag is constant in `(v, θ)`.
-function _transform_seeds(xs...)
-    return _need_forwarddiff(
-        "the local derivative of a `Transform` without a local rule, or " *
-            "of a `Derived` map,"
-    )
-end
-_transform_partials(y::Real, ::Val{N}) where {N} = ntuple(_ -> zero(y), Val(N))
-_transform_value(y::Real) = y
 
 @implements PieceInterface{(:pointwise, :nstate, :pullback)} Transform [
     Arguments(;

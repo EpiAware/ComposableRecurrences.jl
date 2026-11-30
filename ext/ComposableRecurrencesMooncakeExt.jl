@@ -6,13 +6,13 @@ module ComposableRecurrencesMooncakeExt
 
 using ADTypes: AutoMooncake
 using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
-    _ad_wide, _check_flow_parts, _check_form, _check_given, _check_nonnegative,
+    _check_flow_parts, _check_form, _check_given, _check_nonnegative,
     _checked_call, _growth_root,
-    _check_now, _check_parts, _check_pieces, _check_secondary, _check_unit,
+    _check_parts, _check_pieces, _check_secondary, _check_unit,
     _convolve_masses, _convolve_masses_back!, _current,
     _fft_convolve!, _fft_convolve_back!, _fit, _flat_groups, _hooked_plain,
     _join_history, _pad_front,
-    _movement, _movement_back!, _note_missing_duals, _plain_hook, _route, _run_forward,
+    _movement, _movement_back!, _plain_hook, _route, _run_forward,
     _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
 using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
@@ -101,9 +101,6 @@ end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_parts), Any, Any, Tuple,
 }
-# Nor is the same check run by the call of an operator built before
-# ForwardDiff was loaded.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_check_now), Any}
 # Nor are a call's checks against its recurrence, which return only sizes.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_checked_call), Vararg,
@@ -181,7 +178,6 @@ end
 function Mooncake.rrule!!(
         f::CoDual{typeof(_plain_hook)}, op::CoDual, args::Vararg{CoDual, N}
     ) where {N}
-    _note_missing_duals(primal(op))
     return Mooncake.zero_fcodual(nothing), Mooncake.NoPullback(f, op, args...)
 end
 
@@ -349,19 +345,6 @@ end
 _zero_output(y::Array{<:_IEEEFloat}) = CoDual(y, zero(y))
 _zero_output(y) = Mooncake.zero_fcodual(y)
 
-# The rule also covers a call whose local coupling derivative needs a
-# second pass of dual numbers (25 to 48 strata and scalars). It beats plain
-# AD there on Mooncake, at most 0.81 of its time for a dense coupling. On
-# Enzyme it does only for a kernel long against the strata (1.58 at 26
-# strata), so Enzyme takes it there alone (`_wide_rule`) and this extension
-# makes `_ad_wide` a rule primitive.
-Mooncake.@is_primitive(
-    Mooncake.DefaultCtx, Mooncake.ReverseMode, Tuple{typeof(_ad_wide), Vararg}
-)
-function Mooncake.rrule!!(::CoDual{typeof(_ad_wide)}, args::Vararg{CoDual, N}) where {N}
-    return Mooncake.rrule!!(Mooncake.zero_fcodual(_ad), args...)
-end
-
 # A one-lag scan's call is a primitive that takes the rule, where Enzyme
 # keeps plain AD of the scan.
 Mooncake.@is_primitive(
@@ -398,8 +381,8 @@ _scan_rdata(op̄) = (op̄.data.kernel, op̄.data.coupling)
 
 # `_fit` picks the route per call, so a rule Mooncake derived for `_route`
 # would infer plain AD through the whole run even when no call takes it. As
-# a primitive the route compiles the rule (`_ad_wide` is the rule here) and
-# builds plain AD's rule the first time a call takes it.
+# a primitive the route compiles the rule and builds plain AD's rule the
+# first time a call takes it.
 Mooncake.@is_primitive(
     Mooncake.DefaultCtx, Mooncake.ReverseMode,
     Tuple{typeof(_route), Val{:rule}, Vararg}
