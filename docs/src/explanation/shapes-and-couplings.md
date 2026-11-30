@@ -112,8 +112,16 @@ The call's `gain` and `add` take three shapes:
 | `S × T` matrix | one value per stratum and time |
 
 A bare vector is always read as time.
-So a value per stratum that is constant over time is `repeat(ρ, 1, T)`, with `ρ` a vector of `S` values.
-For a convolution without `add`, the same is `ρ .* c(x)`.
+A recurrence also takes a parameter, such as [`PerStratum`](@ref), [`TimeVarying`](@ref), [`Gather`](@ref ComposableRecurrences.Gather) or a [`Derived`](@ref ComposableRecurrences.Derived) of them, read at each stratum and time.
+A parameter has no length, so give `stop`.
+So for a recurrence a value per stratum that is constant over time is `PerStratum(ρ)`, with `ρ` a vector of `S` values:
+
+```@example shapes
+r = Recurrence([0.5, 0.3])
+r(PerStratum([1.0, 2.0]); history = ones(2, 2), stop = 4)
+```
+
+For a convolution it is `repeat(ρ, 1, T)` as the gain, or `ρ .* c(x)` without `add`.
 
 ## [Nesting](@id explanation-nesting)
 

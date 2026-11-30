@@ -73,6 +73,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 
 The keyword `stop` defaults to the common length of the time-indexed inputs, and inputs of different lengths without a `stop` are an error.
 An operator can be built inside a model, once for each draw of its parameters: its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
+A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
 Without a gain, a recurrence takes a gain of 1.
 A `trace` holds one matrix per modifier in `trace.modifiers`, with a column per step, and the pressure of each step in `trace.pressure`, shaped like `y`.
 With `:force` in `record` it also holds `trace.force`, the value of each step before the modifiers, ``\gamma_t \odot K_t p_t + a_t`` for gain ``\gamma_t`` and added input ``a_t``, shaped like `y`; `:trace` alone leaves it empty.
@@ -150,6 +151,7 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 
 The `history` holds the values before `start`, oldest first.
 The recursion reads only the last ``L`` of them, and zeros stand for any that are missing.
+For a single stratum a number is one value before `start`, so `history = 1.0` is `history = [1.0]`.
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
 
 A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.

@@ -87,5 +87,6 @@ round.(CR.kernel_weights(delay, 2); digits = 3)
 ```
 
 The operators find the method from the types, so a map without one costs nothing to check.
+`identity`, `+`, `-`, `*`, `/`, `exp`, `log`, `min` and `max` have rules already, and [LogExpFunctions](@ref extension-log-exp-functions) adds `logistic`, `log1pexp` and `logit`.
 A `Transform` map `f(v, θ)` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as `θ`.
 A map with float fields of its own keeps taking plain AD, as the rule gives no gradient for those fields; pass them in `θ`.
