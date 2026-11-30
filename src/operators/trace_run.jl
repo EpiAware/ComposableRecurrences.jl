@@ -346,9 +346,10 @@ function _trace_back!(::Nothing, R, m, m̄, v̄, s̄, r̄, v, s, τ, after = not
     _written(m, pullback!(grads, m, Trace(), v, s, τ))
     return nothing
 end
-function _trace_back!(
-        ::Val{B}, R, m, m̄, v̄, s̄, r̄, v, s, τ, after = nothing
-    ) where {B}
+function _trace_back!(::Val{B}, R, m, m̄, v̄, s̄, r̄, v, s, τ, after) where {B}
+    return _trace_back!(Val(B), R, m, m̄, v̄, s̄, r̄, v, s, τ)
+end
+function _trace_back!(::Val{B}, R, m, m̄, v̄, s̄, r̄, v, s, τ) where {B}
     G = _ngroups(Val(B), length(v))
     R.V̄ .= zero(eltype(R.V̄))
     R.S̄ .= zero(eltype(R.S̄))

@@ -424,7 +424,7 @@ function pullback!(
                 "device; read them on the host"
         )
     )
-    u, h = _spilled_and_pattern(_field(grads, :after), spill, pattern, v, t)
+    u, h = _spilled_and_pattern(_kept_after(grads), spill, pattern, v, t)
     ū = spill === nothing ? grads.v : view(s̄′, 1:S)
     h̄ = view(s̄′, (n - S + 1):n)
     T̄ = cotangent(grads.piece, :total)
@@ -745,6 +745,13 @@ function _spilled_and_pattern(after, spill, pattern, v, t)
     u = spill === nothing ? v : view(after, 1:S)
     return u, view(after, (length(after) - S + 1):length(after))
 end
+
+# The kept state after the step in a trace pullback's `grads`, or `nothing`
+# when its path keeps none: settled from the field names, so it folds
+# however the call is inferred.
+_kept_after(g::NamedTuple{N}) where {N} = _kept_after(Val(:after in N), g)
+_kept_after(::Val{true}, g) = g.after
+_kept_after(::Val{false}, g) = nothing
 
 # The field `name` of `x`, or `nothing` when it has none: settled from the
 # type, so the branch compiles away.
