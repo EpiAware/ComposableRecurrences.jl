@@ -21,6 +21,7 @@ function _convolve_dense!(ex, Y, c::_ComputedKernel, X, m, start)
 end
 function _convolve!(ex::Serial, Y, c::_ComputedKernel, X, m, start)
     _on_gpu(Y) && return _convolve_dense!(ex, Y, c, X, m, start)
+    _table_mapped(c.x) && return _table_convolve!(Y, c.x, X, m, start)
     stop = start + size(Y, 1) - 1
     x = _densified(c, stop).x
     L = _nlags(c)
@@ -67,6 +68,19 @@ end
     return nothing
 end
 
+# In a transposed call, a kernel whose weights are read from a table takes
+# the series' cotangent and the kernel's from one pass, as a normalised one.
+function _transposed_back!(
+        ex::Serial, Ā, k̄, c::_ComputedKernel, Z̄, A, o, start
+    )
+    (_on_gpu(A) || !_table_mapped(c.x)) &&
+        return _transposed_split!(ex, Ā, k̄, c, Z̄, A, o, start)
+    return _table_back!(
+        nothing, Ā, _table_mirror(cotangent(k̄, :x), c.x), c.x, Z̄, A, o,
+        start
+    )
+end
+
 # The last cohort whose input row `X` holds, rows `m` on: `stop` in a plain
 # call, whose input covers every output, and fewer in a transposed call,
 # whose buffer holds only the outputs it keeps. A cohort's coefficients are
@@ -106,6 +120,7 @@ end
 
 function _convolve!(ex::Serial, Y, c::_NormalisedKernel, X, m, start)
     _on_gpu(Y) && return _convolve_dense!(ex, Y, c, X, m, start)
+    _table_mapped(c.x) && return _table_convolve!(Y, c.x, X, m, start)
     stop = start + size(Y, 1) - 1
     x = _densified(c, stop).x
     T = eltype(Y)
@@ -129,6 +144,10 @@ function _convolve_back!(
         ex::Serial, X̄, c̄, c::_NormalisedKernel, X, Ȳ, m, start
     )
     _on_gpu(Ȳ) && return _convolve_back_dense!(ex, X̄, c̄, c, X, Ȳ, m, start)
+    _table_mapped(c.x) && return _table_back!(
+        X̄, nothing, _table_mirror(cotangent(c̄, :x), c.x), c.x, X, Ȳ, m,
+        start
+    )
     return _normalised_back!(X̄, nothing, _inner_mirror(c̄), c, X, Ȳ, m, start)
 end
 # The kernel's mirror's share for the kernel inside the `Normalised`.
@@ -139,6 +158,10 @@ _inner_mirror(c̄) = cotangent(cotangent(c̄, :x), :x)
 # kernel's come from the same walk of each cohort.
 function _transposed_back!(ex::Serial, Ā, k̄, c::_NormalisedKernel, Z̄, A, o, start)
     _on_gpu(A) && return _transposed_split!(ex, Ā, k̄, c, Z̄, A, o, start)
+    _table_mapped(c.x) && return _table_back!(
+        nothing, Ā, _table_mirror(cotangent(k̄, :x), c.x), c.x, Z̄, A, o,
+        start
+    )
     return _normalised_back!(nothing, Ā, _inner_mirror(k̄), c, Z̄, A, o, start)
 end
 
@@ -247,6 +270,10 @@ function _convolve_back!(
     )
     _on_gpu(Ȳ) &&
         return _convolve_back_dense!(ex, X̄, c̄, c, X, Ȳ, m, start)
+    _table_mapped(c.x) && return _table_back!(
+        X̄, nothing, _table_mirror(cotangent(c̄, :x), c.x), c.x, X, Ȳ, m,
+        start
+    )
     stop = start + size(Ȳ, 1) - 1
     x = _densified(c, stop).x
     x̄ = _densified_mirror(cotangent(c̄, :x), c, stop)
