@@ -1048,7 +1048,7 @@ _named(modifiers, ::Val{N}) where {N} = NamedTuple{N}(modifiers)
 
 # A gain or add given as a parameter, read at each stratum and absolute
 # time with `param` and reversed with `add_param!`, as a modifier's are.
-const _ParamInput = Union{PerStratum, TimeVarying, Derived}
+const _ParamInput = Union{PerStratum, TimeVarying, Derived, Gather}
 Base.@propagate_inbounds _at(x::_ParamInput, k, t) = param(x, k, t)
 _check_input(name, x) = _check_unwrapped(name, x)
 _check_input(name, x::_ParamInput) = (_check_param(name, x); nothing)

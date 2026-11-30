@@ -927,6 +927,32 @@ end
     end
 end
 
+@testitem "Adjoint: a Gather parameter adds into the rows it read" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived, Gather
+    using Base.ScopedValues: with
+    S, T = 5, 6
+    rows = [1, 1, 2, 2, 2]
+    P = [1.0 + p + 0.1 * t for p in 1:2, t in 1:T]
+    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
+    h = ones(S, 2)
+    G = Gather(TimeVarying(PerStratum(P)), rows)
+    add = Derived(*, TimeVarying(PerStratum(δ)), G)
+    ops = (
+        Recurrence([0.5, 0.3]),
+        Recurrence([0.5, 0.3]; modifiers = (CR.Transform(+, G),)),
+        Recurrence([0.5, 0.3]; modifiers = (CR.Allocate([1:2, 3:5], 6.0),)),
+    )
+    # Strata that share a row add into it; threaded blocks add into copies.
+    for ex in (CR.Serial(), CR.Threaded(; min_work = 0, ntasks = 2))
+        with(CR.EXECUTOR => ex) do
+            for r in ops
+                @test pullback_matches(r, recargs(G, add, h; stop = T)...)
+            end
+        end
+    end
+end
+
 @testitem "Adjoint: gain and add parameters in threaded blocks" tags = [:threads] setup = [AdjointCheck] begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived
