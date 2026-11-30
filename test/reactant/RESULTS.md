@@ -20,8 +20,8 @@ Total run time 26.3 min, timeout 600 s a case.
 | Case | Forward CPU | Reverse CPU |
 |---|---|---|
 | Recurrence renewal | works (41.3 s / 5.9 µs) | works (2.7 s / 8.7 µs) |
-| Recurrence renewal with its gain as a parameter | error: MethodError in `_series_step!` | error: MethodError in `_series_step!` |
-| Recurrence one-lag scan with its gain as a parameter | error: MethodError in `_series_step!` | error: MethodError in `_series_step!` |
+| Recurrence renewal with its gain as a parameter | works (2.3 s / 7.1 µs) | works (1.1 s / 9.6 µs) |
+| Recurrence one-lag scan with its gain as a parameter | works (1.9 s / 9.4 µs) | works (0.8 s / 6.7 µs) |
 | Recurrence strata, coupling and depletion | works (10.4 s / 10.4 µs) | works (1.2 s / 9.4 µs) |
 | Recurrence depletion with a differentiated heterogeneity | works (4.2 s / 12.2 µs) | works (1.1 s / 15.8 µs) |
 | Recurrence floored depletion with a differentiated heterogeneity | works (2.4 s / 11.3 µs) | works (1.3 s / 13.1 µs) |
@@ -164,10 +164,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | registry | Recurrence renewal | forward | cpu | 12 | works | 2.7e-16 | 41.3 | 5.9 | 0.6 |  |  |
 | registry | Recurrence renewal | reverse | cpu | 12 | works | 1.7e-14 | 2.7 | 8.7 | 5.9 |  |  |
-| registry | Recurrence renewal with its gain as a parameter | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
-| registry | Recurrence renewal with its gain as a parameter | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
-| registry | Recurrence one-lag scan with its gain as a parameter | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
-| registry | Recurrence one-lag scan with its gain as a parameter | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
+| registry | Recurrence renewal with its gain as a parameter | forward | cpu | 12 | works | 2.7e-16 | 2.3 | 7.1 | 0.4 |  |  |
+| registry | Recurrence renewal with its gain as a parameter | reverse | cpu | 12 | works | 1.7e-14 | 1.1 | 9.6 | 7.9 |  |  |
+| registry | Recurrence one-lag scan with its gain as a parameter | forward | cpu | 12 | works | 4.4e-16 | 1.9 | 9.4 | 0.5 |  |  |
+| registry | Recurrence one-lag scan with its gain as a parameter | reverse | cpu | 12 | works | 7.8e-15 | 0.8 | 6.7 | 2.7 |  |  |
 | registry | Recurrence strata, coupling and depletion | forward | cpu | 12 | works | 3.9e-16 | 10.4 | 10.4 | 1.3 |  |  |
 | registry | Recurrence strata, coupling and depletion | reverse | cpu | 12 | works | 2.1e-15 | 1.2 | 9.4 | 27.4 |  |  |
 | registry | Recurrence depletion with a differentiated heterogeneity | forward | cpu | 12 | works | 6.1e-16 | 4.2 | 12.2 | 2.5 |  |  |
