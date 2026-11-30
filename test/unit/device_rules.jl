@@ -1319,12 +1319,10 @@ end
     for (name, Cd) in (
             "CSR" => JLSparseMatrixCSR(C), "CSC" => JLSparseMatrixCSC(C),
         )
-        # Older JLArrays give a CSC matrix no `csr_type`, so it is refused.
-        if !(Cd isa JLSparseMatrixCSR) &&
-                !hasmethod(csr_type, Tuple{Type{typeof(Cd)}})
-            @test_throws ArgumentError Recurrence(JLArray(pmf); coupling = Cd)
-            continue
-        end
+        # Older JLArrays give a CSC matrix no `csr_type`; the refusal is
+        # tested with stubs in `gpu_arrays.jl`.
+        Cd isa JLSparseMatrixCSR ||
+            hasmethod(csr_type, Tuple{Type{typeof(Cd)}}) || continue
         r = Recurrence(JLArray(pmf); coupling = Cd)
         @test r.coupling isa JLSparseMatrixCSR
         @test Matrix(SparseArrays.SparseMatrixCSC(r.coupling)) == Matrix(C)
