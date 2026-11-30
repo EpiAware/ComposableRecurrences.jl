@@ -1,5 +1,5 @@
-# Checks that loading Reactant and KernelAbstractions loads the package's
-# Reactant extension, that the extension adds no method ambiguities, and
+# Checks that loading Reactant, with KernelAbstractions or without it, loads
+# the package's Reactant extension, that it adds no method ambiguities, and
 # that it still checks a traced coefficient's shape, says CUDA.jl is needed
 # when it is not loaded, compiles a program that does not grow with the
 # number of strata, and launches kernels from `TRACED_MIN_STRATA` strata.
@@ -11,9 +11,47 @@ using Base.ScopedValues: with
 const EXT = Base.get_extension(
     ComposableRecurrences, :ComposableRecurrencesReactantExt
 )
+const KA_EXT = Base.get_extension(
+    ComposableRecurrences, :ComposableRecurrencesReactantKernelAbstractionsExt
+)
 @testset "Reactant extension" begin
     @test EXT !== nothing
     @test isempty(Test.detect_ambiguities(ComposableRecurrences, EXT))
+    @test KA_EXT !== nothing
+    @test isempty(Test.detect_ambiguities(ComposableRecurrences, KA_EXT))
+end
+
+# Reactant alone loads the extension and compiles a recurrence, in a fresh
+# process, as the one above has loaded KernelAbstractions. The loop over 4
+# strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would
+# run as a kernel; without it the program has no kernel call.
+@testset "Reactant extension without KernelAbstractions" begin
+    code = """
+    using ComposableRecurrences, Reactant
+    using Base.ScopedValues: with
+    ext = Base.get_extension(
+        ComposableRecurrences, :ComposableRecurrencesReactantExt
+    )
+    ext === nothing && error("the Reactant extension did not load")
+    name = :ComposableRecurrencesReactantKernelAbstractionsExt
+    ka = Base.get_extension(ComposableRecurrences, name)
+    ka === nothing || error("KernelAbstractions is loaded")
+    R = fill(1.1, 4, 6)
+    h = fill(1.0, 4, 4)
+    K = [i == j ? 0.8 : 0.05 for i in 1:4, j in 1:4]
+    f(g) = sum(Recurrence(g; coupling = K)(R; history = h))
+    g = [0.4, 0.3, 0.2, 0.1]
+    gr = Reactant.to_rarray(g)
+    with(ComposableRecurrences.TRACED_MIN_STRATA => 4) do
+        m = string(Reactant.@code_hlo optimize = false f(gr))
+        occursin("kernel_call", m) && error("a kernel was launched")
+        y, z = (Reactant.@compile f(gr))(gr), f(g)
+        isapprox(y, z) || error("traced \$y, plain \$z")
+    end
+    """
+    project = dirname(Base.active_project())
+    cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no -e $code`
+    @test success(pipeline(cmd; stdout = devnull, stderr = stderr))
 end
 
 # A traced coefficient skips only the check that its entries are `Real`: a

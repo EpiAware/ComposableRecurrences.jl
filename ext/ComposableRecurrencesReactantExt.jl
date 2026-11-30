@@ -4,7 +4,6 @@ using ComposableRecurrences: ComposableRecurrences, Executor, Parallel, PerStrat
     Secondary, Serial, TimeVarying, _BoundRecent, _CPUArray, _OldestFirstPiecewise, _Piecewise,
     _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
     _seg_weights, _steps!, _weight
-using KernelAbstractions: get_backend
 using LinearAlgebra: Diagonal, UniformScaling
 using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatrix,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
@@ -16,7 +15,8 @@ using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatri
 # the program does not grow with the number of strata either; a shorter
 # loop is written out, one block a stratum, whose forward pass runs faster
 # on the CPU than a kernel launch each step. The threshold is
-# `TRACED_MIN_STRATA`.
+# `TRACED_MIN_STRATA`. Without KernelAbstractions loaded every strata loop
+# is written out.
 struct Traced <: Executor
     min_strata::Int
 end
@@ -49,10 +49,11 @@ ComposableRecurrences._kernel_arg(::Traced) = Serial()
         body::F, ex::Traced, n, work, args::Vararg{Any, N}
     ) where {F, N}
     x = n >= ex.min_strata ? _first_traced(args...) : nothing
-    if x !== nothing
+    backend = x === nothing ? nothing : ComposableRecurrences._traced_backend(x)
+    if backend !== nothing
         _require_cuda(Base.get_extension(Reactant, :ReactantCUDAExt))
         try
-            ComposableRecurrences.each!(body, Parallel(get_backend(x)), n, work, args...)
+            ComposableRecurrences.each!(body, Parallel(backend), n, work, args...)
             @debug "traced loop ran as a kernel" body n
             return nothing
         catch e
