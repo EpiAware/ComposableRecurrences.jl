@@ -1757,6 +1757,21 @@ function _copy_column!(R, x, t)
 end
 _record_states!(R::AbstractVector, s, t) = nothing
 _record_states!(::Nothing, s, t) = nothing
+# Row `r` of `H` into `v`. By index on a CPU matrix: `copyto!` from a row
+# view takes a slower generic strided path.
+_copy_row!(v, H, r) = (copyto!(v, view(H, r, :)); nothing)
+function _copy_row!(v::Vector, H::Matrix, r)
+    axes(v, 1) == axes(H, 2) || throw(
+        DimensionMismatch(
+            "a row of $(size(H, 2)) entries into a vector of $(length(v))"
+        )
+    )
+    checkbounds(H, r, 1)
+    @inbounds for k in eachindex(v)
+        v[k] = H[r, k]
+    end
+    return nothing
+end
 # The recorded state of stratum `k` entering step `t`, and of every stratum.
 _state_at(R::AbstractMatrix, k, t) = R[k, t]
 _state_at(R::AbstractVector, k, t) = R[k]

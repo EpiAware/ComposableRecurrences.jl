@@ -1364,3 +1364,17 @@ end
     @test CR._pad_front(v, 2) == [0.0, 0.0, 4.0, 5.0]
     @test CR._pad_front(M, 1) == [0.0 1.0 2.0; 0.0 3.0 4.0]
 end
+
+@testitem "Recurrence: a reverse row copies by index or by view alike" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    H = reshape(collect(1.0:12.0), 4, 3)
+    v = zeros(3)
+    CR._copy_row!(v, H, 2)
+    @test v == H[2, :]
+    w = zeros(3)
+    CR._copy_row!(w, view(H, :, :), 3)
+    @test w == H[3, :]
+    @test_throws DimensionMismatch CR._copy_row!(zeros(2), H, 1)
+    @test_throws BoundsError CR._copy_row!(zeros(3), H, 5)
+end
