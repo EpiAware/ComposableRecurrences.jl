@@ -21,7 +21,14 @@
     worse = copy(bad)
     worse[:, 3] .= 2 / 3
     @test_throws "must sum to one" run(CR.Redistribute(worse))
-    # The same as the spill of an `Allocate` with imports, checked at `Init`.
+    # An integer movement, fixed or per time, runs as its float copy does.
+    P = [0 1 0; 0 0 1; 1 0 0]
+    Pt = repeat(P, 1, 1, T)
+    for (A, B) in ((P, float(P)), CR.TimeVarying.((Pt, float(Pt)))),
+            leak in (false, true)
+        @test run(CR.Redistribute(A; leak)) == run(CR.Redistribute(B; leak))
+    end
+    # A NaN column in an `Allocate` spill, checked at `Init`.
     spill(K) = CR.Redistribute(K, fill(0.1, S))
     split(K) = CR.Allocate(
         [1:2, 3:3], 6.0; imports = (0.1, M), spill = spill(K)
