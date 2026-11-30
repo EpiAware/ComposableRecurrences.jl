@@ -59,6 +59,10 @@ end
 
 # The root on primal values; automatic differentiation does not trace it.
 function _growth_root(R, g)
+    # A NaN in gives a NaN growth rate, as a NaN value passes the checks.
+    if isnan(R) || any(w -> isnan(_primal_value(w)), g)
+        return oftype(log(float(R)) / float(_primal_value(first(g))), NaN)
+    end
     R > 0 || throw(ArgumentError("R must be positive, got $R"))
     G = M = zero(float(_primal_value(first(g))))
     for (l, w) in pairs(g)
