@@ -73,6 +73,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 
 The keyword `stop` defaults to the common length of the time-indexed inputs, and inputs of different lengths without a `stop` are an error.
 An operator can be built inside a model, once for each draw of its parameters: its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
+A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
 Without a gain, a recurrence takes a gain of 1.
 A `trace` holds one matrix per modifier in `trace.modifiers`, with a column per step, and the pressure of each step in `trace.pressure`, shaped like `y`.
 With `:force` in `record` it also holds `trace.force`, the value of each step before the modifiers, ``\gamma_t \odot K_t p_t + a_t`` for gain ``\gamma_t`` and added input ``a_t``, shaped like `y`; `:trace` alone leaves it empty.
