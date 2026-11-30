@@ -927,7 +927,7 @@ end
     end
 end
 
-@testitem "Adjoint: a Gather parameter adds into the rows it read" setup = [AdjointCheck] begin
+@testitem "Adjoint: a Gather parameter adds into the rows it read" tags = [:threads] setup = [AdjointCheck] begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived, Gather
     using Base.ScopedValues: with
