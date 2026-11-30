@@ -129,9 +129,16 @@ function resumed(op, args...; kwargs...)
     return out isa Tuple ? first(out) : out
 end
 
-# ForwardDiff reference gradient for a scenario function.
-function _reference(f, θ)
-    return DifferentiationInterface.gradient(f, AutoForwardDiff(), θ)
+# ForwardDiff reference gradient for a scenario function, computed once per
+# scenario named `name` and shared with its `NoAdjoint` twin, which takes
+# the same plain path under ForwardDiff, so ForwardDiff compiles each
+# scenario once however many items ask for its reference.
+const _REFERENCES = Dict{String, Any}()
+function _reference(f, θ, name)
+    ref = get!(_REFERENCES, chopprefix(name, "NoAdjoint ")) do
+        DifferentiationInterface.gradient(f, AutoForwardDiff(), θ)
+    end
+    return copy(ref)
 end
 
 """
@@ -3035,7 +3042,7 @@ function scenarios(;
     return map(take_slice(twins, slice)) do (name, f, θ0, _)
         θ = θ0()
         DIT.Scenario{:gradient, :out}(
-            f, θ; name, res1 = with_reference ? _reference(f, θ) : nothing
+            f, θ; name, res1 = with_reference ? _reference(f, θ, name) : nothing
         )
     end
 end
