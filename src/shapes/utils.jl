@@ -341,15 +341,17 @@ function _check_nonnegative(name, x)
     return _check_values(name, x, v -> _primal_value(v) >= 0, "non-negative")
 end
 _check_values(name, x, ok, what) = nothing
+# NaN passes, so a sampler's proposal gives a NaN output, not an error.
+_meets(ok, v) = ok(v) || isnan(_primal_value(v))
 function _check_values(name, x::Real, ok, what)
-    ok(x) || throw(ArgumentError("$name is $what, got $x"))
+    _meets(ok, x) || throw(ArgumentError("$name is $what, got $x"))
     return nothing
 end
 function _check_values(name, x::Union{PerStratum, TimeVarying}, ok, what)
     return _check_values(name, x.x, ok, what)
 end
 function _check_values(name, x::AbstractArray{<:Real}, ok, what)
-    i = findfirst(!ok, x)
+    i = findfirst(v -> !_meets(ok, v), x)
     i === nothing || throw(ArgumentError("$name is $what, got $(x[i])"))
     return nothing
 end

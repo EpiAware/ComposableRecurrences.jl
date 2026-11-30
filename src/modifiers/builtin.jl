@@ -1051,20 +1051,32 @@ end
         )
     )
 end
-# The smallest and largest column sums over every column (and time): one
-# pass over a host array, a reduction elsewhere.
-_column_sum_range(A) = extrema(sum(A; dims = 1))
+# The smallest and largest column sums over every column (and time), but
+# for any NaN sum, which passes (see `_meets`): one pass over a host
+# array, a reduction elsewhere. Where every sum is NaN the range is one.
+_column_sum_range(A) = _range_but_nan(sum(A; dims = 1))
 # A `Diagonal`'s column sums are its diagonal, read without indexing it.
-_column_sum_range(A::Diagonal) = extrema(A.diag)
+_column_sum_range(A::Diagonal) = _range_but_nan(A.diag)
 function _column_sum_range(A::Array)
     cs = CartesianIndices(Base.tail(axes(A)))
-    lo = hi = _colsum(A, first(cs))
+    T = float(typeof(_colsum(A, first(cs))))
+    lo, hi = T(Inf), T(-Inf)
     for c in cs
         o = _colsum(A, c)
+        isnan(o) && continue
         lo, hi = min(lo, o), max(hi, o)
     end
-    return lo, hi
+    return _nan_free_range(lo, hi)
 end
+# The closures capture values, not a type, so a device kernel takes them.
+function _range_but_nan(s)
+    inf = float(eltype(s))(Inf)
+    lo = mapreduce(x -> _unless_nan(x, inf), min, s)
+    hi = mapreduce(x -> _unless_nan(x, -inf), max, s)
+    return _nan_free_range(lo, hi)
+end
+_unless_nan(x, y) = isnan(x) ? y : oftype(y, x)
+_nan_free_range(lo, hi) = lo > hi ? (one(lo), one(hi)) : (lo, hi)
 pullback!(grads, ::Redistribute, ::Init, s, history) = nothing
 
 # The product `s = M v`, then each stratum keeps its own share and the
