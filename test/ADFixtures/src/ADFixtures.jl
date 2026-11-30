@@ -3226,6 +3226,12 @@ end
 # `test/reactant/` runs the scenarios without their twins, so only the
 # scenario names are listed.
 const REACTANT_BROKEN = Dict(
+    # The traced step reads a gain or add given as an array or a number;
+    # with a modifier the step runs on the host, which reads a parameter.
+    "a gain given as a parameter on the traced step" => [
+        "Recurrence renewal with its gain as a parameter",
+        "Recurrence one-lag scan with its gain as a parameter",
+    ],
     # The modifier is a user's, written with `if` on its values, which a
     # traced comparison cannot drive; written with `ifelse` it would trace.
     "a user modifier branches with `if` on a traced value" => [
