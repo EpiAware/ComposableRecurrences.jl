@@ -22,6 +22,7 @@ total(depleted)
 - `Depletion(N, parts...; pools)` draws each step's value from named pools, such as `(S = N, V = 0.0)`, through its parts: draws and [`Flow`](@ref ComposableRecurrences.Flow)s, in the order given.
   A draw is a [depletion form](@ref explanation-depletion-forms), [`Hazard()`](@ref ComposableRecurrences.Hazard) by default, and its `overflow` keyword sends what a small pool cannot give to a second stratum, a queue or nowhere.
   A `Flow(from => to, rate)` moves values between pools, with `0` for outside the model; with flows and no draw a `Depletion` only moves values.
+  Named flows (`Flow(from => to, rate; name = :out)`) name the rows of its trace.
 - [`Redistribute(M; leak)`](@ref ComposableRecurrences.Redistribute) moves a share of each stratum's value to others through a matrix whose columns sum to one, or less with `leak = true`; `Redistribute(K, ε)` moves `ε[q] * K[p, q]` of stratum `q` to `p`.
 - [`Allocate(groups, total)`](@ref ComposableRecurrences.Allocate) rescales each group of strata to a known total, keeping each stratum's share.
 - [`Transform(f, θ)`](@ref ComposableRecurrences.Transform) maps each value through ``f(v, \theta)``, such as `Transform(+, b)` or `Transform(clamp, lo, hi)`.

@@ -239,12 +239,34 @@ const _Flows = Tuple{Flow, Vararg{Flow}}
 # The message is built only when a check fails.
 function _check_pieces(pieces::Tuple, n)
     _tuple_foreach(p -> _check_piece_pools(p, n), pieces)
+    _check_flow_names(_flow_names(pieces))
     _nqueues(pieces) <= 1 || throw(
         ArgumentError("one draw at most has overflow = :queue")
     )
     return nothing
 end
-_check_piece_pools(fs::Tuple, n) = _tuple_foreach(f -> _check_pool(f, n), fs)
+function _check_piece_pools(fs::Tuple, n)
+    _tuple_foreach(f -> _check_pool(f, n), fs)
+    return nothing
+end
+# Each flow's name, over every run of flows; the names are in the type.
+_flow_names(pieces) = reduce((a, b) -> (a..., b...), map(_run_names, pieces))
+_run_names(fs::Tuple) = map(_flow_name, fs)
+_run_names(::Any) = ()
+function _check_flow_names(names)
+    for i in eachindex(names), j in 1:(i - 1)
+        isnothing(names[i]) || names[i] !== names[j] ||
+            _repeated_flow_names(names)
+    end
+    return nothing
+end
+@noinline function _repeated_flow_names(names)
+    throw(
+        ArgumentError(
+            "the named flows of a Depletion have different names, got $names"
+        )
+    )
+end
 _check_piece_pools(d::_DrawFrom, n) = _check_drawn_pool(d.first, n)
 _check_piece_pools(d::_DrawInto, n) = _check_drawn_pool(d.pool, n)
 # The last pool a flow names, among its sources too for a split.
@@ -1269,17 +1291,13 @@ function ntrace(m::Depletion, S)
     return (_npools(m) + 2) * _ngroups(B, S)
 end
 ntrace(m::_Drawless, S) = length(only(m.pieces)) * (S ÷ _npools(m))
-# Each flow's amounts are a row per group, flow by flow, so named flows
-# name them; unless every flow is named the trace stays one matrix.
+# Rows are a group's worth per flow, in flow order; the names apply only
+# when every flow has one.
 function trace_rows(m::_Drawless, S)
     names = map(_flow_name, only(m.pieces))
     any(isnothing, names) && return nothing
-    allunique(names) || _repeated_flow_names(names)
     G = S ÷ _npools(m)
     return NamedTuple{names}(map(_ -> G, names))
-end
-@noinline function _repeated_flow_names(names)
-    throw(ArgumentError("a Depletion's flows have one name each, got $names"))
 end
 
 function forward!(m::_Pointwise, ::Trace, r, v, s, v′, s′, t)
