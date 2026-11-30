@@ -1,5 +1,5 @@
-# Checks that loading Reactant and KernelAbstractions loads the package's
-# Reactant extension, that the extension adds no method ambiguities, and
+# Checks that loading Reactant, with KernelAbstractions or without it, loads
+# the package's Reactant extension, that it adds no method ambiguities, and
 # that it still checks a traced coefficient's shape, says CUDA.jl is needed
 # when it is not loaded, compiles a program that does not grow with the
 # number of strata, and launches kernels from `TRACED_MIN_STRATA` strata.
@@ -14,6 +14,28 @@ const EXT = Base.get_extension(
 @testset "Reactant extension" begin
     @test EXT !== nothing
     @test isempty(Test.detect_ambiguities(ComposableRecurrences, EXT))
+end
+
+# Reactant alone loads the extension and compiles a recurrence, in a fresh
+# process, as the one above has loaded KernelAbstractions.
+@testset "Reactant extension without KernelAbstractions" begin
+    code = """
+    using ComposableRecurrences, Reactant
+    ext = Base.get_extension(
+        ComposableRecurrences, :ComposableRecurrencesReactantExt
+    )
+    ext === nothing && error("the Reactant extension did not load")
+    name = :ComposableRecurrencesReactantKernelAbstractionsExt
+    ka = Base.get_extension(ComposableRecurrences, name)
+    ka === nothing || error("KernelAbstractions is loaded")
+    R = Reactant.to_rarray(fill(1.1, 10))
+    f(R) = sum(Recurrence([0.2, 0.5, 0.3])(R; history = [1.0, 2.0, 3.0]))
+    y, z = (Reactant.@compile f(R))(R), f(fill(1.1, 10))
+    isapprox(y, z) || error("traced \$y, plain \$z")
+    """
+    project = dirname(Base.active_project())
+    cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no -e $code`
+    @test success(pipeline(cmd; stdout = devnull, stderr = stderr))
 end
 
 # A traced coefficient skips only the check that its entries are `Real`: a
