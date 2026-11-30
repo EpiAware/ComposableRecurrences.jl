@@ -35,8 +35,8 @@ as [`ComposableRecurrences.NoAdjoint`](@ref) does for the call.
   single series or `S × T`.
 
 # Keyword Arguments
-- `history`: the outputs before `start`, as passed to the call; zeros when
-  left out.
+- `history`: the outputs before `start`, as passed to the call (a number
+  for one output of a single stratum); zeros when left out.
 - `start`: the first time, as passed to the call; `1` by default.
 
 # Examples
@@ -61,7 +61,7 @@ end
 function _pressure(
         r::Recurrence, route, y; history = nothing, start::Integer = 1
     )
-    h = history === nothing ? _empty_history(y) : history
+    h = history === nothing ? _empty_history(y) : _seed_history(history, y)
     S = _nstrata(h)
     _nstrata(y) == S && ndims(y) == ndims(h) || throw(
         DimensionMismatch(

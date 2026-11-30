@@ -254,6 +254,17 @@ function _scan_param_gain(w, θ)
     return sum(W1 .* log.(y))
 end
 
+# The one-lag scan, and a delay, each seeded by a number.
+function _scan_number_history(w, θ)
+    logh, logR = _unpack(θ, (1,), (T,))
+    y = w(Recurrence([0.9]))(exp.(logR); history = exp(only(logh)))
+    return sum(W1 .* log.(y))
+end
+function _delay_number_history(w, θ)
+    g, w0, ϵ = _unpack(θ, (2,), (1,), (T,))
+    return sum(W1 .* w(Convolution(g))(ϵ; history = only(w0)))
+end
+
 # Strata with a gain per stratum and an add read from a per-group force,
 # itself a `Derived`, by each stratum of its group, as parameters, with no
 # modifiers, so the traced step of Reactant reads them too.
@@ -1587,6 +1598,14 @@ const _SCENARIOS = [
         () -> _flat([0.0], LOGR[1, :]),
     ),
     (
+        "Recurrence one-lag scan with a number as its history",
+        _scan_number_history, () -> _flat([0.0], LOGR[1, :]),
+    ),
+    (
+        "Convolution with a number as its history", _delay_number_history,
+        () -> _flat([0.4, 0.6], [1.5], W1),
+    ),
+    (
         "Recurrence gain per stratum and add read per group (Gather)",
         _param_gather,
         () -> _flat(
@@ -2329,6 +2348,10 @@ const _PROBES = Dict{Symbol, Function}(
             return resumed(r, ones(2); state = st)
         end
     ),
+    # A number as the history of one lag of one stratum.
+    :number_history => () -> _accepts(
+        () -> Recurrence([0.5])(ones(2); history = 1.0)
+    ),
     # Delays on lags of a width other than one unit.
     :delay_step => () -> _accepts(
         () -> Convolution(Poisson(1.0); lags = 2, step = 2)
@@ -2345,6 +2368,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence gain and add as parameters (Allocate)" => (:_ParamInput,),
     "Recurrence renewal with its gain as a parameter" => (:_ParamInput,),
     "Recurrence one-lag scan with its gain as a parameter" => (:_ParamInput,),
+    "Recurrence one-lag scan with a number as its history" =>
+        (:number_history,),
+    "Convolution with a number as its history" => (:number_history,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
