@@ -41,6 +41,7 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence protected pool in Float32 | works (16.7 s / 8.9 µs) | works (2.2 s / 95.7 µs) |
 | Recurrence grouped totals (Allocate) | works (4.5 s / 12.3 µs) | works (1.4 s / 67.8 µs) |
 | Recurrence gain and add as parameters (Allocate) | works (21.3 s / 10.6 µs) | works (3.0 s / 74.1 µs) |
+| Recurrence gain and add as parameters over a transpose | works (43.2 s / 6.5 µs) | works (2.6 s / 9.8 µs) |
 | Recurrence grouped totals with imports and a spill (Allocate) | works (9.5 s / 33.4 µs) | works (2.0 s / 117.5 µs) |
 | Recurrence grouped totals with empty groups (Allocate) | works (0.7 s / 12.0 µs) | works (1.0 s / 62.0 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (0.9 s / 21.8 µs) | works (1.9 s / 93.5 µs) |
@@ -455,6 +456,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | rec_cp_strata_const | reverse | cpu | 400 | works | 4.8e-15 | 1.1 | 342.7 | 5788.6 |  |  |
 | registry | Growth rate from a reproduction number | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, |
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, |
+| registry | Recurrence gain and add as parameters over a transpose | forward | cpu | 12 | works | 0.0e+00 | 43.2 | 6.5 | 0.9 |  |  |
+| registry | Recurrence gain and add as parameters over a transpose | reverse | cpu | 12 | works | 8.0e-15 | 2.6 | 9.8 | 31.7 |  |  |
 
 ## The Reactant extension
 
