@@ -2472,6 +2472,21 @@ end
     @test first(ext._PLAIN_RULES[key]) > first(built)
 end
 
+@testitem "Change points: Mooncake's rules for the pairs' values and starts" tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ComposableRecurrences, Mooncake
+    using Random: Xoshiro
+    CR = ComposableRecurrences
+    for P in (Float64, Float32)
+        ps = [1 => P(0.2), 5 => P(0.7), 9 => P(0.4)]
+        for (f, args) in ((CR._stack_values, (P, last, ps)), (CR._start_times, (ps,)))
+            Mooncake.TestUtils.test_rule(
+                Xoshiro(1), f, args...;
+                is_primitive = true, perf_flag = :none, mode = Mooncake.ReverseMode
+            )
+        end
+    end
+end
+
 @testitem "Computed kernels with change points: Mooncake and Enzyme against the padded hazard" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme
     using ComposableRecurrences: Survival, Primary
