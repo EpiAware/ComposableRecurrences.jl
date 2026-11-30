@@ -474,8 +474,9 @@ _work(::_ConvLoop, x, w) = w * _words(eltype(x)) ÷ 16
 # The executor a call on arrays like `x` uses under `ex`; the GPU extension
 # makes a device array select its device.
 _resolve(ex::Executor, x) = ex
-# The KernelAbstractions backend of a traced array, which the Reactant and
-# KernelAbstractions extension gives; without it a traced loop is written out.
+# The KernelAbstractions backend of a traced array.
+# `ComposableRecurrencesReactantKernelAbstractionsExt` defines it; without
+# that extension this returns `nothing` and a traced loop is written out.
 _traced_backend(x) = nothing
 # Whether a loop of cost `work` over arrays like `x` runs as a kernel.
 function _launches(ex, x, work)

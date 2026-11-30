@@ -11,16 +11,24 @@ using Base.ScopedValues: with
 const EXT = Base.get_extension(
     ComposableRecurrences, :ComposableRecurrencesReactantExt
 )
+const KA_EXT = Base.get_extension(
+    ComposableRecurrences, :ComposableRecurrencesReactantKernelAbstractionsExt
+)
 @testset "Reactant extension" begin
     @test EXT !== nothing
     @test isempty(Test.detect_ambiguities(ComposableRecurrences, EXT))
+    @test KA_EXT !== nothing
+    @test isempty(Test.detect_ambiguities(ComposableRecurrences, KA_EXT))
 end
 
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
-# process, as the one above has loaded KernelAbstractions.
+# process, as the one above has loaded KernelAbstractions. The loop over 4
+# strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would
+# run as a kernel; without it the program has no kernel call.
 @testset "Reactant extension without KernelAbstractions" begin
     code = """
     using ComposableRecurrences, Reactant
+    using Base.ScopedValues: with
     ext = Base.get_extension(
         ComposableRecurrences, :ComposableRecurrencesReactantExt
     )
@@ -28,10 +36,18 @@ end
     name = :ComposableRecurrencesReactantKernelAbstractionsExt
     ka = Base.get_extension(ComposableRecurrences, name)
     ka === nothing || error("KernelAbstractions is loaded")
-    R = Reactant.to_rarray(fill(1.1, 10))
-    f(R) = sum(Recurrence([0.2, 0.5, 0.3])(R; history = [1.0, 2.0, 3.0]))
-    y, z = (Reactant.@compile f(R))(R), f(fill(1.1, 10))
-    isapprox(y, z) || error("traced \$y, plain \$z")
+    R = fill(1.1, 4, 6)
+    h = fill(1.0, 4, 4)
+    K = [i == j ? 0.8 : 0.05 for i in 1:4, j in 1:4]
+    f(g) = sum(Recurrence(g; coupling = K)(R; history = h))
+    g = [0.4, 0.3, 0.2, 0.1]
+    gr = Reactant.to_rarray(g)
+    with(ComposableRecurrences.TRACED_MIN_STRATA => 4) do
+        m = string(Reactant.@code_hlo optimize = false f(gr))
+        occursin("kernel_call", m) && error("a kernel was launched")
+        y, z = (Reactant.@compile f(gr))(gr), f(g)
+        isapprox(y, z) || error("traced \$y, plain \$z")
+    end
     """
     project = dirname(Base.active_project())
     cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no -e $code`
