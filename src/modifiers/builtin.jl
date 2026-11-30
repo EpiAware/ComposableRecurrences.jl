@@ -1068,12 +1068,14 @@ function _column_sum_range(A::Array)
     end
     return _nan_free_range(lo, hi)
 end
+# The closures capture values, not a type, so a device kernel takes them.
 function _range_but_nan(s)
-    T = float(eltype(s))
-    lo = mapreduce(x -> isnan(x) ? T(Inf) : T(x), min, s)
-    hi = mapreduce(x -> isnan(x) ? T(-Inf) : T(x), max, s)
+    inf = float(eltype(s))(Inf)
+    lo = mapreduce(x -> _unless_nan(x, inf), min, s)
+    hi = mapreduce(x -> _unless_nan(x, -inf), max, s)
     return _nan_free_range(lo, hi)
 end
+_unless_nan(x, y) = isnan(x) ? y : oftype(y, x)
 _nan_free_range(lo, hi) = lo > hi ? (one(lo), one(hi)) : (lo, hi)
 pullback!(grads, ::Redistribute, ::Init, s, history) = nothing
 
