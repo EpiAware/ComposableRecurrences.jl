@@ -17,7 +17,7 @@ using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
 using LinearAlgebra: I, dot, mul!
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 using ..ADFixtures: supports, _TWIN_REQUIRES, IN_PLACE, @in_place, @pointwise, depletion,
-    added, clamped, returning_state, returning_trace, resumed
+    added, clamped, returning_state, returning_trace, returning_pressure, resumed
 using ..ADFixtures: AddMean, AddMeanHand, Pool, Renorm
 
 export Size, Case, CASES, TIERS, case, sizes, build, arms, pending_cases,
@@ -657,12 +657,26 @@ end
 # generation interval and a mixing matrix.
 _nb_pgf(q, θ) = (θ.p / (1 - (1 - θ.p) * q))^θ.r
 # The partial derivatives of `_nb_pgf` in `q` and in `θ`, in closed form, as
-# the transform tutorial passes them to its `Transform`: from the step's
-# output `y`, so the reverse pass does not recompute the power.
+# the transform tutorial's local rule gives them: from the step's output
+# `y`, so the reverse pass does not recompute the power.
 function _nb_pgf_derivative(q, θ, y)
     D = 1 - (1 - θ.p) * q
     ∂θ = (; r = y * log(θ.p / D), p = y * θ.r * (1 - q) / (θ.p * D))
     return y * θ.r * (1 - θ.p) / D, ∂θ
+end
+# The same map as a callable struct with its local rule, on a release with
+# the `Local` role; earlier ones take the derivative as a keyword.
+struct _NBPGF end
+(::_NBPGF)(q, θ) = _nb_pgf(q, θ)
+const LOCAL_RULES = isdefined(ComposableRecurrences, :Local)
+@static if LOCAL_RULES
+    function CR.pullback!(grads, ::_NBPGF, ::CR.Local, y, q, θ)
+        return _nb_pgf_derivative(q, θ, y)
+    end
+end
+function _nb_pgf_transform(θ)
+    LOCAL_RULES && return CR.Transform(_NBPGF(), θ)
+    return CR.Transform(_nb_pgf, θ; derivative = _nb_pgf_derivative)
 end
 function transform(wrap, z::Size)
     (; T, L, S) = z
@@ -670,10 +684,7 @@ function transform(wrap, z::Size)
     K = S == 1 ? ones(1, 1) : fill(0.2 / (S - 1), S, S) + (0.8 - 0.2 / (S - 1)) * I
     f = function (θ)
         g, r, p = _unpack(θ, (L,), (S,), (S,))
-        m = CR.Transform(
-            _nb_pgf, (; r = PerStratum(r), p = PerStratum(p));
-            derivative = _nb_pgf_derivative
-        )
+        m = _nb_pgf_transform((; r = PerStratum(r), p = PerStratum(p)))
         y = wrap(Recurrence(g; coupling = K, modifiers = (m,)))(
             ; history = zeros(S, L), stop = T
         )
@@ -774,7 +785,7 @@ function reproduction(wrap, z::Size)
         g, logR = _unpack(θ, (L,), (S, T))
         r = Recurrence(g; coupling = K, modifiers = (CR.Depletion(PerStratum(pop)),))
         if TRACE_PRESSURE
-            y, tr = returning_trace(wrap(r), exp.(logR); history = seed)
+            y, tr = returning_pressure(wrap(r), exp.(logR); history = seed)
             return sum(W .* y ./ tr.pressure)
         end
         y = wrap(r)(exp.(logR); history = seed)
@@ -1005,6 +1016,7 @@ pending_cases() = Tuple{String, String}[]
 # `ADFixtures._REQUIRES` for the scenarios. A case not listed needs none.
 const REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "bvd_patch" => (:_kernel_movement,),
+    "bvd_bins" => (:window_sums,),
     "bvd_bin_rows" => (:window_sums,),
     "bvd_window_reports" => (:window_sums,),
     "bvd_patches_call" => (:_kernel_movement, :_WithTrace),
@@ -1566,13 +1578,53 @@ if isfile(BVD_HANDRULE)
         return (wrap, z0, γ, nu) -> kernel(collect(z0), collect(γ), nu)
     end
 
+    # BVD's `onset_report_anchor_series`: each onset date's delay mass over
+    # its total, against an anchor series held at its end. The package arm
+    # computes the normalised mass as a kernel and takes its transpose; the
+    # hand arms build the CDF table, then sum the anchor by parts.
+    function _bvd_onset_anchor(run)
+        return function (wrap, z::Size)
+            (; T, L) = z
+            W = _weights(T)
+            f = function (θ)
+                z0, γ, a = _unpack(θ, (L,), (T + L - 1,), (T + L - 1,))
+                return sum(W .* run(wrap, z0, γ, a, T))
+            end
+            θ = _flat(
+                [-3.0 + 0.5 * _noise(j, 37) for j in 1:L],
+                [0.2 * _noise(t, 38) for t in 1:(T + L - 1)],
+                [1.0 + 0.3 * _noise(t, 39) for t in 1:(T + L - 1)]
+            )
+            return f, θ
+        end
+    end
+    function _bvd_onset_anchor_rule(wrap, z0, γ, a, nu)
+        hazard = CR.Derived(_logistic_sum, z0, TimeVarying(γ))
+        pmf = CR.Normalised(CR.Increments(1 - CR.Survival(hazard)))
+        conv = Convolution(TimeVarying(pmf, CR.Primary()))
+        return wrap(conv')(a[1:nu]; tail = a[(nu + 1):end], stop = nu)
+    end
+    # The same anchor from lag maps over a table of the delay's distribution.
+    function _bvd_onset_anchor_table_rule(wrap, z0, γ, a, nu)
+        hazard = CR.Derived(_logistic_sum, z0, TimeVarying(γ))
+        cdf = TimeVarying(1 - CR.Survival(hazard), CR.Primary())
+        table = TimeVarying(wrap(CR._KernelWeights(cdf))(nu), CR.Primary())
+        conv = Convolution(TimeVarying(CR.Normalised(CR.Increments(table)), CR.Primary()))
+        return wrap(conv')(a[1:nu]; tail = a[(nu + 1):end], stop = nu)
+    end
+    function _bvd_onset_anchor_hand((table, anchor))
+        return function (wrap, z0, γ, a, nu)
+            return anchor(table(collect(z0), collect(γ), nu), 1, collect(a))
+        end
+    end
+
     # BVD's `bin_increments`: sums of a positive daily series over the
     # windows between report days, `L` days apart, the last window cut at the
-    # series' end. The package arm is the running-total recipe of the
-    # window-aggregation use case: a unit lag-1 `Recurrence`, differenced at
-    # the window ends. Only the registered sizes check the arms agree; there
-    # the last window is always cut, and an empty window gives zero in all
-    # three, as each reads the days clamped to the series.
+    # series' end. The package arm is BVD's spelling, `window_sums` at the
+    # report days, as its operator so `wrap` can turn its rule off too. Only
+    # the registered sizes check the arms agree; there the last window is
+    # always cut, and an empty window gives zero in all three, as each reads
+    # the days clamped to the series.
     function _bvd_bins(run)
         return function (wrap, z::Size)
             (; T, L) = z
@@ -1585,13 +1637,7 @@ if isfile(BVD_HANDRULE)
         end
     end
     function _bvd_bins_rule(wrap, daily, days)
-        total = vcat(
-            zero(eltype(daily)),
-            wrap(Recurrence([1.0]))(1.0; history = [0.0], add = daily)
-        )
-        hi = min.(days, length(daily))
-        lo = vcat(0, hi[1:(end - 1)])
-        return total[hi .+ 1] .- total[lo .+ 1]
+        return wrap(CR._WindowSums(days, length(daily), 1))(daily)
     end
     _bvd_bins_hand(kernel) = (wrap, daily, days) -> kernel(daily, days)
 
@@ -1631,17 +1677,19 @@ if isfile(BVD_HANDRULE)
         end
     end
 
-    # BVD's `zone_window_weights`: what one infection on each of `T` grid days
-    # adds to each vintage window through a delay PMF of `L` lags, lag 0
-    # first. The windows are the backend's: the first runs to day `T - 100`
-    # and the other 100 are single days. The package arm is the port's
-    # spelling: a `Convolution` of each window's indicator in reversed time,
-    # then reversed back and transposed.
+    # A construction case, not a downstream comparison: the window weights
+    # of BVD's `zone_window_weights`, what one infection on each of `T` grid
+    # days adds to each vintage window through a delay PMF of `L` lags, lag
+    # 0 first. The BVD reference is `bvd_window_reports`, which convolves
+    # and sums each window with `window_sums`. The windows are the
+    # backend's: the first runs to day `T - 100` and the other 100 are
+    # single days. The package arm is a `Convolution` of each window's
+    # indicator in reversed time, then reversed back and transposed.
     function _bvd_window_rows(T)
         stops = collect(max(1, T - 100):T)
         return [1; stops[1:(end - 1)] .+ 1], stops
     end
-    function _bvd_window_weights(run)
+    function _window_weights_construction(run)
         return function (wrap, z::Size)
             (; T, L) = z
             starts, stops = _bvd_window_rows(T)
@@ -1652,7 +1700,7 @@ if isfile(BVD_HANDRULE)
             return f, _gi(L)
         end
     end
-    function _bvd_window_weights_rule(wrap, f, starts, stops, nd)
+    function _window_weights_construction_rule(wrap, f, starts, stops, nd)
         nv = length(starts)
         (nv == 0 || nd == 0) && return zeros(eltype(f), nd, nv)
         windows = [
@@ -1662,7 +1710,7 @@ if isfile(BVD_HANDRULE)
         ]
         return permutedims(reverse(wrap(Convolution(f))(windows); dims = 2))
     end
-    function _bvd_window_weights_hand(kernel)
+    function _window_weights_construction_hand(kernel)
         return function (wrap, f, starts, stops, nd)
             return kernel(collect(f), starts, stops, nd)
         end
@@ -1773,7 +1821,26 @@ if isfile(BVD_HANDRULE)
                 (BVD.onset_table_loop, BVD.onset_report_cdf_table), [1],
             ),
             (
-                "bvd_bins", "BVD bin_increments: window sums as a running total",
+                "bvd_onset_anchor",
+                "BVD onset_report_anchor_series: a normalised mass, transposed",
+                _bvd_onset_anchor, _bvd_onset_anchor_rule, _bvd_onset_anchor_hand,
+                (
+                    (BVD.onset_table_loop, BVD.onset_anchor_loop),
+                    (BVD.onset_report_cdf_table, BVD.onset_anchor_series),
+                ), [1],
+            ),
+            (
+                "bvd_onset_anchor_table",
+                "BVD onset_report_anchor_series: lag maps over a shared table",
+                _bvd_onset_anchor, _bvd_onset_anchor_table_rule,
+                _bvd_onset_anchor_hand,
+                (
+                    (BVD.onset_table_loop, BVD.onset_anchor_loop),
+                    (BVD.onset_report_cdf_table, BVD.onset_anchor_series),
+                ), [1],
+            ),
+            (
+                "bvd_bins", "BVD bin_increments: window sums at report days",
                 _bvd_bins, _bvd_bins_rule, _bvd_bins_hand,
                 (BVD.bin_loop, BVD.bin_increments), [1],
             ),
@@ -1784,10 +1851,10 @@ if isfile(BVD_HANDRULE)
                 (BVD.zone_pre_loop, BVD.zone_pre_convolution), [5],
             ),
             (
-                "bvd_window_weights",
-                "BVD zone_window_weights: window weights from a delay PMF",
-                _bvd_window_weights, _bvd_window_weights_rule,
-                _bvd_window_weights_hand,
+                "window_weights_construction",
+                "Window weights from a delay PMF (construction case)",
+                _window_weights_construction, _window_weights_construction_rule,
+                _window_weights_construction_hand,
                 (BVD.zone_window_loop, BVD.zone_window_weights), [1],
             ),
             (
@@ -1814,6 +1881,9 @@ if isfile(BVD_HANDRULE)
         push!(TIERS["docs"].cases, name)
         TIERS["docs"].bycase[name] = [(T = 200, L = 20), (T = 400, L = 60)]
     end
+    # The backend's 101 onset dates and 28 delays.
+    TIERS["docs"].bycase["bvd_onset_anchor"] = [(T = 101, L = 28)]
+    TIERS["docs"].bycase["bvd_onset_anchor_table"] = [(T = 101, L = 28)]
     # Weekly and 30-day bins over the backend's 220 days.
     TIERS["docs"].bycase["bvd_bins"] = [(T = 220, L = 7), (T = 220, L = 30)]
     # The backend's four patches over 227 days, with its two kernel lengths,
@@ -1828,7 +1898,7 @@ if isfile(BVD_HANDRULE)
     )
     # The backend's timing call, 161 grid days with a 45-lag PMF, and its
     # model's 202 grid days with a 50-lag PMF.
-    TIERS["docs"].bycase["bvd_window_weights"] = [
+    TIERS["docs"].bycase["window_weights_construction"] = [
         (T = 161, L = 45), (T = 202, L = 50),
     ]
     TIERS["docs"].bycase["bvd_window_reports"] = [

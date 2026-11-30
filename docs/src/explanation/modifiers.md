@@ -27,7 +27,7 @@ total(depleted)
 - [`Transform(f, θ)`](@ref ComposableRecurrences.Transform) maps each value through ``f(v, \theta)``, such as `Transform(+, b)` or `Transform(clamp, lo, hi)`.
 
 Each modifier here has its own [hand-written gradient](@ref adjoint-routing).
-A `Transform` has one when it is given a `derivative`, or when `f` holds no numbers of its own.
+A `Transform` has one when `f` holds no numbers of its own: from `f`'s [local rule](@ref extending-local-rules) when it has one, or else from a local forward-mode derivative.
 
 ## [Depletion forms](@id explanation-depletion-forms)
 
@@ -137,7 +137,8 @@ The scope sets how much the step can do, and how well it runs under [`Threaded`]
 | [`Transform`](@ref ComposableRecurrences.Transform) | one stratum | nothing | where the map applies |
 
 With `overflow = :stratum` a `Depletion` also reads a second stratum.
-Without a draw it reads one group of pools held in the stratum, its state holds what flowed into each pool, and it sits on a kernel of `[1.0]`, which carries the pools forward.
+Without a draw it reads one group of pools held in the stratum, and its state holds what flowed into each pool.
+It then sits on a kernel of `[1.0]`, which carries the pools forward.
 A `Transform(+, b)` after an `Allocate` adds to its totals, and a spill whose pattern reads the values before the `Allocate` goes in its `spill`.
 A `Transform(+, b)` goes where the addition should enter, and a `Transform(clamp, lo, hi)` after what it bounds.
 
@@ -146,7 +147,8 @@ A modifier's parameters take every form in [Slots](@ref explanation-slots).
 ## [Allocate with imports](@id explanation-allocate-imports)
 
 [`Allocate`](@ref ComposableRecurrences.Allocate) with `imports` places a share of each group's total by an import pattern, read before an optional `spill`.
-A fifth of the first group's total lands where the third stratum sends, read before the first two strata spill a tenth of their values to each other; the second group imports nothing:
+A fifth of the first group's total lands where the third stratum sends, read before the first two strata spill a tenth of their values to each other.
+The second group imports nothing:
 
 ```jldoctest
 using ComposableRecurrences
@@ -167,6 +169,41 @@ round.(y; digits = 3)
  6.0
  4.0
  2.0
+```
+
+Its trace is its state after each step.
+With `trace_imports = Val(true)` it also holds `imports`, the part of each stratum's value the import term placed, and names its rows ([`trace_rows`](@ref ComposableRecurrences.trace_rows)): `spilled`, `pattern` and `imports`.
+The imports cost a little more to record, so they are built only when asked for.
+Named in the modifiers, it is read by name:
+
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+P = [0.0 0.0 0.2; 0.0 0.0 0.8; 0.0 0.0 0.0]
+within = CR.Redistribute([0.9 0.1 0.0; 0.1 0.9 0.0; 0.0 0.0 1.0])
+split = CR.Allocate(
+    [1:2, 3:3], PerStratum([10.0, 2.0]);
+    imports = (PerStratum([0.2, 0.0]), P), spill = within,
+    trace_imports = Val(true)
+)
+r = Recurrence([1.0]; modifiers = (; split))
+out = r(ones(3, 1); history = [3.0; 1.0; 1.0;;], record = (:split,))
+round.(out.trace.modifiers.split.imports; digits = 3)
+
+# output
+
+3×1 Matrix{Float64}:
+ 0.4
+ 1.6
+ 0.0
+```
+
+A group's imports sum to ``\phi_{t,p} T_{t,p}``.
+The pattern places ``r_p`` of them and, while the pattern sums to less than ``\epsilon``, the spilled values place the rest:
+
+```math
+\text{imports}_i = \phi_{t,p} T_{t,p} \Big(\frac{h_i}{\sigma^h_p}
+    + (1 - r_p) \frac{u_i}{\sigma^u_p}\Big), \quad i \in G_p .
 ```
 
 ## [Choosing a modifier](@id explanation-choosing-modifier)

@@ -102,9 +102,9 @@ function clamped(lo, hi)
     return ComposableRecurrences.Transform(clamp, lo, hi)
 end
 
-# A call that also returns its state or its trace, as the loaded release
-# spells it: `record` on the call, `state = true` or `trace = true` before
-# it, and `with_state` before that.
+# A call that also returns its state, its trace or only its pressure, as
+# the loaded release spells it: `record` on the call, `state = true` or
+# `trace = true` before it, and `with_state` before that.
 const RECORD_KEYWORD = isdefined(ComposableRecurrences, :_recorded)
 const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
 function returning_state(op, args...; kwargs...)
@@ -115,6 +115,12 @@ end
 function returning_trace(op, args...; kwargs...)
     RECORD_KEYWORD && return op(args...; kwargs..., record = (:trace,))
     return op(args...; kwargs..., trace = true)
+end
+# Pressure-only call; older releases return the whole trace.
+const NAMED_RECORDS = isdefined(ComposableRecurrences, :_RECORD_PARTS)
+function returning_pressure(op, args...; kwargs...)
+    NAMED_RECORDS && return op(args...; kwargs..., record = (:pressure,))
+    return returning_trace(op, args...; kwargs...)
 end
 # The output of a call resumed from a state, which some releases before
 # `record` returned with the next state.
@@ -1999,6 +2005,23 @@ push!(
     ),
 )
 
+# One input series per stratum, passed as a tuple, with a kernel per
+# stratum; the output is a tuple of series.
+function _series_per_stratum(w, θ)
+    g, X = _unpack(θ, (S, L), (S, T))
+    ys = w(Convolution(PerStratum(g)))(ntuple(k -> X[k, :], Val(S)))
+    # Each stratum's index is a constant, which Reactant can index by.
+    return sum(ntuple(k -> sum(view(WS, k, :) .* ys[k]), Val(S)))
+end
+push!(
+    _SCENARIOS,
+    (
+        "Convolution of one series per stratum as a tuple",
+        _series_per_stratum,
+        () -> _flat(repeat(G0', S) .* (0.8 .+ 0.1 .* (1:S)), 1 .+ LOGR),
+    ),
+)
+
 # Kernels computed from their coefficients: a cohort's weight on each lag
 # from a hazard over calendar time and a profile over the lags. One small
 # scenario for each operator's rule; the unit tests check each pullback.
@@ -2037,8 +2060,36 @@ function _computed_recurrence(w, θ)
     return sum(WS[:, (L + 1):end] .* log.(y))
 end
 
+# The same hazard read a day late and held past the grid, given by a change
+# point at every time; and a recurrence's survival against a hazard that
+# changes on days 4 and 9.
+function _computed_held(w, θ)
+    p, z, X = _unpack(θ, (L,), (T,), (S, T))
+    h = _logistic.(vcat(z[1], z))
+    held = TimeVarying(Pair.([1; 2:(T + 1)], h))
+    confirmed = p * (1 - _Survival(held; from = 1))
+    return sum(WS .* w(Convolution(TimeVarying(confirmed, CR_P)))(X))
+end
+function _computed_segments(w, θ)
+    g, z, logh, logR = _unpack(θ, (L,), (3,), (S, L), (S, T))
+    surv = _Survival(TimeVarying(Pair.([1, 4, 9], _logistic.(z))))
+    r = Recurrence(TimeVarying(g * surv, CR_P); coupling = K0)
+    y = w(r)(exp.(logR); history = exp.(logh), start = L + 1)
+    return sum(WS[:, (L + 1):end] .* log.(y))
+end
+
 push!(
     _SCENARIOS,
+    (
+        "Convolution kernel from a held hazard given by change points",
+        _computed_held,
+        () -> _flat(reverse(G0), -1 .+ 0.3 .* W1, 1 .+ LOGR),
+    ),
+    (
+        "Recurrence kernel shortened by a survival on change points",
+        _computed_segments,
+        () -> _flat(G0, [-2.0, -1.5, -2.5], fill(log(5.0), S, L), LOGR),
+    ),
     (
         "Convolution kernel from a hazard and a survival", _computed_confirmed,
         () -> _flat(reverse(G0), -1 .+ 0.3 .* W1, 1 .+ LOGR),
@@ -2076,6 +2127,46 @@ push!(
     ),
 )
 
+# The growth rate of a renewal from its reproduction number and generation
+# interval. It is a solve with no rule: every backend takes plain AD through
+# one Newton step from the root, which carries the implicit derivative. The
+# interval is `exp` of its slice of `θ`, so it keeps a positive sum at any
+# input, the zeros a backend is prepared at included.
+function _growth_rate(w, θ)
+    logR, logg = _unpack(θ, (1,), (L,))
+    return ComposableRecurrences.growth_rate(exp(only(logR)), exp.(logg))^2
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Growth rate from a reproduction number", _growth_rate,
+        () -> _flat([log(1.6)], log.(G0)),
+    ),
+)
+
+# The same over windows given by their first and last times: a gap, two
+# that overlap, one that starts before the series, an empty one and one
+# past the series.
+const SPAN_STARTS = [1, 4, 6, 0, 9, 11]
+const SPAN_STOPS = [2, 7, 9, 3, 8, T + 2]
+const WWS = [sin(a + 0.3 * v) for a in 1:S, v in eachindex(SPAN_STARTS)]
+function _window_spans(w, θ)
+    X = exp.(reshape(θ, S, T))
+    op(dims) = ComposableRecurrences._WindowSums(SPAN_STOPS, T, dims, SPAN_STARTS)
+    rows = w(op(2))(X)
+    down = w(op(1))(permutedims(X))
+    return sum(WWS .* rows) + sum(permutedims(WWS) .* down .^ 2)
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Window sums over gapped and overlapping windows", _window_spans,
+        () -> vec(LOGR),
+    ),
+)
+
 """
     supports(features...)
 
@@ -2105,6 +2196,10 @@ function _accepts(build)
     return true
 end
 const _PROBES = Dict{Symbol, Function}(
+    # `window_sums` over windows given by their first and last times.
+    :window_spans => () -> _accepts(
+        () -> ComposableRecurrences.window_sums([1.0, 2.0], [1], [2])
+    ),
     :primary_recurrence => () -> _accepts(
         () -> Recurrence(TimeVarying(ones(1, 2), ComposableRecurrences.Primary()))
     ),
@@ -2166,6 +2261,7 @@ const _PROBES = Dict{Symbol, Function}(
 # that uses a new feature, named by a public or internal name that came
 # with it, e.g. `"..." => (:Transform,)`.
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
+    "Growth rate from a reproduction number" => (:growth_rate,),
     "Recurrence grouped totals (Allocate)" => (:Allocate,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
@@ -2249,10 +2345,18 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence coupling from change points" => (:_Piecewise,),
     "Recurrence parameters from change points" => (:_Piecewise,),
     "Convolution kernel from a hazard and a survival" => (:Survival,),
+    # Change points in a computed kernel came with `_densified`.
+    "Convolution kernel from a held hazard given by change points" =>
+        (:Survival, :_densified),
+    "Recurrence kernel shortened by a survival on change points" =>
+        (:Survival, :_densified),
+    # One series per stratum came with `_StackRows`.
+    "Convolution of one series per stratum as a tuple" => (:_StackRows,),
     "Kernel weights of a survival against a delay and calendar hazard" =>
         (:Survival, :_KernelWeights),
     "Recurrence kernel shortened by a survival" => (:Survival,),
     "Window sums of each series, either way round" => (:window_sums,),
+    "Window sums over gapped and overlapping windows" => (:window_spans,),
 )
 
 # A `NoAdjoint` twin compares the analytic adjoint with plain AD of the same
@@ -3077,12 +3181,24 @@ const REACTANT_BROKEN = Dict(
         "Recurrence trace through a sparse coupling",
         "Recurrence sparse user coupling declared linear",
     ],
+    # A traced value cannot be broadcast into a `Pair`, and change points
+    # given one by one stack their values into a plain vector of traced
+    # numbers, which a computed kernel does not read.
+    "change points from traced values" => [
+        "Convolution kernel from a held hazard given by change points",
+        "Recurrence kernel shortened by a survival on change points",
+    ],
     # A distribution's constructor takes only real parameters.
     "Distributions from traced parameters" => [
         "Convolution Poisson delay distribution",
         "Convolution Poisson delay distribution on a step of two units",
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
+    ],
+    # `growth_rate` takes `Real` arguments, and its Newton solve stops on a
+    # comparison of values, which a trace cannot drive.
+    "a Newton solve on traced values" => [
+        "Growth rate from a reproduction number",
     ],
 )
 
@@ -3130,14 +3246,15 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 """
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
+    growth = "Growth rate from a reproduction number"
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling]), "Mooncake reverse" => Set{String}()
+        "Enzyme reverse" => Set([coupling, growth]), "Mooncake reverse" => Set([growth])
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
     short = "Recurrence whole-step modifier branching at a tie over five steps (occupancy)"
     return Dict(
-        "Enzyme reverse" => Set([coupling, occupancy, short]),
-        "Mooncake reverse" => Set([occupancy]),
+        "Enzyme reverse" => Set([coupling, occupancy, short, growth]),
+        "Mooncake reverse" => Set([occupancy, growth]),
     )
 end
 

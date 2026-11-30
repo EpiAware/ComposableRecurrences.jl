@@ -489,6 +489,175 @@ end
     check(r, (fill(1.1, T), nothing, [1.0], nothing, 2, T), sin.(1:(T - 1)))
 end
 
+@testitem "Computed kernels: increments and weights over their total" tags = [:threads] setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
+    using ComposableRecurrences, JLArrays
+    using ComposableRecurrences: Derived
+    CR = ComposableRecurrences
+    (; p, P, h, A, AS, primary) = WeightsChecks
+    (; rule_vjp, reference_vjp) = PullbackChecks
+    W = WeightsChecks
+    computed(x) = TimeVarying(x, CR.Primary())
+    # Naive maps of each cohort's column of a weights array.
+    increments(K) = cat(selectdim(K, ndims(K) - 1, 1:1), diff(K; dims = ndims(K) - 1); dims = ndims(K) - 1)
+    normalised(K) = K ./ sum(K; dims = ndims(K) - 1)
+    n = 30
+    kw(x, m = n) = CR.kernel_weights(computed(x), m)
+    cdf = 1 - CR.Survival(Derived(*, 0.5 * p, TimeVarying(h)))
+    stratified = PerStratum(P) * CR.Survival(TimeVarying(h); from = 1)
+    for x in (cdf, W.confirmed(p, h), stratified)
+        K = kw(x)
+        @test kw(CR.Increments(x)) ≈ increments(K)
+        @test kw(CR.Normalised(x)) ≈ normalised(K)
+        @test kw(CR.Normalised(CR.Increments(x))) ≈ normalised(increments(K))
+        @test kw(CR.Increments(CR.Normalised(x))) ≈ increments(normalised(K))
+    end
+    # A total of zero keeps zero weights.
+    @test iszero(kw(CR.Normalised(Derived(*, 0.0, p))))
+    # Arithmetic lowers to Derived, and the maps show as their formula.
+    pmf = CR.Normalised(CR.Increments(cdf))
+    @test 2.0 * pmf isa Derived && pmf * CR.Survival(p) isa Derived
+    @test CR.Survival(p) - CR.Increments(cdf) isa Derived
+    @test kw(2.0 * pmf) ≈ 2 .* kw(pmf)
+    @test startswith(CR._formula(pmf), "Normalised(Increments(1 - Survival(")
+    @test_throws "lag map takes a computed kernel" CR.Increments(p)
+    # The operators against the dense kernel of the same weights, with the
+    # input held at its last value past its end in the transpose.
+    for (x, input) in ((pmf, A), (CR.Normalised(CR.Increments(stratified)), AS))
+        computed_conv = Convolution(computed(x))
+        dense = Convolution(primary(kw(x, size(input, ndims(input)))))
+        @test computed_conv(input) ≈ dense(input)
+        @test computed_conv(input; start = 7) ≈ dense(input; start = 7)
+        tail = collect(selectdim(input, ndims(input), fill(lastindex(input, ndims(input)), 5)))
+        @test computed_conv'(input; tail) ≈ dense'(input; tail)
+        @test computed_conv'(input; stop = 20) ≈ dense'(input; stop = 20)
+    end
+    # Each rule's pullback against a Jacobian, on small inputs.
+    T, L = 8, 5
+    q, hs, Ps = p[1:L], h[1:(T + L + 1)], P[:, 1:L]
+    x, xs = [1.0 + 0.1 * t for t in 1:T], [1.0 + 0.1 * k * t for k in 1:2, t in 1:T]
+    check(op, args, ȳ) = @test rule_vjp(op, args, ȳ) ≈ reference_vjp(ReferenceAD.jacobian, op, args, ȳ)
+    conv(k) = Convolution(computed(k))
+    tr(k) = CR._TransposedConvolution(conv(k))
+    small = CR.Normalised(CR.Increments(1 - CR.Survival(Derived(*, 0.5 * q, TimeVarying(hs)))))
+    perstratum = CR.Normalised(CR.Increments(PerStratum(Ps) * CR.Survival(TimeVarying(hs); from = 1)))
+    inc = CR.Increments(q * CR.Survival(TimeVarying(hs); from = 1))
+    for k in (small, inc)
+        check(conv(k), (x, true, nothing, nothing, 1, T), sin.(1:T))
+        check(conv(k), (x, 0.7, nothing, nothing, 3, T), sin.(1:(T - 2)))
+        check(tr(k), (x, nothing, 1, T), sin.(1:T))
+        check(tr(k), (x, fill(x[end], L - 1), 1, T), sin.(1:T))
+        check(CR._KernelWeights(computed(k)), (T,), reshape(sin.(1:(L * T)), L, T))
+    end
+    # With a tail the transpose reads past its last output, but not a
+    # cohort's coefficient there: one covering the outputs alone serves.
+    cohort = CR.Normalised(CR.Increments(1 - CR.Survival(Derived(*, 0.5 * q, TimeVarying(fill(0.4, T), CR.Primary())))))
+    check(tr(cohort), (x, fill(x[end], L - 1), 1, T), sin.(1:T))
+    dense = Convolution(primary(CR.kernel_weights(computed(cohort), T)))
+    @test conv(cohort)'(x; tail = fill(x[end], L - 1)) ≈ dense'(x; tail = fill(x[end], L - 1))
+    args = (xs, true, nothing, nothing, 1, T)
+    check(conv(perstratum), args, sin.(xs))
+    check(tr(perstratum), (xs, nothing, 1, T), sin.(xs))
+    # Another executor fills the dense kernel in blocks, forward, transposed
+    # and in reverse.
+    dsmall = Convolution(primary(CR.kernel_weights(computed(small), T)))
+    held = fill(x[end], L - 1)
+    threaded = CR.Threaded(; min_work = 0, ntasks = 2)
+    Base.ScopedValues.with(CR.EXECUTOR => threaded) do
+        @test conv(small)(x) ≈ dsmall(x)
+        @test conv(small)'(x; tail = held) ≈ dsmall'(x; tail = held)
+        check(conv(small), (x, true, nothing, nothing, 1, T), sin.(1:T))
+        check(tr(small), (x, held, 1, T), sin.(1:T))
+        check(conv(perstratum), args, sin.(xs))
+    end
+    # At a total of zero the floor has no slope.
+    check(conv(CR.Normalised(Derived(*, 0.0, q))), (x, true, nothing, nothing, 1, T), sin.(1:T))
+    # A total reads every lag of each cohort: a hazard read at the time a
+    # weight lands needs the times up to `T + L - 1` in a convolution and
+    # `T + L` in a recurrence.
+    landed(h) = CR.Normalised(1 - CR.Survival(Derived(*, 0.5 * q, TimeVarying(h))))
+    @test length(conv(landed(hs[1:(T + L - 1)]))(x)) == T
+    @test_throws DimensionMismatch conv(landed(hs[1:(T + L - 2)]))(x)
+    rec(h) = Recurrence(computed(0.3 * landed(h)))(fill(1.1, T); history = [1.0], start = 2)
+    @test length(rec(hs[1:(T + L)])) == T - 1
+    @test_throws DimensionMismatch rec(hs[1:(T + L - 1)])
+    # A lag map fills on the host only.
+    device = computed(CR.Increments(Derived(*, JLArray(q), 2.0)))
+    @test_throws "fills on the host" CR.kernel_weights(device, T)
+    # A recurrence with a lag-mapped kernel, its lags from 1.
+    r = Recurrence(computed(0.3 * small))
+    check(r, (fill(1.1, T), nothing, [1.0], nothing, 2, T), sin.(1:(T - 1)))
+end
+
+@testitem "Computed kernels: lag maps over a kernel's weights" tags = [:threads] setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived
+    CR = ComposableRecurrences
+    (; p, P, h, A, AS, primary) = WeightsChecks
+    (; rule_vjp, reference_vjp) = PullbackChecks
+    computed(x) = TimeVarying(x, CR.Primary())
+    kw(x, m) = CR.kernel_weights(computed(x), m)
+    # The maps over a kernel's weights equal the maps over the kernel that
+    # computed them, alone, nested and with strata.
+    n = 30
+    cdf = 1 - CR.Survival(Derived(*, 0.5 * p, TimeVarying(h)))
+    stratified = PerStratum(P) * CR.Survival(TimeVarying(h); from = 1)
+    for x in (cdf, stratified)
+        K = computed(kw(x, n))
+        for map in (CR.Increments, CR.Normalised, x -> CR.Normalised(CR.Increments(x)))
+            @test kw(map(K), n) ≈ kw(map(x), n)
+        end
+    end
+    # The operators against the dense kernel of the same weights, the
+    # transpose with its input held at its last value past its end.
+    for (x, input) in ((cdf, A), (stratified, AS))
+        m = size(input, ndims(input))
+        pmf = CR.Normalised(CR.Increments(computed(kw(x, m))))
+        conv, dense = Convolution(computed(pmf)), Convolution(primary(kw(pmf, m)))
+        @test conv(input) ≈ dense(input)
+        tail = collect(selectdim(input, ndims(input), fill(m, 5)))
+        @test conv'(input; tail) ≈ dense'(input; tail)
+        @test conv'(input; stop = 20) ≈ dense'(input; stop = 20)
+    end
+    # Each rule's pullback against a Jacobian, the weights' cotangent
+    # included, on small inputs.
+    T, L = 8, 5
+    q, hs, Ps = p[1:L], h[1:(T + L + 1)], P[:, 1:L]
+    K = computed(kw(1 - CR.Survival(Derived(*, 0.5 * q, TimeVarying(hs))), T))
+    KS = computed(kw(PerStratum(Ps) * CR.Survival(TimeVarying(hs); from = 1), T))
+    x, xs = [1.0 + 0.1 * t for t in 1:T], [1.0 + 0.1 * k * t for k in 1:2, t in 1:T]
+    check(op, args, ȳ) = @test rule_vjp(op, args, ȳ) ≈ reference_vjp(ReferenceAD.jacobian, op, args, ȳ)
+    conv(k) = Convolution(computed(k))
+    tr(k) = CR._TransposedConvolution(conv(k))
+    held = fill(x[end], L - 1)
+    for k in (CR.Normalised(CR.Increments(K)), CR.Increments(K))
+        check(conv(k), (x, true, nothing, nothing, 1, T), sin.(1:T))
+        check(tr(k), (x, nothing, 1, T), sin.(1:T))
+        check(tr(k), (x, held, 1, T), sin.(1:T))
+        check(CR._KernelWeights(computed(k)), (T,), reshape(sin.(1:(L * T)), L, T))
+    end
+    pmfs = CR.Normalised(CR.Increments(KS))
+    check(conv(pmfs), (xs, true, nothing, nothing, 1, T), sin.(xs))
+    check(tr(pmfs), (xs, nothing, 1, T), sin.(xs))
+    # Another executor fills the dense kernel in blocks.
+    threaded = CR.Threaded(; min_work = 0, ntasks = 2)
+    Base.ScopedValues.with(CR.EXECUTOR => threaded) do
+        check(tr(CR.Normalised(CR.Increments(K))), (x, held, 1, T), sin.(1:T))
+        check(conv(pmfs), (xs, true, nothing, nothing, 1, T), sin.(xs))
+    end
+    # A recurrence with a lag-mapped table, its lags from 1.
+    r = Recurrence(computed(0.3 * CR.Normalised(K)))
+    check(r, (fill(1.1, T), nothing, [1.0], nothing, 2, T), sin.(1:(T - 1)))
+    # The weights cover the cohorts the call reads; a series over time is
+    # not a kernel's weights.
+    @test_throws DimensionMismatch conv(CR.Normalised(computed(kw(cdf, T - 1))))(x)
+    @test_throws ArgumentError CR.Increments(computed(hs))
+    # The table sets the kernel's lags and strata.
+    @test CR._coef_lags(K) == L && CR._coef_strata(K) == 0
+    @test CR._coef_lags(KS) == L && CR._coef_strata(KS) == size(Ps, 1)
+    @test !CR._stratified_type(typeof(K))
+    @test CR._stratified_type(typeof(KS))
+end
+
 @testitem "Computed kernels: a transposed call with a tail reads only what its outputs need" setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived
@@ -515,4 +684,192 @@ end
     dense = Convolution(primary(CR.kernel_weights(computed(landed(h)), T)))
     @test Convolution(computed(landed(h)))'(x; tail) ≈ dense'(x; tail)
     @test_throws DimensionMismatch Convolution(computed(landed(h[1:T])))'(x; tail)
+end
+
+@testitem "Computed kernels: a map's local rule" setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
+    using ComposableRecurrences, ForwardDiff, LogExpFunctions
+    using ComposableRecurrences: Derived
+    CR = ComposableRecurrences
+    (; rule_vjp, reference_vjp) = PullbackChecks
+    # The package's rules and the extension's match the forward-mode
+    # partials, value and all.
+    for (f, xs) in (
+            (+, (0.3, -1.2)), (-, (0.3, -1.2)), (-, (0.7,)), (*, (0.3, -1.2)),
+            (/, (0.3, -1.2)), (identity, (0.4,)), (exp, (0.4,)), (log, (0.4,)),
+            (logistic, (-0.8,)), (log1pexp, (-0.8,)), (logit, (0.3,)),
+        )
+        @test CR._has_local(f, xs)
+        y, ∂ = CR._value_and_partials(f, xs)
+        y0, ∂0 = CR._forward_value_and_derivative(f, xs)
+        @test y ≈ y0 && all(∂ .≈ ∂0)
+    end
+    # A user's rule for a type they own, read from the map's value; a closure
+    # has none and keeps the forward-mode derivative.
+    struct LogisticSum end
+    (::LogisticSum)(a, b) = logistic(a + b)
+    function CR.pullback!(grads, ::LogisticSum, ::CR.Local, y, a, b)
+        d = y * (1 - y)
+        return d, d
+    end
+    @test CR._has_local(LogisticSum(), (0.3, -1.2))
+    @test !CR._has_local((a, b) -> logistic(a + b), (0.3, -1.2))
+    # The check folds to a constant also for a map that does not infer.
+    scale = Ref{Any}(2.0)
+    struct Untyped end
+    (::Untyped)(a) = scale[] * a
+    CR.pullback!(grads, ::Untyped, ::CR.Local, y, a) = (2.0,)
+    @test CR._has_local(Untyped(), (1.0,))
+    ci = only(code_typed(CR._has_local, Tuple{Untyped, Tuple{Float64}}))[1]
+    # Coverage runs add markers, which are not calls.
+    body = filter(s -> !Meta.isexpr(s, :code_coverage_effect), ci.code)
+    @test body == Any[Core.ReturnNode(true)]
+    # A rule that may fall back to `nothing` at the inferred types is not
+    # taken: the forward-mode derivative is used instead.
+    struct TypedOutput end
+    (::TypedOutput)(a) = scale[] * a
+    CR.pullback!(grads, ::TypedOutput, ::CR.Local, y::Float64, a) = (2.0,)
+    @test !CR._has_local(TypedOutput(), (1.0,))
+    @test CR._value_and_partials(TypedOutput(), (1.5,)) == (3.0, (2.0,))
+    # A parameter holding a map asks for dual numbers only when the map has
+    # no local rule, including a rule defined after the package.
+    γ0 = TimeVarying([0.1, 0.2])
+    @test !CR._derived_duals(Derived(LogisticSum(), -1.0, γ0))
+    @test !CR._derived_duals(Derived(logistic, Derived(+, -1.0, γ0)))
+    @test CR._derived_duals(Derived((a, b) -> logistic(a + b), -1.0, γ0))
+    # The link functions' rules against forward mode inside the range, and
+    # against their closed forms in the tails, where an older forward-mode
+    # rule can round to zero.
+    using LogExpFunctions: log1pexp, logit
+    dlogistic(x) = exp(-abs(x)) / (1 + exp(-abs(x)))^2
+    for (f, df) in (
+            (logistic, dlogistic), (log1pexp, logistic),
+            (logit, x -> inv(x * (1 - x))),
+        )
+        x = 0.3
+        local_d = CR.pullback!((;), f, CR.Local(), f(x), x)[1]
+        dual_d = CR._forward_value_and_derivative(f, (x,))[2][1]
+        @test local_d ≈ dual_d rtol = 1.0e-10
+        tails = f === logit ? (1.0e-12, 1 - 1.0e-12) : (-40.0, 40.0)
+        for t in tails
+            @test CR.pullback!((;), f, CR.Local(), f(t), t)[1] ≈ df(t) rtol = 1.0e-10
+        end
+    end
+    args = (0.3, -1.2)
+    local_dy = CR._value_and_partials(LogisticSum(), args)[2]
+    dual_dy = CR._forward_value_and_derivative(LogisticSum(), args)[2]
+    @test all(local_dy .≈ dual_dy)
+    # A parameter's value is the forward pass's, never a forward-mode
+    # evaluation's, which can differ in the last bits.
+    struct Nudged end
+    (::Nudged)(a) = a isa Float64 ? a : a * (1 + eps())
+    @test CR._value_and_partials(Nudged(), (1.0,))[1] != 1.0
+    @test CR._primal_and_partials(Nudged(), (1.0,))[1] === 1.0
+    @test CR._primal_and_partials(LogisticSum(), args)[1] ===
+        LogisticSum()(args...)
+    # Each rule's pullback against a Jacobian, through the walk and the
+    # blocks of a computed kernel.
+    T, L = 8, 5
+    z0, γ = [-2.0 + 0.2 * l for l in 1:L], [0.1 * sin(t) for t in 1:(T + L)]
+    x = [1.0 + 0.1 * t for t in 1:T]
+    check(op, args, ȳ) = @test rule_vjp(op, args, ȳ) ≈ reference_vjp(ReferenceAD.jacobian, op, args, ȳ)
+    computed(k) = TimeVarying(k, CR.Primary())
+    hazards = (
+        Derived(LogisticSum(), z0, TimeVarying(γ)),
+        Derived(logistic, Derived(+, z0, TimeVarying(γ))),
+    )
+    for h in hazards
+        pmf = CR.Normalised(CR.Increments(1 - CR.Survival(h)))
+        conv = Convolution(computed(pmf))
+        check(conv, (x, true, nothing, nothing, 1, T), sin.(1:T))
+        tconv = CR._TransposedConvolution(conv)
+        check(tconv, (x, fill(x[end], L - 1), 1, T), sin.(1:T))
+        cdf = CR._KernelWeights(computed(1 - CR.Survival(h)))
+        check(cdf, (T,), reshape(sin.(1:(L * T)), L, T))
+    end
+    # A modifier parameter through the map's rule.
+    β = Derived(LogisticSum(), TimeVarying([0.1 * t for t in 1:T]), -0.5)
+    r = Recurrence([0.5, 0.5]; modifiers = (CR.Transform(*, β),))
+    check(r, (fill(1.1, T), nothing, [1.0, 1.0], nothing, 3, T), sin.(1:(T - 2)))
+end
+
+@testitem "Computed kernels: coefficients from change points equal the dense coefficient" setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived
+    CR = ComposableRecurrences
+    (; p) = WeightsChecks
+    (; rule_vjp, reference_vjp) = PullbackChecks
+    T, L = 10, 4
+    q = p[1:L]
+    computed(x) = TimeVarying(x, CR.Primary())
+    conv(k) = Convolution(computed(k))
+    x = [1.0 + 0.1 * t for t in 1:T]
+    xs = [1.0 + 0.1 * k * t for k in 1:2, t in 1:T]
+    # Each value repeated over its segment, out to `n` times.
+    function dense(starts, values, n)
+        j(t) = searchsortedlast(starts, t)
+        return [values[j(t)] for t in 1:n]
+    end
+    starts = [1, 3, 4, 8]
+    v = [0.1, 0.25, 0.05, 0.3]
+    n = T + L
+    pw(I = CR.Secondary()) = TimeVarying{typeof(I)}(Pair.(starts, v))
+    tv(I = CR.Secondary()) = TimeVarying{typeof(I)}(dense(starts, v, n))
+    # A survival against a hazard read at calendar time, and a map of a
+    # coefficient read at cohort time.
+    surv(h) = q * CR.Survival(h; from = 1)
+    @test conv(surv(pw()))(x) == conv(surv(tv()))(x)
+    prim(c) = Derived(*, q, c)
+    P = CR.Primary()
+    @test conv(prim(pw(P)))(x) == conv(prim(tv(P)))(x)
+    # Per-stratum values, and a Recurrence.
+    B = [PerStratum([0.1 * j, 0.2 * j]) for j in eachindex(v)]
+    Bd = reduce(hcat, [B[searchsortedlast(starts, t)].x for t in 1:n])
+    pws = TimeVarying(Pair.(starts, B))
+    @test conv(surv(pws))(xs) == conv(surv(TimeVarying(PerStratum(Bd))))(xs)
+    r(h) = Recurrence(computed(0.3 * surv(h)))
+    @test r(pw())(fill(1.1, T); history = [1.0], start = 2) ==
+        r(tv())(fill(1.1, T); history = [1.0], start = 2)
+    # The last value holds, so change points cover any `stop`, where the
+    # dense coefficient must reach the last time read.
+    long = [1.0 + 0.05 * t for t in 1:(3 * T)]
+    @test conv(surv(pw()))(long) ==
+        conv(surv(TimeVarying(dense(starts, v, 3 * T + L))))(long)
+    # A hazard read a day late and held past the grid, as change points
+    # and as a dense, padded vector.
+    h = [0.05 + 0.01 * t for t in 1:T]
+    late = vcat(h[1], h, fill(h[end], L))
+    held = TimeVarying(Pair.([1; 2:(T + 1)], vcat(h[1], h)))
+    @test conv(surv(held))(x) == conv(surv(TimeVarying(late)))(x)
+    # The rule's pullback against a Jacobian.
+    check(op, args, ȳ) = @test rule_vjp(op, args, ȳ) ≈
+        reference_vjp(ReferenceAD.jacobian, op, args, ȳ)
+    args = (x, true, nothing, nothing, 1, T)
+    check(conv(surv(pw())), args, sin.(1:T))
+    check(conv(prim(pw(P))), args, sin.(1:T))
+    check(conv(surv(pws)), (xs, true, nothing, nothing, 1, T), sin.(xs))
+    # One segment, and a change point at every time, against the dense
+    # coefficient and through the rule's pullback.
+    one = TimeVarying([1 => 0.2])
+    @test conv(surv(one))(x) == conv(surv(TimeVarying(fill(0.2, n))))(x)
+    check(conv(surv(one)), args, sin.(1:T))
+    every = TimeVarying(Pair.(1:n, [0.05 + 0.01 * t for t in 1:n]))
+    @test conv(surv(every))(x) ==
+        conv(surv(TimeVarying([0.05 + 0.01 * t for t in 1:n])))(x)
+    check(conv(surv(every)), args, sin.(1:T))
+    check(r(every), (fill(1.1, T), nothing, [1.0], nothing, 2, T), sin.(1:(T - 1)))
+    # A transposed call and the weights as an array read them too.
+    tr = CR._TransposedConvolution(conv(surv(pw())))
+    check(tr, (x, nothing, 1, T), sin.(1:T))
+    kw = CR._KernelWeights(computed(surv(pw())))
+    check(kw, (T,), reshape(sin.(1:(L * T)), L, T))
+    @test CR.kernel_weights(computed(surv(pw())), T) ==
+        CR.kernel_weights(computed(surv(tv())), T)
+    # Inside the lag maps, whose normalised total reads the hazard past the
+    # last cohort.
+    for W in (CR.Increments, CR.Normalised ∘ CR.Increments)
+        mapped(h) = W(q * (1 - CR.Survival(h; from = 1)))
+        @test conv(mapped(pw()))(x) ==
+            conv(mapped(TimeVarying(dense(starts, v, 2 * n))))(x)
+        check(conv(mapped(pw())), args, sin.(1:T))
+    end
 end

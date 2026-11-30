@@ -159,6 +159,7 @@
         "Convolution transpose of a Primary kernel with a tail",
         "Convolution Poisson delay distribution",
         "Convolution kernel from a hazard and a survival",
+        "Convolution kernel from a held hazard given by change points",
         "Convolution chain of two delays as masses",
         "Convolution time-varying kernel",
         "Recurrence negative binomial generation interval per stratum",
@@ -292,10 +293,10 @@
                 rec(R ./ 4, nothing, h ./ 4),
             ),
             (
-                "Transform, no parameter and a supplied derivative",
+                "Transform, no parameter and a local rule",
                 Recurrence(
                     g; coupling = K, modifiers = (
-                        CR.Transform(log1p), CR.Transform(sqrt; derivative = v -> 1 / (2sqrt(v))),
+                        CR.Transform(log1p), CR.Transform(exp),
                     )
                 ),
                 rec(R, nothing, h),
@@ -2469,6 +2470,258 @@ end
     prep2 = Base.invokelatest(prepare_gradient, loss, mc, θ)
     @test Base.invokelatest(gradient, loss, prep2, mc, θ) ≈ ref
     @test first(ext._PLAIN_RULES[key]) > first(built)
+end
+
+@testitem "Computed kernels with change points: Mooncake and Enzyme against the padded hazard" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme
+    using ComposableRecurrences: Survival, Primary
+    # A hazard read a day late and held past the grid: `hand` reads it as a
+    # dense, padded vector and `held` as change points. The losses capture
+    # nothing, so Enzyme
+    # sees no captured array or binding.
+    function hand(h)
+        pmf = [0.4, 0.3, 0.2, 0.1]
+        x = [1.0 + 0.1 * sin(t) for t in eachindex(h)]
+        late = vcat(h[1], h, fill(h[end], length(pmf)))
+        k = pmf * Survival(TimeVarying(late); from = 1)
+        return sum(Convolution(TimeVarying(k, Primary()))(x))
+    end
+    function held(h)
+        pmf = [0.4, 0.3, 0.2, 0.1]
+        x = [1.0 + 0.1 * sin(t) for t in eachindex(h)]
+        tv = TimeVarying(Pair.([1; 2:(length(h) + 1)], vcat(h[1], h)))
+        k = pmf * Survival(tv; from = 1)
+        return sum(Convolution(TimeVarying(k, Primary()))(x))
+    end
+    h = [0.05 + 0.01 * sin(t) for t in 1:12]
+    @test held(h) == hand(h)
+    g = ForwardDiff.gradient(hand, h)
+    @test ForwardDiff.gradient(held, h) ≈ g
+    rule = Mooncake.build_rrule(held, h)
+    @test Mooncake.value_and_gradient!!(rule, held, h)[2][2] ≈ g
+    for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+        @test Enzyme.gradient(mode, Enzyme.Const(held), h)[1] ≈ g
+    end
+    # The same inside the lag maps, `Increments` alone and normalised, whose
+    # total reads the hazard past the last cohort.
+    using ComposableRecurrences: Increments, Normalised
+    function mapped(W, tv)
+        x = [1.0 + 0.1 * sin(t) for t in 1:8]
+        k = W(ones(5) * (1 - Survival(tv; from = 1)))
+        return sum(Convolution(TimeVarying(k, Primary()))(x))
+    end
+    v = [0.2, 0.3, 0.4]
+    for W in (Increments, Normalised ∘ Increments)
+        hold(v) = mapped(W, TimeVarying(Pair.([1, 3, 5], v)))
+        pad(v) = mapped(W, TimeVarying(v[[1, 1, 2, 2, fill(3, 9)...]]))
+        @test hold(v) == pad(v)
+        g = ForwardDiff.gradient(pad, v)
+        rule = Mooncake.build_rrule(hold, v)
+        @test Mooncake.value_and_gradient!!(rule, hold, v)[2][2] ≈ g
+        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+        @test Enzyme.gradient(mode, Enzyme.Const(hold), v)[1] ≈ g
+    end
+end
+
+@testitem "Enzyme: the one-lag scan's rule against the buffer run" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
+    using ComposableRecurrences, Enzyme, ForwardDiff, LinearAlgebra
+    CR = ComposableRecurrences
+    # Kernel, gain, seed and add input, odd and even lengths, as vectors and
+    # as one-row matrices, with and without runtime activity, against the
+    # buffer run.
+    function loss(θ, T, row, wrap, lags)
+        k = θ[1]
+        g, h, a = θ[2:(1 + T)], θ[(2 + T):(2 + T)], θ[(3 + T):end]
+        if row
+            g, h, a = reshape(g, 1, T), reshape(h, 1, 1), reshape(a, 1, T)
+        end
+        r = wrap(Recurrence(vcat(k, zeros(lags - 1)); coupling = 1.5I))
+        y = r(g; history = h, add = a)
+        return sum(abs2, y) + sum(sin, y)
+    end
+    modes = (Reverse, set_runtime_activity(Reverse))
+    # On Julia 1.11 with threads, plain reverse mode of a `NoAdjoint`
+    # operator can crash in the garbage collector, so there its
+    # reference takes runtime activity alone; the rule takes both modes.
+    plain_modes = VERSION < v"1.12" ? (set_runtime_activity(Reverse),) : modes
+    arms = (
+        (mode, wrap) for wrap in (identity, CR.NoAdjoint)
+            for mode in (wrap === identity ? modes : plain_modes)
+    )
+    for T in (6, 7), row in (false, true)
+        θ = vcat(0.8, 1 .+ 0.1 .* sin.(1:T), 0.3, cos.(1:T))
+        ref = ForwardDiff.gradient(θ -> loss(θ, T, row, CR.NoAdjoint, 2), θ)
+        for (mode, wrap) in arms
+            n0 = CR._PULLBACK_CALLS[]
+            g = Enzyme.gradient(mode, θ -> loss(θ, T, row, wrap, 1), θ)[1]
+            @test g ≈ ref
+            # The rule runs, and `NoAdjoint` differentiates the loop.
+            @test (CR._PULLBACK_CALLS[] > n0) == (wrap === identity)
+        end
+    end
+end
+
+@testitem "Mooncake: the one-lag scan's rule against the buffer run" tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra
+    using ADTypes: AutoMooncake
+    import DifferentiationInterface as DI
+    import Mooncake
+    CR = ComposableRecurrences
+    # Kernel, coupling scale, gain, seed and add input, odd and even
+    # lengths, as vectors and as one-row matrices, vector and scalar gain
+    # and add input, against the buffer run.
+    function loss(θ, T, row, wrap, lags, scalars)
+        k, λ = θ[1], θ[2]
+        g, h, a = θ[3:(2 + T)], θ[(3 + T):(3 + T)], θ[(4 + T):end]
+        if row
+            g, h, a = reshape(g, 1, T), reshape(h, 1, 1), reshape(a, 1, T)
+        end
+        g, a = scalars ? (g[1], a[1]) : (g, a)
+        r = wrap(Recurrence(vcat(k, zeros(lags - 1)); coupling = λ * I))
+        y = r(g; history = h, add = a, stop = T)
+        return sum(abs2, y) + sum(sin, y)
+    end
+    backend = AutoMooncake(; config = nothing)
+    for T in (6, 7), row in (false, true), scalars in (false, true)
+        θ = vcat(0.8, 1.2, 1 .+ 0.1 .* sin.(1:T), 0.3, cos.(1:T))
+        ref = ForwardDiff.gradient(
+            θ -> loss(θ, T, row, CR.NoAdjoint, 2, scalars), θ
+        )
+        for wrap in (identity, CR.NoAdjoint)
+            f = θ -> loss(θ, T, row, wrap, 1, scalars)
+            n0 = CR._PULLBACK_CALLS[]
+            @test DI.gradient(f, backend, θ) ≈ ref
+            # The rule runs, and `NoAdjoint` differentiates the loop.
+            @test (CR._PULLBACK_CALLS[] > n0) == (wrap === identity)
+        end
+    end
+end
+
+@testitem "include_history: Mooncake and Enzyme gradients against the joined run" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme
+    using DifferentiationInterface, ADTypes
+    CR = ComposableRecurrences
+    T = 9
+    backends = (
+        AutoMooncake(; config = nothing),
+        AutoEnzyme(; mode = set_runtime_activity(Reverse)),
+        AutoEnzyme(; mode = Reverse),
+    )
+    # The scan and the buffer run, each with a history that is a view of
+    # the parameters, as a sampled vector hands it over. The operator and
+    # weights are built inside each loss, so Enzyme sees no captured array.
+    weighted(y) = sum(cos.(1:length(y)) .* y)
+    for n in (1, 2)
+        function joined(θ)
+            r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
+            h = view(θ, 1:n)
+            add = view(θ, (n + 1):length(θ))
+            return weighted(r(1.0; history = h, add, include_history = true))
+        end
+        function by_hand(θ)
+            r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
+            h = θ[1:n]
+            return weighted(vcat(h, r(1.0; history = h, add = θ[(n + 1):end])))
+        end
+        θ = vcat(0.3 .* (1:n), 0.2 .* sin.(1:T))
+        ref = ForwardDiff.gradient(by_hand, θ)
+        @test ForwardDiff.gradient(joined, θ) ≈ ref
+        for b in backends
+            @test DifferentiationInterface.gradient(joined, b, θ) ≈ ref
+        end
+    end
+    # Strata, with a history of two times that is a reshaped view, so the
+    # history's columns and the strata's offsets are differentiated. One
+    # stratum takes the scan, three the buffer run.
+    for S in (1, 3), n in (1, 2)
+        function joined_strata(θ)
+            r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
+            h = reshape(view(θ, 1:(2 * S)), S, 2)
+            add = reshape(view(θ, (2 * S + 1):length(θ)), S, T)
+            y = r(1.0; history = h, add, include_history = true)
+            return weighted(vec(y))
+        end
+        function by_hand_strata(θ)
+            r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
+            h = reshape(θ[1:(2 * S)], S, 2)
+            add = reshape(θ[(2 * S + 1):end], S, T)
+            return weighted(vec(cat(h, r(1.0; history = h, add); dims = 2)))
+        end
+        θ = vcat(0.1 .* (1:(2 * S)), 0.2 .* sin.(1:(S * T)))
+        ref = ForwardDiff.gradient(by_hand_strata, θ)
+        @test ForwardDiff.gradient(joined_strata, θ) ≈ ref
+        for b in backends
+            g = DifferentiationInterface.gradient(joined_strata, b, θ)
+            @test g ≈ ref
+        end
+    end
+end
+
+@testitem "Ragged PerStratum rows: reverse gradients come back to each row as given" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme, ReverseDiff
+    R = [1.1 + 0.1 * k * t for k in 1:2, t in 1:8]
+    H = [1.0 + 0.1 * k * l for k in 1:2, l in 1:3]
+    rows = [[0.2, 0.5, 0.3], [0.6]]
+    loss(ks) = sum(Recurrence(PerStratum(ks))(R; history = H))
+    flat(v) = loss([v[1:3], v[4:4]])
+    g = ForwardDiff.gradient(flat, reduce(vcat, rows))
+    expected = [g[1:3], g[4:4]]
+    cache = Mooncake.prepare_gradient_cache(loss, rows)
+    _, (_, ḡ) = Mooncake.value_and_gradient!!(cache, loss, rows)
+    @test length.(ḡ) == [3, 1]
+    @test ḡ ≈ expected
+    # The fixed arrays go in as `Const` arguments, not captured.
+    run(ks, R, H) = sum(Recurrence(PerStratum(ks))(R; history = H))
+    ē = Enzyme.gradient(
+        Enzyme.Reverse, Enzyme.Const(run), rows, Enzyme.Const(R),
+        Enzyme.Const(H)
+    )[1]
+    @test length.(ē) == [3, 1]
+    @test ē ≈ expected
+    # ReverseDiff takes a flat vector, which `flat` splits into rows.
+    @test ReverseDiff.gradient(flat, reduce(vcat, rows)) ≈ g
+end
+
+@testitem "Allocate: gradients through its traced imports against ForwardDiff of plain AD" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra, Mooncake, Enzyme
+    CR = ComposableRecurrences
+    S, T = 5, 8
+    P = [
+        0.6 0.2 0.1 0.05 0.05; 0.1 0.5 0.2 0.1 0.1; 0.1 0.1 0.6 0.1 0.1;
+        0.05 0.05 0.1 0.7 0.1; 0.1 0.1 0.1 0.1 0.6
+    ]
+    M = Matrix(0.9I, S, S) .+ 0.02
+    M ./= sum(M; dims = 1)
+    groups = [1:2, 3:5]
+    tot = [10.0 + t for p in 1:2, t in 1:(T + 2)]
+    h = ones(S, 2)
+    W = [sin(k + t) for k in 1:S, t in 1:T]
+    # Every row of the trace and the output, the fraction and the gain
+    # differentiated, with and without a spill.
+    function loss(wrap, x, spill)
+        f = reshape(x[1:(2T + 4)], 2, T + 2)
+        g = reshape(x[(2T + 5):end], S, T + 2)
+        # The module by its name: `CR` is a global the loss must not read.
+        split = ComposableRecurrences.Allocate(
+            groups, TimeVarying(PerStratum(tot));
+            imports = (TimeVarying(PerStratum(f)), P), spill,
+            trace_imports = Val(true)
+        )
+        q = wrap(Recurrence([0.5, 0.3]; modifiers = (; split)))
+        o = q(g; history = h, start = 3, stop = T + 2, record = (:split,))
+        return sum(sum(W .* r) for r in o.trace.modifiers.split) + sum(o.y)
+    end
+    x = vcat(fill(0.2, 2T + 4), fill(1.2, S * (T + 2)))
+    for spill in (nothing, CR.Redistribute(M, 0.3))
+        g = ForwardDiff.gradient(z -> loss(CR.NoAdjoint, z, spill), x)
+        f = z -> loss(identity, z, spill)
+        n0 = CR._PULLBACK_CALLS[]
+        rule = Mooncake.build_rrule(f, x)
+        @test Mooncake.value_and_gradient!!(rule, f, x)[2][2] ≈ g
+        @test CR._PULLBACK_CALLS[] > n0
+        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+        @test Enzyme.gradient(mode, Enzyme.Const(f), x)[1] ≈ g
+    end
 end
 
 @testitem "Recurrence: a record of some trace parts against plain AD of the whole trace" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin

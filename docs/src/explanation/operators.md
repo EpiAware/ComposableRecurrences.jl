@@ -68,6 +68,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`delay'(x; tail, start, stop)`](@ref Base.transpose(::Convolution)) | the transpose, which reads `x` forward from each time |
 | [`pressure(renewal, y; history, start)`](@ref ComposableRecurrences.pressure) | ``K_t p_t`` recomputed from `y`; `y` over it is the gain as run |
 | [`ComposableRecurrences.window_sums(y, ends; dims)`](@ref ComposableRecurrences.window_sums) | the sums of `y` over windows ending at `ends` |
+| [`ComposableRecurrences.window_sums(y, starts, stops; dims)`](@ref ComposableRecurrences.window_sums) | the sums of `y` over windows from `starts` to `stops`, which may leave gaps or overlap |
 | [`ComposableRecurrences.kernel_weights(TimeVarying(w, Primary()), n)`](@ref ComposableRecurrences.kernel_weights) | the weights a computed kernel `w` gives cohorts 1 to `n` |
 
 The keyword `stop` defaults to the common length of the time-indexed inputs, and inputs of different lengths without a `stop` are an error.
@@ -127,6 +128,7 @@ Operators return only their outputs, so recompute an intermediate this way rathe
 Every time-indexed input is read at absolute time ``t``, counted from 1.
 This holds for `gain`, `add`, a convolution's `x` and every [`TimeVarying`](@ref) kernel, coupling or parameter.
 `start` and `stop` choose which times are computed, not how the inputs are read.
+So a run over a window of longer time-varying inputs needs no slicing: pass them whole and set `start` and `stop`.
 So a call from `start = 4` reads `gain[4]` at its first step, and the output has `stop - start + 1` entries.
 With ``h_{t}`` the history value at time ``t``, that first step is
 
@@ -191,8 +193,15 @@ The two placements give the same run whenever the inputs over the seed times are
 ## [What a call returns](@id explanation-returns)
 
 A recurrence returns the run alone, from `start` to `stop`.
-`vcat(seed, y)`, or `hcat(seed, y)` for strata, joins the seed in front, which is the whole series a later operator should see.
-ReverseDiff needs `cat(seed, y; dims = ndims(y))`, and Enzyme needs a copied history, not a view, for `vcat`.
+With `include_history = true` it returns the seed followed by the run, which is the whole series a later operator should see.
+Each trace then has zero columns over the seed, so it shares the output's times.
+This works with a view as the history on every backend, which `vcat` does not under Enzyme.
+
+```@example operators
+whole = Recurrence(k)(gain; history = seed, include_history = true)
+whole == vcat(seed, Recurrence(k)(gain; history = seed))
+```
+
 A convolution's `history` holds inputs before time 1, which it reads but does not return.
 
 So a delay after a recurrence takes the seed as its own history.
@@ -202,7 +211,7 @@ Delaying the seed and run together and dropping the seed times gives the same re
 delay = Convolution([0.1, 0.4, 0.3, 0.2])
 infections = Recurrence(k)(gain; history = seed)
 reports = delay(infections; history = seed)
-joined = vcat(seed, infections)
+joined = Recurrence(k)(gain; history = seed, include_history = true)
 reports ≈ delay(joined)[(length(seed) + 1):end]
 ```
 
