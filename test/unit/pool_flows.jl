@@ -411,11 +411,11 @@ end
     out, ref = run(named), run(plain)
     # Each flow's amounts, a row per group, are the plain trace's rows.
     m = ref.trace.modifiers.d
+    @test out.trace.modifiers.d isa NamedTuple
     @test out.trace.modifiers.d.confirm == m[1:2, :]
     @test out.trace.modifiers.d.leave == m[3:4, :]
     @test out.y == ref.y
     # The name is part of the type, so a model built per draw infers.
-    # (The module's full name, as the alias is not a constant here.)
     function per_draw(a, b)
         M = ComposableRecurrences
         return M.Depletion(
@@ -425,14 +425,21 @@ end
         )
     end
     @test (@inferred per_draw(0.4, 0.2)) isa CR.Depletion
-    # A rebuild keeps the name; a name repeats only in error.
     f = CR.Flow(:u => 0, 0.2; form = CR.Share(), name = :out)
     g = CR.constructorof(typeof(f))(f.from, f.to, 0.3, f.form)
     @test CR._flow_name(g) === :out
     @test_throws "a flow's name is a Symbol" CR.Flow(:u => 0, 0.2; name = "out")
-    twice = CR.Depletion(
+    mixed = CR.Depletion(
+        f, CR.Flow(:c => 0, 0.1; form = CR.Share()); pools = (:u, :c)
+    )
+    @test CR.trace_rows(mixed, 4) === nothing
+    @test_throws "different names" CR.Depletion(
         f, CR.Flow(:c => 0, 0.1; form = CR.Share(), name = :out);
         pools = (:u, :c)
     )
-    @test_throws "one name each" CR.trace_rows(twice, 2)
+    # A name repeats across a draw only in error.
+    @test_throws "different names" CR.Depletion(
+        10.0, f, CR.Hazard(), CR.Flow(:c => 0, 0.1; form = CR.Share(), name = :out);
+        pools = (:u, :c)
+    )
 end

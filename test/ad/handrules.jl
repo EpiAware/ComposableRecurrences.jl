@@ -156,9 +156,9 @@ end
     )
     inside = R._OCC_UNCONF | R._OCC_DENOM | R._OCC_BVD | R._OCC_BG |
         R._OCC_CONF_X | R._OCC_SUSP
-    c = only(x for x in MC.CASES if x.name == "bvd_occupancy")
     backend = AutoMooncake(; config = nothing)
-    for T in (200, 400)
+    for name in ("bvd_occupancy", "bvd_occupancy_kernel"), T in (200, 400)
+        c = only(x for x in MC.CASES if x.name == name)
         z = MC.Size(; T, L = 1)
         loop, θ = MC.build(c, z, "loop")
         args = MC._unpack(θ, (T,), (T,), (T,), (T,), (T,), (1,), (T,))

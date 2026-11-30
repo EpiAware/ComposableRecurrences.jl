@@ -979,6 +979,21 @@ end
     end
 end
 
+@testitem "Adjoint: a trace by flow name reads the plain trace's cotangent" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    # Named flows give the trace as views into it, so its pullback is the
+    # unnamed trace's.
+    d = CR.Depletion(
+        CR.Flow(:u => :c, 0.5; form = CR.Share(), name = :confirm),
+        CR.Flow(:c => 0, 0.25; form = CR.Share(), name = :leave);
+        pools = (:u, :c)
+    )
+    r = Recurrence([0.6, 0.3]; modifiers = (d,))
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:4, t in 1:8]
+    h = [6.0 6.0; 2.0 2.0; 10.0 10.0; 4.0 4.0]
+    @test pullback_matches(CR._WithTrace(r), recargs(R, nothing, h)...)
+end
+
 @testitem "Adjoint: Recurrence returning its state" setup = [AdjointCheck, AdjointModifiers] begin
     using ComposableRecurrences
     rng = Xoshiro(7)

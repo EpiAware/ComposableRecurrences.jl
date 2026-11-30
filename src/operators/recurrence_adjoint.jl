@@ -505,7 +505,7 @@ function _steps_back!(
                     H̄, t, τ, D
                 )
             else
-                copyto!(v̄, view(H̄, D + t, :))
+                _copy_row!(v̄, H̄, D + t)
                 _stages_back!(
                     ms, _own(acc.m̄s), rec, s̄s, bufs, v̄, τ, t, view(H, D + t, :)
                 )
