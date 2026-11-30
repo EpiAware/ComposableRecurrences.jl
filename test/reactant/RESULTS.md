@@ -20,6 +20,8 @@ Total run time 26.3 min, timeout 600 s a case.
 | Case | Forward CPU | Reverse CPU |
 |---|---|---|
 | Recurrence renewal | works (41.3 s / 5.9 µs) | works (2.7 s / 8.7 µs) |
+| Recurrence renewal with its gain as a parameter | error: MethodError in `_series_step!` | error: MethodError in `_series_step!` |
+| Recurrence one-lag scan with its gain as a parameter | error: MethodError in `_series_step!` | error: MethodError in `_series_step!` |
 | Recurrence strata, coupling and depletion | works (10.4 s / 10.4 µs) | works (1.2 s / 9.4 µs) |
 | Recurrence depletion with a differentiated heterogeneity | works (4.2 s / 12.2 µs) | works (1.1 s / 15.8 µs) |
 | Recurrence floored depletion with a differentiated heterogeneity | works (2.4 s / 11.3 µs) | works (1.3 s / 13.1 µs) |
@@ -35,6 +37,7 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence discharges split between two pools (Split flow) | works (39.3 s / 6.0 µs) | works (2.6 s / 36.5 µs) |
 | Recurrence protected pool in Float32 | works (16.7 s / 8.9 µs) | works (2.2 s / 95.7 µs) |
 | Recurrence grouped totals (Allocate) | works (4.5 s / 12.3 µs) | works (1.4 s / 67.8 µs) |
+| Recurrence gain and add as parameters (Allocate) | works (21.3 s / 10.6 µs) | works (3.0 s / 74.1 µs) |
 | Recurrence grouped totals with imports and a spill (Allocate) | works (9.5 s / 33.4 µs) | works (2.0 s / 117.5 µs) |
 | Recurrence grouped totals with empty groups (Allocate) | works (0.7 s / 12.0 µs) | works (1.0 s / 62.0 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (0.9 s / 21.8 µs) | works (1.9 s / 93.5 µs) |
@@ -161,6 +164,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | registry | Recurrence renewal | forward | cpu | 12 | works | 2.7e-16 | 41.3 | 5.9 | 0.6 |  |  |
 | registry | Recurrence renewal | reverse | cpu | 12 | works | 1.7e-14 | 2.7 | 8.7 | 5.9 |  |  |
+| registry | Recurrence renewal with its gain as a parameter | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
+| registry | Recurrence renewal with its gain as a parameter | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
+| registry | Recurrence one-lag scan with its gain as a parameter | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
+| registry | Recurrence one-lag scan with its gain as a parameter | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _series_step! | MethodError: no method matching _strata_at(::ComposableRecurrences.Derived{typeof(exp), Tuple{TimeVarying{ComposableRecurrences.Secondary, SubArray{Reactant.Tra |
 | registry | Recurrence strata, coupling and depletion | forward | cpu | 12 | works | 3.9e-16 | 10.4 | 10.4 | 1.3 |  |  |
 | registry | Recurrence strata, coupling and depletion | reverse | cpu | 12 | works | 2.1e-15 | 1.2 | 9.4 | 27.4 |  |  |
 | registry | Recurrence depletion with a differentiated heterogeneity | forward | cpu | 12 | works | 6.1e-16 | 4.2 | 12.2 | 2.5 |  |  |
@@ -191,6 +198,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence protected pool in Float32 | reverse | cpu | 12 | works | 5.7e-06 | 2.2 | 95.7 | 53.0 |  |  |
 | registry | Recurrence grouped totals (Allocate) | forward | cpu | 12 | works | 1.2e-16 | 4.5 | 12.3 | 2.3 |  |  |
 | registry | Recurrence grouped totals (Allocate) | reverse | cpu | 12 | works | 6.1e-05 | 1.4 | 67.8 | 39.3 |  |  |
+| registry | Recurrence gain and add as parameters (Allocate) | forward | cpu | 12 | works | 2.5e-16 | 21.3 | 10.6 | 2.3 |  |  |
+| registry | Recurrence gain and add as parameters (Allocate) | reverse | cpu | 12 | works | 1.2e-04 | 3.0 | 74.1 | 63.5 |  |  |
 | registry | Recurrence grouped totals with imports and a spill (Allocate) | forward | cpu | 12 | works | 1.3e-16 | 9.5 | 33.4 | 2.8 |  |  |
 | registry | Recurrence grouped totals with imports and a spill (Allocate) | reverse | cpu | 12 | works | 3.1e-04 | 2.0 | 117.5 | 94.6 |  |  |
 | registry | Recurrence grouped totals with empty groups (Allocate) | forward | cpu | 12 | works | 1.2e-16 | 0.7 | 12.0 | 2.3 |  |  |
