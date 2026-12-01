@@ -956,9 +956,7 @@ function _amount_rate_back!(
     add_param!(cotangent(f̄, :demand), f.demand, r̄, g, t)
     return nothing
 end
-function _amount_rate_back!(
-        f::Flow{<:Any, <:Share}, f̄, q, x, L, H, B, ȳ, g, t
-    )
+function _amount_rate_back!(f::Flow{<:Any, <:Share}, f̄, q, x, L, H, B, ȳ, g, t)
     i = _from(f)
     add_param!(cotangent(f̄, :demand), f.demand, x[i] * (q - ȳ[i]), g, t)
     return nothing
