@@ -49,6 +49,27 @@
         return (v[1] - moved, v[2] + moved), (moved,)
     end
 
+    # Each pair of strata is damped by what the pair has added up so far,
+    # which starts at the pair's last history values.
+    struct PairDamp{A}
+        a::A
+    end
+    CR.blocks(::PairDamp) = (2, 1)
+    function CR.init(::PairDamp, θ, history)
+        return (last(history[1]) + θ.a * last(history[2]),)
+    end
+    function CR.step(::PairDamp, θ, v, s)
+        d = 1 + θ.a * s[1]
+        return (v[1] / d, v[2] / d), (s[1] + v[1] + v[2],)
+    end
+    # The same started at one number for every entry of the state.
+    struct PairDampFrom{A}
+        a::A
+    end
+    CR.blocks(::PairDampFrom) = (2, 1)
+    CR.init(::PairDampFrom, θ, history) = θ.a * first(history[1])
+    CR.step(::PairDampFrom, θ, v, s) = CR.step(PairDamp(θ.a), θ, v, s)
+
     # A hand loop of a recurrence with independent strata and one pointwise
     # modifier, `stepper(k, t, v, s) -> (v′, s′)` from the states `s0`.
     function naive(g, R, h, s0, stepper)
@@ -121,7 +142,7 @@ end
 
 @testitem "Pure step: the rule matches ForwardDiff" setup = [AdjointCheck, PureSteps] begin
     using ComposableRecurrences
-    (; Smooth, SmoothHand, Saturate, Shift) = PureSteps
+    (; Smooth, SmoothHand, Saturate, Shift, PairDamp, PairDampFrom) = PureSteps
     g = [0.5, 0.3, 0.2]
     S, T = 4, 7
     R = [1.0 + 0.1 * sin(k + t) for k in 1:S, t in 1:T]
@@ -151,6 +172,25 @@ end
         @test CR.nstate(Shift(a), S) == 2
         @test CR.uses_adjoint(op, CR.Run())
         @test pullback_matches(op, recargs(R, nothing, h)...)
+    end
+    # A group's starting state is differentiated in its parameters and in
+    # the histories of its strata.
+    for M in (PairDamp, PairDampFrom), a in (0.2, PerStratum([0.1, 0.3]))
+        op = Recurrence(g; coupling = K, modifiers = (M(a),))
+        @test CR.uses_adjoint(op, CR.Run())
+        @test pullback_matches(op, recargs(R, nothing, h)...)
+    end
+    # With a constant history only the parameters take a cotangent, the
+    # same one as beside the history's.
+    let m = PairDamp(PerStratum([0.1, 0.3])), s̄ = [0.7, -0.4]
+        back(h̄) = begin
+            ā = zeros(2)
+            grads = (; piece = (; a = (; x = ā)), s = s̄, history = h̄)
+            CR.pullback!(grads, m, CR.Init(), zeros(2), h)
+            ā
+        end
+        @test back(nothing) == back(zero(h))
+        @test !iszero(back(nothing))
     end
     # A parameter read from the recurrence's own recent outputs.
     κ = CR.Derived(exp, 0.5 * CR.Recent(2))
@@ -227,6 +267,14 @@ end
     v̄, _ = CR._step_pullback(g, Ratio(3.0), 0.0, 0.0, 1, 1)
     @test v̄ == 0.0
     @test g.piece.c[] == 0.0
+    # A local derivative taken inside another: the two dual numbers still
+    # compare by value, whichever is the outer one.
+    tag(x, T) = typeof(ForwardDiff.Tag(x, T))
+    inner(x, p) = ForwardDiff.Dual{tag(CR._TransformTag(), Float64)}(x, p)
+    outer(x, p) = ForwardDiff.Dual{tag(CR._StepTag(), typeof(x))}(x, p)
+    a, b = outer(inner(1.0, 1.0), inner(5.0, 0.0)), inner(1.0, -3.0)
+    @test a == b && b == a
+    @test !(a < b) && !(b < a) && a <= b
 end
 
 @testitem "Pure step: single precision and many inputs" setup = [AdjointCheck] begin
@@ -299,6 +347,24 @@ end
     y, cache = CR._run_forward(op, args...)
     grads = (; piece = nothing, y = one.(y), args = map(_ -> nothing, args))
     @test_throws "Whole has no pullback!" CR._run_pullback!(grads, op, cache)
+    # A starting state set by `forward!` with no `pullback!` beside it takes
+    # plain AD too, and its pullback called directly says what is missing.
+    struct StartsAt{A}
+        a::A
+    end
+    CR.forward!(m::StartsAt, ::CR.Init, s, history) = (fill!(s, m.a); nothing)
+    CR.forward!(m::StartsAt, ::CR.Step, v, s, t) = (v .+= s; nothing)
+    function CR.pullback!(grads, m::StartsAt, ::CR.Step, v, s, t)
+        grads.s .+= grads.v
+        return nothing
+    end
+    op = Recurrence([0.5]; modifiers = (StartsAt(0.1),))
+    args = (CR._run_args(op, ones(3), [1.0], nothing, nothing, 1)..., nothing)
+    @test CR._fit(op, args...) === :none
+    grads = (; piece = (; a = Ref(0.0)), s = [1.0], history = nothing)
+    @test_throws "has no pullback! for Init" CR.pullback!(
+        grads, StartsAt(0.1), CR.Init(), [0.1], [1.0]
+    )
 end
 
 @testitem "Pure step: a depletion form" setup = [AdjointCheck] begin

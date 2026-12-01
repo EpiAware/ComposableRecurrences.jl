@@ -115,9 +115,6 @@ end
     return _contract(first(y), first(ȳ), j, G) +
         _contract(Base.tail(y), Base.tail(ȳ), j, G)
 end
-@inline function _contract(y::NamedTuple, ȳ, j, ::Type{G}) where {G}
-    return _contract(values(y), values(ȳ), j, G)
-end
 
 # The cotangent of `x`, shaped as `x`, of the pure function `f` at `x` for
 # the cotangent `ȳ` of its output, which is shaped as the output. `x` and
@@ -127,7 +124,6 @@ end
     xs = promote(_flat(x)...)
     return first(_shaped(x, _dual_grads(f, x, ȳ, xs)))
 end
-@inline _dual_grads(f::F, x, ȳ, ::Tuple{}) where {F} = ()
 @inline function _dual_grads(
         f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}
     ) where {F, T, M}
@@ -175,7 +171,6 @@ function _cotangent_type(ȳ::Tuple)
         _cotangent_type(first(ȳ)), _cotangent_type(Base.tail(ȳ))
     )
 end
-_cotangent_type(ȳ::NamedTuple) = _cotangent_type(values(ȳ))
 
 # == A map's local derivative ==
 

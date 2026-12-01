@@ -400,9 +400,7 @@ end
 
 # The entries of mirror `x̄` in the order of `_params(x)`.
 _mirror_params(x̄, x) = _mirror_params!(float(param_eltype(x))[], x̄, x)
-_mirror_params!(θ̄, x̄, x::AbstractFloat) = push!(θ̄, _mirror_scalar(x̄, x))
-_mirror_scalar(::Nothing, x) = zero(x)
-_mirror_scalar(x̄, x) = x̄[]
+_mirror_params!(θ̄, x̄, x::AbstractFloat) = push!(θ̄, x̄[])
 function _mirror_params!(θ̄, x̄, x::AbstractArray{<:AbstractFloat})
     return append!(θ̄, x̄ === nothing ? zero(x) : x̄)
 end
