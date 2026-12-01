@@ -1374,8 +1374,7 @@ end
 # == contributions ==
 
 @doc raw"""
-Return the lag contributions of a [`Convolution`](@ref): the terms of its
-sum over lags, before the sum,
+Return the terms of a [`Convolution`](@ref) before its sum over lags,
 
 ```math
 c_{t,i,l} = \gamma_{t,i}\, k_{i,l}(t)\, x_{t-l,i},
@@ -1384,48 +1383,30 @@ c_{t,i,l} = \gamma_{t,i}\, k_{i,l}(t)\, x_{t-l,i},
 
 in the notation of [`Convolution`](@ref), so that
 ``\sum_l c_{t,i,l} + a_{t,i} = y_{t,i}``.
-A [`ComposableRecurrences.Primary`](@ref) kernel reads ``k_{i,l}(t - l)``,
-so ``c_{t,i,l}`` is the share of the input at time ``t - l`` that arrives
-at ``t``: a reporting triangle by arrival time.
-Terms whose input is before the history, or past a ragged column's end,
-are zero.
-A kernel computed from coefficients (`TimeVarying(d, Primary())` with `d` a
-[`ComposableRecurrences.Derived`](@ref) or a
-[`ComposableRecurrences.Survival`](@ref)) is an `ArgumentError`: pass the
-dense kernel of its weights, `TimeVarying(K, Primary())`.
-
-Takes the arguments of a call of `c` except `add`, which no lag carries.
 The output is `L × T` for a single series and `S × L × T` for `S` strata,
-with `T = stop - start + 1` and lag 0 first, so summing over the lag axis
-gives `c(x; gain, history, start, stop)`.
+lag 0 first, with a column per output time ``t``.
 
-With `indexing = Primary()` the same terms are laid out by the time of
-their input, as the columns of a `Primary()` kernel are:
+With `indexing = Primary()` a column holds the terms of one input time
+``s``,
 
 ```math
-d_{s,i,l} = c_{s+l,i,l} = \gamma_{s+l,i}\, k_{i,l}(s + l)\, x_{s,i},
+d_{s,i,l} = c_{s+l,i,l},
 \qquad s = t_0, \dots, \min(t_1, n),
 ```
 
-with ``n`` the length of `x`, and a term is zero when its output time
-``s + l`` is after `stop`.
-Column ``s`` is then what the input at time ``s`` sends to each lag, a
-reporting triangle by input time cut at `stop`, and `stop = n + L - 1`
-gives every term.
-The terms of inputs before `start`, such as the history's, are not in this
-layout.
-Summing over the lag axis gives what each input has sent by `stop`.
+with ``n`` the length of `x`, and a term whose output time ``s + l`` is
+after `stop` is zero.
+`stop = n + L - 1` gives every term of the inputs from `start`.
 
-A [`ComposableRecurrences.NoAdjoint`](@ref) convolution is differentiated
-by plain AD.
+A kernel computed from coefficients is an `ArgumentError`.
 
 # Arguments
-- `c`: the convolution, or its `NoAdjoint`.
+- `c`: the convolution, or its [`ComposableRecurrences.NoAdjoint`](@ref).
 - `x`: the inputs, as in a call of `c`.
 
 # Keyword Arguments
 - `gain`, `history`, `start`, `stop`: as in a call of `c`.
-- `indexing`: which time a column belongs to,
+- `indexing`: the time a column belongs to,
   [`ComposableRecurrences.Secondary()`](@ref ComposableRecurrences.Secondary)
   (the default) for the output's or
   [`ComposableRecurrences.Primary()`](@ref ComposableRecurrences.Primary)
@@ -1434,29 +1415,16 @@ by plain AD.
 # Examples
 ```jldoctest
 using ComposableRecurrences
-c = Convolution([0.5, 0.3, 0.2])
-Y = ComposableRecurrences.contributions(c, [1.0, 2.0, 4.0, 8.0])
-vec(sum(Y; dims = 1)) ≈ c([1.0, 2.0, 4.0, 8.0]), Y
-
-# output
-
-(true, [0.5 1.0 2.0 4.0; 0.0 0.3 0.6 1.2; 0.0 0.0 0.2 0.4])
-```
-
-The same terms by input time, cut at the last time:
-
-```jldoctest
-using ComposableRecurrences
 CR = ComposableRecurrences
 c = Convolution([0.5, 0.3, 0.2])
-CR.contributions(c, [1.0, 2.0, 4.0, 8.0]; indexing = CR.Primary())
+x = [1.0, 2.0, 4.0, 8.0]
+by_output = CR.contributions(c, x)
+by_input = CR.contributions(c, x; indexing = CR.Primary())
+vec(sum(by_output; dims = 1)) ≈ c(x), by_output, by_input
 
 # output
 
-3×4 Matrix{Float64}:
- 0.5  1.0  2.0  4.0
- 0.3  0.6  1.2  0.0
- 0.2  0.4  0.0  0.0
+(true, [0.5 1.0 2.0 4.0; 0.0 0.3 0.6 1.2; 0.0 0.0 0.2 0.4], [0.5 1.0 2.0 4.0; 0.3 0.6 1.2 0.0; 0.2 0.4 0.0 0.0])
 ```
 """
 contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)

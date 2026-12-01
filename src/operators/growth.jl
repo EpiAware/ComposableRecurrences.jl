@@ -10,10 +10,9 @@
 # Newton's map has zero slope at its root.
 
 @doc raw"""
-Return the growth of the recurrence `r` under `gain`, as `(; rate, profile)`:
-the rate per step ``\rho`` and the profile ``v`` over
-[strata](@ref PerStratum), summing to one, of the exponential history that
-the step at time `at` continues,
+Return `(; rate, profile)`: the rate per step ``\rho`` and the profile
+``v`` over [strata](@ref PerStratum) of the exponential history that the
+step of `r` at time `at` continues under `gain`,
 
 ```math
 \gamma_i \sum_j K_{ij} \sum_{l=1}^{L} k_{l}\, e^{-\rho l}\, v_j = v_i ,
@@ -21,23 +20,13 @@ the step at time `at` continues,
 ```
 
 in the notation of [`Recurrence`](@ref).
-For a single series this is the Euler–Lotka equation and `profile` is
-`true`.
+For a single series this is the Euler–Lotka equation
+``\gamma \sum_l k_l e^{-\rho l} = 1`` and `profile` is `true`.
 With the coupling `I` and a kernel that does not mix strata, `rate` has one
 value per stratum and `profile` is `true`.
-`ComposableRecurrences.exponential_history(I0 .* profile, rate, L)` is the
-seed that `r` continues.
-
+Strata that mix must all reach each other.
 The modifiers of `r` are not applied.
-Strata that mix must all reach each other, with a non-negative kernel,
-coupling and gain.
-An input with no rate, such as a gain that is zero, negative or infinite,
-or a solve that does not converge, gives `NaN` and not an error, so a
-sampler rejects the draw.
-A [`TimeVarying`](@ref) gain, kernel or coupling is read as the step at
-time `at` reads it, so the result is the growth were that step repeated.
-The derivative is exact under every automatic differentiation backend,
-without a rule, and the call runs on the host.
+An input with no rate gives `NaN`.
 
 # Arguments
 - `r`: the recurrence.
@@ -51,30 +40,15 @@ without a rule, and the call runs on the host.
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-g = [0.2, 0.5, 0.3]
-(; rate) = CR.growth(Recurrence(g), 1.5)
-residual = 1.5 * sum(g[l] * exp(-rate * l) for l in 1:3)
-round(rate; digits = 4), round(residual; digits = 8)
-
-# output
-
-(0.1977, 1.0)
-```
-
-Two strata that mix, seeded in the shape they grow in:
-
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
 r = Recurrence([0.2, 0.5, 0.3]; coupling = [0.9 0.1; 0.3 0.7])
 (; rate, profile) = CR.growth(r, PerStratum([1.8, 0.9]))
 h = CR.exponential_history(10 .* profile, rate, 3)
 y = r(PerStratum([1.8, 0.9]); history = h, stop = 2)
-round.(profile; digits = 3), y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), 2)
+round(rate; digits = 4), round.(profile; digits = 3), y[:, 2] ≈ exp(rate) .* y[:, 1]
 
 # output
 
-([0.793, 0.207], true)
+(0.2507, [0.793, 0.207], true)
 ```
 """
 function growth(r::Recurrence, gain = true; at::Integer = 1)
@@ -87,14 +61,15 @@ end
 @doc raw"""
 Return the scale ``c`` of the gain at which the recurrence `r` grows at
 `rate`, the inverse of [`ComposableRecurrences.growth`](@ref):
-`growth(r, c).rate` is `rate`.
-For a single series it is ``1 / \sum_l k_l e^{-\rho l}``, and for strata
-that mix the reciprocal of the largest eigenvalue of the kernel and coupling
-discounted at `rate`.
+
+```math
+c = \frac{1}{\lambda_{\max}\big(M(\rho)\big)},
+\qquad M_{ij}(\rho) = K_{ij} \sum_{l=1}^{L} k_{l}\, e^{-\rho l},
+```
+
+which for a single series is ``1 / \sum_l k_l e^{-\rho l}``.
 With the coupling `I` and a kernel that does not mix strata it has one
-value per stratum, for one rate or one rate per stratum.
-It is differentiable by plain automatic differentiation, and runs on the
-host.
+value per stratum.
 
 # Arguments
 - `r`: the recurrence; its modifiers are not applied.

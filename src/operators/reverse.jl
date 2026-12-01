@@ -7,8 +7,7 @@ struct _Reversed{R <: Union{Recurrence, NoAdjoint{<:Recurrence}}}
 end
 
 @doc raw"""
-Return the recurrence `r` run backwards in time: each output is computed
-from the outputs after it,
+Return the recurrence `r` run backwards in time,
 
 ```math
 y_{s,i} = m\Big(\gamma_{s,i} \sum_j K_{ij}(s) \sum_{l=1}^{L} k_{l}\,
@@ -16,32 +15,31 @@ y_{s,i} = m\Big(\gamma_{s,i} \sum_j K_{ij}(s) \sum_{l=1}^{L} k_{l}\,
 \qquad s = t_1, t_1 - 1, \dots, t_0,
 ```
 
-in the notation of [`Recurrence`](@ref), with ``m`` its modifiers, whose
-states pass from later times to earlier ones.
-It is `r` on the time axis ``\tau = t_1 + 1 - s``.
+in the notation of [`Recurrence`](@ref), with ``m`` its modifiers.
+It is `r` on the time axis ``\tau = t_1 + 1 - s``, called as
+`reverse(r)(gain = 1; tail, add, start = 1, stop, record)`.
 
-Called as `reverse(r)(gain = 1; tail, add, start = 1, stop, record)`, it
-covers the absolute times `start:stop` and returns them in time order:
+# Arguments
+- `gain`, `add`: as in a call of `r`, read at absolute time `s`.
 
-  - `gain`, `add`: as in a call of `r`, read at absolute time `s`.
-  - `tail`: the outputs at times `stop + 1` to `stop + h`, in time order,
-    length `h` or `S × h`; zeros when left out.
-    Not with a `Primary()` kernel, which has no column for those times.
-  - `start`, `stop`: the first and last times.
-    `stop` defaults to the length of `gain` or `add`.
-  - `record`: [`ComposableRecurrences.Pressure()`](@ref
-    ComposableRecurrences.Pressure) and
-    [`ComposableRecurrences.Trace()`](@ref ComposableRecurrences.Trace), as
-    in a call of `r`, with their columns in time order.
+# Keyword Arguments
+- `tail`: the outputs at times `stop + 1` to `stop + h`, in time order,
+  length `h` or `S × h`; zeros when left out.
+  A `Primary()` kernel has no column for those times and takes none.
+- `start`, `stop`: the first and last times; `stop` defaults to the length
+  of `gain` or `add`.
+- `record`: [`ComposableRecurrences.Pressure()`](@ref
+  ComposableRecurrences.Pressure) and
+  [`ComposableRecurrences.Trace()`](@ref ComposableRecurrences.Trace), with
+  their columns in time order.
+  [`ComposableRecurrences.Resume()`](@ref ComposableRecurrences.Resume) is
+  an `ArgumentError`.
 
-A [`TimeVarying`](@ref) array is read at its columns `start:stop`.
-A `TimeVarying` given by change points or by one vector per time, or a
-kernel computed from coefficients, has no single array to reverse and is an
-`ArgumentError`, as is
-[`ComposableRecurrences.Resume()`](@ref ComposableRecurrences.Resume): a
-state resumes a run towards later times only.
-A modifier or coupling of your own is rebuilt from its fields with
-`ConstructionBase.constructorof`, each `TimeVarying` field reversed.
+A [`TimeVarying`](@ref) array in `r` is read at its columns `start:stop`.
+One given by change points or by a vector per time, or a kernel computed
+from coefficients, is an `ArgumentError`.
+A type of your own is rebuilt from its fields with
+`ConstructionBase.constructorof`.
 
 # Examples
 ```jldoctest
@@ -76,9 +74,7 @@ end
     )
     _check_reversed_record(_wants(Resume, _record(record)))
     stop = _reversed_stop(stop, gain, add)
-    start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
-    stop >= start - 1 ||
-        throw(ArgumentError("stop ($stop) is before start ($start)"))
+    _check_window(start, stop)
     _check_reversed_tail(_route_op(v.r).kernel, tail)
     w = start:stop
     out = _flip(v.r, w)(
