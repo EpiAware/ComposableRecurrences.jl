@@ -2472,6 +2472,31 @@ end
     @test first(ext._PLAIN_RULES[key]) > first(built)
 end
 
+@testitem "Parameters over a transpose or adjoint take the rule" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, Mooncake, Enzyme, ForwardDiff
+    using ComposableRecurrences: Derived
+    CR = ComposableRecurrences
+    # The gain and add read a log growth held days by strata through a
+    # wrapper, which the gate reads through to its parent.
+    S, T = 3, 12
+    r = Recurrence([0.5, 0.3, 0.2])
+    pre = [0.01 * (k + t) for k in 1:S, t in 1:T]
+    δ = [0.1 * sin(k * t) for t in 1:T, k in 1:S]
+    for wrap in (transpose, adjoint)
+        f(δ) = let D = TimeVarying(PerStratum(wrap(δ)))
+            add = Derived(*, D, TimeVarying(PerStratum(pre)))
+            sum(abs2, r(Derived(exp, D); history = zeros(S, 1), add, stop = T))
+        end
+        g = ForwardDiff.gradient(f, δ)
+        n = CR._PULLBACK_CALLS[]
+        rule = Mooncake.build_rrule(f, δ)
+        @test Mooncake.value_and_gradient!!(rule, f, δ)[2][2] ≈ g
+        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+        @test Enzyme.gradient(mode, Enzyme.Const(f), δ)[1] ≈ g
+        @test CR._PULLBACK_CALLS[] - n == 2
+    end
+end
+
 @testitem "Change points: Mooncake's rules for the pairs' values and starts" tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ComposableRecurrences, Mooncake
     using Random: Xoshiro
@@ -2479,6 +2504,26 @@ end
     for P in (Float64, Float32)
         ps = [1 => P(0.2), 5 => P(0.7), 9 => P(0.4)]
         for (f, args) in ((CR._stack_values, (P, last, ps)), (CR._start_times, (ps,)))
+            Mooncake.TestUtils.test_rule(
+                Xoshiro(1), f, args...;
+                is_primitive = true, perf_flag = :none, mode = Mooncake.ReverseMode
+            )
+        end
+    end
+end
+
+@testitem "Joined history: Mooncake's rules for the join and the padded trace" tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ComposableRecurrences, Mooncake
+    using Random: Xoshiro
+    CR = ComposableRecurrences
+    for P in (Float64, Float32)
+        h, y = P.(reshape(1:6, 2, 3)), P.(reshape(7:16, 2, 5))
+        cases = (
+            (CR._join_history, (h, y)), (CR._join_history, (vec(h), vec(y))),
+            (CR._pad_front, (y, 3)), (CR._pad_front, (vec(y), 3)),
+            (CR._join_history, (h[:, 1:0], y)), (CR._pad_front, (y, 0)),
+        )
+        for (f, args) in cases
             Mooncake.TestUtils.test_rule(
                 Xoshiro(1), f, args...;
                 is_primitive = true, perf_flag = :none, mode = Mooncake.ReverseMode

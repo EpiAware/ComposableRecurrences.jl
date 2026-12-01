@@ -15,8 +15,18 @@ end
 # A scratch that keeps its hazard's partials.
 const _KeptPartials = _WalkScratch{<:Any, <:Any, <:Any, <:AbstractArray}
 _walk_scratch(x, ::Type, dims, keep) = nothing
-function _walk_scratch(x::Derived, ::Type{Tp}, dims, keep) where {Tp}
-    return map(a -> _walk_scratch(a, Tp, dims, keep), x.args)
+# Unrolled over the arguments, so a lag map over a nested `Derived` infers
+# its scratch inside the walk.
+@generated function _walk_scratch(
+        x::Derived{F, A}, ::Type{Tp}, dims, keep
+    ) where {F, A, Tp}
+    calls = (
+        :(_walk_scratch(x.args[$j], Tp, dims, keep)) for j in 1:fieldcount(A)
+    )
+    return quote
+        $(Expr(:meta, :inline))
+        return ($(calls...),)
+    end
 end
 function _walk_scratch(x::Survival, ::Type{Tp}, dims, keep) where {Tp}
     return _WalkScratch(

@@ -11,9 +11,10 @@ using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
     _check_now, _check_parts, _check_pieces, _check_secondary, _check_unit,
     _convolve_masses, _convolve_masses_back!, _current,
     _fft_convolve!, _fft_convolve_back!, _fit, _flat_groups, _hooked_plain,
+    _join_history, _pad_front,
     _movement, _movement_back!, _note_missing_duals, _plain_hook, _route, _run_forward,
     _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
-using LinearAlgebra: axpy!
+using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
 using Random: Xoshiro
 
@@ -35,6 +36,9 @@ _mc(x::SubArray, dx::Mooncake.FData) = _view(_mc(parent(x), dx.data.parent), x)
 function _mc(x::Base.ReshapedArray, dx::Mooncake.FData)
     return _reshape(_mc(parent(x), dx.data.parent), x)
 end
+# A transpose or adjoint mirrors its parent, wrapped the same way.
+_mc(x::Transpose, dx::Mooncake.FData) = _wrap(transpose, _mc(parent(x), dx.data.parent))
+_mc(x::Adjoint, dx::Mooncake.FData) = _wrap(adjoint, _mc(parent(x), dx.data.parent))
 _mc(x::Union{Tuple, NamedTuple}, dx::Union{Tuple, NamedTuple}) = map(_mc, x, dx)
 # A kernel's columns: each column's mirror from its own tangent. The fdata
 # of an array of arrays holds each element's full tangent, which for a view
@@ -53,6 +57,8 @@ _mc(x, ::NoFData) = _mc_struct(x, _ -> NoFData())
 end
 _view(::Nothing, x) = nothing
 _view(p, x) = view(p, x.indices...)
+_wrap(f, ::Nothing) = nothing
+_wrap(f, p) = f(p)
 _reshape(::Nothing, x) = nothing
 _reshape(p, x) = reshape(p, size(x))
 
@@ -239,6 +245,45 @@ function Mooncake.rrule!!(
         return NoRData(), NoRData(), NoRData(), NoRData()
     end
     return CoDual(c, c̄), _convolve_masses_pullback
+end
+
+# Primitive so a joined history, or a trace padded over it, is not traced as
+# a store per entry: each input's cotangent is its slice of the output's.
+const _TimeArray{P} = Union{Vector{P}, Matrix{P}}
+Mooncake.@is_primitive(
+    Mooncake.DefaultCtx, Mooncake.ReverseMode,
+    Tuple{typeof(_join_history), A, A} where {P <: _IEEEFloat, A <: _TimeArray{P}}
+)
+function Mooncake.rrule!!(
+        ::CoDual{typeof(_join_history)}, x::CoDual{A}, y::CoDual{A}
+    ) where {P <: _IEEEFloat, A <: _TimeArray{P}}
+    px, py = primal(x), primal(y)
+    out = _join_history(px, py)
+    ō = zero(out)
+    function _join_history_pullback(::NoRData)
+        m, d = size(px, ndims(px)), ndims(out)
+        tangent(x) .+= selectdim(ō, d, 1:m)
+        tangent(y) .+= selectdim(ō, d, (m + 1):size(out, d))
+        return NoRData(), NoRData(), NoRData()
+    end
+    return CoDual(out, ō), _join_history_pullback
+end
+Mooncake.@is_primitive(
+    Mooncake.DefaultCtx, Mooncake.ReverseMode,
+    Tuple{typeof(_pad_front), A, Int} where {P <: _IEEEFloat, A <: _TimeArray{P}}
+)
+function Mooncake.rrule!!(
+        ::CoDual{typeof(_pad_front)}, x::CoDual{A}, m::CoDual{Int}
+    ) where {P <: _IEEEFloat, A <: _TimeArray{P}}
+    px = primal(x)
+    out = _pad_front(px, primal(m))
+    ō = zero(out)
+    function _pad_front_pullback(::NoRData)
+        d = ndims(out)
+        tangent(x) .+= selectdim(ō, d, (primal(m) + 1):size(out, d))
+        return NoRData(), NoRData(), NoRData()
+    end
+    return CoDual(out, ō), _pad_front_pullback
 end
 
 # Primitive so the movement `Redistribute(K, ε)` builds from a kernel is not

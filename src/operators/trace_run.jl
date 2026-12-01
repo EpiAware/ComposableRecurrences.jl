@@ -309,7 +309,7 @@ function _trace_out!(
         R.S̄ .= zero(eltype(R.S̄))
         return nothing
     end
-    _trace_back!(_blocks(m), R, m, m̄, v̄, s̄, col, v, s, τ)
+    _trace_back!(_blocks(m), R, m, m̄, v̄, s̄, col, v, s, τ, _column(R.A, t))
     return nothing
 end
 _trace_in!(R, m, v̄, s̄) = nothing
@@ -334,15 +334,20 @@ function _add_trace_column!(s̄, T̄, t)
     return nothing
 end
 
-function _trace_back!(::Nothing, R, m, m̄, v̄, s̄, r̄, v, s, τ)
+# `after` is the state after the step where the run kept it
+# (`_keeps_after`), so the pullback need not compute it again.
+function _trace_back!(::Nothing, R, m, m̄, v̄, s̄, r̄, v, s, τ, after = nothing)
     R.V̄ .= zero(eltype(R.V̄))
     R.S̄ .= zero(eltype(R.S̄))
     _on_gpu(v) && _strata_loop(m) &&
         return _device_trace_back!(nothing, R, m, m̄, v̄, s̄, r̄, v, s, τ)
     r = _strata_loop(m) ? _trace_series(r̄, Val(ntrace(m, 1)), length(v)) : r̄
-    grads = (; piece = m̄, trace = r, v = R.V̄, s = R.S̄, v′ = v̄, s′ = s̄)
+    grads = (; piece = m̄, trace = r, v = R.V̄, s = R.S̄, v′ = v̄, s′ = s̄, after)
     _written(m, pullback!(grads, m, Trace(), v, s, τ))
     return nothing
+end
+function _trace_back!(::Val{B}, R, m, m̄, v̄, s̄, r̄, v, s, τ, after) where {B}
+    return _trace_back!(Val(B), R, m, m̄, v̄, s̄, r̄, v, s, τ)
 end
 function _trace_back!(::Val{B}, R, m, m̄, v̄, s̄, r̄, v, s, τ) where {B}
     G = _ngroups(Val(B), length(v))

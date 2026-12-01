@@ -633,11 +633,24 @@ end
         check(conv(k), (x, true, nothing, nothing, 1, T), sin.(1:T))
         check(tr(k), (x, nothing, 1, T), sin.(1:T))
         check(tr(k), (x, held, 1, T), sin.(1:T))
+        # Calls that start late and stop early read part of each cohort.
+        check(conv(k), (x, true, nothing, nothing, 3, T), sin.(3:T))
+        check(tr(k), (x, held, 3, T - 2), sin.(3:(T - 2)))
         check(CR._KernelWeights(computed(k)), (T,), reshape(sin.(1:(L * T)), L, T))
     end
     pmfs = CR.Normalised(CR.Increments(KS))
-    check(conv(pmfs), (xs, true, nothing, nothing, 1, T), sin.(xs))
-    check(tr(pmfs), (xs, nothing, 1, T), sin.(xs))
+    for k in (pmfs, CR.Increments(KS))
+        check(conv(k), (xs, true, nothing, nothing, 1, T), sin.(xs))
+        check(tr(k), (xs, nothing, 1, T), sin.(xs))
+    end
+    # A table of one stratum's weights serves each stratum of the series.
+    for shared in (CR.Normalised(CR.Increments(K)), CR.Increments(K))
+        check(conv(shared), (xs, true, nothing, nothing, 1, T), sin.(xs))
+        late = (xs, true, nothing, nothing, 3, T)
+        check(conv(shared), late, sin.(xs[:, 3:T]))
+        check(tr(shared), (xs, nothing, 2, T), sin.(xs[:, 2:T]))
+        check(tr(shared), (xs, nothing, 3, T - 2), sin.(xs[:, 3:(T - 2)]))
+    end
     # Another executor fills the dense kernel in blocks.
     threaded = CR.Threaded(; min_work = 0, ntasks = 2)
     Base.ScopedValues.with(CR.EXECUTOR => threaded) do

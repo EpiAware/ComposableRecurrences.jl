@@ -83,7 +83,7 @@ using ConstructionBase: ConstructionBase, constructorof
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using Interfaces: Interfaces, Arguments, @interface, @implements
-using LinearAlgebra: Diagonal, I, UniformScaling, mul!
+using LinearAlgebra: Adjoint, Diagonal, I, Transpose, UniformScaling, mul!
 using PrecompileTools: @compile_workload, @setup_workload
 using SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, nonzeros, nzrange,
     rowvals

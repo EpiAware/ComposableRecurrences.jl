@@ -254,6 +254,17 @@ function _scan_param_gain(w, θ)
     return sum(W1 .* log.(y))
 end
 
+# The one-lag scan, and a delay, each seeded by a number.
+function _scan_number_history(w, θ)
+    logh, logR = _unpack(θ, (1,), (T,))
+    y = w(Recurrence([0.9]))(exp.(logR); history = exp(only(logh)))
+    return sum(W1 .* log.(y))
+end
+function _delay_number_history(w, θ)
+    g, w0, ϵ = _unpack(θ, (2,), (1,), (T,))
+    return sum(W1 .* w(Convolution(g))(ϵ; history = only(w0)))
+end
+
 # Strata with a gain per stratum and an add read from a per-group force,
 # itself a `Derived`, by each stratum of its group, as parameters, with no
 # modifiers, so the traced step of Reactant reads them too.
@@ -360,6 +371,16 @@ function _param_inputs(w, θ)
     y = w(Recurrence(g; modifiers = (split,)))(
         Derived(exp, D); history = exp.(logh), add, stop = T
     )
+    return sum(WS .* log.(y))
+end
+
+# The same with the log growth given days by strata and read through its
+# transpose, so the parameters wrap a `Transpose`.
+function _param_transposed(w, θ)
+    g, logh, logRt, force = _unpack(θ, (L,), (S, L), (T, S), (S, T))
+    D = TimeVarying(PerStratum(transpose(logRt)))
+    add = Derived(_gain_times, D, TimeVarying(PerStratum(force)))
+    y = w(Recurrence(g))(Derived(exp, D); history = exp.(logh), add, stop = T)
     return sum(WS .* log.(y))
 end
 
@@ -608,6 +629,28 @@ function _forward_sum(w, θ)
     y = w(transpose(c))(X; tail = repeat(X[:, end], 1, L - 1), start = 2)
     return sum(WS[:, 2:end] .* y)
 end
+
+# The delay mass from a table of its cumulative distribution, its
+# increments over their total, read forward from each onset with the series
+# held at its last value, and the same per stratum without the total.
+function _anchor_table(w, θ)
+    F, X = _unpack(θ, (L, T), (S, T))
+    primary = ComposableRecurrences.Primary()
+    pmf = ComposableRecurrences.Normalised(
+        ComposableRecurrences.Increments(TimeVarying(F, primary))
+    )
+    c = Convolution(TimeVarying(pmf, primary))
+    y = w(transpose(c))(X; tail = repeat(X[:, end], 1, L - 1), start = 2)
+    return sum(WS[:, 2:end] .* y)
+end
+function _increments_table(w, θ)
+    F, X = _unpack(θ, (S, L, T), (S, T))
+    primary = ComposableRecurrences.Primary()
+    inc = ComposableRecurrences.Increments(TimeVarying(F, primary))
+    y = w(Convolution(TimeVarying(inc, primary)))(X)
+    return sum(WS .* y)
+end
+const CDF0 = [0.1 * l + 0.02 * sin(t + l) for l in 1:L, t in 1:T]
 
 # Kernels as vectors of columns of different lengths, cut from the flat
 # values `v`: column `τ` has `ns[τ]` entries.
@@ -1587,6 +1630,14 @@ const _SCENARIOS = [
         () -> _flat([0.0], LOGR[1, :]),
     ),
     (
+        "Recurrence one-lag scan with a number as its history",
+        _scan_number_history, () -> _flat([0.0], LOGR[1, :]),
+    ),
+    (
+        "Convolution with a number as its history", _delay_number_history,
+        () -> _flat([0.4, 0.6], [1.5], W1),
+    ),
+    (
         "Recurrence gain per stratum and add read per group (Gather)",
         _param_gather,
         () -> _flat(
@@ -1667,6 +1718,14 @@ const _SCENARIOS = [
             G0, fill(log(5.0), S, L), LOGR,
             [0.5 + 0.1 * cos(a * t) for a in 1:S, t in 1:T],
             [log(8.0 + p + t) for p in 1:2, t in 1:T]
+        ),
+    ),
+    (
+        "Recurrence gain and add as parameters over a transpose",
+        _param_transposed,
+        () -> _flat(
+            G0, fill(log(5.0), S, L), permutedims(LOGR),
+            [0.5 + 0.1 * cos(a * t) for a in 1:S, t in 1:T]
         ),
     ),
     (
@@ -1827,6 +1886,14 @@ const _SCENARIOS = [
     (
         "Convolution transpose of a Primary kernel with a tail", _forward_sum,
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR),
+    ),
+    (
+        "Convolution transpose of normalised increments of a table",
+        _anchor_table, () -> _flat(CDF0, 1 .+ LOGR),
+    ),
+    (
+        "Convolution increments of a table per stratum", _increments_table,
+        () -> _flat(repeat(reshape(CDF0, 1, L, T), S), 1 .+ LOGR),
     ),
     (
         "Recurrence ragged Primary kernel", _primary_ragged,
@@ -2329,6 +2396,16 @@ const _PROBES = Dict{Symbol, Function}(
             return resumed(r, ones(2); state = st)
         end
     ),
+    # A number as the history of one lag of one stratum.
+    :number_history => () -> _accepts(
+        () -> Recurrence([0.5])(ones(2); history = 1.0)
+    ),
+    # A lag map over a kernel's weights held as a table.
+    :table_lag_map => () -> _accepts(
+        () -> ComposableRecurrences.Increments(
+            TimeVarying(ones(2, 2), ComposableRecurrences.Primary())
+        )
+    ),
     # Delays on lags of a width other than one unit.
     :delay_step => () -> _accepts(
         () -> Convolution(Poisson(1.0); lags = 2, step = 2)
@@ -2343,8 +2420,15 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a reproduction number" => (:growth_rate,),
     "Recurrence grouped totals (Allocate)" => (:Allocate,),
     "Recurrence gain and add as parameters (Allocate)" => (:_ParamInput,),
+    "Recurrence gain and add as parameters over a transpose" => (:_ParamInput,),
     "Recurrence renewal with its gain as a parameter" => (:_ParamInput,),
     "Recurrence one-lag scan with its gain as a parameter" => (:_ParamInput,),
+    "Recurrence one-lag scan with a number as its history" =>
+        (:number_history,),
+    "Convolution with a number as its history" => (:number_history,),
+    "Convolution transpose of normalised increments of a table" =>
+        (:table_lag_map,),
+    "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
@@ -3277,6 +3361,12 @@ const REACTANT_BROKEN = Dict(
         "Convolution Poisson delay distribution on a step of two units",
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
+    ],
+    # A kernel's weights held as a table are read as real numbers, which a
+    # traced number is not.
+    "a table of a kernel's weights from traced values" => [
+        "Convolution transpose of normalised increments of a table",
+        "Convolution increments of a table per stratum",
     ],
     # `growth_rate` takes `Real` arguments, and its Newton solve stops on a
     # comparison of values, which a trace cannot drive.

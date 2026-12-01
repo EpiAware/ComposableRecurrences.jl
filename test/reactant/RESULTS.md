@@ -22,6 +22,8 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence renewal | works (41.3 s / 5.9 µs) | works (2.7 s / 8.7 µs) |
 | Recurrence renewal with its gain as a parameter | works (2.3 s / 7.1 µs) | works (1.1 s / 9.6 µs) |
 | Recurrence one-lag scan with its gain as a parameter | works (1.9 s / 9.4 µs) | works (0.8 s / 6.7 µs) |
+| Recurrence one-lag scan with a number as its history | works (37.1 s / 5.2 µs) | works (2.4 s / 6.1 µs) |
+| Convolution with a number as its history | works (6.4 s / 4.0 µs) | works (0.7 s / 6.3 µs) |
 | Recurrence gain per stratum and add read per group (Gather) | works (11.0 s / 12.0 µs) | works (1.1 s / 49.0 µs) |
 | Recurrence strata, coupling and depletion | works (10.4 s / 10.4 µs) | works (1.2 s / 9.4 µs) |
 | Recurrence depletion with a differentiated heterogeneity | works (4.2 s / 12.2 µs) | works (1.1 s / 15.8 µs) |
@@ -39,6 +41,7 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence protected pool in Float32 | works (16.7 s / 8.9 µs) | works (2.2 s / 95.7 µs) |
 | Recurrence grouped totals (Allocate) | works (4.5 s / 12.3 µs) | works (1.4 s / 67.8 µs) |
 | Recurrence gain and add as parameters (Allocate) | works (21.3 s / 10.6 µs) | works (3.0 s / 74.1 µs) |
+| Recurrence gain and add as parameters over a transpose | works (43.2 s / 6.5 µs) | works (2.6 s / 9.8 µs) |
 | Recurrence grouped totals with imports and a spill (Allocate) | works (9.5 s / 33.4 µs) | works (2.0 s / 117.5 µs) |
 | Recurrence grouped totals with empty groups (Allocate) | works (0.7 s / 12.0 µs) | works (1.0 s / 62.0 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (0.9 s / 21.8 µs) | works (1.9 s / 93.5 µs) |
@@ -66,6 +69,8 @@ Total run time 26.3 min, timeout 600 s a case.
 | Convolution of a short series with gain, add and history | works (1.3 s / 5.8 µs) | works (1.1 s / 12.9 µs) |
 | Convolution lag contributions | works (30.0 s / 64.5 µs) | works (3.4 s / 97.9 µs) |
 | Convolution transpose of a Primary kernel with a tail | works (3.3 s / 6.4 µs) | works (1.3 s / 62.6 µs) |
+| Convolution transpose of normalised increments of a table | error: ArgumentError in `_check_lag_map` | error: ArgumentError in `_check_lag_map` |
+| Convolution increments of a table per stratum | error: ArgumentError in `_check_lag_map` | error: ArgumentError in `_check_lag_map` |
 | Recurrence ragged Primary kernel | works (31.3 s / 6.8 µs) | works (2.6 s / 66.8 µs) |
 | Recurrence Transform with per-stratum parameters | works (2.6 s / 9.5 µs) | works (1.0 s / 10.9 µs) |
 | Recurrence population varying over time with births | works (4.0 s / 9.4 µs) | works (1.5 s / 123.9 µs) |
@@ -169,6 +174,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence renewal with its gain as a parameter | reverse | cpu | 12 | works | 1.7e-14 | 1.1 | 9.6 | 7.9 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | forward | cpu | 12 | works | 4.4e-16 | 1.9 | 9.4 | 0.5 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | reverse | cpu | 12 | works | 7.8e-15 | 0.8 | 6.7 | 2.7 |  |  |
+| registry | Recurrence one-lag scan with a number as its history | forward | cpu | 12 | works | 2.2e-16 | 37.1 | 5.2 | 0.2 |  |  |
+| registry | Recurrence one-lag scan with a number as its history | reverse | cpu | 12 | works | 7.8e-15 | 2.4 | 6.1 | 3.1 |  |  |
+| registry | Convolution with a number as its history | forward | cpu | 12 | works | 0.0e+00 | 6.4 | 4.0 | 0.3 |  |  |
+| registry | Convolution with a number as its history | reverse | cpu | 12 | works | 1.4e-16 | 0.7 | 6.3 | 2.0 |  |  |
 | registry | Recurrence gain per stratum and add read per group (Gather) | forward | cpu | 12 | works | 2.8e-16 | 11.0 | 12.0 | 1.3 |  |  |
 | registry | Recurrence gain per stratum and add read per group (Gather) | reverse | cpu | 12 | works | 1.8e-15 | 1.1 | 49.0 | 17.0 |  |  |
 | registry | Recurrence strata, coupling and depletion | forward | cpu | 12 | works | 3.9e-16 | 10.4 | 10.4 | 1.3 |  |  |
@@ -257,6 +266,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Convolution lag contributions | reverse | cpu | 12 | works | 1.3e-14 | 3.4 | 97.9 | 60.9 |  |  |
 | registry | Convolution transpose of a Primary kernel with a tail | forward | cpu | 12 | works | 7.8e-16 | 3.3 | 6.4 | 0.6 |  |  |
 | registry | Convolution transpose of a Primary kernel with a tail | reverse | cpu | 12 | works | 7.0e-15 | 1.3 | 62.6 | 44.6 |  |  |
+| registry | Convolution transpose of normalised increments of a table | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _check_lag_map | ArgumentError: a lag map takes a computed kernel (a Derived, a Survival, Increments or Normalised) or a kernel's weights, TimeVarying(K, Primary()); got TimeVar |
+| registry | Convolution transpose of normalised increments of a table | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _check_lag_map | ArgumentError: a lag map takes a computed kernel (a Derived, a Survival, Increments or Normalised) or a kernel's weights, TimeVarying(K, Primary()); got TimeVar |
+| registry | Convolution increments of a table per stratum | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _check_lag_map | ArgumentError: a lag map takes a computed kernel (a Derived, a Survival, Increments or Normalised) or a kernel's weights, TimeVarying(K, Primary()); got TimeVar |
+| registry | Convolution increments of a table per stratum | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _check_lag_map | ArgumentError: a lag map takes a computed kernel (a Derived, a Survival, Increments or Normalised) or a kernel's weights, TimeVarying(K, Primary()); got TimeVar |
 | registry | Recurrence ragged Primary kernel | forward | cpu | 12 | works | 2.4e-14 | 31.3 | 6.8 | 1.6 |  |  |
 | registry | Recurrence ragged Primary kernel | reverse | cpu | 12 | works | 1.6e-15 | 2.6 | 66.8 | 22.9 |  |  |
 | registry | Recurrence Transform with per-stratum parameters | forward | cpu | 12 | works | 7.9e-16 | 2.6 | 9.5 | 2.4 |  |  |
@@ -449,6 +462,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | rec_cp_strata_const | reverse | cpu | 400 | works | 4.8e-15 | 1.1 | 342.7 | 5788.6 |  |  |
 | registry | Growth rate from a reproduction number | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, |
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, |
+| registry | Recurrence gain and add as parameters over a transpose | forward | cpu | 12 | works | 0.0e+00 | 43.2 | 6.5 | 0.9 |  |  |
+| registry | Recurrence gain and add as parameters over a transpose | reverse | cpu | 12 | works | 8.0e-15 | 2.6 | 9.8 | 31.7 |  |  |
 
 ## The Reactant extension
 

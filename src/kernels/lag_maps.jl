@@ -153,6 +153,136 @@ Base.@propagate_inbounds function _add_value!(
     return add_cotangent!(cotangent(x̄, :x), v, k, i, τ)
 end
 
+# == Increments of a kernel's weights held as a table ==
+
+# Read in place, `F_i - F_{i-1}`, with the total `F_L` as the sum telescopes.
+const _TableIncrements = Increments{<:_KernelTable}
+const _TableMapped = Union{_TableIncrements, Normalised{<:_TableIncrements}}
+_table_mapped(x) = x isa _TableMapped
+
+_table_of(x::_TableIncrements) = x.x.x
+_table_of(x::Normalised) = _table_of(x.x)
+Base.@propagate_inbounds _table_entry(t::AbstractMatrix, k, i, τ) = t[i, τ]
+Base.@propagate_inbounds _table_entry(t::AbstractArray{<:Any, 3}, k, i, τ) =
+    t[k, i, τ]
+# The scale of cohort `τ`'s increments and the slope of its total's floor.
+function _table_scale(x::_TableIncrements, t, k, τ, L)
+    return one(eltype(t)), zero(eltype(t))
+end
+function _table_scale(x::Normalised, t, k, τ, L)
+    total = @inbounds _table_entry(t, k, L, τ)
+    return inv(_safe_total(total)), _safe_slope(total)
+end
+
+# The table's mirror inside the mirror `x̄` of the kernel's lag maps.
+_table_mirror(x̄, x::_TableIncrements) = cotangent(cotangent(x̄, :x), :x)
+_table_mirror(x̄, x::Normalised) = _table_mirror(cotangent(x̄, :x), x.x)
+Base.@propagate_inbounds _add_table!(t̄, ::AbstractMatrix, v, k, i, τ) =
+    add_cotangent!(t̄, v, i, τ)
+Base.@propagate_inbounds function _add_table!(
+        t̄, ::AbstractArray{<:Any, 3}, v, k, i, τ
+    )
+    return add_cotangent!(t̄, v, k, i, τ)
+end
+
+# A table of one stratum's weights serves every stratum of the series; one
+# with a stratum axis, each its own.
+_table_groups(t::AbstractMatrix, ks) = Base.OneTo(1)
+_table_groups(t::AbstractArray{<:Any, 3}, ks) = ks
+_table_group(t::AbstractMatrix, ks, k0) = ks
+_table_group(t::AbstractArray{<:Any, 3}, ks, k0) = k0:k0
+
+# The increment on lag index `i > 1`.
+Base.@propagate_inbounds function _table_step(t, k, i, τ)
+    return _table_entry(t, k, i, τ) - _table_entry(t, k, i - 1, τ)
+end
+
+# `Σ_i u_i Ȳ[r + i, k]` over lag indices `i0:imax`, `u` the increments.
+function _increments_dot(t, k0, τ, i0, imax, Ȳ, k, r)
+    T = promote_type(eltype(t), eltype(Ȳ))
+    acc = zero(T)
+    i1 = max(i0, 2)
+    i0 == 1 && (acc += @inbounds(_table_entry(t, k0, 1, τ) * Ȳ[r + 1, k]))
+    @inbounds @simd for i in i1:imax
+        acc += _table_step(t, k0, i, τ) * Ȳ[r + i, k]
+    end
+    return acc
+end
+# `Y[r + i, k] += u_i a` over lag indices `i0:imax`.
+function _increments_axpy!(Y, k, r, t, k0, τ, i0, imax, a)
+    i1 = max(i0, 2)
+    i0 == 1 && @inbounds(Y[r + 1, k] += _table_entry(t, k0, 1, τ) * a)
+    @inbounds @simd for i in i1:imax
+        Y[r + i, k] += _table_step(t, k0, i, τ) * a
+    end
+    return Y
+end
+
+function _table_convolve!(Y, x, X, m, start)
+    stop = start + size(Y, 1) - 1
+    t = _table_of(x)
+    L = size(t, ndims(t) - 1)
+    ks = axes(Y, 2)
+    cohorts = max(1, start - L + 1):_cohorts(X, m, stop)
+    for k0 in _table_groups(t, ks), τ in cohorts
+        imax, i0 = _imax(τ, L, 0, stop), max(1, start - τ + 1)
+        imax < i0 && continue
+        s = first(_table_scale(x, t, k0, τ, L))
+        for k in _table_group(t, ks, k0)
+            xk = @inbounds X[m + τ, k] * s
+            _increments_axpy!(Y, k, τ - start, t, k0, τ, i0, imax, xk)
+        end
+    end
+    return Y
+end
+# The kernel's mirror `c̄` back to the table's, then the reverse pass.
+function _table_back_through!(X̄, Y, c̄, c, X, Ȳ, m, start)
+    t̄ = _table_mirror(cotangent(c̄, :x), c.x)
+    return _table_back!(X̄, Y, t̄, c.x, X, Ȳ, m, start)
+end
+# With `W̄_i = Σ_k x_k Ȳ[τ + i - start, k]`, the weights `s u_i` send
+# `s (W̄_i - W̄_{i+1})` to `F_i` through the increments, and the total
+# `F_L` takes `-slope s^2 Σ_i W̄_i u_i` besides.
+function _table_back!(X̄, Y, t̄, x, X, Ȳ, m, start)
+    stop = start + size(Ȳ, 1) - 1
+    t = _table_of(x)
+    T = promote_type(eltype(t), eltype(Ȳ))
+    L = size(t, ndims(t) - 1)
+    W̄ = zeros(T, L + 1)
+    ks = axes(Ȳ, 2)
+    rows = X̄ === nothing ? X : X̄
+    cohorts = max(1, start - L + 1):_cohorts(rows, m, stop)
+    for k0 in _table_groups(t, ks), τ in cohorts
+        imax, i0 = _imax(τ, L, 0, stop), max(1, start - τ + 1)
+        imax < i0 && continue
+        s, slope = _table_scale(x, t, k0, τ, L)
+        r = τ - start
+        dsum = zero(T)
+        for k in _table_group(t, ks, k0)
+            xk = @inbounds X[m + τ, k]
+            acc = _increments_dot(t, k0, τ, i0, imax, Ȳ, k, r)
+            Y === nothing ||
+                _increments_axpy!(Y, k, r, t, k0, τ, i0, imax, xk * s)
+            X̄ === nothing || @inbounds(X̄[m + τ, k] += acc * s)
+            t̄ === nothing && continue
+            dsum += xk * acc
+            @inbounds @simd for i in i0:imax
+                W̄[i] += xk * Ȳ[r + i, k]
+            end
+        end
+        t̄ === nothing && continue
+        @inbounds for i in max(i0 - 1, 1):imax
+            _add_table!(t̄, t, s * (W̄[i] - W̄[i + 1]), k0, i, τ)
+        end
+        x isa Normalised &&
+            @inbounds(_add_table!(t̄, t, -slope * dsum * s^2, k0, L, τ))
+        @inbounds for i in i0:imax
+            W̄[i] = zero(T)
+        end
+    end
+    return nothing
+end
+
 # == The maps along one cohort's lags ==
 
 # A total that is not finite or is at most `eps` is replaced by `eps`, and
