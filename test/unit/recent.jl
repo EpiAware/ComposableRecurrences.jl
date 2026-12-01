@@ -296,7 +296,7 @@ end
     @test CR.depth(f) == 0
 end
 
-@testitem "Recent: a read before the window is an error" begin
+@testitem "Recent: Init reads at the start; a read before the window is an error" begin
     using ComposableRecurrences
     using ComposableRecurrences: Recent
     using ForwardDiff: Dual
@@ -304,10 +304,10 @@ end
     # Depletion's Init reads N at the call's start, inside the window: its
     # default pool is the population read there, from a later start too.
     N = 100.0 + Recent(3)
-    run(pools...) = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(N; pools...),))(
+    run(; kw...) = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(N; kw...),))(
         fill(1.2, 8); history = [1.0, 2.0, 3.0, 4.0], start = 5
     )
-    @test run() ≈ run((S = 109.0,))
+    @test run() ≈ run(pools = (S = 109.0,))
     # For strata of floats and of dual numbers with a history deeper than
     # the window.
     NS = PerStratum([100.0, 90.0]) + Recent(3)
