@@ -91,6 +91,7 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence effective reproduction number from its pressure | works (3.5 s / 16.0 µs) | works (2.7 s / 102.7 µs) |
 | Recurrence effective reproduction number from its trace | works (2.4 s / 13.2 µs) | works (1.3 s / 13.1 µs) |
 | Recurrence pressure from its trace, by coupling and with no input | works (11.8 s / 106.6 µs) | works (2.3 s / 148.8 µs) |
+| Recurrence pressure and a named trace read from one record | works (63.8 s / 30.6 µs) | works (3.8 s / 66.9 µs) |
 | Recurrence capacity, dropped overflow after a truncated draw | works (3.9 s / 14.7 µs) | works (1.6 s / 45.8 µs) |
 | Recurrence depletion with truncated draws | works (2.4 s / 8.1 µs) | works (1.3 s / 10.2 µs) |
 | Recurrence depletion with smoothly truncated draws | works (2.5 s / 16.2 µs) | works (1.3 s / 65.0 µs) |
@@ -310,6 +311,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence effective reproduction number from its trace | reverse | cpu | 12 | works | 2.1e-15 | 1.3 | 13.1 | 39.5 |  |  |
 | registry | Recurrence pressure from its trace, by coupling and with no input | forward | cpu | 12 | works | 2.8e-15 | 11.8 | 106.6 | 5.0 |  |  |
 | registry | Recurrence pressure from its trace, by coupling and with no input | reverse | cpu | 12 | works | 5.9e-13 | 2.3 | 148.8 | 190.3 |  |  |
+| registry | Recurrence pressure and a named trace read from one record | forward | cpu | 12 | works | 4.6e-16 | 63.8 | 30.6 | 7.2 |  |  |
+| registry | Recurrence pressure and a named trace read from one record | reverse | cpu | 12 | works | 9.1e-14 | 3.8 | 66.9 | 135.3 |  |  |
 | registry | Recurrence capacity, dropped overflow after a truncated draw | forward | cpu | 12 | works | 1.5e-16 | 3.9 | 14.7 | 3.9 |  |  |
 | registry | Recurrence capacity, dropped overflow after a truncated draw | reverse | cpu | 12 | works | 2.4e-14 | 1.6 | 45.8 | 67.3 |  |  |
 | registry | Recurrence depletion with truncated draws | forward | cpu | 12 | works | 4.0e-16 | 2.4 | 8.1 | 2.2 |  |  |

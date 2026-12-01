@@ -1,0 +1,3 @@
+[ Info: @batch: batching of `NegativeBinomial(φ, φ / (φ + μ[t]))` disabled because it contains an argument `φ / (φ + μ[t])` that is not a simple indexing expression
+enzyme: EnzymeRuntimeException: Enzyme execution failed within
+reactant: TypeError: in new, expected DataType, got Type{Memory{Any}}
