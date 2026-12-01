@@ -35,14 +35,10 @@ CR.Flow(1 => 0, 1.5; form = CR.Share(; bounded = false)).form
 (ComposableRecurrences.Share(), ComposableRecurrences.Share(bounded = false))
 ```
 """
-struct Share
-    "Whether a flow checks that its share lies between 0 and 1."
-    bounded::Bool
-end
-Share(; bounded::Bool = true) = Share(bounded)
-function Base.show(io::IO, s::Share)
-    show(io, Share)
-    print(io, s.bounded ? "()" : "(bounded = false)")
+struct Share{B} end
+Share(; bounded::Bool = true) = Share{bounded}()
+function Base.show(io::IO, ::Share{B}) where {B}
+    print(io, Share, B ? "()" : "(bounded = false)")
     return nothing
 end
 
@@ -233,7 +229,7 @@ struct Flow{D, F <: _FlowForm, E, P, G, N}
 end
 
 _bounded(form) = false
-_bounded(form::Share) = form.bounded
+_bounded(::Share{B}) where {B} = B
 
 # Literal ends, as in `Flow(:S => :V, r)`, reach the type by constant
 # propagation, so a `Depletion` of such flows infers.
