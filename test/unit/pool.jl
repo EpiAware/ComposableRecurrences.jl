@@ -308,7 +308,7 @@ end
     CR._init!(d, s, ones(2, 2), 2)
     @test s == [90.0, 45.0, 0.0, 0.0]
     r = Recurrence([0.5]; modifiers = (d,))
-    _, st = r(fill(0.0, 2, 1); history = ones(2, 1), start = 3, record = CR.Resume())
+    _, st = r(0.0; history = ones(2, 1), start = 3, stop = 3, record = CR.Resume())
     @test st.states[1] == [80.0, 40.0, 0.0, 0.0]
 end
 
@@ -586,7 +586,6 @@ end
 
 @testitem "Depletion: a group's step, pullback and trace" setup = [ReferenceAD, AdjointCheck, DepletionChecks] begin
     using ComposableRecurrences
-    CR = ComposableRecurrences
     models = (
         # One pool: a draw, then a count out.
         (
@@ -768,8 +767,7 @@ end
 @testitem "Depletion: parts on vectors, their traces' pullbacks and their checks" setup = [
     ReferenceAD, AdjointCheck, DepletionChecks,
 ] begin
-    using ComposableRecurrences, ForwardDiff
-    CR = ComposableRecurrences
+    using ComposableRecurrences
     t = 2
     # A Depletion's step on one value and one pool per stratum is its group
     # step on each stratum, and its pullback matches forward mode, for each

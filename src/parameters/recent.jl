@@ -306,8 +306,8 @@ function _read(C, b, k, i)
 end
 
 # The buffer row of time `t`, checked once so the loops over the window
-# read without bounds checks: a read at a time before the run's window,
-# such as from a modifier's `Init`, is an error.
+# read without bounds checks: a read at a time before the run's window is
+# an error.
 function _recent_row(b::_BoundRecent, k, t)
     i = t + b.o
     W = length(b.x.w)
@@ -322,7 +322,7 @@ _before_window(b::_BoundRecent, t) = _before_window(b.site, b, t)
     throw(
         ArgumentError(
             "Recent with $W weights was read at time $t, but this call keeps " *
-                "outputs only for reads from time $t0 on; " * _RECENT_INIT
+                "outputs only for reads from time $t0 on"
         )
     )
 end
@@ -330,10 +330,8 @@ end
 # build one.
 @noinline _before_window(::_InKernel, b, t) =
     throw(ArgumentError(_RECENT_BEFORE_WINDOW))
-const _RECENT_INIT = "a modifier's Init reads its parameters at time 1, so " *
-    "start the run at 1"
 const _RECENT_BEFORE_WINDOW = "Recent was read at a time before the outputs " *
-    "this call keeps for its weights; " * _RECENT_INIT
+    "this call keeps for its weights"
 
 function add_param!(x̄, b::_BoundRecent, v, k, t)
     i = _recent_row(b, k, t)
