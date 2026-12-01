@@ -45,25 +45,22 @@ softness to differentiate.
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-v, s = [2.0, 2.0], [80.0, 1.5]
-CR.forward!(CR.Truncate(), CR.Step(), v, s, 100.0)
-v, s
+CR.step(CR.Truncate(), (; N = 100.0), 2.0, 1.5)
 
 # output
 
-([2.0, 1.5], [78.0, 0.0])
+(1.5, 0.0)
 ```
 
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-v, s = [2.0], [2.0]
-CR.forward!(CR.Truncate(0.1), CR.Step(), v, s, 100.0)
-round.(v; digits = 3), round.(s; digits = 3)
+v′, s′ = CR.step(CR.Truncate(0.1), (; κ = 0.1, N = 100.0), 2.0, 2.0)
+round(v′; digits = 3), round(s′; digits = 3)
 
 # output
 
-([1.866], [0.134])
+(1.866, 0.134)
 ```
 """
 struct Truncate{K, W, I, O}
@@ -141,26 +138,6 @@ end
 # `_removal`.
 _pool_left(s) = ifelse(_primal_value(s) > 0, s, zero(s))
 
-# A built-in form's draw on vectors of values and pools, for a population
-# `N`: its pure step at each entry.
-function forward!(form::_BuiltinForm, ::Step, v, s, N)
-    for k in eachindex(v, s)
-        v[k], s[k] = _draw(form, v[k], s[k], N)
-    end
-    return nothing
-end
-
-# The draw's pullback on the same vectors, with the cotangent of `N` added
-# into `grads.N` at each entry.
-function pullback!(grads, form::_BuiltinForm, ::Step, v, s, N)
-    for k in eachindex(v, s)
-        g = (; piece = grads.piece, v = grads.v[k], s = grads.s[k])
-        grads.v[k], grads.s[k], N̄ = _form_pullback(g, form, v[k], s[k], N)
-        grads.N[k] += N̄
-    end
-    return nothing
-end
-
 # The cotangents of `v` and `s`; neither form reads `N`, and the softness
 # takes its own.
 @inline function step_pullback(::_HardTruncate, θ, v, s, v̄′, s̄′)
@@ -236,6 +213,7 @@ end
 ]
 
 # The interface check of a built-in depletion form's draw takes any real `N`.
+_draws_from(::_BuiltinForm, x) = true
 function _pullback_matches(f::_BuiltinForm, ::Step, args::Tuple{Any, Any, Any})
     return _form_pullback_matches(f, args)
 end

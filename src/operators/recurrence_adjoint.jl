@@ -143,7 +143,7 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
     # so the history is scattered after it.
     if s0 === nothing
         foreach(modifiers, m̄s, s̄s, init) do m, m̄, s̄, s
-            pullback!((; piece = m̄, s = s̄, history = h̄), m, Init(), s, h)
+            _init_back!((; piece = m̄, s = s̄, history = h̄), m, s, h, τ0)
         end
     elseif s̄0 !== nothing
         foreach((a, b) -> a === nothing || (a .+= b), s̄0, s̄s)
@@ -184,15 +184,9 @@ function _device_modifiers(ms::Tuple)
 end
 # A pure step takes the rule on a device with any parameters, as its step
 # and pullback, and those of its `init`, read them inside the kernel. A
-# modifier with `forward!` and `pullback!` takes the rule
-# when it runs per stratum or on fixed groups with scalar parameters.
-# Groups reverse one per kernel index unless the modifier has a `pullback!`
-# for the whole step, which would index the device arrays from the host.
-function _device_modifier(m)
-    _step_rule(m) && return true
-    return (_strata_loop(m) || _device_groups(m)) && _scalar_params(m)
-end
-_device_groups(m) = _blocks(m) isa Val && !_has_vector_pullback(m)
+# whole-step modifier's `forward!` and `pullback!` would index the device
+# arrays from the host, so only the built-in ones below take it.
+_device_modifier(m) = _step_rule(m)
 _device_modifier(m::Transform) = _strata_loop(m)
 # Built-in group steps reverse in blocks, as their forward steps run.
 _device_modifier(m::Union{Depletion, Allocate{<:Any, Nothing}}) = true

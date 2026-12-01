@@ -10,7 +10,7 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _Current, _check_form, _checked_call, _count_pullback,
     _growth_root, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
-    _fft_convolve_back!, _fft_convolve_terms!, _fit, _flat_groups, _is_leaf,
+    _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _offset, _plain_hook, _rebuild_leaves,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
@@ -228,8 +228,6 @@ EnzymeRules.inactive(::typeof(_checked_call), args...) = nothing
 # Nor is `growth_rate`'s root on primal values: its last Newton step carries
 # the derivative.
 EnzymeRules.inactive(::typeof(_growth_root), args...) = nothing
-# Nor is the call-time check that picks its route.
-EnzymeRules.inactive(::typeof(_fit), args...) = nothing
 # Nor is its check that only the kernel takes `Primary()` indexing.
 EnzymeRules.inactive(::typeof(_check_secondary), args...) = nothing
 # Nor is the `Depletion` constructor's check that its form has a step.

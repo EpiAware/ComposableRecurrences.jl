@@ -360,8 +360,6 @@ nstate(m::Allocate{<:Any, <:_AllocateImports}, S) = _nslots(m) * S
 # follow: the part of each stratum's value placed by the import term, all
 # of `φ T`, whether by the pattern or, below the floor, by the spilled
 # values. A call then names the rows (`trace_rows`).
-_trace_is_state(::Allocate) = true
-_trace_is_state(::_TracedImports) = false
 ntrace(m::_TracedImports, S) = nstate(m, S) + S
 function trace_rows(m::_TracedImports, S)
     m.imports.spill === nothing && return (; pattern = S, imports = S)
@@ -457,9 +455,8 @@ function pullback!(
     return nothing
 end
 
-function forward!(m::Allocate, ::Init, s, history)
-    _check_imports(m.imports, _check_partition(m, length(s) ÷ _nslots(m)))
-    fill!(s, zero(eltype(s)))
+function _check_modifier_strata(m::Allocate, S)
+    _check_imports(m.imports, _check_partition(m, S))
     return nothing
 end
 function _nslots(m::Allocate)
@@ -473,7 +470,6 @@ function _check_imports(im::_AllocateImports, S)
     _check_modifier_strata(im.spill, S)
     return nothing
 end
-pullback!(grads, ::Allocate, ::Init, s, history) = nothing
 isstateless(::Allocate{<:Any, Nothing}) = true
 
 # == Step without imports ==

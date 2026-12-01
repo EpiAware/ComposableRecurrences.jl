@@ -1152,17 +1152,13 @@ function _part_why(m)
     _derived_local(m) || return "$name has a Derived map that holds floats"
     _canonical(m) &&
         return "$name holds floats in a field that is not a parameter"
+    _has_whole_pullback(m) &&
+        return "$name has a forward! for Init() and no pullback! for it"
     return "$name has no pullback! the rule can use"
 end
 _part_why(m::Depletion) = _form_why(_forms(m.pieces)...)
 _form_why() = "Depletion has a Derived map that holds floats"
 _form_why(f, fs...) = _form_adjoint(f) ? _form_why(fs...) : _part_why(f)
-
-# Whether a call of `r` takes the rule, `:one`, or plain AD, `:none`: a
-# modifier that sets its initial state with `forward!` and has no
-# `pullback!` for it sends the call to plain AD.
-_fit(r::Recurrence, args...) = _inits_fit(r.modifiers) ? :one : :none
-_fit(w::_WithState, args...) = _fit(w.r, args...)
 
 # Whether a type holds a float, or a field of unknown type that may. A
 # plain function or a callable singleton has no fields, so holds none.
@@ -1176,20 +1172,6 @@ function _has_float(::Type{T}) where {T}
     end
     return false
 end
-# Whether a part's float parameters are all scalars: it holds no float
-# array. Evaluated once per type by a generated function so the route folds.
-function _has_float_array(::Type{T}) where {T}
-    T <: AbstractArray && return eltype(T) <: AbstractFloat || !isconcretetype(eltype(T))
-    T <: Function && return _has_float(T)
-    T <: Union{Real, Nothing, Symbol, AbstractString} && return false
-    isconcretetype(T) || return true
-    for F in fieldtypes(T)
-        _has_float_array(F) && return true
-    end
-    return false
-end
-# After its helpers: a generator sees only the methods defined before it.
-@generated _scalar_params(m) = !_has_float_array(m)
 
 # == Linear parts ==
 
@@ -1509,12 +1491,13 @@ function _stage_rec!(R, m, v, s, τ, t)
     return nothing
 end
 
-# Each modifier's initial state, written by its Init into a vector at the
-# buffer eltype.
-function _init_state(::Type{Tp}, m, h, S) where {Tp}
+# Each modifier's starting state before the call's first time `τ0`, in a
+# vector at the buffer eltype.
+function _init_state(::Type{Tp}, m, h, S, τ0) where {Tp}
     _check_modifier_params(m, S)
+    _check_modifier_strata(m, S)
     s = _zeros(h, Tp, nstate(m, S))
-    forward!(m, Init(), s, h)
+    _init!(m, s, h, τ0)
     return s
 end
 
@@ -1837,7 +1820,7 @@ function _run(
     # Parameters that read the outputs are bound to this call's buffer.
     modifiers = _bind(r.modifiers, H, nothing, D - τ0 + 1)
     states = if s0 === nothing
-        map(m -> _init_state(Tp, m, h, S), modifiers)
+        map(m -> _init_state(Tp, m, h, S, τ0), modifiers)
     else
         map(s -> _state_vector(Tp, s), s0)
     end

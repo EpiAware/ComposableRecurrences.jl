@@ -93,14 +93,14 @@ directly, where ``\bar o`` is the gradient of a scalar loss with respect to
 ``o``.
 
 By default it is `true` for a modifier written as a pure
-[`ComposableRecurrences.step`](@ref), and when `pullback!` has a method
-for the type of `piece` and `role` whose other arguments are untyped, so
-writing the method is enough.
+[`ComposableRecurrences.step`](@ref) whose float fields are all
+parameters, and when `pullback!` has a method for the type of `piece` and
+`role` whose other arguments are untyped, so writing the method is enough.
+A whole-step modifier with a `forward!` for
+[`ComposableRecurrences.Init`](@ref) needs a `pullback!` for it too.
 The lookup is read from the types, so the route costs nothing per call.
-A method with a typed `grads` or typed arguments is not found, apart from a
-[blockwise](@ref ComposableRecurrences.blocks) group step's with
-`v::Tuple, s::Tuple`; declare
-`uses_adjoint(::T, role) = true` for any other, which
+A method with a typed `grads` or typed arguments is not found; declare
+`uses_adjoint(::T, role) = true` for such a type, which
 [`ComposableRecurrences.PieceInterface`](@ref) checks.
 A method of `uses_adjoint` also overrides the default, for example when
 the adjoint covers only some values of a type.
@@ -130,33 +130,26 @@ true
 uses_adjoint(piece, role) = _has_pullback(piece, role)
 
 # A `pullback!` method with untyped cotangents and arguments fits every call.
-# `Core._hasmethod` folds at compile time, and a new method invalidates it.
+# `hasmethod` folds at compile time, and a new method invalidates it.
 _has_pullback(piece, role) = false
 function _has_pullback(x, ::Run)
-    return Core._hasmethod(Tuple{typeof(pullback!), Any, typeof(x), Run, Any})
+    return hasmethod(pullback!, Tuple{Any, typeof(x), Run, Any})
 end
 function _has_pullback(x, ::Pressure)
-    sig = Tuple{typeof(pullback!), Any, typeof(x), Pressure, Any, Any, Any}
-    return Core._hasmethod(sig)
+    return hasmethod(pullback!, Tuple{Any, typeof(x), Pressure, Any, Any, Any})
 end
-# A blockwise group step's or a depletion form's `pullback!` takes four
-# arguments after the role, and a group step's may type the first two as
-# tuples; a pointwise step's takes three.
+# A pure step the local derivative reaches, or a whole-step modifier with a
+# `pullback!` for its step and, when it starts its own state, for that too.
 function _has_pullback(x, ::Step)
-    sig = Tuple{typeof(pullback!), Any, typeof(x), Step, Any, Any, Any, Any}
-    tup = Tuple{typeof(pullback!), Any, typeof(x), Step, Tuple, Tuple, Any, Any}
-    return Core._hasmethod(sig) || Core._hasmethod(tup) ||
-        _has_vector_pullback(x) || _step_rule(x)
-end
-function _has_vector_pullback(x)
-    return Core._hasmethod(Tuple{typeof(pullback!), Any, typeof(x), Step, Any, Any, Any})
+    _canonical(x) && return _step_rule(x)
+    return _has_whole_pullback(x) &&
+        (!_has_whole_init(x) || _has_whole_init_pullback(x))
 end
 
 # == Routing ==
 
-# `_fit` refines the route per call for a `Recurrence` and is the constant
-# `:one` otherwise, so the route folds. `Vararg{Any, N}` makes the routes
-# specialise on the arguments.
+# The route follows from the types, so it folds. `Vararg{Any, N}` makes the
+# routes specialise on the arguments.
 adjoint_call(op, args...) = _route(_route_val(op, args...), op, args...)
 # The hook gets the wrapper, so a backend tells it from the operator's own
 # plain call.
@@ -192,12 +185,7 @@ const _DeviceKernel = Union{
 }
 _type_adjoint(op) = uses_adjoint(op, Run())
 _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(op, args...)
-function _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N}
-    _fit(op, args...) === :one && return _ad(op, args...)
-    # `:none`: the rule does not fit this call, so it takes plain AD.
-    return _hooked_plain(op, args...)
-end
-_fit(op, args...) = :one
+_route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
 
 # An operator with a keyword `forward` adds methods for its positional form.
 _run_forward(op, args...) = forward(op, Run(), args...)
