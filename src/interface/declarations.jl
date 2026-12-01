@@ -71,7 +71,9 @@ It passes any other role and a type without a `pullback!`.
 The optional `step` component checks a modifier or depletion form written
 as a pure [`ComposableRecurrences.step`](@ref), at each stratum or group of
 its `Step()` arguments: the step's result type is inferred from its
-arguments, and a [`ComposableRecurrences.step_pullback`](@ref) gives the
+arguments, the step reads its float parameters from `θ` and not from the
+type's own fields (its result is unchanged when those fields change and
+`θ` is held), and a [`ComposableRecurrences.step_pullback`](@ref) gives the
 cotangents of the local forward-mode derivative at `rtol = 1e-8`, with no
 cotangent left out for a parameter the step depends on.
 It passes any other type and role.
@@ -273,11 +275,32 @@ end
 function _unit_ok(m, θ, v, s, v̄, s̄)
     R = Core.Compiler.return_type(step, typeof((m, θ, v, s)))
     isconcretetype(R) || return false
+    _reads_theta(m, θ, v, s) || return false
     _has_step_pullback(m) || return true
     hand = step_pullback(m, θ, v, s, v̄, s̄)
     loc = _local_grads(m, θ, v, s, v̄, s̄, Val(true))
     return _grads_close(hand[1], loc[1]) && _grads_close(hand[2], loc[2]) &&
         _theta_close(hand[3], loc[3])
+end
+# A step reads its parameters from `θ`, where the derivative is taken: with
+# the float parameters of `m` itself changed and `θ` held, its result is the
+# same. A type that cannot be rebuilt from changed parameters passes.
+function _reads_theta(m, θ, v, s)
+    other = _perturbed(m)
+    other === nothing && return true
+    return isequal(step(other, θ, v, s), step(m, θ, v, s))
+end
+function _perturbed(m)
+    p = _params(m)
+    isempty(p) && return nothing
+    T = eltype(p)
+    return try
+        _rebuild(m, T(1.37) .* p .+ T(0.11))
+    catch e
+        e isa Union{MethodError, ArgumentError, TypeError, DomainError} ||
+            rethrow()
+        nothing
+    end
 end
 _grads_close(a::Real, b::Real) = isapprox(a, b; rtol = 1.0e-8, atol = 1.0e-12)
 _grads_close(::Nothing, ::Nothing) = true

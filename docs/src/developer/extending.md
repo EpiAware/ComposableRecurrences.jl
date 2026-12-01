@@ -135,6 +135,7 @@ A parameter is read at the group, so the `PerStratum` holds one entry per group.
 
 The test [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) checks the modifier with one `Arguments` per role, and here also the optional checks in braces; [Checking your type](@ref overview-gradients) lists them all.
 The `step` check asks that the step's result type is inferred and that `step_pullback` agrees with the forward-mode pass.
+It also fails a step that reads a parameter from the modifier's own fields instead of `θ`, whose gradient would be silently zero.
 
 ```@example extending
 using Interfaces: Interfaces, Arguments

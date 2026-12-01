@@ -89,7 +89,7 @@ function pullback!(grads, m, ::Init, s, history)
     m̄, s̄, h̄ = grads.piece, grads.s, grads.history
     all(iszero, s̄) && return nothing
     m̄ === nothing && h̄ === nothing && return nothing
-    _init_strata_back!(m̄, h̄, m, s̄, s, history)
+    _init_back!(_blocks(m), m̄, h̄, m, s̄, history)
     return nothing
 end
 # A `forward!` for `Init` without a `pullback!` is not differentiated here:
@@ -122,12 +122,22 @@ Base.@propagate_inbounds function Base.getindex(
     return Dual{G}(convert(T, r.row[c]), _unit(T, r.off + c, Val(W)))
 end
 
+# The strata, or groups, reverse as a step's do: in order on the host and as
+# one kernel on device arrays, where those that share a parameter add into
+# stacked copies of its cotangent. Each writes its own history rows.
 function _init_strata_back!(m̄, h̄, m, s̄, s, history)
     return _init_back!(_blocks(m), m̄, h̄, m, s̄, history)
 end
 function _init_back!(::Nothing, m̄, h̄, m, s̄, history)
     S = length(s̄)
-    for k in eachindex(s̄)
+    accs = _accumulators(Serial(), s̄, S, S, _param_slots(m̄, m))
+    _reduce_blocks!(_init_strata_back_block!, accs, S, h̄, m, s̄, history, S)
+    _reduce!(accs)
+    return nothing
+end
+function _init_strata_back_block!(ks, acc, h̄, m, s̄, history, S)
+    m̄ = _unown(acc)
+    for k in ks
         iszero(s̄[k]) && continue
         rows = (_history_row(history, k),)
         _init_unit_back!(m̄, h̄, m, s̄[k], rows, (k,), k, S)
@@ -138,7 +148,17 @@ function _init_back!(::Val{B}, m̄, h̄, m, s̄, history) where {B}
     nv, ns = B
     ns == 0 && return nothing
     G = length(s̄) ÷ ns
-    for g in 1:G
+    accs = _accumulators(Serial(), s̄, G, G, _param_slots(m̄, m))
+    _reduce_blocks!(
+        _init_groups_back_block!, accs, G, h̄, m, s̄, history, Val(B), G
+    )
+    _reduce!(accs)
+    return nothing
+end
+function _init_groups_back_block!(gs, acc, h̄, m, s̄, history, ::Val{B}, G) where {B}
+    nv, ns = B
+    m̄ = _unown(acc)
+    for g in gs
         s̄g = _gather(s̄, Val(ns), G, g)
         all(iszero, s̄g) && continue
         rows = _history_rows(history, Val(nv), G, g)

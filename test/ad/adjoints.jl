@@ -773,10 +773,6 @@ end
     end
 end
 
-# A user coupling holding a 5 by 5 matrix seeds 30 inputs, past one pass of
-# dual numbers, so its calls take the wide route: the rule on Mooncake, and
-# on Enzyme only from `_WIDE_RULE_LAGS` lags per stratum (Julia 1.12 and
-# later).
 @testitem "Transform: the rule runs unless the map has float fields" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [AdjointCases, JobBackends] begin
     using ADTypes: AutoMooncake, AutoEnzyme, AutoForwardDiff
     using DifferentiationInterface: gradient

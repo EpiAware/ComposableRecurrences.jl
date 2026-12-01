@@ -185,6 +185,18 @@ end
     CR.step(::NoParamBack, θ, v, s) = (θ.a * v, s)
     CR.step_pullback(::NoParamBack, θ, v, s, v̄′, s̄′) = (θ.a * v̄′, s̄′, (;))
     @test !step_ok(NoParamBack(0.3), ([2.0], [1.0], 1))
+    # A step that reads a float parameter from the modifier instead of `θ`
+    # fails: its gradient in that parameter would be silently zero.
+    struct ReadsField{A}
+        a::A
+    end
+    CR.step(m::ReadsField, θ, v, s) = (m.a * v, s)
+    @test !step_ok(ReadsField(0.3), ([2.0], [1.0], 1))
+    struct ReadsFieldForm{P}
+        p::P
+    end
+    CR.step(f::ReadsFieldForm, θ, v, s) = (min(f.p * v, s), s - min(f.p * v, s))
+    @test !step_ok(ReadsFieldForm(0.5), ([2.0], [80.0], 100.0))
     # A step whose result type depends on a value does not infer.
     struct Unstable end
     CR.step(::Unstable, θ, v, s) = v > 1 ? (v, s) : (1, s)
@@ -313,8 +325,7 @@ end
     CR = ComposableRecurrences
     (; Smooth, Shift) = PureSteps
     JLArrays.allowscalar(false)
-    # A pure step with array parameters takes the rule on a device when its
-    # state starts at zero; with an `init`, when its parameters are scalars.
+    # Pure steps whose state starts at zero, beside those with an `init`.
     struct Lag{A}
         a::A
     end
@@ -359,10 +370,13 @@ end
     agree(a::Union{Tuple, NamedTuple}, b::Union{Tuple, NamedTuple}) =
         all(map(agree, values(a), values(b)))
     agree(::Nothing, ::Nothing) = true
+    Adapt.adapt_structure(to, m::Smooth) = Smooth(adapt(to, m.a))
+    Adapt.adapt_structure(to, m::Shift) = Shift(adapt(to, m.a))
     ms = (
         Smooth(0.3), Lag(PerStratum(A[:, 1])), Lag(TimeVarying(A[1, :])),
         Lag(TimeVarying(PerStratum(A))), Shift(0.2),
-        Pair2(PerStratum([0.1, 0.3])),
+        Pair2(PerStratum([0.1, 0.3])), Smooth(PerStratum(A[:, 1])),
+        Smooth(TimeVarying(PerStratum(A))), Shift(PerStratum([0.1, 0.3])),
     )
     @testset "$(nameof(typeof(m))) with $(nameof(typeof(m.a)))" for m in ms
         y0, ḡ0, p̄0 = passes(m, false)

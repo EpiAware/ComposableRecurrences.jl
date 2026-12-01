@@ -165,15 +165,13 @@ function _device_modifiers(ms::Tuple)
     return _device_modifier(first(ms)) && _device_modifiers(Base.tail(ms))
 end
 # A pure step takes the rule on a device with any parameters, as its step
-# and pullback read them inside the kernel. Its `init` reverses on host
-# copies (see `_init_strata_back!` in the GPUArrays extension), which read
-# scalar parameters only, so one with an `init` and array parameters keeps
-# plain AD there. A modifier with `forward!` and `pullback!` takes the rule
+# and pullback, and those of its `init`, read them inside the kernel. A
+# modifier with `forward!` and `pullback!` takes the rule
 # when it runs per stratum or on fixed groups with scalar parameters.
 # Groups reverse one per kernel index unless the modifier has a `pullback!`
 # for the whole step, which would index the device arrays from the host.
 function _device_modifier(m)
-    _step_rule(m) && return !_starts_state(m) || _scalar_params(m)
+    _step_rule(m) && return true
     return (_strata_loop(m) || _device_groups(m)) && _scalar_params(m)
 end
 _device_groups(m) = _blocks(m) isa Val && !_has_vector_pullback(m)

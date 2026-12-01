@@ -77,7 +77,7 @@ The rows for a [blockwise step](@ref extending-blockwise), a [trace](@ref extend
 It also checks that the rule finds any `pullback!` the type has.
 The optional checks are `:pointwise` and `:nstate` for a pointwise step and the state length, `:blocks` for a blockwise step, `:pullback` and `:step`.
 The `:pullback` check compares each `pullback!` for `Step()` or `Pressure()` with the ForwardDiff Jacobian of `forward!` on the same inputs.
-The `:step` check asks that a pure step's result type is inferred, and compares its `step_pullback` with the forward-mode pass.
+The `:step` check asks that a pure step's result type is inferred and that it reads its parameters from `θ`, and compares its `step_pullback` with the forward-mode pass.
 
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by automatic differentiation instead of its [rule](@ref adjoints-backends), so its gradient checks the rule's and timing both compares their cost.
 

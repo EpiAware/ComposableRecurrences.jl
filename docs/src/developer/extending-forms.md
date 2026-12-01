@@ -56,3 +56,11 @@ Recurrence([0.5, 0.5]; modifiers = (d,))(2.0; history = [1.0, 2.0], stop = 8)
 ```
 
 `PieceInterface` tells a form's step from a modifier's by a float `N` in place of the time.
+
+## [A form at an empty pool](@id extending-form-empty)
+
+A form written as a pure [`step`](@ref ComposableRecurrences.step) takes its derivative from dual numbers, which follow each operation of the step.
+A product of the pool with a power of the pool, such as ``s \, (s / N)^{\alpha - 1}`` with ``\alpha`` between one and two, is zero at an empty pool.
+Its dual number multiplies zero by the infinite slope of the power there, and gives `NaN`.
+Return the value of the empty pool on a branch of its own, as `s > 0 || return zero(s), s`, so the power is not taken there: a branch follows the values, and its result carries no slope.
+The built-in [`Hazard`](@ref ComposableRecurrences.Hazard) has a `step_pullback` for the same reason.
