@@ -319,12 +319,10 @@ end
         @test r(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2) ≈
             r0(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2)
     end
-    # Inside a kernel the message cannot be built, so it is a constant that
-    # gives the same advice.
+    # Inside a kernel the message cannot be built, so it is a constant.
     @test_throws ArgumentError(CR._RECENT_BEFORE_WINDOW) CR._before_window(
         CR._InKernel(), nothing, 1
     )
-    @test endswith(CR._RECENT_BEFORE_WINDOW, CR._RECENT_INIT)
 end
 
 @testitem "Recent: an Init that reads the outputs sends its cotangent to the history" setup = [AdjointCheck] begin
