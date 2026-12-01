@@ -1393,11 +1393,14 @@ end
 @inline function _series_stage!(::Val{true}, m, s, R, v, τ, t, k)
     sk = s[k]
     R === nothing || _record!(R, v, sk, t, k)
-    v′, s′ = _step(m, v, sk, τ, k)
+    v′, s′ = _series_step(m, v, sk, τ, k)
     s[k] = s′
     R === nothing || _trace_step!(R, m, v, sk, v′, s′, τ, t, k)
     return v′
 end
+# The step is inlined into the series loop; a value type may keep it behind
+# a call (see the dual-number method).
+@inline _series_step(m, v, s, τ, k) = _step(m, v, s, τ, k)
 # Group `k` of a modifier with one value per group is stratum `k`, so its
 # state entries are gathered and stepped as the vector step's group body does.
 @inline function _series_stage!(::Val{false}, m, s, R, v, τ, t, k)
