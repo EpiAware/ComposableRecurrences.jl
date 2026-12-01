@@ -304,7 +304,7 @@ end
 # == Strata that mix ==
 
 # The matrix `M(ρ)`, a column per stratum's unit profile.
-function _discounted_matrix(lin, gain, at, ρ, L, S)
+function _discounted_matrix(lin, gain, at, ρ, L::Integer, S::Integer)
     T = typeof(ρ)
     M = zeros(T, S, S)
     for j in 1:S
