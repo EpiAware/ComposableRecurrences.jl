@@ -14,14 +14,12 @@ Wren rub against each other.
   `Project.toml`.
 - CR at `ba05903` (branch `claude/amazing-shannon-6nrow8`), as a path
   source.
-- Enzyme 0.13.221, Mooncake 0.5.74, Reactant on the CPU device.
+- Enzyme 0.13.220, Mooncake 0.5.74, Reactant on the CPU device.
 
 ```sh
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
-./run_all.sh                 # gradient checks, then timings
+./run_all.sh                 # all checks, timings and reproducers
 julia --project=. summarise.jl
-julia --project=. reactant_check.jl
-julia --project=. compile_check.jl renewal cr
 ```
 
 ## Files
@@ -29,13 +27,14 @@ julia --project=. compile_check.jl renewal cr
 | file | what it does |
 |:--|:--|
 | `models.jl` | the three models, CR and hand versions, and simulated data |
-| `check_primal.jl` | CR and hand log densities at the same parameters |
-| `ad_check.jl` | `test_ad` against ForwardDiff; profiles which CR rules run |
+| `check_primal.jl` | asserts CR and hand log densities agree |
+| `ad_check.jl` | `test_ad` against ForwardDiff; checks CR rules run |
 | `bench.jl`, `run_bench.sh` | `benchmark_model` in fresh processes, 3 rounds |
 | `summarise.jl` | median timings table from `results/raw.tsv` |
 | `reactant_check.jl` | `test_ad` and timings under `AutoReactant` |
 | `compile_check.jl` | build time, runtime activity and inference |
 | `repro/` | standalone reproducers for the Wren issues below |
+| `run_all.sh` | regenerates everything in `results/` |
 | `results/` | logs and raw timings from the runs reported here |
 
 ## Models
@@ -58,15 +57,17 @@ The log of the reproduction number is a random walk.
   `Convolution(TimeVarying(W, Primary()))`.
   66 parameters.
 
-`check_primal.jl` gives CR minus hand log densities of 0, 4.5e-10 and
-1e-13.
+`check_primal.jl` compares CR and hand log densities at a prior draw; the
+largest relative difference is 1.3e-12 (strata;
+`results/check_primal.log`).
 
 ## What works
 
 - All three CR models pass `test_ad` against ForwardDiff on Enzyme reverse
   and Mooncake reverse.
-  The largest gradient error is 1.6e-9 (renewal, Mooncake); the rest are at
-  most 6.5e-11 (`results/ad_check.log`).
+  The largest gradient error for a CR model is 2.2e-11 (strata, Enzyme;
+  `results/ad_check.log`).
+  `test_ad` draws a new point each run; an earlier run gave at most 1.6e-9.
 - CR's reverse rules run inside Wren on both backends for all three models.
   Profiles of `lp_and_grad` show frames from `recurrence_adjoint.jl` (the
   `Recurrence` rule) and the `Convolution` pullback.

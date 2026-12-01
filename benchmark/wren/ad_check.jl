@@ -1,6 +1,8 @@
 # Checks each model's gradient with Wren's `test_ad` against ForwardDiff on
 # Enzyme reverse and Mooncake reverse, and profiles `lp_and_grad` to see
 # whether CR's reverse rule runs.
+# Exits with status 1 if any gradient fails, differs from ForwardDiff by more
+# than `TOL`, or if a CR model does not run both CR reverse rules.
 #
 #     julia --project=. ad_check.jl
 using Enzyme: Enzyme
@@ -41,6 +43,8 @@ recurrence_rule(frames) = any(f -> occursin("recurrence_adjoint.jl", f), frames)
 const CONV_BACK = r"convolution\.jl:(pullback!|_\w*back)"
 convolution_rule(frames) = any(f -> occursin(CONV_BACK, f), frames)
 
+const TOL = 1.0e-6
+failures = String[]
 for name in keys(MODELS), (bname, adtype) in pairs(BACKENDS)
     cr, hand = model_pair(name)
     for (version, model) in (("cr", cr), ("hand", hand))
@@ -59,11 +63,20 @@ for name in keys(MODELS), (bname, adtype) in pairs(BACKENDS)
                 ", dim = ", length(p),
                 ", rule ran (Recurrence, Convolution) = ", rules
             )
+            maxerr > TOL && push!(failures, "$label: grad error $maxerr")
+            version == "cr" && !all(rules) &&
+                push!(failures, "$label: CR rules ran = $rules")
             conv = filter(f -> occursin("convolution.jl", f), collect(frames))
             sort!(conv)
             version == "cr" && println("  convolution.jl frames: ", conv)
         catch e
             println(label, ": FAILED: ", first(sprint(showerror, e), 1500))
+            push!(failures, "$label: error")
         end
     end
 end
+if !isempty(failures)
+    println("Failures:\n  ", join(failures, "\n  "))
+    exit(1)
+end
+println("All gradient checks passed.")

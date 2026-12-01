@@ -23,7 +23,17 @@ WrenCore = {rev = "78821e9a", subdir = "WrenCore", url = "https://github.com/Jul
 WrenDists = {rev = "78821e9a", subdir = "WrenDists", url = "https://github.com/JuliaBayes/Wren.jl"}
 
 [compat]
-Chairmarks = "1"
-Enzyme = "0.13"
-Mooncake = "0.5"
+ADTypes = "1.24"
+Adapt = "4.8"
+Chairmarks = "1.3"
+ComposableRecurrences = "0.2"
+Enzyme = "0.13.220"
+ForwardDiff = "1.5"
+KernelAbstractions = "0.9.48"
+LinearAlgebra = "1"
+Mooncake = "0.5.74"
+Profile = "1"
+Random = "1"
+Reactant = "0.2.309"
+Statistics = "1"
 julia = "1.12"
