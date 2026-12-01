@@ -1218,7 +1218,7 @@ end
     )
     x = JLArray(inputs(S))
     _, st = moved(JLArray(shares))(
-        x; history = JLArray(h), stop = 2, record = (:state,)
+        x; history = JLArray(h), stop = 2, record = CR.Resume()
     )
     @test_throws "cannot read a sparse matrix" moved(sp)(x; state = st)
     E = JLArray(fill(0.1, S, size(inputs(S), 2)))

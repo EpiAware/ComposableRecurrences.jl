@@ -63,12 +63,12 @@ end
                 CR.Flow(:S => :V, θ[4]; form = CR.Truncate()), CR.Flow(:V => :S, θ[5]);
                 pools = (:S, :V)
             )
-            # `Transform(+, b)` keeps no state, so its trace is empty and takes no
-            # cotangent.
+            # `Transform(+, b)` keeps no state, so the call leaves it out of
+            # the trace.
             mods = (CR.Redistribute(K, θ[6]), CR.Transform(+, θ[7]), leaky)
-            _, tr = Recurrence(g; modifiers = mods)(R; history = h, record = (:trace,))
-            T1, T0, T2 = tr.modifiers
-            return sum(W[1:2, :] .* T1) + sum(T0) + sum(W .* T2[3:8, :])
+            _, tr = Recurrence(g; modifiers = mods)(R; history = h, record = CR.Trace())
+            T1, T2 = tr
+            return sum(W[1:2, :] .* T1) + sum(W .* T2[3:8, :])
         end
         θ = [80.0, 120.0, 0.3, 2.0, 0.1, 0.2, 0.4]
         n = CR._PULLBACK_CALLS[]
@@ -85,8 +85,8 @@ end
             )
             r = Recurrence([1.0]; modifiers = (flows,))
             adm = [4.0 6.0 2.0 0.0 3.0 1.0; 0.0 0.0 0.0 0.0 0.0 0.0]
-            y, tr = r(; history = zeros(2, 1), add = adm, record = (:trace,))
-            return sum(W[1:5, 1:6] .* only(tr.modifiers)) + sum(y)
+            y, tr = r(; history = zeros(2, 1), add = adm, record = CR.Trace())
+            return sum(W[1:5, 1:6] .* only(tr)) + sum(y)
         end
         θw = [0.3, 0.2, 1.5, 0.2, 0.4, 0.6]
         @test gradient(ward, AutoMooncake(), θw) ≈ ForwardDiff.gradient(ward, θw)
@@ -188,22 +188,22 @@ end
     # The trace rows against the step run by hand.
     # The trace rows: the smoothed value is the output, and the two rows
     # sum to the value the step received.
-    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = (:trace,))
-    M = only(tr.modifiers)
+    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = CR.Trace())
+    M = only(tr)
     @test size(M) == (8, 6)
     @test M[1:4, :] ≈ y
-    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = (:trace,))
-    @test size(only(trm.modifiers)) == (1, 6)
-    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = (:trace,))
-    @test size(only(trp.modifiers)) == (2, 6)
+    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = CR.Trace())
+    @test size(only(trm)) == (1, 6)
+    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = CR.Trace())
+    @test size(only(trp)) == (2, 6)
     # The gradients through the pointwise and grouped traces are the
     # registry's "Recurrence trace of pointwise modifiers" and "Recurrence
     # user traces on groups and over the whole step"; the whole-step trace
     # followed by a clamp is not.
     function f(θ)
         mods = (Mean(θ[1]), CR.Transform(clamp, 0.0, 9.0))
-        y, tr = Recurrence(g; modifiers = mods)(R; history = h, record = (:trace,))
-        return sum(y) + sum(x -> sum(abs2, x), tr.modifiers)
+        y, tr = Recurrence(g; modifiers = mods)(R; history = h, record = CR.Trace())
+        return sum(y) + sum(x -> sum(abs2, x), tr)
     end
     θ = [0.6]
     n = CR._PULLBACK_CALLS[]
@@ -216,7 +216,7 @@ end
     CR.nstate(::Returns, S) = S
     CR.forward!(::Returns, ::CR.Trace, r, v, s, v′, s′, t) = (s′,)
     r = Recurrence(g; modifiers = (Returns(),))
-    @test_throws r"returned a Tuple" r(R; history = h, record = (:trace,))
+    @test_throws r"returned a Tuple" r(R; history = h, record = CR.Trace())
 end
 
 @testitem "Trace, Mooncake reverse: gradients through the pressure, the rule against ForwardDiff" tags = [:ad, :mooncake, :mooncake_reverse] begin
@@ -244,8 +244,8 @@ end
     inputs(θ, coupling) = coupling === :series ? (R[1, :] .* θ[7], h[1, :]) : (R .* θ[7], h)
     function run(θ, coupling)
         x, hx = inputs(θ, coupling)
-        y, tr = recurrence(θ, coupling)(x; history = hx, record = (:trace,))
-        return y, tr.pressure
+        y, q = recurrence(θ, coupling)(x; history = hx, record = CR.Pressure())
+        return y, q
     end
     # The same pressures from `pressure` on the same recurrence's outputs.
     function second_pass(θ, coupling)
@@ -294,10 +294,11 @@ end
         @test c.pr !== nothing
         @test tr.pressure ≈ CR.pressure(r, y; history = h)
         function f(θ)
-            y, tr = Recurrence(θ[1:3]; coupling = C)(;
-                history = h, add = reshape(θ[4:end], S, T), record = (:trace,)
+            y, q = Recurrence(θ[1:3]; coupling = C)(;
+                history = h, add = reshape(θ[4:end], S, T),
+                record = CR.Pressure()
             )
-            return sum(W .* tr.pressure) + sum(y)
+            return sum(W .* q) + sum(y)
         end
         # The rule under the diagonal coefficient is the registry's
         # "Recurrence pressure from its trace, by coupling and with no input".

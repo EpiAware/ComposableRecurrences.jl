@@ -356,7 +356,7 @@ end
     )
     # A seed or a state, and a resumed call starts where it left off.
     y, state = Recurrence(g)(
-        ones(5); history = ones(3), stop = 2, record = (:state,)
+        ones(5); history = ones(3), stop = 2, record = ComposableRecurrences.Resume()
     )
     @test_throws ArgumentError Recurrence(g)(ones(5); history = ones(3), state)
     @test_throws "not both; got history = 3-element" Recurrence(g)(
@@ -388,7 +388,7 @@ end
     R = 1 .+ rand(rng, S, T)
     ϵ = rand(rng, S, T)
     full = r(R; history = h, add = ϵ)
-    y1, state = r(R; history = h, add = ϵ, stop = 4, record = (:state,))
+    y1, state = r(R; history = h, add = ϵ, stop = 4, record = CR.Resume())
     @test state isa ComposableRecurrences.State
     @test y1 ≈ full[:, 1:4]
     @test state.history ≈ full[:, 1:4]
@@ -399,14 +399,14 @@ end
     @test y2 ≈ full[:, 5:end]
 
     # Resuming twice matches as well, and a single series keeps its shape.
-    y2a, state2 = r(R; state, add = ϵ, stop = 7, record = (:state,))
+    y2a, state2 = r(R; state, add = ϵ, stop = 7, record = CR.Resume())
     y2b = r(R; state = state2, add = ϵ)
     @test hcat(y2a, y2b) ≈ full[:, 5:end]
 
     r1 = Recurrence([0.1, 0.2, 0.3, 0.4])
     h1 = rand(rng, 4)
     full1 = r1(R[1, :]; history = h1)
-    y, st = r1(R[1, :]; history = h1, stop = 6, record = (:state,))
+    y, st = r1(R[1, :]; history = h1, stop = 6, record = CR.Resume())
     @test st.history isa Vector
     @test st.history ≈ full1[3:6]
     @test r1(R[1, :]; state = st) ≈ full1[7:end]
@@ -423,7 +423,7 @@ end
     @test CR.nstate(d, 2) == 4
     r = Recurrence([0.5, 0.5]; modifiers = (CR.Transform(clamp, 0.0, 10.0), d))
     R, h = fill(1.1, 2, 6), ones(2, 2)
-    y, state = r(R; history = h, stop = 3, record = (:state,))
+    y, state = r(R; history = h, stop = 3, record = CR.Resume())
     @test length.(state.states) == (2, 4)
     @test r(R; state) ≈ r(R; history = h)[:, 4:end]
     # A state of the wrong length names the modifier and both lengths.
@@ -468,7 +468,7 @@ end
             ),
         )
         _, state = Recurrence([0.5, 0.5]; modifiers = (good,))(
-            R; history = h, stop = 3, record = (:state,)
+            R; history = h, stop = 3, record = CR.Resume()
         )
         @test_throws "$name has 3 strata, expected 2" Recurrence(
             [0.5, 0.5]; modifiers = (bad,)
@@ -530,7 +530,7 @@ end
     @test full ≈ vec(ref)
 
     # A resumed call continues at the state's next time.
-    y1, state = r(R; history = h, stop = 5, record = (:state,))
+    y1, state = r(R; history = h, stop = 5, record = ComposableRecurrences.Resume())
     @test state.t == 6
     @test r(R; state) ≈ full[6:end]
 
@@ -638,8 +638,8 @@ end
     hs = [1.0 2.0; 3.0 4.0; 5.0 6.0]
     R = [1.0 + 0.1 * (k + t) for k in 1:3, t in 1:7]
     Rw = map(x -> ForwardDiff.Dual(x, ntuple(k -> k * x, 12)...), R)
-    _, st = rd(R[:, 1:2]; history = hs, record = (:state,))
-    _, stw = rd(Rw[:, 1:2]; history = hs, record = (:state,))
+    _, st = rd(R[:, 1:2]; history = hs, record = CR.Resume())
+    _, stw = rd(Rw[:, 1:2]; history = hs, record = CR.Resume())
     @test ForwardDiff.value.(stw.history) == st.history
     # A resumed call reads its inputs by absolute time.
     @test rd(R; state = st, start = 3) ≈
@@ -650,7 +650,7 @@ end
     # buffer is deep, in chunks of twelve and one at a time.
     function g(θ)
         x = hcat(reshape(θ, 3, 4) .* R[:, 1:4], R[:, 5:7])
-        _, s = rd(x; history = hs, stop = 4, record = (:state,))
+        _, s = rd(x; history = hs, stop = 4, record = CR.Resume())
         return sum(rd(x; state = s, start = 5))
     end
     θs = collect(range(0.5, 1.5; length = 12))
@@ -662,11 +662,11 @@ end
     using ComposableRecurrences
     CR = ComposableRecurrences
     r = Recurrence([0.5, 0.5])
-    _, st = r(ones(6); history = ones(2), stop = 3, record = (:state,))
+    _, st = r(ones(6); history = ones(2), stop = 3, record = CR.Resume())
     for call in (
             () -> r(ones(6); history = ones(2), start = nothing),
             () -> r(ones(6); state = st, start = nothing),
-            () -> r(ones(6); history = ones(2), start = nothing, record = (:state,)),
+            () -> r(ones(6); history = ones(2), start = nothing, record = CR.Resume()),
             () -> CR.forward(r, CR.Run(), ones(6); start = nothing),
         )
         @test_throws ArgumentError call()
@@ -814,8 +814,7 @@ end
         (Recurrence([0.4, 0.6]; coupling = [0.9 0.1; 0.2 0.8]), fill(1.1, 2, 6), ones(2, 2)),
         (Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(100.0),)), fill(1.1, 6), ones(2)),
     )
-    # `record` folds as a literal inside a function.
-    stated(r, R; kw...) = r(R; kw..., record = (:state,))
+    stated(r, R; kw...) = r(R; kw..., record = ComposableRecurrences.Resume())
     for (r, R, h) in cases
         @test (@inferred CR.forward(r, CR.Run(), R)) isa Tuple
         @test (@inferred CR.forward(r, CR.Run(), R; history = h)) isa Tuple
@@ -823,85 +822,66 @@ end
         @test (@inferred stated(r, R; history = h)) isa NamedTuple{(:y, :state)}
         @test r(R; history = h, record = ()) == (; y = r(R; history = h))
     end
-    r, R = first(cases)
-    @test_throws "records :trace only, got (:state,)" CR.forward(
-        r, CR.Run(), R; record = (:state,)
-    )
-    @test_throws "records :trace only" CR.forward(
-        r, CR.Run(), R; record = (:trace, :state)
-    )
 end
 
-@testitem "Recurrence: record returns its names in a fixed order, inferred" begin
+@testitem "Recurrence: record returns its fields in a fixed order, inferred" begin
     using ComposableRecurrences, Test
     CR = ComposableRecurrences
     r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(50.0),))
     R, h = fill(1.2, 6), [1.0, 2.0]
     y = r(R; history = h)
     for (record, names) in (
-            () => (:y,), (:state,) => (:y, :state), (:trace,) => (:y, :trace),
-            (:state, :trace) => (:y, :state, :trace),
-            (:trace, :state) => (:y, :state, :trace),
+            () => (:y,), CR.Resume() => (:y, :state), CR.Trace() => (:y, :trace),
+            (CR.Resume(), CR.Trace()) => (:y, :state, :trace),
+            (CR.Trace(), CR.Resume()) => (:y, :state, :trace),
+            (CR.Trace(), CR.Pressure()) => (:y, :pressure, :trace),
         )
-        # The tuple as a literal in a function, and in a closure over the
-        # operator and the history, as a gradient call builds it.
-        call = @eval (r, R, h) -> r(R; history = h, record = $record)
-        fit = @eval θ -> $r(θ; history = $h, record = $record)
-        loss = @eval θ -> sum($r(θ; history = $h, record = $record).y)
+        # The markers as an argument, and in a closure over the operator and
+        # the history, as a gradient call builds it.
+        call = (r, R, h) -> r(R; history = h, record)
+        fit = θ -> r(θ; history = h, record)
+        loss = θ -> sum(r(θ; history = h, record).y)
         out = @inferred call(r, R, h)
         @test propertynames(out) == names
         @test out.y == y
         @test typeof(@inferred fit(R)) == typeof(out)
         @test (@inferred loss(R)) == sum(y)
     end
-    both = r(R; history = h, record = (:trace, :state))
+    both = r(R; history = h, record = (CR.Trace(), CR.Resume()))
     @test both.state.t == 7
-    @test both.trace == r(R; history = h, record = (:trace,)).trace
+    @test both.trace == r(R; history = h, record = CR.Trace()).trace
     # A resumed call returns the output, and the next state when asked.
-    st = r(R; history = h, stop = 3, record = (:state,)).state
+    st = r(R; history = h, stop = 3, record = CR.Resume()).state
     @test r(R; state = st) == y[4:end]
-    next = r(R; state = st, record = (:state,))
+    next = r(R; state = st, record = CR.Resume())
     @test next.y == y[4:end] && next.state.t == 7
-    @test_throws "a tuple of the names" r(R; history = h, record = :state)
-    @test_throws ":pressure or :force; got :pools" r(
-        R; history = h, record = (:pools,)
+    @test_throws "record takes Resume(), Pressure() and Trace()" r(
+        R; history = h, record = :state
     )
-    @test_throws "trace.pressure" r(R; history = h, record = (:pressures,))
-    @test_throws "once, got (:state, :state)" r(R; history = h, record = (:state, :state))
-    @test_throws "once, got (:trace, :state, :trace)" r(
-        R; history = h, record = (:trace, :state, :trace)
-    )
+    @test_throws ArgumentError r(R; history = h, record = (CR.Trace(), 1))
 end
 
-@testitem "Recurrence: a record in a Val infers from the argument types alone" begin
+@testitem "Recurrence: a record infers from the argument types alone" begin
     using ComposableRecurrences, Test
-    using ComposableRecurrences: Run, forward
     CR = ComposableRecurrences
     r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(50.0),))
     R, h = fill(1.2, 6), [1.0, 2.0]
     # The record reaches the call as an argument of a caller that is not
-    # inlined, so no constant reaches the call: a tuple infers only as a
-    # `NamedTuple`, a `Val` as the concrete one.
+    # inlined, so no constant reaches the call.
     @noinline deep(r, R, h, record) = r(R; history = h, record)
-    @noinline deep_forward(r, R, record) = forward(r, Run(), R; record)
-    for names in ((), (:state,), (:trace,), (:state, :trace), (:trace, :state))
-        out = @inferred deep(r, R, h, Val(names))
-        lit = r(R; history = h, record = names)
-        @test typeof(out) == typeof(lit)
-        @test propertynames(out) == propertynames(lit)
-        @test out.y == lit.y
-        :trace in names && @test out.trace == lit.trace
-        :state in names && @test out.state.t == lit.state.t
+    for markers in (
+            (), (CR.Resume(),), (CR.Trace(),), (CR.Pressure(),),
+            (CR.Resume(), CR.Trace()), (CR.Trace(), CR.Pressure(), CR.Resume()),
+        )
+        out = @inferred deep(r, R, h, markers)
+        @test propertynames(out) ==
+            propertynames(r(R; history = h, record = markers))
+        @test out.y == r(R; history = h)
+        haskey(out, :state) && @test out.state.t == 7
     end
-    traced = @inferred deep_forward(r, R, Val((:trace,)))
-    @test first(traced) == first(forward(r, Run(), R; record = (:trace,)))
-    @test first(@inferred deep_forward(r, R, Val(()))) == first(forward(r, Run(), R))
-    @test_throws "records :trace only" deep_forward(r, R, Val((:state,)))
-    @test_throws "or such a tuple in a Val" deep(r, R, h, Val(:state))
-    @test_throws ":pressure or :force; got :pools" deep(
-        r, R, h, Val((:pools,))
-    )
-    @test_throws "once, got (:state, :state)" deep(r, R, h, Val((:state, :state)))
+    @test @inferred(deep(r, R, h, CR.Trace())).trace ==
+        deep(r, R, h, (CR.Trace(),)).trace
+    @test_throws ArgumentError deep(r, R, h, Val(:state))
 end
 
 @testitem "Recurrence: a record call compiled from types alone dispatches statically" begin
@@ -928,7 +908,10 @@ end
         return found
     end
     r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(50.0),))
-    for rec in (Tuple{Symbol}, Tuple{Symbol, Symbol})
+    for rec in (
+            Tuple{CR.Trace}, Tuple{CR.Resume, CR.Trace},
+            Tuple{CR.Pressure, CR.Trace, CR.Resume}, CR.Pressure,
+        )
         kw = NamedTuple{(:history, :record), Tuple{Vector{Float64}, rec}}
         T = Tuple{
             typeof(Core.kwcall), kw, typeof(CR._invoke), typeof(r), typeof(r),
@@ -996,7 +979,7 @@ end
     @test r(R[1, :]; history = Poison(h[1, :])) ≈ r(R[1, :]; history = h[1, :])
     # A resumed call loads its history from the state.
     r = Recurrence(g; coupling = K, modifiers = (pool,))
-    _, st = r(R; history = Poison(h), stop = 5, record = (:state,))
+    _, st = r(R; history = Poison(h), stop = 5, record = CR.Resume())
     st = CR.State(Poison(st.history), st.states, st.t)
     @test r(R; state = st) ≈ r(R; history = h)[:, 6:end]
 end
@@ -1046,11 +1029,11 @@ end
                     @test ForwardDiff.partials.(y, j) ≈ ForwardDiff.partials.(one, 1)
                 end
             end
-            out = r(wide(R); history = wide(h), record = (:state,))
+            out = r(wide(R); history = wide(h), record = CR.Resume())
             @test size(out.y) == size(R)
             @test ForwardDiff.value.(out.y) ≈ r(R; history = h)
             for j in 1:12
-                one = r(seeds(R, j); history = seeds(h, j), record = (:state,))
+                one = r(seeds(R, j); history = seeds(h, j), record = CR.Resume())
                 @test ForwardDiff.partials.(out.y, j) ≈ ForwardDiff.partials.(one.y, 1)
                 @test ForwardDiff.partials.(out.state.history, j) ≈
                     ForwardDiff.partials.(one.state.history, 1)
@@ -1230,7 +1213,7 @@ end
     a = sin.(1:T)
     @test r(γ; history = [0.4], add = a, start = 4) ≈
         buffer(0.8, I)(γ; history = [0.4], add = a, start = 4)
-    fit = r(γ; history = [0.4], add = a, stop = 5, record = (:state,))
+    fit = r(γ; history = [0.4], add = a, stop = 5, record = CR.Resume())
     @test vcat(fit.y, r(γ; state = fit.state, add = a)) ≈
         r(γ; history = [0.4], add = a)
     # A view history, as a sampled vector reaches it.
@@ -1359,22 +1342,23 @@ end
         @test (@inferred r(gain; history = h, include_history = true)) isa
             typeof(y)
     end
-    # A traced and stated call: the trace takes zero columns over the
-    # history, and the state is unchanged.
+    # A traced and stated call: the pressure and the trace take zero
+    # columns over the history, and the state is unchanged.
     r = Recurrence([0.6, 0.3]; modifiers = (pool,))
     h = [0.2, 0.4]
-    out = r(R; history = h, record = (:state, :trace))
-    j = r(R; history = h, record = (:state, :trace), include_history = true)
+    rec = (CR.Resume(), CR.Pressure(), CR.Trace())
+    out = r(R; history = h, record = rec)
+    j = r(R; history = h, record = rec, include_history = true)
     @test j.y == vcat(h, out.y)
     @test j.state.history == out.state.history
     @test j.state.t == out.state.t
-    for (a, b) in zip(j.trace.modifiers, out.trace.modifiers)
+    for (a, b) in zip(j.trace, out.trace)
         @test a == hcat(zeros(size(b, 1), 2), b)
     end
-    @test j.trace.pressure == vcat(zeros(2), out.trace.pressure)
-    # A recorded force takes zeros over the history too; one not recorded
-    # stays empty.
-    @test isempty(j.trace.force)
+    @test j.pressure == vcat(zeros(2), out.pressure)
+    # The pressure alone takes zeros over the history too.
+    jp = r(R; history = h, record = CR.Pressure(), include_history = true)
+    @test jp.pressure == j.pressure
     # No times joins to an empty output, and a history whose strata differ
     # from the output's is refused.
     empty = Recurrence([0.9])(
@@ -1382,9 +1366,6 @@ end
     )
     @test size(empty) == (2, 0)
     @test_throws DimensionMismatch CR._join_history(ones(3, 2), ones(2, 4))
-    f = r(R; history = h, record = (:force,))
-    jf = r(R; history = h, record = (:force,), include_history = true)
-    @test jf.trace.force == vcat(zeros(2), f.trace.force)
     # A later start joins the history as given, and no history joins
     # nothing.
     @test r(R; history = h, start = 3, include_history = true) ==
@@ -1395,7 +1376,7 @@ end
     # A resumed call has no seed to join.
     @test_throws ArgumentError r(R; state = out.state, include_history = true)
     # A stated call without a trace joins the history to `y` alone.
-    s = r(R; history = h, record = (:state,), include_history = true)
+    s = r(R; history = h, record = CR.Resume(), include_history = true)
     @test s.y == vcat(h, out.y)
     @test s.state.history == out.state.history
     # Arrays other than `Array`, such as tracked or traced ones, are joined

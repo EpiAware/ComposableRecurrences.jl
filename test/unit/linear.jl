@@ -27,7 +27,7 @@
     @test r(R; history = h) ≈ dense(R; history = h)
     @test r(R; history = h) ≈ CR.NoAdjoint(r)(R; history = h)
     # The strata come from the history, or a resumed state's.
-    fit = r(R; history = h, stop = 3, record = (:state,))
+    fit = r(R; history = h, stop = 3, record = CR.Resume())
     @test hcat(fit.y, r(R; state = fit.state)) ≈ r(R; history = h)
     # A coupling with its own pullback! keeps it.
     struct Doubled end
@@ -62,11 +62,12 @@ end
     plain = CR.NoAdjoint(r)
     @test r(R; history = h) ≈ plain(R; history = h)
     # The state stays at zeros, as the modifier's own step leaves it.
-    out = r(R; history = h, record = (:state, :trace))
-    ref = plain(R; history = h, record = (:state, :trace))
+    rec = (CR.Resume(), CR.Pressure(), CR.Trace())
+    out = r(R; history = h, record = rec)
+    ref = plain(R; history = h, record = rec)
     @test out.state.states == ref.state.states
-    @test only(out.trace.modifiers) == only(ref.trace.modifiers)
-    @test out.trace.pressure ≈ ref.trace.pressure
+    @test only(out.trace) == only(ref.trace)
+    @test out.pressure ≈ ref.pressure
     # A declared modifier keeps no state of its own.
     struct Stateless end
     CR.forward!(::Stateless, ::CR.Step, v, s, t) = nothing

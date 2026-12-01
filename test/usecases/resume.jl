@@ -28,7 +28,7 @@
     # next day, so both calls read the same full-length R_t.
     function split_run(N, Rt)
         fitted, state = renewal(N)(
-            Rt; history = window, stop = T₁, record = (:state,)
+            Rt; history = window, stop = T₁, record = ComposableRecurrences.Resume()
         )
         forecast = renewal(N)(Rt; state)
         return vcat(fitted, forecast)
@@ -55,7 +55,7 @@ end
     function split_run(ρ, ϵ)
         ar = Recurrence(ρ)
         fitted, state = ar(
-            1.0; history = init, add = ϵ, stop = T₁, record = (:state,)
+            1.0; history = init, add = ϵ, stop = T₁, record = ComposableRecurrences.Resume()
         )
         forecast = ar(1.0; state, add = ϵ)
         return vcat(init, fitted, forecast)
@@ -96,7 +96,7 @@ end
     patch = Recurrence(g; modifiers = (importation, depletion))
     function split_run(Rt)
         fitted, state = patch(
-            Rt; history = seeds, start = L + 1, stop = T₁, record = (:state,)
+            Rt; history = seeds, start = L + 1, stop = T₁, record = ComposableRecurrences.Resume()
         )
         forecast = patch(Rt; state)
         return hcat(seeds, fitted, forecast)

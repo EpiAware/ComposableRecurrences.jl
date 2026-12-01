@@ -149,8 +149,8 @@ end
     @test y == [1 1; 2 3]
     r = Recurrence([true])
     @test eltype(vcat([0], r(true; history = [0], add = x))) == Int
-    @test eltype(first(r(true; history = [0], add = x, record = (:trace,)))) == Int
-    y, st = r(true; history = [0], add = x, stop = 2, record = (:state,))
+    @test eltype(first(r(true; history = [0], add = x, record = CR.Trace()))) == Int
+    y, st = r(true; history = [0], add = x, stop = 2, record = CR.Resume())
     @test eltype(y) == eltype(st.history) == Int
     @test r(true; add = x, state = st) == cumsum(x)[3:4]
     # A float anywhere, a rational, or a modifier, whose step may divide,

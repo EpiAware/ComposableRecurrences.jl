@@ -106,23 +106,44 @@ function clamped(lo, hi)
 end
 
 # A call that also returns its state, its trace or only its pressure, as
-# the loaded release spells it: `record` on the call, `state = true` or
-# `trace = true` before it, and `with_state` before that.
+# the loaded release spells it: markers in `record` on the call, names in
+# `record` before them, `state = true` or `trace = true` before that, and
+# `with_state` before that. The trace comes back as `(y, tr)` with the
+# modifiers' traces in `tr.modifiers` and the pressure in `tr.pressure`,
+# on every release.
+const MARKER_RECORD = isdefined(ComposableRecurrences, :Resume)
 const RECORD_KEYWORD = isdefined(ComposableRecurrences, :_recorded)
 const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
+# The names a release before the markers reads in `record`.
+const _STATE_NAMES = (:state,)
+const _TRACE_NAMES = (:trace,)
+const _PRESSURE_NAMES = (:pressure,)
 function returning_state(op, args...; kwargs...)
-    RECORD_KEYWORD && return op(args...; kwargs..., record = (:state,))
+    if MARKER_RECORD
+        return op(args...; kwargs..., record = ComposableRecurrences.Resume())
+    end
+    RECORD_KEYWORD && return op(args...; kwargs..., record = _STATE_NAMES)
     STATE_KEYWORD && return op(args...; kwargs..., state = true)
     return ComposableRecurrences.with_state(op, args...; kwargs...)
 end
 function returning_trace(op, args...; kwargs...)
-    RECORD_KEYWORD && return op(args...; kwargs..., record = (:trace,))
+    if MARKER_RECORD
+        rec = (ComposableRecurrences.Pressure(), ComposableRecurrences.Trace())
+        out = op(args...; kwargs..., record = rec)
+        return out.y, (; modifiers = out.trace, out.pressure)
+    end
+    RECORD_KEYWORD && return op(args...; kwargs..., record = _TRACE_NAMES)
     return op(args...; kwargs..., trace = true)
 end
 # Pressure-only call; older releases return the whole trace.
 const NAMED_RECORDS = isdefined(ComposableRecurrences, :_RECORD_PARTS)
 function returning_pressure(op, args...; kwargs...)
-    NAMED_RECORDS && return op(args...; kwargs..., record = (:pressure,))
+    if MARKER_RECORD
+        rec = ComposableRecurrences.Pressure()
+        out = op(args...; kwargs..., record = rec)
+        return out.y, (; out.pressure)
+    end
+    NAMED_RECORDS && return op(args...; kwargs..., record = _PRESSURE_NAMES)
     return returning_trace(op, args...; kwargs...)
 end
 # The output of a call resumed from a state, which some releases before
@@ -1614,6 +1635,22 @@ function _pressure_trace_shapes(w, θ)
         sum(WS .* tr4.pressure) + sum(WS .* y4)
 end
 
+# The pressure and a named modifier's trace, read by name from one call
+# that records both, with a modifier that records nothing between them.
+function _named_record(w, θ)
+    logh, logR, ι = _unpack(θ, (S, L), (S, T), (S, T))
+    mods = (;
+        pool = CR.Depletion(PerStratum(POP)),
+        imports = CR.Transform(+, TimeVarying(PerStratum(exp.(ι)))),
+        spread = CR.Redistribute(K0, 0.2),
+    )
+    r = Recurrence(G0; modifiers = mods)
+    rec = (CR.Pressure(), CR.Trace())
+    run = w(r)(exp.(logR); history = exp.(logh), record = rec)
+    return sum(WS .* log.(run.pressure)) + sum(WS .* log.(run.y)) +
+        sum([WS; WS; WS] .* run.trace.pool) + sum(WS .* run.trace.spread)
+end
+
 # The relative tolerance of the rule testers in `test_adjoint`. They compare
 # the rule with finite differences taken in the arguments' precision. In
 # single precision these differ from the rule by up to about 5e-4 relative
@@ -2024,6 +2061,11 @@ const _SCENARIOS = [
         "Recurrence pressure from its trace, by coupling and with no input",
         _pressure_trace_shapes,
         () -> _flat(G0, zeros(S, L), 0.3 .+ LOGR, [0.9], fill(0.5, S, T)),
+    ),
+    (
+        "Recurrence pressure and a named trace read from one record",
+        _named_record,
+        () -> _flat(zeros(S, L), 0.3 .+ LOGR, fill(-2.0, S, T)),
     ),
     (
         "Recurrence capacity, dropped overflow after a truncated draw",
@@ -3161,6 +3203,8 @@ _REQUIRES["Recurrence effective reproduction number from its pressure"] = (:pres
 _REQUIRES["Recurrence effective reproduction number from its trace"] = (:_TracedPressure,)
 _REQUIRES["Recurrence pressure from its trace, by coupling and with no input"] =
     (:_TracedPressure,)
+_REQUIRES["Recurrence pressure and a named trace read from one record"] =
+    (:Resume,)
 _REQUIRES["Recurrence negative binomial generation interval per stratum"] = (:delay_masses,)
 _REQUIRES[
     "Recurrence negative binomial generation interval per pair of strata",

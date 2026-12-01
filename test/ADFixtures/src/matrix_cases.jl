@@ -2296,31 +2296,29 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         end
     end
     # BVD's patch renewal as the port spells it at b4d4c602 (src/renewal.jl
-    # L393-L428): redistribution and a depletion over the patches, seeded,
-    # with the arrivals recorded by the run, and the outputs from the
-    # port's own fill and rule.
+    # L393-L428), with the modifiers named and the trace read by name:
+    # redistribution and a depletion over the patches, seeded, with the
+    # arrivals recorded by the run, and the outputs from the port's own
+    # fill and rule.
     function _bvd_patches_port(wrap, Rt_matrix, g, seeds_matrix, K, epsilon, N)
         np, n = size(Rt_matrix)
         L = size(seeds_matrix, 2)
-        Tp = promote_type(
-            eltype(Rt_matrix), eltype(g), eltype(seeds_matrix), eltype(K),
-            eltype(epsilon), float(eltype(N))
-        )
         pool0 = [
             BVDRef._pool_after_seed(N[p], view(seeds_matrix, p, :))
                 for p in 1:np
         ]
-        modifiers = (
-            CR.Redistribute(K, epsilon),
-            CR.Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
+        modifiers = (;
+            importation = CR.Redistribute(K, epsilon),
+            depletion = CR.Depletion(
+                PerStratum(N); pools = (S = PerStratum(pool0),)
+            ),
         )
         renewal = wrap(Recurrence(g; modifiers))
         (; y, trace) = renewal(
-            Rt_matrix; history = seeds_matrix, start = L + 1, record = (:trace,)
+            Rt_matrix; history = seeds_matrix, start = L + 1,
+            record = CR.Trace()
         )
-        run = convert(Matrix{Tp}, y)::Matrix{Tp}
-        arrivals = convert(Matrix{Tp}, first(trace.modifiers))::Matrix{Tp}
-        return BVDPort.patch_outputs(seeds_matrix, run, arrivals)
+        return BVDPort.patch_outputs(seeds_matrix, y, trace.importation)
     end
     function _bvd_patches_port_hand(
             wrap, Rt_matrix, g, seeds_matrix, K, epsilon, N
@@ -2419,6 +2417,7 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         BASELINES[name] = ["handrule" => z -> loss(hand)(identity, z)]
         push!(TIERS["realistic"].cases, name)
     end
+    REQUIRES["bvd_patches_port"] = (:Resume,)
 end
 
 # The tutorials' hand loops with hand-written Mooncake rules: a `handrule`

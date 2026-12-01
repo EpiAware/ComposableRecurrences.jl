@@ -532,10 +532,10 @@ end
         # A threaded executor and a trace see the same split.
         threaded = with(() -> r(R; history = h), CR.EXECUTOR => ex)
         @test threaded == r(R; history = h)
-        yt, tr = r(R; history = h, record = (:trace,))
-        _, tr0 = r0(R; history = h, record = (:trace,))
+        yt, tr = r(R; history = h, record = CR.Trace())
+        _, tr0 = r0(R; history = h, record = CR.Trace())
         @test yt ≈ y
-        @test only(tr.modifiers) ≈ only(tr0.modifiers)
+        @test only(tr) ≈ only(tr0)
         # The pullback of a step against a local Jacobian; the empty groups'
         # totals and fractions get zero cotangents.
         θ = case === :plain ? vec(pad(TT)) : vcat(vec(pad(TT)), vec(pad(FF)))
@@ -613,19 +613,18 @@ end
         @test keys(CR.trace_rows(split(fr, spill), S)) == names
         r = Recurrence([0.5, 0.3]; modifiers = (; split = split(fr, spill)))
         call = (r, R, h, stop) -> r(
-            R; history = h, start = 3, stop, record = (:split, :pressure)
+            R; history = h, start = 3, stop,
+            record = (CR.Pressure(), CR.Trace())
         )
         out = @inferred call(r, R, h, T + 2)
-        a = out.trace.modifiers.split
+        a = out.trace.split
         @test keys(a) == names
-        # The rows are the trace's, in order; without a spill the values
-        # the split reads are the gain times the pressure.
-        whole = CR.forward(
-            r, CR.Run(), R;
-            history = h, start = 3, stop = T + 2, record = (:trace,)
-        )
+        # The rows are the rule's trace's, in order; without a spill the
+        # values the split reads are the gain times the pressure.
+        args = CR._run_args(r, R, h, nothing, nothing, 3)
+        whole = CR._run_forward(CR._WithTrace(r), args..., T + 2)
         @test vcat(values(a)...) == only(last(first(whole)).modifiers)
-        U = spill === nothing ? R[:, 3:end] .* out.trace.pressure : a.spilled
+        U = spill === nothing ? R[:, 3:end] .* out.pressure : a.spilled
         @test a.imports ≈ naive(U, a.pattern, tot, fr)
         # The imports are the part of the step's output the import term
         # placed: the rest is the remaining total shared by `U`.
@@ -634,12 +633,12 @@ end
                 sum(U[zs, t])
             @test out.y[zs, t] .- a.imports[zs, t] ≈ rest
         end
-        # A part not built is empty, as are its named rows.
-        empty = r(
-            R; history = h, start = 3, stop = T + 2, record = (:pressure,)
+        # The pressure alone comes without the trace.
+        alone = r(
+            R; history = h, start = 3, stop = T + 2, record = CR.Pressure()
         )
-        @test all(x -> size(x) == (0, 0), empty.trace.modifiers.split)
-        @test typeof(empty.trace) == typeof(out.trace)
+        @test keys(alone) == (:y, :pressure)
+        @test alone.pressure == out.pressure
     end
     # Below the floor the pattern places `φ r T` with `r = Σ h / ε` and the
     # spilled values the rest of `φ T`; with no pattern at all they place
@@ -651,9 +650,9 @@ end
         q = Recurrence(Float64[]; modifiers = (; m))
         o = q(
             zeros(2, 1); history = zeros(2, 0),
-            add = reshape([4.0, 6.0], 2, 1), record = (:m,)
+            add = reshape([4.0, 6.0], 2, 1), record = CR.Trace()
         )
-        (; pattern, imports) = o.trace.modifiers.m
+        (; pattern, imports) = o.trace.m
         r = sum(pattern) / eps()
         @test r < 1
         @test sum(imports) ≈ 30
@@ -667,10 +666,12 @@ end
         plain = split(fr, spill; trace_imports = Val(false))
         @test CR.trace_rows(plain, S) === nothing
         r = Recurrence([0.5, 0.3]; modifiers = (; split = plain))
-        out = r(R; history = h, start = 3, record = (:split, :state))
+        out = r(
+            R; history = h, start = 3, record = (CR.Resume(), CR.Trace())
+        )
         n = CR.nstate(plain, S)
-        @test size(out.trace.modifiers.split) == (n, T)
-        @test out.trace.modifiers.split[:, end] == vec(only(out.state.states))
+        @test size(out.trace.split) == (n, T)
+        @test out.trace.split[:, end] == vec(only(out.state.states))
         # A rebuild keeps the choice.
         im = split(fr, spill).imports
         back = CR.constructorof(typeof(im))(im.fraction, im.pattern, im.spill)
