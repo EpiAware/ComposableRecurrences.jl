@@ -104,8 +104,8 @@ function CR.pullback!(grads, m::AddShare, ::CR.Step, v, s, t)
 end
 
 m = AddShare(PerStratum([0.1, 0.2]))
-grads = (; piece = (; b = (; x = zeros(2))), v = [1.5, 0.5], s = Float64[])
-CR.pullback!(grads, m, CR.Step(), [2.0, 1.0], Float64[], 1)
+grads = (; piece = (; b = (; x = zeros(2))), v = [1.5, 0.5], s = zeros(2))
+CR.pullback!(grads, m, CR.Step(), [2.0, 1.0], zeros(2), 1)
 grads.piece.b.x
 ```
 

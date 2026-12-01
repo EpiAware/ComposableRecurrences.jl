@@ -304,18 +304,17 @@ end
     # Depletion's Init reads N at the call's start, inside the window: its
     # default pool is the population read there, from a later start too.
     N = 100.0 + Recent(3)
-    run(; kw...) = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(N; kw...),))(
-        fill(1.2, 8); history = [1.0, 2.0, 3.0, 4.0], start = 5
-    )
+    function run(; kw...)
+        r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(N; kw...),))
+        return r(fill(1.2, 8); history = [1.0, 2.0, 3.0, 4.0], start = 5)
+    end
     @test run() ≈ run(pools = (S = 109.0,))
     # For strata of floats and of dual numbers with a history deeper than
     # the window.
     NS = PerStratum([100.0, 90.0]) + Recent(3)
     r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(NS),))
-    r0 = Recurrence(
-        [0.5, 0.3];
-        modifiers = (CR.Depletion(NS; pools = (S = PerStratum([103.0, 93.0]),)),)
-    )
+    pool0 = (S = PerStratum([103.0, 93.0]),)
+    r0 = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(NS; pools = pool0),))
     for x in (identity, v -> Dual{Nothing}.(v, 1.0))
         @test r(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2) ≈
             r0(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2)
