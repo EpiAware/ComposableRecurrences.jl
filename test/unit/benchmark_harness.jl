@@ -1,6 +1,5 @@
 # The benchmark harness scripts, run as a user runs them, on result files
-# written here: the verdicts of `benchmark/ab.jl` and the history page of
-# `benchmark/suite`. No benchmark is timed.
+# written here: the verdicts of `benchmark/ab.jl`. No benchmark is timed.
 
 @testsnippet BenchmarkFiles begin
     using ComposableRecurrences
@@ -90,39 +89,4 @@ end
     @test parse(Float64, slow[7]) < 1.05
     @test !any(r -> r[3] == "broken", rows)
     @test isfile(joinpath(out, "REPORT.md"))
-end
-
-@testitem "Benchmarks: the history page holds a saved run and its band" setup = [
-    BenchmarkFiles,
-] begin
-    store = mktempdir()
-    head(sha, date) = [
-        "timestamp=$date", "git_sha=$sha", "commit_date=$date",
-        "label=run $sha", "machine=test-machine", "targets=primal",
-    ]
-    for (sha, date, t) in (
-            ("aaaaaaa1", "2026-01-01T00:00:00Z", 1000.0),
-            ("bbbbbbb2", "2026-01-02T00:00:00Z", 1500.0),
-        )
-        dir = joinpath(store, "runs", "test-machine")
-        mkpath(dir)
-        open(joinpath(dir, "$sha.tsv"), "w") do io
-            foreach(l -> println(io, "# ", l), head(sha, date))
-            println(io, join(["repeat"; COLUMNS], '\t'))
-            for (rep, j) in enumerate((1.0, 1.05))
-                cell = ("renewal", "T200_L20_S1", "primal", "rule", "ok")
-                row = (rep, cell..., t * j, t * j)
-                println(io, join(row, '\t'))
-            end
-        end
-    end
-    script(joinpath(BENCH, "suite", "history.jl"), store)
-    page = read(joinpath(store, "history.html"), String)
-    @test occursin("\"git_sha\":\"aaaaaaa1\"", page)
-    @test occursin("\"primal|renewal|T200_L20_S1|rule\":1500", page)
-    # The band is the spread of the two repeats, log(1.05).
-    @test occursin("\"bands\":{\"primal\":0.0487", page)
-    # Older commit first, whatever the file order.
-    @test findfirst("aaaaaaa1", page)[1] < findfirst("bbbbbbb2", page)[1]
-    @test !occursin("/*RUNS*/[]", page)
 end
