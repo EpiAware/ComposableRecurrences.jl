@@ -1,6 +1,7 @@
 # [Performance and trimming](@id extending-performance)
 
-A new type can be made fast, specialised and trimmed, building on [Writing new types](@ref extending).
+The speed of a new type depends on its methods allocating nothing and on its field types being concrete.
+The sections below give those requirements, the measured cost of a modifier's gradient by route, the check for trimmed executables and the way to specialise a method for one type.
 
 ```@setup extending-performance
 using ComposableRecurrences
@@ -39,15 +40,15 @@ else # hide
 end # hide
 ```
 
-The [local derivative](@ref adjoint-local-step) evaluates `step` once per stratum and time with dual numbers, so its cost follows the cost of `step`.
-For a map as cheap as the saturation there is little for a `step_pullback` to save.
-Write `step` first, and add a `step_pullback` when timing shows it matters.
+The [local derivative](@ref adjoint-local-step) evaluates `step` once per stratum and time on dual numbers, so its cost is proportional to the cost of `step`.
+For a step of a few operations, such as the saturation, a `step_pullback` saves little.
+A `step_pullback` is therefore added only where a benchmark shows a gain.
 
 ## [Trimmed executables](@id trimming)
 
 On Julia 1.12 and later, `juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach.
 The build fails on any call the compiler cannot resolve from the argument types.
-A build can pass and still fail when run, for example on a call the runtime makes, so the app is run as well as built.
+A build can pass and the executable still fail, for example on a call the runtime makes, so the check runs the app as well as building it.
 
 The app in `test/trim` checks the forward path of each operator, a depletion with flows, a derived parameter and a [`Threaded`](@ref ComposableRecurrences.Threaded) loop.
 The Trim workflow builds and runs it when `src` or the app changes.

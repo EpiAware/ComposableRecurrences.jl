@@ -16,6 +16,7 @@
         x = θ.a * v[1]
         return (v[1] - x, v[2] + x), (x,)
     end
+    CR.init(::Move, θ, history) = 0
     function CR.step_pullback(::Move, θ, v, s, v̄′, s̄′)
         c = v̄′[2] + s̄′[1] - v̄′[1]
         return (v̄′[1] + θ.a * c, v̄′[2]), (zero(c),), (; a = c * v[1])
@@ -30,6 +31,7 @@
         x = θ.a * v[1]
         return (v[1] - x, v[2] + x), (x,)
     end
+    CR.init(::MovePlain, θ, history) = 0
 
     # A renewal over `G` groups of two compartments with the move written
     # out.
@@ -170,6 +172,7 @@ end
     function CR.step(::MoveIndexed, θ, v, s)
         return CR.step(Move(θ.a[1]), (; a = θ.a[1]), v, s)
     end
+    CR.init(::MoveIndexed, θ, history) = 0
     empty!(CR._PLAIN_NOTED)
     why = r"MoveIndexed holds floats in a field that is not a parameter"
     op = @test_logs (:info, why) Recurrence(
@@ -299,6 +302,7 @@ end
     function CR.step(::Keep, θ, v, s)
         return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + 1)
     end
+    CR.init(::Keep, θ, history) = 0
     function CR.step_pullback(::Keep, θ, v, s, v̄′, s̄′)
         v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2])
         s̄ = (v̄′[2] + s̄′[1], s̄′[2])

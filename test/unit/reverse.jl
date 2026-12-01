@@ -121,6 +121,7 @@ end
         b::B
     end
     CR.step(::Scaled, θ, v, s) = (v * θ.u + θ.b, s)
+    CR.init(::Scaled, θ, history) = 0
     S, T = 2, 6
     back(x) = reverse(x; dims = ndims(x))
     g, U = [0.5, 0.3], rand(rng, S, T) .+ 0.5

@@ -168,6 +168,7 @@ end
         Shift(b::AbstractVector) = Shift(TimeVarying(b))
     end
     CR.step(::Shift, θ, v, s) = (v + θ.b, s)
+    CR.init(::Shift, θ, history) = 0
 
     # Adds a tenth of each stratum's history total, set once by its `init`.
     struct HistoryTotal end
@@ -181,6 +182,7 @@ end
     function CR.step(::Slope, θ, v, s)
         return ForwardDiff.derivative(x -> θ.a * x^2, v), s
     end
+    CR.init(::Slope, θ, history) = 0
 
     # A coupling `q = β ⊙ (K p)`, and its pullback.
     struct Mix{M, V}
@@ -582,6 +584,8 @@ end
         a::A
     end
     CR.step(::Scale, θ, v, s) = (v * θ.a, s)
+    CR.init(::Scale, θ, history) = 0
+    CR.trace(::Scale, θ, v, s, v′, s′) = (s′,)
     struct StatelessScale{A}
         a::A
     end
@@ -1207,6 +1211,7 @@ end
         a::T
     end
     CR.step(m::MapBy, θ, v, s) = (θ.a * θ.f(v), s)
+    CR.init(::MapBy, θ, history) = 0
     struct Halve end
     (::Halve)(x) = x / 2
     shift(b) = x -> x + b
@@ -1282,6 +1287,7 @@ end
         a::Any
     end
     CR.step(::Loose, θ, v, s) = (θ.a * v, s)
+    CR.init(::Loose, θ, history) = 0
     @test CR._modifier_adjoint(Loose(0.5)) === :none
 
     # A depletion form written as a pure step takes the rule through the
@@ -1675,6 +1681,7 @@ end
         v′ = v * (1 - θ.a * s / or_one(s + v))
         return v′, s + v′
     end
+    CR.init(::Damp, θ, history) = 0
     shares = (0.4, PerStratum([0.4, 0.6]), TimeVarying([0.4, 0.5, 0.6]))
     for m in map(Damp, shares)
         @test CR.ispointwise(m)
@@ -1726,13 +1733,16 @@ end
 
 @testitem "Adjoint: a call with its trace against ForwardDiff" setup = [AdjointCheck] begin
     using ComposableRecurrences
-    # The trace's cotangent through the records, for each modifier's own
-    # trace and the default, with `record = CR.Resume()` too.
+    # The trace's cotangent through the records, for a pure step's trace, a
+    # built-in's and a whole-step modifier's default, with
+    # `record = CR.Resume()` too.
     # A pointwise modifier whose state decays and gathers what passes it.
     struct Decay{A}
         a::A
     end
     CR.step(::Decay, θ, v, s) = (v, θ.a * s + v)
+    CR.init(::Decay, θ, history) = 0
+    CR.trace(::Decay, θ, v, s, v′, s′) = (s′,)
     function CR.step_pullback(::Decay, θ, v, s, v̄, s̄)
         return v̄ + s̄, θ.a * s̄, (; a = s̄ * s)
     end
@@ -1744,6 +1754,8 @@ end
     function CR.step(::Keep, θ, v, s)
         return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
     end
+    CR.init(::Keep, θ, history) = 0
+    CR.trace(::Keep, θ, v, s, v′, s′) = s′
     function CR.step_pullback(::Keep, θ, v, s, v̄, s̄)
         v̄1, v̄2 = v̄
         s̄1, s̄2 = s̄

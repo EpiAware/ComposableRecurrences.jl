@@ -1243,6 +1243,7 @@ end
 @pointwise DeepBuffer
 if PURE_STEP
     ComposableRecurrences.step(::DeepBuffer, θ, v, s) = (v, s)
+    ComposableRecurrences.init(::DeepBuffer, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             ::DeepBuffer, ::ComposableRecurrences.Step, v, s, t
@@ -1374,6 +1375,7 @@ if PURE_TRACE
         s′ = θ.a * s + (1 - θ.a) * v
         return s′, s′
     end
+    ComposableRecurrences.init(::TracedSmooth, θ, history) = 0
     ComposableRecurrences.ntrace(::TracedSmooth, S) = 2S
     function ComposableRecurrences.trace(::TracedSmooth, θ, v, s, v′, s′)
         return s′, v - s′
@@ -1458,6 +1460,7 @@ if PURE_TRACE
     function CR.step(::GatherDecay, θ, v, s)
         return v, θ.a * s + v
     end
+    CR.init(::GatherDecay, θ, history) = 0
     function CR.step_pullback(::GatherDecay, θ, v, s, v̄′, s̄′)
         return v̄′ + s̄′, θ.a * s̄′, (; a = s̄′ * s)
     end
@@ -2844,6 +2847,7 @@ if PURE_STEP
     function ComposableRecurrences.step(::StrataCap, θ, v, s)
         return θ.β * v * θ.κ / (θ.κ + v), s
     end
+    ComposableRecurrences.init(::StrataCap, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::StrataCap, ::ComposableRecurrences.Step, v, s, t
@@ -2922,6 +2926,7 @@ end
 @pointwise ByTime
 if PURE_STEP
     ComposableRecurrences.step(::ByTime, θ, v, s) = (θ.a * v, s)
+    ComposableRecurrences.init(::ByTime, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::ByTime, ::ComposableRecurrences.Step, v, s, t

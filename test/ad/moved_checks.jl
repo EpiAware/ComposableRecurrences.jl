@@ -106,6 +106,7 @@ end
         s′ = θ.a * s + (1 - θ.a) * v
         return s′, s′
     end
+    CR.init(::Smoothing, θ, history) = 0
     CR.ntrace(::Smoothing, S) = 2S
     CR.trace(::Smoothing, θ, v, s, v′, s′) = (s′, v - s′)
     # Blockwise: two values and two state entries per group, with its own
@@ -117,6 +118,7 @@ end
     function CR.step(::Pairs, θ, v, s)
         return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
     end
+    CR.init(::Pairs, θ, history) = 0
     function CR.step_pullback(::Pairs, θ, v, s, v̄′, s̄′)
         v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2] + s̄′[2])
         s̄ = (v̄′[2] + s̄′[1], s̄′[2])

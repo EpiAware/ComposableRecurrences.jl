@@ -2804,6 +2804,7 @@ if supports(:_read_pullback)
     @pointwise Seasonal
     if PURE_STEP
         CR.step(::Seasonal, θ, v, s) = (θ.a * v, s)
+        CR.init(::Seasonal, θ, history) = 0
     elseif IN_PLACE
         function CR.forward!(m::Seasonal, ::CR.Step, v, s, t)
             for k in eachindex(v, s)

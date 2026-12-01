@@ -63,12 +63,14 @@ The optional `step` component checks a modifier or depletion form written
 as a pure [`ComposableRecurrences.step`](@ref), at each stratum or group of
 its `Step()` arguments: each of its `step`, `init`, `step_pullback` and
 `trace` methods takes its arguments after the modifier untyped, as a typed
-method is not found; the step's result type is inferred from its
-arguments; the step reads its float parameters from `θ` and not from the
-type's own fields (its result is unchanged when those fields change and
-`θ` is held); and a [`ComposableRecurrences.step_pullback`](@ref) gives the
-cotangents of the local forward-mode derivative at `rtol = 1e-8`, with no
-cotangent left out for a parameter the step depends on.
+method is not found, and so does each `forward!` of a whole-step modifier
+for `Init()` and `Trace()` after the role; the step's result type is
+inferred from its arguments; the step reads its float parameters from `θ`
+and not from the type's own fields (its result is unchanged when those
+fields change and `θ` is held); and a
+[`ComposableRecurrences.step_pullback`](@ref) gives the cotangents of the
+local forward-mode derivative at `rtol = 1e-8`, with no cotangent left out
+for a parameter the step depends on.
 It passes any other type and role.
 
 Test objects are `Arguments(; piece, role, args)`, with `kwargs` for `Run()`
@@ -219,13 +221,18 @@ function _step_ok(m, ::Step, args::Tuple{Any, Any, Any})
     return _units_ok(_blocks(m), m, v, s, t)
 end
 # Each method of the pure step's functions for the type takes its arguments
-# after the modifier untyped: a typed one is not found, so is not called.
+# after the modifier untyped, and each `forward!` of a whole-step modifier
+# its arguments after the role: a typed one is not found, so is not called.
 function _untyped_ok(m)
-    T = typeof(m)
-    return !_typed_method(step, Tuple{T, Any, Any, Any}) &&
-        !_typed_method(init, Tuple{T, Any, Any}) &&
-        !_typed_method(step_pullback, Tuple{T, Any, Any, Any, Any, Any}) &&
-        !_typed_method(trace, Tuple{T, Any, Any, Any, Any, Any})
+    T, A = typeof(m), Any
+    sigs = (
+        step => Tuple{T, A, A, A}, init => Tuple{T, A, A},
+        step_pullback => Tuple{T, A, A, A, A, A},
+        trace => Tuple{T, A, A, A, A, A},
+        forward! => Tuple{T, Init, A, A},
+        forward! => Tuple{T, Trace, A, A, A, A, A, A},
+    )
+    return !any(((f, sig),) -> _typed_method(f, sig), sigs)
 end
 function _units_ok(::Nothing, m, v, s, t)
     w = _probe_cotangent(2 * length(v))

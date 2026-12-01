@@ -1,6 +1,6 @@
 # [Depletion forms](@id extending-form)
 
-A new depletion form sets how a pool gives up what a step asks for, building on [Writing new types](@ref extending).
+A depletion form is the function by which a pool of a [`Depletion`](@ref ComposableRecurrences.Depletion) meets the value a step asks of it: it returns the value drawn and the pool after the draw.
 [Depletion forms](@ref explanation-depletion-forms) lists the built-in forms.
 
 ```@example extending-forms
@@ -8,27 +8,29 @@ using ComposableRecurrences
 const CR = ComposableRecurrences
 ```
 
-## [Overview](@id extending-form-overview)
+## [The methods of a form](@id extending-form-overview)
 
-A form is a pure [`step`](@ref ComposableRecurrences.step) with the value asked for as `v` and the pool as `s`.
+A form is a pure [`step`](@ref ComposableRecurrences.step), with the value asked for as `v` and the pool as `s`.
 
 | Part | Method | Needed |
 |---|---|---|
 | the draw | `step(form, θ, v, s)` returns the value drawn and the pool after it | yes |
 | its derivative | [`step_pullback(form, θ, v, s, v̄′, s̄′)`](@ref ComposableRecurrences.step_pullback) | no |
 
-`θ` holds the form's own fields, such as the exponent of [`Hazard`](@ref ComposableRecurrences.Hazard), and the population the [`Depletion`](@ref ComposableRecurrences.Depletion) reads for the step as `θ.N`.
-Passed to `Depletion` as a draw, the form takes from the first pool.
+`θ` holds the form's own fields, such as the exponent of [`Hazard`](@ref ComposableRecurrences.Hazard), and the population the `Depletion` reads for the step as `θ.N`.
+A form passed to `Depletion` as its draw takes from the first pool.
+The `Depletion` starts the pool and records the trace, so a form has no `init` and no `trace`.
 
 ## [A form](@id extending-form-pullback)
 
-This one takes a share of what is asked, up to the pool:
+The example draws a share of the value asked for, bounded by the pool,
 
 ```math
 v' = \min(c \, v,\ s), \qquad s' = s - v',
 ```
 
-where ``v'`` is the value drawn, ``s'`` the pool after the step and ``c`` the share.
+where ``v`` is the value asked for, ``s`` the pool before the step and ``c`` the share.
+``v'`` is the value drawn and ``s'`` the pool after the step.
 
 ```@example extending-forms
 struct Capped{C}
@@ -43,7 +45,7 @@ d = CR.Depletion(10.0, Capped(0.9))
 Recurrence([0.5, 0.5]; modifiers = (d,))(2.0; history = [1.0, 2.0], stop = 8)
 ```
 
-The gradient in the share and in everything upstream follows with nothing more written.
+The gradient with respect to the share and to every input of the recurrence needs no further method.
 
 ```@example extending-forms
 using DifferentiationInterface, ForwardDiff, Mooncake
@@ -76,8 +78,8 @@ Interfaces.test(
 
 ## [A form at an empty pool](@id extending-form-empty)
 
-A form takes its derivative from dual numbers, which follow each operation of the step.
-A product of the pool with a power of the pool, such as ``s \, (s / N)^{\alpha - 1}`` with ``\alpha`` between one and two, is zero at an empty pool.
-Its dual number multiplies zero by the infinite slope of the power there, and gives `NaN`.
-Return the value of the empty pool on a branch of its own, as `s > 0 || return zero(s), s`, so the power is not taken there: a branch follows the values, and its result carries no slope.
+Without a `step_pullback`, the derivative of a form is taken with dual numbers, which carry the derivative through each operation of the step.
+A product of the pool with a power of the pool, such as ``s \, (s / N)^{\alpha - 1}`` with ``1 < \alpha < 2``, is zero at an empty pool, ``s = 0``.
+The derivative of the power is infinite there, so the dual number multiplies zero by infinity and returns `NaN`.
+A branch on the value avoids the power at the empty pool: `s > 0 || return zero(s), s` returns before it is taken.
 The built-in [`Hazard`](@ref ComposableRecurrences.Hazard) has a `step_pullback` for the same reason.

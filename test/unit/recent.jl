@@ -242,6 +242,7 @@ end
         u::U
     end
     CR.step(::Scale, θ, v, s) = (v * θ.u, s)
+    CR.init(::Scale, θ, history) = 0
     r = Recurrence([0.5, 0.3]; modifiers = (Scale(Derived(exp, -0.1 * Recent(4))),))
     @test CR.uses_adjoint(r, CR.Run())
     r0 = Recurrence([0.5, 0.3]; modifiers = (Scale(1.0),))

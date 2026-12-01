@@ -589,6 +589,9 @@ end
     acc = _span_dot(g, H, t, 1, L - 1, a)
     return @inbounds muladd(g[L], _newest(y, t + L - 1, a), acc)
 end
+# A carried run's window; a number type may keep it behind a call (see the
+# dual-number method).
+@inline _carried_dot(w, H, r, L, k, y) = _window_dot(w, H, r, L, k, y)
 @inline _newest(H::AbstractMatrix, r, a) = @inbounds H[r, a]
 @inline _newest(y, r, a) = y
 # The gain, coefficient and `newest` scale `y` together, so a step waits on
@@ -1393,14 +1396,11 @@ end
 @inline function _series_stage!(::Val{true}, m, s, R, v, τ, t, k)
     sk = s[k]
     R === nothing || _record!(R, v, sk, t, k)
-    v′, s′ = _series_step(m, v, sk, τ, k)
+    v′, s′ = _step(m, v, sk, τ, k)
     s[k] = s′
     R === nothing || _trace_step!(R, m, v, sk, v′, s′, τ, t, k)
     return v′
 end
-# The step is inlined into the series loop; a value type may keep it behind
-# a call (see the dual-number method).
-@inline _series_step(m, v, s, τ, k) = _step(m, v, s, τ, k)
 # Group `k` of a modifier with one value per group is stratum `k`, so its
 # state entries are gathered and stepped as the vector step's group body does.
 @inline function _series_stage!(::Val{false}, m, s, R, v, τ, t, k)
@@ -1637,7 +1637,7 @@ function _carried_run!(
     w = _stratum_weights(g, k)
     for t in steps
         τ = τ0 + t - 1
-        pk = _window_dot(w, H, t + D - L, L, k, y)
+        pk = _carried_dot(w, H, t + D - L, L, k, y)
         xk = _coef(coupling, k) * pk
         _record_pressure!(pr, pk, xk, t, k)
         x = @inbounds _core(coupling, gain, add, k, τ, pk, xk)

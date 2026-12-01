@@ -61,6 +61,7 @@ end
 ComposableRecurrences.blocks(::Lower) = (1, 1)
 if isdefined(ComposableRecurrences, :step_pullback)
     ComposableRecurrences.step(::Lower, θ, v, s) = (max(v, θ.lo), s)
+    ComposableRecurrences.init(::Lower, θ, history) = 0
 else
     function ComposableRecurrences.forward!(m::Lower, ::Step, v, s, t)
         for k in eachindex(v, s)

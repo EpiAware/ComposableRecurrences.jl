@@ -804,12 +804,15 @@ end
     end
     CR.depth(m::DevDeep) = m.w
     CR.step(::DevDeep, θ, v, s) = (v, s)
+    CR.init(::DevDeep, θ, history) = 0
     struct DevCap{A}
         κ::A
     end
     Adapt.adapt_structure(to, m::DevCap) = DevCap(adapt(to, m.κ))
     CR.step(::DevCap, θ, v, s) = (v * θ.κ / (θ.κ + v), s)
+    CR.init(::DevCap, θ, history) = 0
     CR.step(::DevShrink, θ, v, s) = (v / (1 + θ.a * v), s)
+    CR.init(::DevShrink, θ, history) = 0
     CR.init(::DevStart, θ, history) = θ.N * (1 + 0.1 * last(history))
     CR.step(::DevStart, θ, v, s) = (min(v, s), s - min(v, s))
     function deep_case(m, S, dev)
@@ -918,6 +921,7 @@ end
         return (v[1] * θ.a, v[2] + 0.1 * s[1]),
             (0.5 * s[1] + v[1], 0.5 * s[2] + v[2])
     end
+    CR.init(::Union{DevPairs, DevTracedPairs}, θ, history) = 0
     # One step reverses through its `step_pullback`, the other through its
     # local derivative.
     function CR.step_pullback(::DevTracedPairs, θ, v, s, v̄′, s̄′)

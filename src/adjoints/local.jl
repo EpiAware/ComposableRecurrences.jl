@@ -55,12 +55,12 @@ _pressure_buffers(C̄, C, Tp) = nothing
 
 # == Init pullback ==
 
-# The default starting state is zero and has no cotangent. A pure step's
-# `init` is differentiated stratum by stratum in its parameters, read at
-# the call's first time `t0`, and the stratum's history; a zero cotangent is
-# skipped, as the derivative in the whole history costs more than the rest
-# of the pass. A whole-step modifier's `forward!` for `Init()` reverses
-# through its own `pullback!`.
+# A whole-step modifier's default starting state is zero and has no cotangent.
+# A pure step's `init` is differentiated stratum by stratum in its parameters,
+# read at the call's first time `t0`, and the stratum's history; a zero
+# cotangent is skipped, as the derivative in the whole history costs more than
+# the rest of the pass. A whole-step modifier's `forward!` for `Init()`
+# reverses through its own `pullback!`.
 function _init_back!(grads, m, s, history, t0)
     _canonical(m) && return _pure_init_back!(grads, m, history, t0)
     _has_whole_init(m) || return nothing
@@ -68,7 +68,7 @@ function _init_back!(grads, m, s, history, t0)
     return nothing
 end
 function _pure_init_back!(grads, m, history, t0)
-    _starts_state(m) || return nothing
+    _keeps_state(m) || return nothing
     m̄, s̄, h̄ = grads.piece, grads.s, grads.history
     all(iszero, s̄) && return nothing
     m̄ === nothing && h̄ === nothing && return nothing
@@ -234,12 +234,15 @@ function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:Dual})
     return _Chained(g)
 end
 
-# A `Depletion`'s step on dual numbers stays behind a call. A draw calls
-# `exp` and `expm1`, and a dual number is many floats wide: inlined, those
-# calls sit in the series loop's body among the kernel sum's dual numbers,
-# and the loop runs slower than with the step behind one call. A step of a
-# few operations, such as a `Transform`'s, is faster inlined.
-@noinline _series_step(m::Depletion, v::Dual, s, τ, k) = _step(m, v, s, τ, k)
+# A carried run's kernel sum on dual numbers stays behind a call, so it is
+# vectorised on its own. Compiled into the loop with the steps that read
+# it, the vectoriser packs the sum's partials in the order the next step's
+# arithmetic takes them, not the order they lie in memory, and each lag is
+# then read through gathers and shuffles in place of consecutive loads: with
+# a `Depletion`'s draw after it the loop ran about a quarter slower.
+@noinline function _carried_dot(w, H::AbstractMatrix{<:Dual}, r, L, k, y)
+    return _window_dot(w, H, r, L, k, y)
+end
 
 # Dual numbers branch on their value, as plain floats do. `e^{-x}` and
 # `expm1(-x)` share the slope `-e^{-x}`, so the partials take one multiply.
@@ -366,7 +369,12 @@ struct _LocalRoute{M}
 end
 @inline step(w::_LocalRoute, θ, v, s) = @inline step(w.m, θ, v, s)
 @inline init(w::_LocalRoute, θ, h) = @inline init(w.m, θ, h)
-_starts_state(w::_LocalRoute) = _starts_state(w.m)
+@inline function trace(w::_LocalRoute, θ, v, s, v′, s′)
+    return @inline trace(w.m, θ, v, s, v′, s′)
+end
+_has_init(w::_LocalRoute) = _has_init(w.m)
+_has_trace(w::_LocalRoute) = _has_trace(w.m)
+_no_method(w::_LocalRoute, call) = _no_method(w.m, call)
 isstateless(w::_LocalRoute) = isstateless(w.m)
 blocks(w::_LocalRoute) = blocks(w.m)
 _step_rule(w::_LocalRoute) = _step_rule(w.m)

@@ -1,6 +1,7 @@
 # [Couplings](@id extending-coupling)
 
-A new coupling mixes strata where a matrix is wasteful, building on [Writing new types](@ref extending).
+A coupling maps the kernel-weighted past of every stratum to the pressure on every stratum.
+A matrix is a coupling; a type with a [`forward!`](@ref ComposableRecurrences.forward!) method for the role [`Pressure()`](@ref ComposableRecurrences.Pressure) is one that needs no matrix.
 
 ```@example extending-couplings
 using ComposableRecurrences
@@ -9,14 +10,16 @@ const CR = ComposableRecurrences
 
 ## [A coupling with a pullback](@id extending-coupling-pullback)
 
-A coupling's role is [`Pressure()`](@ref ComposableRecurrences.Pressure): it writes the pressure `q` on each stratum from each stratum's kernel-weighted past `p`, and its pullback adds `grads.q` back into `grads.p`.
-This one sends a share ``a`` of every stratum's pressure to the first:
+The `forward!` method for `Pressure()` writes the pressure `q` on each stratum from the kernel-weighted past `p` of each stratum.
+Its [`pullback!`](@ref ComposableRecurrences.pullback!) adds the cotangent of `p` into `grads.p` from that of `q` in `grads.q`, and the cotangents of the coupling's parameters into `grads.piece`.
+The example sends a share ``a`` of the pressure of every stratum to the first,
 
 ```math
 q_i = (1 - a) \, p_i + a \, \delta_{i1} \sum_{j=1}^{S} p_j,
 ```
 
-where ``\delta_{i1}`` is 1 for the first stratum and 0 otherwise, and ``S`` is the number of strata.
+where ``p_i`` is the kernel-weighted past of stratum ``i`` and ``q_i`` the pressure on it.
+``\delta_{i1}`` is 1 for the first stratum and 0 otherwise, and ``S`` is the number of strata.
 
 ```@example extending-couplings
 struct ToFirst{A}
@@ -43,7 +46,7 @@ r(1.0; history = ones(2, 2), stop = 4)
 
 ## [A linear coupling](@id extending-linear)
 
-A coupling whose `forward!` is linear in `p` and does not read `t` is a matrix, and can say so with [`islinear`](@ref ComposableRecurrences.islinear).
+A coupling whose `forward!` is linear in `p` and does not depend on `t` is a matrix, which [`islinear`](@ref ComposableRecurrences.islinear) declares.
 Each call then builds that matrix from `forward!` on the basis vectors,
 
 ```math
@@ -70,5 +73,5 @@ r = Recurrence([0.5, 0.5]; coupling = Mixing(K))
 r(1.0; history = ones(2, 2), stop = 4)
 ```
 
-A `forward!` written as a matrix product then has a gradient close to the built-in coupling's.
-One written as scalar loops, or a coupling that is not linear or changes in time, needs a `pullback!` to be fast.
+The gradient of a declared linear coupling costs about as much as that of the built-in dense coupling.
+A coupling that is not linear, or that changes in time, takes the rule only with a `pullback!`.
