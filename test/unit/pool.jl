@@ -308,7 +308,8 @@ end
     CR._init!(d, s, ones(2, 2), 2)
     @test s == [90.0, 45.0, 0.0, 0.0]
     r = Recurrence([0.5]; modifiers = (d,))
-    _, st = r(0.0; history = ones(2, 1), start = 3, stop = 3, record = CR.Resume())
+    rec = CR.Resume()
+    _, st = r(0.0; history = ones(2, 1), start = 3, stop = 3, record = rec)
     @test st.states[1] == [80.0, 40.0, 0.0, 0.0]
 end
 

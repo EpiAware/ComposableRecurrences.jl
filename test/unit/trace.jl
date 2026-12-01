@@ -120,9 +120,9 @@ end
     # Neither has a trace method of its own: its trace is its state.
     for m in pieces
         @test CR._trace_is_state(m)
-        A = Any
-        @test !hasmethod(CR.forward!, Tuple{typeof(m), CR.Trace, A, A, A, A, A, A})
-        @test !hasmethod(CR.pullback!, Tuple{A, typeof(m), CR.Trace, A, A, A})
+        A, M = Any, typeof(m)
+        @test !hasmethod(CR.forward!, Tuple{M, CR.Trace, A, A, A, A, A, A})
+        @test !hasmethod(CR.pullback!, Tuple{A, M, CR.Trace, A, A, A})
     end
     @test !CR._trace_is_state(CR.Depletion(100.0))
 end

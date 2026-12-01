@@ -833,8 +833,9 @@ end
         end
     end
     # A pure step's `init`, here reading the history, reverses on the
-    # device and takes the rule; every cotangent, the history's too, is the
-    # host's.
+    # device and takes the rule, with a scalar parameter and with one held
+    # as a device array per stratum, per time or both; every cotangent, the
+    # history's and the parameter's too, is the host's.
     function all_cotangents(op, args)
         y, cache = CR._run_forward(op, args...)
         W = cos.(0.1 .* reshape(1:length(y), size(y)))
@@ -846,9 +847,16 @@ end
         host(a) = a isa AbstractArray ? Array(a) : a
         return Array(y), map(host, grads.args), piece
     end
-    for S in (4, CR._KERNEL_BLOCKS + 1)
-        (op0, args0) = modified_case((DevStart(50.0),), S, false)
-        (op1, args1) = modified_case((DevStart(50.0),), S, true)
+    Adapt.adapt_structure(to, m::DevStart) = DevStart(adapt(to, m.N))
+    starts(S) = (
+        DevStart(50.0),
+        DevStart(PerStratum(collect(range(40.0, 60.0; length = S)))),
+        DevStart(TimeVarying(collect(range(40.0, 60.0; length = T)))),
+        DevStart(TimeVarying(PerStratum(50 .+ weights(S)))),
+    )
+    for S in (4, CR._KERNEL_BLOCKS + 1), m in starts(S)
+        (op0, args0) = modified_case((m,), S, false)
+        (op1, args1) = modified_case((m,), S, true)
         @test inferred_route(op1, args1...) === Val(:rule)
         y0, ḡ0, p̄0 = all_cotangents(op0, args0)
         y1, ḡ1, p̄1 = all_cotangents(op1, args1)
