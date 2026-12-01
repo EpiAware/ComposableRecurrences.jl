@@ -17,7 +17,8 @@
             foreach(l -> println(io, "# ", l), meta)
             println(io, join(COLUMNS, '\t'))
             for ((case, arm), t) in cells
-                row = (case, "T200_L20_S1", target, arm, "ok", t, 1.1 * t)
+                status = isnan(t) ? "error" : "ok"
+                row = (case, "T200_L20_S1", target, arm, status, t, 1.1 * t)
                 println(io, join(row, '\t'))
             end
         end
@@ -39,12 +40,16 @@ end
     jitter = [(1.0, 1.03), (1.02, 0.99), (0.98, 1.01)]
     mixed = [1.3, 0.75, 1.3]
     cases = ["slow", "fast", "flat", "mixed", "other"]
+    broken = ("broken", "rule") => 1000.0
     for (r, (j1, j2)) in enumerate(jitter)
         base(j) = Dict(
-            ((c, arm) => 1000.0 * j * (arm == "loop" ? 2 : 1))
-                for c in cases for arm in ("rule", "loop")
+            broken, (
+                ((c, arm) => 1000.0 * j * (arm == "loop" ? 2 : 1))
+                    for c in cases for arm in ("rule", "loop")
+            )...
         )
         cand = base(1.0)
+        cand[("broken", "rule")] = NaN
         cand[("slow", "rule")] *= 1.3
         cand[("fast", "rule")] /= 1.3
         cand[("flat", "rule")] *= 1.01
@@ -72,10 +77,19 @@ end
     # half, and by more than the band, where the candidate did not change.
     @test verdict("arms", "other", "loop") == "faster"
     @test verdict("arms", "flat", "loop") == "faster"
-    report = read(joinpath(out, "REPORT.md"), String)
-    @test occursin("10 cells, 1 faster, 1 slower, 8 within noise", report)
-    slow = r"\| primal \| slow \| T200_L20_S1 \| rule \| 1\.[23]"
-    @test occursin(slow, report)
+    # A cell that failed in the candidate, or in one base run, has no
+    # ratio for that round and so no row; the rest keep theirs.
+    count_of(v) = count(r -> r[1] == "revisions" && r[end] == v, rows)
+    @test (count_of("faster"), count_of("slower"), count_of("same")) ==
+        (1, 1, 8)
+    slow = only(
+        r for r in rows
+            if r[1] == "revisions" && r[3] == "slow" && r[5] == "rule"
+    )
+    @test 1.25 < parse(Float64, slow[6]) < 1.35
+    @test parse(Float64, slow[7]) < 1.05
+    @test !any(r -> r[3] == "broken", rows)
+    @test isfile(joinpath(out, "REPORT.md"))
 end
 
 @testitem "Benchmarks: the history page holds a saved run and its band" setup = [

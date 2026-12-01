@@ -472,33 +472,26 @@ The routes are
   [`ComposableRecurrences.NoAdjoint`](@ref)`(r)`, without the rule.
 
 Each is timed through `backend` on host arrays.
-The first two are also timed as the rule's own forward and reverse pass,
-which is what a backend calls, on host arrays and on each device in
-`devices`.
-A device compiler's own cost is not part of a time on `JLArray`s, which
-run device code on the host.
+The first two are also timed as the rule's own forward and reverse pass on
+host arrays and on each device in `devices`, a NamedTuple of functions
+that move an operator or an array, such as
+`(; JLArray = a -> adapt(JLArray, a))`.
+`JLArray`s run device code on the host, so their times leave out a device
+compiler's cost.
 
-Before any time is taken, each `step_pullback` is checked with the `step`
-component of [`ComposableRecurrences.PieceInterface`](@ref),
+No time is reported for a wrong rule: three checks run first, and a failed
+one throws.
+Each `step_pullback` passes the `step` component of
+[`ComposableRecurrences.PieceInterface`](@ref) at the first outputs and the
+starting state.
 [`ComposableRecurrences.test_adjoint`](@ref) runs where `backend` has a
-method, and the gradients of the routes are compared at `rtol`.
-A failed check throws, so no time is reported for a wrong rule.
+method.
+The gradients of the routes agree at `rtol`.
 
 The method comes from a package extension: load `ADTypes`,
 `DifferentiationInterface` and the backend's package.
-
-# Arguments
-- `backend`: an ADTypes backend, such as `AutoMooncake(; config = nothing)`.
-- `r`: the recurrence holding the modifiers.
-- `x`: its input.
-
-# Keyword arguments
-- `history`: the history `r` is called with.
-- `devices`: a NamedTuple of functions that move an operator or an array
-  to a device, by name, such as `(; JLArray = a -> adapt(JLArray, a))`.
-- `seconds`: the time spent on each row; the fastest call is kept.
-- `rtol`: the tolerance of the comparison of the routes' gradients.
-- `io`: where the table is printed, or `nothing`.
+Each row spends `seconds` and keeps its fastest call, and the table is
+printed to `io` unless it is `nothing`.
 
 # Returns
 A vector of rows `(; route, array, via, time_ns, allocs, bytes)`, where

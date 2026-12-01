@@ -7,7 +7,7 @@ using ComposableRecurrences: ComposableRecurrences as CR, Init, NoAdjoint,
     PieceInterface, Recurrence, Run, Step
 import DifferentiationInterface as DI
 using Interfaces: Interfaces
-using LinearAlgebra: dot
+using LinearAlgebra: dot, norm
 
 # A pure step with its `step_pullback` hidden: the wrapper has none, so the
 # rule takes the local derivative, and it reads and adds the wrapped
@@ -45,7 +45,8 @@ _weights(y) = cos.(0.37 .* reshape(1:length(y), size(y)))
 # == Timing ==
 
 # The fastest of the calls of `f` that fit in `seconds`, at least three, as
-# its time in nanoseconds with the allocations and bytes of that call.
+# its time in nanoseconds with the allocations and bytes of that call. The
+# counts are of what the call allocates, whether or not a collection ran.
 function _fastest(f::F, seconds) where {F}
     f()
     best = @timed f()
@@ -85,7 +86,9 @@ end
 # == The checks ==
 
 # The `step` component of `PieceInterface` on each step with a
-# `step_pullback`, at the first values and the starting state of the run.
+# `step_pullback`, at one point: the outputs of the first time as the
+# values, and the starting state. The values a step sees in the run are
+# covered by the comparison of the routes' gradients.
 function _check_steps(r, y, history)
     S = ndims(y) == 1 ? 1 : size(y, 1)
     v = collect(vec(selectdim(reshape(y, S, :), 2, 1)))
@@ -121,15 +124,21 @@ function _leaves(x)
     return n == 0 ? Float64[] : _leaves(ntuple(i -> getfield(x, i), n))
 end
 
+# The gradients agree relative to the largest entry of the reference: an
+# absolute tolerance would pass a wrong cotangent that is small.
 function _agree(name, a, b, rtol)
-    isapprox(a, b; rtol, atol = rtol) || throw(
+    atol = rtol * norm(b, Inf)
+    length(a) == length(b) && isapprox(a, b; rtol, atol, norm = _inf) ||
+        throw(
         ArgumentError(
             "the gradient by $name differs from the local derivative's " *
-                "beyond rtol = $rtol: no times are reported"
+                "by $(_gap(a, b)) at rtol = $rtol: no times are reported"
         )
     )
     return nothing
 end
+_inf(x) = norm(x, Inf)
+_gap(a, b) = length(a) == length(b) ? _inf(a .- b) : "its length"
 
 # The backend's own rule tester, where it has a method.
 function _test_adjoint(backend, r, x, history)
@@ -186,6 +195,9 @@ function CR.gradient_routes(
     routes = _routes(r)
     _check_steps(r, y, history)
     _test_adjoint(backend, r, x, history)
+    haskey(devices, :Array) && throw(
+        ArgumentError("`devices` cannot name `Array`, which is the host")
+    )
     rows = _backend_rows(backend, routes, r, x, history, w, seconds, rtol)
     for (array, move) in pairs((; Array = identity, devices...))
         append!(

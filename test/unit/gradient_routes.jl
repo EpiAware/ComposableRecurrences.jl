@@ -83,8 +83,19 @@ end
     io = IOBuffer()
     routes(Smooth(0.6), x; io)
     table = String(take!(io))
-    @test occursin("route", table) && occursin("plain AD", table)
-    @test count(==('\n'), table) == 6
+    lines = split(strip(table), '\n')
+    @test split(first(lines)) ==
+        ["route", "array", "via", "time", "(µs)", "allocs", "bytes"]
+    @test [join(split(l)[1:(end - 3)], ' ') for l in lines[2:end]] == [
+        "step_pullback Array AutoMooncake",
+        "local derivative Array AutoMooncake", "plain AD Array AutoMooncake",
+        "step_pullback Array rule passes",
+        "local derivative Array rule passes",
+    ]
+    # The host rows cannot be replaced by a device called `Array`.
+    @test_throws "cannot name `Array`" routes(
+        Smooth(0.6), x; devices = (; Array = identity)
+    )
 end
 
 @testitem "gradient_routes: device rows run the rule's passes" setup = [
