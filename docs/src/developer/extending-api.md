@@ -1,52 +1,41 @@
 # [Extension API](@id overview-extending)
 
-Every name for a new type, with the arguments of each role; the [easy path](@ref extending) shows them in use.
+Every name for a new type; the [easy path](@ref extending) shows them in use.
 
 ## [The pure step](@id extending-pure-step)
 
-A modifier that acts on each stratum, or each group of strata, is three pure functions, of which only the first is needed.
+A modifier that acts on each stratum, or each group of strata, is four pure functions, of which only the first is needed.
 
 | Function | What it returns |
 |:--|:--|
 | [`step(m, θ, v, s)`](@ref ComposableRecurrences.step) | the new value and state `(v′, s′)` |
 | [`init(m, θ, history)`](@ref ComposableRecurrences.init) | the starting state; zero without a method |
 | [`step_pullback(m, θ, v, s, v̄′, s̄′)`](@ref ComposableRecurrences.step_pullback) | the cotangents `(v̄, s̄, θ̄)`; the forward-mode pass without a method |
+| [`trace(m, θ, v, s, v′, s′)`](@ref ComposableRecurrences.trace) | the values to record, as a tuple; the state after the step without a method |
 
 `θ` is a named tuple of the modifier's fields, each parameter read at the stratum, or group, and time.
+`init` gets `θ` read at the call's first time, its `start`, and the stratum's history as a vector.
 `v` and `s` are scalars, tuples for a modifier with [`blocks`](@ref ComposableRecurrences.blocks), and `s` is `nothing` for a modifier declared [`isstateless`](@ref ComposableRecurrences.isstateless).
-The operator derives the modifier's `Step()` and `Init()` roles, so it needs no `forward!`.
+`θ̄` is a named tuple of the parameters' cotangents, named as in `θ`.
+Every argument after the modifier is untyped: a call with a modifier whose `step` types them is an error.
+The operator runs these functions in every loop, so the type needs no `forward!`.
+A [depletion form](@ref extending-form) is a `step` and an optional `step_pullback`, with the population in `θ.N`.
 
-## [Roles](@id extending-roles)
+## [Roles](@id extending-api-roles)
 
-A role is one job a new type can do, named by a type with no fields.
-A new type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) method for each role it has, and may add a [`pullback!`](@ref ComposableRecurrences.pullback!) for each.
-The role is the second argument of `forward!` and the third of `pullback!`, and selects the method by dispatch.
+A role is one job of a coupling or of a whole-step modifier, a modifier whose `blocks` is `nothing`, named by a type with no fields.
+The type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) method for each role, and may add a [`pullback!`](@ref ComposableRecurrences.pullback!) for each.
+[The roles](@ref extending-roles) gives their arguments and the fields of `grads`.
 
-- [`Step()`](@ref ComposableRecurrences.Step) computes one step.
-- [`Init()`](@ref ComposableRecurrences.Init) computes the starting state.
-- [`Pressure()`](@ref ComposableRecurrences.Pressure) is a coupling's mixing.
-- [`Trace()`](@ref ComposableRecurrences.Trace) is a modifier's record.
-- [`Local()`](@ref ComposableRecurrences.Local) is a map's own derivative rule; [Local rules for maps](@ref extending-local-rules) gives its arguments.
-
-Both methods write their outputs in place and return `nothing`, and a method that returns anything else is an error.
+| Role | Job | Page |
+|:--|:--|:--|
+| [`Step()`](@ref ComposableRecurrences.Step) | a whole-step modifier's step | [The roles](@ref extending-roles) |
+| [`Init()`](@ref ComposableRecurrences.Init) | a whole-step modifier's starting state | [The roles](@ref extending-roles) |
+| [`Trace()`](@ref ComposableRecurrences.Trace) | a whole-step modifier's record | [The roles](@ref extending-roles) |
+| [`Pressure()`](@ref ComposableRecurrences.Pressure) | a coupling's mixing, `forward!(C, Pressure(), q, p, t)`, and `pullback!(grads, C, Pressure(), nothing, p, t)` | [Couplings](@ref extending-coupling) |
+| [`Local()`](@ref ComposableRecurrences.Local) | a map's own derivative rule | [Local rules for maps](@ref extending-local-rules) |
 
 `Pressure()` and `Trace()` are also markers a call's `record` takes, for the pressure of each step and the modifiers' records, beside [`Resume()`](@ref ComposableRecurrences.Resume) for the [`State`](@ref ComposableRecurrences.State) to resume from.
-`pullback!` receives the named tuple `grads`.
-Its field `grads.piece` is the mirror, the cotangents of the type's own fields, laid out as [The gradient mirror](@ref extending-mirror) gives.
-Its other fields hold the cotangents of the role's arguments.
-
-| Type | `forward!` | `pullback!` | `grads` |
-|---|---|---|---|
-| modifier step | `forward!(m, Step(), v, s, t)` updates `v` and `s` | `pullback!(grads, m, Step(), v, s, t)` | the mirror; `v` and `s` hold the cotangents of `v′` and `s′`; overwrite them with those of `v` and `s` |
-| initial state | `forward!(m, Init(), s, history)` writes `s` | `pullback!(grads, m, Init(), s, history)` | the mirror; `s` holds the cotangent of `s`; add into `history`, which may be `nothing` |
-| coupling | `forward!(C, Pressure(), q, p, t)` writes `q` | `pullback!(grads, C, Pressure(), q, p, t)`, with `q === nothing` | the mirror; `q` holds the cotangent of `q`; add into `p` |
-
-The rows for a [blockwise step](@ref extending-blockwise), a [trace](@ref extending-trace-own) and a [form](@ref extending-form-pullback) are on their pages; the arguments mean the same in every role:
-
-- `t` is the absolute time, counted from 1 as `start` and `stop` are.
-- `v` holds one value per [stratum](@ref explanation-step), indexed by stratum, and `s` is the modifier's state after the previous step, with [`nstate`](@ref ComposableRecurrences.nstate) entries.
-- `history` is the call's `history` as given: a vector for one series, else strata × time.
-  Without an `Init` method the state starts at zero, and no `Init` pullback is needed.
 
 ## [Names](@id extending-names)
 
@@ -67,19 +56,20 @@ The rows for a [blockwise step](@ref extending-blockwise), a [trace](@ref extend
 
 ## [Checking your type](@id overview-gradients)
 
-`PieceInterface` takes one `Arguments` per role the type has, each holding the type, the role and the arguments after the role:
+`PieceInterface` takes one `Arguments` per role the type has, each holding the type, the role and the arguments after the role, on whole vectors:
 
 - `(s, history)` for `Init()`;
-- `(v, s, t)`, with vectors, for a modifier's `Step()`;
+- `(v, s, t)` for a modifier's `Step()`;
+- `(v, s, N)`, with a float `N`, for a depletion form's `Step()`;
 - `(q, p, t)` for `Pressure()`;
-- `(v, s, N)`, with a float `N`, for a depletion form;
-- `(r, v, s, v′, s′, t)` for `Trace()`, with `r` as [Traces](@ref extending-trace-own) gives.
-  A blockwise group takes `g` after `t`, and its arguments are tuples of `Ref`s.
+- `(r, v, s, v′, s′, t)` for `Trace()`, with `r` a vector of `ntrace(m, S)` entries.
 
-It also checks that the rule finds any `pullback!` the type has.
-The optional checks are `:pointwise` and `:nstate` for a pointwise step and the state length, `:blocks` for a blockwise step, `:pullback` and `:step`.
-The `:pullback` check compares each `pullback!` for `Step()` or `Pressure()` with the ForwardDiff Jacobian of `forward!` on the same inputs.
-The `:step` check asks that a pure step's result type is inferred and that it reads its parameters from `θ`, and compares its `step_pullback` with the forward-mode pass.
+A modifier written as a pure step is checked through the same roles: its `Step()` runs `step` at each stratum or group, and its `Init()` runs `init`.
+The test also checks that the rule finds any `pullback!` the type has.
+The optional checks are `:nstate`, `:stateless`, `:pullback` and `:step`.
+The `:nstate` check compares the state length with `nstate`, and the `:stateless` check asks that a modifier declared `isstateless` leaves its state unchanged.
+The `:pullback` check compares the pullback the rule takes for `Step()` or `Pressure()` with the ForwardDiff Jacobian of the step on the same inputs.
+The `:step` check asks that each `step`, `init`, `step_pullback` and `trace` method takes its arguments after the modifier untyped, that the step's result type is inferred and that it reads its parameters from `θ`, and compares its `step_pullback` with the forward-mode pass.
 
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by automatic differentiation instead of its [rule](@ref adjoints-backends), so its gradient checks the rule's and timing both compares their cost.
 
