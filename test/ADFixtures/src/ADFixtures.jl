@@ -375,6 +375,33 @@ function _scalar_field_mixed(w, θ)
     return sum(WS .* log.(y))
 end
 
+"""
+Smoothing of the value, with a saturation a flag switches on and an integer
+scale: fields that are not floats beside fields that are.
+"""
+struct MixedFields{A, K}
+    a::A
+    flag::Bool
+    n::Int
+    κ::K
+end
+if PURE_STEP
+    ComposableRecurrences.init(::MixedFields, θ, history) = last(history)
+    function ComposableRecurrences.step(m::MixedFields, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        y = m.flag ? s′ * θ.κ / (θ.κ + s′) : s′
+        return m.n * y, s′
+    end
+end
+@pointwise MixedFields
+function _mixed_fields(w, θ)
+    a, κ, logR = θ[1], θ[2], _unpack(view(θ, 3:length(θ)), (S, T))[1]
+    m = MixedFields(a, true, 2, κ)
+    r = Recurrence(G0; coupling = K0, modifiers = (m,))
+    y = w(r)(exp.(logR); history = fill(5.0, S, L))
+    return sum(WS .* log.(y))
+end
+
 # A scalar modifier field next to a modifier with an array field, under the
 # default coupling: the operator holds both floats and arrays.
 function _array_and_scalar_fields(w, θ)
@@ -1826,6 +1853,10 @@ const _SCENARIOS = [
     (
         "Recurrence modifier chosen at run time", _chosen_at_run_time,
         () -> _flat(fill(log(5.0), S, L), LOGR),
+    ),
+    (
+        "Recurrence modifier with Bool and Int fields beside floats",
+        _mixed_fields, () -> _flat([0.4, 30.0], 0.3 .+ LOGR),
     ),
     (
         "Recurrence scalar modifier field, mixed eltypes", _scalar_field_mixed,
@@ -3333,6 +3364,8 @@ end
 # entry per step came together.
 _REQUIRES["Recurrence user coupling without a pullback"] = (:_local_pressure!,)
 _REQUIRES["Recurrence user coupling across 30 strata"] = (:_local_pressure!,)
+_REQUIRES["Recurrence modifier with Bool and Int fields beside floats"] =
+    (:step_pullback,)
 _REQUIRES["Recurrence pointwise modifier with an Init without a pullback"] =
     (:_init_strata_back!,)
 _REQUIRES["Recurrence per-stratum modifier without a pullback"] = (:_EntryParam,)
