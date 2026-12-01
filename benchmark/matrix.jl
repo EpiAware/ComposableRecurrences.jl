@@ -158,7 +158,8 @@ function metadata(opts, target)
         "label" => isempty(opts["label"]) ? git_rev()[1:min(end, 8)] : opts["label"],
         "rev" => git_rev(), "tier" => opts["tier"], "target" => target,
         "julia" => string(VERSION), "threads" => string(Threads.nthreads()),
-        "host" => gethostname(), "started" => string(now()),
+        "host" => gethostname(), "cpu" => first(Sys.cpu_info()).model,
+        "started" => string(now()),
         "load_start" => loadavg(),
     ]
 end

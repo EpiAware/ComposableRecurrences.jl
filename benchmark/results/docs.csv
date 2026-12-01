@@ -39,18 +39,6 @@ naive vs package,T200_L20_S3,plain AD,Enzyme reverse,ok,204.53,178.18,554,2.627,
 naive vs package,T200_L20_S3,hand loop,Enzyme reverse,ok,269.94,243.87,51,3.468,1.2887010358945072e-15,ForwardDiff,d41af96e,true,overview
 naive vs package,T200_L20_S3,hand loop (window copies),Enzyme reverse,error,,,,,,,d41af96e,true,overview
 naive vs package,T200_L20_S3,accumulate,Enzyme reverse,error,,,,,,,d41af96e,true,overview
-custom modifier,T100_L6_S1,plain AD,Mooncake reverse,ok,29.93,26.81,97,1.741,1.0337551992977053e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T100_L6_S1,forward only,Mooncake reverse,ok,17.19,15.55,113,1.000,1.1814345134830918e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T100_L6_S1,with pullback!,Mooncake reverse,ok,16.52,13.81,106,0.961,1.845991427317331e-15,ForwardDiff,d41af96e,true,custom_modifier_pullback
-custom modifier,T100_L6_S1,plain AD,Enzyme reverse,ok,8.21,7.46,38,1.153,1.7721517702246377e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T100_L6_S1,forward only,Enzyme reverse,ok,7.12,6.25,40,1.000,1.6244724560392512e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T100_L6_S1,with pullback!,Enzyme reverse,ok,5.92,5.07,38,0.832,1.5506327989465581e-15,ForwardDiff,d41af96e,true,custom_modifier_pullback
-custom modifier,T200_L20_S1,plain AD,Mooncake reverse,ok,92.10,84.14,97,2.173,1.7148351362015327e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T200_L20_S1,forward only,Mooncake reverse,ok,42.38,24.08,113,1.000,1.7148351362015327e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T200_L20_S1,with pullback!,Mooncake reverse,ok,41.92,23.60,106,0.989,2.082299808244718e-15,ForwardDiff,d41af96e,true,custom_modifier_pullback
-custom modifier,T200_L20_S1,plain AD,Enzyme reverse,ok,18.45,17.18,38,1.295,1.837323360215928e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T200_L20_S1,forward only,Enzyme reverse,ok,14.24,12.59,40,1.000,1.5923469121871377e-15,ForwardDiff,d41af96e,true,custom_modifier
-custom modifier,T200_L20_S1,with pullback!,Enzyme reverse,ok,12.66,10.63,38,0.889,2.082299808244718e-15,ForwardDiff,d41af96e,true,custom_modifier_pullback
 backend renewal,T200_L20_S1,ComposableRecurrences,primal,ok,7.91,7.52,13,1.000,,,d41af96e,false,bvd_renewal
 backend renewal,T200_L20_S1,hand loop,primal,ok,10.12,9.16,22,1.279,,,d41af96e,false,bvd_renewal
 backend renewal,T200_L20_S1,ComposableRecurrences,ForwardDiff,ok,898.88,775.86,360,1.000,0.0,ForwardDiff,d41af96e,true,bvd_renewal

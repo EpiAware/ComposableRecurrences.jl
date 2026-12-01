@@ -1,12 +1,16 @@
-# A user-written modifier, timed by the benchmark matrix (cases
-# `custom_modifier` and `custom_modifier_pullback`) to compare the local
-# derivative with a hand-written `step_pullback`.
+# User-written modifiers, timed by the benchmark matrix to compare the
+# routes of a gradient: plain AD of the operator, the rule with the local
+# derivative of `step`, the rule with a hand-written `step_pullback`, and
+# the package's own rule for the same computation. The Performance page of
+# "Writing new types" reports these timings from
+# `benchmark/results/extension.csv`.
 #
-# Saturation caps each value smoothly at `κ`: `y = v κ / (κ + v)`. It is
-# pointwise and keeps no state. `Saturation` implements `step` only, so the
-# rule takes its local derivative; `SaturationPullback` is the same modifier
-# with a hand-written `step_pullback`. The Performance section of "Writing
-# new types" reports these timings.
+# `Draw` is a user copy of the built-in hazard depletion, a step with state
+# that calls `exp` and `expm1` (cases `user_depletion` and
+# `user_depletion_pullback`, beside the built-in `renewal_depletion`).
+# `Saturation` caps each value at `κ`, `y = v κ / (κ + v)`, and keeps no
+# state (cases `custom_modifier` and `custom_modifier_pullback`). Each has a
+# twin with a hand-written `step_pullback`.
 using ComposableRecurrences
 using ComposableRecurrences: ComposableRecurrences as CR
 
@@ -31,3 +35,5 @@ function CR.step_pullback(::SaturationPullback, θ, v, s, v̄′, s̄′)
     d = inv(θ.κ + v)^2
     return v̄′ * θ.κ^2 * d, nothing, (; κ = v̄′ * v^2 * d)
 end
+
+include(joinpath(@__DIR__, "docs_draw.jl"))
