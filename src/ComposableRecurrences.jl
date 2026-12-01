@@ -105,7 +105,7 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
     Parallel, Device, EXECUTOR, param, add_param!, Direct, FFTMethod,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
-    window_sums, Trace, ntrace, trace_rows, add_cotangent!, param_rows,
+    window_sums, Trace, Resume, ntrace, trace_rows, add_cotangent!, param_rows,
     kernel_weights, Increments, Normalised, growth_rate, step, init,
     step_pullback
 
@@ -122,7 +122,7 @@ include("interface/duals.jl")
 include("interface/roles.jl")
 # The pure step: `step`, `init` and `step_pullback`.
 include("interface/canonical.jl")
-# The trace role: what a call with `record = (:trace,)` records per modifier.
+# The trace role: what a call with `record = Trace()` records per modifier.
 include("interface/trace.jl")
 # `PieceInterface` and its checks; each type declares it beside its methods.
 include("interface/declarations.jl")

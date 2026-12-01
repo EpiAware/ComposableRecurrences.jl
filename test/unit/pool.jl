@@ -115,7 +115,7 @@ end
     )
     r = Recurrence(g; modifiers = (d,))
     for stop in (1, 7, 20, 40)
-        y, st = r(R; history = h, stop, record = (:state,))
+        y, st = r(R; history = h, stop, record = CR.Resume())
         pools = only(st.states)
         @test sum(pools) + sum(y) ≈ N - sum(h)
     end
@@ -298,7 +298,7 @@ end
         )
         r = run(p)
         @test eltype(@inferred r(R; history = h)) == Float32
-        y, st = r(R; history = h, stop = 10, record = (:state,))
+        y, st = r(R; history = h, stop = 10, record = CR.Resume())
         @test eltype(y) == Float32
         @test eltype(r(R; state = st)) == Float32
     end

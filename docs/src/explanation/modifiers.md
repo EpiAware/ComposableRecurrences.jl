@@ -4,7 +4,7 @@ Modifiers change each step's value of a recurrence, in order, each with its own 
 
 ```@example modifiers
 using ComposableRecurrences
-using ComposableRecurrences: Depletion, Floor, Transform
+using ComposableRecurrences: Depletion, Floor, Transform, Resume
 ```
 
 ## [Built-in modifiers](@id explanation-builtin-modifiers)
@@ -116,7 +116,7 @@ It is carried in the [`State`](@ref ComposableRecurrences.State) a call returns,
 
 ```@example modifiers
 r = Recurrence(k; modifiers = (pool(100.0),))
-y, state = r(gain; history = seed, record = (:state,))
+y, state = r(gain; history = seed, record = Resume())
 state.states
 ```
 
@@ -188,8 +188,8 @@ split = CR.Allocate(
     trace_imports = Val(true)
 )
 r = Recurrence([1.0]; modifiers = (; split))
-out = r(ones(3, 1); history = [3.0; 1.0; 1.0;;], record = (:split,))
-round.(out.trace.modifiers.split.imports; digits = 3)
+out = r(ones(3, 1); history = [3.0; 1.0; 1.0;;], record = CR.Trace())
+round.(out.trace.split.imports; digits = 3)
 
 # output
 
@@ -336,8 +336,8 @@ ward = CR.Depletion(
     CR.Flow(:confirmed => 0, 0.1); pools = (:suspected, :confirmed)
 )
 admitted = [fill(10.0, 1, 4); zeros(1, 4)]
-r = Recurrence([1.0]; modifiers = (ward,))
-y = r(; history = zeros(2, 1), add = admitted)
+r = Recurrence(; modifiers = (ward,))
+y = r(; add = admitted)
 round.(y; digits = 3)
 
 # output

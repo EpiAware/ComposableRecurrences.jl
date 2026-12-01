@@ -611,9 +611,11 @@ end
     @test CR.ntrace(StatelessScale(a), S) == 0
     plain = Recurrence([0.4, 0.3]; modifiers = (Scale(a),))
     declared = Recurrence([0.4, 0.3]; modifiers = (StatelessScale(a),))
-    out = declared(R; history = h, record = (:trace,))
-    @test size(only(out.trace.modifiers)) == (0, T)
-    @test size(only(plain(R; history = h, record = (:trace,)).trace.modifiers)) ==
+    # A modifier whose state never changes records nothing, so the call
+    # leaves it out of the trace.
+    out = declared(R; history = h, record = CR.Trace())
+    @test out.trace == ()
+    @test size(only(plain(R; history = h, record = CR.Trace()).trace)) ==
         (S, T)
     @test out.y == plain(R; history = h)
     # The reverse pass keeps the starting state, not a record per step.
@@ -1412,7 +1414,7 @@ end
     end
     @test_logs Recurrence([0.2, 0.3]; modifiers = (Mapped(quartered),))
     @test_logs r(ones(4); history = ones(2))
-    @test_logs r(ones(4); history = ones(2), record = (:state,))
+    @test_logs r(ones(4); history = ones(2), record = CR.Resume())
 end
 
 @testitem "Adjoint: cotangent helpers" setup = [AdjointCheck] begin
@@ -1448,8 +1450,8 @@ end
     r = Recurrence([0.2, 0.3])
     n0 = CR._PULLBACK_CALLS[]
     @test NoAdjoint(r)(ones(4); history = ones(2)) == r(ones(4); history = ones(2))
-    y, st = NoAdjoint(r)(ones(4); history = ones(2), record = (:state,))
-    y2, st2 = r(ones(4); history = ones(2), record = (:state,))
+    y, st = NoAdjoint(r)(ones(4); history = ones(2), record = CR.Resume())
+    y2, st2 = r(ones(4); history = ones(2), record = CR.Resume())
     @test y == y2 && st.history == st2.history && st.t == st2.t
     c = Convolution([0.5, 0.5])
     @test NoAdjoint(c)(ones(3)) == c(ones(3))
@@ -1757,7 +1759,7 @@ end
 @testitem "Adjoint: a call with its trace against ForwardDiff" setup = [AdjointCheck] begin
     using ComposableRecurrences
     # The trace's cotangent through the records, for each modifier's own
-    # trace and the default, with `record = (:state,)` too.
+    # trace and the default, with `record = CR.Resume()` too.
     # A pointwise modifier whose state decays and gathers what passes it.
     struct Decay{A}
         a::A

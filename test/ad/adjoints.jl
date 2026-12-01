@@ -1113,7 +1113,7 @@ end
         function (θ)
             R, h = reshape(θ[1:120], 3, 40), reshape(θ[121:126], 3, 2)
             r = NoAdjoint(Recurrence(Pairwise(dense8..., K => [0.3, 0.2])))
-            y1, s = r(R[:, 1:20]; history = h, record = (:state,))
+            y1, s = r(R[:, 1:20]; history = h, record = ComposableRecurrences.Resume())
             y2 = r(R; state = s)
             return sum(abs2, y1) + sum(abs2, y2)
         end
@@ -1201,7 +1201,7 @@ end
 
         mods(b) = (CR.Depletion(pool, CR.Floor()), CR.Transform(+, b))
         op(b) = Recurrence([0.3, 0.2]; modifiers = mods(b))
-        ws(r) = r(R; history = h, stop = 4, record = (:state,))
+        ws(r) = r(R; history = h, stop = 4, record = CR.Resume())
         # The operator built from `b` inside the loss.
         for f in (
                 b -> sum(W .* op(b[1])(R; history = h)),
@@ -1780,18 +1780,18 @@ end
             CR.Depletion(CR.PerStratum(fill(50.0, S))),
         )
         (; y, trace) = Recurrence(g; modifiers = m)(
-            rates(θ); history = h, record = (:trace,)
+            rates(θ); history = h, record = CR.Trace()
         )
-        a = weigh(first(trace.modifiers))
+        a = weigh(first(trace))
         return both ? a + sum(W .* y) : a
     end
     # Allocate with imports, whose state is longer than the strata.
     function allocated(θ)
         m = CR.Allocate(groups, θ[end]; imports = (0.2, P))
         (; y, trace) = Recurrence(g; modifiers = (m,))(
-            rates(θ); history = h, record = (:trace,)
+            rates(θ); history = h, record = CR.Trace()
         )
-        return sum(W .* y) + weigh(first(trace.modifiers))
+        return sum(W .* y) + weigh(only(trace))
     end
     # Depletion's trace alone, so Redistribute's trace has a zero
     # cotangent and Depletion's takes the general pullback.
@@ -1801,15 +1801,15 @@ end
             CR.Depletion(CR.PerStratum(fill(50.0, S))),
         )
         (; trace) = Recurrence(g; modifiers = m)(
-            rates(θ); history = h, record = (:trace,)
+            rates(θ); history = h, record = CR.Trace()
         )
-        return weigh(last(trace.modifiers))
+        return weigh(last(trace))
     end
     # A traced call whose loss reads only `y`, so the trace has no
     # cotangent.
     function output_only(θ)
         r = Recurrence(g; modifiers = (CR.Redistribute(K, θ[end]),))
-        return sum(W .* r(rates(θ); history = h, record = (:trace,)).y)
+        return sum(W .* r(rates(θ); history = h, record = CR.Trace()).y)
     end
     const θ0 = vcat(vec(1.0 .+ 0.1 .* sin.(1:(S * T))), 0.3)
 end
@@ -2696,8 +2696,9 @@ end
             trace_imports = Val(true)
         )
         q = wrap(Recurrence([0.5, 0.3]; modifiers = (; split)))
-        o = q(g; history = h, start = 3, stop = T + 2, record = (:split,))
-        return sum(sum(W .* r) for r in o.trace.modifiers.split) + sum(o.y)
+        rec = ComposableRecurrences.Trace()
+        o = q(g; history = h, start = 3, stop = T + 2, record = rec)
+        return sum(sum(W .* r) for r in o.trace.split) + sum(o.y)
     end
     x = vcat(fill(0.2, 2T + 4), fill(1.2, S * (T + 2)))
     for spill in (nothing, CR.Redistribute(M, 0.3))
@@ -2712,17 +2713,17 @@ end
     end
 end
 
-@testitem "Recurrence: a record of some trace parts against plain AD of the whole trace" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "Recurrence: a record of the pressure or the trace against plain AD of both" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, ForwardDiff, LinearAlgebra
     using ComposableRecurrences: Depletion, Transform, NoAdjoint,
-        _PULLBACK_CALLS
+        Pressure, Trace, _PULLBACK_CALLS
     using ADTypes: AutoMooncake, AutoEnzyme
     import DifferentiationInterface as DI
     import Mooncake, Enzyme
     T = 8
     # The pool's size, the imports and the gain are differentiated through
-    # one part of the trace, recorded alone, against ForwardDiff of plain AD
-    # of the whole trace.
+    # the pressure, the pool's trace or both, each recorded alone, against
+    # ForwardDiff of plain AD of a call that records both.
     function build(θ)
         pool = Depletion(PerStratum(θ[1:2] .* 50))
         rate = reshape(θ[3:(2 + 2T)], 2, T)
@@ -2734,10 +2735,9 @@ end
     end
     gain(θ) = reshape(θ[(3 + 2T):end], 2, T)
     h = ones(2, 2)
-    pressure(tr) = tr.pressure
-    pool(tr) = tr.modifiers.pool
-    force(tr) = tr.force
-    both(tr) = vcat(vec(tr.force), vec(tr.pressure))
+    pressure(run) = run.pressure
+    pool(run) = run.trace.pool
+    both(run) = vcat(vec(run.trace.pool), vec(run.pressure))
     θ = vcat([1.0, 1.2], fill(0.1, 2T), fill(1.1, 2T))
     backends = (
         AutoMooncake(; config = nothing),
@@ -2747,18 +2747,16 @@ end
         ),
     )
     for (record, part) in (
-            (:pressure,) => pressure, (:pool,) => pool, (:force,) => force,
-            (:force, :pressure) => both,
+            Pressure() => pressure, Trace() => pool,
+            (Trace(), Pressure()) => both,
         )
-        f = θ -> sum(
-            abs2, part(build(θ)(gain(θ); history = h, record).trace)
-        )
+        f = θ -> sum(abs2, part(build(θ)(gain(θ); history = h, record)))
         ref = θ -> sum(
             abs2,
             part(
                 NoAdjoint(build(θ))(
-                    gain(θ); history = h, record = (:trace, :force)
-                ).trace
+                    gain(θ); history = h, record = (Pressure(), Trace())
+                )
             )
         )
         expected = ForwardDiff.gradient(ref, θ)
@@ -2767,5 +2765,59 @@ end
             @test DI.gradient(f, b, θ) ≈ expected
             @test _PULLBACK_CALLS[] > n0
         end
+    end
+end
+
+@testitem "Recurrence: a record through a function barrier, without a kernel and with an unbounded share, against the plain forms" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, ForwardDiff
+    using ComposableRecurrences: Depletion, Flow, Share, Truncate, Split,
+        Derived, Pressure, Trace, _PULLBACK_CALLS
+    using ADTypes: AutoMooncake, AutoEnzyme
+    import DifferentiationInterface as DI
+    import Mooncake, Enzyme
+    const T = 8
+    # A ward of two pools with a rate above one, as an unbounded share or
+    # a `Derived` share, carried without a kernel or with the kernel
+    # `[true]`, its pools starting empty.
+    function ward(θ, ::Val{unbounded}) where {unbounded}
+        a = TimeVarying(θ[1:T])
+        κ = θ[T + 1]
+        share(x) = unbounded ? (x, Share(; bounded = false)) :
+            (Derived(identity, x), Share())
+        confirm, leave = share(a), share(κ)
+        return Depletion(
+            Flow(:u => :c, confirm[1]; form = confirm[2]),
+            Flow(:c => 0, leave[1]; form = leave[2]),
+            Flow(0 => :u, TimeVarying(θ[(T + 2):end]); form = Truncate());
+            pools = (:u, :c)
+        )
+    end
+    const pool = ComposableRecurrences.Transform(clamp, 0.0, Inf)
+    # The record reaches the call through a function that is not inlined.
+    @noinline run(r, record) = r(; stop = T, record)
+    function loss(θ, ::Val{bare}, unbounded::Val) where {bare}
+        mods = (; flows = ward(θ, unbounded), pool)
+        r = bare ? Recurrence(; modifiers = mods) :
+            Recurrence([true]; modifiers = mods)
+        out = run(r, (Pressure(), Trace()))
+        return sum(abs2, out.y) + sum(out.trace.flows) +
+            sum(abs2, out.pressure)
+    end
+    θ = vcat(fill(0.3, T), 1.2, fill(2.0, T))
+    @test (@inferred loss(θ, Val(true), Val(true))) ≈
+        loss(θ, Val(false), Val(false))
+    expected = ForwardDiff.gradient(z -> loss(z, Val(false), Val(false)), θ)
+    backends = (
+        AutoMooncake(; config = nothing),
+        AutoEnzyme(;
+            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
+            function_annotation = Enzyme.Duplicated
+        ),
+    )
+    forms = ((Val(true), Val(true)), (Val(true), Val(false)), (Val(false), Val(true)))
+    for b in backends, (bare, unbounded) in forms
+        n0 = _PULLBACK_CALLS[]
+        @test DI.gradient(z -> loss(z, bare, unbounded), b, θ) ≈ expected
+        @test _PULLBACK_CALLS[] > n0
     end
 end

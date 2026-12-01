@@ -69,14 +69,17 @@ the call covers the absolute times `start:stop`:
     each stratum and absolute time.
     A parameter has no length, so give `stop` unless `add` sets it.
   - `history`: the outputs at times `start - h` to `start - 1`, oldest
-    first, length `h` for a single series or `S × h`; zeros when left out.
+    first, length `h` for a single series or `S × h`; zeros when left out,
+    with the strata of a strata × time input, or else of one group of the
+    first modifier whose groups hold more than one value, such as a
+    `Depletion` whose flows move between named pools.
     A number is the one output before `start` of a single stratum.
     The recursion reads the last ``D`` outputs, with ``D`` at least `L`
     and at least the [`ComposableRecurrences.depth`](@ref) of each part,
     and a shorter history is zero-padded.
     A modifier's `Init` sees all of it.
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
-    place of `history`; `record = (:state,)` returns the next one.
+    place of `history`; `record = Resume()` returns the next one.
   - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`,
     or a parameter, as for `gain`.
   - `start`: the first time; `1`, or `state.t` when resuming.
@@ -84,37 +87,27 @@ the call covers the absolute times `start:stop`:
     time-indexed inputs cover it.
   - `stop`: the last time; by default the common length of the
     time-indexed inputs (`gain`, `add`), required without one.
-  - `record`: a tuple of what to return beside the output `y`, which
-    makes the call return a named tuple with fields in the order `y`,
-    `state`, `trace`:
-      - `:state`, the [`ComposableRecurrences.State`](@ref) after the last
-        step;
-      - `:trace`, with `trace.modifiers` holding each modifier's series
-        per step, a [`ComposableRecurrences.ntrace`](@ref) by `T` matrix of
-        its [`ComposableRecurrences.Trace`](@ref) records, and
-        `trace.pressure` the pressure ``K_t p_t`` each step drew against,
-        laid out as `y`, as [`ComposableRecurrences.pressure`](@ref)
-        returns it; both differentiable as the output is.
-        Named modifiers give `trace.modifiers` as a named tuple keyed by
-        their names, and a tuple of modifiers gives a tuple;
-      - `:pressure`, or a modifier's name, for that part of the trace alone,
-        read as above, as `trace.pressure` or `trace.modifiers.name`;
-      - `:force`, for `trace.force`, the value
-        ``\gamma_t \odot K_t p_t + a_t`` of each step before the modifiers,
-        laid out as `y` and differentiable as it is.
-        It is built only when named, so `:trace` alone leaves it empty;
-        record `(:trace, :force)` for both.
-        The parts not named are not built: they come back empty, so the
-        call returns the type a whole trace has, and add no cotangent.
+  - `record`: markers, alone or in a tuple, for what to return beside the
+    output `y`; the call then returns a named tuple with `y` first and a
+    field per marker, in the order `state`, `pressure`, `trace`:
+      - [`Resume()`](@ref ComposableRecurrences.Resume) for `state`, the
+        [`ComposableRecurrences.State`](@ref) after the last step;
+      - [`Pressure()`](@ref ComposableRecurrences.Pressure) for `pressure`,
+        the pressure ``K_t p_t`` each step drew against, laid out as `y`,
+        as [`ComposableRecurrences.pressure`](@ref) returns it;
+      - [`Trace()`](@ref ComposableRecurrences.Trace) for `trace`, each
+        recording modifier's series per step, a
+        [`ComposableRecurrences.ntrace`](@ref) by `T` matrix, keyed by name
+        for named modifiers and in a tuple otherwise; a modifier whose
+        state never changes records nothing and is left out.
+    The parts are differentiable as `y` is, and a part not asked for is
+    neither built nor differentiated.
+    The return type follows from the argument types.
     `record = ()` returns `(; y)`, and without `record` the call returns
     `y`.
-    Pass the tuple as a literal, or in a `Val`, as
-    `record = Val((:trace,))`, where it reaches the call as a variable or
-    the call is compiled from its argument types alone; the return type
-    then infers from the argument types.
   - `include_history`: when `true`, `y` is the history followed by the
-    run, and each trace has zero columns over the history, so the output
-    and the trace share their times; `false` by default.
+    run, and the pressure and each trace have zero columns over the
+    history, so they share the output's times; `false` by default.
     The state is unchanged.
     It needs `history`, not `state`.
 
@@ -132,12 +125,15 @@ package's reverse pass.
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
   [delays](@ref ComposableRecurrences.delay_masses).
+  Without one, `Recurrence(; coupling, modifiers)` carries each stratum's
+  previous value forward, as the kernel `[true]` does: the modifiers and
+  the add input then set how the values change.
 
 # Keyword Arguments
 - `coupling`: how the strata's kernel convolutions mix; `I` by default.
 - `modifiers`: a tuple of modifiers applied after the core of each step,
   or a named tuple, as `modifiers = (; pool, imports)`, whose names key
-  their traces and `record` reads.
+  their traces.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
 - `step`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
@@ -145,6 +141,7 @@ package's reverse pass.
 # Examples
 ```jldoctest
 using ComposableRecurrences
+CR = ComposableRecurrences
 g = [0.6, 0.3, 0.1]                   # weights on lags 1, 2, 3
 K = [0.9 0.1; 0.2 0.8]
 R = fill(1.1, 2, 10)
@@ -157,7 +154,7 @@ h = ones(2, 3)
 whole = r(hcat(h, R); history = h, start = 4, include_history = true)
 
 # Resume from the returned state over the same inputs.
-fit = r(R; history = ones(2, 3), stop = 5, record = (:state,))
+fit = r(R; history = ones(2, 3), stop = 5, record = CR.Resume())
 size(whole), y ≈ hcat(fit.y, r(R; state = fit.state))
 
 # output
@@ -203,28 +200,17 @@ function Recurrence(
     return Recurrence(k, C, Tuple(modifiers), _modifier_names(modifiers))
 end
 
+# Without a kernel each stratum carries its previous value forward.
+Recurrence(; coupling = I, modifiers = ()) = Recurrence([true]; coupling, modifiers)
+
 # A coupling is strata × strata, so a bare third axis can only be time.
 _as_coupling(C) = C
 _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
-# names none. A name cannot be one that `record` reads for another part.
+# names none.
 _modifier_names(modifiers) = Val(nothing)
-function _modifier_names(modifiers::NamedTuple{N}) where {N}
-    foreach(_check_modifier_name, N)
-    return Val(N)
-end
-function _check_modifier_name(name::Symbol)
-    name in _RECORD_PARTS || return nothing
-    throw(
-        ArgumentError(
-            "a modifier cannot be named $(repr(name)), which record reads " *
-                "as $(join(map(repr, _RECORD_PARTS), ", ", " or "))"
-        )
-    )
-end
-# The names `record` reads for the parts of a call other than modifiers.
-const _RECORD_PARTS = (:state, :trace, :pressure, :force)
+_modifier_names(::NamedTuple{N}) where {N} = Val(N)
 # The modifiers' names as a `Val`, `Val(nothing)` when they have none.
 _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 
@@ -294,8 +280,9 @@ _fold(kernel, coupling) = (kernel, coupling)
 # == State ==
 
 @doc raw"""
-The state a [`Recurrence`](@ref) call with `record = (:state,)` returns
-with its output, passed back as `state` to resume.
+The state a [`Recurrence`](@ref) call with
+`record = ComposableRecurrences.Resume()` returns with its output, passed
+back as `state` to resume.
 
 After a call that ended at absolute time ``t_1`` it carries
 
@@ -316,7 +303,7 @@ A call with `state` continues exactly as one call over both ranges would.
 using ComposableRecurrences
 CR = ComposableRecurrences
 r = Recurrence([0.5, 0.5])
-(; state) = r(fill(1.1, 6); history = ones(2), stop = 3, record = (:state,))
+(; state) = r(fill(1.1, 6); history = ones(2), stop = 3, record = CR.Resume())
 state.t, round.(r(fill(1.1, 6); state); digits = 3)
 
 # output
@@ -332,6 +319,42 @@ struct State{H, M, T}
     "The time of the next step."
     t::T
 end
+
+@doc raw"""
+The marker that asks a [`Recurrence`](@ref) call for the
+[`ComposableRecurrences.State`](@ref) to resume from.
+
+A call with `record = Resume()` that ends at time ``t_1`` returns
+`(; y, state)`, with
+
+```math
+\mathrm{state} = \big(\, (y_{t_1 - L + 1}, \dots, y_{t_1}),\ \
+(s^{(1)}_{t_1}, \dots, s^{(m)}_{t_1}),\ \ t_1 + 1 \,\big),
+```
+
+the last outputs, each modifier's state and the next time, as for
+[`ComposableRecurrences.State`](@ref).
+A call with `state` continues from where it ended, as one call over both
+ranges would.
+It sits in a `record` tuple beside [`ComposableRecurrences.Pressure`](@ref)
+and [`ComposableRecurrences.Trace`](@ref).
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+r = Recurrence([0.5, 0.5])
+R = fill(1.1, 6)
+first_half = r(R; history = ones(2), stop = 3, record = CR.Resume())
+rest = r(R; state = first_half.state)
+vcat(first_half.y, rest) ≈ r(R; history = ones(2))
+
+# output
+
+true
+```
+"""
+struct Resume end
 
 # A Primary() kernel reads the column of each value's own time, so a seed of
 # length `m` needs `start > m`. Checked once per call, so out of line.
@@ -760,12 +783,28 @@ end
 # == A call: history, state, records and routing ==
 
 # Without a history the run starts from zeros, with the strata of a
-# strata × time input.
-_empty_history(gain, add) = _empty_history(_layout_like(gain, add))
+# strata × time input, or else as many as the modifiers fix.
+function _empty_history(gain, add, ms)
+    x = _layout_like(gain, add)
+    x isa AbstractMatrix && return _empty_history(x)
+    return _fixed_history(_fixed_strata(ms))
+end
 # The input whose layout, a vector or strata × time, a history takes.
 _layout_like(gain, add) = gain isa AbstractMatrix ? gain : add
 _empty_history(x::AbstractMatrix) = similar(x, Bool, size(x, 1), 0)
 _empty_history(x) = zeros(Bool, 0)
+_fixed_history(::Nothing) = zeros(Bool, 0)
+_fixed_history(::Val{n}) where {n} = zeros(Bool, n, 0)
+# The strata of one group of the first modifier whose groups hold more than
+# one value, such as a `Depletion` whose flows move between named pools, as
+# a `Val`; `nothing` when no modifier fixes them.
+_fixed_strata(::Tuple{}) = nothing
+function _fixed_strata(ms::Tuple)
+    n = _group_values(_blocks(first(ms)))
+    return n === nothing ? _fixed_strata(Base.tail(ms)) : n
+end
+_group_values(::Nothing) = nothing
+_group_values(::Val{B}) where {B} = first(B) > 1 ? Val(first(B)) : nothing
 
 # The first time of a call: the step after the history or the state.
 _start(::Nothing) = 1
@@ -783,12 +822,12 @@ end
 
 # The history, modifier states and first time of a call: seeded from
 # `history`, or resumed from `state`.
-function _resume(history, ::Nothing, start, gain, add)
-    h = history === nothing ? _empty_history(gain, add) :
+function _resume(history, ::Nothing, start, gain, add, ms)
+    h = history === nothing ? _empty_history(gain, add, ms) :
         _seed_history(history, _layout_like(gain, add))
     return h, nothing, start
 end
-function _resume(history, state::State, start, gain, add)
+function _resume(history, state::State, start, gain, add, ms)
     history === nothing || throw(
         ArgumentError(
             "pass history (a seed) or state (to resume), not both; got " *
@@ -826,28 +865,27 @@ Base.@constprop :aggressive @inline function _invoke(
     )
     include_history && _check_joinable(state)
     args = _run_args(r, gain, history, state, add, start)
-    names = _names(r)
-    rec = _record(record, names)
-    traced, stated = _tracing(rec, names), _recording(rec, Val(:state))
-    sel = _selection(rec, names, Val(length(r.modifiers)))
-    return _routed(
-        traced, stated, rec, r, route, args, stop, sel, include_history
-    )
+    rec = _record(record)
+    return _routed(rec, r, route, args, stop, include_history)
 end
-# One call over both flags, so that a rule derived from types alone splits.
+# One call over the flags, so that a rule derived from types alone splits.
 # Inlined, as `_run_args` is, so a backend that differentiates the call
 # builds no shadow of the argument tuple. With `joined` the history is
 # joined in front of the output, which the scan writes there itself.
-@inline function _routed(traced, stated, rec, r, route, args, stop, sel, joined)
+@inline function _routed(rec, r, route, args, stop, joined)
+    stated = _wants(Resume, rec)
+    P, Tr = _wants(Pressure, rec), _wants(Trace, rec)
+    traced = _either(P, Tr)
     if _scans(traced, stated, r, args)
         y = _scan_call(route, r, args, stop, joined)
-        return _recorded(rec, traced, stated, y, r)
+        return _recorded(rec, stated, P, Tr, y, r)
     end
+    sel = _selection(P, Tr, Val(length(r.modifiers)))
     op = _call_op(traced, stated, _linear_parts(route, r, args[3]), sel)
     out = adjoint_call(_reroute(route, op), args..., stop)
-    joined || return _recorded(rec, traced, stated, out, r)
+    joined || return _recorded(rec, stated, P, Tr, out, r)
     y = _joined(traced, stated, out, args[3])
-    return _recorded(rec, traced, stated, y, r)
+    return _recorded(rec, stated, P, Tr, y, r)
 end
 
 # == The history in front of the output ==
@@ -874,11 +912,10 @@ function _joined(::Val{true}, ::Val{true}, ((y, state), trace), h)
     return (_join_history(h, y), state), _pad_trace(trace, h)
 end
 # A part the call did not build stays empty.
-function _pad_trace(trace, h)
+function _pad_trace(tr, h)
     m = size(h, ndims(h))
-    modifiers = map(x -> _pad_part(x, m), trace.modifiers)
-    pressure, force = _pad_part(trace.pressure, m), _pad_part(trace.force, m)
-    return (; modifiers, pressure, force)
+    modifiers = map(x -> _pad_part(x, m), tr.modifiers)
+    return (; modifiers, pressure = _pad_part(tr.pressure, m))
 end
 _pad_part(x, m) = size(x, ndims(x)) == 0 ? x : _pad_front(x, m)
 
@@ -926,97 +963,34 @@ function _copy_times!(out::AbstractMatrix, x::AbstractMatrix, o)
     return out
 end
 
-# What a call records beside `y`, checked once: `nothing` unless `record`
-# is given, so that a call without it compiles without its arms. Besides
-# `:state` and `:trace` it may name parts of the trace alone: `:pressure`,
-# `:force`, or a modifier by its name.
-_record(::Nothing, names) = nothing
-Base.@constprop :aggressive function _record(
-        record::Tuple{Vararg{Symbol}}, names
-    )
-    foreach(name -> _check_record(name, names), record)
-    allunique(record) || _duplicate_record(record)
-    return record
-end
-function _record(rec::Val{R}, names) where {R}
-    R isa Tuple{Vararg{Symbol}} || _bad_record(rec)
-    _record(R, names)
-    return rec
-end
-@noinline function _duplicate_record(record)
-    throw(ArgumentError("record names each part once, got $(record)"))
-end
-_record(record, names) = _bad_record(record)
-@noinline function _bad_record(record)
+# The markers a call's `record` takes, alone or in a tuple; `nothing`
+# without `record`, so that a call without it compiles without its arms.
+const _Marker = Union{Resume, Pressure, Trace}
+_record(::Nothing) = nothing
+_record(m::_Marker) = (m,)
+_record(rec::Tuple{Vararg{_Marker}}) = rec
+_record(rec) = _bad_record(rec)
+@noinline function _bad_record(rec)
     throw(
         ArgumentError(
-            "record is a tuple of the names to return beside y, such as " *
-                "(:state,), (:trace,), (:pressure,) or (:state, :trace), or " *
-                "such a tuple in a Val; got $(_describe(record))"
+            "record takes Resume(), Pressure() and Trace(), alone or in a " *
+                "tuple; got $(_describe(rec))"
         )
     )
 end
-function _check_record(name::Symbol, ::Val{N}) where {N}
-    name in _RECORD_PARTS && return true
-    N !== nothing && name in N && return true
-    return _record_error(name, N)
-end
-@noinline function _record_error(name, N)
-    name === :pressures && throw(
-        ArgumentError(
-            "the pressures are a part of the trace: record = (:pressure,) " *
-                "and read trace.pressure"
-        )
-    )
-    known = N === nothing ? "" : ", or a modifier's name, $(join(N, ", "))"
-    throw(
-        ArgumentError(
-            "record names :state, :trace, :pressure or :force$(known); " *
-                "got " *
-                "$(repr(name)). Name the modifiers, as " *
-                "modifiers = (; name = m), to record one modifier's trace"
-        )
-    )
-end
-# The name is a `Val` so that a record in a `Val` answers from the types
-# alone.
-_recording(::Nothing, ::Val) = Val(false)
-# A branch, not `Val(name in rec)`, so that it infers as a two-way union.
-Base.@constprop :aggressive function _recording(rec::Tuple, ::Val{name}) where {name}
-    return name in rec ? Val(true) : Val(false)
-end
-_recording(::Val{R}, ::Val{name}) where {R, name} = Val(name in R)
-# Whether a call records any part of its trace.
-_tracing(::Nothing, names) = Val(false)
-Base.@constprop :aggressive function _tracing(rec::Tuple, names)
-    return _traces_any(rec, names) ? Val(true) : Val(false)
-end
-function _traces_any(rec::Tuple, ::Val{N}) where {N}
-    (:trace in rec || :pressure in rec || :force in rec) && return true
-    N === nothing && return false
-    return any(n -> n in rec, N)
-end
+# Whether `rec` holds a marker of type `M`, read from the types alone.
+_wants(::Type, ::Nothing) = Val(false)
+_wants(::Type, ::Tuple{}) = Val(false)
+_wants(::Type{M}, ::Tuple{M, Vararg}) where {M} = Val(true)
+_wants(::Type{M}, rec::Tuple) where {M} = _wants(M, Base.tail(rec))
+_either(::Val{a}, ::Val{b}) where {a, b} = Val(a | b)
 # The parts of the trace a call builds: a flag for each of its `m`
-# modifiers and one for the pressure, all set for `:trace`, and one for the
-# force, set only when it is named. They are values, so a call returns the
-# same type whichever parts it builds.
-_selection(::Nothing, names, m) = _all_parts(m)
-_selection(::Val{R}, names, m) where {R} = _selection(R, names, m)
-function _selection(rec::Tuple, ::Val{N}, ::Val{m}) where {N, m}
-    force = :force in rec
-    :trace in rec && return (; _all_parts(Val(m))..., force)
-    mods = N === nothing ? ntuple(_ -> false, Val(m)) : map(n -> n in rec, N)
-    return (; modifiers = mods, pressure = :pressure in rec, force)
+# modifiers, set for `Trace()`, and one for the pressure, set for
+# `Pressure()`. A part not built is an empty array of the same type.
+function _selection(::Val{p}, ::Val{t}, ::Val{m}) where {p, t, m}
+    return (; modifiers = ntuple(_ -> t, Val(m)), pressure = p)
 end
-function _all_parts(::Val{m}) where {m}
-    modifiers = ntuple(_ -> true, Val(m))
-    return (; modifiers, pressure = true, force = false)
-end
-# Generated after its helper, so a record in a `Val` answers from the types
-# alone.
-@generated function _tracing(::Val{R}, names::Val) where {R}
-    return :(Val{$(_traces_any(R, names()))}())
-end
+_all_parts(m::Val) = _selection(Val(true), Val(true), m)
 
 # The operator a call routes: the recurrence, with its state, its trace or
 # both in its output.
@@ -1024,40 +998,48 @@ _call_op(::Val{false}, ::Val{false}, r, sel) = r
 _call_op(::Val{true}, ::Val{false}, r, sel) = _WithTrace(r, sel)
 _call_op(::Val{false}, ::Val{true}, r, sel) = _WithState(r)
 _call_op(::Val{true}, ::Val{true}, r, sel) = _WithTrace(_WithState(r), sel)
-# Without `record` the call returns `y`; with it, a named tuple of `y` and
-# what it names, in the order `y`, `state`, `trace`.
-_recorded(::Nothing, traced, stated, y, r) = y
-function _recorded(::Union{Tuple, Val}, ::Val{false}, ::Val{false}, y, r)
-    return (; y)
-end
-function _recorded(
-        ::Union{Tuple, Val}, ::Val{false}, ::Val{true}, (y, state), r
-    )
-    return (; y, state)
-end
-function _recorded(
-        ::Union{Tuple, Val}, ::Val{true}, ::Val{false}, (y, trace), r
-    )
-    return (; y, trace = _user_trace(trace, y, r))
-end
-function _recorded(
-        ::Union{Tuple, Val}, ::Val{true}, ::Val{true}, ((y, state), trace), r
-    )
-    return (; y, state, trace = _user_trace(trace, y, r))
-end
-
-# The trace as a call returns it: each modifier's trace with its rows named
-# (`trace_rows`), and the modifiers keyed by their names when they have
-# them. A part the call did not build is empty.
-function _user_trace(trace, y, r)
-    S = _nstrata(y)
-    rows = map((m, x) -> _named_rows(m, x, S), r.modifiers, trace.modifiers)
+# Without `record` the call returns `y`; with it, a flat named tuple of `y`
+# and the parts it asks for, in the order `y`, `state`, `pressure`, `trace`.
+_recorded(::Nothing, stated, P, Tr, out, r) = out
+function _recorded(::Tuple, stated, P, Tr, out, r)
+    y, state, tr = _split(_either(P, Tr), stated, out)
     return (;
-        modifiers = _named(rows, _names(r)), trace.pressure, trace.force,
+        y, _state_part(stated, state)..., _pressure_part(P, tr)...,
+        _trace_part(Tr, tr, y, r)...,
     )
 end
-_named(modifiers, ::Val{nothing}) = modifiers
-_named(modifiers, ::Val{N}) where {N} = NamedTuple{N}(modifiers)
+_split(::Val{false}, ::Val{false}, y) = (y, nothing, nothing)
+_split(::Val{false}, ::Val{true}, (y, state)) = (y, state, nothing)
+_split(::Val{true}, ::Val{false}, (y, tr)) = (y, nothing, tr)
+_split(::Val{true}, ::Val{true}, ((y, state), tr)) = (y, state, tr)
+_state_part(::Val{false}, state) = (;)
+_state_part(::Val{true}, state) = (; state)
+_pressure_part(::Val{false}, tr) = (;)
+_pressure_part(::Val{true}, tr) = (; tr.pressure)
+_trace_part(::Val{false}, tr, y, r) = (;)
+_trace_part(::Val{true}, tr, y, r) = (; trace = _user_trace(tr, y, r))
+
+# The modifiers' traces as a call returns them: each with its rows named
+# (`trace_rows`), keyed by the modifiers' names when they have them, and
+# only those of modifiers whose state changes, the ones that record.
+function _user_trace(tr, y, r)
+    S = _nstrata(y)
+    rows = map((m, x) -> _named_rows(m, x, S), r.modifiers, tr.modifiers)
+    return _kept_traces(_names(r), r.modifiers, rows)
+end
+_kept_traces(::Val{nothing}, ms, xs) = _kept_tuple(ms, xs)
+_kept_traces(names::Val, ms, xs) = _kept_named(names, ms, xs)
+_kept_tuple(::Tuple{}, ::Tuple{}) = ()
+function _kept_tuple(ms::Tuple, xs::Tuple)
+    rest = _kept_tuple(Base.tail(ms), Base.tail(xs))
+    return isstateless(first(ms)) ? rest : (first(xs), rest...)
+end
+_kept_named(::Val{()}, ::Tuple{}, ::Tuple{}) = (;)
+function _kept_named(::Val{N}, ms::Tuple, xs::Tuple) where {N}
+    rest = _kept_named(Val(Base.tail(N)), Base.tail(ms), Base.tail(xs))
+    isstateless(first(ms)) && return rest
+    return (; NamedTuple{(first(N),)}((first(xs),))..., rest...)
+end
 
 # A gain or add given as a parameter, read at each stratum and absolute
 # time with `param` and reversed with `add_param!`, as a modifier's are.
@@ -1076,43 +1058,17 @@ _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
     _require_one_based(add)
-    h, s0, τ0 = _resume(history, state, start, gain, add)
+    h, s0, τ0 = _resume(history, state, start, gain, add, r.modifiers)
     _check_primary_seed(r.kernel, history, start)
     return gain, add, h, s0, τ0
 end
 
-Base.@constprop :aggressive function forward(
+function forward(
         r::Recurrence, ::Run, gain = true; history = nothing, state = nothing,
-        add = nothing, start = _start(state), stop = nothing, record = nothing
+        add = nothing, start = _start(state), stop = nothing
     )
-    op = _trace_op(_forward_record(_record(record, _names(r))), r)
-    return _run_forward(op, _run_args(r, gain, history, state, add, start)..., stop)
+    return _run_forward(r, _run_args(r, gain, history, state, add, start)..., stop)
 end
-# `forward` returns no state, so `:trace` is the one name it records. It is
-# the operator's own entry point, so its trace is the rule's: every part,
-# with the modifiers' traces in a tuple; only a call names them or picks
-# parts.
-_forward_record(rec) = _forward_record(rec, _recording(rec, Val(:state)))
-function _forward_record(rec, ::Val{false})
-    _only_trace(rec)
-    return _recording(rec, Val(:trace))
-end
-_forward_record(rec, ::Val{true}) = _forward_record_error(rec)
-_only_trace(::Nothing) = nothing
-_only_trace(::Val{R}) where {R} = _only_trace(R)
-function _only_trace(rec::Tuple)
-    all(==(:trace), rec) || _forward_record_error(rec)
-    return nothing
-end
-@noinline function _forward_record_error(rec)
-    throw(
-        ArgumentError(
-            "forward(r, Run(); record) records :trace only, got $(repr(rec))"
-        )
-    )
-end
-_trace_op(::Val{false}, r) = r
-_trace_op(::Val{true}, r) = _WithTrace(r)
 
 # == Rule or plain AD: routing ==
 

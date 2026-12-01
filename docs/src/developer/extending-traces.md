@@ -18,9 +18,9 @@ function CR.forward!(m::Smooth, ::CR.Step, v, s, t)
 end
 ```
 
-A call with `record = (:trace,)` returns `(; y, trace)`, with `trace.modifiers` holding one matrix per modifier, [`ntrace`](@ref ComposableRecurrences.ntrace) rows by the steps.
+A call with `record = Trace()` returns `(; y, trace)`, with `trace` holding one matrix per modifier, [`ntrace`](@ref ComposableRecurrences.ntrace) rows by the steps.
 By default a modifier's trace is its state after each step.
-A modifier whose state never changes records nothing, and declares so with `isstateless(::MyModifier) = true` ([`isstateless`](@ref ComposableRecurrences.isstateless)).
+A modifier whose state never changes records nothing, and declares so with `isstateless(::MyModifier) = true` ([`isstateless`](@ref ComposableRecurrences.isstateless)); the call leaves it out of `trace`.
 
 ## [A trace of its own](@id extending-trace-own)
 
@@ -68,8 +68,8 @@ function CR.pullback!(grads, m::Smooth, ::CR.Trace, v, s, t)
 end
 
 r = Recurrence([0.5, 0.5]; modifiers = (Smooth(0.5),))
-y, trace = r(2.0; history = [1.0, 2.0], stop = 4, record = (:trace,))
-only(trace.modifiers)
+y, trace = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
+only(trace)
 ```
 
 ## [Named rows](@id extending-trace-rows)
@@ -79,8 +79,8 @@ A call then returns its trace as a named tuple of views of its matrix, one per n
 
 ```@example extending-traces
 CR.trace_rows(::Smooth, S) = (; smoothed = S, left = S)
-y, trace = r(2.0; history = [1.0, 2.0], stop = 4, record = (:trace,))
-only(trace.modifiers).left
+y, trace = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
+only(trace).left
 ```
 
 A blockwise modifier records its trace per group, with `g` after `t` and tuples of one-entry views, as its step does.

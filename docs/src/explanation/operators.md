@@ -4,7 +4,8 @@ A recurrence reads its own past outputs and a convolution an input series; the [
 
 ```@example operators
 using ComposableRecurrences
-using ComposableRecurrences: exponential_history, Depletion
+using ComposableRecurrences: exponential_history, Depletion, Resume,
+    Pressure, Trace
 ```
 
 ## [A step](@id explanation-step)
@@ -63,7 +64,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 |:--|:--|
 | [`renewal(gain; history, add, start, stop)`](@ref Recurrence) | the run, a vector or strata × time |
 | [`delay(x; gain, add, history, start, stop)`](@ref Convolution) | an array shaped like `x` |
-| [`renewal(gain; history, record = (:state, :trace))`](@ref Recurrence) | `(; y, state, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
+| [`renewal(gain; history, record = (Resume(), Pressure(), Trace()))`](@ref Recurrence) | `(; y, state, pressure, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
 | [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum |
 | [`delay'(x; tail, start, stop)`](@ref Base.transpose(::Convolution)) | the transpose, which reads `x` forward from each time |
 | [`pressure(renewal, y; history, start)`](@ref ComposableRecurrences.pressure) | ``K_t p_t`` recomputed from `y`; `y` over it is the gain as run |
@@ -75,17 +76,17 @@ The keyword `stop` defaults to the common length of the time-indexed inputs, and
 An operator can be built inside a model, once for each draw of its parameters: its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
 A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
 Without a gain, a recurrence takes a gain of 1.
-A `trace` holds one matrix per modifier in `trace.modifiers`, with a column per step, and the pressure of each step in `trace.pressure`, shaped like `y`.
-With `:force` in `record` it also holds `trace.force`, the value of each step before the modifiers, ``\gamma_t \odot K_t p_t + a_t`` for gain ``\gamma_t`` and added input ``a_t``, shaped like `y`; `:trace` alone leaves it empty.
-Pass the modifiers as a named tuple, as `modifiers = (; pool, imports)`, and `trace.modifiers` is keyed by those names, as `trace.modifiers.pool`.
-`record` can also name a part of the trace alone, `:pressure`, `:force` or a modifier's name.
-The parts it does not name are not built and come back empty, so the call's return type stays that of a whole trace.
+A call's `record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resume), [`Pressure()`](@ref ComposableRecurrences.Pressure) and [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, and the call returns `y` and a field for each, always in the order `state`, `pressure`, `trace`.
+The field `pressure` is the pressure of each step, shaped like `y`.
+The field `trace` holds one matrix per modifier that records something, with a column per step.
+Pass the modifiers as a named tuple, as `modifiers = (; pool, imports)`, and `trace` is keyed by those names, as `trace.pool`.
+A part the call does not ask for is not built, and the return type follows from the types of the arguments.
 
 ```@example operators
-pool = ComposableRecurrences.Depletion(100.0)
+pool = Depletion(100.0)
 named = Recurrence([0.2, 0.5, 0.3]; modifiers = (; pool))
-parts = named(fill(1.3, 10); history = ones(3), record = (:pool, :pressure))
-size(parts.trace.modifiers.pool), size(parts.trace.pressure)
+out = named(fill(1.3, 10); history = ones(3), record = (Pressure(), Trace()))
+size(out.trace.pool), size(out.pressure)
 ```
 
 The transpose sums forward in time from each ``t``.
@@ -162,7 +163,7 @@ A forecast is then a second call, not a second model.
 modifiers = (Depletion(50.0; pools = (S = 50.0 - sum(seed),)),)
 r = Recurrence(k; modifiers)
 whole = r(fill(1.6, 20); history = seed)
-fit, state = r(fill(1.6, 20); history = seed, stop = 12, record = (:state,))
+fit, state = r(fill(1.6, 20); history = seed, stop = 12, record = Resume())
 forecast = r(fill(1.6, 20); state)
 whole ≈ vcat(fit, forecast)
 ```

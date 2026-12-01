@@ -64,7 +64,7 @@ end
     @test all(R̂[:, 1:L] .!= R[:, 1:L])
     @test R̂[:, (L + 1):end] ≈ R[:, (L + 1):end] atol = 1.0e-12 rtol = 1.0e-12
     # A resumed call: its state's history and time.
-    y1, st = r(R; history = h, stop = 6, record = (:state,))
+    y1, st = r(R; history = h, stop = 6, record = ComposableRecurrences.Resume())
     y2 = r(R; state = st)
     @test y2 ./ pressure(r, y2; history = st.history, start = st.t) ≈ R[:, 7:end]
 end
@@ -108,10 +108,10 @@ end
         return R .* s ./ pop .* -expm1.(-λ) ./ λ
     end
     r = Recurrence(g; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
-    y, tr = r(R; history = seed, record = (:trace,))
+    y, tr = r(R; history = seed, record = ComposableRecurrences.Trace())
     q = pressure(r, y; history = seed)
     R̂ = y ./ q
-    @test R̂ ≈ depleted(q, only(tr.modifiers)[1:S, :]) atol = 1.0e-12 rtol = 1.0e-12
+    @test R̂ ≈ depleted(q, only(tr)[1:S, :]) atol = 1.0e-12 rtol = 1.0e-12
     @test all(R̂ .< R)
     # Imports after the depletion change the output but not what is drawn:
     # the output less the imports gives the depleted value, as do the drawn
@@ -119,8 +119,8 @@ end
     ι = [t <= 5 ? 1.0 : 0.0 for _ in 1:S, t in 1:T]
     imports = Transform(+, TimeVarying(PerStratum(ι)))
     ra = Recurrence(g; coupling = K, modifiers = (Depletion(PerStratum(pop)), imports))
-    ya, tra = ra(R; history = seed, record = (:trace,))
-    M = first(tra.modifiers)
+    ya, tra = ra(R; history = seed, record = ComposableRecurrences.Trace())
+    M = only(tra)
     drawn = M[(S + 1):(2S), :]
     @test ya ≈ drawn .+ ι
     qa = pressure(ra, ya; history = seed)

@@ -25,10 +25,12 @@ The role is the second argument of `forward!` and the third of `pullback!`, and 
 - [`Step()`](@ref ComposableRecurrences.Step) computes one step.
 - [`Init()`](@ref ComposableRecurrences.Init) computes the starting state.
 - [`Pressure()`](@ref ComposableRecurrences.Pressure) is a coupling's mixing.
-- [`Trace()`](@ref ComposableRecurrences.Trace) is a modifier's record for a call with `record = (:trace,)`.
+- [`Trace()`](@ref ComposableRecurrences.Trace) is a modifier's record.
 - [`Local()`](@ref ComposableRecurrences.Local) is a map's own derivative rule; [Local rules for maps](@ref extending-local-rules) gives its arguments.
 
 Both methods write their outputs in place and return `nothing`, and a method that returns anything else is an error.
+
+`Pressure()` and `Trace()` are also markers a call's `record` takes, for the pressure of each step and the modifiers' records, beside [`Resume()`](@ref ComposableRecurrences.Resume) for the [`State`](@ref ComposableRecurrences.State) to resume from.
 `pullback!` receives the named tuple `grads`.
 Its field `grads.piece` is the mirror, the cotangents of the type's own fields, laid out as [The gradient mirror](@ref extending-mirror) gives.
 Its other fields hold the cotangents of the role's arguments.

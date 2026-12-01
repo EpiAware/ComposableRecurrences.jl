@@ -198,7 +198,7 @@ end
     R = fill(1.4, 2, 12)
     h = ones(2, 6)
     y = r(R; history = h)
-    y1, st = r(R; history = h, stop = 5, record = (:state,))
+    y1, st = r(R; history = h, stop = 5, record = CR.Resume())
     @test size(st.history) == (2, 6)
     @test hcat(y1, r(R; state = st)) ≈ y
 end

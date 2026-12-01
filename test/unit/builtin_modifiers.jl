@@ -443,7 +443,7 @@ end
     r = Recurrence([0.5, 0.5]; modifiers = (CR.Redistribute(M),))
     @test_throws "coupling is (3, 3), expected (2, 2)" r(ones(2, 4); history = ones(2, 2))
     r2 = Recurrence([0.5, 0.5]; modifiers = (CR.Redistribute(M[1:2, 1:2] ./ [1.0 0.9]),))
-    _, state = r2(ones(2, 4); history = ones(2, 2), stop = 2, record = (:state,))
+    _, state = r2(ones(2, 4); history = ones(2, 2), stop = 2, record = CR.Resume())
     @test_throws DimensionMismatch r(ones(2, 4); state)
     # Columns that do not sum to one are an error unless they may leak, and
     # a leaky column may still not sum to more than one.
@@ -1270,7 +1270,7 @@ end
     )
     # A resumed call checks the same rows.
     good = Recurrence([0.4, 0.3]; modifiers = (Mix(PerStratum(ones(3))),))
-    (; state) = good(fill(1.2, 3, 4); history = ones(3, 2), record = (:state,))
+    (; state) = good(fill(1.2, 3, 4); history = ones(3, 2), record = CR.Resume())
     short = Recurrence([0.4, 0.3]; modifiers = (Mix(PerStratum(ones(2))),))
     @test_throws DimensionMismatch("a has 2 rows, expected 3") short(
         fill(1.2, 3, 8); state
