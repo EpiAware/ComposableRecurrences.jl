@@ -135,3 +135,33 @@ end
     y = Recurrence([ϕ])(; history = [0.0], add = x)
     @test y ≈ accumulate((a, b) -> ϕ * a + b, x; init = 0.0)
 end
+
+@testitem "A zero mirror has a concrete type and takes its cotangents" begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+    # A struct with a float parameter and a field that holds no float: a
+    # mirror built by mapping over the field names infers as a NamedTuple
+    # with an abstract field tuple, and a cotangent added into a `Ref` of
+    # such a mirror can be lost.
+    struct Flagged{A, B}
+        α::A
+        flag::B
+    end
+    CR.step(::Flagged, θ, v, s) = (θ.α * v, s)
+    m = Flagged(1.5, Val(true))
+    @test isconcretetype(Base.promote_op(CR._zero_mirror, typeof(m)))
+    @test (@inferred CR._zero_mirror(m)) isa NamedTuple
+    for piece in (
+            CR.Depletion(10.0), CR.Transform(*, 2.0), CR.Hazard(1.5),
+            CR.Depletion(CR.Flow(:U => :C, 0.3); pools = (:U, :C)),
+            Recurrence([0.5, 0.5]; modifiers = (CR.Depletion(10.0),)),
+        )
+        @test isconcretetype(Base.promote_op(CR._zero_mirror, typeof(piece)))
+    end
+    function added(m)
+        m̄ = CR._zero_mirror(m)
+        CR._add_theta!(m̄, m, (; α = 0.5), 1, 1)
+        return m̄
+    end
+    @test added(m).α[] == 0.5
+end

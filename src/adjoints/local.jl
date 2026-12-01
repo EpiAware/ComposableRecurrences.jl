@@ -234,10 +234,11 @@ function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:Dual})
     return _Chained(g)
 end
 
-# A `Depletion`'s step on dual numbers stays behind a call: a dual number is
-# many floats wide, and with a draw inlined the series loop no longer keeps
-# the kernel's sum in registers. A step of a few operations, such as a
-# `Transform`'s, is faster inlined.
+# A `Depletion`'s step on dual numbers stays behind a call. A draw calls
+# `exp` and `expm1`, and a dual number is many floats wide: inlined, those
+# calls sit in the series loop's body among the kernel sum's dual numbers,
+# and the loop runs slower than with the step behind one call. A step of a
+# few operations, such as a `Transform`'s, is faster inlined.
 @noinline _series_step(m::Depletion, v::Dual, s, τ, k) = _step(m, v, s, τ, k)
 
 # Dual numbers branch on their value, as plain floats do. `e^{-x}` and

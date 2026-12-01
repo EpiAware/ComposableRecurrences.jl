@@ -396,8 +396,10 @@ end
 _zero_mirror(x::Diagonal{<:AbstractFloat}) = (; diag = zero(x.diag))
 _zero_mirror(::_Leafless) = nothing
 _zero_mirror(x::Union{Tuple, NamedTuple}) = map(_zero_mirror, x)
-# Unrolled field by field, so the mirror's type is concrete, as an AD
-# backend's is.
+# Unrolled field by field, so the mirror's type is inferred as concrete, as
+# an AD backend's is. Julia counts a NamedTuple type with an abstract field
+# tuple as free of mutable fields, so a write through a `Ref` held in a
+# mirror of such a type can be removed as dead code.
 @generated function _zero_mirror(x)
     isstructtype(x) || return :(nothing)
     names = fieldnames(x)
