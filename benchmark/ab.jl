@@ -27,8 +27,9 @@
 # `verdict.jl` calls a cell faster or slower only outside it.
 #
 # Each revision is checked out as a git worktree under DIR, with this
-# checkout's `benchmark` and `test/ADFixtures` folders copied over it and
-# one resolved manifest, so both run the same benchmark code on the same
+# checkout's `benchmark`, `test/ADFixtures` and `test/usecases/references`
+# folders copied over it and one resolved manifest, so both run the same
+# benchmark code and hand-written references on the same
 # dependency versions and differ in the package alone.
 # The worktrees are of commits: uncommitted changes to the package are not
 # timed, and this checkout can be edited while a run is going.
@@ -40,8 +41,12 @@
 include(joinpath(@__DIR__, "harness.jl"))
 include(joinpath(@__DIR__, "verdict.jl"))
 
-# The folders that define the benchmarks, copied onto each revision.
-const SHARED = ("benchmark", joinpath("test", "ADFixtures"))
+# The folders that define the benchmarks, copied onto each revision: the
+# harness, the cases and the hand-written references their baselines call.
+const SHARED = (
+    "benchmark", joinpath("test", "ADFixtures"),
+    joinpath("test", "usecases", "references"),
+)
 
 const AB_DEFAULTS = Dict(
     "base" => "origin/main", "cand" => "HEAD", "rounds" => "3",

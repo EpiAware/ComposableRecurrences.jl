@@ -21,7 +21,7 @@ The noise band of a cell is the larger of the 90th percentile of $|a|$ over the 
 A cell is faster or slower when the median of $d_r$ is outside the band and every $d_r$ has the same sign, for the minimum time and for the median time.
 Any other cell is within noise.
 
-The revisions are checked out as worktrees of commits, with this checkout's `benchmark` and `test/ADFixtures` folders and one resolved manifest copied onto both.
+The revisions are checked out as worktrees of commits, with this checkout's `benchmark`, `test/ADFixtures` and `test/usecases/references` folders and one resolved manifest copied onto both.
 `ab-results/REPORT.md` holds the report and `ab-results/ab.tsv` its rows.
 A rerun with the same `--out` resumes the run with the same commits.
 
