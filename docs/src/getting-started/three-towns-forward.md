@@ -22,8 +22,9 @@ C_{t,i} &= \rho \sum_{d=0}^{D} w_d \, I_{t-d,i}.
 \end{aligned}
 ```
 
-``g_l`` is the generation interval distribution on lags ``l = 1, \dots, L`` with ``L = 6``, ``K_{ij}`` the coupling, ``R_{t,i}`` the reproduction number in a fully susceptible population and ``N_i`` the population of town ``i``.
-``w_d`` is the reporting delay distribution on delays ``d = 0, \dots, D`` with ``D = 6``, and ``\rho = 0.4`` the reported share.
+The generation interval distribution ``g_l`` has lags ``l = 1, \dots, L`` with ``L = 6``.
+The coupling is ``K_{ij}``, the reproduction number in a fully susceptible population ``R_{t,i}`` and the population of town ``i`` ``N_i``.
+The reporting delay distribution ``w_d`` has delays ``d = 0, \dots, D`` with ``D = 6``, and the reported share is ``\rho = 0.4``.
 The run covers ``T = 75`` days.
 The values of `gi`, `K`, `pop`, `seed`, `R`, `towns` and `T` are those of [Three towns, step by step](@ref tutorial-three-towns).
 
@@ -41,7 +42,9 @@ using ForwardDiff
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
-renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
+renewal = Recurrence(
+    gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),)
+)
 delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
 ρ = 0.4
 run = renewal(R; history = seed, record = Pressure())
@@ -190,7 +193,7 @@ by_hazard = reporting_triangle(hazard_delay(β, η), infections[:, 1:τ], ρ)
 size(by_hazard)
 ```
 
-``\eta`` is given for days 1 to ``\tau`` only.
+The effect ``\eta`` is given for days 1 to ``\tau`` only.
 The truncated triangle needs no later value, since a term that arrives after ``\tau`` is not computed.
 
 ```@example forward
@@ -259,11 +262,13 @@ round.(case[:, [1, 36, 50, 75]]; digits = 2)
 ```
 
 ```@example forward
-both = vcat(
-    @transform(long(instantaneous, towns; name = :town), :series = "Instantaneous"),
-    @transform(long(case, towns; name = :town), :series = "Case"),
+# A long table of `x` by town, labelled as the series `label`.
+by_town(x, label) = @transform(long(x, towns; name = :town), :series = label)
+
+lines_by(
+    vcat(by_town(instantaneous, "Instantaneous"), by_town(case, "Case")),
+    :series; col = :town, xlabel = "Day", ylabel = "Reproduction number"
 )
-lines_by(both, :series; col = :town, xlabel = "Day", ylabel = "Reproduction number")
 ```
 
 The case reproduction number is the instantaneous one averaged over the following generation interval, whose mean is 3.4 days.
@@ -279,7 +284,7 @@ Z_{s,j} = 1 + \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, e_{s+l,i} \, Z_{s+l,i}
 \qquad Z_{s,j} = 0 \text{ for } s > T.
 ```
 
-``Z`` on day ``s`` depends on its own values on later days, so it is a recurrence in decreasing ``s``.
+The value of ``Z`` on day ``s`` depends on its own values on later days, so it is a recurrence in decreasing ``s``.
 With ``W_{s,i} = e_{s,i} Z_{s,i}``,
 
 ```math
@@ -315,7 +320,7 @@ lines_by(
 One infection on day 1 has 1,220 expected descendants by day 75 in town A, 12,669 in town B and 9,886 in town C.
 An infection on day 75 has 1, itself.
 
-``Z`` is also a sensitivity.
+The expected number of descendants is also a sensitivity.
 With ``e`` held fixed the renewal equation is linear in an added infection ``a_{s,j}``, and ``Z_{s,j}`` is the derivative of the total number of infections with respect to ``a_{s,j}``.
 The two computations agree:
 

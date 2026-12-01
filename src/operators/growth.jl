@@ -44,7 +44,8 @@ r = Recurrence([0.2, 0.5, 0.3]; coupling = [0.9 0.1; 0.3 0.7])
 (; rate, profile) = CR.growth(r, PerStratum([1.8, 0.9]))
 h = CR.exponential_history(10 .* profile, rate, 3)
 y = r(PerStratum([1.8, 0.9]); history = h, stop = 2)
-round(rate; digits = 4), round.(profile; digits = 3), y[:, 2] ≈ exp(rate) .* y[:, 1]
+grows = y[:, 2] ≈ exp(rate) .* y[:, 1]
+round(rate; digits = 4), round.(profile; digits = 3), grows
 
 # output
 
