@@ -225,6 +225,6 @@ end
 
 # ## Learning more
 #
-# - [Adjoints and backends](@ref adjoints-backends): which code each backend runs.
+# - [AD, GPU and performance](@ref adjoints-backends): which code each backend runs.
 # - [Testing and benchmarking](@ref testing): the use-case tests and the benchmark matrix.
 # - [Public API](@ref public-api): every public name with its docstring.

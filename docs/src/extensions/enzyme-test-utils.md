@@ -17,6 +17,4 @@ true
 true
 ```
 
-## Known issues
-
-The [Enzyme extension's known issues](@ref extension-enzyme) apply.
+The [Enzyme extension's known issues](@ref extension-enzyme) apply here too.

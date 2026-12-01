@@ -1,6 +1,8 @@
 # [Operators](@id explanation-operators)
 
-A recurrence reads its own past outputs and a convolution an input series; the [API overview](@ref api-overview) shows where they fit.
+A recurrence reads its own past outputs, and a convolution reads an input series.
+This page gives the equations of a step, the ways to call an operator, and how history, seeding and state work.
+The [API overview](@ref api-overview) defines the terms.
 
 ```@example operators
 using ComposableRecurrences
@@ -130,8 +132,8 @@ Operators return only their outputs, so recompute an intermediate this way rathe
 Every time-indexed input is read at absolute time ``t``, counted from 1.
 This holds for `gain`, `add`, a convolution's `x` and every [`TimeVarying`](@ref) kernel, coupling or parameter.
 `start` and `stop` choose which times are computed, not how the inputs are read.
-So a run over a window of longer time-varying inputs needs no slicing: pass them whole and set `start` and `stop`.
-So a call from `start = 4` reads `gain[4]` at its first step, and the output has `stop - start + 1` entries.
+A run over a window of longer time-varying inputs therefore needs no slicing: pass them whole and set `start` and `stop`.
+A call from `start = 4` reads `gain[4]` at its first step, and the output has `stop - start + 1` entries.
 With ``h_{t}`` the history value at time ``t``, that first step is
 
 ```math
@@ -145,7 +147,7 @@ y_late = r(gain; history = seed, start = 4)
 length(y_late), y_late[1] ≈ gain[4] * sum(k .* reverse(seed))
 ```
 
-One time base means a series built in sections lines up with one built whole.
+With one time base, a series built in sections lines up with one built whole.
 A resumed call, a later `start` and a forecast past the data all read the same column for the same time.
 
 ## [History and state](@id explanation-history-state)
@@ -156,8 +158,7 @@ For a single stratum a number is one value before `start`, so `history = 1.0` is
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
 
 A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.
-So a call that resumes from a `State` gives the values one call over both ranges would.
-A forecast is then a second call, not a second model.
+A call that resumes from a `State` gives the values one call over both ranges would, so a forecast is a second call on the same operator.
 
 ```@example operators
 modifiers = (Depletion(50.0; pools = (S = 50.0 - sum(seed),)),)
@@ -206,8 +207,7 @@ whole == vcat(seed, Recurrence(k)(gain; history = seed))
 ```
 
 A convolution's `history` holds inputs before time 1, which it reads but does not return.
-
-So a delay after a recurrence takes the seed as its own history.
+A delay after a recurrence therefore takes the seed as its own history.
 Delaying the seed and run together and dropping the seed times gives the same reports.
 
 ```@example operators
@@ -223,9 +223,8 @@ Pass the seed as history when the reports should cover the run only, and join it
 ## [Output number type](@id explanation-eltype)
 
 The buffer eltype promotes [`ComposableRecurrences.param_eltype`](@ref) of every input and field.
-So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
-With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
-So a signed or `Bool` running total has the eltype `cumsum` gives.
+`Float32` inputs give a `Float32` output, and dual numbers pass through any slot.
+With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`, as `cumsum` does.
 Otherwise it is the float type.
 A user coupling whose pressure is not an integer needs a float input.
 

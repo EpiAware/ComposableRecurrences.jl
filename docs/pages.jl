@@ -30,8 +30,9 @@ pages = [
     "Getting started" => [
         "Overview" => "getting-started/index.md",
         "Three towns, step by step" => "getting-started/three-towns.md",
+        "API overview" => "explanation/api-overview.md",
         "Time units" => "getting-started/time-units.md",
-        "Infectious disease models" => "domain-guides/infectious-disease-models.md",
+        "Infectious disease models" => "getting-started/infectious-disease-models.md",
         "Renewal then delay" => "getting-started/tutorials/renewal-then-delay.md",
         "Vaccination" => "getting-started/tutorials/vaccination.md",
         "Imported cases" => "getting-started/tutorials/imported-cases.md",
@@ -68,13 +69,11 @@ pages = [
         "AD comparison" =>
             "benchmarks/ad-comparison.md",
     ],
-    "Performance summary" => "performance/summary.md",
+    "AD, GPU and performance" => "explanation/ad-gpu-performance.md",
     "How it works" => [
-        "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" => "explanation/adjoints-and-backends.md",
     ],
     "Development" => [
         "Overview" => "developer/index.md",

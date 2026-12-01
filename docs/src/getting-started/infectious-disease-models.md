@@ -1,7 +1,8 @@
 # [Infectious disease models](@id infectious-disease-models)
 
 Many infectious disease models are recurrences and convolutions.
-Each table maps model features to the code that builds them, with the tutorial that uses each.
+Each table below maps model features to the code that builds them.
+Find the feature a model needs, then follow the link in its last column to the tutorial that builds it.
 [Three towns, step by step](@ref tutorial-three-towns) builds a renewal process, a reporting delay, a coupling and depletion into one model.
 ``I_t`` is infections, ``R_t`` the reproduction number and ``g_l`` the generation interval on lag ``l``.
 

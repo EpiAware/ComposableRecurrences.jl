@@ -128,7 +128,7 @@
 [spatial]: https://composablerecurrences.epiaware.org/stable/getting-started/tutorials/spatial-strata/
 [occupancy]: https://composablerecurrences.epiaware.org/stable/getting-started/tutorials/occupancy/
 [transform]: https://composablerecurrences.epiaware.org/stable/getting-started/tutorials/transform/
-[adjoints]: https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/
+[adjoints]: https://composablerecurrences.epiaware.org/stable/explanation/ad-gpu-performance/
 [extending]: https://composablerecurrences.epiaware.org/stable/developer/extending/
 [extensions]: https://composablerecurrences.epiaware.org/stable/extensions/enzyme/
 [fftw]: https://composablerecurrences.epiaware.org/stable/extensions/fftw/

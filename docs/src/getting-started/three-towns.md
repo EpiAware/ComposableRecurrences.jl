@@ -325,4 +325,4 @@ include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) # hid
 performance_plot("naive vs package")
 ```
 
-The [benchmarks page](@ref benchmarks-hand-written) compares each tutorial's model with a hand-written loop of it in the same way.
+[AD, GPU and performance](@ref benchmarks-hand-written) compares every tutorial's model with a hand-written loop in the same way.

@@ -2,14 +2,13 @@
 
 Loading a GPU array package, with KernelAbstractions, runs operator calls on its arrays as kernels on the device.
 Every GPU array package loads GPUArrays, so `using CUDA, KernelAbstractions` is enough.
-Put every array the call reads on the device, e.g. with `Adapt.adapt(CuArray, r)`, and the call runs there under the default executor.
-Convert floats with [`convert_floats(Float32, r)`](@ref ComposableRecurrences.convert_floats) to run in `Float32`.
-A sparse coupling must be a device sparse matrix, best in CSR form, one stratum's row per kernel index.
-A CSC or other device sparse coupling is converted to CSR when the recurrence is built, through the array package's own conversion.
+Put every array the call reads on the device, for example with `Adapt.adapt(CuArray, r)`, and the call runs there under the default executor.
+[GPU arrays](@ref gpu-arrays) says what runs on a device, which float type to use and which calls take the package's rules.
+
+Build a recurrence with a sparse coupling already on the device, so the coupling is converted to CSR form.
+Adapting a built recurrence moves its coupling by the array package's own rules, so a host sparse coupling may arrive as CSC or dense and take plain AD.
 A form the array package cannot convert is an `ArgumentError` that names its type.
-Adapting a built recurrence moves its coupling by the array package's own rules, without this conversion, so a host sparse coupling may arrive as CSC or dense.
-To take the CSR kernel, build the recurrence with its coupling already on the device.
-A device CSR coupling takes the package's rule, as a dense one does; a coupling that adapting leaves in another sparse form takes plain AD.
+
 JLArrays stands in for a GPU here; CUDA, AMDGPU and Metal arrays work the same way.
 
 ```jldoctest gpu
@@ -26,7 +25,7 @@ round.(Array(y); digits = 3)
  0.72  0.616  0.512  0.445
 ```
 
-Mooncake and Enzyme fail on JLArrays and are untested on a GPU ([#835](https://github.com/EpiAware/ComposableRecurrences.jl/issues/835)), so take forward-mode derivatives with dual numbers built on the device.
+Mooncake and Enzyme fail on JLArrays and are untested on a GPU, so take forward-mode derivatives with dual numbers built on the device.
 The gradient of the total over the two kernel weights:
 
 ```jldoctest gpu
@@ -45,5 +44,3 @@ round.(Tuple(partials(sum(rg(R; history = h)))); digits = 3)
 | Symptom | Workaround |
 |---|---|
 | `ForwardDiff.gradient` errors with scalar indexing | Build the duals directly, as above |
-
-What runs on a device, and which rules cover it, is in [GPU arrays](@ref gpu-arrays).

@@ -11,15 +11,16 @@
 <!-- badges:end -->
 [![Reactant](https://github.com/EpiAware/ComposableRecurrences.jl/actions/workflows/reactant.yaml/badge.svg?branch=main)](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md)
 
-Fast, [composable](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/) and [differentiable](https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/) recurrences and convolutions in Julia.
+Fast, [composable](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/) and [differentiable](https://composablerecurrences.epiaware.org/stable/explanation/ad-gpu-performance/) recurrences and convolutions in Julia.
 
 ## Why ComposableRecurrences?
 
 - Epidemic models are built from recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
-- These are usually hand-written loops, rewritten and re-debugged for each new model.
-- Here they are building blocks that combine, so adding groups such as ages or regions, mixing between them, a finite population or a time-varying delay does not mean starting again.
+- These are usually written by hand as loops, then rewritten and debugged again for each new model.
+- Here they are building blocks that combine, so adding age groups or regions, a finite population or a changing delay does not mean starting again.
 - The aim is the speed of hand-written loops and hand-written gradients, without having to write them.
-- The same model code runs on CPU and GPU arrays, and under forward- and reverse-mode automatic differentiation.
+- Fitting a model to data needs its gradient, and every model built from these blocks has one.
+- The same model code runs on a processor or on a graphics card.
 
 ## Getting started
 
@@ -71,7 +72,7 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 ![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](docs/src/assets/readme-example.png)
 
-[Getting started guide](https://composablerecurrences.epiaware.org/stable/getting-started/#overview-build)
+[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/getting-started/three-towns/) builds this model one part at a time.
 
 ## Related packages
 
@@ -81,9 +82,11 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 ## Where to learn more
 
-- [Developer documentation](https://composablerecurrences.epiaware.org/stable/developer/), including how to add your own modifiers and couplings
-- [Extensions](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview): what each optional package adds when loaded
-- [GitHub Repository](https://github.com/EpiAware/ComposableRecurrences.jl)
+- The [getting started pages](https://composablerecurrences.epiaware.org/stable/getting-started/) list the tutorials, each of which builds one model.
+- The [API overview](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/) says what each part of the package is.
+- [AD, GPU and performance](https://composablerecurrences.epiaware.org/stable/explanation/ad-gpu-performance/) covers gradients, GPU arrays and timings against hand-written code.
+- The [extensions table](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview) says what each optional package adds.
+- The [developer documentation](https://composablerecurrences.epiaware.org/stable/developer/) shows how to add a modifier or a coupling.
 
 <!-- standard-sections:start -->
 <!-- MANAGED by EpiAwarePackageTools.scaffold — do not edit between the

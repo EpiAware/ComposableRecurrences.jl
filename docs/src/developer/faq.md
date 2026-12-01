@@ -1,10 +1,10 @@
 # [Developer FAQ](@id developer-faq)
 
-## My changes do not show up
+## Changes do not show up
 
 Load [Revise](https://github.com/timholy/Revise.jl) before the package, so edits reload without restarting Julia.
 
-## How do I run a subset of the tests?
+## Running a subset of the tests
 
 The test entry point takes `skip_quality`, `quality_only`, `readme_only`, `usecase_only` and `threads_only`.
 

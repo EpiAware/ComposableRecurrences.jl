@@ -1,12 +1,13 @@
 # [Testing and benchmarking](@id testing)
 
-These tools check a new modifier, coupling or depletion form, and time the package.
+This page covers how to compare a rule with plain automatic differentiation (AD), the benchmark matrix, where a new gradient test goes and what CI runs.
+[Checking a new type](@ref extending-checks) covers the checks on a type you write.
 
-A new type's [`forward!`](@ref ComposableRecurrences.forward!) is [checked](@ref extending-checks) against [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), and its [`pullback!`](@ref ComposableRecurrences.pullback!) against ForwardDiff and plain AD.
+A new type's [`forward!`](@ref ComposableRecurrences.forward!) is checked against [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), and its [`pullback!`](@ref ComposableRecurrences.pullback!) against ForwardDiff and plain AD.
 
 ## [Comparing with plain automatic differentiation](@id compare-plain-ad)
 
-[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) gives the plain automatic differentiation route to compare with.
+[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) wraps an operator so that its rules are turned off, which gives the plain AD time to compare with.
 
 ```@example testing
 using ComposableRecurrences
@@ -34,8 +35,8 @@ The table gives the rule time over the `NoAdjoint` time, from benchmark matrix c
 | core recurrence (kernel, `I` or dense coupling) | 0.44 | 0.84 | keep |
 | `Depletion`, hazard form | 0.16 | 0.31 | keep |
 | `Depletion`, `Floor()`, dense coupling | 0.32 | 0.39 | keep |
-| `Depletion`, `Truncate()`, dense coupling | 0.20³ | 0.24³ | keep |
-| `Depletion`, `Truncate(κ)`, dense coupling | 0.20³ | 0.32³ | keep |
+| `Depletion`, `Truncate()`, dense coupling | 0.20² | 0.24² | keep |
+| `Depletion`, `Truncate(κ)`, dense coupling | 0.20² | 0.32² | keep |
 | `Depletion` with two pools and a count flow | 0.28 | 0.40 | keep |
 | `Redistribute` | 0.07 | 0.35 | keep |
 | `Depletion` without a draw | 0.43 | 0.43 | keep |
@@ -51,17 +52,17 @@ The table gives the rule time over the `NoAdjoint` time, from benchmark matrix c
 | sparse coupling | 0.75¹ | 0.28¹ | keep |
 | `TimeVarying` kernel and coupling | 0.71¹ | 0.85¹ | keep |
 | `Convolution` | 0.48 | 0.64 | keep |
-| a sparse route coupling under plain AD | plain AD | 0.48 to 0.57⁶ | keep on Enzyme |
+| a sparse route coupling under plain AD | plain AD | 0.48 to 0.57³ | keep on Enzyme |
 
-³ A local timing, not a matrix case: 5 strata, a dense coupling, `T` 200 and `L` 20.
+² A local timing, not a matrix case: 5 strata, a dense coupling, `T` 200 and `L` 20.
 
-⁶ A local timing, not a matrix case: a `NoAdjoint` call of the `strata_routes` routes without the depletion, at `T` 200 and `L` 20, timed with and without the rule.
-It was timed at 5 and 50 strata, with the sparse route coupling constant and as a parameter.
+³ A local timing, not a matrix case: a `NoAdjoint` call of the `strata_routes` routes without the depletion, with and without the rule.
+The range covers 5 and 50 strata at `T` 200 and `L` 20, with the sparse route coupling constant and as a parameter.
 
 Every rule is faster than plain AD on each backend that takes it; where the decision names one backend, the other takes plain AD.
 
 A [`step_pullback`](@ref ComposableRecurrences.step_pullback) is held to the same policy against the local derivative of its step.
-The script `benchmark/step_pullback_ab.jl` times a matrix case with the `step_pullback` of named types hidden, one arm per process.
+The script `benchmark/step_pullback_ab.jl` times a matrix case with and without the `step_pullback` of named types, each in its own process.
 The table gives the fastest of two or three alternating runs with the local derivative over the fastest with the `step_pullback`, at `T` 200 and `L` 20.
 
 | Step | Case | Mooncake reverse | Enzyme reverse | Decision |
@@ -72,7 +73,7 @@ The table gives the fastest of two or three alternating runs with the local deri
 | `Transform(clamp, lo, hi)` | `renewal_clamp`, 5 strata | 1.04 | 1.09 | local derivative |
 | `Truncate` | `capacity_beds`, 20 strata | 1.17 | 1.22 | keep the `step_pullback` |
 
-Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
+Two runs of the same code differ by up to 1.27 on the timing machine, so only `Truncate` shows a gain.
 The form `Hazard` keeps its `step_pullback` for the empty pool.
 With an exponent above one, the dual numbers multiply the zero pool by an infinite slope there, and its product form stays finite.
 
@@ -88,9 +89,8 @@ task -t benchmark/Taskfile.yml matrix-report -- matrix-results
 ```
 
 The report lists the median time of every cell, and the gain of each hand-written gradient as the `NoAdjoint` median over the operator's median.
-A new case is a `Case` entry in `matrix_cases.jl` whose loss takes a `wrap` argument (`identity` or `NoAdjoint`), so the matrix times both arms.
-
-Some cases add arms:
+A new case is a `Case` entry in `matrix_cases.jl` whose loss takes a `wrap` argument (`identity` or `NoAdjoint`), so the matrix times both.
+Each way of running a case is an arm, and some cases add arms.
 
 - Cases in `LOCAL_CASES` run a `local` arm, which hides the `step_pullback` of each modifier that has one, so the rule takes its local derivative.
 - The `bvd_renewal`, `bvd_patches` and `bvd_delay` cases time the model of the [patch model case study](@ref tutorial-backend-case-study), in the `realistic` and `docs` tiers.
@@ -148,7 +148,8 @@ Put each check at the cheapest level that runs its code path.
   These need no AD backend.
 - A new rule path, such as a new operator, a new kind of field or a new wrapper of the call, gets one small scenario in `_SCENARIOS`.
   Every backend job runs it through its rule against ForwardDiff.
-- Every scenario has a `NoAdjoint` twin, which Mooncake reverse and Enzyme reverse run: there the twin is the only check that the backend differentiates a built-in's own forward code.
+- Every scenario has a twin, the same scenario wrapped in `NoAdjoint`, which Mooncake reverse and Enzyme reverse run.
+  There the twin is the only check that the backend differentiates a built-in's own forward code.
   ForwardDiff, ReverseDiff and the forward modes take the same plain path for a scenario and its twin, so they run the scenarios alone (`category = :rules`).
   A new method of a call on `NoAdjoint` itself needs a check on each of these backends, in the item "Without a rule: the NoAdjoint wrapper's own calls".
   The benchmarks time every twin.
@@ -162,7 +163,7 @@ Put each check at the cheapest level that runs its code path.
 `test/usecases` rebuilds real models from modelling packages with the operators and compares values and gradients with reference code in `test/usecases/references`.
 Run them with `julia --project=test test/runtests.jl usecase_only`.
 
-## Threads, older Julia versions and Reactant in CI
+## What CI runs
 
 The `Threads` workflow runs the tests with four threads, so `Threaded` loops run on separate threads.
 On Julia 1.11 it runs the whole unit suite; on the current release it runs only the items tagged `:threads`, as the `Test` workflow runs the rest there.

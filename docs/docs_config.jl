@@ -174,8 +174,14 @@ const INDEX_REWRITES = Pair{String, String}[
     # The tagline's links, as in-site references.
     "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/explanation/ad-gpu-performance/)" =>
         "](@ref adjoints-backends)",
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/three-towns/)" =>
+        "](@ref tutorial-three-towns)",
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/)" =>
+        "](@ref getting-started)",
+    "](https://composablerecurrences.epiaware.org/stable/developer/)" =>
+        "](@ref developer)",
     # The extensions overview, as an in-site reference.
     "](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview)" =>
         "](@ref extensions-overview)",
@@ -240,9 +246,11 @@ const HISTORY_REGRESSION_THRESHOLD = 1.1
 # in the nav; the kit itself writes no tutorial page.
 const PACKAGE_TUTORIALS = [
     "Three towns, step by step" => "getting-started/three-towns.md",
+    # A tutorial on fitting to data belongs here, after the first model.
+    "API overview" => "explanation/api-overview.md",
     "Time units" => "getting-started/time-units.md",
     "Infectious disease models" =>
-        "domain-guides/infectious-disease-models.md",
+        "getting-started/infectious-disease-models.md",
     "Renewal then delay" =>
         "getting-started/tutorials/renewal-then-delay.md",
     "Vaccination" => "getting-started/tutorials/vaccination.md",
@@ -271,14 +279,11 @@ const PACKAGE_TUTORIALS = [
 # Spliced in after "Benchmarks" and before "Development", in list order.
 const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
-    "Performance summary" => "performance/summary.md",
+    "AD, GPU and performance" => "explanation/ad-gpu-performance.md",
     "How it works" => [
-        "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" =>
-            "explanation/adjoints-and-backends.md",
     ],
 ]
 

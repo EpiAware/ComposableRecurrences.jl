@@ -1,7 +1,7 @@
-# The docs pages' performance plot and tables, read from
+# The docs pages' performance plots, read from
 # `benchmark/results/docs.csv`: the minimum time of each method on the
 # forward run and each gradient backend. A page includes this file and
-# calls `performance_plot(block)` or one of the tables, so the docs build
+# calls `performance_plot(block)` or `speedup_plot()`, so the docs build
 # times nothing itself.
 module DocsPerformance
 
@@ -9,8 +9,7 @@ module DocsPerformance
     using ComposableRecurrences: ComposableRecurrences
     using Markdown: Markdown
 
-    export performance_plot, performance_table, slower_cases,
-        performance_summary, performance_overview
+    export performance_plot, speedup_plot
 
     const RESULTS = joinpath(
         pkgdir(ComposableRecurrences), "benchmark", "results", "docs.csv"
@@ -78,7 +77,7 @@ module DocsPerformance
         rows = @subset(bench, :block .== block)
         isempty(rows) && throw(ArgumentError("no block $(repr(block)) in $file"))
         rows = @subset(rows, :size .== something(size, last(rows.size)))
-        # Plain-AD rows are tabulated on the summary page, not drawn as bars.
+        # Plain-AD rows are drawn by `speedup_plot`, not as bars.
         rows = @subset(rows, :method .!= PLAIN_AD)
         methods = unique(rows.method)
         timed = @chain rows begin
@@ -127,29 +126,6 @@ module DocsPerformance
         return (pkg === nothing || other === nothing) ? nothing : other / pkg
     end
 
-    # `x` as a speed-up to one decimal place, or a dash when missing.
-    times(x) = x === nothing ? "–" : string(round(x; digits = 1), "×")
-
-    # `ratio` as a speed-up to one decimal place, or a dash when missing.
-    speedup(rows, ref, target) = times(ratio(rows, ref, target))
-
-    # Whether the package is slower at `r`: below 1 at two decimal places,
-    # one more than the tables show, so a case shown as 1.0× can count.
-    is_slower(r) = round(r; digits = 2) < 1
-
-    # `ratio`, or `nothing` for `PLAIN_AD` on a target that never calls the
-    # rules.
-    rule_ratio(rows, ref, target) =
-        ref == PLAIN_AD && !(target in RULE_TARGETS) ? nothing :
-        ratio(rows, ref, target)
-
-    # A table's header and alignment lines: left-aligned `left` columns,
-    # then right-aligned `right` columns.
-    table_header(left, right) = [
-        "| " * join(vcat(left, right), " | ") * " |",
-        "|" * repeat(":--|", length(left)) * repeat("--:|", length(right)),
-    ]
-
     # Each block of `bench` with a package row and a reference, as
     # `(block, rows, ref)`: its rows at its largest size, and its hand loop,
     # or its hand rules when `reference = :hand_rules`.
@@ -168,186 +144,86 @@ module DocsPerformance
         return blocks
     end
 
-    """
-        performance_table(; reference = :hand_loop, file = RESULTS)
+    # The name each block has on the docs pages.
+    const EXAMPLES = [
+        "naive vs package" => "Three towns",
+        "backend renewal" => "Case study: renewal",
+        "backend patches" => "Case study: patches",
+        "backend delay" => "Case study: delay",
+        "renewal" => "Renewal then delay",
+        "vaccination" => "Vaccination",
+        "imports" => "Imported cases",
+        "clinical outcomes" => "Clinical outcomes",
+        "forecasting" => "Forecasting",
+        "reproduction number" => "Reproduction number",
+        "spatial strata" => "Spatial models",
+        "occupancy" => "Occupancy and capacity",
+        "latent processes" => "Latent processes",
+        "time-varying delays" => "Time-varying delays",
+        "transform" => "Branching processes",
+    ]
 
-    A table of how many times faster the package is than hand-written code,
-    one row per block of `file` at its largest size, naming its matrix case,
-    and one column per target:
-    the reference method's minimum time over the package's.
-    Above 1 the package is faster; below 1 it is slower.
-    `reference = :hand_loop` compares with each block's hand loop,
-    differentiated by the same backend; `reference = :hand_rules` compares
-    with the hand loop given hand-written Mooncake rules, in the blocks that
-    have them.
+    # What each reference is, for the axis label.
+    const REFERENCES = (
+        hand_loop = "Hand loop", plain_ad = "Plain AD",
+        hand_rules = "Hand loop with hand rules",
+    )
+
     """
-    function performance_table(; reference = :hand_loop, file = RESULTS)
+        speedup_plot(; reference = :hand_loop, file = RESULTS)
+
+    One point per example of `file` at its largest size, in one panel per
+    target: the reference's minimum time over the package's, on a log scale.
+    Right of the line at 1 the package is faster; left of it, slower.
+    `reference = :hand_loop` compares with each example's hand-written loop,
+    differentiated by the same backend.
+    `reference = :plain_ad` compares with the package with its rules turned
+    off, on the reverse backends, the only ones that call the rules.
+    `reference = :hand_rules` compares with the hand loop given hand-written
+    Mooncake rules, in the examples that have them.
+    """
+    function speedup_plot(; reference = :hand_loop, file = RESULTS)
         bench = read_results(file)
         bench === nothing && return Markdown.parse(
             "The benchmark results are not available in this build."
         )
-        targets = reference === :hand_rules ? TARGETS[3:3] : TARGETS
-        cased = hasproperty(bench, :case)
-        lines = table_header(
-            cased ? ["Block", "Case", "Size"] : ["Block", "Size"], last.(targets)
+        targets = reference === :hand_loop ? TARGETS :
+            reference === :plain_ad ? TARGETS[3:4] : TARGETS[3:3]
+        blocks = compared_blocks(
+            bench, reference === :hand_rules ? :hand_rules : :hand_loop
         )
-        for (block, rows, ref) in compared_blocks(bench, reference)
-            cells = [speedup(rows, ref, first(t)) for t in targets]
-            case = cased ?
-                "`" * first(@subset(rows, :method .== "ComposableRecurrences").case) * "` | " : ""
-            push!(
-                lines, "| $block | $case`$(first(rows.size))` | " *
-                    join(cells, " | ") * " |"
-            )
+        names = Dict(EXAMPLES)
+        points = DataFrame(example = String[], target = String[], ratio = Float64[])
+        for (block, rows, ref) in blocks, (target, _) in targets
+            r = ratio(rows, reference === :plain_ad ? PLAIN_AD : ref, target)
+            r === nothing && continue
+            push!(points, (get(names, block, block), target, r))
         end
-        push!(lines, "", "Minimum times at revision $(join(unique(bench.revision), ", ")).")
-        return Markdown.parse(join(lines, '\n'))
-    end
-
-    # `x` to two decimal places, keeping a trailing zero.
-    function two_places(x)
-        s = string(round(x; digits = 2))
-        return length(last(split(s, '.'))) == 1 ? s * "0" : s
-    end
-
-    """
-        slower_cases(; file = RESULTS)
-
-    One line per target listing the blocks where the package is slower than
-    the block's hand loop, below 1 at two decimal places (the table shows
-    one), with the speed-up, or saying there are none.
-    """
-    function slower_cases(; file = RESULTS)
-        bench = read_results(file)
-        bench === nothing && return Markdown.parse(
-            "The benchmark results are not available in this build."
+        order = reverse(unique(points.example))
+        panel = :target => renamer(targets...)
+        label = "$(REFERENCES[reference]) time over package time"
+        marks = data(points) * mapping(
+            :ratio => label, :example => sorter(order...) => ""; col = panel
+        ) * visual(Scatter, markersize = 11)
+        line = data(DataFrame(target = first.(targets), ratio = 1.0)) *
+            mapping(:ratio => label; col = panel) *
+            visual(VLines, color = :gray50, linestyle = :dash)
+        ticks = [0.5, 1.0, 2.0, 5.0, 10.0, 20.0]
+        fg = draw(
+            line + marks;
+            axis = (xscale = log10, xticks = (ticks, ["0.5×", "1×", "2×", "5×", "10×", "20×"])),
+            figure = (size = (800, 120 + 24 * length(order)),)
         )
-        lines = String[]
-        for (target, label) in TARGETS
-            slow = String[]
-            for (block, rows, ref) in compared_blocks(bench, :hand_loop)
-                r = ratio(rows, ref, target)
-                (r === nothing || !is_slower(r)) && continue
-                push!(slow, "$block ($(two_places(r))×)")
-            end
-            push!(
-                lines, "- **$label**: " *
-                    (isempty(slow) ? "never slower." : join(slow, ", ") * ".")
-            )
-        end
-        return Markdown.parse(join(lines, '\n'))
-    end
-
-    # The rows of `block` in `file` at its largest size, as `(rows, ref)`
-    # with `ref` its hand loop, or `nothing` when the file is absent.
-    function block_rows(block, file)
-        bench = read_results(file)
-        bench === nothing && return nothing
-        for (b, rows, ref) in compared_blocks(bench, :hand_loop)
-            b == block && return (rows, ref)
-        end
-        throw(ArgumentError("no compared block $(repr(block)) in $file"))
-    end
-
-    # `t` microseconds to three significant figures.
-    function microseconds(t)
-        t === nothing && return "–"
-        d = max(0, 2 - floor(Int, log10(t)))
-        return string(d == 0 ? round(Int, t) : round(t; digits = d))
-    end
-
-    # A table row: its label, then one cell per target.
-    table_row(label, cells) = "| $label | " * join(cells, " | ") * " |"
-
-    """
-        performance_summary(block; file = RESULTS)
-
-    One example's runtime at its largest size in `file`: the package's
-    minimum time on the forward run and each gradient backend, and how many
-    times faster it is than the package with its rules turned off
-    (`plain AD`, on the reverse backends, the only ones that call the rules),
-    than the hand loop, and than the hand loop with hand-written Mooncake
-    rules where the block has them.
-    Above 1 the package is faster; below 1 it is slower.
-    A row with no times is left out.
-    """
-    function performance_summary(block; file = RESULTS)
-        found = block_rows(block, file)
-        found === nothing && return Markdown.parse(
-            "The benchmark results are not available in this build."
+        Label(
+            fg.figure[end + 1, :],
+            "Right of the dashed line the package is faster.\n" *
+                "Minimum times at each example's largest size, revision " *
+                "$(join(unique(bench.revision), ", ")).";
+            tellwidth = false, fontsize = 12
         )
-        rows, ref = found
-        targets = first.(TARGETS)
-        methods = unique(rows.method)
-        lines = [
-            table_header([""], last.(TARGETS))...,
-            table_row(
-                "Package (μs)",
-                [microseconds(min_time(rows, "ComposableRecurrences", t)) for t in targets]
-            ),
-        ]
-        for (label, method) in (
-                "Without its rules" => PLAIN_AD, "Hand loop" => ref,
-                "Hand rules" => "hand rules",
-            )
-            method in methods || continue
-            cells = [times(rule_ratio(rows, method, t)) for t in targets]
-            all(==("–"), cells) && continue
-            push!(lines, table_row(label, cells))
-        end
-        push!(
-            lines, "",
-            "Minimum times at `$(first(rows.size))`, revision $(first(rows.revision))."
-        )
-        return Markdown.parse(join(lines, '\n'))
-    end
-
-    # The geometric mean of `xs`, or `nothing` when there are none.
-    geomean(xs) = isempty(xs) ? nothing : exp(sum(log, xs) / length(xs))
-
-    """
-        performance_overview(; file = RESULTS)
-
-    Every example in `file` at a glance, per target: the geometric mean over
-    the examples of how many times faster the package is than itself with
-    its rules turned off, on the reverse backends, and than each example's
-    hand loop, how many examples are slower than each, and the range against
-    the hand loop.
-    """
-    function performance_overview(; file = RESULTS)
-        bench = read_results(file)
-        bench === nothing && return Markdown.parse(
-            "The benchmark results are not available in this build."
-        )
-        blocks = compared_blocks(bench, :hand_loop)
-        targets = first.(TARGETS)
-        # Each block's ratio on `t` against `method`, or its hand loop
-        # for `:ref`; `nothing` where a time is missing.
-        against(method, t) = [
-            rule_ratio(rows, method === :ref ? ref : method, t)
-                for (_, rows, ref) in blocks
-        ]
-        ratios(method) = [filter(!isnothing, against(method, t)) for t in targets]
-        rules, loop = ratios(PLAIN_AD), ratios(:ref)
-        span(xs) = isempty(xs) ? "–" :
-            string(two_places(minimum(xs)), "–", two_places(maximum(xs)), "×")
-        slower(xs) = isempty(xs) ? "–" :
-            "$(count(is_slower, xs)) of $(length(xs))"
-        lines = [
-            table_header([""], last.(TARGETS))...,
-            table_row("Without its rules (geometric mean)", times.(geomean.(rules))),
-            table_row("Slower than without its rules", slower.(rules)),
-            table_row("Hand loop (geometric mean)", times.(geomean.(loop))),
-            table_row("Hand loop (range)", span.(loop)),
-            table_row("Slower than the hand loop", slower.(loop)),
-            "",
-            "Minimum times at each example's largest size, revision " *
-                "$(join(unique(bench.revision), ", ")).",
-        ]
-        return Markdown.parse(join(lines, '\n'))
+        return fg
     end
 
 end # module DocsPerformance
 
-using .DocsPerformance: performance_plot, performance_table, slower_cases,
-    performance_summary, performance_overview
+using .DocsPerformance: performance_plot, speedup_plot

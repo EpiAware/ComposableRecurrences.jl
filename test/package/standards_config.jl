@@ -9,7 +9,7 @@ const MATHS_ALLOW = (
     # Roles are singleton tags; each operator or modifier docstring states
     # what it computes in that role.
     :Run, :Step, :Init, :Pressure,
-    # The earlier name of `Parallel`, whose docstring states what it runs.
+    # Another name for `Parallel`, whose docstring states what it runs.
     :Device,
 )
 
@@ -34,7 +34,7 @@ const PENDING_CODE_LENGTH = (
     "README.md",
     "docs/src/developer/extending-performance.md",
     "docs/src/developer/testing.md",
-    "docs/src/explanation/adjoints-and-backends.md",
+    "docs/src/explanation/ad-gpu-performance.md",
     "docs/src/getting-started/three-towns.md",
     "docs/src/getting-started/time-units.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
@@ -49,7 +49,6 @@ const PENDING_CODE_LENGTH = (
     "docs/src/getting-started/tutorials/time-varying-delays.jl",
     "docs/src/getting-started/tutorials/transform.jl",
     "docs/src/getting-started/tutorials/vaccination.jl",
-    "docs/src/performance/summary.md",
     "docstring Direct",
     "docstring FFTMethod",
 )
@@ -132,11 +131,11 @@ const ONE_HOME = (
         ("cannot depend on itself in the same step",),
     ),
     "adjoint-routing" => (
-        "docs/src/explanation/adjoints-and-backends.md",
+        "docs/src/explanation/ad-gpu-performance.md",
         ("one evaluation of `step` on dual numbers",),
     ),
     "adjoint-backends" => (
-        "docs/src/explanation/adjoints-and-backends.md",
+        "docs/src/explanation/ad-gpu-performance.md",
         ("which is not a target",),
     ),
     "extension-reactant" => (

@@ -1,6 +1,8 @@
 # [Shapes and couplings](@id explanation-shapes-couplings)
 
-Shapes set how coefficients vary across strata and time, and couplings mix the strata; the [API overview](@ref api-overview) shows where they fit.
+Shapes set how coefficients vary across strata and time, and couplings mix the strata.
+This page says which shape each coefficient takes, how a delay distribution becomes a kernel, and where the coupling acts in a step.
+The [API overview](@ref api-overview) defines the terms.
 
 ```@example shapes
 using ComposableRecurrences
@@ -60,9 +62,14 @@ Each slot accepts its own set of wrappers.
 
 ## [Wrappers](@id explanation-wrappers)
 
+The first three wrappers set how a coefficient varies.
+
 - [`PerStratum(x)`](@ref PerStratum): one kernel or parameter per stratum, strata first.
 - [`Pairwise(A)`](@ref Pairwise): one kernel per pair of strata, receiving stratum first; `Pairwise(K₁ => k₁, K₂ => k₂)` sums routes, each a coupling and a kernel.
 - [`TimeVarying(x)`](@ref TimeVarying): a kernel, coupling or parameter that changes over time, time last.
+
+The others compute a coefficient from other values.
+
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
 - [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter read by stratum `k` at row `rows[k]` of `p`, such as a value given per group read by each stratum of the group.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
@@ -114,7 +121,7 @@ The call's `gain` and `add` take three shapes:
 A bare vector is always read as time.
 A recurrence also takes a parameter, such as [`PerStratum`](@ref), [`TimeVarying`](@ref), [`Gather`](@ref ComposableRecurrences.Gather) or a [`Derived`](@ref ComposableRecurrences.Derived) of them, read at each stratum and time.
 A parameter has no length, so give `stop`.
-So for a recurrence a value per stratum that is constant over time is `PerStratum(ρ)`, with `ρ` a vector of `S` values:
+For a recurrence, a value per stratum that is constant over time is `PerStratum(ρ)`, with `ρ` a vector of `S` values:
 
 ```@example shapes
 r = Recurrence([0.5, 0.3])
@@ -126,7 +133,7 @@ For a convolution it is `repeat(ρ, 1, T)` as the gain, or `ρ .* c(x)` without 
 ## [Nesting](@id explanation-nesting)
 
 Wrappers nest from the outside in: time, then strata, then the slot's own axes.
-So `TimeVarying(PerStratum(G))` is an `S × L × T` kernel and `TimeVarying(Pairwise(A))` is `S × S × L × T`.
+For example, `TimeVarying(PerStratum(G))` is an `S × L × T` kernel and `TimeVarying(Pairwise(A))` is `S × S × L × T`.
 A `Derived` or `Recent` parameter sits inside arithmetic, as in `β * Recent(7)`, and its arguments may be any other parameter.
 `Recent(7; coupling = C)` mixes the recent outputs between strata, so each place responds to the incidence in both:
 
@@ -150,8 +157,7 @@ A `Derived` kernel's arguments may also be vectors of lag weights, `Primary()` c
 A time-varying argument, or a `Survival`'s hazard, may be given by change points, whose last value holds past the data.
 Change points run on the host, as they do in every other slot.
 
-Every modifier reads a parameter through [`param`](@ref ComposableRecurrences.param), which takes every form.
-So a new wrapper or parameter form works with every modifier that reads through `param`.
+Every modifier reads a parameter through [`param`](@ref ComposableRecurrences.param), which takes every form, so a new wrapper works with every such modifier.
 A parameter's cotangent goes back through [`add_param!`](@ref ComposableRecurrences.add_param!), which also takes every form.
 
 ## [Delay distributions as kernels](@id explanation-delays)

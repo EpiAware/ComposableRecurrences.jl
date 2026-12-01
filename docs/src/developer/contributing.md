@@ -25,10 +25,7 @@ Common tasks run through the [Taskfile](https://taskfile.dev).
 
 On a shared machine, run one Julia process at a time.
 
-## Use-case tests
-
-A new operator, modifier or coupling adds a use case when it replaces code in a modelling package.
-Run the [use-case tests](@ref testing) with `julia --project=test test/runtests.jl usecase_only`.
+A new operator, modifier or coupling adds a [use-case test](@ref testing) when it replaces code in a modelling package.
 
 ## Documentation
 
@@ -42,8 +39,6 @@ Navigation is generated into `docs/pages.jl`, which is not edited by hand.
 
 The standards tests check the banned words, one sentence per line, sentence length and code line length.
 The rest of the style sheet is for review.
-
-The reference page is `docs/src/explanation/operators.md`.
 
 #### Language
 
@@ -71,15 +66,15 @@ The reference page is `docs/src/explanation/operators.md`.
 12. Link the first mention of a public name on each page as ``[`Name`](@ref)``; later mentions are bare backticks.
 13. Code lines are at most 80 characters in pages, tutorials and docstrings.
 14. Table cells hold at most about 15 words; long code goes below the table.
-15. An extension page starts `Loading A with ComposableRecurrences loads XExt.` and then says what it adds.
-    Its title is the nav label followed by " extension".
+15. An extension page starts `Loading A ...` and says what the extension adds, then shows one runnable example and lists known issues.
 16. A docstring has a summary sentence, maths with a "where" sentence, the arguments not obvious from the signature, one doctest and a link to the page that teaches the concept.
     The summary of a type is a noun phrase, and that of a function is imperative.
     It has no manual signature line.
 
 #### Glossary
 
-Each term has one meaning.
+Each term has one meaning, and the [API overview](@ref api-overview) defines the main ones for readers.
+This list fixes the word to use.
 
 - stratum, strata: series run side by side, such as towns or patches.
 - kernel: weights on lags.

@@ -1,6 +1,8 @@
 # [Modifiers](@id explanation-modifiers)
 
-Modifiers change each step's value of a recurrence, in order, each with its own state; the [API overview](@ref api-overview) shows where they fit.
+Modifiers change each step's value of a recurrence, in order, and each keeps its own state.
+This page describes the built-in modifiers, why their order matters, and how to build common models from a `Depletion`.
+The [API overview](@ref api-overview) defines the terms.
 
 ```@example modifiers
 using ComposableRecurrences
@@ -199,13 +201,7 @@ round.(out.trace.split.imports; digits = 3)
  0.0
 ```
 
-A group's imports sum to ``\phi_{t,p} T_{t,p}``.
-The pattern places ``r_p`` of them and, while the pattern sums to less than ``\epsilon``, the spilled values place the rest:
-
-```math
-\text{imports}_i = \phi_{t,p} T_{t,p} \Big(\frac{h_i}{\sigma^h_p}
-    + (1 - r_p) \frac{u_i}{\sigma^u_p}\Big), \quad i \in G_p .
-```
+A group's imports sum to its import fraction times its total, and the [`Allocate`](@ref ComposableRecurrences.Allocate) docstring gives the formula for each stratum's part.
 
 ## [Choosing a modifier](@id explanation-choosing-modifier)
 
