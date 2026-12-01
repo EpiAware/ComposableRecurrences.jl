@@ -280,8 +280,11 @@ end
     # step. The seed days have no arrivals.
     function patch_importation(K, ε, N)
         r = patch_model(K, ε, N)
-        _, tr = r(Rt; history = seeds, start = size(seeds, 2) + 1, record = (:trace,))
-        arrivals = first(tr.modifiers)
+        _, tr = r(
+            Rt; history = seeds, start = size(seeds, 2) + 1,
+            record = ComposableRecurrences.Trace()
+        )
+        arrivals = first(tr)
         return hcat(zeros(eltype(arrivals), np, size(seeds, 2)), arrivals)
     end
     @test patch_importation(K, ε, N) ≈
@@ -422,7 +425,7 @@ end
         c = innovations(z_drift, σ_δ)
         ar = Recurrence([φ])
         fitted, state = ar(
-            1.0; history = reshape(δ1, :, 1), add = c, stop = 3, record = (:state,)
+            1.0; history = reshape(δ1, :, 1), add = c, stop = 3, record = ComposableRecurrences.Resume()
         )
         return hcat(δ1, fitted, ar(1.0; state, add = c))
     end

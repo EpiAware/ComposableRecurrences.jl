@@ -198,7 +198,7 @@ end
     R = fill(1.4, 2, 12)
     h = ones(2, 6)
     y = r(R; history = h)
-    y1, st = r(R; history = h, stop = 5, record = (:state,))
+    y1, st = r(R; history = h, stop = 5, record = CR.Resume())
     @test size(st.history) == (2, 6)
     @test hcat(y1, r(R; state = st)) ≈ y
 end
@@ -234,22 +234,16 @@ end
     end
 end
 
-@testitem "Recent: a modifier without its own pullback takes plain AD" begin
+@testitem "Recent: a pure step reads recent outputs and takes the rule" begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived, Recent
     const CR = ComposableRecurrences
     struct Scale{U}
         u::U
     end
-    CR.blocks(::Scale) = (1, 1)
-    function CR.forward!(m::Scale, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k], s[k] = v[k] * CR.param(m.u, k, t), s[k]
-        end
-        return nothing
-    end
+    CR.step(::Scale, θ, v, s) = (v * θ.u, s)
     r = Recurrence([0.5, 0.3]; modifiers = (Scale(Derived(exp, -0.1 * Recent(4))),))
-    @test !CR.uses_adjoint(r, CR.Run())
+    @test CR.uses_adjoint(r, CR.Run())
     r0 = Recurrence([0.5, 0.3]; modifiers = (Scale(1.0),))
     @test CR.uses_adjoint(r0, CR.Run())
     y = r(fill(1.5, 6); history = ones(4))

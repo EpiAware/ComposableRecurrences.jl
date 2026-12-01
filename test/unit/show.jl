@@ -116,7 +116,7 @@
         "Recurrence(3 lags, coupling 2I)"
 
     r = Recurrence(ones(3) / 3; modifiers = (CR.Depletion(10.0),))
-    (; state) = r(fill(1.1, 6); history = ones(3), stop = 3, record = (:state,))
+    (; state) = r(fill(1.1, 6); history = ones(3), stop = 3, record = CR.Resume())
     @test plain(state) ==
         "State(t = 4, history 3-element Vector{Float64}, 1 modifier state)"
 end
@@ -124,7 +124,7 @@ end
 @testitem "Show: each summary is inferred as a String" begin
     using ComposableRecurrences: ComposableRecurrences as CR
     r = Recurrence(ones(3) / 3; modifiers = (CR.Depletion(10.0),))
-    (; state) = r(fill(1.1, 6); history = ones(3), stop = 3, record = (:state,))
+    (; state) = r(fill(1.1, 6); history = ones(3), stop = 3, record = CR.Resume())
     xs = (
         Recurrence(ones(6); coupling = ones(3, 3) / 3), r,
         Convolution(ones(7)), PerStratum(ones(3)), Pairwise(ones(3, 3, 5)),

@@ -43,9 +43,12 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
 | filling a pool | `Depletion(C, Truncate(; into = :O); pools)` |
 | options | structs such as `Hazard()`, `Floor()`, `Primary()` |
-| extension | a type with a `forward!` method for a role |
+| extension | a type with a `step`, or a `forward!` for a role |
 
-To extend the package, define a type and add a
+To extend the package with a modifier, define a type and add a
+[`ComposableRecurrences.step`](@ref) method, and optionally a
+[`ComposableRecurrences.step_pullback`](@ref) method.
+A coupling, or a modifier whose step reads every stratum at once, adds a
 [`ComposableRecurrences.forward!`](@ref) method, and optionally a
 [`ComposableRecurrences.pullback!`](@ref) method, for its role
 ([`ComposableRecurrences.Step`](@ref), [`ComposableRecurrences.Init`](@ref),
@@ -82,6 +85,7 @@ module ComposableRecurrences
 using ConstructionBase: ConstructionBase, constructorof
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
+using ForwardDiff: ForwardDiff
 using Interfaces: Interfaces, Arguments, @interface, @implements
 using LinearAlgebra: Adjoint, Diagonal, I, Transpose, UniformScaling, mul!
 using PrecompileTools: @compile_workload, @setup_workload
@@ -101,8 +105,9 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
     Parallel, Device, EXECUTOR, param, add_param!, Direct, FFTMethod,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
-    window_sums, Trace, ntrace, trace_rows, add_cotangent!, param_rows,
-    kernel_weights, Increments, Normalised, growth_rate
+    window_sums, Trace, Resume, ntrace, trace_rows, add_cotangent!, param_rows,
+    kernel_weights, Increments, Normalised, growth_rate, step, init,
+    step_pullback
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -110,10 +115,14 @@ include("shapes/wrappers.jl")
 # Shape and eltype helpers shared by the operators.
 include("shapes/utils.jl")
 
-# interface: roles, the trace role and `PieceInterface`.
+# interface: roles, the pure step, the trace role and `PieceInterface`.
+# Local forward-mode derivatives and dual numbers in the primal helpers.
+include("interface/duals.jl")
 # Roles, `forward!`, `pullback!` and the stage loop.
 include("interface/roles.jl")
-# The trace role: what a call with `record = (:trace,)` records per modifier.
+# The pure step: `step`, `init` and `step_pullback`.
+include("interface/canonical.jl")
+# The trace role: what a call with `record = Trace()` records per modifier.
 include("interface/trace.jl")
 # `PieceInterface` and its checks; each type declares it beside its methods.
 include("interface/declarations.jl")
@@ -194,9 +203,9 @@ include("interface/show.jl")
 # The float precision of a whole model.
 include("interface/precision.jl")
 
-# adjoints, loaded last: it reads `_EntryParam` from `operators/recurrence.jl`.
-# Default pullbacks of modifiers and couplings without one.
-include("adjoints/fallbacks.jl")
+# adjoints, loaded last: it reads the types of the files above.
+# The pure step in the rule and the starting state's pullback.
+include("adjoints/local.jl")
 
 # A precompile workload, run last so that every method it calls exists.
 include("precompile.jl")

@@ -17,18 +17,30 @@ with ``x_i`` the pool before the step's flows, alongside any
 Shares out of one pool that sum to more than it holds leave it negative.
 `Share()` is a form for flows only, not a depletion form.
 
+# Keyword Arguments
+- `bounded`: whether a flow checks, when it is built, that a share given
+  as a number or an array lies between 0 and 1; `true` by default.
+  `Share(; bounded = false)` takes any share, such as a rate whose prior
+  has no upper bound.
+
 # Examples
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-CR.Flow(1 => 0, 0.15; form = CR.Share()).form
+CR.Flow(1 => 0, 0.15; form = CR.Share()).form,
+CR.Flow(1 => 0, 1.5; form = CR.Share(; bounded = false)).form
 
 # output
 
-ComposableRecurrences.Share()
+(ComposableRecurrences.Share(), ComposableRecurrences.Share(bounded = false))
 ```
 """
-struct Share end
+struct Share{B} end
+Share(; bounded::Bool = true) = Share{bounded}()
+function Base.show(io::IO, ::Share{B}) where {B}
+    print(io, Share, B ? "()" : "(bounded = false)")
+    return nothing
+end
 
 # == Split ==
 
@@ -69,7 +81,7 @@ leave = CR.Flow((:u, :c) => 0, CR.TimeVarying([2.0, 5.0]); form = CR.Split())
 d = CR.Depletion(
     CR.Flow(:u => :c, 0.5; form = CR.Share()), leave; pools = (:u, :c)
 )
-Recurrence([true]; modifiers = (d,))(; history = [6.0; 2.0;;], stop = 2)
+Recurrence(; modifiers = (d,))(; history = [6.0; 2.0;;], stop = 2)
 
 # output
 
@@ -194,8 +206,8 @@ struct Flow{D, F <: _FlowForm, E, P, G, N}
             from, to, demand, form::F, name = nothing
         ) where {F}
         d = _check_flow(from, to, demand, form)
-        # A share is a fraction of the pool it leaves.
-        form isa Share && _check_unit(:demand, d)
+        # A share is a fraction of the pool it leaves, unless it is unbounded.
+        _bounded(form) && _check_unit(:demand, d)
         _check_flow_name(name)
         return new{typeof(d), F, typeof(from), (from, to), typeof(to), name}(
             from, to, d, form
@@ -209,12 +221,15 @@ struct Flow{D, F <: _FlowForm, E, P, G, N}
             ::Val{N} = Val(nothing)
         ) where {E, P, F, N}
         d = _check_flow(P[1], P[2], demand, form)
-        form isa Share && d isa Real && _check_unit(:demand, d)
+        _bounded(form) && d isa Real && _check_unit(:demand, d)
         return new{typeof(d), F, typeof(P[1]), P, typeof(P[2]), N}(
             P[1], P[2], d, form
         )
     end
 end
+
+_bounded(form) = false
+_bounded(::Share{B}) where {B} = B
 
 # Literal ends, as in `Flow(:S => :V, r)`, reach the type by constant
 # propagation, so a `Depletion` of such flows infers.
@@ -453,7 +468,7 @@ const _CountLike = Union{_Count, _SplitFlow}
 # The hazard rate and share of a flow, zero for another form.
 _rate(f::Flow{<:Any, _FlowHazard}, g, t) = param(f.demand, g, t)
 _rate(f::Flow, g, t) = false
-_share(f::Flow{<:Any, Share}, g, t) = param(f.demand, g, t)
+_share(f::Flow{<:Any, <:Share}, g, t) = param(f.demand, g, t)
 _share(f::Flow, g, t) = false
 
 # Sum `h(f, g, t)` over the flows out of pool `i`.
@@ -941,7 +956,7 @@ function _amount_rate_back!(
     add_param!(cotangent(f̄, :demand), f.demand, r̄, g, t)
     return nothing
 end
-function _amount_rate_back!(f::Flow{<:Any, Share}, f̄, q, x, L, H, B, ȳ, g, t)
+function _amount_rate_back!(f::Flow{<:Any, <:Share}, f̄, q, x, L, H, B, ȳ, g, t)
     i = _from(f)
     add_param!(cotangent(f̄, :demand), f.demand, x[i] * (q - ȳ[i]), g, t)
     return nothing
@@ -1112,7 +1127,7 @@ function _rate_bar(x, E, gH, H, B, āto, ȳ)
     return x * (gH * āto + _leave_slope(H, E, gH) * B - E * ȳ)
 end
 _rate_bar(x, E, w::_Moved, H, B, āto, ȳ) = x * E * (āto - ȳ)
-function _rate_back!(f::Flow{<:Any, Share}, f̄, x, L, H, B, ȳ, ā, g, t)
+function _rate_back!(f::Flow{<:Any, <:Share}, f̄, x, L, H, B, ȳ, ā, g, t)
     i = _from(f)
     āto = _to(f) > 0 ? ā[_to(f)] : zero(eltype(ā))
     add_param!(cotangent(f̄, :demand), f.demand, x[i] * (āto - ȳ[i]), g, t)

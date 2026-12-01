@@ -36,6 +36,9 @@ export scenarios, backends, broken_scenario_names,
 # every role, with a pointwise modifier's step on stratum `k`'s scalars
 # returning `(v′, s′)`, so each user type here defines that method there.
 const IN_PLACE = isdefined(ComposableRecurrences, :forward!)
+# Whether a pointwise or blockwise modifier is written as a pure step,
+# `step(m, θ, v, s)`, which the rule differentiates locally.
+const PURE_STEP = isdefined(ComposableRecurrences, :step_pullback)
 
 # A `Depletion` with a form and a starting pool, spelled as the loaded release
 # takes it: as a draw and flows since `Depletion` took its pieces, with the
@@ -103,23 +106,44 @@ function clamped(lo, hi)
 end
 
 # A call that also returns its state, its trace or only its pressure, as
-# the loaded release spells it: `record` on the call, `state = true` or
-# `trace = true` before it, and `with_state` before that.
+# the loaded release spells it: markers in `record` on the call, names in
+# `record` before them, `state = true` or `trace = true` before that, and
+# `with_state` before that. The trace comes back as `(y, tr)` with the
+# modifiers' traces in `tr.modifiers` and the pressure in `tr.pressure`,
+# on every release.
+const MARKER_RECORD = isdefined(ComposableRecurrences, :Resume)
 const RECORD_KEYWORD = isdefined(ComposableRecurrences, :_recorded)
 const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
+# The names a release before the markers reads in `record`.
+const _STATE_NAMES = (:state,)
+const _TRACE_NAMES = (:trace,)
+const _PRESSURE_NAMES = (:pressure,)
 function returning_state(op, args...; kwargs...)
-    RECORD_KEYWORD && return op(args...; kwargs..., record = (:state,))
+    if MARKER_RECORD
+        return op(args...; kwargs..., record = ComposableRecurrences.Resume())
+    end
+    RECORD_KEYWORD && return op(args...; kwargs..., record = _STATE_NAMES)
     STATE_KEYWORD && return op(args...; kwargs..., state = true)
     return ComposableRecurrences.with_state(op, args...; kwargs...)
 end
 function returning_trace(op, args...; kwargs...)
-    RECORD_KEYWORD && return op(args...; kwargs..., record = (:trace,))
+    if MARKER_RECORD
+        rec = (ComposableRecurrences.Pressure(), ComposableRecurrences.Trace())
+        out = op(args...; kwargs..., record = rec)
+        return out.y, (; modifiers = out.trace, out.pressure)
+    end
+    RECORD_KEYWORD && return op(args...; kwargs..., record = _TRACE_NAMES)
     return op(args...; kwargs..., trace = true)
 end
 # Pressure-only call; older releases return the whole trace.
 const NAMED_RECORDS = isdefined(ComposableRecurrences, :_RECORD_PARTS)
 function returning_pressure(op, args...; kwargs...)
-    NAMED_RECORDS && return op(args...; kwargs..., record = (:pressure,))
+    if MARKER_RECORD
+        rec = ComposableRecurrences.Pressure()
+        out = op(args...; kwargs..., record = rec)
+        return out.y, (; out.pressure)
+    end
+    NAMED_RECORDS && return op(args...; kwargs..., record = _PRESSURE_NAMES)
     return returning_trace(op, args...; kwargs...)
 end
 # The output of a call resumed from a state, which some releases before
@@ -180,14 +204,23 @@ the scalar field is differentiated.
 struct ScalarDepletion{T}
     N::T
 end
-@in_place function ComposableRecurrences.forward!(
-        m::ScalarDepletion, ::ComposableRecurrences.Init, s, history
-    )
-    fill!(s, m.N)
-    return nothing
+if PURE_STEP
+    ComposableRecurrences.init(::ScalarDepletion, θ, history) = θ.N
+    function ComposableRecurrences.step(::ScalarDepletion, θ, v, s)
+        v′ = max(s / θ.N, 1.0e-6) * v
+        return v′, s - v′
+    end
+else
+    @in_place function ComposableRecurrences.forward!(
+            m::ScalarDepletion, ::ComposableRecurrences.Init, s, history
+        )
+        fill!(s, m.N)
+        return nothing
+    end
 end
 @pointwise ScalarDepletion
-if IN_PLACE
+if PURE_STEP
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::ScalarDepletion, ::ComposableRecurrences.Step, v, s, t
         )
@@ -1159,7 +1192,9 @@ struct DeepBuffer
     w::Int
 end
 @pointwise DeepBuffer
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.step(::DeepBuffer, θ, v, s) = (v, s)
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             ::DeepBuffer, ::ComposableRecurrences.Step, v, s, t
         )
@@ -1283,14 +1318,21 @@ struct TracedSmooth{A}
 end
 if isdefined(ComposableRecurrences, :_trace_series)
     @pointwise TracedSmooth
-    function ComposableRecurrences.forward!(
-            m::TracedSmooth, ::ComposableRecurrences.Step, v, s, t
-        )
-        for k in eachindex(v, s)
-            s[k] = m.a * s[k] + (1 - m.a) * v[k]
-            v[k] = s[k]
+    if PURE_STEP
+        function ComposableRecurrences.step(::TracedSmooth, θ, v, s)
+            s′ = θ.a * s + (1 - θ.a) * v
+            return s′, s′
         end
-        return nothing
+    else
+        function ComposableRecurrences.forward!(
+                m::TracedSmooth, ::ComposableRecurrences.Step, v, s, t
+            )
+            for k in eachindex(v, s)
+                s[k] = m.a * s[k] + (1 - m.a) * v[k]
+                v[k] = s[k]
+            end
+            return nothing
+        end
     end
     ComposableRecurrences.ntrace(::TracedSmooth, S) = 2S
     function ComposableRecurrences.forward!(
@@ -1352,6 +1394,7 @@ if USER_TRACES
     CR.blocks(::GatherDecay) = (1, 1)
     CR.uses_adjoint(::GatherDecay, ::CR.Step) = true
     CR.forward!(::GatherDecay, ::CR.Init, s, history) = (fill!(s, 0); nothing)
+    CR.pullback!(grads, ::GatherDecay, ::CR.Init, s, history) = nothing
     function CR.forward!(m::GatherDecay, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             s[k] = m.a * s[k] + v[k]
@@ -1441,7 +1484,25 @@ end
 struct AddMeanHand{A}
     a::A
 end
-if IN_PLACE && isdefined(ComposableRecurrences, :blocks)
+if PURE_STEP
+    # With `total = s₁ + v` and `n = s₂ + 1` before the step, it gives
+    # `v′ = v + a total / n`, `s₁′ = total` and `s₂′ = n`.
+    for M in (AddMean, AddMeanHand)
+        @eval begin
+            CR.blocks(::$M) = (1, 2)
+            function CR.step(::$M, θ, v, s)
+                total, n = s[1] + v[1], s[2] + 1
+                return (v[1] + θ.a * total / n,), (total, n)
+            end
+        end
+    end
+    function CR.step_pullback(::AddMeanHand, θ, v, s, v̄, s̄)
+        total, n = s[1] + v[1], s[2] + 1
+        total̄ = s̄[1] + v̄[1] * θ.a / n
+        return (v̄[1] + total̄,), (total̄, s̄[2] - v̄[1] * θ.a * total / n^2),
+            (; a = v̄[1] * total / n)
+    end
+elseif IN_PLACE && isdefined(ComposableRecurrences, :blocks)
     for M in (AddMean, AddMeanHand)
         @eval begin
             CR.blocks(::$M) = (1, 2)
@@ -1572,6 +1633,22 @@ function _pressure_trace_shapes(w, θ)
         sum(WS .* log.(tr2.pressure)) + sum(WS .* log.(y2)) +
         sum(W1 .* log.(tr3.pressure)) + sum(W1 .* log.(y3)) +
         sum(WS .* tr4.pressure) + sum(WS .* y4)
+end
+
+# The pressure and a named modifier's trace, read by name from one call
+# that records both, with a modifier that records nothing between them.
+function _named_record(w, θ)
+    logh, logR, ι = _unpack(θ, (S, L), (S, T), (S, T))
+    mods = (;
+        pool = CR.Depletion(PerStratum(POP)),
+        imports = CR.Transform(+, TimeVarying(PerStratum(exp.(ι)))),
+        spread = CR.Redistribute(K0, 0.2),
+    )
+    r = Recurrence(G0; modifiers = mods)
+    rec = (CR.Pressure(), CR.Trace())
+    run = w(r)(exp.(logR); history = exp.(logh), record = rec)
+    return sum(WS .* log.(run.pressure)) + sum(WS .* log.(run.y)) +
+        sum([WS; WS; WS] .* run.trace.pool) + sum(WS .* run.trace.spread)
 end
 
 # The relative tolerance of the rule testers in `test_adjoint`. They compare
@@ -1986,6 +2063,11 @@ const _SCENARIOS = [
         () -> _flat(G0, zeros(S, L), 0.3 .+ LOGR, [0.9], fill(0.5, S, T)),
     ),
     (
+        "Recurrence pressure and a named trace read from one record",
+        _named_record,
+        () -> _flat(zeros(S, L), 0.3 .+ LOGR, fill(-2.0, S, T)),
+    ),
+    (
         "Recurrence capacity, dropped overflow after a truncated draw",
         _capacity_drop, () -> zero(CAPD0),
     ),
@@ -2325,7 +2407,17 @@ A scenario that needs a feature newer than the oldest of those lists it in
 `_REQUIRES`, and is left out where the loaded version lacks it.
 """
 supports(features::Symbol...) = all(_supports, features)
+# Names of the local derivative before the pure step, which scenarios of
+# that time still list: the pure step covers what each stood for.
+const _BEFORE_PURE_STEP = (
+    :_local_pressure!, :_read_pullback, :_block_local_back, :_reads_fewer,
+    :_StepDuals, :_local_pullback, :_scalar_pullback, :_value_pullback,
+    :_jacobian_pullback, :_local_step!, :_step_duals, :_local_form_pullback,
+    :_init_jacobian, :_check_rebuild, :_rebuild_scalar, :_param_tuple,
+    :_EntryParam, :_check_now, :_init_strata_back!,
+)
 function _supports(feature::Symbol)
+    PURE_STEP && feature in _BEFORE_PURE_STEP && return true
     haskey(_PROBES, feature) && return _PROBES[feature]()
     return isdefined(ComposableRecurrences, feature)
 end
@@ -2383,6 +2475,7 @@ const _PROBES = Dict{Symbol, Function}(
     ),
     # Local derivatives whose dual numbers compare by value.
     :local_ties => function ()
+        isdefined(ComposableRecurrences, :_LocalTag) && return true
         ext = Base.get_extension(
             ComposableRecurrences, :ComposableRecurrencesForwardDiffExt
         )
@@ -2556,7 +2649,13 @@ struct Pool{N}
     N::N
 end
 @pointwise Pool
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.init(::Pool, θ, history) = θ.N
+    function ComposableRecurrences.step(::Pool, θ, v, s)
+        x = min(v, s)
+        return x, s - x
+    end
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::Pool, ::ComposableRecurrences.Init, s, history
         )
@@ -2582,7 +2681,11 @@ struct StrataCap{K, B}
     β::B
 end
 @pointwise StrataCap
-if IN_PLACE
+if PURE_STEP
+    function ComposableRecurrences.step(::StrataCap, θ, v, s)
+        return θ.β * v * θ.κ / (θ.κ + v), s
+    end
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::StrataCap, ::ComposableRecurrences.Step, v, s, t
         )
@@ -2698,10 +2801,10 @@ function _unchecked_parts(w, θ)
     logh, logR, a, logκ, β = _unpack(θ, (S, L), (S, T), (1,), (S,), (T,))
     m = StrataCap(PerStratum(exp.(logκ)), TimeVarying(β))
     r0 = Recurrence(G0; coupling = ShareFirst(only(a)), modifiers = (m,))
-    r = Recurrence(
-        ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
-        nothing
-    )
+    r = PURE_STEP ? r0 : Recurrence(
+            ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
+            nothing
+        )
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
@@ -3100,6 +3203,8 @@ _REQUIRES["Recurrence effective reproduction number from its pressure"] = (:pres
 _REQUIRES["Recurrence effective reproduction number from its trace"] = (:_TracedPressure,)
 _REQUIRES["Recurrence pressure from its trace, by coupling and with no input"] =
     (:_TracedPressure,)
+_REQUIRES["Recurrence pressure and a named trace read from one record"] =
+    (:Resume,)
 _REQUIRES["Recurrence negative binomial generation interval per stratum"] = (:delay_masses,)
 _REQUIRES[
     "Recurrence negative binomial generation interval per pair of strata",
@@ -3420,6 +3525,26 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
     growth = "Growth rate from a reproduction number"
+    # With the pure step, a coupling or a modifier written with `forward!`
+    # and no `pullback!` takes plain AD on every backend.
+    if PURE_STEP
+        plain = Set(
+            [
+                growth, coupling,
+                "Recurrence user coupling without a pullback",
+                "Recurrence checked at the call",
+                "Recurrence routes with a user coupling without a pullback",
+                "Recurrence user coupling holding a matrix",
+                "Recurrence modifier with a vector field read by time",
+                "Recurrence whole-step modifier without a pullback",
+                "Recurrence whole-step modifier holding a vector",
+                "Recurrence whole-step modifier reading a vector by time",
+                "Recurrence whole-step modifier branching at a tie (occupancy)",
+                "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
+            ]
+        )
+        return Dict("Enzyme reverse" => plain, "Mooncake reverse" => copy(plain))
+    end
     supports(:_reads_fewer) && return Dict(
         "Enzyme reverse" => Set([coupling, growth]), "Mooncake reverse" => Set([growth])
     )

@@ -74,7 +74,7 @@ end
         C isa UniformScaling && @test ragged(R[1, :]; history = h[1, :], seed.start) ≈
             dense(R[1, :]; history = h[1, :], seed.start)
         # A resumed call carries on through the same columns.
-        y1, st = ragged(R; seed..., stop = 7, record = (:state,))
+        y1, st = ragged(R; seed..., stop = 7, record = CR.Resume())
         @test hcat(y1, ragged(R; state = st)) ≈ ragged(R; seed...)
     end
 end

@@ -7,11 +7,31 @@
 # `grads` is `(; piece, y, args)`, with `args` mirroring
 # `(gain, add, history, states, start, stop)`.
 function pullback!(grads, r::Recurrence, ::Run, c)
+    _check_rule(r)
     ḡain, ādd, h̄, s̄0 = grads.args
     _reverse!(c, grads.y, grads.piece, ḡain, ādd, h̄, s̄0, nothing)
     return nothing
 end
+# The rule is for a recurrence whose parts all take it. A call routes any
+# other to plain AD, so this is reached only by calling the rule directly,
+# and says which part has no pullback rather than failing inside a step.
+_check_rule(r::Recurrence) = uses_adjoint(r, Run()) || _no_rule(r)
+@noinline function _no_rule(r::Recurrence)
+    C = r.coupling
+    C_why = _primary_adjoint(C) === :none ? (_part_why(C),) : ()
+    whys = (
+        _no_adjoint_kernel(r.kernel)..., C_why...,
+        _no_adjoint(r.modifiers...)...,
+    )
+    throw(
+        ArgumentError(
+            "this Recurrence does not take the rule, so it is " *
+                "differentiated by plain AD: " * join(unique(whys), "; ")
+        )
+    )
+end
 function pullback!(grads, w::_WithState, ::Run, c)
+    _check_rule(w.r)
     Ȳ, st̄ = grads.y
     ḡain, ādd, h̄, s̄0 = grads.args
     _reverse!(c, Ȳ, cotangent(grads.piece, :r), ḡain, ādd, h̄, s̄0, st̄)
@@ -24,13 +44,11 @@ function pullback!(grads, w::_WithTrace, ::Run, c)
     ȳ, tr̄ = grads.y
     T̄s = cotangent(tr̄, :modifiers)
     Q̄ = cotangent(tr̄, :pressure)
-    F̄ = cotangent(tr̄, :force)
     inner = (; piece = cotangent(grads.piece, :op), y = ȳ, args = grads.args)
-    quiet = _zero_trace(Q̄) && _zero_trace(F̄)
+    quiet = _zero_trace(Q̄)
     _zero_trace(T̄s) && quiet && return pullback!(inner, w.op, Run(), c)
     rec = _zero_trace(T̄s) ? c.rec : _traced_records(c.rec, T̄s, c.S)
-    pr = quiet ? c.pr :
-        merge(c.pr, (; Q̄ = _strata_rows(Q̄), F̄ = _strata_rows(F̄)))
+    pr = quiet ? c.pr : merge(c.pr, (; Q̄ = _strata_rows(Q̄)))
     return pullback!(inner, w.op, Run(), _with_fields(c, (; rec, pr)))
 end
 # `merge(c, x)` for a named tuple `x` whose names are all in `c`, with the
@@ -164,12 +182,16 @@ _device_modifiers(::Tuple{}) = true
 function _device_modifiers(ms::Tuple)
     return _device_modifier(first(ms)) && _device_modifiers(Base.tail(ms))
 end
-# A user modifier takes the rule when it runs per stratum or on fixed groups
-# with scalar parameters; an `Init` of its own reverses on host copies (see
-# `_init_strata_back!` in the GPUArrays extension). Groups reverse one
-# per kernel index unless the modifier has a `pullback!` for the whole step,
-# which would index the device arrays from the host.
-_device_modifier(m) = (_strata_loop(m) || _device_groups(m)) && _scalar_params(m)
+# A pure step takes the rule on a device with any parameters, as its step
+# and pullback, and those of its `init`, read them inside the kernel. A
+# modifier with `forward!` and `pullback!` takes the rule
+# when it runs per stratum or on fixed groups with scalar parameters.
+# Groups reverse one per kernel index unless the modifier has a `pullback!`
+# for the whole step, which would index the device arrays from the host.
+function _device_modifier(m)
+    _step_rule(m) && return true
+    return (_strata_loop(m) || _device_groups(m)) && _scalar_params(m)
+end
 _device_groups(m) = _blocks(m) isa Val && !_has_vector_pullback(m)
 _device_modifier(m::Transform) = _strata_loop(m)
 # Built-in group steps reverse in blocks, as their forward steps run.
@@ -428,20 +450,16 @@ end
 # The mirrors have their inputs' shapes and the records the call's, so the
 # slots skip bounds checks.
 @inline function _gain_add_back!(acc, v̄k, pr, gain, C, t, τ, k)
-    v̄k += _traced_force(pr, k, t)
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
     γ = @inbounds _gain_back!(acc.ḡain, gain, v̄k * _pressure(C, pr, k, t), k, τ)
     return γ * v̄k + _traced_pressure(pr, k, t)
 end
 # The pressure records with the cotangents `Q̄` of the trace's pressure,
-# which joins each step's pressure cotangent, and `F̄` of its force, which
-# joins each step's value cotangent before the modifiers. A part the call
-# did not build has an empty cotangent, which adds nothing.
-const _TracedPressure = NamedTuple{(:P, :X, :Q̄, :F̄)}
+# which joins each step's pressure cotangent. A pressure the call did not
+# build has an empty cotangent, which adds nothing.
+const _TracedPressure = NamedTuple{(:P, :X, :Q̄)}
 _traced_pressure(pr, k, t) = false
 _traced_pressure(pr::_TracedPressure, k, t) = _trace_slot(pr.Q̄, k, t)
-_traced_force(pr, k, t) = false
-_traced_force(pr::_TracedPressure, k, t) = _trace_slot(pr.F̄, k, t)
 _trace_slot(::Nothing, k, t) = false
 _trace_slot(X̄, k, t) = isempty(X̄) ? zero(eltype(X̄)) : @inbounds X̄[k, t]
 
@@ -468,7 +486,6 @@ end
 @inline function _core_back!(
         acc, v̄k, pr::_TracedPressure, gain, C::_PointwiseCoupling, t, τ, k
     )
-    v̄k += _traced_force(pr, k, t)
     Pk = @inbounds pr.P[k, t]
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
     gk = @inbounds _gain_back!(acc.ḡain, gain, v̄k * (_coef(C, k) * Pk), k, τ)
@@ -690,9 +707,7 @@ _column(x::AbstractVector, t) = x
 # `grads` carries `after` (`_keeps_after`) and `pass` only when a modifier
 # asks; without them its per-step pullback must give the same cotangents. A
 # blockwise modifier split into groups gets neither, so needs its own.
-_pass_buffer(H, ::Type, m, m̄, S, T) = _local_step_duals(Val(_whole_local(m)), m̄, m, H, S)
-_local_step_duals(::Val{false}, m̄, m, H, S) = nothing
-_local_step_duals(::Val{true}, m̄, m, H, S) = _step_duals(m̄, m, eltype(H), S)
+_pass_buffer(H, ::Type, m, m̄, S, T) = nothing
 _finish_pass!(m̄, m, R, ::Nothing, τ0) = nothing
 
 # == Coupling pullback ==

@@ -23,7 +23,8 @@ gain.
 With modifiers or added values the ratio is the gain as realised on each
 step, with their effect included.
 Where ``q_{t,i}`` is zero the ratio is `NaN` or `Inf`.
-For outputs from a traced call, `trace.pressure` is the same pressure.
+A call with `record = Pressure()` returns the same pressure with its
+outputs.
 It is differentiable in the outputs, the history, the kernel and the
 coupling.
 `pressure(NoAdjoint(r), y)` gives the same values with the rule turned off,
@@ -95,7 +96,7 @@ end
 function uses_adjoint(op::_Pressure, ::Run)
     r = op.r
     return _pressure_rule(r.kernel) &&
-        _parts_adjoint(r.kernel, r.coupling, ()) && r.rebuilds !== false
+        _parts_adjoint(r.kernel, r.coupling, ())
 end
 # `pressure` gives the rule a computed kernel's weights as a dense kernel,
 # with plain AD through the fill; on the computed kernel itself it is off.

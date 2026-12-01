@@ -96,7 +96,7 @@ end
     deep = Recurrence(Pairwise(K1 => g1, K2 => g2); modifiers = (Deep(),))
     ref = Recurrence(Pairwise(A); modifiers = (Deep(),))
     @test deep(R; history = hd) ≈ ref(R; history = hd)
-    y, st = deep(R; history = hd, record = (:state,))
+    y, st = deep(R; history = hd, record = ComposableRecurrences.Resume())
     @test size(st.history) == (S, 2L)
     @test st.history ≈ hcat(hd, y)[:, (end - 2L + 1):end]
 end
@@ -154,7 +154,7 @@ end
     ϵ = rand(rng, S, T)
     @test r(R; history = h, add = ϵ) ≈ ref(R; history = h, add = ϵ)
     # Resuming from the state continues the run.
-    y1, st = r(R; history = h, stop = 4, record = (:state,))
+    y1, st = r(R; history = h, stop = 4, record = CR.Resume())
     @test hcat(y1, r(R; state = st)) ≈ r(R; history = h)
     # A history shorter than the longest route is zero-padded.
     @test r(R; history = h[:, 3:4]) ≈ ref(R; history = h[:, 3:4])
@@ -223,7 +223,7 @@ end
     halves = Recurrence(Pairwise(fill(0.2, 3, 3) => g, Halve() => g, Halve() => g))
     without = Recurrence(Pairwise(fill(0.2, 3, 3) => g, SparseMix(K) => g))
     @test CR.uses_adjoint(with, CR.Run())
-    @test CR.uses_adjoint(halves, CR.Run())
+    @test !CR.uses_adjoint(halves, CR.Run())
     @test !CR.uses_adjoint(without, CR.Run())
     empty!(CR._PLAIN_NOTED)
     @test_logs (:info, r"SparseMix has no pullback!") Recurrence(

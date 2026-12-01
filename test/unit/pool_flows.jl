@@ -241,7 +241,7 @@ end
     )
     r = Recurrence(g; modifiers = (d,))
     y = r(R; history = h)
-    y1, st = r(R[1:5]; history = h, record = (:state,))
+    y1, st = r(R[1:5]; history = h, record = CR.Resume())
     @test vcat(y1, r(R; state = st)) ≈ y
     # Inside a function the pool names are constants, so the `Depletion`
     # infers.
@@ -406,14 +406,14 @@ end
     @test CR.trace_rows(named, 4) == (confirm = 2, leave = 2)
     @test CR.trace_rows(plain, 4) === nothing
     run(d) = Recurrence([true]; modifiers = (; d))(;
-        history = h, stop = 3, record = (:d,)
+        history = h, stop = 3, record = CR.Trace()
     )
     out, ref = run(named), run(plain)
     # Each flow's amounts, a row per group, are the plain trace's rows.
-    m = ref.trace.modifiers.d
-    @test out.trace.modifiers.d isa NamedTuple
-    @test out.trace.modifiers.d.confirm == m[1:2, :]
-    @test out.trace.modifiers.d.leave == m[3:4, :]
+    m = ref.trace.d
+    @test out.trace.d isa NamedTuple
+    @test out.trace.d.confirm == m[1:2, :]
+    @test out.trace.d.leave == m[3:4, :]
     @test out.y == ref.y
     # The name is part of the type, so a model built per draw infers.
     function per_draw(a, b)

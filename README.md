@@ -15,17 +15,11 @@ Fast, [composable](https://composablerecurrences.epiaware.org/stable/explanation
 
 ## Why ComposableRecurrences?
 
-- A recurrence computes each value from its own past values, such as infections from earlier infections.
-  A convolution weights the past values of another series, such as reported cases from earlier infections.
-- Both are usually hand-written loops, rewritten for each model.
-  `Recurrence` and `Convolution` express them as two operators, for one series or for many strata, such as towns, run side by side.
-- Mixing between strata, finite pools and caps are added by passing couplings and modifiers to an operator.
-- Operators run on CPU threads and on [GPU arrays](https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/#gpu-arrays) through KernelAbstractions.jl.
-  On Julia 1.12 and later, a forward run compiles into a [trimmed executable](https://composablerecurrences.epiaware.org/stable/developer/extending-performance/#trimming) with `juliac`.
-- The aim is to be as fast as hand-written code with hand-written gradients.
-  Against a hand-written loop of each documented model, the package's Mooncake and Enzyme gradients are a median 4.1× and 2.4× faster than the same backend on the loop, comparing minimum times.
-  The forward run and ForwardDiff gradient run at a median 1.2× and 1.1× the loop's speed, and are slower on several models.
-  These figures are from revision 48f2396; see the [benchmarks](https://composablerecurrences.epiaware.org/stable/benchmarks/over-time/#benchmarks-hand-written) for each model and the slower cases.
+- Epidemic models are built from recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
+- These are usually hand-written loops, rewritten and re-debugged for each new model.
+- Here they are building blocks that combine, so adding groups such as ages or regions, mixing between them, a finite population or a time-varying delay does not mean starting again.
+- The aim is the speed of hand-written loops and hand-written gradients, without having to write them.
+- The same model code runs on CPU and GPU arrays, and under forward- and reverse-mode automatic differentiation.
 
 ## Getting started
 

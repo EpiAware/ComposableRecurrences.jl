@@ -366,7 +366,10 @@
                 Allocate([1:2, 3:3], TimeVarying(PerStratum(d(TOT)))),
             )
         )
-        y1, state = r(d(RS); history = d(HS), stop = 8, record = (:state,))
+        y1, state = r(
+            d(RS); history = d(HS), stop = 8,
+            record = ComposableRecurrences.Resume()
+        )
         return y1, state, r(d(RS); state)
     end
 
@@ -557,6 +560,27 @@ end
     @test_throws "is a host array" r(x; history = h)
 end
 
+@testitem "JLArrays: a device sparse coupling with no conversion to CSR is an error" begin
+    using ComposableRecurrences, JLArrays
+    using GPUArrays: AbstractGPUSparseMatrixBSR, AbstractGPUSparseMatrixCOO
+    # JLArrays has only CSC and CSR device sparse matrices, so stubs with no
+    # `csr_type` stand in for the COO and BSR forms of a GPU array package.
+    struct StubSparseCOO <: AbstractGPUSparseMatrixCOO{Float64, Int} end
+    struct StubSparseBSR <: AbstractGPUSparseMatrixBSR{Float64, Int} end
+    Base.size(::Union{StubSparseCOO, StubSparseBSR}) = (2, 2)
+    g = JLArray([0.5, 0.5])
+    for C in (StubSparseCOO(), StubSparseBSR())
+        err = try
+            Recurrence(g; coupling = C)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin(string(nameof(typeof(C))), err.msg)
+        @test occursin("CSR", err.msg)
+    end
+end
+
 @testitem "JLArrays: coefficients from change points refuse a device" begin
     using ComposableRecurrences, JLArrays, Adapt
     using ComposableRecurrences: Transform, Primary
@@ -698,7 +722,7 @@ end
         y = rd(JLArray(R); history = JLArray(h))
         @test y isa JLArray
         @test Array(y) ≈ r(R; history = h)
-        y1, st = rd(JLArray(R); history = JLArray(h), stop = 4, record = (:state,))
+        y1, st = rd(JLArray(R); history = JLArray(h), stop = 4, record = CR.Resume())
         @test st.history isa JLArray
         @test size(st.history) == (S, D)
         @test hcat(Array(y1), Array(rd(JLArray(R); state = st))) ≈ r(R; history = h)

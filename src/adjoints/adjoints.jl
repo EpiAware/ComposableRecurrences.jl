@@ -92,9 +92,10 @@ parameters ``\theta``, the adjoint computes the cotangents
 directly, where ``\bar o`` is the gradient of a scalar loss with respect to
 ``o``.
 
-By default it is `true` when `pullback!` has a method for the type of
-`piece` and `role` whose other arguments are untyped, so writing the
-method is enough.
+By default it is `true` for a modifier written as a pure
+[`ComposableRecurrences.step`](@ref), and when `pullback!` has a method
+for the type of `piece` and `role` whose other arguments are untyped, so
+writing the method is enough.
 The lookup is read from the types, so the route costs nothing per call.
 A method with a typed `grads` or typed arguments is not found, apart from a
 [blockwise](@ref ComposableRecurrences.blocks) group step's with
@@ -108,8 +109,8 @@ pass throws a `MethodError`.
 An operator uses its adjoint in [`ComposableRecurrences.Run`](@ref) when it
 has one.
 A [`Recurrence`](@ref) does when every float it holds is a `Float16`,
-`Float32` or `Float64` and each component has a `pullback!` or a
-[local step](@ref adjoint-routing) within its limits.
+`Float32` or `Float64` and each component is a pure
+[`ComposableRecurrences.step`](@ref) or has a `pullback!`.
 
 # Arguments
 - `piece`: the operator, coupling, modifier or depletion form.
@@ -144,7 +145,8 @@ end
 function _has_pullback(x, ::Step)
     sig = Tuple{typeof(pullback!), Any, typeof(x), Step, Any, Any, Any, Any}
     tup = Tuple{typeof(pullback!), Any, typeof(x), Step, Tuple, Tuple, Any, Any}
-    return Core._hasmethod(sig) || Core._hasmethod(tup) || _has_vector_pullback(x)
+    return Core._hasmethod(sig) || Core._hasmethod(tup) ||
+        _has_vector_pullback(x) || _step_rule(x)
 end
 function _has_vector_pullback(x)
     return Core._hasmethod(Tuple{typeof(pullback!), Any, typeof(x), Step, Any, Any, Any})
@@ -191,27 +193,11 @@ const _DeviceKernel = Union{
 _type_adjoint(op) = uses_adjoint(op, Run())
 _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(op, args...)
 function _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N}
-    fit = _fit(op, args...)
-    fit === :one && return _ad(op, args...)
-    fit === :wide && return _ad_wide(op, args...)
-    # `:none`: no rule fits, so the call takes plain AD.
+    _fit(op, args...) === :one && return _ad(op, args...)
+    # `:none`: the rule does not fit this call, so it takes plain AD.
     return _hooked_plain(op, args...)
 end
-# Without the dual-number extension an operator that holds a `Derived` map
-# whose partials need dual numbers takes plain AD.
-_fit(op, args...) = _duals_loaded(nothing) || !_derived_duals(op) ? :one : :none
-
-# Plain AD, unless a backend extension makes it a rule primitive or its
-# reverse pass takes the rule for a long kernel (`_wide_rule`,
-# `_long_kernel`).
-function _ad_wide(op, args::Vararg{Any, N}) where {N}
-    _wide_rule() && _long_kernel(op, args...) && return _ad(op, args...)
-    return _hooked_plain(op, args...)
-end
-# A backend extension makes this `true` in its reverse pass. Inference must
-# not see the constant, or it folds the branch away.
-_wide_rule() = Base.inferencebarrier(false)::Bool
-_long_kernel(op, args...) = false
+_fit(op, args...) = :one
 
 # An operator with a keyword `forward` adds methods for its positional form.
 _run_forward(op, args...) = forward(op, Run(), args...)

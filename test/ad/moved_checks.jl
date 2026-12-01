@@ -47,254 +47,6 @@ end
 # without a `pullback!` runs forward but its gradient says to load
 # `ForwardDiff`, `PieceInterface`'s pullback check passes with a note, and
 # once loaded the operator built before it checks its parts at the call.
-@testitem "Loading: gradients without ForwardDiff" tags = [:ad, :mooncake, :mooncake_reverse] begin
-    script = raw"""
-    using ComposableRecurrences, Mooncake, DifferentiationInterface
-    CR = ComposableRecurrences
-    loaded(name) = any(k -> k.name == name, keys(Base.loaded_modules))
-    println(loaded("ForwardDiff"))
-    backend = AutoMooncake(; config = nothing)
-    function fd(f, x; h = 1.0e-6)
-        return map(eachindex(x)) do i
-            e = zero(x)
-            e[i] = h
-            (f(x + e) - f(x - e)) / 2h
-        end
-    end
-    builtin(θ) = Recurrence(θ[1:2]; modifiers = (CR.Depletion(50.0),))
-    f(θ) = sum(builtin(θ)(fill(1.5, 6); history = [1.0, 2.0]))
-    n0 = CR._PULLBACK_CALLS[]
-    g = gradient(f, backend, [0.3, 0.2])
-    println(CR._PULLBACK_CALLS[] > n0, " ", isapprox(g, fd(f, [0.3, 0.2]); rtol = 1.0e-5))
-    struct Cap{T}
-        c::T
-    end
-    CR.blocks(::Cap) = (1, 1)
-    function CR.forward!(m::Cap, ::CR.Step, v, s, t)
-        for k in eachindex(v)
-            v[k] = m.c * v[k] / (m.c + v[k])
-        end
-        return nothing
-    end
-    r = Recurrence([0.3, 0.2]; modifiers = (Cap(5.0),))
-    println(r.rebuilds === nothing, " ", CR.uses_adjoint(r, CR.Run()))
-    h(x) = sum(r(x; history = [1.0, 2.0]))
-    x = fill(1.5, 6)
-    println(round(h(x); digits = 6))
-    # A primal call logs nothing, as it takes no gradient.
-    using Test: @test_logs
-    @test_logs h(x)
-    # Without the dual-number extension the call takes plain AD, says so
-    # once, and gives the right gradient.
-    n0 = CR._PULLBACK_CALLS[]
-    g0 = gradient(h, backend, x)
-    noted = any(CR._PLAIN_NOTED) do m
-        occursin("Cap has no `pullback!`", m) &&
-            occursin("add `using ForwardDiff`", m)
-    end
-    println(CR._PULLBACK_CALLS[] == n0, " ", isapprox(g0, fd(h, x); rtol = 1.0e-5), " ", noted)
-    # So does a `Transform` without a local rule.
-    tr = Recurrence(
-        [0.3, 0.2];
-        modifiers = (CR.Transform((v, p) -> p.a * v / (p.a + v), (; a = 5.0)),)
-    )
-    th(x) = sum(tr(x; history = [1.0, 2.0]))
-    @test_logs th(x)
-    transform_ok = isapprox(gradient(th, backend, x), fd(th, x); rtol = 1.0e-5)
-    transform_noted = any(m -> occursin("`Transform` without a local rule", m), CR._PLAIN_NOTED)
-    # A traced call reaches the hook as a wrapper, and still says why.
-    empty!(CR._PLAIN_NOTED)
-    traced(x) = sum(r(x; history = [1.0, 2.0], record = (:trace,)).y)
-    gradient(traced, backend, x)
-    traced_noted = any(m -> occursin("Cap has no `pullback!`", m), CR._PLAIN_NOTED)
-    using Interfaces
-    unchecked = Interfaces.test(CR.PieceInterface{(:pullback,)}, CR.Transform; show = false)
-    using ForwardDiff
-    n0 = CR._PULLBACK_CALLS[]
-    g = gradient(h, backend, x)
-    println(CR._PULLBACK_CALLS[] > n0, " ", isapprox(g, fd(h, x); rtol = 1.0e-5))
-    println(Recurrence([0.3, 0.2]; modifiers = (Cap(5.0),)).rebuilds)
-    println(unchecked)
-    println("transform ", transform_ok, " ", transform_noted)
-    println("traced ", traced_noted)
-    # Reached only if both `@test_logs` above saw no log.
-    println("primal silent")
-    """
-    project = Base.active_project()
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $script`
-    lines = split(read(cmd, String), '\n'; keepempty = false)
-    @test lines[1] == "false"
-    @test lines[2] == "true true"
-    @test lines[3] == "true true"
-    @test parse(Float64, lines[4]) > 0
-    @test lines[5] == "true true true"
-    @test lines[6] == "true true"
-    @test lines[7] == "true"
-    @test lines[8] == "true"
-    @test "transform true true" in lines
-    @test "primal silent" in lines
-    @test "traced true" in lines
-end
-
-# A `Derived` map with no closed-form partials needs dual numbers.
-# Without `ForwardDiff` loaded, an operator holding one takes plain AD at
-# the call, says so once, and gives the right gradient.
-@testitem "Loading: Derived pieces without ForwardDiff take plain AD" tags = [:ad, :mooncake, :mooncake_reverse] begin
-    script = raw"""
-    using ComposableRecurrences, Mooncake, DifferentiationInterface
-    CR = ComposableRecurrences
-    loaded(name) = any(k -> k.name == name, keys(Base.loaded_modules))
-    println(loaded("ForwardDiff"))
-    backend = AutoMooncake(; config = nothing)
-    function fd(f, x; h = 1.0e-6)
-        return map(eachindex(x)) do i
-            e = zero(x)
-            e[i] = h
-            (f(x + e) - f(x - e)) / 2h
-        end
-    end
-    noted(s) = any(m -> occursin(s, m), CR._PLAIN_NOTED)
-    function flow(x)
-        pool = CR.Depletion(
-            x[1], CR.Hazard(x[2]; weights = (S = 1, V = 0.3)),
-            CR.Flow(
-                :S => :V, CR.Derived((b, c) -> b * exp(c), x[3], x[4]);
-                form = CR.Truncate()
-            );
-            pools = (S = nothing, V = 0.0)
-        )
-        r = Recurrence([0.6, 0.3]; modifiers = (pool,))
-        return sum(r(fill(1.2, 10); history = [1.0, 2.0]))
-    end
-    decay(a, s) = exp(-a * s)
-    function kernel(x)
-        k = TimeVarying(CR.Derived(decay, x[1], [1.0, 2.0, 3.0]), CR.Primary())
-        return sum(Recurrence(k)(fill(1.1, 8); history = [1.0], start = 2))
-    end
-    function conv(x)
-        k = TimeVarying(CR.Derived(decay, x[1], [0.0, 1.0, 2.0]), CR.Primary())
-        return sum(Convolution(k)(fill(1.1, 8)))
-    end
-    function scaled(x)
-        θ = CR.Derived((a, b) -> a * exp(-b), x[1], x[2])
-        m = CR.Transform((v, θ) -> v * θ, θ)
-        r = Recurrence([0.5, 0.3]; modifiers = (m,))
-        return sum(r(fill(1.1, 8); history = [1.0, 1.0]))
-    end
-    for (f, x, what) in (
-            (flow, [100.0, 0.02, 0.5, 0.1], "Recurrence"),
-            (scaled, [0.9, 0.2], "Transform"),
-            (kernel, [0.3], "Recurrence"), (conv, [0.3], "Convolution"),
-        )
-        empty!(CR._PLAIN_NOTED)
-        g = gradient(f, backend, x)
-        println(
-            isapprox(g, fd(f, x); rtol = 1.0e-5), " ",
-            noted("Derived map") && noted(what) && noted("using ForwardDiff")
-        )
-    end
-    """
-    project = Base.active_project()
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $script`
-    lines = split(read(cmd, String), '\n'; keepempty = false)
-    @test lines[1] == "false"
-    @test lines[2:5] == fill("true true", 4)
-end
-
-@testitem "Loading: an Init without a pullback! takes plain AD without ForwardDiff" tags = [:ad, :mooncake, :mooncake_reverse] begin
-    script = raw"""
-    using ComposableRecurrences, Mooncake, DifferentiationInterface
-    CR = ComposableRecurrences
-    loaded(name) = any(k -> k.name == name, keys(Base.loaded_modules))
-    println(loaded("ForwardDiff"))
-    backend = AutoMooncake(; config = nothing)
-    function fd(f, x; h = 1.0e-6)
-        return map(eachindex(x)) do i
-            e = zero(x)
-            e[i] = h
-            (f(x + e) - f(x - e)) / 2h
-        end
-    end
-    # A pool that sets its own initial state, with a `pullback!` for its
-    # step, its methods typed on a supertype. `Pool` has no `pullback!` for
-    # its `Init`; `PoolInit` has one, typed on its own supertype.
-    abstract type AbstractPool end
-    abstract type InitPool <: AbstractPool end
-    struct Pool{T} <: AbstractPool
-        N::T
-    end
-    struct PoolInit{T} <: InitPool
-        N::T
-    end
-    CR.blocks(::AbstractPool) = (1, 1)
-    CR.uses_adjoint(::AbstractPool, ::CR.Step) = true
-    CR.forward!(m::AbstractPool, ::CR.Init, s, history) = (fill!(s, m.N); nothing)
-    function CR.forward!(m::AbstractPool, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            x = v[k] / m.N
-            v[k], s[k] = -s[k] * expm1(-x), s[k] * exp(-x)
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, m::AbstractPool, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v̄, s̄ = grads.v[k], grads.s[k]
-            x = v[k] / m.N
-            e = exp(-x)
-            x̄ = s[k] * e * (v̄ - s̄)
-            CR.add_cotangent!(CR.cotangent(grads.piece, :N), -x̄ * x / m.N)
-            grads.v[k], grads.s[k] = x̄ / m.N, -v̄ * expm1(-x) + s̄ * e
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, m::InitPool, ::CR.Init, s, history)
-        CR.add_cotangent!(CR.cotangent(grads.piece, :N), sum(grads.s))
-        return nothing
-    end
-    run(P) = θ -> sum(
-        Recurrence([0.3, 0.2]; modifiers = (P(θ[1]),))(
-            fill(1.5, 6); history = [1.0, 2.0]
-        )
-    )
-    θ = [50.0]
-    # Without the dual-number extension, `Pool` takes plain AD, says why
-    # once, and gives the right gradient.
-    f = run(Pool)
-    n0 = CR._PULLBACK_CALLS[]
-    g = gradient(f, backend, θ)
-    noted = any(CR._PLAIN_NOTED) do m
-        occursin("Pool sets its own initial state", m) &&
-            occursin("add `using ForwardDiff`", m)
-    end
-    println("plain rule skipped ", CR._PULLBACK_CALLS[] == n0)
-    println("plain gradient ", isapprox(g, fd(f, θ); rtol = 1.0e-5))
-    println("plain noted ", noted)
-    # With a `pullback!` for its `Init`, the rule.
-    fi = run(PoolInit)
-    n0 = CR._PULLBACK_CALLS[]
-    g = gradient(fi, backend, θ)
-    println("rule taken ", CR._PULLBACK_CALLS[] > n0)
-    println("rule gradient ", isapprox(g, fd(fi, θ); rtol = 1.0e-5))
-    # With the dual-number extension, `Pool` takes the rule too.
-    using ForwardDiff
-    n0 = CR._PULLBACK_CALLS[]
-    g = gradient(f, backend, θ)
-    println("duals rule taken ", CR._PULLBACK_CALLS[] > n0)
-    println("duals gradient ", isapprox(g, fd(f, θ); rtol = 1.0e-5))
-    """
-    project = Base.active_project()
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $script`
-    lines = split(read(cmd, String), '\n'; keepempty = false)
-    @test lines[1] == "false"
-    @test "plain rule skipped true" in lines
-    @test "plain gradient true" in lines
-    @test "plain noted true" in lines
-    @test "rule taken true" in lines
-    @test "rule gradient true" in lines
-    @test "duals rule taken true" in lines
-    @test "duals gradient true" in lines
-end
-
 @testitem "Trace, Mooncake reverse: gradients through the traces of built-in modifiers and flows, the rule against ForwardDiff" tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ComposableRecurrences, ForwardDiff, Mooncake
     using DifferentiationInterface: gradient, AutoMooncake
@@ -311,12 +63,12 @@ end
                 CR.Flow(:S => :V, θ[4]; form = CR.Truncate()), CR.Flow(:V => :S, θ[5]);
                 pools = (:S, :V)
             )
-            # `Transform(+, b)` keeps no state, so its trace is empty and takes no
-            # cotangent.
+            # `Transform(+, b)` keeps no state, so the call leaves it out of
+            # the trace.
             mods = (CR.Redistribute(K, θ[6]), CR.Transform(+, θ[7]), leaky)
-            _, tr = Recurrence(g; modifiers = mods)(R; history = h, record = (:trace,))
-            T1, T0, T2 = tr.modifiers
-            return sum(W[1:2, :] .* T1) + sum(T0) + sum(W .* T2[3:8, :])
+            _, tr = Recurrence(g; modifiers = mods)(R; history = h, record = CR.Trace())
+            T1, T2 = tr
+            return sum(W[1:2, :] .* T1) + sum(W .* T2[3:8, :])
         end
         θ = [80.0, 120.0, 0.3, 2.0, 0.1, 0.2, 0.4]
         n = CR._PULLBACK_CALLS[]
@@ -333,8 +85,8 @@ end
             )
             r = Recurrence([1.0]; modifiers = (flows,))
             adm = [4.0 6.0 2.0 0.0 3.0 1.0; 0.0 0.0 0.0 0.0 0.0 0.0]
-            y, tr = r(; history = zeros(2, 1), add = adm, record = (:trace,))
-            return sum(W[1:5, 1:6] .* only(tr.modifiers)) + sum(y)
+            y, tr = r(; history = zeros(2, 1), add = adm, record = CR.Trace())
+            return sum(W[1:5, 1:6] .* only(tr)) + sum(y)
         end
         θw = [0.3, 0.2, 1.5, 0.2, 0.4, 0.6]
         @test gradient(ward, AutoMooncake(), θw) ≈ ForwardDiff.gradient(ward, θw)
@@ -436,22 +188,22 @@ end
     # The trace rows against the step run by hand.
     # The trace rows: the smoothed value is the output, and the two rows
     # sum to the value the step received.
-    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = (:trace,))
-    M = only(tr.modifiers)
+    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = CR.Trace())
+    M = only(tr)
     @test size(M) == (8, 6)
     @test M[1:4, :] ≈ y
-    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = (:trace,))
-    @test size(only(trm.modifiers)) == (1, 6)
-    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = (:trace,))
-    @test size(only(trp.modifiers)) == (2, 6)
+    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = CR.Trace())
+    @test size(only(trm)) == (1, 6)
+    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = CR.Trace())
+    @test size(only(trp)) == (2, 6)
     # The gradients through the pointwise and grouped traces are the
     # registry's "Recurrence trace of pointwise modifiers" and "Recurrence
     # user traces on groups and over the whole step"; the whole-step trace
     # followed by a clamp is not.
     function f(θ)
         mods = (Mean(θ[1]), CR.Transform(clamp, 0.0, 9.0))
-        y, tr = Recurrence(g; modifiers = mods)(R; history = h, record = (:trace,))
-        return sum(y) + sum(x -> sum(abs2, x), tr.modifiers)
+        y, tr = Recurrence(g; modifiers = mods)(R; history = h, record = CR.Trace())
+        return sum(y) + sum(x -> sum(abs2, x), tr)
     end
     θ = [0.6]
     n = CR._PULLBACK_CALLS[]
@@ -464,7 +216,7 @@ end
     CR.nstate(::Returns, S) = S
     CR.forward!(::Returns, ::CR.Trace, r, v, s, v′, s′, t) = (s′,)
     r = Recurrence(g; modifiers = (Returns(),))
-    @test_throws r"returned a Tuple" r(R; history = h, record = (:trace,))
+    @test_throws r"returned a Tuple" r(R; history = h, record = CR.Trace())
 end
 
 @testitem "Trace, Mooncake reverse: gradients through the pressure, the rule against ForwardDiff" tags = [:ad, :mooncake, :mooncake_reverse] begin
@@ -492,8 +244,8 @@ end
     inputs(θ, coupling) = coupling === :series ? (R[1, :] .* θ[7], h[1, :]) : (R .* θ[7], h)
     function run(θ, coupling)
         x, hx = inputs(θ, coupling)
-        y, tr = recurrence(θ, coupling)(x; history = hx, record = (:trace,))
-        return y, tr.pressure
+        y, q = recurrence(θ, coupling)(x; history = hx, record = CR.Pressure())
+        return y, q
     end
     # The same pressures from `pressure` on the same recurrence's outputs.
     function second_pass(θ, coupling)
@@ -542,10 +294,11 @@ end
         @test c.pr !== nothing
         @test tr.pressure ≈ CR.pressure(r, y; history = h)
         function f(θ)
-            y, tr = Recurrence(θ[1:3]; coupling = C)(;
-                history = h, add = reshape(θ[4:end], S, T), record = (:trace,)
+            y, q = Recurrence(θ[1:3]; coupling = C)(;
+                history = h, add = reshape(θ[4:end], S, T),
+                record = CR.Pressure()
             )
-            return sum(W .* tr.pressure) + sum(y)
+            return sum(W .* q) + sum(y)
         end
         # The rule under the diagonal coefficient is the registry's
         # "Recurrence pressure from its trace, by coupling and with no input".
@@ -652,32 +405,4 @@ end
     @test_throws ArgumentError Mooncake.value_and_gradient!!(
         Mooncake.prepare_gradient_cache(bad, [1.0]), bad, [1.0]
     )
-end
-
-@testitem "Loading: Enzyme gradients without ForwardDiff" tags = [:ad, :enzyme, :enzyme_reverse] begin
-    script = raw"""
-    using ComposableRecurrences, Enzyme
-    CR = ComposableRecurrences
-    println(any(k -> k.name == "ForwardDiff", keys(Base.loaded_modules)))
-    struct Scale{T}
-        a::T
-    end
-    CR.ispointwise(::Scale) = true
-    CR.forward!(m::Scale, ::CR.Step, v, s, t) = (v .*= m.a; nothing)
-    r(a) = Recurrence([0.5, 0.3]; modifiers = (Scale(a),))
-    f(θ) = sum(r(θ[1])(ones(10); history = [1.0, 2.0]))
-    # `Scale` has no `pullback!`, so its step takes the local derivative:
-    # the call takes plain AD and says so.
-    println(length(CR._dual_whys([0.5, 0.3], CR.I, (Scale(0.9),))))
-    g = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(f), [0.9])[1]
-    fd = (f([0.9 + 1.0e-6]) - f([0.9 - 1.0e-6])) / 2.0e-6
-    noted = any(m -> occursin("Scale has no `pullback!`", m), CR._PLAIN_NOTED)
-    println(isapprox(g[1], fd; rtol = 1.0e-5), " ", noted)
-    """
-    project = Base.active_project()
-    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $script`
-    lines = split(read(cmd, String), '\n'; keepempty = false)
-    @test lines[1] == "false"
-    @test lines[2] == "1"
-    @test lines[3] == "true true"
 end

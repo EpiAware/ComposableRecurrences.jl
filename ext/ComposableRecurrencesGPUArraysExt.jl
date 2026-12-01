@@ -120,31 +120,6 @@ function CR._gather_outputs!(ȳ::AbstractMatrix, H̄::AnyGPUArray, D)
     return nothing
 end
 
-# A user modifier's `Init` reverses once per call, on host copies: its
-# dual-number pullback runs stratum by stratum there, its scalar parameters'
-# cotangents are host `Ref`s, and the history's cotangent is copied back.
-function CR._init_strata_back!(
-        m̄, h̄, m, s̄::AnyGPUArray, s, history
-    )
-    h̄h = h̄ === nothing ? nothing : zeros(eltype(h̄), size(h̄))
-    hh = history === nothing ? nothing : Array(history)
-    CR._init_strata_back!(m̄, h̄h, m, Array(s̄), Array(s), hh)
-    h̄ === nothing || (h̄ .+= copyto!(similar(h̄), h̄h))
-    return nothing
-end
-# An `Init` written only for device states would not run on those host
-# copies, so a call with one keeps plain AD; the host method decides the
-# rest. The probe state is built as the run builds its states.
-function CR._parts_fit(r, h::AnyGPUArray, tlast = 2)
-    fit = @invoke CR._parts_fit(r, h::Any, tlast)
-    return any(m -> _device_only_init(m, h), r.modifiers) ? :none : fit
-end
-function _device_only_init(m, h)
-    CR._default_init(m, similar(h, 0), h) && return false
-    host = Matrix{eltype(h)}(undef, 0, 0)
-    return CR._default_init(m, Vector{eltype(h)}(), host)
-end
-
 # A fixed kernel's pullback over every stratum on device arrays, as a
 # route's kernel runs it; the host loop cannot index them.
 function CR._kernel_back!(
@@ -336,11 +311,18 @@ end
 # A device CSR coupling gives each stratum its own row, so the rows run as
 # one loop with no shared writes. Another device sparse form is converted
 # to CSR when the recurrence is built, through the array package's own
-# conversion.
+# conversion, and a form with no such conversion is refused.
 CR._stored_coupling(C::AbstractGPUSparseMatrixCSR) = C
 function CR._stored_coupling(C::AbstractGPUSparseMatrix)
     T = typeof(C)
-    return hasmethod(csr_type, Tuple{Type{T}}) ? csr_type(T)(C) : C
+    hasmethod(csr_type, Tuple{Type{T}}) || throw(
+        ArgumentError(
+            "a device sparse coupling of type $(nameof(T)) has no " *
+                "conversion to CSR form; convert it to the device's CSR " *
+                "sparse matrix before building the recurrence"
+        )
+    )
+    return csr_type(T)(C)
 end
 function CR.forward!(
         C::AbstractGPUSparseMatrixCSR, ::Pressure, q::AnyGPUArray, p, t

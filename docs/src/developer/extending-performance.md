@@ -9,11 +9,12 @@ const CR = ComposableRecurrences
 
 ## [Fast methods](@id extending-fast)
 
+- Keep `step` free of allocations and of writes, so it stays a pure function of its arguments.
 - Keep `forward!` and `pullback!` free of allocations: loop with `eachindex` over the arrays you index, write in place, and add `@inbounds` only to such loops.
 - Use concrete field types through type parameters, so every call is type stable.
 
 The [benchmark matrix](@ref testing) times the gradient of a renewal with a stateless pointwise modifier, the saturation ``v \kappa / (\kappa + v)`` in `benchmark/docs_modifier.jl`, under Mooncake and Enzyme in reverse mode.
-It times plain AD of the whole operator, the rule with `forward!` only, and the rule with the `pullback!`.
+It times plain AD of the whole operator, the rule with `step` only, and the rule with the `step_pullback`.
 
 ```@example extending-performance
 using Markdown # hide
@@ -29,18 +30,18 @@ else # hide
     (lo, hi), (plo, phi) = pct("plain AD", "forward only"), pct("forward only", "with pullback!") # hide
     ratio(tg) = round(Int, 100 * time_of("forward only", "T200_L20_S1", tg) / time_of("plain AD", "T200_L20_S1", tg)) # hide
     Markdown.parse( # hide
-        "With `forward!` only, the gradient takes $lo% to $hi% of the time of plain AD. " * # hide
+        "With `step` only, the gradient takes $lo% to $hi% of the time of plain AD. " * # hide
             "At `T` 200 and `L` 20 that is $(ratio("Mooncake reverse"))% on Mooncake " * # hide
             "and $(ratio("Enzyme reverse"))% on Enzyme. " * # hide
-            "The `pullback!` then takes it to $plo% to $phi% of the time with `forward!` only. " * # hide
+            "The `step_pullback` then takes it to $plo% to $phi% of the time with `step` only. " * # hide
             "These are median times at revision `$(first(custom)[12])`." # hide
     ) # hide
 end # hide
 ```
 
-The local step evaluates `forward!` once per step with dual numbers, so its cost follows the cost of `forward!`.
-For a map as cheap as the saturation there is little for a `pullback!` to save.
-Write `forward!` first, and add a `pullback!` when timing shows the modifier's local step matters.
+The [local derivative](@ref adjoint-local-step) evaluates `step` once per stratum and time with dual numbers, so its cost follows the cost of `step`.
+For a map as cheap as the saturation there is little for a `step_pullback` to save.
+Write `step` first, and add a `step_pullback` when timing shows it matters.
 
 ## [Trimmed executables](@id trimming)
 

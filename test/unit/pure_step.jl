@@ -1,0 +1,472 @@
+# A modifier written as a pure step: `step`, `init` and the optional
+# `step_pullback`. Its forward pass against a hand loop, its rule against
+# ForwardDiff with no AD backend, and its checks.
+
+@testmodule PureSteps begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+
+    # Exponential smoothing of the value, started at the last history value.
+    struct Smooth{A}
+        a::A
+    end
+    CR.init(::Smooth, θ, history) = last(history)
+    function CR.step(::Smooth, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return s′, s′
+    end
+
+    # The same with its own pullback.
+    struct SmoothHand{A}
+        a::A
+    end
+    CR.init(::SmoothHand, θ, history) = last(history)
+    function CR.step(::SmoothHand, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return s′, s′
+    end
+    function CR.step_pullback(::SmoothHand, θ, v, s, v̄′, s̄′)
+        ȳ = v̄′ + s̄′
+        return (1 - θ.a) * ȳ, θ.a * ȳ, (; a = (s - v) * ȳ)
+    end
+
+    # Saturation without a state.
+    struct Saturate{K}
+        κ::K
+    end
+    CR.isstateless(::Saturate) = true
+    CR.step(::Saturate, θ, v, s) = (v * θ.κ / (θ.κ + v), nothing)
+
+    # A share `a` of the first value of each pair of strata moves to the
+    # second, and the state keeps what moved.
+    struct Shift{A}
+        a::A
+    end
+    CR.blocks(::Shift) = (2, 1)
+    CR.init(::Shift, θ, history) = (θ.a * last(history[1]),)
+    function CR.step(::Shift, θ, v, s)
+        moved = θ.a * v[1]
+        return (v[1] - moved, v[2] + moved), (moved,)
+    end
+
+    # Each pair of strata is damped by what the pair has added up so far,
+    # which starts at the pair's last history values.
+    struct PairDamp{A}
+        a::A
+    end
+    CR.blocks(::PairDamp) = (2, 1)
+    function CR.init(::PairDamp, θ, history)
+        return (last(history[1]) + θ.a * last(history[2]),)
+    end
+    function CR.step(::PairDamp, θ, v, s)
+        d = 1 + θ.a * s[1]
+        return (v[1] / d, v[2] / d), (s[1] + v[1] + v[2],)
+    end
+    # The same started at one number for every entry of the state.
+    struct PairDampFrom{A}
+        a::A
+    end
+    CR.blocks(::PairDampFrom) = (2, 1)
+    CR.init(::PairDampFrom, θ, history) = θ.a * first(history[1])
+    CR.step(::PairDampFrom, θ, v, s) = CR.step(PairDamp(θ.a), θ, v, s)
+
+    # A hand loop of a recurrence with independent strata and one pointwise
+    # modifier, `stepper(k, t, v, s) -> (v′, s′)` from the states `s0`.
+    function naive(g, R, h, s0, stepper)
+        S, T = size(R)
+        L = length(g)
+        H = hcat(h, zeros(S, T))
+        m = size(h, 2)
+        s = copy(s0)
+        for t in 1:T, k in 1:S
+            v = R[k, t] * sum(g[l] * H[k, m + t - l] for l in 1:L)
+            H[k, m + t], s[k] = stepper(k, t, v, s[k])
+        end
+        return H[:, (m + 1):end]
+    end
+end
+
+@testitem "Pure step: a pointwise modifier matches a hand loop" setup = [PureSteps] begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    (; Smooth, Saturate, naive) = PureSteps
+    g = [0.5, 0.3, 0.2]
+    S, T = 3, 8
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:S, t in 1:T]
+    h = [1.0 + 0.2 * k * l for k in 1:S, l in 1:3]
+    smooth(a) = (k, t, v, s) -> (a(k, t) * s + (1 - a(k, t)) * v) .* (1, 1)
+    A = [0.2 + 0.05 * k + 0.01 * t for k in 1:S, t in 1:T]
+    cases = (
+        0.3 => (k, t) -> 0.3,
+        PerStratum(A[:, 1]) => (k, t) -> A[k, 1],
+        TimeVarying(A[1, :]) => (k, t) -> A[1, t],
+        TimeVarying(PerStratum(A)) => (k, t) -> A[k, t],
+    )
+    for (a, at) in cases
+        r = Recurrence(g; modifiers = (Smooth(a),))
+        @test r(R; history = h) ≈ naive(g, R, h, h[:, end], smooth(at))
+        @test CR.uses_adjoint(r, CR.Run())
+    end
+    m = Smooth(0.3)
+    @test CR.blocks(m) === (1, 1)
+    @test CR.ispointwise(m)
+    @test CR.nstate(m, 4) == 4
+    # A single series, whose history is a vector.
+    r = Recurrence(g; modifiers = (Smooth(0.3),))
+    @test r(R[1, :]; history = h[1, :]) ≈
+        vec(naive(g, R[1:1, :], h[1:1, :], h[1:1, end], smooth((k, t) -> 0.3)))
+    # A stateless step gets no state and leaves the state as it was.
+    κ = PerStratum([5.0, 6.0, 7.0])
+    r = Recurrence(g; modifiers = (Saturate(κ),))
+    sat = (k, t, v, s) -> (v * κ.x[k] / (κ.x[k] + v), s)
+    @test r(R; history = h) ≈ naive(g, R, h, zeros(S), sat)
+    v, s = [1.0, 2.0, 3.0], [9.0, 9.0, 9.0]
+    CR.forward!(Saturate(κ), CR.Step(), v, s, 1)
+    @test s == [9.0, 9.0, 9.0]
+    @test v ≈ [5 / 6, 12 / 8, 21 / 10]
+    # The step allocates nothing and its result type is inferred.
+    θ = (; a = 0.3)
+    @test all((@inferred CR.step(m, θ, 1.0, 2.0)) .≈ (1.3, 1.3))
+    @test all((@inferred CR._step(m, 1.0, 2.0, 1, 1)) .≈ (1.3, 1.3))
+    g1 = (; piece = (; a = Ref(0.0)), v = 1.0, s = 0.5)
+    @test (@inferred CR._step_pullback(g1, m, 1.0, 2.0, 1, 1)) isa NTuple{2, Float64}
+    # `CR` is a non-constant global here, so call through the module.
+    function allocations(g, m)
+        back(g, m) = ComposableRecurrences._step_pullback(g, m, 1.0, 2.0, 1, 1)
+        back(g, m)
+        return @allocated back(g, m)
+    end
+    coverage = Base.JLOptions().code_coverage != 0
+    @test allocations(g1, m) == 0 skip = coverage
+end
+
+@testitem "Pure step: the rule matches ForwardDiff" setup = [AdjointCheck, PureSteps] begin
+    using ComposableRecurrences
+    (; Smooth, SmoothHand, Saturate, Shift, PairDamp, PairDampFrom) = PureSteps
+    g = [0.5, 0.3, 0.2]
+    S, T = 4, 7
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:S, t in 1:T]
+    h = [1.0 + 0.2 * k * l for k in 1:S, l in 1:3]
+    K = [i == j ? 0.7 : 0.1 for i in 1:S, j in 1:S]
+    A = [0.2 + 0.05 * k + 0.01 * t for k in 1:S, t in 1:T]
+    params = (
+        0.3, PerStratum(A[:, 1]), TimeVarying(A[1, :]),
+        TimeVarying(PerStratum(A)), 2 * CR.Derived(sqrt, PerStratum(A[:, 2] .^ 2)),
+    )
+    # Independent strata take the series loop, coupled ones the step loop.
+    for a in params, M in (Smooth, SmoothHand), coupling in (I, K)
+        op = Recurrence(g; coupling, modifiers = (M(a),))
+        @test CR.uses_adjoint(op, CR.Run())
+        @test pullback_matches(op, recargs(R, nothing, h)...)
+    end
+    for κ in (5.0, PerStratum([5.0, 6.0, 7.0, 8.0])), coupling in (I, K)
+        op = Recurrence(g; coupling, modifiers = (Saturate(κ), Smooth(0.4)))
+        @test pullback_matches(op, recargs(R, nothing, h)...)
+    end
+    # A single series, with the history a vector.
+    op = Recurrence(g; modifiers = (Smooth(0.3),))
+    @test pullback_matches(op, recargs(R[1, :], nothing, h[1, :])...)
+    # Groups of two strata, with a parameter per group.
+    for a in (0.2, PerStratum([0.1, 0.3])), coupling in (I, K)
+        op = Recurrence(g; coupling, modifiers = (Shift(a),))
+        @test CR.nstate(Shift(a), S) == 2
+        @test CR.uses_adjoint(op, CR.Run())
+        @test pullback_matches(op, recargs(R, nothing, h)...)
+    end
+    # A group's starting state is differentiated in its parameters and in
+    # the histories of its strata.
+    for M in (PairDamp, PairDampFrom), a in (0.2, PerStratum([0.1, 0.3]))
+        op = Recurrence(g; coupling = K, modifiers = (M(a),))
+        @test CR.uses_adjoint(op, CR.Run())
+        @test pullback_matches(op, recargs(R, nothing, h)...)
+    end
+    # With a constant history only the parameters take a cotangent, the
+    # same one as beside the history's.
+    let m = PairDamp(PerStratum([0.1, 0.3])), s̄ = [0.7, -0.4]
+        back(h̄) = begin
+            ā = zeros(2)
+            grads = (; piece = (; a = (; x = ā)), s = s̄, history = h̄)
+            CR.pullback!(grads, m, CR.Init(), zeros(2), h)
+            ā
+        end
+        @test back(nothing) == back(zero(h))
+        @test !iszero(back(nothing))
+    end
+    # A parameter read from the recurrence's own recent outputs.
+    κ = CR.Derived(exp, 0.5 * CR.Recent(2))
+    op = Recurrence(g; modifiers = (Saturate(κ),))
+    @test CR.uses_adjoint(op, CR.Run())
+    @test pullback_matches(op, recargs(R, nothing, h)...)
+end
+
+@testitem "Pure step: the interface checks" setup = [PureSteps] begin
+    using ComposableRecurrences, Interfaces
+    CR = ComposableRecurrences
+    (; Smooth, SmoothHand, Saturate, Shift) = PureSteps
+    step_ok(m, args) = CR._step_ok(m, CR.Step(), args)
+    a = PerStratum([0.2, 0.3])
+    @test step_ok(Smooth(a), ([2.0, 3.0], [1.0, 0.5], 1))
+    @test step_ok(SmoothHand(a), ([2.0, 3.0], [1.0, 0.5], 1))
+    @test step_ok(Saturate(5.0), ([2.0, 3.0], [0.0, 0.0], 1))
+    @test step_ok(Shift(0.2), ([2.0, 3.0, 1.0, 4.0], [0.1, 0.2], 1))
+    @test CR._pullback_ok(Smooth(a), CR.Step(), ([2.0, 3.0], [1.0, 0.5], 1))
+    @test CR._pullback_ok(Shift(0.2), CR.Step(), ([2.0, 3.0, 1.0, 4.0], [0.1, 0.2], 1))
+    # A `step_pullback` that is wrong, and one that leaves out a parameter
+    # the step depends on, fail.
+    struct WrongBack{A}
+        a::A
+    end
+    CR.step(::WrongBack, θ, v, s) = (θ.a * v, s)
+    CR.step_pullback(::WrongBack, θ, v, s, v̄′, s̄′) = (v̄′, s̄′, (; a = v * v̄′))
+    @test !step_ok(WrongBack(0.3), ([2.0], [1.0], 1))
+    struct NoParamBack{A}
+        a::A
+    end
+    CR.step(::NoParamBack, θ, v, s) = (θ.a * v, s)
+    CR.step_pullback(::NoParamBack, θ, v, s, v̄′, s̄′) = (θ.a * v̄′, s̄′, (;))
+    @test !step_ok(NoParamBack(0.3), ([2.0], [1.0], 1))
+    # A step that reads a float parameter from the modifier instead of `θ`
+    # fails: its gradient in that parameter would be silently zero.
+    struct ReadsField{A}
+        a::A
+    end
+    CR.step(m::ReadsField, θ, v, s) = (m.a * v, s)
+    @test !step_ok(ReadsField(0.3), ([2.0], [1.0], 1))
+    struct ReadsFieldForm{P}
+        p::P
+    end
+    CR.step(f::ReadsFieldForm, θ, v, s) = (min(f.p * v, s), s - min(f.p * v, s))
+    @test !step_ok(ReadsFieldForm(0.5), ([2.0], [80.0], 100.0))
+    # A type whose constructor refuses the changed parameters cannot be
+    # checked for that, so its step passes.
+    struct Share{A}
+        a::A
+        function Share(a)
+            0 <= a <= 1 || throw(ArgumentError("a share is between 0 and 1"))
+            return new{typeof(a)}(a)
+        end
+    end
+    CR.step(::Share, θ, v, s) = (θ.a * v, s)
+    @test step_ok(Share(0.9), ([2.0], [1.0], 1))
+    # A step whose result type depends on a value does not infer.
+    struct Unstable end
+    CR.step(::Unstable, θ, v, s) = v > 1 ? (v, s) : (1, s)
+    @test !step_ok(Unstable(), ([2.0], [1.0], 1))
+end
+
+@testitem "Pure step: ties take the branch of the values" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    # At `v == θ.c` the step takes the second branch, and so does its
+    # derivative: a seeded dual number compares by its value.
+    struct Kink{C}
+        c::C
+    end
+    CR.isstateless(::Kink) = true
+    CR.step(::Kink, θ, v, s) = (v > θ.c ? 2v : v * v / θ.c, nothing)
+    m = Kink(2.0)
+    g = (; piece = (; c = Ref(0.0)), v = 1.0, s = 0.0)
+    v̄, _ = CR._step_pullback(g, m, 2.0, 0.0, 1, 1)
+    @test v̄ ≈ 2.0
+    @test g.piece.c[] ≈ -1.0
+    # A guard on a zero value: the step returns zero and no NaN.
+    struct Ratio{C}
+        c::C
+    end
+    CR.isstateless(::Ratio) = true
+    CR.step(::Ratio, θ, v, s) = (v > 0 ? θ.c * v / v : zero(v), nothing)
+    g = (; piece = (; c = Ref(0.0)), v = 1.0, s = 0.0)
+    v̄, _ = CR._step_pullback(g, Ratio(3.0), 0.0, 0.0, 1, 1)
+    @test v̄ == 0.0
+    @test g.piece.c[] == 0.0
+    # A local derivative taken inside another: the two dual numbers still
+    # compare by value, whichever is the outer one.
+    tag(x, T) = typeof(ForwardDiff.Tag(x, T))
+    inner(x, p) = ForwardDiff.Dual{tag(CR._TransformTag(), Float64)}(x, p)
+    outer(x, p) = ForwardDiff.Dual{tag(CR._StepTag(), typeof(x))}(x, p)
+    a, b = outer(inner(1.0, 1.0), inner(5.0, 0.0)), inner(1.0, -3.0)
+    @test a == b && b == a
+    @test !(a < b) && !(b < a) && a <= b
+end
+
+@testitem "Pure step: single precision and many inputs" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    struct Damp{A}
+        a::A
+    end
+    CR.step(::Damp, θ, v, s) = (v / (1 + θ.a * s), s + v)
+    m = Damp(0.5f0)
+    g = (; piece = (; a = Ref(0.0f0)), v = 1.0f0, s = 0.5f0)
+    @test (@inferred CR._step(m, 1.0f0, 2.0f0, 1, 1)) isa NTuple{2, Float32}
+    @test (@inferred CR._step_pullback(g, m, 1.0f0, 2.0f0, 1, 1)) isa
+        NTuple{2, Float32}
+    @test g.piece.a[] isa Float32
+    # A group of more values than one pass seeds takes further passes.
+    struct Mean30 end
+    CR.blocks(::Mean30) = (30, 0)
+    CR.isstateless(::Mean30) = true
+    function CR.step(::Mean30, θ, v, s)
+        μ = sum(v) / 30
+        return map(x -> x * μ, v), nothing
+    end
+    v = ntuple(i -> 1.0 + 0.1 * i, 30)
+    v̄′ = ntuple(i -> cos(0.3 * i), 30)
+    @test length(v) > CR._DUAL_CHUNK
+    v̄, _ = CR._block_back((; piece = nothing, v = v̄′, s = ()), Mean30(), v, (), 1, 1)
+    f = x -> sum(v̄′ .* first(CR.step(Mean30(), (;), Tuple(x), nothing)))
+    @test collect(v̄) ≈ ForwardDiff.gradient(f, collect(v))
+end
+
+@testitem "Pure step: floats out of the derivative's reach take plain AD" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # A float array that is not a parameter is not differentiated by the
+    # local derivative, so the operator takes plain AD and says why.
+    struct Table{A}
+        a::A
+    end
+    CR.isstateless(::Table) = true
+    CR.step(m::Table, θ, v, s) = (v * θ.a[1], nothing)
+    empty!(CR._PLAIN_NOTED)
+    op = @test_logs (:info, r"Table holds floats in a field that is not a parameter") Recurrence(
+        [0.5]; modifiers = (Table([0.5, 0.2]),)
+    )
+    @test !CR.uses_adjoint(op, CR.Run())
+    @test op(1.0; history = [1.0], stop = 3) ≈ [0.25, 0.0625, 0.015625]
+    # Integers, ranges and index vectors are structure, and reach the step
+    # as they are.
+    struct Pick{I, A}
+        index::I
+        a::A
+    end
+    CR.isstateless(::Pick) = true
+    CR.step(::Pick, θ, v, s) = (v * θ.a * θ.index[1], nothing)
+    op = Recurrence([0.5]; modifiers = (Pick([2, 3], 0.5),))
+    @test CR.uses_adjoint(op, CR.Run())
+    @test op(1.0; history = [1.0], stop = 2) ≈ [0.5, 0.25]
+    # A modifier with `forward!` and no `pullback!` takes plain AD.
+    struct Whole end
+    function CR.forward!(::Whole, ::CR.Step, v, s, t)
+        v ./= sum(v)
+        return nothing
+    end
+    op = Recurrence([0.5]; modifiers = (Whole(),))
+    @test !CR.uses_adjoint(op, CR.Run())
+    # Its call routes to plain AD, and the rule called directly says why
+    # rather than failing inside a step.
+    args = (CR._run_args(op, ones(3), [1.0], nothing, nothing, 1)..., nothing)
+    @test CR._route_val(op, args...) === Val(:plain)
+    y, cache = CR._run_forward(op, args...)
+    grads = (; piece = nothing, y = one.(y), args = map(_ -> nothing, args))
+    @test_throws "Whole has no pullback!" CR._run_pullback!(grads, op, cache)
+    # A starting state set by `forward!` with no `pullback!` beside it takes
+    # plain AD too, and its pullback called directly says what is missing.
+    struct StartsAt{A}
+        a::A
+    end
+    CR.forward!(m::StartsAt, ::CR.Init, s, history) = (fill!(s, m.a); nothing)
+    CR.forward!(m::StartsAt, ::CR.Step, v, s, t) = (v .+= s; nothing)
+    function CR.pullback!(grads, m::StartsAt, ::CR.Step, v, s, t)
+        grads.s .+= grads.v
+        return nothing
+    end
+    op = Recurrence([0.5]; modifiers = (StartsAt(0.1),))
+    args = (CR._run_args(op, ones(3), [1.0], nothing, nothing, 1)..., nothing)
+    @test CR._fit(op, args...) === :none
+    grads = (; piece = (; a = Ref(0.0)), s = [1.0], history = nothing)
+    @test_throws "has no pullback! for Init" CR.pullback!(
+        grads, StartsAt(0.1), CR.Init(), [0.1], [1.0]
+    )
+end
+
+@testitem "Pure step: a depletion form" setup = [AdjointCheck] begin
+    using ComposableRecurrences, Interfaces
+    # A draw of a fixed share `p` of the pool-weighted value, a pure step
+    # whose parameters hold the population as `θ.N`.
+    struct ShareForm{P}
+        p::P
+    end
+    function CR.step(::ShareForm, θ, v, s)
+        y = min(θ.p * v * s / θ.N, s)
+        return y, s - y
+    end
+    @test CR._is_form(ShareForm(0.5))
+    d = CR.Depletion(100.0, ShareForm(0.5))
+    @test CR.uses_adjoint(d, CR.Step())
+    g = [0.5, 0.3]
+    S, T = 2, 6
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:S, t in 1:T]
+    h = [1.0 + 0.2 * k * l for k in 1:S, l in 1:2]
+    op = Recurrence(g; modifiers = (d,))
+    @test CR.uses_adjoint(op, CR.Run())
+    @test pullback_matches(op, recargs(R, nothing, h)...)
+    @test CR._step_ok(ShareForm(0.5), CR.Step(), ([2.0], [80.0], 100.0))
+    @test CR._pullback_ok(ShareForm(0.5), CR.Step(), ([2.0], [80.0], 100.0))
+end
+
+@testitem "Pure step: runs on a device array" setup = [PureSteps] begin
+    using ComposableRecurrences, JLArrays
+    using Adapt: Adapt, adapt
+    CR = ComposableRecurrences
+    (; Smooth, Shift) = PureSteps
+    JLArrays.allowscalar(false)
+    # Pure steps whose state starts at zero, beside those with an `init`.
+    struct Lag{A}
+        a::A
+    end
+    function CR.step(::Lag, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return v + s′, s′
+    end
+    struct Pair2{A}
+        a::A
+    end
+    CR.blocks(::Pair2) = (2, 1)
+    function CR.step(::Pair2, θ, v, s)
+        x = θ.a * v[1] + 0.1 * s[1]
+        return (v[1] - x, v[2] + x), (x,)
+    end
+    Adapt.adapt_structure(to, m::Lag) = Lag(adapt(to, m.a))
+    Adapt.adapt_structure(to, m::Pair2) = Pair2(adapt(to, m.a))
+    T, L, S = 12, 3, 4
+    g = [0.5, 0.3, 0.2]
+    x = 1 .+ 0.5 .* abs.(sin.((1:S) .+ (1:T)'))
+    h = [1.0 + 0.2 * k * l for k in 1:S, l in 1:L]
+    W = cos.((1:S) .* 0.3 .+ (1:T)' .* 0.1)
+    A = [0.2 + 0.05 * k + 0.01 * t for k in 1:S, t in 1:T]
+    # The output, the input's and history's cotangents and the mirror after
+    # the rule's forward pass and pullback, on the host or on the device.
+    function passes(m, dev)
+        r = Recurrence(g; modifiers = (m,))
+        op = dev ? adapt(JLArray, r) : r
+        xd, hd = dev ? (JLArray(x), JLArray(h)) : (x, h)
+        args = (CR._run_args(op, xd, hd, nothing, nothing, 1)..., nothing)
+        dev && @test CR._route_val(op, args...) === Val(:rule)
+        y, cache = CR._run_forward(op, args...)
+        piece = CR._zero_mirror(op)
+        rest = map(a -> a isa AbstractArray ? zero(a) : nothing, Base.tail(args))
+        grads = (; piece, y = dev ? JLArray(W) : W, args = (zero(args[1]), rest...))
+        CR._run_pullback!(grads, op, cache)
+        host(a) = a isa AbstractArray ? Array(a) : a
+        return Array(y), map(host, grads.args), piece
+    end
+    agree(a::AbstractArray, b::AbstractArray) = Array(a) ≈ b
+    agree(a::Base.RefValue, b::Base.RefValue) = a[] ≈ b[]
+    agree(a::Union{Tuple, NamedTuple}, b::Union{Tuple, NamedTuple}) =
+        all(map(agree, values(a), values(b)))
+    agree(::Nothing, ::Nothing) = true
+    Adapt.adapt_structure(to, m::Smooth) = Smooth(adapt(to, m.a))
+    Adapt.adapt_structure(to, m::Shift) = Shift(adapt(to, m.a))
+    ms = (
+        Smooth(0.3), Lag(PerStratum(A[:, 1])), Lag(TimeVarying(A[1, :])),
+        Lag(TimeVarying(PerStratum(A))), Shift(0.2),
+        Pair2(PerStratum([0.1, 0.3])), Smooth(PerStratum(A[:, 1])),
+        Smooth(TimeVarying(PerStratum(A))), Shift(PerStratum([0.1, 0.3])),
+    )
+    @testset "$(nameof(typeof(m))) with $(nameof(typeof(m.a)))" for m in ms
+        y0, ḡ0, p̄0 = passes(m, false)
+        y1, ḡ1, p̄1 = passes(m, true)
+        @test y1 ≈ y0
+        @test all(map((a, b) -> a === b || a ≈ b, ḡ1, ḡ0))
+        @test agree(p̄1, p̄0)
+    end
+end

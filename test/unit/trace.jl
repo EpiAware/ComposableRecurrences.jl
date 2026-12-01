@@ -1,4 +1,4 @@
-# The trace a call records with `record = (:trace,)`: each modifier's trace
+# The trace a call records with `record = Trace()`: each modifier's trace
 # against the series it stands for (the state after each step, read by
 # resuming one step at a time, or the maths), its shape and its
 # gradients, by the rule against ForwardDiff.
@@ -14,8 +14,8 @@
         cols = map(_ -> Vector{Vector{Float64}}(), r.modifiers)
         st = nothing
         for t in 1:T
-            _, st = st === nothing ? r(R; history, stop = t, record = (:state,)) :
-                r(R; state = st, stop = t, record = (:state,))
+            _, st = st === nothing ? r(R; history, stop = t, record = CR.Resume()) :
+                r(R; state = st, stop = t, record = CR.Resume())
             foreach((c, s) -> push!(c, copy(s)), cols, st.states)
         end
         return map(c -> reduce(hcat, c), cols)
@@ -39,27 +39,28 @@ end
     r = Recurrence([0.3, 0.5, 0.2]; modifiers = (CR.Depletion(100.0),))
     R = fill(2.0, 8)
     y = r(R; history = [5.0])
-    y2, tr = r(R; history = [5.0], record = (:trace,))
+    out = r(R; history = [5.0], record = CR.Trace())
+    @test keys(out) == (:y, :trace)
+    y2, tr = out
     @test y2 == y
-    @test keys(tr) == (:modifiers, :pressure, :force)
-    @test length(tr.modifiers) == 1
-    @test size(only(tr.modifiers)) == (3, 8)
-    y3, st, tr3 = r(R; history = [5.0], record = (:state, :trace))
+    @test length(tr) == 1
+    @test size(only(tr)) == (3, 8)
+    y3, st, tr3 = r(R; history = [5.0], record = (CR.Resume(), CR.Trace()))
     @test y3 == y
-    @test tr3.modifiers == tr.modifiers
-    @test st.states == r(R; history = [5.0], record = (:state,))[2].states
-    (y4, tr4), _ = CR.forward(r, CR.Run(), R; history = [5.0], record = (:trace,))
+    @test tr3 == tr
+    @test st.states == r(R; history = [5.0], record = CR.Resume()).state.states
+    # The rule's own trace holds every part, the modifiers in a tuple.
+    args = CR._run_args(r, R, [5.0], nothing, nothing, 1)
+    (y4, tr4), _ = CR._run_forward(CR._WithTrace(r), args..., nothing)
     @test y4 == y
-    @test tr4.modifiers == tr.modifiers
-    # A literal `record` inside a function is folded, so each call infers.
-    # `forward` and `Run` are imported, as a global alias does not infer.
-    using ComposableRecurrences: forward, Run
-    traced(r, R, h) = r(R; history = h, record = (:trace,))
+    @test tr4.modifiers == tr
+    # The record is read from its type, so each call infers.
+    traced(r, R, h) = r(
+        R; history = h, record = (ComposableRecurrences.Trace(),)
+    )
     untraced(r, R, h) = r(R; history = h, record = ())
-    run(r, R, h) = first(forward(r, Run(), R; history = h, record = (:trace,)))
     @test @inferred(traced(r, R, [5.0])) == (; y = y2, trace = tr)
     @test @inferred(untraced(r, R, [5.0])) == (; y)
-    @test @inferred(run(r, R, [5.0])) == (y2, tr)
 end
 
 @testsnippet InStepTraces begin
@@ -166,28 +167,31 @@ end
         yw, trw = CR._primal(w, args..., nothing)
         @test same(yw, yr)
         @test same(trw.modifiers, trr.modifiers)
-        y, tr = r(Rx; history = hx, start = L + 1, record = (:trace,))
+        y, tr = r(Rx; history = hx, start = L + 1, record = CR.Trace())
         @test y == yw
-        @test tr.modifiers == trw.modifiers
+        @test tr == CR._kept_traces(Val(nothing), r.modifiers, trw.modifiers)
         @test y == r(Rx; history = hx, start = L + 1)
     end
     # One series.
     r = Recurrence(g; modifiers = (CR.Depletion(70.0),))
     args = CR._run_args(r, R[1, :], h[1, :], nothing, nothing, L + 1)
     yr, trr = first(CR._run_forward(CR._WithTrace(r), args..., nothing))
-    y, tr = r(R[1, :]; history = h[1, :], start = L + 1, record = (:trace,))
+    y, tr = r(R[1, :]; history = h[1, :], start = L + 1, record = CR.Trace())
     @test y == yr
-    @test tr.modifiers == trr.modifiers
+    @test tr == trr.modifiers
 end
 
 @testitem "Trace: state with a trace written in each step" setup = [InStepTraces] begin
     for r in cases, (Rx, hx) in ((R, h), (dual(R), dual(h)))
-        y, tr = r(Rx; history = hx, start = L + 1, record = (:trace,))
+        y, tr = r(Rx; history = hx, start = L + 1, record = CR.Trace())
         @test r(Rx; history = hx, start = L + 1) == y
-        ys, st, trs = r(Rx; history = hx, start = L + 1, record = (:state, :trace))
+        ys, st, trs = r(
+            Rx; history = hx, start = L + 1, record = (CR.Resume(), CR.Trace())
+        )
         @test ys == y
-        @test trs.modifiers == tr.modifiers
-        @test st.states == r(Rx; history = hx, start = L + 1, record = (:state,))[2].states
+        @test trs == tr
+        @test st.states ==
+            r(Rx; history = hx, start = L + 1, record = CR.Resume()).state.states
     end
 end
 
@@ -195,16 +199,16 @@ end
     using Base.ScopedValues: with
     using KernelAbstractions
     for r in cases, (Rx, hx) in ((R, h), (dual(R), dual(h)))
-        yp, tr = r(Rx; history = hx, start = L + 1, record = (:trace,))
+        yp, tr = r(Rx; history = hx, start = L + 1, record = CR.Trace())
         for ex in (
                 CR.Threaded(; min_work = 0, ntasks = 3),
                 CR.Device(KernelAbstractions.CPU()),
             )
             yt, trt = with(CR.EXECUTOR => ex) do
-                r(Rx; history = hx, start = L + 1, record = (:trace,))
+                r(Rx; history = hx, start = L + 1, record = CR.Trace())
             end
             @test same(yt, yp)
-            @test same(trt.modifiers, tr.modifiers)
+            @test same(trt, tr)
         end
     end
 end
@@ -215,12 +219,12 @@ end
     for r in cases[[1, 3]], hx in (h[:, 2:3], hcat(h, h)), x in (identity, dual)
         Rx, hx = x(R[:, 1:T]), x(hx)
         y = r(Rx; history = hx)
-        yt, tr = r(Rx; history = hx, record = (:trace,))
+        yt, tr = r(Rx; history = hx, record = CR.Trace())
         @test yt == y
-        @test size(tr.modifiers[1], 2) == T
+        @test size(tr[1], 2) == T
         r1 = Recurrence(g; modifiers = (CR.Depletion(70.0),))
         y1 = r1(Rx[1, :]; history = hx[1, :])
-        @test first(r1(Rx[1, :]; history = hx[1, :], record = (:trace,))) == y1
+        @test first(r1(Rx[1, :]; history = hx[1, :], record = CR.Trace())) == y1
     end
 end
 
@@ -234,8 +238,8 @@ end
             CR.Depletion(60.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate())),
         )
     )
-    y, tr = r(R; history = h, record = (:trace,))
-    M = only(tr.modifiers)
+    y, tr = r(R; history = h, record = CR.Trace())
+    M = only(tr)
     @test M[1, :] ≈ vec(only(states_by_step(r, R; history = h)))
     @test M[2, :] == y
     @test M[3, :] ≈ pressures(g, R, y, h) .- y
@@ -252,8 +256,8 @@ end
         pools = (:S, :V)
     )
     r = Recurrence(g; modifiers = (leaky,))
-    y, tr = r(R; history = h, record = (:trace,))
-    M = only(tr.modifiers)
+    y, tr = r(R; history = h, record = CR.Trace())
+    M = only(tr)
     # Rows: pool S of each stratum, then pool V, then the value drawn,
     # then the overflow.
     @test size(M) == (8, 8)
@@ -278,8 +282,8 @@ end
         pools = (:A, :B)
     )
     r = Recurrence([1.0]; modifiers = (ward,))
-    y, tr = r(; history = zeros(2, 1), add = [adm'; zero(adm')], record = (:trace,))
-    M = only(tr.modifiers)
+    y, tr = r(; history = zeros(2, 1), add = [adm'; zero(adm')], record = CR.Trace())
+    M = only(tr)
     @test size(M) == (4, 6)
     x = zeros(2)
     for t in 1:6
@@ -377,19 +381,21 @@ end
         )
     )
     R, h = fill(1.8, 3, 6), [1.0 2.0; 2.0 1.0; 0.5 0.5]
-    y, tr = r(R; history = h, record = (:trace,))
-    M1, M2 = tr.modifiers
+    y, tr = r(R; history = h, record = CR.Trace())
+    M1, M2 = tr
     S1, S2 = states_by_step(r, R; history = h)
     @test M1 ≈ S1
     @test M2[1:3, :] ≈ S2
     @test CR.ntrace(CR.Redistribute(K, 0.2), 3) == 3
-    # A modifier whose state never changes records nothing.
+    # A modifier whose state never changes records nothing, so the call
+    # leaves it out of the trace.
     for m in (CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 5.0), CR.Allocate([1:3], 5.0))
         @test CR.ntrace(m, 3) == 0
         s = Recurrence([0.4, 0.6]; modifiers = (m, CR.Depletion(60.0)))
-        _, tm = s(R; history = h, record = (:trace,))
-        @test size(first(tm.modifiers)) == (0, 6)
-        @test size(last(tm.modifiers)) == (9, 6)
+        _, tm = s(R; history = h, record = CR.Trace())
+        @test size(only(tm)) == (9, 6)
+        n = Recurrence([0.4, 0.6]; modifiers = (; m, pool = CR.Depletion(60.0)))
+        @test keys(n(R; history = h, record = CR.Trace()).trace) == (:pool,)
     end
 end
 
@@ -400,13 +406,9 @@ end
     struct Smoothing{A}
         a::A
     end
-    CR.blocks(::Smoothing) = (1, 1)
-    function CR.forward!(m::Smoothing, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            s[k] = m.a * s[k] + (1 - m.a) * v[k]
-            v[k] = s[k]
-        end
-        return nothing
+    function CR.step(::Smoothing, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return s′, s′
     end
     CR.ntrace(::Smoothing, S) = 2S
     function CR.forward!(m::Smoothing, ::CR.Trace, r, v, s, v′, s′, t)
@@ -486,14 +488,14 @@ end
     # The trace rows against the step run by hand.
     # The trace rows: the smoothed value is the output, and the two rows
     # sum to the value the step received.
-    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = (:trace,))
-    M = only(tr.modifiers)
+    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = CR.Trace())
+    M = only(tr)
     @test size(M) == (8, 6)
     @test M[1:4, :] ≈ y
-    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = (:trace,))
-    @test size(only(trm.modifiers)) == (1, 6)
-    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = (:trace,))
-    @test size(only(trp.modifiers)) == (2, 6)
+    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = CR.Trace())
+    @test size(only(trm)) == (1, 6)
+    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = CR.Trace())
+    @test size(only(trp)) == (2, 6)
     # The pullback through each trace against ForwardDiff, over every float
     # leaf of the call.
     for mods in (
@@ -511,31 +513,32 @@ end
     CR.nstate(::Returns, S) = S
     CR.forward!(::Returns, ::CR.Trace, r, v, s, v′, s′, t) = (s′,)
     r = Recurrence(g; modifiers = (Returns(),))
-    @test_throws r"returned a Tuple" r(R; history = h, record = (:trace,))
+    @test_throws r"returned a Tuple" r(R; history = h, record = CR.Trace())
 end
 
 @testitem "Trace: the pressure each step draws against, against pressure" setup = [InStepTraces] begin
-    # `trace.pressure` against `pressure` on the outputs, from the run with
-    # records (the rule's forward pass) and the run without.
+    # The recorded pressure against `pressure` on the outputs, from the run
+    # with records (the rule's forward pass) and the run without.
     dense = Recurrence(g; coupling = K + I)
     for r in (cases..., dense), (Rx, hx) in ((R, h), (dual(R), dual(h)))
-        y, tr = r(Rx; history = hx, start = L + 1, record = (:trace,))
+        y, qr = r(Rx; history = hx, start = L + 1, record = CR.Pressure())
         q = CR.pressure(r, y; history = hx, start = L + 1)
-        @test same(tr.pressure, q)
+        @test same(qr, q)
         args = CR._run_args(r, Rx, hx, nothing, nothing, L + 1)
         _, trr = first(CR._run_forward(CR._WithTrace(r), args..., nothing))
         @test same(trr.pressure, q)
-        ys, _, trs = r(Rx; history = hx, start = L + 1, record = (:state, :trace))
-        @test same(trs.pressure, q)
+        rec = (CR.Resume(), CR.Pressure(), CR.Trace())
+        ys, _, qs = r(Rx; history = hx, start = L + 1, record = rec)
+        @test same(qs, q)
     end
     r = Recurrence(g; modifiers = (CR.Depletion(70.0),))
-    y, tr = r(R[1, :]; history = h[1, :], start = L + 1, record = (:trace,))
-    @test tr.pressure isa Vector
-    @test tr.pressure ≈ CR.pressure(r, y; history = h[1, :], start = L + 1)
+    y, q = r(R[1, :]; history = h[1, :], start = L + 1, record = CR.Pressure())
+    @test q isa Vector
+    @test q ≈ CR.pressure(r, y; history = h[1, :], start = L + 1)
     # Without modifiers or an add input the gain is the output over the
     # pressure.
-    y, tr = Recurrence(g; coupling = K + I)(R; history = h, record = (:trace,))
-    @test y ./ tr.pressure ≈ R
+    y, q = Recurrence(g; coupling = K + I)(R; history = h, record = CR.Pressure())
+    @test y ./ q ≈ R
 end
 
 @testitem "Trace: the pressure of a run of one series or one stratum" begin
@@ -557,12 +560,12 @@ end
     )
     for r in runs, (Rx, hx) in ((R, seed), (reshape(R, 1, :), reshape(seed, 1, :)))
         r isa Recurrence{<:PerStratum} && Rx isa Vector && continue
-        y, tr = r(Rx; history = hx, record = (:trace,))
-        @test tr.pressure ≈ CR.pressure(r, y; history = hx)
+        y, q = r(Rx; history = hx, record = CR.Pressure())
+        @test q ≈ CR.pressure(r, y; history = hx)
     end
     # Without modifiers the gain is the output over the pressure.
-    y, tr = Recurrence(g)(R; history = seed, record = (:trace,))
-    @test y ./ tr.pressure ≈ R
+    y, q = Recurrence(g)(R; history = seed, record = CR.Pressure())
+    @test y ./ q ≈ R
 end
 
 @testitem "Trace: gradients through the pressure, the rule against ForwardDiff" setup = [ReferenceAD, AdjointCheck] begin
@@ -588,8 +591,8 @@ end
     inputs(θ, coupling) = coupling === :series ? (R[1, :] .* θ[7], h[1, :]) : (R .* θ[7], h)
     function run(θ, coupling)
         x, hx = inputs(θ, coupling)
-        y, tr = recurrence(θ, coupling)(x; history = hx, record = (:trace,))
-        return y, tr.pressure
+        y, q = recurrence(θ, coupling)(x; history = hx, record = CR.Pressure())
+        return y, q
     end
     # The same pressures from `pressure` on the same recurrence's outputs.
     function second_pass(θ, coupling)
@@ -650,79 +653,42 @@ end
     end
 end
 
-@testitem "Recurrence: named modifiers key the trace, and record picks parts" begin
+@testitem "Recurrence: named modifiers key the trace" begin
     using ComposableRecurrences, Test
     CR = ComposableRecurrences
     pool = CR.Depletion(PerStratum([50.0, 60.0]))
+    leak = CR.Redistribute([0.0 0.1; 0.2 0.0], 0.1)
     imports = CR.Transform(+, TimeVarying(PerStratum(fill(0.1, 2, 6))))
     K = [0.9 0.1; 0.2 0.8]
     R, h = fill(1.1, 2, 6), ones(2, 2)
-    named = Recurrence([0.6, 0.3]; coupling = K, modifiers = (; pool, imports))
-    plain = Recurrence([0.6, 0.3]; coupling = K, modifiers = (pool, imports))
-    full = named(R; history = h, record = (:trace, :force))
-    # The force is built only when named: `:trace` alone leaves it empty.
-    @test named(R; history = h, record = (:trace,)).trace.force == zeros(2, 0)
-    @test size(full.trace.force) == (2, 6)
-    ref = plain(R; history = h, record = (:trace,))
-    # A tuple of modifiers keeps a tuple of traces; names key them.
-    @test ref.trace.modifiers isa Tuple
-    @test keys(full.trace.modifiers) == (:pool, :imports)
-    @test full.trace.modifiers.pool == ref.trace.modifiers[1]
-    @test full.trace.modifiers.imports == ref.trace.modifiers[2]
-    @test first(full.trace.modifiers) == ref.trace.modifiers[1]
+    named = Recurrence(
+        [0.6, 0.3]; coupling = K, modifiers = (; pool, imports, leak)
+    )
+    plain = Recurrence([0.6, 0.3]; coupling = K, modifiers = (pool, imports, leak))
+    full = named(R; history = h, record = CR.Trace())
+    ref = plain(R; history = h, record = CR.Trace())
+    # A tuple of modifiers keeps a tuple of traces and names key them; a
+    # modifier whose state never changes records nothing and is left out.
+    @test ref.trace isa Tuple
+    @test length(ref.trace) == 2
+    @test keys(full.trace) == (:pool, :leak)
+    @test full.trace.pool == ref.trace[1]
+    @test full.trace.leak == ref.trace[2]
     @test full.y == ref.y
-    # Some parts, with and without the state: those named match the full
-    # trace, the others are empty, and the type is the full trace's.
-    for record in (
-            (:pressure,), (:pool,), (:imports, :pressure), (:state, :pool),
-            (:force,), (:force, :pool), (:pressure, :force),
-        )
-        out = named(R; history = h, record)
-        @test out.y == full.y
-        @test haskey(out, :state) == (:state in record)
-        @test typeof(out.trace) == typeof(full.trace)
-        for m in (:pool, :imports)
-            part = out.trace.modifiers[m]
-            @test part == (m in record ? full.trace.modifiers[m] : zeros(0, 0))
-        end
-        @test out.trace.pressure ==
-            (:pressure in record ? full.trace.pressure : zeros(2, 0))
-        @test out.trace.force ==
-            (:force in record ? full.trace.force : zeros(2, 0))
-        # It infers from a literal in a function and from a `Val`.
-        call = @eval (r, R, h) -> r(R; history = h, record = $record)
-        @test typeof(@inferred call(named, R, h)) == typeof(out)
-        @test typeof(@inferred named(R; history = h, record = Val(record))) ==
-            typeof(out)
-        # Plain AD of the loop gives the same parts.
-        plain_ad = CR.NoAdjoint(named)(R; history = h, record)
-        @test plain_ad.y == out.y
-        @test plain_ad.trace == out.trace
-    end
-    # A tuple of modifiers can record the pressure alone, not one modifier.
-    @test plain(R; history = h, record = (:pressure,)).trace.pressure ==
-        ref.trace.pressure
-    @test_throws "Name the modifiers" plain(R; history = h, record = (:pool,))
-    @test_throws ArgumentError named(R; history = h, record = (:nope,))
-    @test_throws ArgumentError named(R; history = h, record = (:pool, :pool))
-    # A name `record` reads for another part is refused.
-    for name in (:pressure, :force, :state, :trace)
-        @test_throws ArgumentError Recurrence(
-            [0.5]; modifiers = NamedTuple{(name,)}((imports,))
-        )
+    # Plain AD of the loop gives the same trace.
+    plain_ad = CR.NoAdjoint(named)(R; history = h, record = CR.Trace())
+    @test plain_ad == full
+    # A modifier may take any name, those of the call's fields included.
+    for name in (:y, :pressure, :state, :trace)
+        r = Recurrence([0.5]; modifiers = NamedTuple{(name,)}((pool,)))
+        out = r(R; history = h, record = CR.Trace())
+        @test keys(out.trace) == (name,)
     end
     # A rebuild from the fields keeps the names.
     rebuilt = CR.ConstructionBase.constructorof(typeof(named))(
-        named.kernel, named.coupling, named.modifiers, named.rebuilds
+        named.kernel, named.coupling, named.modifiers
     )
     @test typeof(rebuilt) == typeof(named)
-    # `forward` records the whole trace only, as the rule builds it.
-    @test_throws "records :trace only" CR.forward(
-        named, CR.Run(), R; history = h, record = (:pressure,)
-    )
-    @test_throws "records :trace only" CR.forward(
-        named, CR.Run(), R; history = h, record = (:pool,)
-    )
 end
 
 @testitem "Recurrence: named modifiers through a computed kernel and a linear coupling" begin
@@ -747,44 +713,9 @@ end
     for (kernel, coupling) in ((computed, K), ([0.6, 0.3], LinearMix(K)))
         named = Recurrence(kernel; coupling, modifiers = (; pool))
         plain = Recurrence(kernel; coupling, modifiers = (pool,))
-        out = named(R; history = h, start = 2, record = (:pool,))
-        ref = plain(R; history = h, start = 2, record = (:trace,))
-        @test keys(out.trace.modifiers) == (:pool,)
-        @test out.trace.modifiers.pool == ref.trace.modifiers[1]
+        out = named(R; history = h, start = 2, record = CR.Trace())
+        ref = plain(R; history = h, start = 2, record = CR.Trace())
+        @test keys(out.trace) == (:pool,)
+        @test out.trace.pool == ref.trace[1]
     end
-end
-
-@testitem "Trace: the force is each step's value before the modifiers" begin
-    using ComposableRecurrences, LinearAlgebra, Test
-    CR = ComposableRecurrences
-    g, K = [0.6, 0.3, 0.1], [0.9 0.1; 0.2 0.8]
-    h, T = ones(2, 3), 8
-    cap = CR.Transform(clamp, 0.0, 1.5)
-    # Each gain and add shape, read at absolute time, from a later start.
-    gains = (1.2, fill(1.1, T + 2), fill(1.3, 2, T + 2))
-    adds = (nothing, 0.2, fill(0.1, T + 2), fill(0.3, 2, T + 2))
-    for C in (K, I), gain in gains, add in adds
-        r = Recurrence(g; coupling = C, modifiers = (; cap))
-        out = r(
-            gain; history = h, add, start = 3, stop = T + 2,
-            record = (:force, :pressure)
-        )
-        q = out.trace.pressure
-        γ = gain isa Real ? gain : gain isa AbstractVector ?
-            permutedims(gain[3:end]) : gain[:, 3:end]
-        a = add === nothing ? 0 : add isa Real ? add :
-            add isa AbstractVector ? permutedims(add[3:end]) : add[:, 3:end]
-        @test out.trace.force ≈ γ .* q .+ a
-        @test q ≈ CR.pressure(r, out.y; history = h, start = 3)
-        # The modifier caps the output, not the force.
-        @test out.y ≈ clamp.(out.trace.force, 0.0, 1.5)
-    end
-    # Without modifiers the force is the output; one series is a vector.
-    r = Recurrence(g)
-    out = r(fill(1.1, T); history = ones(3), add = 0.1, record = (:force,))
-    @test out.trace.force ≈ out.y
-    @test out.trace.force isa Vector{Float64}
-    @test out.trace.pressure == zeros(0)
-    call = (r, R, h) -> r(R; history = h, record = (:force,))
-    @test typeof(@inferred call(r, fill(1.1, T), ones(3))) == typeof(out)
 end

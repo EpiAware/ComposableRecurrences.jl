@@ -13,8 +13,8 @@
             r(R; history = [2.0], include_history = true)
         @test r(; history = 2.0, add = ones(3)) ==
             r(; history = [2.0], add = ones(3))
-        @test r(R; history = 2.0, record = (:state,))[2].history ==
-            r(R; history = [2.0], record = (:state,))[2].history
+        @test r(R; history = 2.0, record = CR.Resume())[2].history ==
+            r(R; history = [2.0], record = CR.Resume())[2].history
         @test CR.forward(r, CR.Run(), R; history = 2.0)[1] ==
             r(R; history = [2.0])
         @test CR.pressure(r, R; history = 2.0) ==
@@ -39,6 +39,6 @@
     # A Primary() delay has no column for a history, a number included.
     q = Convolution(TimeVarying(ones(2, 4), CR.Primary()))
     @test_throws ArgumentError q(x; history = 2.0)
-    _, st = Recurrence([0.9])(R; history = [1.0], record = (:state,))
+    _, st = Recurrence([0.9])(R; history = [1.0], record = CR.Resume())
     @test_throws "not both" Recurrence([0.9])(R; history = 2.0, state = st)
 end

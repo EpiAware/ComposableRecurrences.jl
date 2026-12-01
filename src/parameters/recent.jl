@@ -141,6 +141,7 @@ end
 depth(x::Recent) = length(x.w)
 
 # A `Recent` has a value only once a recurrence binds it to its outputs.
+_isparam_type(::Type{<:Recent}) = true
 param(x::Recent, k, t) = _unbound(x)
 add_param!(x̄, x::Recent, v, k, t) = _unbound(x)
 @noinline function _unbound(x::Recent)
@@ -267,6 +268,7 @@ function _check_recent_strata(C, S)
     return nothing
 end
 
+_isparam_type(::Type{<:_BoundRecent}) = true
 param(b::_BoundRecent, k, t) = _read(b.x.coupling, b, k, _recent_row(b, k, t))
 # A read's float type, from the weights, the coupling and the history: the
 # weights' mirror is a cotangent slot, not a parameter.

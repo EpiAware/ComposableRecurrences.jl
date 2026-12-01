@@ -17,7 +17,7 @@ using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
 using LinearAlgebra: I, dot, mul!
 import Mooncake
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
-using ..ADFixtures: supports, _TWIN_REQUIRES, IN_PLACE, @in_place, @pointwise, depletion,
+using ..ADFixtures: supports, _TWIN_REQUIRES, IN_PLACE, PURE_STEP, @in_place, @pointwise, depletion,
     added, clamped, returning_state, returning_trace, returning_pressure, resumed
 using ..ADFixtures: AddMean, AddMeanHand, Pool, Renorm
 
@@ -1182,7 +1182,20 @@ struct LocalStep{M}
     m::M
 end
 # Older releases, which the history workflow loads, have no adjoints.
-if supports(_TWIN_REQUIRES...)
+if PURE_STEP
+    # A pure step with its `step_pullback` hidden: the wrapper has none, and
+    # reads and adds the wrapped modifier's parameters.
+    CR.step(w::LocalStep, θ, v, s) = CR.step(w.m, θ, v, s)
+    CR.init(w::LocalStep, θ, h) = CR.init(w.m, θ, h)
+    CR._starts_state(w::LocalStep) = CR._starts_state(w.m)
+    CR.isstateless(w::LocalStep) = CR.isstateless(w.m)
+    CR.blocks(w::LocalStep) = CR.blocks(w.m)
+    CR._step_rule(w::LocalStep) = CR._step_rule(w.m)
+    CR._theta(w::LocalStep, k, t) = CR._theta(w.m, k, t)
+    function CR._add_theta!(m̄, w::LocalStep, θ̄::NamedTuple{K}, k, t) where {K}
+        return CR._add_theta!(CR.cotangent(m̄, :m), w.m, θ̄, k, t)
+    end
+elseif supports(_TWIN_REQUIRES...)
     _inner(grads) = merge(grads, (; piece = CR.cotangent(grads.piece, :m)))
     @pointwise LocalStep
     # Releases that read the adjoint off `pullback!` methods differentiate
@@ -1224,7 +1237,11 @@ end
 # The `local` arm's wrap: each pointwise modifier with a hand-written
 # `pullback!`, and a user coupling with one, is differentiated locally
 # instead, the rest of the rule kept.
-_hide(m) = CR.ispointwise(m) && CR.uses_adjoint(m, CR.Step()) ? LocalStep(m) : m
+function _hide(m)
+    PURE_STEP &&
+        return CR._canonical(m) && CR._has_step_pullback(m) ? LocalStep(m) : m
+    return CR.ispointwise(m) && CR.uses_adjoint(m, CR.Step()) ? LocalStep(m) : m
+end
 _hide_coupling(C) = C
 function _local(r::Recurrence)
     return Recurrence(r.kernel, _hide_coupling(r.coupling), map(_hide, r.modifiers))
@@ -2279,31 +2296,29 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         end
     end
     # BVD's patch renewal as the port spells it at b4d4c602 (src/renewal.jl
-    # L393-L428): redistribution and a depletion over the patches, seeded,
-    # with the arrivals recorded by the run, and the outputs from the
-    # port's own fill and rule.
+    # L393-L428), with the modifiers named and the trace read by name:
+    # redistribution and a depletion over the patches, seeded, with the
+    # arrivals recorded by the run, and the outputs from the port's own
+    # fill and rule.
     function _bvd_patches_port(wrap, Rt_matrix, g, seeds_matrix, K, epsilon, N)
         np, n = size(Rt_matrix)
         L = size(seeds_matrix, 2)
-        Tp = promote_type(
-            eltype(Rt_matrix), eltype(g), eltype(seeds_matrix), eltype(K),
-            eltype(epsilon), float(eltype(N))
-        )
         pool0 = [
             BVDRef._pool_after_seed(N[p], view(seeds_matrix, p, :))
                 for p in 1:np
         ]
-        modifiers = (
-            CR.Redistribute(K, epsilon),
-            CR.Depletion(PerStratum(N); pools = (S = PerStratum(pool0),)),
+        modifiers = (;
+            importation = CR.Redistribute(K, epsilon),
+            depletion = CR.Depletion(
+                PerStratum(N); pools = (S = PerStratum(pool0),)
+            ),
         )
         renewal = wrap(Recurrence(g; modifiers))
         (; y, trace) = renewal(
-            Rt_matrix; history = seeds_matrix, start = L + 1, record = (:trace,)
+            Rt_matrix; history = seeds_matrix, start = L + 1,
+            record = CR.Trace()
         )
-        run = convert(Matrix{Tp}, y)::Matrix{Tp}
-        arrivals = convert(Matrix{Tp}, first(trace.modifiers))::Matrix{Tp}
-        return BVDPort.patch_outputs(seeds_matrix, run, arrivals)
+        return BVDPort.patch_outputs(seeds_matrix, y, trace.importation)
     end
     function _bvd_patches_port_hand(
             wrap, Rt_matrix, g, seeds_matrix, K, epsilon, N
@@ -2402,6 +2417,7 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         BASELINES[name] = ["handrule" => z -> loss(hand)(identity, z)]
         push!(TIERS["realistic"].cases, name)
     end
+    REQUIRES["bvd_patches_port"] = (:Resume,)
 end
 
 # The tutorials' hand loops with hand-written Mooncake rules: a `handrule`
@@ -2647,7 +2663,16 @@ if supports(:_local_pressure!)
     _hide_coupling(C::ToFirst) = LocalPressure(C)
 
     @pointwise StrataSaturation
-    if IN_PLACE
+    if PURE_STEP
+        CR.isstateless(::StrataSaturation) = true
+        function CR.step(::StrataSaturation, θ, v, s)
+            return v * θ.κ / (θ.κ + v), nothing
+        end
+        function CR.step_pullback(::StrataSaturation, θ, v, s, v̄, s̄)
+            d = inv(θ.κ + v)^2
+            return v̄ * θ.κ^2 * d, nothing, (; κ = v̄ * v^2 * d)
+        end
+    elseif IN_PLACE
         function CR.forward!(m::StrataSaturation, ::CR.Step, v, s, t)
             for k in eachindex(v, s)
                 κ = CR.param(m.κ, k, t)
@@ -3077,6 +3102,13 @@ if supports(:_StepDuals)
     for tier in ("smoke", "realistic")
         push!(TIERS[tier].cases, "custom_modifier_matrix")
     end
+end
+
+# With the pure step, the `local` arm hides each `step_pullback`, so it
+# runs only for the cases whose modifiers have one of their own.
+if PURE_STEP
+    empty!(LOCAL_CASES)
+    push!(LOCAL_CASES, "custom_modifier_strata", "renewal_clamp", "transform")
 end
 
 end # module MatrixCases
