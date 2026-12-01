@@ -21,27 +21,20 @@ the step at time `at` continues,
 ```
 
 in the notation of [`Recurrence`](@ref).
-With ``M(\rho)`` the matrix on the left, ``\rho`` is the rate at which its
-largest eigenvalue is one and ``v`` that eigenvalue's vector.
-For a single series it is the root of the Euler–Lotka equation,
-``\gamma \sum_l k_l e^{-\rho l} = 1``, and `profile` is `true`.
-With the coupling `I` and a kernel that does not mix strata, each stratum
-grows at its own rate: `rate` has one value per stratum and `profile` is
+For a single series this is the Euler–Lotka equation and `profile` is
 `true`.
-`ComposableRecurrences.exponential_history(I0 .* profile, rate, L)` is
-then a seed that the recurrence continues at that rate and in that shape.
+With the coupling `I` and a kernel that does not mix strata, `rate` has one
+value per stratum and `profile` is `true`.
+`ComposableRecurrences.exponential_history(I0 .* profile, rate, L)` is the
+seed that `r` continues.
 
-The modifiers of `r` are not applied: the growth is that of its kernel and
-coupling.
-The coupled case takes a coupling whose strata all reach each other; its
-kernel, coupling and gain are non-negative.
+The modifiers of `r` are not applied.
+Strata that mix must all reach each other, with a non-negative kernel,
+coupling and gain.
 A [`TimeVarying`](@ref) gain, kernel or coupling is read as the step at
-time `at` reads it, so the result is the growth were that step repeated,
-not a rate of the run.
-
-The derivative in the gain, the kernel and the coupling is exact under
-every automatic differentiation backend, without a rule.
-It runs on the host.
+time `at` reads it, so the result is the growth were that step repeated.
+The derivative is exact under every automatic differentiation backend,
+without a rule, and the call runs on the host.
 
 # Arguments
 - `r`: the recurrence.
@@ -78,7 +71,7 @@ round.(profile; digits = 3), y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), 2)
 
 # output
 
-([0.785, 0.215], true)
+([0.793, 0.207], true)
 ```
 """
 function growth(r::Recurrence, gain = true; at::Integer = 1)
@@ -90,20 +83,13 @@ end
 
 @doc raw"""
 Return the scale ``c`` of the gain at which the recurrence `r` grows at
-`rate`: the reciprocal of the largest eigenvalue of its discounted kernel
-and coupling at a gain of one,
-
-```math
-c = \frac{1}{\lambda_{\max}\big(M(\rho)\big)},
-\qquad M_{ij}(\rho) = K_{ij} \sum_{l=1}^{L} k_{l}\, e^{-\rho l},
-```
-
-in the notation of [`ComposableRecurrences.growth`](@ref), whose inverse it
-is: `growth(r, c).rate` is `rate`.
-For a single series it is ``1 / \sum_l k_l e^{-\rho l}``.
+`rate`, the inverse of [`ComposableRecurrences.growth`](@ref):
+`growth(r, c).rate` is `rate`.
+For a single series it is ``1 / \sum_l k_l e^{-\rho l}``, and for strata
+that mix the reciprocal of the largest eigenvalue of the kernel and coupling
+discounted at `rate`.
 With the coupling `I` and a kernel that does not mix strata it has one
 value per stratum, for one rate or one rate per stratum.
-
 It is differentiable by plain automatic differentiation, and runs on the
 host.
 
@@ -124,7 +110,7 @@ round(R; digits = 4), CR.growth(r, R).rate ≈ 0.1
 
 # output
 
-(1.2348, true)
+(1.2307, true)
 ```
 """
 function growth_gain(r::Recurrence, rate; at::Integer = 1)
@@ -242,6 +228,7 @@ function _check_discounted(m)
 end
 
 const _GROWTH_STEPS = 100
+const _POWER_STEPS = 100_000
 _growth_tol(ρ) = 8 * eps(typeof(float(_primal_value(first(ρ)))))
 function _settled(Δ, ρ)
     tol = _growth_tol(ρ)
@@ -347,7 +334,7 @@ function _power(M)
     S = size(M, 1)
     v = fill(one(eltype(M)) / S, S)
     tol = _growth_tol(v)
-    for _ in 1:100_000
+    for _ in 1:_POWER_STEPS
         w = M * v .+ v
         s = sum(w)
         p = _primal_value(s)
@@ -355,9 +342,17 @@ function _power(M)
         w ./= s
         moved = _largest_change(w, v)
         copyto!(v, w)
-        moved > tol || break
+        moved > tol || return v, sum(M * v)
     end
-    return v, sum(M * v)
+    return _power_stalled()
+end
+@noinline function _power_stalled()
+    throw(
+        ArgumentError(
+            "growth found no profile in $(_POWER_STEPS) steps: its strata " *
+                "must all reach each other"
+        )
+    )
 end
 function _largest_change(w, v)
     c = zero(float(_primal_value(first(v))))
@@ -368,7 +363,9 @@ function _largest_change(w, v)
 end
 
 # Newton on `log λ(ρ)`, convex and falling in `ρ` for a non-negative
-# matrix, with `λ'(ρ) = -uᵀ D v / uᵀ v` and `D v = -M'(ρ) v`.
+# matrix, with `λ'(ρ) = -uᵀ D v / uᵀ v` and `D v = -M'(ρ) v`. It returns the
+# root, its profile and the inverse of the Jacobian of
+# `F(v, ρ) = (M(ρ) v - v, Σ v - 1)` there, `[M - I, M' v; 1ᵀ, 0]`.
 function _growth_root(::Val{true}, stratified, lin, gain, at)
     L = _nlags(lin.kernel)
     S = _growth_strata(lin, gain)
@@ -378,36 +375,25 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
         λ, v, u = _dominant(M)
         _check_discounted(λ)
         Dv = _lagged(lin, gain, at, v, ρ, L)
-        Δ = log(λ) * λ * _dot(u, v) / _dot(u, Dv)
+        Δ = log(λ) * λ * dot(u, v) / dot(u, Dv)
         ρ += Δ
         _settled(Δ, ρ) || continue
-        M = _discounted_matrix(lin, gain, at, ρ, L, S)
-        return _primal_value(ρ), map(_primal_value, first(_power(M)))
+        M = map(_primal_value, _discounted_matrix(lin, gain, at, ρ, L, S))
+        v = first(_power(M))
+        Dv = map(_primal_value, _lagged(lin, gain, at, v, ρ, L))
+        J = [M - I -Dv; ones(eltype(M), 1, S) 0]
+        return _primal_value(ρ), v, inv(J)
     end
     return _growth_stalled()
 end
 
-# One Newton step on `F(v, ρ) = (M(ρ) v - v, Σ v - 1)` from the root, whose
-# Jacobian is `[M - I, M' v; 1ᵀ, 0]`.
-function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ0, v))
-    L = _nlags(lin.kernel)
+# One Newton step on `F` from the root, with the root and the inverse
+# Jacobian held fixed, so only `M(ρ) v` is in the callers' number types.
+function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     S = length(v)
-    ρ = ρ0 * one(_growth_float(lin, gain))
-    M = _discounted_matrix(lin, gain, at, ρ, L, S)
-    Dv = _lagged(lin, gain, at, v, ρ, L)
-    J = zeros(eltype(M), S + 1, S + 1)
-    F = zeros(eltype(M), S + 1)
-    Mv = M * v
-    for i in 1:S
-        for j in 1:S
-            J[i, j] = M[i, j] - (i == j)
-        end
-        J[i, S + 1] = -Dv[i]
-        J[S + 1, i] = one(eltype(M))
-        F[i] = Mv[i] - v[i]
-    end
-    F[S + 1] = sum(v) - one(eltype(M))
-    Δ = _solve!(J, F)
+    h = exponential_history(v, ρ, _nlags(lin.kernel))
+    Mv = exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
+    Δ = Jinv * vcat(Mv .- v, zero(eltype(Mv)))
     return (; rate = ρ - Δ[S + 1], profile = v .- view(Δ, 1:S))
 end
 
@@ -416,45 +402,4 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     S = _growth_strata(lin)
     M = _discounted_matrix(lin, true, at, ρ, _nlags(lin.kernel), S)
     return inv(last(_power(M)))
-end
-
-function _dot(a, b)
-    s = zero(promote_type(eltype(a), eltype(b)))
-    for i in eachindex(a, b)
-        s += a[i] * b[i]
-    end
-    return s
-end
-
-# `A \ b` by elimination with row pivoting, overwriting both, in plain
-# loops that every backend differentiates.
-function _solve!(A::AbstractMatrix, b::AbstractVector)
-    n = length(b)
-    for k in 1:n
-        p = k
-        for i in (k + 1):n
-            abs(_primal_value(A[i, k])) > abs(_primal_value(A[p, k])) && (p = i)
-        end
-        if p != k
-            for j in 1:n
-                A[k, j], A[p, j] = A[p, j], A[k, j]
-            end
-            b[k], b[p] = b[p], b[k]
-        end
-        for i in (k + 1):n
-            f = A[i, k] / A[k, k]
-            for j in k:n
-                A[i, j] -= f * A[k, j]
-            end
-            b[i] -= f * b[k]
-        end
-    end
-    for k in n:-1:1
-        s = b[k]
-        for j in (k + 1):n
-            s -= A[k, j] * b[j]
-        end
-        b[k] = s / A[k, k]
-    end
-    return b
 end

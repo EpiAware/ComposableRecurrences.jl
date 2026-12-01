@@ -16,19 +16,9 @@ y_{s,i} = m\Big(\gamma_{s,i} \sum_j K_{ij}(s) \sum_{l=1}^{L} k_{l}\,
 \qquad s = t_1, t_1 - 1, \dots, t_0,
 ```
 
-in the notation of [`Recurrence`](@ref), with ``m`` its modifiers.
-It is `r` on the time axis ``\tau = t_1 + 1 - s``, so the kernel, the
-coupling, the modifiers and their states are those of `r`, and a modifier
-that carries a state carries it from later times to earlier ones.
-`reverse(reverse(r))` is `r`.
-
-A sum that reads a given series forward is the
-[transpose of a convolution](@ref Base.transpose(::Convolution)).
-The reversed recurrence is for a series that reads its own later values,
-such as the expected number of eventual descendants ``Z_s`` of one
-infection at time ``s``,
-``Z_s = 1 + \sum_l g_l R_{s+l} Z_{s+l}``: with ``W_s = R_s Z_s`` it is
-``W_s = R_s \sum_l g_l W_{s+l} + R_s``.
+in the notation of [`Recurrence`](@ref), with ``m`` its modifiers, whose
+states pass from later times to earlier ones.
+It is `r` on the time axis ``\tau = t_1 + 1 - s``.
 
 Called as `reverse(r)(gain = 1; tail, add, start = 1, stop, record)`, it
 covers the absolute times `start:stop` and returns them in time order:
@@ -36,7 +26,6 @@ covers the absolute times `start:stop` and returns them in time order:
   - `gain`, `add`: as in a call of `r`, read at absolute time `s`.
   - `tail`: the outputs at times `stop + 1` to `stop + h`, in time order,
     length `h` or `S × h`; zeros when left out.
-    It is the terminal condition, as `history` is the initial one.
     Not with a `Primary()` kernel, which has no column for those times.
   - `start`, `stop`: the first and last times.
     `stop` defaults to the length of `gain` or `add`.
@@ -45,32 +34,28 @@ covers the absolute times `start:stop` and returns them in time order:
     [`ComposableRecurrences.Trace()`](@ref ComposableRecurrences.Trace), as
     in a call of `r`, with their columns in time order.
 
-Every time-indexed array is read at the times `start:stop`: a
-[`TimeVarying`](@ref) array at its columns `start:stop`, whatever its
-indexing.
+A [`TimeVarying`](@ref) array is read at its columns `start:stop`.
 A `TimeVarying` given by change points or by one vector per time, or a
 kernel computed from coefficients, has no single array to reverse and is an
 `ArgumentError`, as is
 [`ComposableRecurrences.Resume()`](@ref ComposableRecurrences.Resume): a
 state resumes a run towards later times only.
-
-The call is differentiable as a call of `r` is, and runs on a device when
-`r` does.
+A modifier or coupling of your own is rebuilt from its fields with
+`ConstructionBase.constructorof`, each `TimeVarying` field reversed.
 
 # Examples
 ```jldoctest
 using ComposableRecurrences
 g = [0.6, 0.4]
 R = [2.0, 1.0, 0.5, 1.0]
-W = reverse(Recurrence(g))(R; add = R)
-Z = 1 .+ Convolution(vcat(0, g))'(W)
+reverse(Recurrence(g))(R; add = R)
 
 # output
 
 4-element Vector{Float64}:
- 2.448
+ 4.896
  1.88
- 1.6
+ 0.8
  1.0
 ```
 """

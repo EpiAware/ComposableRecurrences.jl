@@ -1429,7 +1429,6 @@ struct _Contributions{C <: Convolution, I <: Union{Primary, Secondary}} <:
     c::C
     indexing::I
 end
-_Contributions(c::Convolution) = _Contributions(c, Secondary())
 
 # The column of output row `j`'s term at lag `d` among `n` columns, or 0 for
 # a term the layout does not hold: by input time it is `d` columns back.

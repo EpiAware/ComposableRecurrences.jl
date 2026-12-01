@@ -304,7 +304,10 @@
             ),
             (
                 "lag contributions, ragged",
-                CR._Contributions(Convolution(TimeVarying([rand(rng, mod(τ, 4)) for τ in 1:T]))),
+                CR._Contributions(
+                    Convolution(TimeVarying([rand(rng, mod(τ, 4)) for τ in 1:T])),
+                    CR.Secondary()
+                ),
                 (R[1, :], rand(rng, T), h[1, :], 2, nothing),
             ),
             # A late start leaves the inputs no output reads out of the
@@ -324,7 +327,8 @@
             ),
             (
                 "lag contributions from a late start",
-                CR._Contributions(Convolution(rand(rng, 3))), (R, true, h, 5, nothing),
+                CR._Contributions(Convolution(rand(rng, 3)), CR.Secondary()),
+                (R, true, h, 5, nothing),
             ),
         ]
         rng = Xoshiro(21)

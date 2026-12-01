@@ -111,6 +111,27 @@ end
         back(r(1.5; add = 1.0, stop = 4))
 end
 
+@testitem "Reverse: a modifier of your own is rebuilt from its fields" begin
+    using ComposableRecurrences, Random
+    const CR = ComposableRecurrences
+    rng = Xoshiro(43)
+    # A pure step with a parameter over time and a plain field.
+    struct Scaled{U, B}
+        u::U
+        b::B
+    end
+    CR.step(::Scaled, θ, v, s) = (v * θ.u + θ.b, s)
+    S, T = 2, 6
+    back(x) = reverse(x; dims = ndims(x))
+    g, U = [0.5, 0.3], rand(rng, S, T) .+ 0.5
+    R, tail = rand(rng, S, T) .+ 0.5, rand(rng, S, 2)
+    build(U) = Recurrence(
+        g; modifiers = (Scaled(TimeVarying(PerStratum(U)), 0.1),)
+    )
+    @test reverse(build(U))(R; tail) ≈
+        back(build(back(U))(back(R); history = back(tail)))
+end
+
 @testitem "Reverse: spellings and checks" begin
     using ComposableRecurrences
     CR = ComposableRecurrences

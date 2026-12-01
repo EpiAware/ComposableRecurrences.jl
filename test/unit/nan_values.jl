@@ -49,4 +49,10 @@
     @test isnan(CR.growth(Recurrence(g), NaN).rate)
     @test isnan(CR.growth(Recurrence([0.2, NaN, 0.3]), 1.5).rate)
     @test_throws "positive gain" CR.growth(Recurrence(g), -1.0)
+    # Strata that mix give NaN too, from the power iteration.
+    mixed = Recurrence(g; coupling = [0.9 0.1; 0.3 0.7])
+    nan = CR.growth(mixed, PerStratum([NaN, 1.2]))
+    @test isnan(nan.rate)
+    @test all(isnan, nan.profile)
+    @test_throws "positive gain" CR.growth(mixed, PerStratum([-1.0, -1.0]))
 end
