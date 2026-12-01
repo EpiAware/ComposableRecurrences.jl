@@ -1365,32 +1365,50 @@ end
     return ntuple(i -> (i - 1) * u.G + u.g, Val(n))
 end
 
+# The values per group of the first blockwise modifier, as a `Val`, or
+# `nothing` when every modifier steps stratum by stratum.
+_series_values(::Tuple{}) = nothing
+function _series_values(ms::Tuple)
+    b = _blocks(first(ms))
+    return b === nothing ? _series_values(Base.tail(ms)) : _values(b)
+end
+_values(::Val{B}) where {B} = Val(first(B))
+
 # What the series step runs at index `k` of `S` strata: stratum `k`, or
-# group `k` when a modifier's groups hold several values.
-@inline _unit(ms, S, k) = _unit(_fixed_strata(ms), S, k)
+# group `k` of a blockwise modifier.
+@inline _unit(ms, S, k) = _unit(_series_values(ms), S, k)
 @inline _unit(::Nothing, S, k) = k
 @inline _unit(::Val{n}, S, g) where {n} = _Group{n}(g, S ÷ n)
-_nunits(ms, S) = _nunits(_fixed_strata(ms), S)
+_nunits(ms, S) = _nunits(_series_values(ms), S)
 _nunits(::Nothing, S) = S
 _nunits(::Val{n}, S) where {n} = S ÷ n
 
 # Modifiers the series step runs unit by unit: pointwise ones stratum by
-# stratum, and a blockwise one whose strata form one group, through its
-# group step. The latter only on host arrays and with no trace written or
-# read per stratum, as its trace and device steps run on the whole vectors,
-# and for one group: with more, the vector step over all of them is as fast
-# or faster.
-_all_series(::Tuple{}, rec, H) = true
+# stratum, and blockwise ones group by group through their group steps,
+# when their groups hold the same number of values. A traced run writes and
+# reads its trace on the whole vectors, so it takes the vector step.
 function _all_series(ms::Tuple, rec, H)
-    return _series_ok(first(ms), _first(rec), H) &&
-        _all_series(Base.tail(ms), _tail(rec), H)
+    return _each_series(ms, rec, H, _series_values(ms))
 end
-function _series_ok(m, R, H)
-    return _strata_loop(m) || (_plain_record(R) && _one_group(_blocks(m), H))
+_each_series(::Tuple{}, rec, H, n) = true
+function _each_series(ms::Tuple, rec, H, n)
+    return _series_ok(first(ms), _first(rec), H, n) &&
+        _each_series(Base.tail(ms), _tail(rec), H, n)
 end
-# Whether the strata of the buffer `H` are one group of a blockwise shape.
-_one_group(::Nothing, H) = false
-_one_group(::Val{B}, H) where {B} = H isa Array && size(H, 2) == first(B)
+function _series_ok(m, R, H, n = _values(_blocks(m)))
+    _strata_loop(m) && return true
+    return _plain_record(R) && _values(_blocks(m)) === n &&
+        _group_series(n, H)
+end
+_values(::Nothing) = nothing
+# Whether the series step runs groups of `n` values over the buffer `H`. On
+# a host array, one group: with more, the vector step over all of them is as
+# fast or faster. On a device, any number: there each step of the vector
+# step is several kernel launches, and the series step is one launch for
+# the whole run.
+_group_series(::Nothing, H) = false
+_group_series(::Val{n}, H) where {n} = _on_gpu(H) || _one_group(Val(n), H)
+_one_group(::Val{n}, H) where {n} = H isa Array && size(H, 2) == n
 _plain_record(::Nothing) = true
 _plain_record(::NamedTuple{(:V, :S, :A)}) = true
 _plain_record(R) = false
@@ -1422,8 +1440,8 @@ end
 @inline function _series_stage!(
         ::Val{false}, m, s, R, v::Tuple, τ, t, u::_Group
     )
-    ns = _state_entries(_blocks(m))
-    su = _gather(s, Val(ns), u.G, u.g)
+    ns = Val(_state_entries(_blocks(m)))
+    su = _gather(s, ns, u.G, u.g)
     R === nothing || _record_group!(R, v, su, t, u)
     v′, s′ = @inline _block_step(m, v, su, τ, u.g)
     _scatter!(s, s′, u.G, u.g)
@@ -1439,7 +1457,7 @@ end
         return _series_stage!(Val(true), m, s, R, v[i], τ, t, ks[i])
     end
 end
-# One series is the one group of a blockwise modifier with one value.
+# One series, as the carried run steps it, is one group of one value.
 @inline function _series_stage!(::Val{false}, m, s, R, v, τ, t, k::Integer)
     u = _Group{1}(k, 1)
     return only(_series_stage!(Val(false), m, s, R, (v,), τ, t, u))
@@ -1449,20 +1467,19 @@ function _state_entries(::Nothing)
     throw(ArgumentError("a modifier without blocks has no group state entries"))
 end
 function _record_group!(R, v, s, t, u::_Group)
-    _scatter!(view(R.V, :, t), v, u.G, u.g)
+    _scatter_column!(R.V, t, v, u.G, u.g)
     _record_group_state!(R.S, s, t, u)
     return nothing
 end
 function _record_group_state!(R::AbstractMatrix, s, t, u::_Group)
-    _scatter!(view(R, :, t), s, u.G, u.g)
+    _scatter_column!(R, t, s, u.G, u.g)
     return nothing
 end
 _record_group_state!(R::AbstractVector, s, t, u::_Group) = nothing
-# The recorded values and state of group `u` entering step `t`.
-function _group_values_at(R, n::Val, u::_Group, t)
-    return _gather(view(R, :, t), n, u.G, u.g)
+# The recorded state of group `u` entering step `t`.
+function _group_state_at(R::AbstractMatrix, n::Val, u::_Group, t)
+    return _gather_column(R, t, n, u.G, u.g)
 end
-_group_state_at(R::AbstractMatrix, n::Val, u, t) = _group_values_at(R, n, u, t)
 function _group_state_at(R::AbstractVector, n::Val, u::_Group, t)
     return _gather(R, n, u.G, u.g)
 end
@@ -1739,7 +1756,7 @@ end
         )
     end
     y = _thread(ms, states, rec, x, τ, t, u)
-    _scatter!(view(H, D + t, :), y, u.G, u.g)
+    _scatter_row!(H, D + t, y, u.G, u.g)
     return nothing
 end
 

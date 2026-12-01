@@ -352,8 +352,8 @@ end
         τ, L, D
     ) where {n}
     ks = _strata(u)
-    ȳ = _gather(view(H̄, D + t, :), Val(n), u.G, u.g)
-    y = _gather(view(H, D + t, :), Val(n), u.G, u.g)
+    ȳ = _gather_row(H̄, D + t, Val(n), u.G, u.g)
+    y = _gather_row(H, D + t, Val(n), u.G, u.g)
     v̄ = _thread_back(ms, acc.m̄s, rec, s̄s, ȳ, τ, t, u, y)
     ntuple(Val(n)) do i
         @inline
@@ -457,7 +457,7 @@ function _series_stage_back!(
     ns = Val(_state_entries(_blocks(m)))
     su = _group_state_at(R.S, ns, u, t)
     gg = (; piece = m̄, v = v̄, s = _gather(s̄, ns, u.G, u.g))
-    v = _group_values_at(R.V, Val(n), u, t)
+    v = _gather_column(R.V, t, Val(n), u.G, u.g)
     v̄u, s̄u = @inline _block_back(gg, m, v, su, τ, u.g)
     _scatter!(s̄, s̄u, u.G, u.g)
     return v̄u
@@ -474,7 +474,7 @@ function _series_stage_back!(
         )
     end
 end
-# One series is the one group of a blockwise modifier with one value.
+# One series, as the carried run reverses it, is one group of one value.
 function _series_stage_back!(
         ::Val{false}, m, m̄, rec, s̄, v̄, τ, t, k::Integer, y
     )

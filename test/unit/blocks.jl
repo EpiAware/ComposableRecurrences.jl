@@ -242,13 +242,13 @@ end
         d = pools(CR.PerStratum(fill(500.0, S)))
         r = Recurrence(g; modifiers = (d,))
         H = zeros(4, S)
-        # Each group is one stratum, so one stratum runs on its own, but not
-        # several, nor when the run writes the pools' trace or on a device
-        # buffer.
+        # Each group is one stratum, so on the host one stratum runs on its
+        # own, but not several, nor when the run writes the pools' trace. On
+        # a device buffer any number does, as one kernel for the run.
         @test CR._independent(I, g, r.modifiers, nothing, H) == (S == 1)
         sinks = CR._sinks(Val(:trace), H, Float64, r.modifiers, (zeros(2S),), S, 5)
         @test !CR._independent(I, g, r.modifiers, sinks, H)
-        @test !CR._series_ok(d, nothing, JLArray(H))
+        @test CR._series_ok(d, nothing, JLArray(H))
         # The records a rule's forward run keeps take the series step too.
         rec = (CR._records(H, Float64, d, zeros(2S), S, 5),)
         @test CR._independent(I, g, r.modifiers, rec, H) == (S == 1)
@@ -303,10 +303,11 @@ end
         ms = modifiers(G)
         r = Recurrence(g; modifiers = ms)
         H = zeros(4, S)
-        # One group steps on its own; several, a traced run and a device
-        # buffer take the vector step.
+        # On the host one group steps on its own, and several take the
+        # vector step, as a traced run does; on a device any number steps
+        # on its own.
         @test CR._independent(I, g, ms, nothing, H) == (G == 1)
-        @test !CR._independent(I, g, ms, nothing, JLArray(H))
+        @test CR._independent(I, g, ms, nothing, JLArray(H))
         states = map(m -> zeros(CR.nstate(m, S)), ms)
         sinks = CR._sinks(Val(:trace), H, Float64, ms, states, S, 5)
         @test !CR._independent(I, g, ms, sinks, H)
@@ -327,6 +328,10 @@ end
             @test pullback_matches(r, recargs(R, nothing, h)...)
         end
     end
+    # Blockwise modifiers whose groups differ in size share no unit.
+    mixed = (flows(2), move)
+    @test !CR._independent(I, g, mixed, nothing, zeros(4, 6))
+    @test !CR._independent(I, g, mixed, nothing, JLArray(zeros(4, 6)))
     # The series step of one group allocates nothing per step.
     r = Recurrence(g; modifiers = (flows(1), floor_))
     R = [1.3 + 0.1 * sin(k + t) for k in 1:3, t in 1:30]
