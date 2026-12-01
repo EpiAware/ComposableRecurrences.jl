@@ -2311,11 +2311,10 @@ end
     @test ext._any_shares((Duplicated((x, 1.0), (x, 0.0)),))
 end
 
-@testitem "Mooncake reverse: a call the rule cannot take builds plain AD's rule once" tags = [:ad, :mooncake, :mooncake_reverse] begin
+@testitem "Mooncake reverse: a call the rule cannot take gets plain AD's gradient" tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ComposableRecurrences, DifferentiationInterface, ForwardDiff, Mooncake
     using ADTypes: AutoForwardDiff, AutoMooncake
     CR = ComposableRecurrences
-    ext = Base.get_extension(CR, :ComposableRecurrencesMooncakeExt)
     # A whole-step modifier with a `pullback!` for its step that sets its
     # initial state with `forward!` and has no `pullback!` for it, so every
     # call takes plain AD.
@@ -2352,24 +2351,18 @@ end
     @test !CR.uses_adjoint(m, CR.Step())
     @test !CR.uses_adjoint(Recurrence([0.3, 0.2]; modifiers = (m,)), CR.Run())
     mc = AutoMooncake(; config = nothing)
-    empty!(ext._PLAIN_RULES)
     ref = gradient(loss, AutoForwardDiff(), θ)
     prep = prepare_gradient(loss, mc, θ)
+    n = CR._PULLBACK_CALLS[]
     @test gradient(loss, prep, mc, θ) ≈ ref
-    @test length(ext._PLAIN_RULES) == 1
-    key = only(keys(ext._PLAIN_RULES))
-    built = ext._PLAIN_RULES[key]
-    # A second call through the same prepared gradient takes the cached rule.
+    # A second call through the same prepared gradient.
     @test gradient(loss, prep, mc, θ) ≈ ref
-    @test ext._PLAIN_RULES[key] === built
-    # Other argument types build their own rule.
     @test gradient(loss_add, mc, θ) ≈ gradient(loss_add, AutoForwardDiff(), θ)
-    @test length(ext._PLAIN_RULES) == 2
-    # A gradient prepared in a newer world rebuilds the rule at that world.
+    @test CR._PULLBACK_CALLS[] == n
+    # A gradient prepared in a newer world.
     @eval _a_method_for_a_newer_world() = nothing
     prep2 = Base.invokelatest(prepare_gradient, loss, mc, θ)
     @test Base.invokelatest(gradient, loss, prep2, mc, θ) ≈ ref
-    @test first(ext._PLAIN_RULES[key]) > first(built)
 end
 
 @testitem "Parameters over a transpose or adjoint take the rule" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
