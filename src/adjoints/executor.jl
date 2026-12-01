@@ -141,8 +141,8 @@ that one `min_work` sets where each of them breaks even:
 
 In the loops split once per call, a multiply-add counts once per 64-bit
 word of the element type, so a dual number with 8 partials counts 9.
-An element type that is not a bits type, such as `BigFloat` or a tracked
-real, counts as one word, as do the floats of an AD backend that carries
+An element type that is not a bits type, such as `BigFloat`, counts as one
+word, as do the floats of an AD backend that carries
 its tangents or shadows beside the arrays rather than in them.
 Loops split every step count each multiply-add once whatever the type.
 

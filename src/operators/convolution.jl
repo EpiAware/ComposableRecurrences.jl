@@ -434,8 +434,8 @@ function _primal(c::Convolution, x, gain, add, history, start, stop)
 end
 
 # `_Buffered()`'s per-lag `axpy` vectorises for IEEE floats and suits device
-# arrays; `_Gathered()` reads in place, for wide numbers on CPU arrays. A
-# tracked array input is not a CPU array here and keeps the buffer.
+# arrays; `_Gathered()` reads in place, for wide numbers on CPU arrays. Any
+# other array type keeps the buffer.
 struct _Buffered end
 struct _Gathered end
 const _FixedKernel = Union{AbstractVector, PerStratum}

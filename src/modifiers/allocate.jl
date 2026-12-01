@@ -43,8 +43,6 @@ Below that, the pattern places the share ``\phi_{t,p} r_p`` of the total, so
 the split changes continuously, and a group whose pattern sums to zero
 takes all of its total by ``u``.
 The group sums of ``v'`` still equal the totals.
-The split has no branch on the values, so a tape recorded at one input
-holds at another.
 Use `spill` only when the pattern must read the values from before the
 spill; otherwise place the `Redistribute` before `Allocate` in the modifier
 tuple.

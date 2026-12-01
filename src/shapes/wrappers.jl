@@ -246,7 +246,7 @@ pmf truncated at the horizon visits only its entries.
 Like an array, the columns are held as given, not copied: host columns of
 one concrete type, vectors or views, are read where they are, so changing
 one after building the kernel changes the kernel.
-Columns of mixed types, columns of tracked numbers and columns on a device
+Columns of mixed types and columns on a device
 are stacked into one vector instead, as is a kernel that `adapt` moves to a
 device.
 A [`Recurrence`](@ref) coupling is `S × S × T`.
