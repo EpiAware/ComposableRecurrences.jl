@@ -25,22 +25,6 @@ The revisions are checked out as worktrees of commits, with this checkout's `ben
 `ab-results/REPORT.md` holds the report and `ab-results/ab.tsv` its rows.
 A rerun with the same `--out` resumes the run with the same commits.
 
-## Record a commit: `suite/run.jl`
-
-```sh
-julia benchmark/suite/run.jl --no-save      # print only
-julia benchmark/suite/run.jl                # save to the benchmark-results branch
-julia benchmark/suite/run.jl --store=DIR    # save to a directory
-```
-
-The suite is run by hand on one named machine.
-A run is one file, `runs/<machine>/<UTC time>-<short sha>.tsv`, whose head records the commit, the machine and the AD package versions.
-`<machine>` is `BENCHMARK_MACHINE`, or the CPU model and thread count.
-Each target runs `--repeats` times (default 2), and a target's noise band is the 90th percentile of the absolute log ratio between repeats.
-Saving rewrites `history.html` beside `runs/`, which compares two runs and plots every run in commit order, one machine at a time.
-A run with uncommitted changes is not saved.
-`--release` labels a run `v<version>` and requires that tag on the commit.
-
 ## Time a modifier's gradient routes: `routes/run.jl`
 
 ```sh

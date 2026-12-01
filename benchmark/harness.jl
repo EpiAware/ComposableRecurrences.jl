@@ -1,11 +1,11 @@
-# Shared by `ab.jl` and `suite/run.jl`: options, git, the machine's
+# Used by `ab.jl`: options, git, the machine's
 # description and one timed process of `matrix.jl`.
 
 using LinearAlgebra: BLAS
 
 const REPO = normpath(joinpath(@__DIR__, ".."))
 
-@doc raw"The targets of `matrix.jl` a comparison or a suite run times."
+@doc raw"The targets of `matrix.jl` a comparison times."
 const HARNESS_TARGETS = [
     "primal", "ForwardDiff", "Mooncake reverse", "Mooncake forward",
     "Enzyme reverse", "Enzyme forward",

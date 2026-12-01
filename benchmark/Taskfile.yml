@@ -65,13 +65,6 @@ tasks:
     cmds:
       - julia --startup-file=no benchmark/ab.jl {{.CLI_ARGS}}
 
-  suite:
-    desc: "Time this commit on this machine and save the run (usage: task -t benchmark/Taskfile.yml suite -- --no-save)"
-    dir: '{{.TASKFILE_DIR}}/..'
-    cmds:
-      - julia --project=benchmark -e 'using Pkg; Pkg.instantiate()'
-      - julia --startup-file=no benchmark/suite/run.jl {{.CLI_ARGS}}
-
   figures:
     desc: "Draw the performance figures from an A/B result directory (usage: task -t benchmark/Taskfile.yml figures -- ab-results)"
     dir: '{{.TASKFILE_DIR}}/..'

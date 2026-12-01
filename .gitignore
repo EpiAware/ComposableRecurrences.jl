@@ -63,6 +63,5 @@ matrix-results/
 # Convolution method benchmark output (benchmark/methods.jl).
 methods-results/
 
-# Benchmark harness outputs: the A/B rounds and the suite's unsaved runs.
+# Benchmark harness outputs: the A/B rounds.
 ab-results/
-benchmark/suite/results/
