@@ -1,0 +1,10 @@
+KernelAbstractions and Adapt loaded: true
+renewal/cr/reactant: test_ad passed in 62.3 s, max |grad error| = 3.637978807091713e-12
+renewal/cr/reactant: lp 0.000152353 s, lp_and_grad 0.00023498 s
+renewal/hand/reactant: FAILED: Scalar indexing is disallowed.
+strata/cr/reactant: test_ad passed in 23.3 s, max |grad error| = 6.366462912410498e-12
+strata/cr/reactant: lp 0.00022216500000000003 s, lp_and_grad 0.000344895 s
+strata/hand/reactant: FAILED: Scalar indexing is disallowed.
+tvdelay/cr/reactant: test_ad passed in 9.5 s, max |grad error| = 2.2737367544323206e-13
+tvdelay/cr/reactant: lp 0.000153408 s, lp_and_grad 0.000271578 s
+tvdelay/hand/reactant: FAILED: Scalar indexing is disallowed.

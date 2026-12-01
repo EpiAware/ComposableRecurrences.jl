@@ -142,6 +142,8 @@ works	0.0e+00	2.4	13.2	3.3				Recurrence effective reproduction number from its 
 works	2.1e-15	1.3	13.1	39.5				Recurrence effective reproduction number from its trace	reverse	registry	cpu	12	0.0
 works	2.8e-15	11.8	106.6	5.0				Recurrence pressure from its trace, by coupling and with no input	forward	registry	cpu	12	0.0
 works	5.9e-13	2.3	148.8	190.3				Recurrence pressure from its trace, by coupling and with no input	reverse	registry	cpu	12	0.0
+works	4.6e-16	63.8	30.6	7.2				Recurrence pressure and a named trace read from one record	forward	registry	cpu	12	0.0
+works	9.1e-14	3.8	66.9	135.3				Recurrence pressure and a named trace read from one record	reverse	registry	cpu	12	0.0
 works	1.5e-16	3.9	14.7	3.9				Recurrence capacity, dropped overflow after a truncated draw	forward	registry	cpu	12	0.0
 works	2.4e-14	1.6	45.8	67.3				Recurrence capacity, dropped overflow after a truncated draw	reverse	registry	cpu	12	0.0
 works	4.0e-16	2.4	8.1	2.2				Recurrence depletion with truncated draws	forward	registry	cpu	12	0.0
