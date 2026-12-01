@@ -201,9 +201,10 @@ end
 # ```
 #
 # The rates are hazards, so the share leaving a pool never exceeds what it holds.
-# The two pools are the strata of a recurrence with the unit kernel, suspected first.
+# The two pools are the strata of a recurrence without a kernel, suspected first.
 #
 # - The recurrence carries yesterday's pools forward and adds the admissions to the suspected one.
+# - Without a `history` the pools start empty.
 # - A [`Depletion`](@ref ComposableRecurrences.Depletion) without a draw then applies the day's flows, with its pools held in the strata.
 # - Each flow is a [`Flow`](@ref ComposableRecurrences.Flow) from one pool to another, or to `0` to leave, with a hazard rate as its demand.
 # - Each rate is a parameter, so it can differ by ward or change over time.
@@ -214,8 +215,8 @@ ward_flows = Depletion(
     Flow(:suspected => :confirmed, 0.3), Flow(:suspected => 0, 0.4),
     Flow(:confirmed => 0, 0.1); pools = (:suspected, :confirmed)
 )
-ward = Recurrence([1.0]; modifiers = (ward_flows,))
-patients = ward(; history = zeros(2, 1), add = [admissions'; zero(admissions')], stop = T)
+ward = Recurrence(; modifiers = (ward_flows,))
+patients = ward(; add = [admissions'; zero(admissions')], stop = T)
 
 @chain DataFrame(day = 1:T, Suspected = patients[1, :], Confirmed = patients[2, :]) begin
     stack(Not(:day); variable_name = :series, value_name = :count)
@@ -227,6 +228,7 @@ end
 # Confirmed patients peak six days later, on day 42, and stay longer, as they leave more slowly.
 #
 # A flow with `form = Share()` moves a share, like the daily discharge probability ``\delta`` above, except that the day's admissions can also leave that day.
+# A share must lie between 0 and 1; `form = Share(; bounded = false)` takes any share, such as a rate whose prior has no upper bound.
 # A flow with `form = Truncate()` moves a count capped by what the pool holds, such as a fixed number of transfers a day.
 # With ``G`` wards the strata are the ``G`` suspected pools, then the ``G`` confirmed ones.
 

@@ -2767,3 +2767,55 @@ end
         end
     end
 end
+
+@testitem "Recurrence: a record through a function barrier, without a kernel and with an unbounded share, against the plain forms" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, ForwardDiff
+    using ComposableRecurrences: Depletion, Flow, Share, Truncate, Split,
+        Derived, Pressure, Trace, _PULLBACK_CALLS
+    using ADTypes: AutoMooncake, AutoEnzyme
+    import DifferentiationInterface as DI
+    import Mooncake, Enzyme
+    T = 8
+    # A ward of two pools with a rate above one, as an unbounded share or
+    # a `Derived` share, carried without a kernel or with the kernel
+    # `[true]`, its pools starting empty.
+    function ward(θ, unbounded)
+        a = TimeVarying(θ[1:T])
+        κ = θ[T + 1]
+        share(x) = unbounded ? (x, Share(; bounded = false)) :
+            (Derived(identity, x), Share())
+        confirm, leave = share(a), share(κ)
+        return Depletion(
+            Flow(:u => :c, confirm[1]; form = confirm[2]),
+            Flow(:c => 0, leave[1]; form = leave[2]),
+            Flow(0 => :u, TimeVarying(θ[(T + 2):end]); form = Truncate());
+            pools = (:u, :c)
+        )
+    end
+    pool = ComposableRecurrences.Transform(clamp, 0.0, Inf)
+    # The record reaches the call through a function that is not inlined.
+    @noinline run(r, record) = r(; stop = T, record)
+    function loss(θ, bare, unbounded)
+        mods = (; flows = ward(θ, unbounded), pool)
+        r = bare ? Recurrence(; modifiers = mods) :
+            Recurrence([true]; modifiers = mods)
+        out = run(r, (Pressure(), Trace()))
+        return sum(abs2, out.y) + sum(out.trace.flows) +
+            sum(abs2, out.pressure)
+    end
+    θ = vcat(fill(0.3, T), 1.2, fill(2.0, T))
+    @test (@inferred loss(θ, true, true)) ≈ loss(θ, false, false)
+    expected = ForwardDiff.gradient(z -> loss(z, false, false), θ)
+    backends = (
+        AutoMooncake(; config = nothing),
+        AutoEnzyme(;
+            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
+            function_annotation = Enzyme.Duplicated
+        ),
+    )
+    for b in backends, (bare, unbounded) in ((true, true), (true, false), (false, true))
+        n0 = _PULLBACK_CALLS[]
+        @test DI.gradient(z -> loss(z, bare, unbounded), b, θ) ≈ expected
+        @test _PULLBACK_CALLS[] > n0
+    end
+end

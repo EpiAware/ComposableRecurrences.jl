@@ -23,7 +23,8 @@ gain.
 With modifiers or added values the ratio is the gain as realised on each
 step, with their effect included.
 Where ``q_{t,i}`` is zero the ratio is `NaN` or `Inf`.
-For outputs from a traced call, `trace.pressure` is the same pressure.
+A call with `record = Pressure()` returns the same pressure with its
+outputs.
 It is differentiable in the outputs, the history, the kernel and the
 coupling.
 `pressure(NoAdjoint(r), y)` gives the same values with the rule turned off,

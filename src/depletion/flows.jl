@@ -85,7 +85,7 @@ leave = CR.Flow((:u, :c) => 0, CR.TimeVarying([2.0, 5.0]); form = CR.Split())
 d = CR.Depletion(
     CR.Flow(:u => :c, 0.5; form = CR.Share()), leave; pools = (:u, :c)
 )
-Recurrence([true]; modifiers = (d,))(; history = [6.0; 2.0;;], stop = 2)
+Recurrence(; modifiers = (d,))(; history = [6.0; 2.0;;], stop = 2)
 
 # output
 

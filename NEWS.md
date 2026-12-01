@@ -60,8 +60,12 @@
   Without a draw the pools are the step's values, and the `Pool` moves values between the compartments of each group ([occupancy and capacity][occupancy]).
   A flow's form says how its demand moves: a competing hazard rate (`Hazard()`, the default), a share (`Share()`) or a count capped by what remains (`Truncate()` or `SoftTruncate(κ)`).
 - `Depletion(N; removals)` takes removals from the pool after each draw ([renewal then delay][renewal]).
-- A call with `trace = true` returns `(y, trace)`, with `trace.modifiers` holding each modifier's series per step, differentiable as the output is; a modifier can record its own through a `Trace()` role ([extending][extending]).
-  A call without it runs as before.
+- A call with `record` returns `y` and a field for each marker it holds, in the order `state`, `pressure`, `trace`: `Resume()` for the `State` to resume from, `Pressure()` for the pressure of each step and `Trace()` for each modifier's series per step, keyed by name for named modifiers ([API overview][api]).
+  Each part is differentiable as the output is, a part not asked for is not built, and the return type follows from the argument types.
+  A modifier can record its own series through a `Trace()` role ([extending][extending]).
+  A call without `record` returns `y`.
+- `Recurrence(; coupling, modifiers)`, with no kernel, carries each stratum's value forward, and a call without `history` starts from zeros of the strata its modifiers fix, such as the pools of a `Depletion` without a draw ([occupancy and capacity][occupancy]).
+- `Share(; bounded = false)` is a share flow form that takes a share above one ([occupancy and capacity][occupancy]).
 - `Depletion`'s population `N` can vary over time, by stratum or as a `Derived`.
 - `Truncate()` and `SoftTruncate(κ)` are draw forms that take what is asked for up to what is left, exactly or smoothly ([API overview][api]).
 - `ComposableRecurrences.exponential_history(I0, r, L)` builds an exponential-growth seed.

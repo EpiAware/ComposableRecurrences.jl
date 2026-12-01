@@ -902,10 +902,10 @@ function _joined(::Val{true}, ::Val{true}, ((y, state), trace), h)
     return (_join_history(h, y), state), _pad_trace(trace, h)
 end
 # A part the call did not build stays empty.
-function _pad_trace(trace, h)
+function _pad_trace(tr, h)
     m = size(h, ndims(h))
-    modifiers = map(x -> _pad_part(x, m), trace.modifiers)
-    return (; modifiers, pressure = _pad_part(trace.pressure, m))
+    modifiers = map(x -> _pad_part(x, m), tr.modifiers)
+    return (; modifiers, pressure = _pad_part(tr.pressure, m))
 end
 _pad_part(x, m) = size(x, ndims(x)) == 0 ? x : _pad_front(x, m)
 
