@@ -154,6 +154,66 @@ lines_by(
 )
 ```
 
+### A delay from a hazard by reporting day
+
+Reporting delays are often modelled through a discrete-time hazard, the probability of a report at delay ``d`` given none before it, with effects of the day the report would be made [Hohle2014, Gunther2021](@cite).
+With a baseline ``\beta_d`` by delay and an effect ``\eta_t`` of reporting day ``t``,
+
+```math
+h_{s,d} = \operatorname{logit}^{-1}\big(\beta_d + \eta_{s+d}\big),
+\qquad
+w_{s,d} = h_{s,d} \prod_{k=0}^{d-1} \big(1 - h_{s,k}\big),
+\qquad
+n_{s,i,d} = \rho \, w_{s,d} \, I_{s,i}.
+```
+
+The delay distribution ``w_{s,\cdot}`` now depends on the infection day ``s``.
+[`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, and [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay.
+Here ``\eta_t = -1.5`` on days 6 and 7 of each week and 0 otherwise.
+
+```@example forward
+using ComposableRecurrences: Derived, Increments, Survival
+
+inverse_logit(b, e) = 1 / (1 + exp(-(b + e)))
+
+# The delay convolution whose hazard is a baseline by delay `β` plus an
+# effect `η` of the reporting day.
+function hazard_delay(β, η)
+    hazard = Derived(inverse_logit, β, TimeVarying(η))
+    mass = Increments(1 - Survival(hazard))
+    return Convolution(TimeVarying(mass, Primary()))
+end
+
+β = [-3.0, -1.0, 0.0, 0.3, 0.3, 0.3, 0.3]
+η = [mod1(t, 7) >= 6 ? -1.5 : 0.0 for t in 1:τ]
+by_hazard = reporting_triangle(hazard_delay(β, η), infections[:, 1:τ], ρ)
+size(by_hazard)
+```
+
+``\eta`` is given for days 1 to ``\tau`` only.
+The truncated triangle needs no later value, since a term that arrives after ``\tau`` is not computed.
+
+```@example forward
+share = reported(by_hazard) ./ (ρ .* infections[:, 1:τ])
+round.(share[1, 29:τ]; digits = 2)
+```
+
+```@example forward
+cells = DataFrame(
+    day = repeat(20:τ; inner = 7), delay = repeat(0:6; outer = τ - 19),
+    value = vec(by_hazard[1, :, 20:τ])
+)
+draw(
+    data(cells) * mapping(:day, :delay, :value => "Expected reports") *
+        visual(Heatmap);
+    axis = (xlabel = "Infection day", ylabel = "Delay (days)"),
+    figure = (size = (640, 300),)
+)
+```
+
+With every delay included, between 96% and 99% of an infection day's reports are made within six days, depending on the day of the week.
+By day 40 the share observed is 0.94 for infection day 36, 0.65 for day 38 and 0.05 for day 40.
+
 ## [Case reproduction number](@id forward-sum)
 
 The instantaneous reproduction number is the ratio of new infections to the infection pressure on the same day [Fraser2007, Cori2013](@cite).

@@ -210,7 +210,8 @@ where ``y_{t,j}`` is the value of stratum ``j`` at time ``t`` and ``k_{j,l}`` it
 ``K_{ij}`` is the coupling's weight of stratum ``j`` in stratum ``i``, and ``\gamma_{t,i}`` and ``a_{t,i}`` the gain and `add` of stratum ``i``.
 
 A coupling is square: a recurrence's outputs are its own later inputs, so they have the same strata.
-A map of a series from ``S`` strata to ``S'``, such as towns summed to a region or one series shared out to several, is a matrix product `W * X` with `W` an ``S' \times S`` matrix, before or after an operator.
+A map of a series from ``S`` strata to ``S'`` is a matrix product `W * X`, with `W` an ``S' \times S`` matrix, before or after an operator.
+Towns summed to a region, or one series shared out to several, are such maps.
 A delay per mapped stratum is then `Convolution(PerStratum(P))(W * X)`.
 
 This order sets what a per-stratum coefficient means.

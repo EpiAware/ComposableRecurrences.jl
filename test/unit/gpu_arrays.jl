@@ -326,6 +326,15 @@
                 Primary()
             )
         )(d(RS)),
+        "contributions by input time, kernel from a hazard and a survival" =>
+            (d, F = Float64) -> contributions(
+            Convolution(
+                TimeVarying(
+                    d(g0) * (F(1) - Survival(TimeVarying(d(HZ1)); from = 1)),
+                    Primary()
+                )
+            ), d(RS); indexing = Primary()
+        ),
         "Recurrence, kernel shortened by a survival per stratum" =>
             d -> Recurrence(
             TimeVarying(
