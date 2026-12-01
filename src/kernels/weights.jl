@@ -19,6 +19,10 @@ where ``\eta_{k,j}(\tau)`` is the hazard at lag ``j``, any argument of a
 first lag the hazard acts at and ``l_0`` is the kernel's first lag (0 in
 a [`Convolution`](@ref), 1 in a [`Recurrence`](@ref)).
 Lags before `from` have survival one.
+The share of a cohort that has left by each lag, its cumulative
+distribution, is `1 - Survival(hazard)`, and
+`kernel_weights(TimeVarying(1 - Survival(hazard), Primary()), n)` returns
+it as a table for `n` cohorts.
 A hazard that changes with calendar time is `TimeVarying(h)`, read at the
 time ``\tau + j`` each lag lands; one that changes with the lag is a vector
 of lag weights.
