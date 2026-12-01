@@ -2779,7 +2779,7 @@ end
     # A ward of two pools with a rate above one, as an unbounded share or
     # a `Derived` share, carried without a kernel or with the kernel
     # `[true]`, its pools starting empty.
-    function ward(θ, unbounded)
+    function ward(θ, ::Val{unbounded}) where {unbounded}
         a = TimeVarying(θ[1:T])
         κ = θ[T + 1]
         share(x) = unbounded ? (x, Share(; bounded = false)) :
@@ -2795,7 +2795,7 @@ end
     pool = ComposableRecurrences.Transform(clamp, 0.0, Inf)
     # The record reaches the call through a function that is not inlined.
     @noinline run(r, record) = r(; stop = T, record)
-    function loss(θ, bare, unbounded)
+    function loss(θ, ::Val{bare}, unbounded::Val) where {bare}
         mods = (; flows = ward(θ, unbounded), pool)
         r = bare ? Recurrence(; modifiers = mods) :
             Recurrence([true]; modifiers = mods)
@@ -2804,8 +2804,9 @@ end
             sum(abs2, out.pressure)
     end
     θ = vcat(fill(0.3, T), 1.2, fill(2.0, T))
-    @test (@inferred loss(θ, true, true)) ≈ loss(θ, false, false)
-    expected = ForwardDiff.gradient(z -> loss(z, false, false), θ)
+    @test (@inferred loss(θ, Val(true), Val(true))) ≈
+        loss(θ, Val(false), Val(false))
+    expected = ForwardDiff.gradient(z -> loss(z, Val(false), Val(false)), θ)
     backends = (
         AutoMooncake(; config = nothing),
         AutoEnzyme(;
@@ -2813,7 +2814,8 @@ end
             function_annotation = Enzyme.Duplicated
         ),
     )
-    for b in backends, (bare, unbounded) in ((true, true), (true, false), (false, true))
+    forms = ((Val(true), Val(true)), (Val(true), Val(false)), (Val(false), Val(true)))
+    for b in backends, (bare, unbounded) in forms
         n0 = _PULLBACK_CALLS[]
         @test DI.gradient(z -> loss(z, bare, unbounded), b, θ) ≈ expected
         @test _PULLBACK_CALLS[] > n0

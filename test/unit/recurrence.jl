@@ -827,6 +827,11 @@ end
 @testitem "Recurrence: record returns its fields in a fixed order, inferred" begin
     using ComposableRecurrences, Test
     CR = ComposableRecurrences
+    function closures(r, h, record)
+        fit = θ -> r(θ; history = h, record)
+        loss = θ -> sum(r(θ; history = h, record).y)
+        return fit, loss
+    end
     r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(50.0),))
     R, h = fill(1.2, 6), [1.0, 2.0]
     y = r(R; history = h)
@@ -839,8 +844,7 @@ end
         # The markers as an argument, and in a closure over the operator and
         # the history, as a gradient call builds it.
         call = (r, R, h) -> r(R; history = h, record)
-        fit = θ -> r(θ; history = h, record)
-        loss = θ -> sum(r(θ; history = h, record).y)
+        fit, loss = closures(r, h, record)
         out = @inferred call(r, R, h)
         @test propertynames(out) == names
         @test out.y == y

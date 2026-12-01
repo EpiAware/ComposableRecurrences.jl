@@ -535,7 +535,9 @@ end
         yt, tr = r(R; history = h, record = CR.Trace())
         _, tr0 = r0(R; history = h, record = CR.Trace())
         @test yt ≈ y
-        @test only(tr) ≈ only(tr0)
+        # Without imports the split keeps no state, so records nothing.
+        @test length(tr) == length(tr0) == (case === :plain ? 0 : 1)
+        @test all(map(≈, tr, tr0))
         # The pullback of a step against a local Jacobian; the empty groups'
         # totals and fractions get zero cotangents.
         θ = case === :plain ? vec(pad(TT)) : vcat(vec(pad(TT)), vec(pad(FF)))
@@ -614,7 +616,10 @@ end
         r = Recurrence([0.5, 0.3]; modifiers = (; split = split(fr, spill)))
         call = (r, R, h, stop) -> r(
             R; history = h, start = 3, stop,
-            record = (CR.Pressure(), CR.Trace())
+            record = (
+                ComposableRecurrences.Pressure(),
+                ComposableRecurrences.Trace(),
+            )
         )
         out = @inferred call(r, R, h, T + 2)
         a = out.trace.split

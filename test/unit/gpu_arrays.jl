@@ -366,7 +366,10 @@
                 Allocate([1:2, 3:3], TimeVarying(PerStratum(d(TOT)))),
             )
         )
-        y1, state = r(d(RS); history = d(HS), stop = 8, record = CR.Resume())
+        y1, state = r(
+            d(RS); history = d(HS), stop = 8,
+            record = ComposableRecurrences.Resume()
+        )
         return y1, state, r(d(RS); state)
     end
 

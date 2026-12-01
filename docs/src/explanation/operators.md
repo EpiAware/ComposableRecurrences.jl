@@ -85,8 +85,8 @@ A part the call does not ask for is not built, and the return type follows from 
 ```@example operators
 pool = Depletion(100.0)
 named = Recurrence([0.2, 0.5, 0.3]; modifiers = (; pool))
-run = named(fill(1.3, 10); history = ones(3), record = (Pressure(), Trace()))
-size(run.trace.pool), size(run.pressure)
+out = named(fill(1.3, 10); history = ones(3), record = (Pressure(), Trace()))
+size(out.trace.pool), size(out.pressure)
 ```
 
 The transpose sums forward in time from each ``t``.
