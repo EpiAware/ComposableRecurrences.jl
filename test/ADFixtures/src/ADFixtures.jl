@@ -374,6 +374,16 @@ function _param_inputs(w, θ)
     return sum(WS .* log.(y))
 end
 
+# The same with the log growth given days by strata and read through its
+# transpose, so the parameters wrap a `Transpose`.
+function _param_transposed(w, θ)
+    g, logh, logRt, force = _unpack(θ, (L,), (S, L), (T, S), (S, T))
+    D = TimeVarying(PerStratum(transpose(logRt)))
+    add = Derived(_gain_times, D, TimeVarying(PerStratum(force)))
+    y = w(Recurrence(g))(Derived(exp, D); history = exp.(logh), add, stop = T)
+    return sum(WS .* log.(y))
+end
+
 # A `Redistribute` of a fixed movement matrix whose columns sum to 0.9,
 # with `leak = true`. Enzyme's rule tester perturbs the operator's matrix
 # itself by finite differences, which a matrix whose columns must sum to
@@ -1689,6 +1699,14 @@ const _SCENARIOS = [
         ),
     ),
     (
+        "Recurrence gain and add as parameters over a transpose",
+        _param_transposed,
+        () -> _flat(
+            G0, fill(log(5.0), S, L), permutedims(LOGR),
+            [0.5 + 0.1 * cos(a * t) for a in 1:S, t in 1:T]
+        ),
+    ),
+    (
         "Recurrence grouped totals with imports and a spill (Allocate)",
         _allocate_imports,
         () -> _flat(
@@ -2366,6 +2384,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a reproduction number" => (:growth_rate,),
     "Recurrence grouped totals (Allocate)" => (:Allocate,),
     "Recurrence gain and add as parameters (Allocate)" => (:_ParamInput,),
+    "Recurrence gain and add as parameters over a transpose" => (:_ParamInput,),
     "Recurrence renewal with its gain as a parameter" => (:_ParamInput,),
     "Recurrence one-lag scan with its gain as a parameter" => (:_ParamInput,),
     "Recurrence one-lag scan with a number as its history" =>

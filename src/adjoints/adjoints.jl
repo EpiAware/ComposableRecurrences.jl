@@ -299,7 +299,8 @@ function _ok(::Type{T}) where {T}
     T <: Array && return _ok(eltype(T))
     T <: SparseMatrixCSC && return _ok(eltype(T))
     T <: Diagonal && return _ok(fieldtype(T, :diag))
-    T <: Union{SubArray, Base.ReshapedArray} && return _ok(fieldtype(T, :parent))
+    T <: Union{SubArray, Base.ReshapedArray, Transpose, Adjoint} &&
+        return _ok(fieldtype(T, :parent))
     T <: AbstractArray && return false
     isconcretetype(T) && isstructtype(T) || return false
     for F in fieldtypes(T)
