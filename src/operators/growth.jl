@@ -303,18 +303,18 @@ end
 
 # == Strata that mix ==
 
-# The matrix `M(ρ)`, a column per stratum's unit profile.
+# The matrix `M(ρ)`, a column per stratum's unit profile. Nothing here or in
+# the power iteration writes into an array, as a tracing backend's arrays
+# take no writes.
 function _discounted_matrix(lin, gain, at, ρ, L::Integer, S::Integer)
+    cols = [_discounted_column(lin, gain, at, ρ, L, S, j) for j in 1:S]
+    return reduce(hcat, cols)
+end
+function _discounted_column(lin, gain, at, ρ, L, S, j)
     T = typeof(ρ)
-    M = zeros(T, S, S)
-    for j in 1:S
-        v = zeros(T, S)
-        v[j] = one(T)
-        h = exponential_history(v, ρ, L)
-        y = lin(gain; history = h, start = at, stop = at)
-        M[:, j] .= exp(-ρ) .* vec(y)
-    end
-    return M
+    v = [i == j ? one(T) : zero(T) for i in 1:S]
+    h = exponential_history(v, ρ, L)
+    return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
 end
 function _lagged(lin, gain, at, v, ρ, L)
     h = exponential_history(v, ρ, L) .* transpose(_history_lags(L))
@@ -339,9 +339,9 @@ function _power(M)
         s = sum(w)
         p = _primal_value(s)
         p > 0 || isnan(p) || _check_discounted(w)
-        w ./= s
+        w = w ./ s
         moved = _largest_change(w, v)
-        copyto!(v, w)
+        v = w
         moved > tol || return v, sum(M * v)
     end
     return _power_stalled()
