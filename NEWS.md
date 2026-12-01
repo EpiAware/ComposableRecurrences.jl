@@ -4,12 +4,19 @@
 
 ### Breaking
 
-- Couplings, modifiers and depletion forms implement `forward!` in place for `Step()`, `Init()` and `Pressure()`, and `forward!` and `pullback!` return `nothing`; returning a value is an `ArgumentError` ([extending][extending]).
-  A pointwise modifier no longer has a scalar step `forward(m, Step(), v, s, t, k)`: its `forward!(m, Step(), v, s, t)` writes each entry of `v` and `s` from its own, and the operator may call it on a one-entry view of each stratum.
-  A blockwise group step takes tuples of one-entry views, and a depletion form `forward!(form, Step(), v, s, N, α)` writes `v` and `s` in place.
-  The matching `pullback!` methods overwrite `grads.v` and `grads.s` in place, and a form's adds into `grads.N` and `grads.α`.
-  To migrate, rename `forward` to `forward!` for these roles, loop over `eachindex(v)`, and write the outputs instead of returning them.
-  `forward(op, Run(), args...)` is unchanged.
+- A modifier that acts on each stratum, or each group of strata, and a depletion form, is written as a pure step, and has no `forward!` or `pullback!` method for `Step()`, `Init()` or `Trace()` ([extending][extending]).
+  `step(m, θ, v, s)` returns the new value and state, `init(m, θ, history)` the starting state, `trace(m, θ, v, s, v′, s′)` the values to record as a tuple, and the optional `step_pullback(m, θ, v, s, v̄′, s̄′)` the step's cotangents.
+  `θ` holds the modifier's fields, each parameter read at the stratum and time, and a depletion form's `θ` holds the population as `θ.N`.
+  The rule takes a pure step's derivative from one forward-mode pass over `(v, s, θ)`, with any parameter form.
+  To migrate, move the body of a per-stratum `forward!` into `step`, return `(v′, s′)` instead of writing them, read parameters from `θ`, and drop the `forward!` and `pullback!` methods.
+- A `step`, `init`, `step_pullback` or `trace` method takes its arguments after the modifier untyped.
+  A call whose modifier has a `step` method with typed arguments throws an `ArgumentError`.
+- `init` reads its parameters at the call's `start`, and the default starting pool of a `Depletion` reads its population there.
+- `forward!` and `pullback!` for `Step()`, `Init()` and `Trace()` are for a whole-step modifier, one whose `blocks` is `nothing`, on whole vectors, and for `Pressure()` for a coupling; each returns `nothing`, and returning a value is an `ArgumentError`.
+  A whole-step modifier with a `forward!` for `Init()` takes the rule only with a `pullback!` for it too.
+  The parts of a `Depletion` are not modifiers on their own.
+- `PieceInterface` has no `pointwise` or `blocks` component, and its `Trace()` arguments are `(r, v, s, v′, s′, t)` with `r` the step's column.
+- The width of a lag in a delay's unit is the keyword `width` of `Recurrence`, `Convolution` and `delay_masses`, as in `Recurrence(d; lags = 4, width = 7)`.
 - `Redistribute(M; leak = false)` takes one movement matrix whose columns sum to one, fixed or `TimeVarying`, in place of a kernel `K` and an intensity `ε` ([spatial and multi-type models][spatial]).
   To migrate, write `Redistribute(movement(K, ε))`; `movement` takes `ε` in every form the old `Redistribute` did (one value, `PerStratum`, `TimeVarying`, `TimeVarying(PerStratum)`, `Derived` or `Recent`) and also a plain vector over origins or an origins × time matrix.
 - `Depletion` is now a type alias of [`Pool`][api], so `m isa Depletion` holds as before.
@@ -20,7 +27,6 @@
   Use `r(gain; history, start = m + 1, prepend = true)`, which places the seed at times `1:m` and returns it before the run ([renewal then delay][renewal]).
 - `start = nothing` is an `ArgumentError`.
   Leave `start` out for the step after the history or the state, or pass an integer; a resumed call may pass `start = state.t`.
-- Calling `pullback!` on a modifier without its own method is a `MethodError`, as the generic `Step()` methods are now internal ([extending][extending]).
 - `PieceInterface` has a mandatory `adjoint` component, which fails for a `pullback!` the rules cannot find (typed `grads` or typed arguments after the role) unless the type declares `uses_adjoint`.
 - A coupling or modifier holding `TimeVarying(x, Primary())` throws when the `Recurrence` is built, not at its first call.
 - A call on device arrays (GPU arrays, such as `CuArray` or `JLArray`) whose kernel, coupling, modifier parameters, gain or add input, or resumed state holds a host array is now an `ArgumentError`.
@@ -29,12 +35,7 @@
 - A device sparse coupling in a form its array package cannot convert to CSR, such as COO or BSR, is an `ArgumentError` when the `Recurrence` is built.
   To migrate, convert the coupling to the device's CSR sparse matrix first.
 
-- A modifier that acts on each stratum, or each group of strata, is written as a pure step: `step(m, θ, v, s)` returns the new value and state, `init(m, θ, history)` the starting state, and the optional `step_pullback(m, θ, v, s, v̄′, s̄′)` its cotangents ([extending][extending]).
-  `θ` holds the modifier's fields, each parameter read at the stratum and time.
-  The rule takes a pure step's derivative from one forward-mode pass over `(v, s, θ)`, with any parameter form and without rebuilding the type.
-  A depletion form is a pure step whose `θ` holds the population as `θ.N`.
-- A coupling or modifier written with `forward!` takes the rule with a `pullback!`, or declared `islinear`; without either the operator takes plain AD ([adjoints and backends][adjoints]).
-  To migrate a pointwise or blockwise modifier that has no `pullback!`, write it as a pure step.
+- A coupling or whole-step modifier written with `forward!` takes the rule with a `pullback!`, or declared `islinear`; without either the operator takes plain AD ([adjoints and backends][adjoints]).
 - `Recurrence` has no field `rebuilds`.
 - `Transform` has no `pullback!` method for `Step()`; its pullback is its `step_pullback`.
 - ForwardDiff is a dependency, and the ForwardDiff extension is gone.

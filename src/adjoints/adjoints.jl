@@ -150,14 +150,16 @@ end
 
 # The route follows from the types, so it folds. `Vararg{Any, N}` makes the
 # routes specialise on the arguments.
-adjoint_call(op, args...) = _route(_route_val(op, args...), op, args...)
+function adjoint_call(op, args::Vararg{Any, N}) where {N}
+    return _route(_route_val(op, args...), op, args...)
+end
 # The hook gets the wrapper, so a backend tells it from the operator's own
 # plain call.
 function adjoint_call(n::NoAdjoint, args::Vararg{Any, N}) where {N}
     _gate(n, args...) && _plain_hook(n, args...)
     return _plain(n.op, args...)
 end
-function _route_val(op, args...)
+function _route_val(op, args::Vararg{Any, N}) where {N}
     ok = _gate(op, args...) || _device_gate(op, args...)
     return Val(_type_adjoint(op) && ok ? :rule : :plain)
 end

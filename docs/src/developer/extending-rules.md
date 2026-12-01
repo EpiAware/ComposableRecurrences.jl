@@ -12,7 +12,7 @@ In `forward!` and `pullback!`, leave `grads` and the arguments after the role un
 ## [Number types](@id extending-number-types)
 
 Each method must be generic in the number type of its arguments.
-A dual number, a `Float32` or a tracked value can arrive in `v`, `s`, `θ` or a field.
+A dual number or a `Float32` can arrive in `v`, `s`, `θ` or a field.
 So do not annotate `Float64` or build `0.0`; use `zero(v)`, `oftype` and fields with type parameters.
 
 ## [Pure steps](@id extending-pointwise-rules)

@@ -57,3 +57,44 @@ end
     @test Base.invokelatest(starts, Late(0.5)) === 1
     @test only(Base.invokelatest(run, r).trace)[1] == 11.0
 end
+
+@testitem "A blockwise step's default trace reverses with one state entry" begin
+    using ComposableRecurrences, ForwardDiff
+    const CR = ComposableRecurrences
+    # Two values and one state entry per group, and no `trace` method, so
+    # the trace is the state after the step.
+    struct Moved{A}
+        a::A
+    end
+    CR.blocks(::Moved) = (2, 1)
+    function CR.step(::Moved, θ, v, s)
+        x = θ.a * v[1]
+        return (v[1] - x, v[2] + x), (s[1] + x,)
+    end
+    m = Moved(0.3)
+    r̄ = (0.7,)
+    v̄, s̄, v̄′, s̄′ = CR._unit_trace_back(
+        nothing, m, r̄, (1.0, 2.0), (0.5,), 1, 1
+    )
+    @test v̄ == (0.0, 0.0)
+    @test s̄ == (0.0,)
+    @test v̄′ == (0.0, 0.0)
+    @test s̄′ == (0.7,)
+    # A pointwise step's is its one entry.
+    struct Kept{A}
+        a::A
+    end
+    CR.step(::Kept, θ, v, s) = (θ.a * v, s + v)
+    @test CR._unit_trace_back(nothing, Kept(0.3), r̄, 1.0, 0.5, 1, 1) ==
+        (0.0, 0.0, 0.0, 0.7)
+    # Through a call: the gradient of a loss on the trace.
+    function loss(a)
+        r = Recurrence([0.6, 0.4]; modifiers = (Moved(a[1]),))
+        run = r(fill(1.1, 4, 3); history = ones(4, 2), record = CR.Trace())
+        return sum(abs2, only(run.trace)) + sum(run.y)
+    end
+    g = ForwardDiff.gradient(loss, [0.3])
+    r = Recurrence([0.6, 0.4]; modifiers = (Moved(0.3),))
+    @test CR.uses_adjoint(r, CR.Run())
+    @test isfinite(only(g))
+end

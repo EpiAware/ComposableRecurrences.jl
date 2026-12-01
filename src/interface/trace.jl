@@ -215,14 +215,17 @@ Base.@propagate_inbounds function _unit_trace_back(m̄, m, r̄, v, s, t, k)
     _add_theta!(m̄, m, θ̄, k, t)
     return v̄, s̄, v̄′, s̄′
 end
-@inline function _state_trace_back(r̄::Tuple, v, s::Tuple)
+# The state's own cotangent is the trace's; a group's is the tuple, and a
+# stratum's its one entry.
+@inline function _state_trace_back(r̄::Tuple, v, s)
     z = zero(first(r̄))
-    return map(_ -> z, v), map(_ -> z, s), map(_ -> z, v), r̄
+    return _zeros_like(v, z), _zeros_like(s, z), _zeros_like(v, z),
+        _shaped_like(s, r̄)
 end
-@inline function _state_trace_back(r̄::Tuple{Any}, v, s)
-    z = zero(only(r̄))
-    return z, z, z, only(r̄)
-end
+@inline _zeros_like(x::Tuple, z) = map(_ -> z, x)
+@inline _zeros_like(x, z) = z
+@inline _shaped_like(s::Tuple, r̄) = r̄
+@inline _shaped_like(s, r̄) = only(r̄)
 @inline function _trace_grads(m, θ, v, s, v′, s′, r̄, ::Val{true})
     f = @inline z -> @inline trace(m, z[5], z[1], z[2], z[3], z[4])
     return _dual_back(f, (v, s, v′, s′, θ), r̄)
