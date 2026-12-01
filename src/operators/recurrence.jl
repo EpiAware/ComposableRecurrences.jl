@@ -161,6 +161,22 @@ size(whole), y ≈ hcat(fit.y, r(R; state = fit.state))
 
 ((2, 13), true)
 ```
+
+Without a kernel the gain is one and each value is the previous one plus the
+add input, so the call is a cumulative sum; with the kernel `[ϕ]` it is an
+autoregressive path of order one.
+
+```jldoctest
+using ComposableRecurrences
+x = [1.0, 2.0, 3.0]
+total = Recurrence()(; history = [0.0], add = x)
+path = Recurrence([0.5])(; history = [0.0], add = x, include_history = true)
+total, path
+
+# output
+
+([1.0, 3.0, 6.0], [0.0, 1.0, 2.5, 4.25])
+```
 """
 struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
     "The kernel, lag 1 first."

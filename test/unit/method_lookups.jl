@@ -98,3 +98,40 @@ end
     @test CR.uses_adjoint(r, CR.Run())
     @test isfinite(only(g))
 end
+
+@testitem "ismodifier follows from the type" setup = [LookupCases] begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+    built = (
+        CR.Depletion(10.0), CR.Transform(*, 2.0),
+        CR.Redistribute([0.9 0.1; 0.1 0.9]), CR.Allocate([1:2, 3:3], 1.0),
+        CR.Depletion(CR.Flow(:U => :C, 0.3); pools = (:U, :C)),
+    )
+    @test all(CR.ismodifier, built)
+    @test CR.ismodifier(LookupCases.Pure(0.5))
+    @test CR.ismodifier(LookupCases.Whole())
+    others = (
+        LookupCases.Bare(), 0.5, nothing, [0.5], CR.Hazard(), CR.Floor(),
+        CR.Truncate(), CR.Flow(:U => :C, 0.3),
+    )
+    @test !any(CR.ismodifier, others)
+    for m in (built..., others..., LookupCases.Pure(0.5), LookupCases.Whole())
+        @test (@inferred LookupCases.branch(CR.ismodifier, m)) isa Real
+        @test (@allocated LookupCases.branch(CR.ismodifier, m)) == 0
+    end
+end
+
+@testitem "A kernel-free recurrence is a cumulative sum" begin
+    using ComposableRecurrences
+    x = [1.0, 2.0, 3.0, 0.5]
+    @test Recurrence()(; history = [0.0], add = x) == cumsum(x)
+    @test Recurrence()(; history = [2.0], add = x) == 2 .+ cumsum(x)
+    @test Recurrence()(; history = [2.0], add = x, include_history = true) ==
+        [2.0; 2 .+ cumsum(x)]
+    X = [1.0 2.0 3.0; 0.5 0.5 0.5]
+    @test Recurrence()(; history = zeros(2, 1), add = X) == cumsum(X; dims = 2)
+    # An autoregressive path of order one.
+    ϕ = 0.5
+    y = Recurrence([ϕ])(; history = [0.0], add = x)
+    @test y ≈ accumulate((a, b) -> ϕ * a + b, x; init = 0.0)
+end

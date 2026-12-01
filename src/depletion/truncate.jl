@@ -105,6 +105,8 @@ const _SoftTruncate = Truncate{<:Number}
 # defined above, so the union lives here.
 const _BuiltinForm = Union{_ExponentForm, Truncate}
 _is_form(::Type{<:_BuiltinForm}) = true
+# A form is a draw inside a `Depletion`, not a modifier.
+ismodifier(::_BuiltinForm) = false
 _draw_args(form::Truncate) = (form.weights, form.into, form.overflow)
 _bare(form::Truncate) = Truncate(form.κ)
 

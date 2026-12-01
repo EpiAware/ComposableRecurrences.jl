@@ -478,6 +478,42 @@ CR.ispointwise(CR.Transform(clamp, 0.0, 1.0)), CR.ispointwise(nothing)
 ispointwise(m) = blocks(m) === (1, 1)
 
 @doc raw"""
+Return whether `m` can go in the `modifiers` of a [`Recurrence`](@ref).
+
+It is `true` for the built-in modifiers, for a type with a
+[`ComposableRecurrences.step`](@ref) method and for a whole-step type with a
+[`ComposableRecurrences.forward!`](@ref) method for
+[`ComposableRecurrences.Step`](@ref),
+
+```math
+\operatorname{ismodifier}(m) =
+    \big[\, m \text{ has a step } (v, s) \mapsto (v', s') \,\big],
+```
+
+and `false` for anything else, a depletion form among them, which is a draw
+inside a [`ComposableRecurrences.Depletion`](@ref).
+It follows from the type of `m`, so it costs nothing per call, and a caller
+can accept a user's own modifier without listing types.
+
+# Arguments
+- `m`: any object.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Halve end
+CR.step(::Halve, θ, v, s) = (v / 2, s)
+CR.ismodifier(Halve()), CR.ismodifier(CR.Depletion(9.0)), CR.ismodifier(0.5)
+
+# output
+
+(true, true, false)
+```
+"""
+ismodifier(m) = _canonical(m) || _has_whole_step(m)
+
+@doc raw"""
 Return the group shape of modifier `m`: `(nv, ns)`, its values and state
 entries per group, or `nothing` when its step reads the whole vectors.
 
