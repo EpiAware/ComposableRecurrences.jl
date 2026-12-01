@@ -145,17 +145,24 @@ end
     return ntuple(i -> ifelse(i > o, h[i], g[i]), Val(N))
 end
 # One pass of width `W` that seeds leaves `o + 1` to `o + W`; the cotangents
-# of the other leaves come back zero.
+# of the other leaves come back zero. The tag reaches the closures as a
+# static parameter: a closure that captures a type as a value does not infer
+# it on Julia 1.11.
 @inline function _dual_pass(
-        f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}, ::Val{W}, o
-    ) where {F, T, M, W}
-    N = M + 1
+        f::F, x, ȳ, xs::Tuple{T, Vararg{T}}, w::Val, o
+    ) where {F, T}
     G = typeof(ForwardDiff.Tag(_StepTag(), T))
-    xd = ntuple(i -> Dual{G}(xs[i], _unit(T, i - o, Val(W))), Val(N))
+    return _dual_pass(G, f, x, ȳ, xs, w, o)
+end
+@inline function _dual_pass(
+        ::Type{G}, f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}, ::Val{W}, o
+    ) where {G, F, T, M, W}
+    N = Val(M + 1)
+    xd = ntuple(i -> Dual{G}(xs[i], _unit(T, i - o, Val(W))), N)
     y = f(first(_unflat(x, xd)))
-    return ntuple(Val(N)) do i
+    z = zero(T) * zero(_cotangent_type(ȳ))
+    return ntuple(N) do i
         j = i - o
-        z = zero(T) * zero(_cotangent_type(ȳ))
         (1 <= j <= W) ? z + _contract(y, ȳ, j, G) : z
     end
 end

@@ -194,12 +194,23 @@ function _mix!(
     mul!(q, C, p)
     return nothing
 end
+# The first column assigns and the rest accumulate, so `q` is not zeroed first:
+# a library fill costs more than the loop at a few strata.
 function _mix_floats!(q, C, p)
-    fill!(q, zero(eltype(q)))
-    @inbounds for b in axes(C, 2)
-        pb = p[b]
+    bs = axes(C, 2)
+    isempty(bs) && return (fill!(q, zero(eltype(q))); nothing)
+    b1 = first(bs)
+    @inbounds begin
+        p1 = p[b1]
         for a in axes(C, 1)
-            q[a] += C[a, b] * pb
+            q[a] = C[a, b1] * p1
+        end
+        for b in bs
+            b == b1 && continue
+            pb = p[b]
+            for a in axes(C, 1)
+                q[a] += C[a, b] * pb
+            end
         end
     end
     return nothing

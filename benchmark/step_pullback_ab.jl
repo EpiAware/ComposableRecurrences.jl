@@ -9,7 +9,8 @@
 #       --label=dual --out=ab.tsv
 #
 # Options:
-#   --backend=mooncake|enzyme   the reverse-mode backend
+#   --backend=mooncake|enzyme|forwarddiff|primal
+#                               the gradient backend, or the plain call
 #   --hide=A,B                  pure steps whose `step_pullback` is hidden
 #                               (names in ComposableRecurrences; default none)
 #   --cases=name:S,...          matrix cases with their strata
@@ -21,7 +22,7 @@
 #
 # A row is `label backend case S arm min_ns median_ns allocs`.
 
-using ADTypes: AutoEnzyme, AutoMooncake
+using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
 using BenchmarkTools: @benchmark
 import DifferentiationInterface as DI
 using Statistics: median
@@ -54,6 +55,11 @@ end
 if OPTS["backend"] == "mooncake"
     import Mooncake
     const BACKEND = AutoMooncake(; config = nothing)
+elseif OPTS["backend"] == "forwarddiff"
+    import ForwardDiff
+    const BACKEND = AutoForwardDiff()
+elseif OPTS["backend"] == "primal"
+    const BACKEND = nothing
 else
     import Enzyme
     const BACKEND = AutoEnzyme(;
@@ -66,6 +72,11 @@ function time_case(name, S)
     c = only(filter(c -> c.name == name, MatrixCases.CASES))
     z = MatrixCases.Size(parse(Int, OPTS["T"]), parse(Int, OPTS["L"]), S)
     f, θ = MatrixCases.build(c, z, OPTS["arm"])
+    if BACKEND === nothing
+        f(θ)
+        b = @benchmark $f($θ) seconds = parse(Float64, OPTS["seconds"])
+        return minimum(b).time, median(b).time, b.allocs
+    end
     prep = DI.prepare_gradient(f, BACKEND, θ)
     DI.gradient(f, prep, BACKEND, θ)
     b = @benchmark DI.gradient($f, $prep, $BACKEND, $θ) seconds = parse(
