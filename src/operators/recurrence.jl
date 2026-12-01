@@ -757,10 +757,12 @@ function _load_history!(H::Array, h::AbstractVector, D)
     end
     return H
 end
+# A stratum at a time, so the buffer is written in the order it is stored:
+# a time at a time took twice as long at 10 000 strata.
 function _load_history!(H::Array, h::AbstractMatrix, D)
     m = size(h, 2)
     n = min(m, D)
-    for i in 1:n, k in axes(H, 2)
+    for k in axes(H, 2), i in 1:n
         H[D - n + i, k] = h[k, m - n + i]
     end
     return H

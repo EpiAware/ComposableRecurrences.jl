@@ -62,6 +62,7 @@ Both operators compute one step at a time; [A step](@ref explanation-step) gives
 ## [Shapes](@id overview-shapes)
 
 [Slots and shapes](@ref explanation-slots) says which wrapper each coefficient takes, and [Data shapes](@ref explanation-data-shapes) gives the shapes of the gain and `add`.
+[Parameters shared across strata](@ref explanation-shared-parameters) stores a parameter once for the strata that read it, and [Batches of strata](@ref explanation-batches) runs copies of a model as strata.
 
 ## [Delay distributions](@id overview-delays)
 

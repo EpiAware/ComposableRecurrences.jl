@@ -311,7 +311,7 @@ by_gain == by_rows
 true
 ```
 
-The coupling can be `I`, `λ * I`, a dense, `Diagonal` or sparse matrix, a [`TimeVarying`](@ref) array with time last, or a [type you write](@ref explanation-own-coupling).
+The coupling can be `I`, `λ * I`, a dense, `Diagonal` or sparse matrix, a [`TimeVarying`](@ref) array with time last, a [`Batched`](@ref explanation-batches) matrix or a [type you write](@ref explanation-own-coupling).
 
 ## [Coupling or pairwise kernel](@id explanation-pairwise)
 
