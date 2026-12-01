@@ -301,18 +301,24 @@ end
     using ComposableRecurrences: Recent
     using ForwardDiff: Dual
     const CR = ComposableRecurrences
-    # Depletion's Init reads N at time 1, before a run that starts at 5.
-    r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(100.0 + Recent(3)),))
-    @test_throws "read at time 1" r(fill(1.2, 8); history = ones(4), start = 5)
-    # The read still errors for strata of floats and of dual numbers with
-    # a history deeper than the window.
-    r = Recurrence(
-        [0.5, 0.3]; modifiers = (CR.Depletion(PerStratum([100.0, 90.0]) + Recent(3)),)
+    # Depletion's Init reads N at the call's start, inside the window: its
+    # default pool is the population read there, from a later start too.
+    N = 100.0 + Recent(3)
+    run(pools...) = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(N; pools...),))(
+        fill(1.2, 8); history = [1.0, 2.0, 3.0, 4.0], start = 5
+    )
+    @test run() ≈ run((S = 109.0,))
+    # For strata of floats and of dual numbers with a history deeper than
+    # the window.
+    NS = PerStratum([100.0, 90.0]) + Recent(3)
+    r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(NS),))
+    r0 = Recurrence(
+        [0.5, 0.3];
+        modifiers = (CR.Depletion(NS; pools = (S = PerStratum([103.0, 93.0]),)),)
     )
     for x in (identity, v -> Dual{Nothing}.(v, 1.0))
-        @test_throws "read at time 1" r(
-            x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2
-        )
+        @test r(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2) ≈
+            r0(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2)
     end
     # Inside a kernel the message cannot be built, so it is a constant that
     # gives the same advice.
@@ -320,9 +326,6 @@ end
         CR._InKernel(), nothing, 1
     )
     @test endswith(CR._RECENT_BEFORE_WINDOW, CR._RECENT_INIT)
-    @test_throws CR._RECENT_INIT r(
-        fill(1.2, 2, 10); history = ones(2, 5), start = 2
-    )
 end
 
 @testitem "Recent: an Init that reads the outputs sends its cotangent to the history" setup = [AdjointCheck] begin
