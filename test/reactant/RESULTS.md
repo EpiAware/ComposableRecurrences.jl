@@ -94,7 +94,7 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence effective reproduction number from its pressure | works (3.5 s / 16.0 µs) | works (2.7 s / 102.7 µs) |
 | Recurrence effective reproduction number from its trace | works (2.4 s / 13.2 µs) | works (1.3 s / 13.1 µs) |
 | Recurrence pressure from its trace, by coupling and with no input | works (11.8 s / 106.6 µs) | works (2.3 s / 148.8 µs) |
-| Recurrence pressure and a named trace read from one record | not run | not run |
+| Recurrence pressure and a named trace read from one record | works (52.9 s / 23.8 µs) | works (3.3 s / 60.8 µs) |
 | Recurrence capacity, dropped overflow after a truncated draw | works (3.9 s / 14.7 µs) | works (1.6 s / 45.8 µs) |
 | Recurrence depletion with truncated draws | works (2.4 s / 8.1 µs) | works (1.3 s / 10.2 µs) |
 | Recurrence depletion with smoothly truncated draws | works (2.5 s / 16.2 µs) | works (1.3 s / 65.0 µs) |
@@ -477,6 +477,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _growth_root | MethodError: no method matching _discounted(::Recurrence{Reactant.TracedRArray{Float64, 1}, LinearAlgebra.UniformScaling{Int64}, Tuple{}, nothing}, ::Reactant.T |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _solvable | TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context |
 | registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _solvable | TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context |
+| registry | Recurrence pressure and a named trace read from one record | forward | cpu | 12 | works | 4.6e-16 | 52.9 | 23.8 | 5.4 |  |  |
+| registry | Recurrence pressure and a named trace read from one record | reverse | cpu | 12 | works | 9.1e-14 | 3.3 | 60.8 | 181.8 |  |  |
 
 ## The Reactant extension
 

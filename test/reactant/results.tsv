@@ -304,3 +304,5 @@ error	NaN	NaN	NaN	NaN	MethodError	_growth_root	MethodError: no method matching _
 error	NaN	NaN	NaN	NaN	MethodError	_growth_root	MethodError: no method matching _discounted(::Recurrence{Reactant.TracedRArray{Float64, 1}, LinearAlgebra.UniformScaling{Int64}, Tuple{}, nothing}, ::Reactant.TracedRNumber{Float64}, ::Int64, ::Reactant.TracedRNumber{Float64}, ::Reactant.TracedRNumber{Float64}, ::Int64) The function `_discounted` ex	Growth rate from a reproduction number	reverse	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	TypeError	_solvable	TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context	Growth rate and profile of strata that mix	forward	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	TypeError	_solvable	TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context	Growth rate and profile of strata that mix	reverse	registry	cpu	12	0.0
+works	4.6e-16	52.9	23.8	5.4				Recurrence pressure and a named trace read from one record	forward	registry	cpu	12	0.0
+works	9.1e-14	3.3	60.8	181.8				Recurrence pressure and a named trace read from one record	reverse	registry	cpu	12	0.0
