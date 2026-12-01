@@ -452,9 +452,14 @@ function test_adjoint end
 Time the gradient of the recurrence `r` by each route its pure steps can
 take, after checking that the routes agree.
 
-The gradient is of the loss ``\ell = \langle w, y \rangle`` in the
-recurrence's parameters, its input `x` and its `history`, where ``y`` is
-the output of `r(x; history)` and ``w`` fixed weights of its shape.
+The gradient is of a weighted sum of the recurrence's output,
+
+```math
+\ell = \langle w, y \rangle, \qquad y = r(x; h),
+```
+
+in the recurrence's parameters, its input ``x`` and its history ``h``,
+where ``w`` holds fixed weights of the shape of ``y``.
 The routes are
 
 - `step_pullback`: the rule with each
@@ -479,8 +484,8 @@ component of [`ComposableRecurrences.PieceInterface`](@ref),
 method, and the gradients of the routes are compared at `rtol`.
 A failed check throws, so no time is reported for a wrong rule.
 
-The method comes from a package extension: load ADTypes,
-DifferentiationInterface and the backend's package.
+The method comes from a package extension: load `ADTypes`,
+`DifferentiationInterface` and the backend's package.
 
 # Arguments
 - `backend`: an ADTypes backend, such as `AutoMooncake(; config = nothing)`.
