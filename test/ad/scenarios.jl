@@ -20,6 +20,56 @@ end
     test_gradients("ReverseDiff (compiled)"; category = :rules)
 end
 
+# A compiled tape replays the operations recorded at one input at every
+# other, so the floor under a `Normalised` kernel's total must not be a
+# branch on the total: recorded where every total is zero, the tape has to
+# give the gradient where none is.
+@testitem "A compiled tape recorded at a zero total replays at a positive one" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences
+    using ForwardDiff: ForwardDiff
+    using ReverseDiff: ReverseDiff
+    CR = ComposableRecurrences
+    L, T = 4, 9
+    primary = CR.Primary()
+    table(F) = CR.Increments(TimeVarying(F, primary))
+    walked(θ) = CR.Derived(*, θ[1:L], TimeVarying(θ[(L + 1):(2L + T)]))
+    losses = (
+        # The table's increments read as the cohorts are walked.
+        θ -> sum(
+            sin, Convolution(
+                TimeVarying(CR.Normalised(table(reshape(θ, L, T))), primary)
+            )(1:T)
+        ),
+        # The same through the transpose.
+        θ -> sum(
+            sin, transpose(
+                Convolution(
+                    TimeVarying(CR.Normalised(table(reshape(θ, L, T))), primary)
+                )
+            )(1:T)
+        ),
+        # A kernel computed entry by entry.
+        θ -> sum(
+            sin, Convolution(
+                TimeVarying(CR.Normalised(walked(θ)), primary)
+            )(1:T)
+        ),
+        # The weights as an array.
+        θ -> sum(
+            sin, CR.kernel_weights(
+                TimeVarying(CR.Normalised(table(reshape(θ, L, T))), primary), T
+            )
+        ),
+    )
+    θ = vec([0.1 * l + 0.02 * sin(t + l) for l in 1:L, t in 1:T])
+    @testset "loss $i" for (i, loss) in enumerate(losses)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(loss, zero(θ)))
+        g = ReverseDiff.gradient!(similar(θ), tape, θ)
+        ref = ForwardDiff.gradient(loss, θ)
+        @test all(isapprox.(g, ref; rtol = 1.0e-8, atol = 1.0e-12))
+    end
+end
+
 @testitem "Enzyme forward gradients" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers, GradientChecks] begin
     test_gradients("Enzyme forward"; category = :rules)
 end

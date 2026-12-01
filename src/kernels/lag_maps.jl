@@ -61,8 +61,8 @@ w_{k,l}(\tau) = \frac{x_{k,l}(\tau)}{\max_\epsilon \sum_{j} x_{k,j}(\tau)},
 
 where ``x_{k,l}(\tau)`` is the weight of the kernel `TimeVarying(x,
 Primary())`, the sum runs over all of the kernel's lags, and a total that
-is not finite or is at most `eps` is replaced by `eps`, so a cohort whose
-weights are all zero keeps weights of zero.
+is at most `eps` is replaced by `eps`, so a cohort whose weights are all
+zero keeps weights of zero.
 Every lag of each cohort enters its total, so for ``n`` cohorts and ``L``
 lags a `TimeVarying(h)` argument needs the times up to ``n + L - 1`` in a
 [`Convolution`](@ref) and ``n + L`` in a [`Recurrence`](@ref).
@@ -285,11 +285,10 @@ end
 
 # == The maps along one cohort's lags ==
 
-# A total that is not finite or is at most `eps` is replaced by `eps`, and
-# then has no slope.
-_safe_on(t) = isfinite(t) && t > eps(typeof(t))
-_safe_total(t) = _safe_on(t) ? t : eps(typeof(t))
-_safe_slope(t) = _safe_on(t) ? one(t) : zero(t)
+# A total at most `eps` is replaced by `eps`, and then has no slope. The
+# floor is a `max` of the total, with no branch on its value.
+_safe_total(t) = max(t, eps(typeof(t)))
+_safe_slope(t) = t > eps(typeof(t)) ? one(t) : zero(t)
 
 # The weights `w` of lags `1:n` from the values `u` of the kernel inside.
 function _lag_map!(w, ::Increments, u, n)
