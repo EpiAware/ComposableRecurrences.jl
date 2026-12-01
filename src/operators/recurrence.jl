@@ -324,8 +324,18 @@ end
 The marker that asks a [`Recurrence`](@ref) call for the
 [`ComposableRecurrences.State`](@ref) to resume from.
 
-A call with `record = Resume()` returns `(; y, state)`, and a call with
-`state` continues from where it ended, as one call over both ranges would.
+A call with `record = Resume()` that ends at time ``t_1`` returns
+`(; y, state)`, with
+
+```math
+\mathrm{state} = \big(\, (y_{t_1 - L + 1}, \dots, y_{t_1}),\ \
+(s^{(1)}_{t_1}, \dots, s^{(m)}_{t_1}),\ \ t_1 + 1 \,\big),
+```
+
+the last outputs, each modifier's state and the next time, as for
+[`ComposableRecurrences.State`](@ref).
+A call with `state` continues from where it ended, as one call over both
+ranges would.
 It sits in a `record` tuple beside [`ComposableRecurrences.Pressure`](@ref)
 and [`ComposableRecurrences.Trace`](@ref).
 

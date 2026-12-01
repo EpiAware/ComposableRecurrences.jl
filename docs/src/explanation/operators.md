@@ -76,9 +76,9 @@ The keyword `stop` defaults to the common length of the time-indexed inputs, and
 An operator can be built inside a model, once for each draw of its parameters: its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
 A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
 Without a gain, a recurrence takes a gain of 1.
-`record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resume), [`Pressure()`](@ref ComposableRecurrences.Pressure) and [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, and the call returns `y` and a field for each, always in the order `state`, `pressure`, `trace`.
-`pressure` is the pressure of each step, shaped like `y`.
-`trace` holds one matrix per modifier that records something, with a column per step.
+A call's `record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resume), [`Pressure()`](@ref ComposableRecurrences.Pressure) and [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, and the call returns `y` and a field for each, always in the order `state`, `pressure`, `trace`.
+The field `pressure` is the pressure of each step, shaped like `y`.
+The field `trace` holds one matrix per modifier that records something, with a column per step.
 Pass the modifiers as a named tuple, as `modifiers = (; pool, imports)`, and `trace` is keyed by those names, as `trace.pool`.
 A part the call does not ask for is not built, and the return type follows from the types of the arguments.
 
