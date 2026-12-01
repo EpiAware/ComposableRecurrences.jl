@@ -23,7 +23,7 @@ function options(args, defaults)
     for a in args
         m = match(r"^--([a-z-]+)(?:=(.*))?$", a)
         (m === nothing || !haskey(opts, m.captures[1])) &&
-            error("unknown argument $a; options are --", join(keys(opts), ", --"))
+            error("unknown argument $a; options: --", join(keys(opts), ", --"))
         opts[m.captures[1]] = something(m.captures[2], "true")
     end
     return opts

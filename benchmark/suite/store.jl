@@ -31,7 +31,8 @@ function run_files(store)
         joinpath(root, f) for (root, _, fs) in walkdir(runs) for f in fs
             if endswith(f, ".tsv")
     ]
-    return sort!(files; by = f -> (m = read_meta(f); (m["commit_date"], m["timestamp"])))
+    order(f) = (m = read_meta(f); (m["commit_date"], m["timestamp"]))
+    return sort!(files; by = order)
 end
 
 @doc raw"""

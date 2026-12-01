@@ -48,12 +48,14 @@
     )
 end
 
-@testitem "gradient_routes: a step_pullback adds its route" setup = [RouteSteps] begin
+@testitem "gradient_routes: a step_pullback adds its route" setup = [
+    RouteSteps,
+] begin
     rows = routes(SoftHand(50.0), fill(1.1, 40))
     @test [(r.route, r.via) for r in rows] == [
-        ("step_pullback", "AutoMooncake"), ("local derivative", "AutoMooncake"),
-        ("plain AD", "AutoMooncake"), ("step_pullback", "rule passes"),
-        ("local derivative", "rule passes"),
+        ("step_pullback", "AutoMooncake"),
+        ("local derivative", "AutoMooncake"), ("plain AD", "AutoMooncake"),
+        ("step_pullback", "rule passes"), ("local derivative", "rule passes"),
     ]
     @test all(r -> r.array == "Array", rows)
     @test all(r -> r.time_ns > 0, rows)
@@ -64,11 +66,17 @@ end
         ["local derivative", "plain AD", "local derivative"]
 end
 
-@testitem "gradient_routes: a wrong step_pullback reports no time" setup = [RouteSteps] begin
-    @test_throws "fails the `step` component" routes(SoftWrong(50.0), fill(1.1, 40))
+@testitem "gradient_routes: a wrong step_pullback reports no time" setup = [
+    RouteSteps,
+] begin
+    @test_throws "fails the `step` component" routes(
+        SoftWrong(50.0), fill(1.1, 40)
+    )
 end
 
-@testitem "gradient_routes: a state started by init, over strata" setup = [RouteSteps] begin
+@testitem "gradient_routes: a state started by init, over strata" setup = [
+    RouteSteps,
+] begin
     x = 1 .+ 0.1 .* abs.(sin.((1:3) .+ (1:40)'))
     rows = routes(Smooth(0.6), x)
     @test count(r -> r.route == "step_pullback", rows) == 2
@@ -79,15 +87,17 @@ end
     @test count(==('\n'), table) == 6
 end
 
-@testitem "gradient_routes: device rows run the rule's passes" setup = [RouteSteps] begin
+@testitem "gradient_routes: device rows run the rule's passes" setup = [
+    RouteSteps,
+] begin
     using Adapt, JLArrays
     JLArrays.allowscalar(false)
-    rows = routes(
-        SoftHand(50.0), fill(1.1, 40); devices = (; JLArray = a -> adapt(JLArray, a))
-    )
+    devices = (; JLArray = a -> adapt(JLArray, a))
+    rows = routes(SoftHand(50.0), fill(1.1, 40); devices)
     device = filter(r -> r.array == "JLArray", rows)
     @test [(r.route, r.via) for r in device] == [
-        ("step_pullback", "rule passes"), ("local derivative", "rule passes"),
+        ("step_pullback", "rule passes"),
+        ("local derivative", "rule passes"),
     ]
     @test all(r -> r.time_ns > 0, device)
 end

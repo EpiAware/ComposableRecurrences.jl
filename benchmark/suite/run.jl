@@ -88,7 +88,8 @@ The head of a run file as `name => value` pairs: the commit, the label, the
 machine and the versions the workers under `dirs` recorded.
 """
 function run_meta(opts, label, dirty, dirs)
-    date = `git -C $REPO log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ`
+    date = `git -C $REPO log -1 --format=%cd
+        --date=format-local:%Y-%m-%dT%H:%M:%SZ`
     return [
         "schema" => "1",
         "timestamp" => Dates.format(now(UTC), dateformat"yyyy-mm-ddTHH:MM:SSZ"),
@@ -146,7 +147,9 @@ function suite_main(args)
     opts = options(args, SUITE_DEFAULTS)
     save = opts["no-save"] == "false"
     dirty = !isempty(git("status", "--porcelain", "--untracked-files=no"))
-    save && dirty && error("there are uncommitted changes: commit them or pass --no-save")
+    save && dirty && error(
+        "there are uncommitted changes: commit them or pass --no-save"
+    )
     label = run_label(opts, dirty)
     sha = git("rev-parse", "--short", "HEAD")
     println("Commit: ", sha, "\nLabel: ", label, "\nMachine: ", machine_id())

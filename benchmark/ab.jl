@@ -34,6 +34,8 @@
 # timed, and this checkout can be edited while a run is going.
 # Results go to `DIR/round-<r>/<slot>`, the report to `DIR/REPORT.md` and
 # the verdict rows to `DIR/ab.tsv`.
+# A rerun with the same DIR resumes: it keeps the commits the run started
+# with and the slots that finished.
 
 include(joinpath(@__DIR__, "harness.jl"))
 include(joinpath(@__DIR__, "verdict.jl"))
@@ -85,6 +87,36 @@ function instantiate(trees)
     return nothing
 end
 
+@doc raw"""
+    revisions(opts)
+
+The base and the candidate of the run in `opts["out"]`, each its name and
+its commit.
+They are fixed when the run starts and kept in `revisions.tsv`, so a run
+that is resumed, or reported later, keeps its commits whatever the names
+point to by then.
+"""
+function revisions(opts)
+    file = joinpath(mkpath(opts["out"]), "revisions.tsv")
+    isfile(file) || open(file, "w") do io
+        for k in ("base", "cand")
+            println(io, join((k, opts[k], git("rev-parse", opts[k])), '\t'))
+        end
+    end
+    rows = map(l -> split(l, '\t'), readlines(file))
+    return Dict(
+        r[1] => (; name = String(r[2]), sha = String(r[3])) for r in rows
+    )
+end
+
+# Whether a slot's run of `target` finished: `matrix.jl` ends a result file
+# with a `finished` line.
+function finished(dir, target, opts)
+    name = string(opts["tier"], "-", replace(target, ' ' => '_'), ".tsv")
+    file = joinpath(dir, name)
+    return isfile(file) && any(startswith("# finished="), eachline(file))
+end
+
 function run_rounds(opts, trees)
     out = opts["out"]
     targets = String.(split(opts["targets"], ','))
@@ -92,6 +124,8 @@ function run_rounds(opts, trees)
     for r in 1:parse(Int, opts["rounds"]), target in targets
         for (slot, tree) in circshift(slots, r - 1)
             dir = joinpath(out, "round-$r", slot)
+            # A rerun into the same directory resumes where it stopped.
+            finished(dir, target, opts) && continue
             t0 = time()
             ok = run_target(tree, dir, target, opts)
             println(
@@ -114,13 +148,13 @@ end
 function ab_main(args)
     opts = options(args, AB_DEFAULTS)
     out = opts["out"] = abspath(opts["out"])
-    named(rev) = string(rev, " at ", git("rev-parse", "--short", rev))
-    names = (; base = named(opts["base"]), cand = named(opts["cand"]))
+    revs = revisions(opts)
+    named(r) = string(r.name, " at ", first(r.sha, 7))
+    names = (; base = named(revs["base"]), cand = named(revs["cand"]))
     if opts["report"] == "false"
-        mkpath(out)
         trees = (;
-            cand = revision_tree(out, "cand-tree", opts["cand"]),
-            base = revision_tree(out, "base-tree", opts["base"]),
+            cand = revision_tree(out, "cand-tree", revs["cand"].sha),
+            base = revision_tree(out, "base-tree", revs["base"].sha),
         )
         instantiate(trees)
         run_rounds(opts, trees)

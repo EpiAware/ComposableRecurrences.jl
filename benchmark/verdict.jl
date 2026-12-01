@@ -190,7 +190,10 @@ function verdicts(ratios)
         end
         vs = unique(map(p -> p.verdict, per))
         v = length(vs) == 1 ? only(vs) : :none in vs ? :none : :same
-        (; target = k[1], case = k[2], size = k[3], arm = k[4], per, verdict = v)
+        (;
+            target = k[1], case = k[2], size = k[3], arm = k[4], per,
+            verdict = v,
+        )
     end
 end
 

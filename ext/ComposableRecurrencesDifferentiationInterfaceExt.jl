@@ -35,8 +35,7 @@ _hide(r::Recurrence) = Recurrence(r.kernel, r.coupling, map(_hide, r.modifiers))
 # The routes of `r`, by name: with its `step_pullback` methods where it has
 # any, and with every step's local derivative.
 function _routes(r::Recurrence)
-    any(_written, r.modifiers) ||
-        return (; var"local derivative" = r)
+    any(_written, r.modifiers) || return (; var"local derivative" = r)
     return (; step_pullback = r, var"local derivative" = _hide(r))
 end
 
@@ -95,28 +94,32 @@ function _check_steps(r, y, history)
         _written(m) || continue
         s = zeros(eltype(v), CR.nstate(m, S))
         CR.forward!(m, Init(), s, H)
-        obj = Interfaces.Arguments(; piece = m, role = Step(), args = (v, s, 1))
+        args = (v, s, 1)
+        obj = Interfaces.Arguments(; piece = m, role = Step(), args)
         ok = Interfaces.test(
             PieceInterface{(:step,)}, typeof(m), (obj,); show = false
         )
         ok || throw(
             ArgumentError(
-                "the step_pullback of $(nameof(typeof(m))) fails the `step` " *
-                    "component of PieceInterface: no times are reported"
+                "the step_pullback of $(nameof(typeof(m))) fails the " *
+                    "`step` component of PieceInterface: no times are reported"
             )
         )
     end
     return nothing
 end
 
-_leaves(x::AbstractArray{<:Real}) = vec(collect(x))
+# The float leaves of a gradient or a mirror, flat and on the host.
+_leaves(x::AbstractArray{<:Real}) = vec(Array(x))
 _leaves(x::Real) = [float(x)]
 _leaves(x::Base.RefValue) = _leaves(x[])
-_leaves(x::Union{Tuple, NamedTuple}) = reduce(
-    vcat, map(_leaves, values(x)); init = Float64[]
-)
-_leaves(x) = fieldcount(typeof(x)) == 0 ? Float64[] :
-    _leaves(ntuple(i -> getfield(x, i), fieldcount(typeof(x))))
+function _leaves(x::Union{Tuple, NamedTuple})
+    return reduce(vcat, map(_leaves, values(x)); init = Float64[])
+end
+function _leaves(x)
+    n = fieldcount(typeof(x))
+    return n == 0 ? Float64[] : _leaves(ntuple(i -> getfield(x, i), n))
+end
 
 function _agree(name, a, b, rtol)
     isapprox(a, b; rtol, atol = rtol) || throw(
@@ -128,7 +131,51 @@ function _agree(name, a, b, rtol)
     return nothing
 end
 
-# == The tool ==
+# The backend's own rule tester, where it has a method.
+function _test_adjoint(backend, r, x, history)
+    sig = Tuple{typeof(backend), Any, Run, Vararg}
+    hasmethod(CR.test_adjoint, sig) || return nothing
+    CR.test_adjoint(backend, r, Run(), _rule_args(r, x, history)...)
+    return nothing
+end
+
+# == The rows ==
+
+# Each route and plain AD through `backend`, on host arrays, after checking
+# that their gradients agree.
+function _backend_rows(backend, routes, r, x, history, w, seconds, rtol)
+    loss = z -> dot(w, z.r(z.x; history = z.h))
+    ops = (; routes..., var"plain AD" = NoAdjoint(r))
+    inputs = map(op -> (; r = op, x, h = history), ops)
+    preps = map(z -> DI.prepare_gradient(loss, backend, z), inputs)
+    grads = map(inputs, preps) do z, prep
+        _leaves(DI.gradient(loss, prep, backend, z))
+    end
+    reference = grads[Symbol("local derivative")]
+    foreach(n -> _agree(n, grads[n], reference, rtol), keys(ops))
+    via = string(nameof(typeof(backend)))
+    return map(collect(keys(ops))) do n
+        z, prep = inputs[n], preps[n]
+        t = _fastest(() -> DI.gradient(loss, prep, backend, z), seconds)
+        _row(string(n), "Array", via, t)
+    end
+end
+
+# The rule's own passes of each route on the arrays `move` makes, after
+# checking their cotangents against the host's.
+function _rule_rows(array, move, routes, x, history, w, seconds, rtol)
+    return map(collect(keys(routes))) do n
+        op = routes[n]
+        host = _rule_passes(op, _rule_args(op, x, history), w)[2]
+        dop, dw = move(op), move(w)
+        args = _rule_args(dop, move(x), move(history))
+        device = _rule_passes(dop, args, dw)[2]
+        both(g) = [_leaves(g.piece); _leaves(first(g.args))]
+        _agree("$n on $array", both(device), both(host), rtol)
+        t = _fastest(() -> _rule_passes(dop, args, dw), seconds)
+        _row(string(n), string(array), "rule passes", t)
+    end
+end
 
 function CR.gradient_routes(
         backend::AbstractADType, r::Recurrence, x; history,
@@ -138,47 +185,27 @@ function CR.gradient_routes(
     w = _weights(y)
     routes = _routes(r)
     _check_steps(r, y, history)
-    hasmethod(CR.test_adjoint, Tuple{typeof(backend), Any, Run, Vararg}) &&
-        CR.test_adjoint(backend, r, Run(), _rule_args(r, x, history)...)
-    loss = z -> dot(w, z.r(z.x; history = z.h))
-    ops = (; routes..., var"plain AD" = NoAdjoint(r))
-    preps = map(op -> DI.prepare_gradient(loss, backend, (; r = op, x, h = history)), ops)
-    grads = map(ops, preps) do op, prep
-        _leaves(DI.gradient(loss, prep, backend, (; r = op, x, h = history)))
-    end
-    reference = grads[Symbol("local derivative")]
-    foreach(keys(ops)) do n
-        _agree(n, grads[n], reference, rtol)
-    end
-    via = string(nameof(typeof(backend)))
-    rows = map(collect(pairs(ops))) do (name, op)
-        z = (; r = op, x, h = history)
-        t = _fastest(() -> DI.gradient(loss, preps[name], backend, z), seconds)
-        _row(string(name), "Array", via, t)
-    end
-    moves = (; Array = identity, devices...)
-    for (array, move) in pairs(moves), (name, op) in pairs(routes)
-        dop, dw = move(op), move(w)
-        args = _rule_args(dop, move(x), move(history))
-        _, g = _rule_passes(dop, args, dw)
-        _agree(
-            "$name on $array", _leaves(g.piece),
-            _leaves(first(_rule_passes(op, _rule_args(op, x, history), w)[2])), rtol
+    _test_adjoint(backend, r, x, history)
+    rows = _backend_rows(backend, routes, r, x, history, w, seconds, rtol)
+    for (array, move) in pairs((; Array = identity, devices...))
+        append!(
+            rows,
+            _rule_rows(array, move, routes, x, history, w, seconds, rtol)
         )
-        t = _fastest(() -> _rule_passes(dop, args, dw), seconds)
-        push!(rows, _row(string(name), string(array), "rule passes", t))
     end
     io === nothing || _print(io, rows)
     return rows
 end
 
 function _print(io, rows)
-    println(io, rpad("route", 18), rpad("array", 16), rpad("via", 14),
-        lpad("time (µs)", 11), lpad("allocs", 8), lpad("bytes", 10))
+    line(r) = println(
+        io, rpad(r[1], 18), rpad(r[2], 16), rpad(r[3], 14), lpad(r[4], 11),
+        lpad(r[5], 8), lpad(r[6], 10)
+    )
+    line(("route", "array", "via", "time (µs)", "allocs", "bytes"))
     for r in rows
-        println(io, rpad(r.route, 18), rpad(r.array, 16), rpad(r.via, 14),
-            lpad(round(r.time_ns / 1.0e3; digits = 1), 11), lpad(r.allocs, 8),
-            lpad(r.bytes, 10))
+        µs = round(r.time_ns / 1.0e3; digits = 1)
+        line((r.route, r.array, r.via, µs, r.allocs, r.bytes))
     end
     return nothing
 end

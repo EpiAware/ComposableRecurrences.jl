@@ -19,7 +19,9 @@ using CairoMakie
 
 # Categorical colours in a fixed order, a grey for what is within noise and
 # two poles for a change, on a white surface.
-const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+const SERIES = [
+    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17",
+]
 const INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 const FASTER, SLOWER, NOISE = "#1b64be", "#dc3c3d", "#9c9c9c"
 const TARGET_ORDER = [
@@ -38,7 +40,9 @@ function theme()
             yticklabelcolor = INK2, titlealign = :left, titlesize = 12,
             xlabelcolor = INK2, ylabelcolor = INK2,
         ),
-        Legend = (; framevisible = false, labelcolor = INK2, patchsize = (14, 10)),
+        Legend = (;
+            framevisible = false, labelcolor = INK2, patchsize = (14, 10),
+        ),
     )
 end
 
@@ -71,20 +75,24 @@ _ticklabel(t) = isinteger(t) ? string(round(Int, t)) : string(t)
 # The cells of `rows` in a fixed order, as the y positions of a panel.
 function _positions(rows)
     cells = unique(map(_cell, rows))
-    return Dict(c => length(cells) - i + 1 for (i, c) in enumerate(cells)), cells
+    n = length(cells)
+    return Dict(c => n - i + 1 for (i, c) in enumerate(cells)), cells
 end
 
-function _ratio_axis(where, title, cells, ys, limits; xlabel, labels = true)
+function _ratio_axis(where, title, cells, limits; xlabel, labels = true)
     ticks = _ratio_ticks(limits...)
     return Axis(
-        where; title, xlabel, xscale = log10, limits = (limits, (0.3, length(cells) + 0.7)),
+        where; title, xlabel, xscale = log10,
+        limits = (limits, (0.3, length(cells) + 0.7)),
         xticks = (ticks, _ticklabel.(ticks)),
         yticks = (1:length(cells), reverse(cells)),
         yticklabelsvisible = labels, yticksvisible = false,
     )
 end
 
-_limits(values) = (min(0.8, 0.8 * minimum(values)), max(1.25, 1.25 * maximum(values)))
+function _limits(values)
+    return min(0.8, 0.8 * minimum(values)), max(1.25, 1.25 * maximum(values))
+end
 
 # ---- candidate against base -----------------------------------------------
 
@@ -110,11 +118,12 @@ function revisions_figure(rows; arm = "rule")
     values = [_f(r.min_ratio) for r in rows if r.min_ratio != "NaN"]
     bands = [_f(r.min_band) for r in rows if r.min_band != "NaN"]
     limits = _limits([values; bands; inv.(bands)])
-    fig = Figure(; size = (980, 150 + 17 * length(cells) * cld(length(targets), 3)))
+    height = 150 + 17 * length(cells) * cld(length(targets), 3)
+    fig = Figure(; size = (980, height))
     for (i, t) in enumerate(targets)
         row, col = fldmod1(i, 3)
         ax = _ratio_axis(
-            fig[row, col], t, cells, ys, limits;
+            fig[row, col], t, cells, limits;
             xlabel = "candidate time / base time", labels = col == 1
         )
         vlines!(ax, 1; color = AXIS, linewidth = 1)
@@ -130,11 +139,13 @@ function revisions_figure(rows; arm = "rule")
             )
         end
     end
-    used = filter(v -> any(r -> r.verdict == v, rows), ["same", "faster", "slower", "none"])
-    marks = [
-        MarkerElement(; color = VERDICT_STYLE[v][1], marker = VERDICT_STYLE[v][2], markersize = 11)
-            for v in used
-    ]
+    used = filter(["same", "faster", "slower", "none"]) do v
+        any(r -> r.verdict == v, rows)
+    end
+    marks = map(used) do v
+        color, marker, _ = VERDICT_STYLE[v]
+        MarkerElement(; color, marker, markersize = 11)
+    end
     band = LineElement(; color = (NOISE, 0.35), linewidth = 7)
     Legend(
         fig[0, 1:min(3, length(targets))], [marks; band],
@@ -161,28 +172,30 @@ function arms_figure(rows, arms; xlabel, targets = TARGET_ORDER)
     targets = _targets(rows)
     limits = _limits([_f(r.min_ratio) for r in rows])
     ncol = min(3, length(targets))
-    fig = Figure(;
-        size = (330 * ncol, 150 + 17 * length(cells) * cld(length(targets), ncol))
-    )
+    height = 150 + 17 * length(cells) * cld(length(targets), ncol)
+    fig = Figure(; size = (330 * ncol, height))
     present = filter(a -> any(r -> r.arm == a, rows), arms)
     for (i, t) in enumerate(targets)
         row, col = fldmod1(i, ncol)
-        ax = _ratio_axis(fig[row, col], t, cells, ys, limits; xlabel, labels = col == 1)
+        ax = _ratio_axis(
+            fig[row, col], t, cells, limits; xlabel, labels = col == 1
+        )
         vlines!(ax, 1; color = AXIS, linewidth = 1)
         for (k, a) in enumerate(present)
             mine = filter(r -> r.target == t && r.arm == a, rows)
             isempty(mine) && continue
             scatter!(
-                ax, [_f(r.min_ratio) for r in mine], [ys[_cell(r)] for r in mine];
-                color = SERIES[k], markersize = 10, strokecolor = :white,
-                strokewidth = 1.5
+                ax, [_f(r.min_ratio) for r in mine],
+                [ys[_cell(r)] for r in mine]; color = SERIES[k],
+                markersize = 10, strokecolor = :white, strokewidth = 1.5
             )
         end
     end
     if length(present) > 1
         marks = [
-            MarkerElement(; color = SERIES[k], marker = :circle, markersize = 10)
-                for k in eachindex(present)
+            MarkerElement(;
+                color = SERIES[k], marker = :circle, markersize = 10
+            ) for k in eachindex(present)
         ]
         Legend(
             fig[0, 1:ncol], marks, present; orientation = :horizontal,
@@ -203,23 +216,30 @@ The gradient time of the user-written modifier by route, a panel a backend,
 at `S` strata on host arrays.
 """
 function routes_figure(rows; S = "1")
-    rows = filter(r -> r.S == S && r.array == "Array" && r.via != "rule passes", rows)
+    rows = filter(rows) do r
+        r.S == S && r.array == "Array" && r.via != "rule passes"
+    end
     backends = unique(r.backend for r in rows)
     fig = Figure(; size = (330 * length(backends), 190))
     for (i, b) in enumerate(backends)
         mine = filter(r -> r.backend == b, rows)
-        times = [_f(only(r for r in mine if r.route == route).time_ns) / 1.0e3 for route in ROUTES]
+        times = map(ROUTES) do route
+            _f(only(r for r in mine if r.route == route).time_ns) / 1.0e3
+        end
         ax = Axis(
             fig[1, i]; title = b, xlabel = "gradient time (µs)",
             yticks = (1:3, reverse(ROUTES)), yticklabelsvisible = i == 1,
-            yticksvisible = false, limits = ((0, 1.25 * maximum(times)), (0.4, 3.6)),
+            yticksvisible = false,
+            limits = ((0, 1.25 * maximum(times)), (0.4, 3.6)),
         )
         barplot!(
             ax, 3:-1:1, times; direction = :x, color = SERIES[1], width = 0.45
         )
         text!(
-            ax, times, 3:-1:1; text = [string(round(t; sigdigits = 3)) for t in times],
-            align = (:left, :center), offset = (5, 0), color = INK, fontsize = 11
+            ax, times, 3:-1:1;
+            text = [string(round(t; sigdigits = 3)) for t in times],
+            align = (:left, :center), offset = (5, 0), color = INK,
+            fontsize = 11
         )
     end
     return fig
@@ -247,13 +267,13 @@ function devices_figure(rows; backend = first(rows).backend)
             yticks = (decades, string.(round.(Int, decades))),
         )
         for (k, a) in enumerate(arrays)
-            mine = sort!(
-                filter(r -> r.route == route && r.array == a, rows); by = r -> _f(r.S)
-            )
+            mine = filter(r -> r.route == route && r.array == a, rows)
+            sort!(mine; by = r -> _f(r.S))
             scatterlines!(
-                ax, [_f(r.S) for r in mine], [_f(r.time_ns) / 1.0e3 for r in mine];
-                color = SERIES[k], linewidth = 2, markersize = 9,
-                strokecolor = :white, strokewidth = 1.5, label = a
+                ax, [_f(r.S) for r in mine],
+                [_f(r.time_ns) / 1.0e3 for r in mine]; color = SERIES[k],
+                linewidth = 2, markersize = 9, strokecolor = :white,
+                strokewidth = 1.5, label = a
             )
         end
         i == length(routes) && axislegend(ax; position = :rb)
@@ -267,7 +287,8 @@ function figures_main(args)
     pos = filter(a -> !startswith(a, "--"), args)
     k = findfirst(startswith("--routes="), args)
     here = @__DIR__
-    routes = k === nothing ? joinpath(here, "results", "routes.tsv") : args[k][10:end]
+    routes = k === nothing ? joinpath(here, "results", "routes.tsv") :
+        args[k][10:end]
     out = mkpath(
         get(pos, 2, joinpath(here, "..", "docs", "src", "assets", "benchmarks"))
     )

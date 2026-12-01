@@ -5,13 +5,16 @@
 @testsnippet BenchmarkFiles begin
     using ComposableRecurrences
     const BENCH = joinpath(pkgdir(ComposableRecurrences), "benchmark")
-    const COLUMNS = ["case", "size", "target", "arm", "status", "min_ns", "median_ns"]
+    const COLUMNS = [
+        "case", "size", "target", "arm", "status", "min_ns", "median_ns",
+    ]
     # A `matrix.jl` result file for one target: `cells` maps
     # `(case, arm)` to a time in nanoseconds.
     function write_target(dir, target, cells; head = String[])
         mkpath(dir)
         open(joinpath(dir, "ci-$(replace(target, ' ' => '_')).tsv"), "w") do io
-            foreach(l -> println(io, "# ", l), ["tier=ci", "target=$target", head...])
+            meta = ["tier=ci", "target=$target", head...]
+            foreach(l -> println(io, "# ", l), meta)
             println(io, join(COLUMNS, '\t'))
             for ((case, arm), t) in cells
                 row = (case, "T200_L20_S1", target, arm, "ok", t, 1.1 * t)
@@ -20,10 +23,14 @@
         end
         return dir
     end
-    script(args...) = read(`$(Base.julia_cmd()) --startup-file=no $args`, String)
+    function script(args...)
+        return read(`$(Base.julia_cmd()) --startup-file=no $args`, String)
+    end
 end
 
-@testitem "Benchmarks: a verdict is given only outside the A/A band" setup = [BenchmarkFiles] begin
+@testitem "Benchmarks: a verdict is given only outside the A/A band" setup = [
+    BenchmarkFiles,
+] begin
     out = mktempdir()
     # Three rounds. The two base runs differ by a few percent, which sets
     # the band. `slow` is 30% slower in the candidate in every round,
@@ -53,7 +60,8 @@ end
     )
     rows = map(l -> split(l, '\t'), readlines(joinpath(out, "ab.tsv"))[2:end])
     verdict(comparison, case, arm) = only(
-        r[end] for r in rows if r[1] == comparison && r[3] == case && r[5] == arm
+        r[end] for r in rows
+            if r[1] == comparison && r[3] == case && r[5] == arm
     )
     @test verdict("revisions", "slow", "rule") == "slower"
     @test verdict("revisions", "fast", "rule") == "faster"
@@ -66,24 +74,30 @@ end
     @test verdict("arms", "flat", "loop") == "faster"
     report = read(joinpath(out, "REPORT.md"), String)
     @test occursin("10 cells, 1 faster, 1 slower, 8 within noise", report)
-    @test occursin(r"\| primal \| slow \| T200_L20_S1 \| rule \| 1\.[23]", report)
+    slow = r"\| primal \| slow \| T200_L20_S1 \| rule \| 1\.[23]"
+    @test occursin(slow, report)
 end
 
-@testitem "Benchmarks: the history page holds each saved run and its band" setup = [BenchmarkFiles] begin
+@testitem "Benchmarks: the history page holds a saved run and its band" setup = [
+    BenchmarkFiles,
+] begin
     store = mktempdir()
     head(sha, date) = [
-        "timestamp=$date", "git_sha=$sha", "commit_date=$date", "label=run $sha",
-        "machine=test-machine", "targets=primal",
+        "timestamp=$date", "git_sha=$sha", "commit_date=$date",
+        "label=run $sha", "machine=test-machine", "targets=primal",
     ]
-    for (sha, date, t) in (("aaaaaaa1", "2026-01-01T00:00:00Z", 1000.0),
-            ("bbbbbbb2", "2026-01-02T00:00:00Z", 1500.0))
+    for (sha, date, t) in (
+            ("aaaaaaa1", "2026-01-01T00:00:00Z", 1000.0),
+            ("bbbbbbb2", "2026-01-02T00:00:00Z", 1500.0),
+        )
         dir = joinpath(store, "runs", "test-machine")
         mkpath(dir)
         open(joinpath(dir, "$sha.tsv"), "w") do io
             foreach(l -> println(io, "# ", l), head(sha, date))
             println(io, join(["repeat"; COLUMNS], '\t'))
             for (rep, j) in enumerate((1.0, 1.05))
-                row = (rep, "renewal", "T200_L20_S1", "primal", "rule", "ok", t * j, t * j)
+                cell = ("renewal", "T200_L20_S1", "primal", "rule", "ok")
+                row = (rep, cell..., t * j, t * j)
                 println(io, join(row, '\t'))
             end
         end

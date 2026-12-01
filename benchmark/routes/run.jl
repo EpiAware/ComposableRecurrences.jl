@@ -37,7 +37,8 @@ const BACKENDS = (
     ),
 )
 const DEVICES = (;
-    JLArray = a -> adapt(JLArray, a), var"CLArray (pocl)" = a -> adapt(CLArray, a),
+    JLArray = a -> adapt(JLArray, a),
+    var"CLArray (pocl)" = a -> adapt(CLArray, a),
 )
 const STRATA = (1, 10, 100, 1000)
 const T, L = 200, 20
