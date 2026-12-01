@@ -2372,7 +2372,7 @@ const _BEFORE_PURE_STEP = (
     :_StepDuals, :_local_pullback, :_scalar_pullback, :_value_pullback,
     :_jacobian_pullback, :_local_step!, :_step_duals, :_local_form_pullback,
     :_init_jacobian, :_check_rebuild, :_rebuild_scalar, :_param_tuple,
-    :_EntryParam, :_check_now,
+    :_EntryParam, :_check_now, :_init_strata_back!,
 )
 function _supports(feature::Symbol)
     PURE_STEP && feature in _BEFORE_PURE_STEP && return true
