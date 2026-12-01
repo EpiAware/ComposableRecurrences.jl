@@ -30,7 +30,7 @@ v' = \min(c \, v,\ s), \qquad s' = s - v',
 ```
 
 where ``v`` is the value asked for, ``s`` the pool before the step and ``c`` the share.
-``v'`` is the value drawn and ``s'`` the pool after the step.
+The value drawn is ``v'`` and the pool after the step ``s'``.
 
 ```@example extending-forms
 struct Capped{C}

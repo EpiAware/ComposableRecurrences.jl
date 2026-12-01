@@ -5,7 +5,8 @@ These requirements apply to every [`step`](@ref ComposableRecurrences.step), [`i
 ## [Untyped arguments](@id extending-untyped)
 
 Every argument after the modifier is untyped in `step`, `init`, `step_pullback` and `trace`.
-The package calls each method on floats, on dual numbers and on device values, and decides from the type of the modifier alone whether a method exists, so a method that types an argument is not seen.
+The package calls each method on floats, on dual numbers and on device values.
+It decides from the type of the modifier alone whether a method exists, so a method that types an argument is not seen.
 
 | Method with a typed argument | Effect |
 |---|---|

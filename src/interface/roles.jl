@@ -127,6 +127,14 @@ function CR.forward!(::Carried, ::CR.Step, v, s, t)
     v .+= s
     return nothing
 end
+function CR.pullback!(grads, ::Carried, ::CR.Step, v, s, t)
+    grads.s .+= grads.v
+    return nothing
+end
+function CR.pullback!(grads, ::Carried, ::CR.Init, s, history)
+    grads.history === nothing || (grads.history .+= sum(grads.s))
+    return nothing
+end
 r = Recurrence([1.0]; modifiers = (Carried(),))
 r(1.0; history = [1.0, 2.0], stop = 3)
 

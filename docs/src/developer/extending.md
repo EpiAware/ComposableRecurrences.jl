@@ -6,7 +6,8 @@ Steps on groups of strata, traces, depletion forms, couplings and parameters eac
 
 ```@setup extending
 using ComposableRecurrences
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "src", "developer", "snippets", "setup.jl"))
+snippets = joinpath(pkgdir(ComposableRecurrences), "docs", "src", "developer")
+include(joinpath(snippets, "snippets", "setup.jl"))
 ```
 
 The examples use `CR` for the package.
@@ -26,7 +27,7 @@ s_t = a \, s_{t-1} + (1 - a) \, v_t, \qquad v'_t = s_t,
 ```
 
 where ``v_t`` is the value the modifier receives at time ``t`` and ``v'_t`` the value it passes on.
-``s_t`` is its state and ``a`` the smoothing weight.
+The state is ``s_t`` and the smoothing weight ``a``.
 
 ```@example extending
 include(snippet("smooth.jl")) # hide
@@ -34,7 +35,7 @@ show_snippet("smooth.jl") # hide
 ```
 
 The method `step` takes the parameters `θ`, the value `v` and the state `s`, and returns the new value and state.
-`θ` is a named tuple with one entry per field of the type, each read at the stratum and time, so `θ.a` is the smoothing weight there.
+The named tuple `θ` has one entry per field of the type, each read at the stratum and time, so `θ.a` is the smoothing weight there.
 A step reads its parameters from `θ` and not from the modifier, as the gradient is taken with respect to `θ`.
 
 The method [`init`](@ref ComposableRecurrences.init) returns the state before the first step from the stratum's history, here its last value.
@@ -59,7 +60,7 @@ y_t = h\Big(f\big(\gamma_t \sum_{l} k_l \, y_{t-l},\ s_{t-1}\big)\Big),
 ```
 
 where ``f`` is the smoothing step and ``h`` the depletion draw.
-``k_l`` is the kernel weight at lag ``l``, ``\gamma_t`` the gain and ``y_t`` the output.
+The kernel weight at lag ``l`` is ``k_l``, the gain ``\gamma_t`` and the output ``y_t``.
 The example returns the time of the peak for three smoothing weights.
 
 ```@example extending
@@ -99,7 +100,7 @@ For the smoothing step the new value and the new state are both ``s'``, so
 ```
 
 where a bar marks a cotangent, the gradient of a scalar loss with respect to that quantity.
-``\bar g`` is the sum of the cotangents of the two outputs, and ``v`` and ``s`` are the value and state before the step.
+The sum of the cotangents of the two outputs is ``\bar g``, and ``v`` and ``s`` are the value and state before the step.
 
 The method takes the arguments of `step`, then the cotangents of the new value and state.
 It returns the cotangents of the value and state before the step, and a named tuple of the cotangents of the parameters, named as in `θ`.
@@ -150,8 +151,9 @@ A parameter is read at the group, so the `PerStratum` holds one entry per group.
 
 [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) is the conformance test for a new type.
 It takes one `Arguments` per role, and the optional checks named in braces; [Checking your type](@ref overview-gradients) lists every check.
-The `:step` check requires that the result type of `step` is inferred, that `step_pullback` agrees with the forward-mode pass, and that no method of `step`, `init`, `step_pullback` or `trace` types its arguments after the modifier.
-It also fails a step that reads a parameter from the modifier's fields and not from `θ`, as the gradient with respect to that parameter would be zero.
+The `:step` check requires that the result type of `step` is inferred and that `step_pullback` agrees with the forward-mode pass.
+It also requires that no method of `step`, `init`, `step_pullback` or `trace` types its arguments after the modifier.
+The check fails a step that reads a parameter from the modifier's fields and not from `θ`, as the gradient with respect to that parameter would be zero.
 
 ```@example extending
 using Interfaces: Interfaces, Arguments

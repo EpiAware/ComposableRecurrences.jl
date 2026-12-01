@@ -36,7 +36,7 @@ v'_t = v_t + w \, \frac{a_t}{n_t},
 ```
 
 where ``v_t`` is the value at step ``t``, ``v'_t`` the value passed on and ``w`` a weight.
-``a_t`` is the running total and ``n_t`` the step count.
+The running total is ``a_t`` and the step count ``n_t``.
 Each stratum has one value and the two state entries ``(a_t, n_t)``, so `blocks` is `(1, 2)`.
 Its [`init`](@ref ComposableRecurrences.init) takes the tuple of the group's histories and returns the tuple of its state entries, or one number for all of them; here both start at zero.
 

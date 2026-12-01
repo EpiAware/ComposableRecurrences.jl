@@ -19,7 +19,7 @@ q_i = (1 - a) \, p_i + a \, \delta_{i1} \sum_{j=1}^{S} p_j,
 ```
 
 where ``p_i`` is the kernel-weighted past of stratum ``i`` and ``q_i`` the pressure on it.
-``\delta_{i1}`` is 1 for the first stratum and 0 otherwise, and ``S`` is the number of strata.
+The indicator ``\delta_{i1}`` is 1 for the first stratum and 0 otherwise, and ``S`` is the number of strata.
 
 ```@example extending-couplings
 struct ToFirst{A}

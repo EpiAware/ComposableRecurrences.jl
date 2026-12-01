@@ -5,7 +5,8 @@ The examples use the smoothing modifier `Smooth` of [Writing new types](@ref ext
 
 ```@setup extending-traces
 using ComposableRecurrences
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "src", "developer", "snippets", "setup.jl"))
+snippets = joinpath(pkgdir(ComposableRecurrences), "docs", "src", "developer")
+include(joinpath(snippets, "snippets", "setup.jl"))
 include(snippet("smooth.jl"))
 ```
 
