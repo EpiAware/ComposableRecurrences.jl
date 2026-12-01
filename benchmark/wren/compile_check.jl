@@ -19,13 +19,14 @@ backends = (
 )
 runtime_activity(adtype::AutoEnzyme) = Enzyme.runtime_activity(adtype.mode)
 runtime_activity(adtype) = missing
-inferred(f) =
+function inferred(f)
     try
         f()
-        true
     catch
-        false
+        return false
     end
+    return true
+end
 for (bname, adtype) in pairs(backends)
     t_build = @elapsed vm = VecModel(model, adtype)
     p = vm.sample
