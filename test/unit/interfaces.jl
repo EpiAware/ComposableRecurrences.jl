@@ -74,32 +74,39 @@ end
         args = ([1.0, 2.0], [0.0, 0.0], 1), pullback = false
     )
     @test check(Gain, skipped)
-    # A depletion form whose `α` cotangent is missing.
-    struct Share{A, B}
+    # A depletion form, and the same form whose `α` cotangent is missing.
+    struct Share{A}
         α::A
-        adds_α::B
     end
-    function CR.step(::Share, θ, v, s)
+    struct ShareNoα{A}
+        α::A
+    end
+    function CR.step(::Union{Share, ShareNoα}, θ, v, s)
         y = v * (s / θ.N)^θ.α
         return y, s - y
     end
-    function CR.step_pullback(::Share, θ, v, s, ȳ, s̄′)
+    function share_back(θ, v, s, ȳ, s̄′)
         α, N = θ.α, θ.N
         r = s / N
         p = r^α
         ḡ = ȳ - s̄′
         v̄ = ḡ * p
         s̄ = s̄′ + ḡ * v * α * r^(α - 1) / N
-        N̄ = -ḡ * v * α * p / N
-        θ.adds_α === Val(true) || return v̄, s̄, (; N = N̄)
-        return v̄, s̄, (; α = ḡ * v * p * log(r), N = N̄)
+        return v̄, s̄, ḡ * v * p * log(r), -ḡ * v * α * p / N
     end
-    share(B) = Interfaces.Arguments(;
-        piece = Share(1.5, Val(B)), role = CR.Step(),
-        args = ([2.0], [60.0], 80.0)
+    function CR.step_pullback(::Share, θ, v, s, ȳ, s̄′)
+        v̄, s̄, ᾱ, N̄ = share_back(θ, v, s, ȳ, s̄′)
+        return v̄, s̄, (; α = ᾱ, N = N̄)
+    end
+    function CR.step_pullback(::ShareNoα, θ, v, s, ȳ, s̄′)
+        v̄, s̄, _, N̄ = share_back(θ, v, s, ȳ, s̄′)
+        return v̄, s̄, (; N = N̄)
+    end
+    share(f) = Interfaces.Arguments(;
+        piece = f, role = CR.Step(), args = ([2.0], [60.0], 80.0)
     )
-    @test check(Share, share(true))
-    @test !check(Share, share(false))
+    @test check(Share, share(Share(1.5)))
+    @test !check(ShareNoα, share(ShareNoα(1.5)))
     # A coupling whose pullback forgets the transpose.
     struct Mix{M}
         M::M
@@ -266,9 +273,15 @@ end
     end
     obj = Interfaces.Arguments(; piece = WritingGap(), role = CR.Trace(), args = whole)
     @test !Interfaces.test(CR.PieceInterface, WritingGap, (obj,); show = false)
-    # The default trace, the state after the step, passes.
+    # The default trace, the state after the step, passes, and is empty for
+    # a modifier whose state never changes.
+    struct Total end
+    CR.step(::Total, θ, v, s) = (v, s + v)
+    obj = Interfaces.Arguments(; piece = Total(), role = CR.Trace(), args = whole)
+    @test Interfaces.test(CR.PieceInterface, Total, (obj,); show = false)
     obj = Interfaces.Arguments(;
-        piece = CR.Transform(clamp, 0.0, 1.0), role = CR.Trace(), args = whole
+        piece = CR.Transform(clamp, 0.0, 1.0), role = CR.Trace(),
+        args = (zeros(0), whole[2:end]...)
     )
     @test Interfaces.test(CR.PieceInterface, CR.Transform, (obj,); show = false)
 end
