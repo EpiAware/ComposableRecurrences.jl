@@ -427,7 +427,10 @@ end
     @test length.(state.states) == (2, 4)
     @test r(R; state) ≈ r(R; history = h)[:, 4:end]
     # A state of the wrong length names the modifier and both lengths.
-    bad = CR.State(state.history, (state.states[1], state.states[2][1:2]), state.t)
+    bad = CR.State(
+        state.history, (state.states[1], state.states[2][1:2]), state.t,
+        state.widths
+    )
     err = try
         r(R; state = bad)
     catch e
@@ -437,7 +440,10 @@ end
     @test occursin("modifier 2 (Depletion)", err.msg)
     @test occursin("length 2", err.msg)
     @test occursin("nstate(m, 2) = 4", err.msg)
-    bad = CR.State(state.history, (state.states[1][1:1], state.states[2]), state.t)
+    bad = CR.State(
+        state.history, (state.states[1][1:1], state.states[2]), state.t,
+        state.widths
+    )
     @test_throws ArgumentError r(R; state = bad)
 end
 
@@ -984,7 +990,7 @@ end
     # A resumed call loads its history from the state.
     r = Recurrence(g; coupling = K, modifiers = (pool,))
     _, st = r(R; history = Poison(h), stop = 5, record = CR.Resume())
-    st = CR.State(Poison(st.history), st.states, st.t)
+    st = CR.State(Poison(st.history), st.states, st.t, st.widths)
     @test r(R; state = st) ≈ r(R; history = h)[:, 6:end]
 end
 

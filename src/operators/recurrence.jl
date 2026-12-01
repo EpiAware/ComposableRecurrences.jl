@@ -311,13 +311,15 @@ state.t, round.(r(fill(1.1, 6); state); digits = 3)
 (4, [1.317, 1.407, 1.498])
 ```
 """
-struct State{H, M, T}
+struct State{H, M, T, W}
     "The last outputs, as many as the buffer depth, in the history's layout."
     history::H
     "Each modifier's state."
     states::M
     "The time of the next step."
     t::T
+    "Each modifier's values per group, the strata `select` keeps together."
+    widths::W
 end
 
 @doc raw"""
@@ -863,6 +865,13 @@ Base.@constprop :aggressive @inline function _invoke(
         add = nothing, start = _start(state), stop = nothing, record = nothing,
         include_history::Bool = false
     )
+    history isa _BatchArray && return _batched_out(
+        _invoke(
+            r, route, _flat_batches(gain); history = _flat_batches(history),
+            state, add = _flat_batches(add), start, stop, record,
+            include_history
+        ), size(history, 1)
+    )
     include_history && _check_joinable(state)
     args = _run_args(r, gain, history, state, add, start)
     rec = _record(record)
@@ -1226,22 +1235,25 @@ _primal(r::Recurrence, args...) = first(_recur(r, args..., Val(:primal)))
 
 function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(true))
     Y, H, states, cache = _recur(w.r, gain, add, h, s0, τ0, stop, cache)
-    return (Y, _state(Y, H, states, h, τ0)), cache
+    return (Y, _state(w.r, Y, H, states, h, τ0)), cache
 end
 function _primal(w::_WithState, gain, add, h, s0, τ0, stop)
     Y, H, states = _recur(w.r, gain, add, h, s0, τ0, stop, Val(false))
-    return Y, _state(Y, H, states, h, τ0)
+    return Y, _state(w.r, Y, H, states, h, τ0)
 end
 
 # == Resuming: the returned state and its checks ==
 
 # Read from `Y` and `h` rather than the buffer, which a strata output may have
 # taken over (`_output`).
-function _state(Y, H, states, h, τ0)
+function _state(r, Y, H, states, h, τ0)
     T = size(Y, ndims(Y))
     D = size(H, 1) - T
-    return State(_state_history(Y, h, eltype(H), D, T), states, τ0 + T)
+    history = _state_history(Y, h, eltype(H), D, T)
+    return State(history, states, τ0 + T, _widths(r.modifiers))
 end
+# Each modifier's values per group: the strata of a group share its state.
+_widths(ms::Tuple) = map(m -> _nvalues(_blocks(m)), ms)
 function _state_history(Y, h, ::Type{Tp}, D, T) where {Tp}
     T >= D && return copy(selectdim(Y, ndims(Y), (T - D + 1):T))
     # The buffer's history rows after the first `T`, as `_load_history!`
