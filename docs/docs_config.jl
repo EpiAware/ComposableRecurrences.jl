@@ -247,10 +247,7 @@ const HISTORY_REGRESSION_THRESHOLD = 1.1
 const PACKAGE_TUTORIALS = [
     "Three towns, step by step" => "getting-started/three-towns.md",
     # A tutorial on fitting to data belongs here, after the first model.
-    "API overview" => "explanation/api-overview.md",
     "Time units" => "getting-started/time-units.md",
-    "Infectious disease models" =>
-        "getting-started/infectious-disease-models.md",
     "Renewal then delay" =>
         "getting-started/tutorials/renewal-then-delay.md",
     "Vaccination" => "getting-started/tutorials/vaccination.md",
@@ -281,6 +278,7 @@ const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
     "AD, GPU and performance" => "explanation/ad-gpu-performance.md",
     "How it works" => [
+        "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
@@ -313,4 +311,4 @@ const DEVELOPMENT_EXTEND_PAGE = "Extending" => [
 
 # An optional Getting-started FAQ page, listed right after Overview, e.g.
 # `"getting-started/faq.md"`. Leave `nothing` to omit it.
-const GETTING_STARTED_FAQ = nothing
+const GETTING_STARTED_FAQ = "getting-started/faq.md"

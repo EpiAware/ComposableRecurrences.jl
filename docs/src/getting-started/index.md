@@ -10,12 +10,12 @@ The [home page](../index.md) shows one model built from both, and lists the rela
 Read these pages in order when the package is new to you.
 
 1. [Three towns, step by step](@ref tutorial-three-towns) builds the home page's model one part at a time.
-2. The [API overview](@ref api-overview) says what each part of the package is, and links the page that covers it.
-3. [Time units](@ref time-units) covers weekly data, weekly parameters and delays given in days.
+2. [Time units](@ref time-units) covers weekly data, weekly parameters and delays given in days.
+3. The [API overview](@ref api-overview) says what each part of the package is, and links the page that covers it.
 
 The remaining pages in this section are tutorials, and each builds one model.
-[Infectious disease models](@ref infectious-disease-models) lists model features, such as vaccination or a bed cap, with the tutorial that builds each.
 [Renewal then delay](@ref tutorial-renewal-delay) is the first of them.
+The [FAQ](@ref infectious-disease-models) lists model features, such as vaccination or a bed cap, with the tutorial that builds each.
 
 The other sections answer narrower questions.
 

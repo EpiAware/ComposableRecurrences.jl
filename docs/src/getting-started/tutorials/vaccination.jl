@@ -100,5 +100,5 @@ performance_plot("vaccination")
 
 # ## Learning more
 #
-# - [Infectious disease models](@ref infectious-disease-models): the operator for each model part, vaccines included.
+# - [FAQ](@ref infectious-disease-models): the operator for each model part, vaccines included.
 # - [Public API](@ref public-api): every public name with its docstring.

@@ -1,12 +1,13 @@
-# [Infectious disease models](@id infectious-disease-models)
+# [FAQ](@id getting-started-faq)
+
+## [How do I build a given model feature?](@id infectious-disease-models)
 
 Many infectious disease models are recurrences and convolutions.
 Each table below maps model features to the code that builds them.
 Find the feature a model needs, then follow the link in its last column to the tutorial that builds it.
-[Three towns, step by step](@ref tutorial-three-towns) builds a renewal process, a reporting delay, a coupling and depletion into one model.
 ``I_t`` is infections, ``R_t`` the reproduction number and ``g_l`` the generation interval on lag ``l``.
 
-## [Transmission](@id domain-transmission)
+### [Transmission](@id domain-transmission)
 
 | Model feature | Maths | Code | Tutorial |
 |---|---|---|---|
@@ -19,7 +20,7 @@ Find the feature a model needs, then follow the link in its last column to the t
 
 Random walks and autoregressions are [recurrences](@ref explanation-time-series), and moving averages are convolutions.
 
-## [Susceptible depletion and vaccination](@id domain-depletion)
+### [Susceptible depletion and vaccination](@id domain-depletion)
 
 | Model feature | Maths | Code | Tutorial |
 |---|---|---|---|
@@ -33,7 +34,7 @@ Random walks and autoregressions are [recurrences](@ref explanation-time-series)
 
 Within one step a hazard flow acts before a count flow, so waning comes before the day's doses.
 
-## [Reporting and clinical delays](@id domain-delays)
+### [Reporting and clinical delays](@id domain-delays)
 
 | Model feature | Maths | Code | Tutorial |
 |---|---|---|---|
@@ -43,7 +44,7 @@ Within one step a hazard flow acts before a count flow, so waning comes before t
 | Delay from a hazard on the logit scale, ``h_l(\tau) = \operatorname{logistic}(a_l + \gamma_{\tau + l})`` | ``w_l(\tau) = h_l(\tau) \prod_{j < l} \big(1 - h_j(\tau)\big)`` | `Increments(1 - Survival(Derived(LogisticSum(), a, TimeVarying(γ))))` in `TimeVarying(·, Primary())`, with a local rule for `LogisticSum` | [Local rules for maps](@ref extending-local-rules) |
 | Hazard ``h_1, \dots, h_n`` read a day late and held past the data | ``\lambda_t = h_{\min(\max(t - 1, 1), n)}`` | change points `TimeVarying(Pair.([1; 2:(n + 1)], vcat(h[1], h)))` inside [`Survival`](@ref ComposableRecurrences.Survival) or a `Derived` kernel: the last value holds, so no padding is needed | [`TimeVarying`](@ref) docstring |
 
-## [Places and groups](@id domain-places)
+### [Places and groups](@id domain-places)
 
 | Model feature | Maths | Code | Tutorial |
 |---|---|---|---|
@@ -55,7 +56,7 @@ Within one step a hazard flow acts before a count flow, so waning comes before t
 | Each district's imported cases within a fixed patch total | ``\iota_{t,i}``, the part of ``I_{t,i}`` placed by an import pattern ``P_t`` from a share ``\varphi_{t,p}`` of ``\bar I_{t,p}``; summed over patch ``p`` it is ``\varphi_{t,p} \bar I_{t,p}`` | [`Allocate(groups, Ī; imports = (φ, P), trace_imports = Val(true))`](@ref ComposableRecurrences.Allocate) named `split`, read as `trace.split.imports` with `record = Trace()` | [Allocate with imports](@ref explanation-allocate-imports) |
 | A gain ``\gamma_{t,i}`` that also scales an added input ``a_{t,i}``, such as infections seeded from outside the model | ``\gamma_{t,i}\big(\sum_j K_{ij} \sum_l g_l I_{t-l,j} + a_{t,i}\big)``, read before any other modifier | [`Transform(*, TimeVarying(PerStratum(γ)))`](@ref ComposableRecurrences.Transform) first in the modifiers, with `add = a` and no gain | [Spatial models](@ref tutorial-spatial-strata) |
 
-## [Branching processes and isolation](@id domain-branching)
+### [Branching processes and isolation](@id domain-branching)
 
 | Model feature | Maths | Code | Tutorial |
 |---|---|---|---|
@@ -66,7 +67,7 @@ Within one step a hazard flow acts before a count flow, so waning comes before t
 | Isolation that starts on a set day, by infection day | ``I_t = R_t \sum_l g_l(t - l) I_{t-l}``, ``g_l(\tau) = g_l \big(1 - p\, b\, P(D \le l,\ \tau + D \ge t_0)\big)`` | [`Recurrence(TimeVarying(W, Primary()))`](@ref ComposableRecurrences.Primary), seeded with `start = m + 1` | [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) |
 | Branching-process extinction by generation | ``q_t = G(q_{t-1})``, ``q_0 = 0``, with ``G`` the offspring probability generating function | [`Recurrence([1.0]; modifiers = (Transform(G, θ),))`](@ref ComposableRecurrences.Transform), called as `r(; history = [0.0], stop)` | [Branching processes](@ref tutorial-branching) |
 
-## [Hospital occupancy and capacity](@id domain-occupancy)
+### [Hospital occupancy and capacity](@id domain-occupancy)
 
 | Model feature | Maths | Code | Tutorial |
 |---|---|---|---|
@@ -76,7 +77,7 @@ Within one step a hazard flow acts before a count flow, so waning comes before t
 | Bed cap, any stay | ``x_t = \min\big(A_t, (B - \sum_{l \ge 1} \bar F_l x_{t-l}) / \bar F_0\big)`` admitted, ``A_t - x_t`` turned away, ``O_t = \sum_{l \ge 0} \bar F_l x_{t-l}`` | [`Recurrence([0.0]; modifiers = (Transform(min, (B - Recent(S[2:end])) / S[1]),))(; history = [0.0], add = A)`](@ref ComposableRecurrences.Transform), then `Convolution(S)` | [Occupancy and capacity](@ref tutorial-occupancy) |
 | Isolation beds with overflow | ``x_t = \min\big(A_t, \max(B - (1 - \delta) O_{t-1}, 0)\big)`` of the admissions asked for, ``A_t``, admitted and ``A_t - x_t`` left in the community | [`Depletion(B, Flow(:O => 0, δ; form = Share()), Truncate(; into = :O, overflow = :stratum); pools = (:O,))`](@ref ComposableRecurrences.Depletion) | [Depletion in practice](@ref explanation-depletion-examples) |
 
-## [Seeding and forecasting](@id domain-seeding)
+### [Seeding and forecasting](@id domain-seeding)
 
 | Model feature | Maths | Code | Tutorial |
 |---|---|---|---|
