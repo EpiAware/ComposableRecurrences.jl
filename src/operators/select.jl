@@ -14,34 +14,14 @@ y'_{t,i} = y_{t,r_i}, \qquad s'^{(n)}_{t_1,i} = s^{(n)}_{t_1,r_i},
 
 where ``y_t`` are the last outputs the state holds, ``s^{(n)}_{t_1}`` the
 state of the ``n``-th modifier and ``S'`` the length of `strata`.
-A stratum may be left out, repeated or moved, so a selection drops strata
-that have finished, resamples them or reorders them.
-It is a gather along the strata, so a state on a device takes an index
-vector on the host or on the device.
-The next time is unchanged.
-
-A modifier whose groups hold more than one value
-([`ComposableRecurrences.blocks`](@ref) `(nv, ns)` with ``n_v > 1``, such
-as a `Depletion` with `overflow = :stratum`) shares its state within each
-group, so a selection keeps groups whole: with ``G'`` groups selected,
-`strata[(i - 1) * G′ + g]` is value ``i`` of one group for every ``i``, and
-any other selection throws an `ArgumentError`.
-A modifier with a [`ComposableRecurrences.step`](@ref) method needs no
-method of its own.
-A modifier whose step reads the whole vectors has its state selected as
-blocks of one entry per stratum.
-
-The recurrence the selected state resumes on has the selected strata: its
-[`PerStratum`](@ref) parameters are selected alike.
-`select(parameter, strata)` does that without a copy, as a
-[`ComposableRecurrences.Gather`](@ref) of the parameter at the rows
-`strata`; on a `Gather` it selects the rows it reads.
-
-With `each = n` the indices name blocks of ``n`` consecutive strata, block
-``b`` being strata ``(b - 1) n + 1`` to ``b n``, so a selection of batches
-([`ComposableRecurrences.Batched`](@ref)) keeps each whole.
-`vcat(state, more...)` joins states at the same time along the strata, so a
-selection can read from several.
+A stratum may be left out, repeated or moved.
+The strata of a [group](@ref ComposableRecurrences.blocks) that share
+state are selected together, or the call throws an `ArgumentError`.
+With `each = n` an index names the block of strata ``(b - 1) n + 1`` to
+``b n``.
+A parameter is returned as a [`ComposableRecurrences.Gather`](@ref) at the
+selected rows.
+`vcat(state, more...)` joins states at the same time along the strata.
 
 # Arguments
 - `state`: a [`ComposableRecurrences.State`](@ref) with strata, or a
@@ -76,18 +56,21 @@ function select(
     h = state.history
     h isa AbstractMatrix || _no_strata_axis()
     S = size(h, 1)
-    picks = _block_strata(strata, each, S)
-    _check_selected(picks, S)
+    picks = _selected(strata, each, S)
     states = _select_states(state.states, state.widths, picks, S)
     return State(h[picks, :], states, state.t, state.widths)
 end
-# The strata of the blocks `picks`, each of `n` consecutive strata.
-function _block_strata(picks, n, S)
-    n == 1 && return picks
-    n >= 1 && rem(S, n) == 0 || throw(
+# The strata selected among `S`: the indices `picks`, or the strata of the
+# blocks they name, each of `n` consecutive strata. `S` is `nothing` when
+# the number of strata is known only at a call.
+function _selected(picks, n, S)
+    n >= 1 || throw(ArgumentError("each is at least 1, got $n"))
+    S === nothing || rem(S, n) == 0 || throw(
         ArgumentError("blocks of each = $n strata do not divide $S strata")
     )
-    return vec((picks' .- 1) .* n .+ (1:n))
+    strata = n == 1 ? picks : vec((picks' .- 1) .* n .+ (1:n))
+    _check_selected(strata, S)
+    return strata
 end
 @noinline function _no_strata_axis()
     throw(
@@ -98,8 +81,12 @@ end
     )
 end
 function _check_selected(strata, S)
-    all(k -> 1 <= k <= S, strata) || throw(
-        ArgumentError("select reads strata 1 to $S, got $(extrema(strata))")
+    top = S === nothing ? typemax(Int) : S
+    all(k -> 1 <= k <= top, strata) || throw(
+        ArgumentError(
+            "select reads strata from 1" * (S === nothing ? "" : " to $S") *
+                ", got $(extrema(strata))"
+        )
     )
     return nothing
 end
@@ -162,14 +149,12 @@ const _RowParameter = Union{
 function select(
         p::_RowParameter, strata::AbstractVector{<:Integer}; each::Integer = 1
     )
-    each == 1 && return Gather(p, strata)
-    return Gather(p, vec((strata' .- 1) .* each .+ (1:each)))
+    return Gather(p, _selected(strata, each, _source_rows(p)))
 end
 function select(
         x::Gather, strata::AbstractVector{<:Integer}; each::Integer = 1
     )
-    picks = _block_strata(strata, each, length(x.rows))
-    return Gather(x.p, x.rows[picks])
+    return Gather(x.p, x.rows[_selected(strata, each, length(x.rows))])
 end
 
 # == vcat: states joined along the strata ==

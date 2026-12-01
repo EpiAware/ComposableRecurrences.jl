@@ -201,7 +201,7 @@ rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
 rest ≈ r(R; state = first_part.state)[kept, :]
 ```
 
-[Fitting to data](@ref tutorial-fitting) builds a particle filter from resumed calls and `select`.
+[A particle filter and SMC² for a renewal model](@ref tutorial-particle-filter) builds a particle filter from resumed calls and `select`.
 
 ## [Seeding](@id explanation-seeding)
 

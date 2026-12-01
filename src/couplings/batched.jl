@@ -13,16 +13,8 @@ q_{(b-1)S + i} = \sum_{j=1}^{S} K_{ij}\, p_{(b-1)S + j},
 \qquad b = 1, \dots, B,
 ```
 
-where ``p`` holds each stratum's kernel convolution.
-This is the coupling ``I_B \otimes K``, computed as one matrix product on
-the convolutions reshaped to ``S \times B``, on host and device arrays.
-The batches are particles, scenarios, posterior draws or replicate
-simulations: the number of batches is read from the strata of the call.
-A parameter that differs by batch, by stratum or by neither is stored once
-with [`ComposableRecurrences.Gather`](@ref), and
-[`ComposableRecurrences.select`](@ref) of whole batches resamples them.
-A call whose `history` is ``S \times h \times B`` runs the batches as
-strata and returns ``S \times T \times B``.
+where ``p`` holds each stratum's kernel convolution and ``B`` is the number
+of strata of the call over ``S``.
 
 # Arguments
 - `K`: the ``S \times S`` matrix, ``K_{ij}`` weighting stratum ``j`` in

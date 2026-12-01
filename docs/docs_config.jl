@@ -20,7 +20,7 @@ const HEAVY_TUTORIALS = [
     "imported-cases.jl",
     "clinical-outcomes.jl",
     "forecasting.jl",
-    "fitting.jl",
+    "particle-filter.jl",
     "reproduction-number.jl",
     "latent-processes.jl",
     "spatial-strata.jl",
@@ -45,7 +45,8 @@ const TUTORIAL_STUBS = [
     "clinical-outcomes.md" =>
         "# [Clinical outcomes](@id tutorial-clinical-outcomes)",
     "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
-    "fitting.md" => "# [Fitting to data](@id tutorial-fitting)",
+    "particle-filter.md" =>
+        "# [A particle filter and SMC² for a renewal model](@id tutorial-particle-filter)",
     "reproduction-number.md" =>
         "# [The reproduction number from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
@@ -254,7 +255,8 @@ const PACKAGE_TUTORIALS = [
     "Clinical outcomes" =>
         "getting-started/tutorials/clinical-outcomes.md",
     "Forecasting" => "getting-started/tutorials/forecasting.md",
-    "Fitting to data" => "getting-started/tutorials/fitting.md",
+    "A particle filter and SMC² for a renewal model" =>
+        "getting-started/tutorials/particle-filter.md",
     "Reproduction number from a run" =>
         "getting-started/tutorials/reproduction-number.md",
     "Latent processes driving the reproduction number" =>

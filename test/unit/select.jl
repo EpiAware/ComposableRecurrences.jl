@@ -134,8 +134,8 @@ end
     @test back.states == a.state.states
     @test r(R; state = back) == r(R; state = a.state)
 
-    @test_throws "strata 1 to 4" select(a.state, [0, 1])
-    @test_throws "strata 1 to 4" select(a.state, [5])
+    @test_throws "from 1 to 4" select(a.state, [0, 1])
+    @test_throws "from 1 to 4" select(a.state, [5])
     one = Recurrence(G0)(
         R[1, :]; history = H[1, :], stop = A, record = Resume()
     )
@@ -161,6 +161,12 @@ end
     d = select(Derived(exp, PerStratum(v)), [2])
     @test CR.param(d, 1, 1) == exp(2.0)
     @inferred select(PerStratum(v), [3, 1, 1])
+    # A parameter's rows are checked as a state's strata are.
+    @test_throws "from 1 to 3" select(PerStratum(v), [4])
+    @test_throws "from 1 to 3" select(x, [0])
+    @test_throws "from 1" select(Derived(exp, PerStratum(v)), [0])
+    @test_throws "each is at least 1" select(x, [1]; each = 0)
+    @test_throws "do not divide" select(x, [1]; each = 2)
 end
 
 @testitem "select: blocks of strata, and states joined along the strata" setup = [SelectCases] begin

@@ -38,7 +38,7 @@ pages = [
         "Imported cases" => "getting-started/tutorials/imported-cases.md",
         "Clinical outcomes" => "getting-started/tutorials/clinical-outcomes.md",
         "Forecasting" => "getting-started/tutorials/forecasting.md",
-        "Fitting to data" => "getting-started/tutorials/fitting.md",
+        "A particle filter and SMC² for a renewal model" => "getting-started/tutorials/particle-filter.md",
         "Reproduction number from a run" => "getting-started/tutorials/reproduction-number.md",
         "Latent processes driving the reproduction number" => "getting-started/tutorials/latent-processes.md",
         "Spatial models" => "getting-started/tutorials/spatial-strata.md",
@@ -51,6 +51,7 @@ pages = [
         "Internal API" => "lib/internals.md",
     ],
     "Extensions" => [
+        "ADTypes + DifferentiationInterface" => "extensions/differentiation-interface.md",
         "ADTypes + Enzyme + EnzymeTestUtils" => "extensions/enzyme-test-utils.md",
         "ADTypes + Mooncake + Random" => "extensions/mooncake.md",
         "Adapt + KernelAbstractions" => "extensions/kernel-abstractions.md",
