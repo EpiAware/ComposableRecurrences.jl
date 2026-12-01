@@ -466,16 +466,11 @@ Each route is timed through `backend` on host arrays.
 The first two are also timed as the rule's forward and reverse pass alone,
 on host arrays and on each device.
 
-Three checks run before any time is taken, and a failed one throws.
-Each `step_pullback` passes the `step` component of
-[`ComposableRecurrences.PieceInterface`](@ref) at the first outputs and the
-starting state.
-[`ComposableRecurrences.test_adjoint`](@ref) passes where `backend` has a
-method.
-The gradients of the routes agree at `rtol`.
-
-The method is defined when `ADTypes` and `DifferentiationInterface` are
-loaded.
+Before any time is taken, each `step_pullback` must pass the `step`
+component of [`ComposableRecurrences.PieceInterface`](@ref) and
+[`ComposableRecurrences.test_adjoint`](@ref), where `backend` has a method.
+The gradients of the routes must then agree at `rtol`, and a failed check
+throws.
 
 # Arguments
 - `backend`: the AD backend, an `ADTypes` type.
