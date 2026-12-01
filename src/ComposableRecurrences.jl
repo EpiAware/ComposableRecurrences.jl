@@ -105,9 +105,9 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
     Parallel, Device, EXECUTOR, param, add_param!, Direct, FFTMethod,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
-    window_sums, Trace, Resume, ntrace, trace_rows, add_cotangent!, param_rows,
-    kernel_weights, Increments, Normalised, growth_rate, step, init,
-    step_pullback
+    window_sums, contributions, Trace, Resume, ntrace, trace_rows,
+    add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
+    growth_gain, step, init, step_pullback
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -174,10 +174,10 @@ include("operators/recurrence_adjoint.jl")
 include("operators/convolution.jl")
 # The transpose of a convolution, a sum that reads the series forward.
 include("operators/transpose.jl")
+# A recurrence run backwards in time, on a reversed time axis.
+include("operators/reverse.jl")
 # The pressure a recurrence's steps draw against, from given outputs.
 include("operators/pressure.jl")
-# The growth rate of a renewal from its reproduction number.
-include("operators/growth.jl")
 # Sums over consecutive windows of a series, read off at their last times.
 include("operators/windows.jl")
 # A Convolution of one input series per stratum, passed as a tuple.
@@ -196,6 +196,9 @@ include("kernels/weights.jl")
 include("kernels/walk.jl")
 # Operators whose kernel is computed from coefficients, and `kernel_weights`.
 include("kernels/computed.jl")
+
+# The growth of a recurrence: the rate and profile its step continues.
+include("operators/growth.jl")
 
 # One-line summaries of the public types for the REPL and the docs.
 include("interface/show.jl")

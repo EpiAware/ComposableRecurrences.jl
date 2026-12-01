@@ -1348,6 +1348,24 @@ Takes the arguments of a call of `c` except `add`, which no lag carries.
 The output is `L × T` for a single series and `S × L × T` for `S` strata,
 with `T = stop - start + 1` and lag 0 first, so summing over the lag axis
 gives `c(x; gain, history, start, stop)`.
+
+With `indexing = Primary()` the same terms are laid out by the time of
+their input, as the columns of a `Primary()` kernel are:
+
+```math
+d_{s,i,l} = c_{s+l,i,l} = \gamma_{s+l,i}\, k_{i,l}(s + l)\, x_{s,i},
+\qquad s = t_0, \dots, \min(t_1, n),
+```
+
+with ``n`` the length of `x`, and a term is zero when its output time
+``s + l`` is after `stop`.
+Column ``s`` is then what the input at time ``s`` sends to each lag, a
+reporting triangle by input time cut at `stop`, and `stop = n + L - 1`
+gives every term.
+The terms of inputs before `start`, such as the history's, are not in this
+layout.
+Summing over the lag axis gives what each input has sent by `stop`.
+
 A [`ComposableRecurrences.NoAdjoint`](@ref) convolution is differentiated
 by plain AD.
 
@@ -1357,6 +1375,11 @@ by plain AD.
 
 # Keyword Arguments
 - `gain`, `history`, `start`, `stop`: as in a call of `c`.
+- `indexing`: which time a column belongs to,
+  [`ComposableRecurrences.Secondary()`](@ref ComposableRecurrences.Secondary)
+  (the default) for the output's or
+  [`ComposableRecurrences.Primary()`](@ref ComposableRecurrences.Primary)
+  for the input's.
 
 # Examples
 ```jldoctest
@@ -1369,6 +1392,22 @@ vec(sum(Y; dims = 1)) ≈ c([1.0, 2.0, 4.0, 8.0]), Y
 
 (true, [0.5 1.0 2.0 4.0; 0.0 0.3 0.6 1.2; 0.0 0.0 0.2 0.4])
 ```
+
+The same terms by input time, cut at the last time:
+
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+c = Convolution([0.5, 0.3, 0.2])
+CR.contributions(c, [1.0, 2.0, 4.0, 8.0]; indexing = CR.Primary())
+
+# output
+
+3×4 Matrix{Float64}:
+ 0.5  1.0  2.0  4.0
+ 0.3  0.6  1.2  0.0
+ 0.2  0.4  0.0  0.0
+```
 """
 contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
 function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
@@ -1376,16 +1415,30 @@ function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
 end
 function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
-        stop = nothing
+        stop = nothing, indexing::Union{Primary, Secondary} = Secondary()
     )
-    op = _reroute(route, _Contributions(c))
+    op = _reroute(route, _Contributions(c, indexing))
     return adjoint_call(op, x, gain, _seed_history(history, x), start, stop)
 end
 
 # `contributions` routes through the rules as an operator of its own, with
-# positional arguments `(x, gain, history, start, stop)`.
-struct _Contributions{C <: Convolution} <: AbstractOperator
+# positional arguments `(x, gain, history, start, stop)`. `I` is the time a
+# column belongs to: the output's (`Secondary`) or the input's (`Primary`).
+struct _Contributions{C <: Convolution, I <: Union{Primary, Secondary}} <:
+    AbstractOperator
     c::C
+    indexing::I
+end
+_Contributions(c::Convolution) = _Contributions(c, Secondary())
+
+# The column of output row `j`'s term at lag `d` among `n` columns, or 0 for
+# a term the layout does not hold: by input time it is `d` columns back.
+_term_column(::Secondary, j, d, n) = j
+_term_column(::Primary, j, d, n) = ifelse(d < j <= n + d, j - d, 0)
+# By input time the columns stop with the inputs.
+_term_columns(::Secondary, x, start, stop) = stop - start + 1
+function _term_columns(::Primary, x, start, stop)
+    return max(min(stop, _extent(x)) - start + 1, 0)
 end
 
 function _run_forward(op::_Contributions, x, gain, history, start, stop)
@@ -1393,28 +1446,36 @@ function _run_forward(op::_Contributions, x, gain, history, start, stop)
     Tp, S, m, stop = _check_conv(kernel, x, gain, nothing, history, start, stop)
     X, o = _input_buffer(Tp, kernel, x, history, m, S, start, stop)
     T = stop - start + 1
+    n = _term_columns(op.indexing, x, start, stop)
     L = _nlags(kernel)
-    C = x isa AbstractVector ? _zeros(x, Tp, L, T) : _zeros(x, Tp, S, L, T)
-    _with_executor(_contribute!, C, kernel, X, gain, o, start)
+    C = x isa AbstractVector ? _zeros(x, Tp, L, n) : _zeros(x, Tp, S, L, n)
+    _with_executor(_contribute!, C, kernel, X, gain, o, start, T, op.indexing)
     return C, (; gain = _tape(gain), start, stop, X, o, m)
 end
 
 # Each stratum is one index of the executor loop.
-function _contribute!(ex, C, kernel, X, gain, m, start)
+function _contribute!(ex, C, kernel, X, gain, m, start, T, ix)
     work = _work(_ConvLoop(), C, length(C))
-    _each!(_contributions_body!, ex, C, size(X, 2), work, C, kernel, X, gain, m, start)
+    _each!(
+        _contributions_body!, ex, C, size(X, 2), work, C, kernel, X, gain, m,
+        start, T, ix
+    )
     return C
 end
 
-# Stratum `k`'s terms: lag `d` at output row `j` reads buffer row
-# `m + t - d`, and rows before the buffer are zero inputs.
-function _contributions_body!(k, C, kernel, X, gain, m, start)
+# Stratum `k`'s terms over `T` output times: lag `d` at output row `j` reads
+# buffer row `m + t - d`, and rows before the buffer are zero inputs.
+function _contributions_body!(k, C, kernel, X, gain, m, start, T, ix)
     L = size(C, ndims(C) - 1)
-    for j in axes(C, ndims(C))
+    n = size(C, ndims(C))
+    for j in 1:T
         t = start + j - 1
         g = _at(gain, k, t)
         @inbounds for d in 0:(min(L, m + t) - 1)
-            _setcell!(C, g * _lagweight(kernel, k, d, t) * X[m + t - d, k], k, d + 1, j)
+            col = _term_column(ix, j, d, n)
+            col == 0 && continue
+            v = g * _lagweight(kernel, k, d, t) * X[m + t - d, k]
+            _setcell!(C, v, k, d + 1, col)
         end
     end
     return nothing
@@ -1452,13 +1513,16 @@ function pullback!(grads, op::_Contributions, ::Run, cache)
     C̄ = grads.y
     X̄ = zero(X)
     L = _nlags(kernel)
+    n = size(C̄, ndims(C̄))
     for k in axes(X, 2), j in 1:(stop - start + 1)
         t = start + j - 1
         g = _at(gain, k, t)
         acc = zero(eltype(X̄))
         for d in 0:(min(L, o + t) - 1)
             r = o + t - d
-            @inbounds a = _cell(C̄, k, d + 1, j)
+            col = _term_column(op.indexing, j, d, n)
+            col == 0 && continue
+            @inbounds a = _cell(C̄, k, d + 1, col)
             @inbounds w = _lagweight(kernel, k, d, t)
             @inbounds x = X[r, k]
             acc += a * w * x
