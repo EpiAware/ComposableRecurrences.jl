@@ -126,6 +126,7 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence kernel shortened by a survival on change points | error: MethodError | error: MethodError |
 | Convolution kernel from a hazard and a survival | works (3.6 s / 10.2 µs) | works (1.7 s / 50.5 µs) |
 | Kernel weights of a survival against a delay and calendar hazard | works (2.6 s / 9.7 µs) | works (1.7 s / 32.6 µs) |
+| Convolution lag contributions of a kernel from a calendar hazard | works (39.8 s / 105.0 µs) | works (4.9 s / 70.2 µs) |
 | Recurrence kernel shortened by a survival | works (2.6 s / 9.3 µs) | works (2.2 s / 71.0 µs) |
 | Window sums of each series, either way round | works (2.4 s / 13.2 µs) | works (1.1 s / 13.7 µs) |
 | Growth rate from a reproduction number | error: MethodError in `_growth_root` | error: MethodError in `_growth_root` |
@@ -479,6 +480,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _growth_root | MethodError: no method matching _discounted(::Recurrence{Reactant.TracedRArray{Float64, 1}, LinearAlgebra.UniformScaling{Int64}, Tuple{}, nothing}, ::Reactant.T |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _solvable | TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context |
 | registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _solvable | TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context |
+| registry | Convolution lag contributions of a kernel from a calendar hazard | forward | cpu | 12 | works | 4.5e-16 | 39.8 | 105.0 | 2.5 |  |  |
+| registry | Convolution lag contributions of a kernel from a calendar hazard | reverse | cpu | 12 | works | 4.0e-15 | 4.9 | 70.2 | 46.5 |  |  |
 
 ## The Reactant extension
 
