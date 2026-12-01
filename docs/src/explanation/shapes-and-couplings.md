@@ -50,7 +50,7 @@ Each slot accepts its own set of wrappers.
 
 | Slot | Bare | [`PerStratum`](@ref) | [`TimeVarying`](@ref) | [`Pairwise`](@ref) | `Pairwise` routes | [`Derived`](@ref ComposableRecurrences.Derived) | [`Recent`](@ref ComposableRecurrences.Recent) | [`Gather`](@ref ComposableRecurrences.Gather) |
 |---|---|---|---|---|---|---|---|---|
-| `Recurrence` kernel | lags | yes | yes | yes | yes | in `TimeVarying(d, Primary())` | no | no |
+| `Recurrence` kernel | lags | yes | yes | yes | yes | in `TimeVarying(d, Primary())` | no | of a `PerStratum` kernel, fixed or `TimeVarying` |
 | `Convolution` kernel | lags | yes | yes | no | no | in `TimeVarying(d, Primary())` | no | no |
 | coupling | `S × S` or `λI`; `S × S × T` read as `TimeVarying` | no | yes | no | no | no | no | no |
 | modifier parameter | one value; `S × T` read as `TimeVarying(PerStratum(x))` | yes | yes | no | no | yes | yes | yes |
@@ -64,7 +64,7 @@ Each slot accepts its own set of wrappers.
 - [`Pairwise(A)`](@ref Pairwise): one kernel per pair of strata, receiving stratum first; `Pairwise(K₁ => k₁, K₂ => k₂)` sums routes, each a coupling and a kernel.
 - [`TimeVarying(x)`](@ref TimeVarying): a kernel, coupling or parameter that changes over time, time last.
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
-- [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter read by stratum `k` at row `rows[k]` of `p`, such as a value given per group read by each stratum of the group.
+- [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter or kernel read by stratum `k` at row `rows[k]` of `p`, so strata [share the rows](@ref explanation-shared-parameters) they read.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
 - [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`.
 - [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags; it fills on the host only.
@@ -122,6 +122,73 @@ r(PerStratum([1.0, 2.0]); history = ones(2, 2), stop = 4)
 ```
 
 For a convolution it is `repeat(ρ, 1, T)` as the gain, or `ρ .* c(x)` without `add`.
+
+## [Parameters shared across strata](@id explanation-shared-parameters)
+
+Strata often cross two factors, such as age groups and locations, or the particles of a filter and the strata of the model.
+A parameter then differs over one factor only, and a `PerStratum` of it would repeat each value.
+[`Gather(p, rows)`](@ref ComposableRecurrences.Gather) stores the parameter once per level and reads it by an index:
+
+```math
+u_{t,k} = p_{t, r_k},
+```
+
+where ``u_{t,k}`` is the value stratum ``k`` reads at time ``t``, ``p`` the stored parameter with a row per level and ``r_k`` = `rows[k]` the level of stratum ``k``.
+Here four strata are two ages in each of two places, with a susceptibility per age and a population per place:
+
+```@example shapes
+using ComposableRecurrences: Depletion, Gather, select
+age = [1, 2, 1, 2]
+place = [1, 1, 2, 2]
+susceptibility = Gather(PerStratum([1.0, 0.6]), age)
+population = Gather(PerStratum([500.0, 200.0]), place)
+r = Recurrence([0.5, 0.3]; modifiers = (Depletion(population),))
+r(susceptibility; history = ones(4, 2), stop = 3)
+```
+
+The `Gather` is the outer wrapper, so a level's value over time is `Gather(TimeVarying(PerStratum(P)), rows)`.
+It is a modifier parameter, a `Derived` argument, a gain or add, a `Depletion`'s population or a `Recurrence` kernel.
+In a gradient the strata that share a row add their cotangents into it, so an AD backend differentiates the stored array.
+
+[`select(parameter, strata)`](@ref ComposableRecurrences.select) reads a parameter at chosen strata.
+It changes the index and leaves the stored values where they are:
+
+```@example shapes
+kept = select(population, [4, 1])
+kept.rows, kept.p === population.p
+```
+
+## [Batches of strata](@id explanation-batches)
+
+A batch is ``B`` independent copies of an ``S``-stratum model: particles, scenarios, posterior draws or replicate simulations.
+The copies run as ``B S`` strata, with stratum ``(b - 1) S + i`` being stratum ``i`` of batch ``b``, so there is no batch axis inside the operators.
+Two pieces make the copies one model.
+
+- [`Batched(K)`](@ref ComposableRecurrences.Batched) is the coupling that mixes the strata of each batch by the same ``S \times S`` matrix,
+
+  ```math
+  q_{(b-1)S + i} = \sum_{j=1}^{S} K_{ij} \, p_{(b-1)S + j}, \qquad b = 1, \dots, B,
+  ```
+
+  where ``p`` holds each stratum's kernel-weighted past and ``q`` the pressure on it.
+  It is one matrix product on the strata reshaped to ``S \times B``.
+- A `Gather` stores a parameter once whether it differs by stratum, by batch or by neither.
+
+A call whose `history` is ``S \times h \times B`` runs the batches as strata and returns ``S \times T \times B``:
+
+```@example shapes
+using ComposableRecurrences: Batched
+K = [0.9 0.1; 0.2 0.8]
+population = Gather(PerStratum([500.0, 200.0]), repeat(1:2, 3))
+batched = Recurrence(
+    [0.5, 0.3]; coupling = Batched(K), modifiers = (Depletion(population),)
+)
+h = ones(2, 2, 3) .* reshape([1.0, 2.0, 4.0], 1, 1, 3)
+size(batched(1.4; history = h, stop = 5))
+```
+
+A [resumed call](@ref explanation-history-state) works on the ``B S`` strata, and `select` of whole batches resamples them.
+A modifier whose groups hold more than one value lays its strata out group by group, so its batches are groups and not consecutive strata.
 
 ## [Nesting](@id explanation-nesting)
 

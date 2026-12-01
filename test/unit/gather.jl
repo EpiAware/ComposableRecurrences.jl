@@ -97,7 +97,9 @@ end
     r = Recurrence(Gather(PerStratum(G), rows))
     @test_throws DimensionMismatch r(ones(4, T); history = ones(4, L))
     @test_throws "reads rows" Recurrence(Gather(PerStratum(G), [1, 3]))
-    @test_throws "Gather kernel" Recurrence(Gather(PerStratum([0.5, 0.5]), [1, 2]))
+    @test_throws "Gather kernel" Recurrence(
+        Gather(PerStratum([0.5, 0.5]), [1, 2])
+    )
     @test sprint(show, MIME"text/plain"(), r) isa String
 end
 

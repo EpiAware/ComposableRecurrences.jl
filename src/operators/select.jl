@@ -1,9 +1,6 @@
 # == select: strata of a state or of a parameter ==
 
 @doc raw"""
-    select(state, strata)
-    select(parameter, strata)
-
 Return the [`ComposableRecurrences.State`](@ref), or the parameter, whose
 stratum ``i`` is stratum `strata[i]` of the one given.
 
@@ -40,11 +37,20 @@ The recurrence the selected state resumes on has the selected strata: its
 [`ComposableRecurrences.Gather`](@ref) of the parameter at the rows
 `strata`; on a `Gather` it selects the rows it reads.
 
+With `each = n` the indices name blocks of ``n`` consecutive strata, block
+``b`` being strata ``(b - 1) n + 1`` to ``b n``, so a selection of batches
+([`ComposableRecurrences.Batched`](@ref)) keeps each whole.
+`vcat(state, more...)` joins states at the same time along the strata, so a
+selection can read from several.
+
 # Arguments
 - `state`: a [`ComposableRecurrences.State`](@ref) with strata, or a
   parameter with a row per stratum.
 - `strata`: the stratum each selected stratum is read from, a vector of
-  indices.
+  indices, or with `each` the block each selected block is read from.
+
+# Keyword Arguments
+- `each`: the number of consecutive strata in a block; `1` by default.
 
 # Examples
 ```jldoctest
@@ -64,13 +70,24 @@ y ≈ r(R; state = a.state)[keep, :]
 true
 ```
 """
-function select(state::State, strata::AbstractVector{<:Integer})
+function select(
+        state::State, strata::AbstractVector{<:Integer}; each::Integer = 1
+    )
     h = state.history
     h isa AbstractMatrix || _no_strata_axis()
     S = size(h, 1)
-    _check_selected(strata, S)
-    states = _select_states(state.states, state.widths, strata, S)
-    return State(h[strata, :], states, state.t, state.widths)
+    picks = _block_strata(strata, each, S)
+    _check_selected(picks, S)
+    states = _select_states(state.states, state.widths, picks, S)
+    return State(h[picks, :], states, state.t, state.widths)
+end
+# The strata of the blocks `picks`, each of `n` consecutive strata.
+function _block_strata(picks, n, S)
+    n == 1 && return picks
+    n >= 1 && rem(S, n) == 0 || throw(
+        ArgumentError("blocks of each = $n strata do not divide $S strata")
+    )
+    return vec((picks' .- 1) .* n .+ (1:n))
 end
 @noinline function _no_strata_axis()
     throw(
@@ -90,7 +107,8 @@ end
 _select_states(::Tuple{}, ::Tuple{}, strata, S) = ()
 function _select_states(states::Tuple, widths::Tuple, strata, S)
     s = _select_state(first(states), first(widths), strata, S)
-    return (s, _select_states(Base.tail(states), Base.tail(widths), strata, S)...)
+    rest = _select_states(Base.tail(states), Base.tail(widths), strata, S)
+    return (s, rest...)
 end
 # A state holds `n` entries per group, group by group within each entry,
 # and a group `nv` strata, so the groups selected are read off the strata.
@@ -102,7 +120,9 @@ function _select_state(s::AbstractVector, nv, strata, S)
     n == 1 && return s[groups]
     return s[vec(groups .+ G .* (0:(n - 1))')]
 end
-_selected_groups(strata, nv, G) = nv == 1 ? strata : _whole_groups(strata, nv, G)
+function _selected_groups(strata, nv, G)
+    return nv == 1 ? strata : _whole_groups(strata, nv, G)
+end
 function _whole_groups(strata, nv, G)
     G′, extra = divrem(length(strata), nv)
     extra == 0 || _split_group(nv)
@@ -139,9 +159,66 @@ end
 const _RowParameter = Union{
     PerStratum, TimeVarying{<:Any, <:PerStratum}, Derived,
 }
-function select(p::_RowParameter, strata::AbstractVector{<:Integer})
-    return Gather(p, strata)
+function select(
+        p::_RowParameter, strata::AbstractVector{<:Integer}; each::Integer = 1
+    )
+    each == 1 && return Gather(p, strata)
+    return Gather(p, vec((strata' .- 1) .* each .+ (1:each)))
 end
-function select(x::Gather, strata::AbstractVector{<:Integer})
-    return Gather(x.p, x.rows[strata])
+function select(
+        x::Gather, strata::AbstractVector{<:Integer}; each::Integer = 1
+    )
+    picks = _block_strata(strata, each, length(x.rows))
+    return Gather(x.p, x.rows[picks])
+end
+
+# == vcat: states joined along the strata ==
+
+# The strata of a modifier with `nv` values per group sit value by value,
+# so the states are joined part by part: `w` parts, the least common
+# multiple of the modifiers' values per group, keep every group together.
+function Base.vcat(a::State, b::State)
+    a.history isa AbstractMatrix && b.history isa AbstractMatrix ||
+        _no_strata_axis()
+    a.t == b.t && a.widths == b.widths &&
+        size(a.history, 2) == size(b.history, 2) || _unlike_states(a, b)
+    w = lcm(1, a.widths...)
+    Sa, Sb = size(a.history, 1), size(b.history, 1)
+    rem(Sa, w) == 0 && rem(Sb, w) == 0 || _unlike_states(a, b)
+    D = size(a.history, 2)
+    history = reshape(
+        vcat(reshape(a.history, :, w, D), reshape(b.history, :, w, D)),
+        Sa + Sb, D
+    )
+    states = _join_states(a.states, b.states, a.widths, Sa, Sb, w)
+    return State(history, states, a.t, a.widths)
+end
+Base.vcat(a::State, b::State, more::State...) = vcat(vcat(a, b), more...)
+_join_states(::Tuple{}, ::Tuple{}, ::Tuple{}, Sa, Sb, w) = ()
+function _join_states(as::Tuple, bs::Tuple, widths::Tuple, Sa, Sb, w)
+    s = _join_state(first(as), first(bs), first(widths), Sa, Sb, w)
+    rest = _join_states(
+        Base.tail(as), Base.tail(bs), Base.tail(widths), Sa, Sb, w
+    )
+    return (s, rest...)
+end
+# Each of the `n` entries per group holds `w ÷ nv` parts of the groups.
+function _join_state(a::AbstractVector, b::AbstractVector, nv, Sa, Sb, w)
+    Ga = Sa ÷ nv
+    Ga == 0 && return vcat(a, b)
+    n, extra = divrem(length(a), Ga)
+    extra == 0 || _ragged_state(length(a), Sa)
+    parts = n * (w ÷ nv)
+    parts == 0 && return vcat(a, b)
+    return vec(vcat(reshape(a, :, parts), reshape(b, :, parts)))
+end
+@noinline function _unlike_states(a, b)
+    throw(
+        ArgumentError(
+            "states join along the strata when they are at the same time, " *
+                "with the same modifiers and depth; got states at t = " *
+                "$(a.t) and t = $(b.t) with histories $(size(a.history)) " *
+                "and $(size(b.history))"
+        )
+    )
 end

@@ -1,0 +1,142 @@
+# The chunked-resume contract of `Resume`, checked once over the scenario
+# registry instead of once per piece. Every scenario takes a wrapper of its
+# operator, so a wrapper that runs each `Recurrence` call in chunks, each
+# resumed from the last one's state, puts every scenario through the
+# contract: its loss reads the outputs, and where it asks for them the
+# pressure, the trace and the final state.
+
+@testsnippet ChunkedRuns begin
+    using ADFixtures: ADFixtures
+    using ComposableRecurrences
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using ComposableRecurrences: Pressure, Resume, Trace, select
+    using Adapt: adapt
+    using JLArrays: JLArray
+
+    # A `Recurrence` whose calls run in `n` chunks. `between` maps the state
+    # passed from one chunk to the next, and `to` and `from` move a call's
+    # arrays to where it runs and its results back.
+    struct Chunked{R, B, M, F}
+        r::R
+        n::Int
+        between::B
+        to::M
+        from::F
+    end
+    # A selection of every stratum in place, where the state has strata.
+    function reselected(state)
+        state.history isa AbstractMatrix || return state
+        return select(state, collect(axes(state.history, 1)))
+    end
+    chunked(n = 3; between = reselected, to = identity, from = identity) =
+        op -> op isa Recurrence ? Chunked(op, n, between, to, from) : op
+    # Every array of a call on a device, and its results back on the host.
+    to_device(x::AbstractArray{<:AbstractFloat}) = JLArray(collect(x))
+    to_device(x) = adapt(JLArray, x)
+    to_host(x::AbstractArray) = Array(x)
+    to_host(x::CR.State) = CR.State(
+        to_host(x.history), map(to_host, x.states), x.t, x.widths
+    )
+    to_host(x::Union{Tuple, NamedTuple}) = map(to_host, x)
+    to_host(x) = x
+    on_device(n) = chunked(n; to = to_device, from = to_host)
+
+    markers(::Nothing) = ()
+    markers(m::Tuple) = m
+    markers(m) = (m,)
+    # The last time the inputs given as arrays cover.
+    horizon(gain, add) = something(extent(gain), extent(add), Some(nothing))
+    extent(x::AbstractArray) = size(x, ndims(x))
+    extent(x) = nothing
+    # The last time of each chunk of `from:to`.
+    function chunk_stops(from, to, n)
+        len = to - from + 1
+        return unique!([from - 1 + cld(i * len, n) for i in 1:n])
+    end
+    # Two parts of a run joined along time.
+    joined(a::AbstractArray, b::AbstractArray) = cat(a, b; dims = ndims(a))
+    joined(a::Union{Tuple, NamedTuple}, b) = map(joined, a, b)
+    joined(a::CR.State, b::CR.State) = b
+
+    function (c::Chunked)(
+            gain = true; history = nothing, state = nothing, add = nothing,
+            start = state === nothing ? 1 : state.t, stop = nothing,
+            record = nothing, include_history = false
+        )
+        r = c.to(c.r)
+        gain, add, history = c.to(gain), c.to(add), c.to(history)
+        asked = markers(record)
+        rec = (Resume(), filter(m -> !(m isa Resume), asked)...)
+        last_time = something(stop, horizon(gain, add))
+        stops = chunk_stops(start, last_time, c.n)
+        out = r(
+            gain; history, state, add, start, stop = first(stops),
+            record = rec, include_history
+        )
+        for t in stops[2:end]
+            state = c.between(out.state)
+            next = r(gain; state, add, stop = t, record = rec)
+            out = map(joined, out, next)
+        end
+        out = c.from(out)
+        record === nothing && return out.y
+        any(m -> m isa Resume, asked) && return out
+        return Base.structdiff(out, (; state = nothing))
+    end
+    # A scenario may run its operator's other entry points, which have no
+    # chunks.
+    CR.pressure(c::Chunked, args...; kwargs...) =
+        c.from(CR.pressure(c.to(c.r), map(c.to, args)...; kwargs...))
+
+    losses() = [
+        (; name = s[1], loss = s[2], θ = s[3]()) for s in ADFixtures._SCENARIOS
+    ]
+end
+
+@testitem "A run in chunks equals the single run, on the host and on a device, for every scenario" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
+    using JLArrays: JLArrays
+    JLArrays.allowscalar(false)
+    tol(θ) = eltype(θ) == Float32 ? 1.0f-5 : 1.0e-10
+    device_tol(θ) = eltype(θ) == Float32 ? 1.0f-4 : 1.0e-8
+    attempt(f) =
+    try
+        f()
+    catch e
+        e
+    end
+    on_a_device = Ref(0)
+    @testset "$(s.name)" for s in losses()
+        whole = s.loss(identity, s.θ)
+        # Three chunks, with every stratum selected in place between them.
+        @test s.loss(chunked(3), s.θ) ≈ whole rtol = tol(s.θ)
+        # A scenario a device cannot run is refused in chunks as it is whole.
+        one = attempt(() -> s.loss(on_device(1), s.θ))
+        three = attempt(() -> s.loss(on_device(3), s.θ))
+        if one isa Exception
+            @test three isa typeof(one)
+        else
+            on_a_device[] += 1
+            @test one ≈ whole rtol = device_tol(s.θ)
+            @test three ≈ one rtol = tol(s.θ)
+        end
+    end
+    # Most of the registry runs on a device, so the device arm is not empty.
+    @test on_a_device[] > length(losses()) ÷ 2
+end
+
+# A reverse-mode gradient of each scenario compiles the wrapper and the
+# rule for it, so the gradient is checked on every `stride`-th scenario;
+# `CR_CHUNKED_GRADIENT_STRIDE=1` checks them all.
+@testitem "The gradient of a run in chunks equals that of the single run" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
+    using ADTypes: AutoMooncake
+    using DifferentiationInterface: gradient
+    using Mooncake: Mooncake
+    backend = AutoMooncake(; config = nothing)
+    stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
+    @testset "$(s.name)" for s in losses()[1:stride:end]
+        rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8
+        whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)
+        parts = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
+        @test parts ≈ whole rtol = rtol
+    end
+end

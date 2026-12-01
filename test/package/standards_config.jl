@@ -98,6 +98,7 @@ const MATHS_FIRST_PAGES = (
     "docs/src/developer/extending-traces.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
     "docs/src/getting-started/tutorials/clinical-outcomes.jl",
+    "docs/src/getting-started/tutorials/fitting.jl",
     "docs/src/getting-started/tutorials/forecasting.jl",
     "docs/src/getting-started/tutorials/imported-cases.jl",
     "docs/src/getting-started/tutorials/latent-processes.jl",

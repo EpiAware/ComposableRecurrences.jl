@@ -171,6 +171,32 @@ whole ≈ vcat(fit, forecast)
 The pool in the `State` carries the depletion over, so the forecast starts from the pool the fit left.
 A modifier parameter read from past outputs, [`Recent`](@ref ComposableRecurrences.Recent), deepens the window past ``L``, and the `State` keeps the deeper window.
 
+A run in any number of chunks is the single run, for the outputs, the pressure, the traces and their gradients, on host and device arrays: [`Resume`](@ref ComposableRecurrences.Resume) states the contract.
+Every chunk reads its inputs at absolute times, so each takes the inputs of the single run and its own `stop`.
+A stepwise method, such as a particle filter or an online forecast, is a loop of such chunks.
+
+Between chunks, [`select(state, strata)`](@ref ComposableRecurrences.select) returns the state whose stratum ``i`` is stratum `strata[i]` of the one given:
+
+```math
+y'_{t,i} = y_{t,r_i}, \qquad s'_{i} = s_{r_i},
+```
+
+where ``r_i`` = `strata[i]`, ``y_t`` are the last outputs the state holds and ``s`` each modifier's state.
+It drops strata that have finished, repeats those a resampling step keeps and reorders them.
+
+```@example operators
+using ComposableRecurrences: select
+pool = Depletion(PerStratum([50.0, 80.0, 60.0]))
+r = Recurrence(k; modifiers = (pool,))
+first_part = r(fill(1.6, 3, 20); history = ones(3, 3), stop = 12, record = Resume())
+kept = [3, 1]
+r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
+rest = r_kept(fill(1.6, 2, 20); state = select(first_part.state, kept))
+rest ≈ r(fill(1.6, 3, 20); state = first_part.state)[kept, :]
+```
+
+[Fitting to data](@ref tutorial-fitting) builds a particle filter from these two pieces.
+
 ## [Seeding](@id explanation-seeding)
 
 A recurrence needs values before its first step, in one of two places.

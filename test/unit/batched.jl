@@ -28,7 +28,8 @@
         one = each(R[:, :, b]; history = h[:, :, b], record = rec)
         @test out.y[:, :, b] ≈ one.y
         @test out.pressure[:, :, b] ≈ one.pressure
-        @test out.state.history[((b - 1) * S + 1):(b * S), :] ≈ one.state.history
+        rows_b = ((b - 1) * S + 1):(b * S)
+        @test out.state.history[rows_b, :] ≈ one.state.history
     end
     # The same coupling written out, and a scalar gain with an add input.
     flat(x) = reshape(permutedims(x, (1, 3, 2)), S * B, :)

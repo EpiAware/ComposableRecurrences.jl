@@ -36,9 +36,12 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | strata | `PerStratum(x)`, `Pairwise(x)` |
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
+| shared across strata | `Gather(p, rows)` |
+| batches of strata | `Batched(K)`, an `S × h × B` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
 | seed and resume | `history =`, `state =` |
+| reorder, repeat or drop strata | `select(state, strata)` |
 | modifiers | `Depletion`, `Redistribute`, `Allocate`, `Transform` |
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
 | filling a pool | `Depletion(C, Truncate(; into = :O); pools)` |

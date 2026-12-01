@@ -20,6 +20,7 @@ const HEAVY_TUTORIALS = [
     "imported-cases.jl",
     "clinical-outcomes.jl",
     "forecasting.jl",
+    "fitting.jl",
     "reproduction-number.jl",
     "latent-processes.jl",
     "spatial-strata.jl",
@@ -44,6 +45,7 @@ const TUTORIAL_STUBS = [
     "clinical-outcomes.md" =>
         "# [Clinical outcomes](@id tutorial-clinical-outcomes)",
     "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
+    "fitting.md" => "# [Fitting to data](@id tutorial-fitting)",
     "reproduction-number.md" =>
         "# [The reproduction number from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
@@ -250,6 +252,7 @@ const PACKAGE_TUTORIALS = [
     "Clinical outcomes" =>
         "getting-started/tutorials/clinical-outcomes.md",
     "Forecasting" => "getting-started/tutorials/forecasting.md",
+    "Fitting to data" => "getting-started/tutorials/fitting.md",
     "Reproduction number from a run" =>
         "getting-started/tutorials/reproduction-number.md",
     "Latent processes driving R_t" =>

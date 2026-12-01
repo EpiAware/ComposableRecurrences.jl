@@ -4,20 +4,37 @@
     Gather(p, rows)
 
 A parameter read, for stratum ``k``, from row ``r_k`` = `rows[k]` of the
-parameter `p`, so a value given per group is read by each stratum of its
-group:
+parameter `p`, so strata share the rows they read:
 
 ```math
 u_{t,k} = p_{t, r_k},
 ```
 
 with ``p_{t,r}`` read by [`ComposableRecurrences.param`](@ref).
-Strata that share a row add their cotangents into it.
+It is the way to share a parameter across strata.
+With strata that cross two factors, such as age groups and locations, or
+particles and strata, a parameter that differs over one factor is stored
+once per level of it, and `rows` says which level each stratum has.
+Strata that share a row add their cotangents into it, so every AD backend
+differentiates the stored array and not a copy with a row per stratum.
+
 `p` is a parameter with a row axis, such as `PerStratum(v)`,
 `TimeVarying(PerStratum(P))` or a `Derived` of them; rows past the end of a
 `Derived` are found when read.
+The `Gather` is the outer wrapper: time varies inside it, as in
+`Gather(TimeVarying(PerStratum(P)), rows)`.
 A `Gather` is a modifier parameter, an argument of a `Derived`, a
-[`Recurrence`](@ref)'s `gain` or `add`, or a `Depletion`'s population.
+[`Recurrence`](@ref)'s `gain` or `add`, a `Depletion`'s population, or a
+`Recurrence`'s kernel, as a `Gather` of `PerStratum(G)` or of
+`TimeVarying(PerStratum(G))`.
+A kernel is read into a row per stratum once per call.
+
+[`ComposableRecurrences.select`](@ref) of a `Gather` selects the rows it
+reads, `Gather(p, rows[strata])`, without copying `p`.
+
+# Arguments
+- `p`: the parameter read.
+- `rows`: the row of `p` each stratum reads, a vector of indices.
 
 # Examples
 ```jldoctest

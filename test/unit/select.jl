@@ -4,8 +4,8 @@
 
 @testsnippet SelectCases begin
     using ComposableRecurrences
-    using ComposableRecurrences: Depletion, Flow, Hazard, Resume, Truncate,
-        select
+    using ComposableRecurrences: Depletion, Flow, Gather, Hazard, Resume,
+        Truncate, select
     using Adapt: Adapt
     const CR = ComposableRecurrences
     const S, T, A = 4, 9, 4
@@ -62,9 +62,12 @@ end
 @testitem "select: a selected state resumes as the selected strata" setup = [SelectCases] begin
     selections = (
         "identity" => collect(1:S), "permutation" => [3, 1, 4, 2],
-        "resampled" => [2, 2, 4, 2], "dropped" => [4, 1], "grown" => [1, 2, 3, 4, 1],
+        "resampled" => [2, 2, 4, 2], "dropped" => [4, 1],
+        "grown" => [1, 2, 3, 4, 1],
     )
-    @testset "$name, $what" for (name, case) in CASES, (what, strata) in selections
+    @testset "$name, $what" for (name, case) in CASES,
+            (what, strata) in selections
+
         y, state = selected_run(case, strata)
         @test y ≈ whole(case)[strata, (A + 1):T]
         if what == "identity"
@@ -98,7 +101,9 @@ end
     # Each group holds two values, a stratum and the stratum its draw
     # overflows into, and one pool: strata 1 and 3 are a group, 2 and 4 the
     # other.
-    beds(C) = Depletion(C, Truncate(; into = :O, overflow = :stratum); pools = (:O,))
+    beds(C) = Depletion(
+        C, Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+    )
     r = Recurrence(G0; modifiers = (beds(PerStratum([3.0, 5.0])),))
     a = r(R; history = H, stop = A, record = Resume())
     @test a.state.widths == (2,)
@@ -131,7 +136,9 @@ end
 
     @test_throws "strata 1 to 4" select(a.state, [0, 1])
     @test_throws "strata 1 to 4" select(a.state, [5])
-    one = Recurrence(G0)(R[1, :]; history = H[1, :], stop = A, record = Resume())
+    one = Recurrence(G0)(
+        R[1, :]; history = H[1, :], stop = A, record = Resume()
+    )
     @test_throws "single series" select(one.state, [1])
     # A state whose length is no whole number per stratum.
     odd = CR.State(a.state.history, (zeros(S + 1),), a.state.t, (1,))
@@ -154,4 +161,62 @@ end
     d = select(Derived(exp, PerStratum(v)), [2])
     @test CR.param(d, 1, 1) == exp(2.0)
     @inferred select(PerStratum(v), [3, 1, 1])
+end
+
+@testitem "select: blocks of strata, and states joined along the strata" setup = [SelectCases] begin
+    using JLArrays
+    JLArrays.allowscalar(false)
+    r = Recurrence(G0; modifiers = (Depletion(100.0),))
+    # A call that stops before its start runs no step and returns the
+    # state the run starts from.
+    start = r(; history = H, stop = 0, record = Resume())
+    @test size(start.y) == (S, 0)
+    @test start.state.t == 1
+    @test r(R; state = start.state) == r(R; history = H)
+
+    a = r(R; history = H, stop = A, record = Resume()).state
+    Rb, Hb = 1.3 .* R[1:2, :], 2 .* H[1:2, :]
+    b = r(Rb; history = Hb, stop = A, record = Resume()).state
+    ya, yb = r(R; state = a), r(Rb; state = b)
+    gains = vcat(R, Rb)
+    joined = @inferred vcat(a, b)
+    @test r(gains; state = joined) == vcat(ya, yb)
+    @test r(vcat(gains, R); state = vcat(a, b, a)) == vcat(ya, yb, ya)
+    # Blocks of two strata: the third, then the first.
+    blocks = @inferred select(joined, [3, 1]; each = 2)
+    @test r(gains[[5, 6, 1, 2], :]; state = blocks) == vcat(yb, ya[1:2, :])
+    @test select(joined, [3, 1]; each = 1).history == joined.history[[3, 1], :]
+    @test_throws "do not divide" select(joined, [1]; each = 4)
+    pop = Gather(PerStratum([50.0, 80.0]), [1, 1, 2, 2, 1, 1])
+    @test select(pop, [3, 2]; each = 2).rows == [1, 1, 2, 2]
+    @test select(PerStratum([1.0, 2.0, 3.0, 4.0]), [2]; each = 2).rows == [3, 4]
+    # On a device.
+    move(x) = CR.State(
+        JLArray(x.history), map(JLArray, x.states), x.t, x.widths
+    )
+    dj = vcat(move(a), move(b))
+    @test dj.history isa JLArray
+    @test Array(dj.history) == joined.history
+    @test Array(only(dj.states)) == only(joined.states)
+    @test Array(select(dj, [3, 1]; each = 2).history) == blocks.history
+
+    # Groups of two strata stay together when states are joined: the
+    # strata of the first values, then those of the second.
+    beds(C) = Depletion(
+        C, Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+    )
+    rb = Recurrence(G0; modifiers = (beds(3.0), Depletion(1000.0)))
+    a = rb(R; history = H, stop = A, record = Resume()).state
+    b = rb(Rb; history = Hb, stop = A, record = Resume()).state
+    ya, yb = rb(R; state = a), rb(Rb; state = b)
+    order(x, y) = vcat(x[1:2, :], y[1:1, :], x[3:4, :], y[2:2, :])
+    @test rb(order(R, Rb); state = vcat(a, b)) ≈ order(ya, yb)
+
+    later = r(R; history = H, stop = A + 1, record = Resume()).state
+    sooner = r(R; history = H, stop = A, record = Resume()).state
+    @test_throws "same time" vcat(sooner, later)
+    one = Recurrence(G0)(
+        R[1, :]; history = H[1, :], stop = A, record = Resume()
+    )
+    @test_throws "single series" vcat(one.state, one.state)
 end

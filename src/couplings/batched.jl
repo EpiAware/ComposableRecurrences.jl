@@ -1,8 +1,6 @@
 # == Batched: one coupling within each batch of strata ==
 
 @doc raw"""
-    Batched(K)
-
 A coupling that mixes each batch of strata by the same ``S \times S``
 matrix `K`, for ``B`` independent copies of an ``S``-stratum model run as
 ``B S`` strata.

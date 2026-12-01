@@ -41,6 +41,15 @@
 
 ### New
 
+- `select(state, strata)` returns the `State` whose stratum `i` is stratum `strata[i]` of the one given, so a stepwise method reorders, repeats or drops strata between resumed calls.
+  It gathers the history and each modifier's state, keeps the groups of a blockwise modifier whole, and runs on device arrays.
+  `select(parameter, strata)` reads a parameter at the selected strata as a `Gather`, without a copy.
+- `Gather(p, rows)` is also a `Recurrence` kernel: a `Gather` of a `PerStratum` kernel, fixed or `TimeVarying`, is shared by the strata that read the same row, and its cotangent adds into the rows read.
+- `Batched(K)` is the coupling that mixes each batch of `S` strata by the same `S × S` matrix, as one matrix product, for `B` independent copies of a model run as `B·S` strata.
+  A call whose `history` is `S × h × B` runs the batches as strata and returns `S × T × B`.
+- `Resume` states the chunked-run contract: a run in chunks, each resumed from the last one's state, equals the single run for outputs, pressure, traces and gradients, on host and device arrays, and every chunk reads its inputs at absolute times.
+- A "Fitting to data" tutorial builds a bootstrap particle filter and SMC² from resumed calls and `select`.
+
 - `Recurrence(TimeVarying(K, Primary()))` runs for vector, `PerStratum` and `Pairwise` kernels, so each output keeps the kernel of the time it was produced ([time-varying delays][tv]).
 - `TimeVarying(ks, indexing)` takes a vector of kernel columns of any lengths, for `Convolution` and `Recurrence` ([API overview][api]).
 - `TimeVarying([t₁ => c₁, t₂ => c₂, ...], indexing)` gives a kernel, coupling or modifier parameter by its change points, storing one value per segment; a `Secondary()` kernel switches between fixed-kernel loops at the change points, and a `Primary()` convolution sums one fixed convolution per segment ([time-varying delays][tv]).
