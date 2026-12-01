@@ -1205,8 +1205,7 @@ _form_why(f, fs...) = _form_adjoint(f) ? _form_why(fs...) : _part_why(f)
 # Whether a call of `r` takes the rule, `:one`, or plain AD, `:none`: a
 # modifier that sets its initial state with `forward!` and has no
 # `pullback!` for it sends the call to plain AD.
-_fit(r::Recurrence, gain, add, h, args...) = _parts_fit(r, h)
-_parts_fit(r, h, tlast = 2) = _inits_fit(r.modifiers) ? :one : :none
+_fit(r::Recurrence, args...) = _inits_fit(r.modifiers) ? :one : :none
 _fit(w::_WithState, args...) = _fit(w.r, args...)
 
 # Whether a type holds a float, or a field of unknown type that may. A

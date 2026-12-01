@@ -832,8 +832,8 @@ end
             matches_host(op0, args0, op1, args1, S)
         end
     end
-    # An `Init` of its own, here reading the history, reverses on host
-    # copies and takes the rule; every cotangent, the history's too, is the
+    # A pure step's `init`, here reading the history, reverses on the
+    # device and takes the rule; every cotangent, the history's too, is the
     # host's.
     function all_cotangents(op, args)
         y, cache = CR._run_forward(op, args...)
@@ -857,8 +857,8 @@ end
         @test all(map((a, b) -> a === b || a ≈ b, ḡ1, ḡ0))
         @test agree(p̄1, p̄0)
     end
-    # One whose `Init` is defined only for device states would not run on
-    # the host copies, so it keeps plain AD, also with a history that is a
+    # One whose `Init` is set by `forward!` for device states, with no
+    # `pullback!` for it, keeps plain AD, also with a history that is a
     # view.
     struct DevStartOn{A}
         N::A

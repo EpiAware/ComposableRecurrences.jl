@@ -80,6 +80,8 @@ gradient(loss, AutoMooncake(; config = nothing), [0.5]) ≈
 
 A [`step_pullback`](@ref ComposableRecurrences.step_pullback) gives the derivative in closed form instead.
 It is optional, and worth writing only where it is measurably faster than the forward-mode pass.
+The forward-mode pass gives `NaN` where the step multiplies zero by an infinite slope, such as a power of an empty pool.
+Branch around that value, as [A form at an empty pool](@ref extending-form-empty) shows, or write a `step_pullback`.
 The new value and state are both ``s'``, so their cotangents add:
 
 ```math
