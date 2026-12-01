@@ -1,0 +1,31 @@
+KernelAbstractions and Adapt loaded: false
+renewal/cr/reactant: test_ad passed in 58.4 s, max |grad error| = 1.2221335055073723e-12
+renewal/cr/reactant: lp 0.00016128800000000002 s, lp_and_grad 0.000254639 s
+renewal/hand/reactant: FAILED: Scalar indexing is disallowed.
+Invocation of getindex(::TracedRArray, ::Vararg{Int, N}) resulted in scalar indexing of a GPU array.
+This is typically caused by calling an iterating implementation of a method.
+Such implementations *do not* execute on the GPU, but very slowly on the CPU,
+and therefore should be avoided.
+
+If you want to allow scalar iteration, use `allowscalar` or `@allowscalar`
+to enable scalar iteration globally or for the operations in question.
+strata/cr/reactant: test_ad passed in 20.0 s, max |grad error| = 2.1827872842550278e-11
+strata/cr/reactant: lp 0.000214973 s, lp_and_grad 0.00030876000000000005 s
+strata/hand/reactant: FAILED: Scalar indexing is disallowed.
+Invocation of getindex(::TracedRArray, ::Vararg{Int, N}) resulted in scalar indexing of a GPU array.
+This is typically caused by calling an iterating implementation of a method.
+Such implementations *do not* execute on the GPU, but very slowly on the CPU,
+and therefore should be avoided.
+
+If you want to allow scalar iteration, use `allowscalar` or `@allowscalar`
+to enable scalar iteration globally or for the operations in question.
+tvdelay/cr/reactant: test_ad passed in 10.1 s, max |grad error| = 5.4569682106375694e-12
+tvdelay/cr/reactant: lp 0.00018699800000000001 s, lp_and_grad 0.000356101 s
+tvdelay/hand/reactant: FAILED: Scalar indexing is disallowed.
+Invocation of getindex(::TracedRArray, ::Vararg{Int, N}) resulted in scalar indexing of a GPU array.
+This is typically caused by calling an iterating implementation of a method.
+Such implementations *do not* execute on the GPU, but very slowly on the CPU,
+and therefore should be avoided.
+
+If you want to allow scalar iteration, use `allowscalar` or `@allowscalar`
+to enable scalar iteration globally or for the operations in question.
