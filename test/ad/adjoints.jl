@@ -2222,17 +2222,13 @@ end
         n = typeof(v).parameters[1]
         check(flows_loss, [0.005 + 0.0005 * i for i in 1:n], v)
     end
-    # A modifier holding one tuple of `n` active scalars.
+    # A pure step holding one tuple of `n` active scalars, which its local
+    # derivative seeds in two passes.
     struct Weights{W}
         w::W
     end
-    CR.blocks(::Weights) = (1, 1)
-    function CR.forward!(m::Weights, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] *= m.w[mod1(t, length(m.w))]
-        end
-        return nothing
-    end
+    CR.isstateless(::Weights) = true
+    CR.step(::Weights, θ, v, s) = (v * sum(θ.w) / length(θ.w), nothing)
     function weights_loss(θ, ::Val{n}) where {n}
         m = Weights(ntuple(i -> θ[i], Val(n)))
         r = Recurrence([0.3, 0.2]; modifiers = (m,))
