@@ -203,15 +203,22 @@ const _PlainRenewal = Recurrence{
     <:AbstractVector{<:Real}, <:UniformScaling, Tuple{},
 }
 function _discounted(lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L)
-    T = promote_type(typeof(ρ), eltype(lin.kernel))
-    m = d = zero(T)
-    for (l, w) in pairs(lin.kernel)
-        e = w * exp(-ρ * l)
-        m += e
-        d += l * e
-    end
+    m, d = _lag_sums(lin.kernel, ρ, 1)
     c = lin.coupling.λ * gain * v
     return c * m, c * d
+end
+
+# Where Newton starts: the first step from zero, which for one series with a
+# kernel vector is `log(γ Σ g) / l̄` and needs no exponential.
+_growth_start(lin, gain, at, v, L) = zero(v)
+function _growth_start(lin::_PlainRenewal, gain::Real, at, v::Real, L)
+    G = M = zero(float(eltype(lin.kernel)))
+    for (l, w) in pairs(lin.kernel)
+        G += w
+        M += l * w
+    end
+    c = lin.coupling.λ * gain * G
+    return _solvable((c, M)) ? oftype(v, log(c) * G / M) : zero(v)
 end
 
 function _growth_float(lin, xs...)
@@ -225,8 +232,10 @@ _nan_like(x::Number) = oftype(float(_primal_value(x)), NaN)
 _nan_like(x::AbstractArray) = map(_nan_like, x)
 
 const _GROWTH_STEPS = 100
-const _POWER_STEPS = 100_000
-_growth_tol(ρ) = 8 * eps(typeof(float(_primal_value(first(ρ)))))
+const _POWER_STEPS = 60
+# Newton converges quadratically and a Newton step follows the root, so
+# the root is found to the square root of the float's precision.
+_growth_tol(ρ) = sqrt(eps(typeof(float(_primal_value(first(ρ))))))
 function _settled(Δ, ρ)
     tol = _growth_tol(ρ)
     return all(zip(Δ, ρ)) do (δ, x)
@@ -241,7 +250,7 @@ end
 function _growth_root(::Val{false}, ::Val{false}, lin, gain, at)
     L = _nlags(lin.kernel)
     v = one(_growth_float(lin, gain))
-    ρ = zero(v)
+    ρ = _growth_start(lin, gain, at, v, L)
     for _ in 1:_GROWTH_STEPS
         m, d = _discounted(lin, gain, at, v, ρ, L)
         _solvable(m) || break
@@ -312,32 +321,92 @@ function _lagged(lin, gain, at, v, ρ, L)
     h = exponential_history(v, ρ, L) .* transpose(_history_lags(L))
     return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
 end
+function _applied(lin, gain, at, v, ρ, L)
+    h = exponential_history(v, ρ, L)
+    return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
+end
+
+# An array kernel with a matrix coupling gives `M(ρ)` entry by entry,
+# `γ_i K_ij Σ_l k_{j,l} exp(-ρ l)`, without a step of the recurrence.
+const _ArrayKernel = Union{
+    AbstractVector{<:Real}, PerStratum{<:AbstractMatrix{<:Real}},
+}
+const _DenseMixed = Recurrence{
+    <:_ArrayKernel, <:AbstractMatrix{<:Real}, Tuple{},
+}
+# Stratum `j`'s kernel discounted at `ρ`, and the same weighted by its lags.
+# One exponential, then a running product over the lags.
+function _lag_sums(k::AbstractVector, ρ, j)
+    q = exp(-ρ)
+    e = one(q)
+    w = d = zero(promote_type(typeof(q), eltype(k)))
+    for (l, x) in pairs(k)
+        e *= q
+        w += x * e
+        d += l * x * e
+    end
+    return w, d
+end
+function _lag_sums(k::PerStratum, ρ, j)
+    q = exp(-ρ)
+    e = one(q)
+    w = d = zero(promote_type(typeof(q), eltype(k.x)))
+    for l in axes(k.x, 2)
+        e *= q
+        w += k.x[j, l] * e
+        d += l * k.x[j, l] * e
+    end
+    return w, d
+end
+function _discounted_matrix(
+        lin::_DenseMixed, gain, at, ρ, L::Integer, S::Integer
+    )
+    K = lin.coupling
+    w = [first(_lag_sums(lin.kernel, ρ, j)) for j in 1:S]
+    return [_at(gain, i, at) * K[i, j] * w[j] for i in 1:S, j in 1:S]
+end
+function _lagged(lin::_DenseMixed, gain, at, v, ρ, L)
+    K = lin.coupling
+    d = [last(_lag_sums(lin.kernel, ρ, j)) * v[j] for j in eachindex(v)]
+    return [_at(gain, i, at) * _row_dot(K, i, d) for i in eachindex(v)]
+end
+function _applied(lin::_DenseMixed, gain, at, v, ρ, L)
+    K = lin.coupling
+    w = [first(_lag_sums(lin.kernel, ρ, j)) * v[j] for j in eachindex(v)]
+    return [_at(gain, i, at) * _row_dot(K, i, w) for i in eachindex(v)]
+end
+function _row_dot(K, i, x)
+    s = zero(promote_type(eltype(K), eltype(x)))
+    for j in eachindex(x)
+        s += K[i, j] * x[j]
+    end
+    return s
+end
 
 # The largest eigenvalue of a non-negative matrix whose strata all reach
-# each other, with its right and left vectors, each summing to one. The
-# iteration is on `M + I`, which has the same vectors and converges when
-# `M` cycles.
-function _dominant(M)
-    v, λ = _power(M)
-    u, _ = _power(transpose(M))
-    return λ, v, u
-end
-function _power(M)
+# each other, with its right and left vectors, each summing to one. `M + I`
+# has the same vectors and converges when `M` cycles; squaring it doubles
+# the power each step, so close eigenvalues cost a few more products.
+function _dominant(M, tol = _growth_tol(M))
     S = size(M, 1)
+    B = M + I
     v = fill(one(eltype(M)) / S, S)
-    tol = _growth_tol(v)
     for _ in 1:_POWER_STEPS
-        w = M * v .+ v
-        s = sum(w)
+        s = sum(B)
         _solvable(s) || break
-        w = w ./ s
+        B = B ./ s
+        w = vec(sum(B; dims = 2))
         moved = _largest_change(w, v)
         v = w
-        moved > tol || return v, sum(M * v)
+        if !(moved > tol)
+            u = vec(sum(B; dims = 1))
+            return sum(M * v), v, u ./ sum(u)
+        end
+        B = B * B
     end
-    # No profile: a value that is not positive and finite, or strata that
-    # do not all reach each other.
-    return v .* _nan_like(first(v)), first(v) * _nan_like(first(v))
+    # No vectors: a value that is not positive and finite.
+    nan = v .* _nan_like(first(v))
+    return first(nan), nan, nan
 end
 function _largest_change(w, v)
     c = zero(float(_primal_value(first(v))))
@@ -363,14 +432,30 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
         Δ = log(λ) * λ * dot(u, v) / dot(u, Dv)
         ρ += Δ
         _settled(Δ, ρ) || continue
-        M = map(_primal_value, _discounted_matrix(lin, gain, at, ρ, L, S))
-        v = first(_power(M))
-        Dv = map(_primal_value, _lagged(lin, gain, at, v, ρ, L))
-        J = [M - I -Dv; ones(eltype(M), 1, S) 0]
-        return _primal_value(ρ), v, _inverse(J)
+        # One Newton step on `F` takes the pair from the square root of the
+        # precision to the precision, and the Jacobian is read there.
+        ρ0, v0, Jinv = _eigen_jacobian(lin, gain, at, _primal_value(ρ), L, S)
+        F = vcat(_primal_matrix(lin, gain, at, ρ0, L, S) * v0 .- v0, 0)
+        Δz = Jinv * F
+        ρ1, v1 = ρ0 - Δz[S + 1], v0 .- view(Δz, 1:S)
+        return ρ1, v1, last(_eigen_jacobian(lin, gain, at, ρ1, L, S, v1))
     end
     nan = _nan_like(ρ)
     return nan, fill(nan, S), fill(nan, S + 1, S + 1)
+end
+
+function _primal_matrix(lin, gain, at, ρ, L, S)
+    return map(_primal_value, _discounted_matrix(lin, gain, at, ρ, L, S))
+end
+# The profile at `ρ`, unless given, and the inverse Jacobian of `F` there.
+function _eigen_jacobian(
+        lin, gain, at, ρ, L, S,
+        v = _dominant(_primal_matrix(lin, gain, at, ρ, L, S))[2]
+    )
+    M = _primal_matrix(lin, gain, at, ρ, L, S)
+    Dv = map(_primal_value, _lagged(lin, gain, at, v, ρ, L))
+    J = [M - I -Dv; ones(eltype(M), 1, S) 0]
+    return ρ, v, _inverse(J)
 end
 
 # A matrix that is not finite gives NaN, where a factorisation would throw.
@@ -380,8 +465,7 @@ _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
 # Jacobian held fixed, so only `M(ρ) v` is in the callers' number types.
 function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     S = length(v)
-    h = exponential_history(v, ρ, _nlags(lin.kernel))
-    Mv = exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
+    Mv = _applied(lin, gain, at, v, ρ, _nlags(lin.kernel))
     Δ = Jinv * vcat(Mv .- v, zero(eltype(Mv)))
     return (; rate = ρ - Δ[S + 1], profile = v .- view(Δ, 1:S))
 end
@@ -390,5 +474,6 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     ρ = float(rate) * one(_growth_float(lin))
     S = _growth_strata(lin)
     M = _discounted_matrix(lin, true, at, ρ, _nlags(lin.kernel), S)
-    return inv(last(_power(M)))
+    # No Newton step follows, so the eigenvalue is found to the precision.
+    return inv(first(_dominant(M, 8 * _growth_tol(M)^2)))
 end
