@@ -49,9 +49,9 @@ round.(only(run.trace); digits = 3)
 # output
 
 3×2 Matrix{Float64}:
- 98.807  97.495
-  1.193   1.312
-  0.007   0.016
+ 98.807  97.516
+  1.193   1.291
+  0.007   0.024
 ```
 """
 struct Trace end

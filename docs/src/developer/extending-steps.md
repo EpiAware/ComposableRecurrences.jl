@@ -71,7 +71,9 @@ gradient(loss, AutoMooncake(; config = nothing), [0.5, 1.0]) ≈
 A step that reads every stratum at once, such as one that takes a mean over strata or calls a library on the whole vector, has no pure form yet.
 It is written with the roles API instead: a [`forward!`](@ref ComposableRecurrences.forward!) method that updates whole vectors in place, and an optional [`pullback!`](@ref ComposableRecurrences.pullback!).
 Couplings use the same two functions ([Couplings](@ref extending-coupling)).
-This is the advanced route: such a modifier runs on host arrays only, makes the strata wait for each other at every step, so [`Threaded`](@ref ComposableRecurrences.Threaded) gains less, and takes the rule only with a `pullback!` or when declared [linear](@ref ComposableRecurrences.islinear).
+This is the advanced route.
+Such a modifier runs on host arrays only, and makes the strata wait for each other at every step, so [`Threaded`](@ref ComposableRecurrences.Threaded) gains less.
+It takes the rule only with a `pullback!` or when declared [linear](@ref ComposableRecurrences.islinear).
 Without either, the whole operator takes plain AD.
 
 The role is the second argument of `forward!` and the third of `pullback!`.

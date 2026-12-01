@@ -13,9 +13,9 @@ A modifier that acts on each stratum, or each group of strata, is four pure func
 | [`step_pullback(m, θ, v, s, v̄′, s̄′)`](@ref ComposableRecurrences.step_pullback) | the cotangents `(v̄, s̄, θ̄)`; the forward-mode pass without a method |
 | [`trace(m, θ, v, s, v′, s′)`](@ref ComposableRecurrences.trace) | the values to record, as a tuple; the state after the step without a method |
 
-`θ` is a named tuple of the modifier's fields, each parameter read at the stratum, or group, and time.
-`init` gets `θ` read at the call's first time, its `start`, and the stratum's history as a vector.
-`v` and `s` are scalars, tuples for a modifier with [`blocks`](@ref ComposableRecurrences.blocks), and `s` is `nothing` for a modifier declared [`isstateless`](@ref ComposableRecurrences.isstateless).
+The parameters `θ` are a named tuple of the modifier's fields, each parameter read at the stratum, or group, and time.
+The method `init` gets `θ` read at the call's first time, its `start`, and the stratum's history as a vector.
+The value `v` and the state `s` are scalars, tuples for a modifier with [`blocks`](@ref ComposableRecurrences.blocks), and `s` is `nothing` for a modifier declared [`isstateless`](@ref ComposableRecurrences.isstateless).
 `θ̄` is a named tuple of the parameters' cotangents, named as in `θ`.
 Every argument after the modifier is untyped: a call with a modifier whose `step` types them is an error.
 The operator runs these functions in every loop, so the type needs no `forward!`.
@@ -69,7 +69,8 @@ The test also checks that the rule finds any `pullback!` the type has.
 The optional checks are `:nstate`, `:stateless`, `:pullback` and `:step`.
 The `:nstate` check compares the state length with `nstate`, and the `:stateless` check asks that a modifier declared `isstateless` leaves its state unchanged.
 The `:pullback` check compares the pullback the rule takes for `Step()` or `Pressure()` with the ForwardDiff Jacobian of the step on the same inputs.
-The `:step` check asks that each `step`, `init`, `step_pullback` and `trace` method takes its arguments after the modifier untyped, that the step's result type is inferred and that it reads its parameters from `θ`, and compares its `step_pullback` with the forward-mode pass.
+The `:step` check asks that each `step`, `init`, `step_pullback` and `trace` method takes its arguments after the modifier untyped.
+It also asks that the step's result type is inferred and that the step reads its parameters from `θ`, and it compares the `step_pullback` with the forward-mode pass.
 
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by automatic differentiation instead of its [rule](@ref adjoints-backends), so its gradient checks the rule's and timing both compares their cost.
 

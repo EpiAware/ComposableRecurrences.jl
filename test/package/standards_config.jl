@@ -152,7 +152,7 @@ const ONE_HOME = (
         ("The two placements give the same run",),
     ),
     "extending-roles" => (
-        "docs/src/developer/extending-api.md",
+        "docs/src/developer/extending-steps.md",
         ("is the second argument of `forward!` and the third of `pullback!`",),
     ),
     "explanation-step" => (
@@ -173,7 +173,7 @@ const ONE_HOME = (
     ),
     "explanation-delays" => (
         "docs/src/explanation/shapes-and-couplings.md",
-        ("masses of `step` units summed",),
+        ("masses of `width` units summed",),
     ),
     "explanation-depletion-forms" => (
         "docs/src/explanation/modifiers.md",

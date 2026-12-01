@@ -29,7 +29,8 @@ A modifier whose state never changes records nothing, and declares so with `isst
 
 ## [A trace of its own](@id extending-trace-own)
 
-The method `trace` is a pure function of one stratum at one step, as `step` is: of the parameters `θ`, the value and state before the step, `v` and `s`, and after it, `v′` and `s′`.
+The method `trace` is a pure function of one stratum at one step, as `step` is.
+Its arguments are the parameters `θ`, the value and state before the step, `v` and `s`, and the value and state after it, `v′` and `s′`.
 It returns the values to record as a tuple.
 
 The smoothing modifier records its smoothed value and what it leaves of the value it receives,

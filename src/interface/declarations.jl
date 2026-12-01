@@ -49,8 +49,14 @@ The optional `pullback` component checks the pullback of a modifier's or a
 depletion form's `Step()`, or a coupling's `Pressure()`, against the
 Jacobian ``J`` of the forward step from `ForwardDiff`: for a fixed
 cotangent ``\\bar o`` of the outputs it compares the cotangents of the
-type's float parameters and the role's inputs with ``J^\\top \\bar o`` at
-`rtol = 1e-8`.
+type's float parameters ``\\theta`` and the role's inputs ``u``,
+
+```math
+(\\bar\\theta, \\bar u) = J^\\top \\bar o, \\qquad
+J = \\frac{\\partial o}{\\partial (\\theta, u)},
+```
+
+at `rtol = 1e-8`.
 It passes any other role and a type the rule does not take.
 
 The optional `step` component checks a modifier or depletion form written
