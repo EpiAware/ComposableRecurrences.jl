@@ -63,8 +63,9 @@ where ``x_{k,l}(\tau)`` is the weight of the kernel `TimeVarying(x,
 Primary())`, the sum runs over all of the kernel's lags, and a total that
 is at most `eps` is replaced by `eps`, so a cohort whose weights are all
 zero keeps weights of zero.
-A total that is not finite is kept, so that cohort's weights are not
-finite either.
+A total that is not finite is kept: a `NaN` total gives that cohort
+weights of `NaN`, and an infinite one gives zero for its finite entries
+and `NaN` for its infinite ones.
 Every lag of each cohort enters its total, so for ``n`` cohorts and ``L``
 lags a `TimeVarying(h)` argument needs the times up to ``n + L - 1`` in a
 [`Convolution`](@ref) and ``n + L`` in a [`Recurrence`](@ref).
