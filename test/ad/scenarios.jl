@@ -31,35 +31,15 @@ end
     CR = ComposableRecurrences
     L, T = 4, 9
     primary = CR.Primary()
-    table(F) = CR.Increments(TimeVarying(F, primary))
+    # A table's increments, and a kernel computed entry by entry.
+    table(θ) = CR.Increments(TimeVarying(reshape(θ, L, T), primary))
     walked(θ) = CR.Derived(*, θ[1:L], TimeVarying(θ[(L + 1):(2L + T)]))
+    kernel(x) = TimeVarying(CR.Normalised(x), primary)
     losses = (
-        # The table's increments read as the cohorts are walked.
-        θ -> sum(
-            sin, Convolution(
-                TimeVarying(CR.Normalised(table(reshape(θ, L, T))), primary)
-            )(1:T)
-        ),
-        # The same through the transpose.
-        θ -> sum(
-            sin, transpose(
-                Convolution(
-                    TimeVarying(CR.Normalised(table(reshape(θ, L, T))), primary)
-                )
-            )(1:T)
-        ),
-        # A kernel computed entry by entry.
-        θ -> sum(
-            sin, Convolution(
-                TimeVarying(CR.Normalised(walked(θ)), primary)
-            )(1:T)
-        ),
-        # The weights as an array.
-        θ -> sum(
-            sin, CR.kernel_weights(
-                TimeVarying(CR.Normalised(table(reshape(θ, L, T))), primary), T
-            )
-        ),
+        θ -> sum(sin, Convolution(kernel(table(θ)))(1:T)),
+        θ -> sum(sin, transpose(Convolution(kernel(table(θ))))(1:T)),
+        θ -> sum(sin, Convolution(kernel(walked(θ)))(1:T)),
+        θ -> sum(sin, CR.kernel_weights(kernel(table(θ)), T)),
     )
     θ = vec([0.1 * l + 0.02 * sin(t + l) for l in 1:L, t in 1:T])
     @testset "loss $i" for (i, loss) in enumerate(losses)
