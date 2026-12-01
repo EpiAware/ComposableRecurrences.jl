@@ -630,6 +630,28 @@ function _forward_sum(w, θ)
     return sum(WS[:, 2:end] .* y)
 end
 
+# The delay mass from a table of its cumulative distribution, its
+# increments over their total, read forward from each onset with the series
+# held at its last value, and the same per stratum without the total.
+function _anchor_table(w, θ)
+    F, X = _unpack(θ, (L, T), (S, T))
+    primary = ComposableRecurrences.Primary()
+    pmf = ComposableRecurrences.Normalised(
+        ComposableRecurrences.Increments(TimeVarying(F, primary))
+    )
+    c = Convolution(TimeVarying(pmf, primary))
+    y = w(transpose(c))(X; tail = repeat(X[:, end], 1, L - 1), start = 2)
+    return sum(WS[:, 2:end] .* y)
+end
+function _increments_table(w, θ)
+    F, X = _unpack(θ, (S, L, T), (S, T))
+    primary = ComposableRecurrences.Primary()
+    inc = ComposableRecurrences.Increments(TimeVarying(F, primary))
+    y = w(Convolution(TimeVarying(inc, primary)))(X)
+    return sum(WS .* y)
+end
+const CDF0 = [0.1 * l + 0.02 * sin(t + l) for l in 1:L, t in 1:T]
+
 # Kernels as vectors of columns of different lengths, cut from the flat
 # values `v`: column `τ` has `ns[τ]` entries.
 function _columns(v, ns)
@@ -1866,6 +1888,14 @@ const _SCENARIOS = [
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR),
     ),
     (
+        "Convolution transpose of normalised increments of a table",
+        _anchor_table, () -> _flat(CDF0, 1 .+ LOGR),
+    ),
+    (
+        "Convolution increments of a table per stratum", _increments_table,
+        () -> _flat(repeat(reshape(CDF0, 1, L, T), S), 1 .+ LOGR),
+    ),
+    (
         "Recurrence ragged Primary kernel", _primary_ragged,
         () -> _flat(
             [G0[i] * (1 + 0.1 * cos(τ)) for τ in 1:T for i in 1:NS_CYCLE[τ]],
@@ -2370,6 +2400,12 @@ const _PROBES = Dict{Symbol, Function}(
     :number_history => () -> _accepts(
         () -> Recurrence([0.5])(ones(2); history = 1.0)
     ),
+    # A lag map over a kernel's weights held as a table.
+    :table_lag_map => () -> _accepts(
+        () -> ComposableRecurrences.Increments(
+            TimeVarying(ones(2, 2), ComposableRecurrences.Primary())
+        )
+    ),
     # Delays on lags of a width other than one unit.
     :delay_step => () -> _accepts(
         () -> Convolution(Poisson(1.0); lags = 2, step = 2)
@@ -2390,6 +2426,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence one-lag scan with a number as its history" =>
         (:number_history,),
     "Convolution with a number as its history" => (:number_history,),
+    "Convolution transpose of normalised increments of a table" =>
+        (:table_lag_map,),
+    "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
@@ -3322,6 +3361,12 @@ const REACTANT_BROKEN = Dict(
         "Convolution Poisson delay distribution on a step of two units",
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
+    ],
+    # A kernel's weights held as a table are read as real numbers, which a
+    # traced number is not.
+    "a table of a kernel's weights from traced values" => [
+        "Convolution transpose of normalised increments of a table",
+        "Convolution increments of a table per stratum",
     ],
     # `growth_rate` takes `Real` arguments, and its Newton solve stops on a
     # comparison of values, which a trace cannot drive.
