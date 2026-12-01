@@ -3584,21 +3584,31 @@ scenarios expected to fail on a backend, by backend name.
 `Reactant` lists the scenarios that do not run under Reactant, forward or
 reverse; `test/reactant/` reads it. `Enzyme reverse` lists the scenario
 whose modifier is chosen at run time, and its twin, which fail there with an
-upstream bug.
+upstream bug, and, when Julia 1.13 runs with code coverage, the twin of the
+two draws with a share flow between them, which fails with another.
 """
 function backend_broken_scenarios()
+    # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it is
+    # put in a tuple passed to another call, an upstream bug.
+    enzyme = [
+        "Recurrence modifier chosen at run time",
+        "NoAdjoint Recurrence modifier chosen at run time",
+    ]
+    # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
+    # out of a constant, and Enzyme's type analysis rejects the one-byte
+    # read of the share's flag beside the constant's floats, an upstream
+    # bug. Plain AD of the operator compiles that copy; the rule's path
+    # does not.
+    twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
+    _coverage() && VERSION >= v"1.13" && push!(enzyme, twin)
     return Dict(
         "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
-        # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it
-        # is put in a tuple passed to another call, an upstream bug.
-        "Enzyme reverse" => Set(
-            [
-                "Recurrence modifier chosen at run time",
-                "NoAdjoint Recurrence modifier chosen at run time",
-            ]
-        ),
+        "Enzyme reverse" => Set(enzyme),
     )
 end
+# Whether this process runs with code coverage, read at each call: a
+# precompiled constant would hold the flag of the process that compiled it.
+_coverage() = Base.JLOptions().code_coverage != 0
 
 # The scenarios that do not compile, or compile to wrong values, under
 # Reactant, forward and reverse, by cause (see test/reactant/RESULTS.md).
