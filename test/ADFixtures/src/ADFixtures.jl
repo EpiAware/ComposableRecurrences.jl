@@ -2578,6 +2578,17 @@ const _PROBES = Dict{Symbol, Function}(
     :number_history => () -> _accepts(
         () -> Recurrence([0.5])(ones(2); history = 1.0)
     ),
+    # The terms of a kernel computed from coefficients.
+    :computed_terms => () -> _accepts(
+        () -> ComposableRecurrences.contributions(
+            Convolution(
+                TimeVarying(
+                    1 - ComposableRecurrences.Survival([0.5, 0.5]),
+                    ComposableRecurrences.Primary()
+                )
+            ), ones(2)
+        )
+    ),
     # A lag map over a kernel's weights held as a table.
     :table_lag_map => () -> _accepts(
         () -> ComposableRecurrences.Increments(
@@ -2706,7 +2717,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Kernel weights of a survival against a delay and calendar hazard" =>
         (:Survival, :_KernelWeights),
     "Convolution lag contributions of a kernel from a calendar hazard" =>
-        (:Survival, :_cover_times),
+        (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),

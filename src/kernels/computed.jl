@@ -299,7 +299,7 @@ end
 function _contributions(
         c::_ComputedConvolution, route, x; stop = nothing, kwargs...
     )
-    last = stop === nothing ? _extent(x) : Int(stop)
+    last = stop === nothing ? _extent(x) : stop
     weights = _reroute(route, _KernelWeights(c.kernel, last))
     K = adjoint_call(weights, min(last, _extent(x)))
     dense = Convolution(_dense_kernel(_cover_times(K, last)))
@@ -438,10 +438,8 @@ function kernel_weights(
         kernel::_ComputedKernel, n::Integer;
         stop::Union{Nothing, Integer} = nothing
     )
-    return adjoint_call(_KernelWeights(kernel, _stop_time(stop)), Int(n))
+    return adjoint_call(_KernelWeights(kernel, stop), Int(n))
 end
-_stop_time(::Nothing) = nothing
-_stop_time(stop::Integer) = Int(stop)
 
 # `kernel_weights` routes through the rules as an operator of its own.
 # `stop` is the last time a weight may land, or `nothing` for every weight.
@@ -449,8 +447,11 @@ struct _KernelWeights{K <: _ComputedKernel, T <: Union{Nothing, Int}} <:
     AbstractOperator
     kernel::K
     stop::T
+    function _KernelWeights(kernel::K, stop = nothing) where {K}
+        last = stop === nothing ? nothing : Int(stop)
+        return new{K, typeof(last)}(kernel, last)
+    end
 end
-_KernelWeights(kernel) = _KernelWeights(kernel, nothing)
 uses_adjoint(op::_KernelWeights, ::Run) = _derived_local(op.kernel)
 # Its only argument is the number of cohorts, so whether it runs on a device
 # follows its coefficients.
@@ -461,9 +462,10 @@ function _device_gate(op::_KernelWeights, n)
 end
 # Every weight of the cohorts `1:n` lands by this time, unless the weights
 # stop sooner.
-_last_time(op::_KernelWeights, n) = _capped(op.stop, n + _nlags(op.kernel) - 1)
-_capped(::Nothing, last) = last
-_capped(stop::Int, last) = min(stop, last)
+function _last_time(op::_KernelWeights, n)
+    full = n + _nlags(op.kernel) - 1
+    return op.stop === nothing ? full : min(op.stop, full)
+end
 function _run_forward(op::_KernelWeights, n)
     K, sc = _weights_walk(op, n, Val(true))
     return K, (; n, sc)

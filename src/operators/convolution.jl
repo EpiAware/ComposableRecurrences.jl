@@ -1398,8 +1398,8 @@ with ``n`` the length of `x`, and a term whose output time ``s + l`` is
 after `stop` is zero.
 `stop = n + L - 1` gives every term of the inputs from `start`.
 
-A kernel computed from coefficients reads them at the times up to `stop`
-only.
+A kernel computed from coefficients needs them only up to `stop`, which
+is the length of `x` when left out; terms that land later are zero.
 
 # Arguments
 - `c`: the convolution, or its [`ComposableRecurrences.NoAdjoint`](@ref).
