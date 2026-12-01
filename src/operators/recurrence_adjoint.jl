@@ -7,11 +7,31 @@
 # `grads` is `(; piece, y, args)`, with `args` mirroring
 # `(gain, add, history, states, start, stop)`.
 function pullback!(grads, r::Recurrence, ::Run, c)
+    _check_rule(r)
     ḡain, ādd, h̄, s̄0 = grads.args
     _reverse!(c, grads.y, grads.piece, ḡain, ādd, h̄, s̄0, nothing)
     return nothing
 end
+# The rule is for a recurrence whose parts all take it. A call routes any
+# other to plain AD, so this is reached only by calling the rule directly,
+# and says which part has no pullback rather than failing inside a step.
+_check_rule(r::Recurrence) = uses_adjoint(r, Run()) || _no_rule(r)
+@noinline function _no_rule(r::Recurrence)
+    C = r.coupling
+    C_why = _primary_adjoint(C) === :none ? (_part_why(C),) : ()
+    whys = (
+        _no_adjoint_kernel(r.kernel)..., C_why...,
+        _no_adjoint(r.modifiers...)...,
+    )
+    throw(
+        ArgumentError(
+            "this Recurrence does not take the rule, so it is " *
+                "differentiated by plain AD: " * join(unique(whys), "; ")
+        )
+    )
+end
 function pullback!(grads, w::_WithState, ::Run, c)
+    _check_rule(w.r)
     Ȳ, st̄ = grads.y
     ḡain, ādd, h̄, s̄0 = grads.args
     _reverse!(c, Ȳ, cotangent(grads.piece, :r), ḡain, ādd, h̄, s̄0, st̄)

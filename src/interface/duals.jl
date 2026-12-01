@@ -115,9 +115,6 @@ end
     return _contract(first(y), first(ȳ), j, G) +
         _contract(Base.tail(y), Base.tail(ȳ), j, G)
 end
-@inline function _contract(y::NamedTuple, ȳ, j, ::Type{G}) where {G}
-    return _contract(values(y), values(ȳ), j, G)
-end
 
 # The cotangent of `x`, shaped as `x`, of the pure function `f` at `x` for
 # the cotangent `ȳ` of its output, which is shaped as the output. `x` and
@@ -127,7 +124,6 @@ end
     xs = promote(_flat(x)...)
     return first(_shaped(x, _dual_grads(f, x, ȳ, xs)))
 end
-@inline _dual_grads(f::F, x, ȳ, ::Tuple{}) where {F} = ()
 @inline function _dual_grads(
         f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}
     ) where {F, T, M}
@@ -136,22 +132,33 @@ end
     g = _dual_pass(f, x, ȳ, xs, Val(_DUAL_CHUNK), 0)
     for o in _DUAL_CHUNK:_DUAL_CHUNK:(N - 1)
         h = _dual_pass(f, x, ȳ, xs, Val(_DUAL_CHUNK), o)
-        g = ntuple(i -> ifelse(i > o, h[i], g[i]), Val(N))
+        g = _from_pass(g, h, o)
     end
     return g
 end
+# The cotangents `g` with those after leaf `o` taken from the pass `h`.
+@inline function _from_pass(g::NTuple{N, Any}, h::NTuple{N, Any}, o) where {N}
+    return ntuple(i -> ifelse(i > o, h[i], g[i]), Val(N))
+end
 # One pass of width `W` that seeds leaves `o + 1` to `o + W`; the cotangents
-# of the other leaves come back zero.
+# of the other leaves come back zero. The tag reaches the closures as a
+# static parameter: a closure that captures a type as a value does not infer
+# it on Julia 1.11.
 @inline function _dual_pass(
-        f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}, ::Val{W}, o
-    ) where {F, T, M, W}
-    N = M + 1
+        f::F, x, ȳ, xs::Tuple{T, Vararg{T}}, w::Val, o
+    ) where {F, T}
     G = typeof(ForwardDiff.Tag(_StepTag(), T))
-    xd = ntuple(i -> Dual{G}(xs[i], _unit(T, i - o, Val(W))), Val(N))
+    return _dual_pass(G, f, x, ȳ, xs, w, o)
+end
+@inline function _dual_pass(
+        ::Type{G}, f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}, ::Val{W}, o
+    ) where {G, F, T, M, W}
+    N = Val(M + 1)
+    xd = ntuple(i -> Dual{G}(xs[i], _unit(T, i - o, Val(W))), N)
     y = f(first(_unflat(x, xd)))
-    return ntuple(Val(N)) do i
+    z = zero(T) * zero(_cotangent_type(ȳ))
+    return ntuple(N) do i
         j = i - o
-        z = zero(T) * zero(_cotangent_type(ȳ))
         (1 <= j <= W) ? z + _contract(y, ȳ, j, G) : z
     end
 end
@@ -164,7 +171,6 @@ function _cotangent_type(ȳ::Tuple)
         _cotangent_type(first(ȳ)), _cotangent_type(Base.tail(ȳ))
     )
 end
-_cotangent_type(ȳ::NamedTuple) = _cotangent_type(values(ȳ))
 
 # == A map's local derivative ==
 

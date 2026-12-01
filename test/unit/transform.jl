@@ -330,6 +330,9 @@ end
     xs = CR._transform_seeds((0.3, 2.0))
     @test ForwardDiff.value.(xs) == (0.3, 2.0)
     @test CR._transform_partials(xs[1] * xs[2], Val(2)) == (2.0, 0.3)
+    # A map that is constant in its arguments has zero derivatives.
+    @test CR._forward_value_and_derivative((v, a) -> 4.0, (0.3, 2.0)) ==
+        (4.0, (0.0, 0.0))
     θ̄ = (Ref(0.0), Ref(0.0))
     θ̄s = CR._theta_grads(∂θ, 2.0)
     @test CR._add_theta!((; θ = θ̄), m, θ̄s, 1, 1) === nothing
