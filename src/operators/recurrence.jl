@@ -909,7 +909,15 @@ function _pad_front(x, m)
     z = fill!(similar(x, _with_times(x, m)...), zero(eltype(x)))
     return cat(z, x; dims = ndims(x))
 end
-# `x` into the times after the first `o` of `out`, entry by entry.
+# `x` into the times after the first `o` of `out`: one contiguous copy
+# between arrays with time last, else entry by entry.
+function _copy_times!(out::Array{T, N}, x::Array{T, N}, o) where {T, N}
+    size(x)[1:(N - 1)] == size(out)[1:(N - 1)] || throw(
+        DimensionMismatch("cannot join $(size(x)) into $(size(out)) along time")
+    )
+    copyto!(out, o * stride(out, N) + 1, x, 1, length(x))
+    return out
+end
 function _copy_times!(out::AbstractVector, x::AbstractVector, o)
     for (j, v) in enumerate(x)
         out[o + j] = v
