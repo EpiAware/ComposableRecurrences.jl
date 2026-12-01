@@ -107,9 +107,15 @@ end
 _draws_from(m, x) = x isa AbstractFloat
 function _forward_ok(m, ::Step, args, kwargs)
     v, s = float(copy(args[1])), float(copy(args[2]))
-    out = _run_step!(m, v, s, args[3])
+    out = _forward_step!(m, v, s, args[3])
     return out === nothing && length(v) == length(args[1]) &&
         length(s) == length(args[2])
+end
+# A whole-step modifier's own `forward!`, called directly so that a value
+# it returns fails the check.
+function _forward_step!(m, v, s, x)
+    direct = !_draws_from(m, x) && _whole_step(m) && _has_whole_step(m)
+    return direct ? forward!(m, Step(), v, s, x) : _run_step!(m, v, s, x)
 end
 function _forward_ok(m, ::Init, args, kwargs)
     s = float(copy(args[1]))
@@ -124,7 +130,9 @@ end
 # state as they were.
 function _forward_ok(m, ::Trace, args, kwargs)
     r, ins = float(copy(args[1])), map(_snapshot, args[2:end])
-    out = _trace!(r, m, args[2:end]...)
+    direct = _whole_step(m) && _has_whole_trace(m)
+    out = direct ? forward!(m, Trace(), r, args[2:end]...) :
+        _trace!(r, m, args[2:end]...)
     return out === nothing && map(_snapshot, args[2:end]) == ins &&
         all(isfinite, r)
 end
@@ -174,8 +182,9 @@ function _nstate_ok(m, ::Step, args)
     S = length(v)
     n = nstate(m, S)
     length(s) == n || return false
+    blocks(m) === (1, 1) && n != S && return false
     _run_step!(m, v, s, args[3])
-    return length(s) == n && (blocks(m) !== (1, 1) || n == S)
+    return length(s) == n
 end
 
 # == The stateless component ==
@@ -381,8 +390,11 @@ end
 _zero_mirror(x::Diagonal{<:AbstractFloat}) = (; diag = zero(x.diag))
 _zero_mirror(::_Leafless) = nothing
 _zero_mirror(x::Union{Tuple, NamedTuple}) = map(_zero_mirror, x)
-function _zero_mirror(x)
-    isstructtype(typeof(x)) || return nothing
-    names = fieldnames(typeof(x))
-    return NamedTuple{names}(map(n -> _zero_mirror(getfield(x, n)), names))
+# Unrolled field by field, so the mirror's type is concrete, as an AD
+# backend's is.
+@generated function _zero_mirror(x)
+    isstructtype(x) || return :(nothing)
+    names = fieldnames(x)
+    vals = map(n -> :(_zero_mirror(getfield(x, $(QuoteNode(n))))), names)
+    return :(NamedTuple{$names}(($(vals...),)))
 end

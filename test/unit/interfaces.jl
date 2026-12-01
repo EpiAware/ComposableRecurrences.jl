@@ -141,7 +141,9 @@ end
             args = ([1.0, 2.0], [10.0, 20.0], 1)
         ),
     )
-    @test Interfaces.test(CR.PieceInterface, FlooredDepletion, objs; show = false)
+    @test Interfaces.test(
+        CR.PieceInterface, FlooredDepletion, objs; show = false
+    )
     objs = (
         Interfaces.Arguments(;
             piece = Scale(2.0), role = CR.Step(), args = ([1.0, 2.0], [0.0, 0.0], 1)
@@ -277,7 +279,9 @@ end
     # a modifier whose state never changes.
     struct Total end
     CR.step(::Total, θ, v, s) = (v, s + v)
-    obj = Interfaces.Arguments(; piece = Total(), role = CR.Trace(), args = whole)
+    obj = Interfaces.Arguments(;
+        piece = Total(), role = CR.Trace(), args = whole
+    )
     @test Interfaces.test(CR.PieceInterface, Total, (obj,); show = false)
     obj = Interfaces.Arguments(;
         piece = CR.Transform(clamp, 0.0, 1.0), role = CR.Trace(),
@@ -445,11 +449,13 @@ end
     # entries, go to the form's mirror.
     for form in (CR.Hazard(1.0), CR.Floor(1.0), CR.Truncate(), CR.Truncate(0.1))
         names = fieldnames(typeof(form))
-        θ = NamedTuple{(names..., :N)}((map(n -> getfield(form, n), names)..., 100.0))
+        fields = map(n -> getfield(form, n), names)
+        θ = NamedTuple{(names..., :N)}((fields..., 100.0))
         @test CR._draw(form, 3.0, 1.5, 100.0) == CR.step(form, θ, 3.0, 1.5)
         m̄, m̄1, m̄2 = (CR._zero_mirror(form) for _ in 1:3)
         for (v, s, m̄k) in ((2.0, 80.0, m̄1), (3.0, 1.5, m̄2)), x̄ in (m̄, m̄k)
-            CR._form_pullback((; piece = x̄, v = 1.0, s = 0.5), form, v, s, 100.0)
+            ḡ = (; piece = x̄, v = 1.0, s = 0.5)
+            CR._form_pullback(ḡ, form, v, s, 100.0)
         end
         @test CR._mirror_params(m̄, form) ≈
             CR._mirror_params(m̄1, form) + CR._mirror_params(m̄2, form)
@@ -494,9 +500,8 @@ end
     # has no step to run.
     struct NoStep end
     r = Recurrence([0.5, 0.5]; modifiers = (NoStep(),))
-    @test_throws "has neither step(m, θ, v, s) nor forward!(m, Step(), v, s, t)" r(
-        ones(2, 3); history = ones(2, 2)
-    )
+    msg = "has neither step(m, θ, v, s) nor forward!(m, Step(), v, s, t)"
+    @test_throws msg r(ones(2, 3); history = ones(2, 2))
 end
 
 @testitem "Interfaces: the stateless component checks the declaration" begin

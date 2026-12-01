@@ -152,9 +152,13 @@ end
     @test init(m, h) ≈ [97.0, 46.0]
     @test init(CR.Depletion(80.0), h) == [80.0, 80.0]
     @test init(CR.Depletion(PerStratum(N)), h) == N
-    @test_throws DimensionMismatch init(CR.Depletion(PerStratum([1.0, 2.0, 3.0])), h)
-    @test_throws DimensionMismatch init(
-        CR.Depletion(80.0; pools = (S = PerStratum([1.0, 2.0, 3.0]),)), h
+    # A call checks the population and the pools against its strata.
+    call(m) = Recurrence([0.5]; modifiers = (m,))(ones(2, 3); history = h)
+    @test_throws DimensionMismatch call(
+        CR.Depletion(PerStratum([1.0, 2.0, 3.0]))
+    )
+    @test_throws DimensionMismatch call(
+        CR.Depletion(80.0; pools = (S = PerStratum([1.0, 2.0, 3.0]),))
     )
     # A plain array is not a parameter; the starting pool does not vary over
     # time.
@@ -603,9 +607,10 @@ end
     ) ≈ naive(Nt, pool0)
     @test run(CR.Depletion(TimeVarying(Nt[1, :]); pools = (S = 90.0,))) ≈
         naive(repeat(Nt[1:1, :], 2), [90.0, 90.0])
-    # A Derived population, and the default pool is the population at time 1.
+    # A Derived population, and the default pool is the population at the
+    # call's first time.
     grow = Derived((a, b) -> a + b, PerStratum([105.0, 110.0]), TimeVarying(2.0 .* (1:T)))
-    @test run(CR.Depletion(grow)) ≈ naive(Nt, Nt[:, 1])
+    @test run(CR.Depletion(grow)) ≈ naive(Nt, Nt[:, start])
     # An integer population is stored as floats.
     @test CR.Depletion(TimeVarying(1:T)).pieces[1].N.x == float.(1:T)
     @test CR.Depletion(TimeVarying(PerStratum(round.(Int, Nt)))).pieces[1].N.x.x == Nt

@@ -189,6 +189,8 @@ only(run.trace)
 ```
 """
 function trace end
+# The placeholder's, so the method table is not empty (see `_NoModifier`).
+trace(::_NoModifier, θ, v, s, v′, s′) = ()
 
 # == The trace of one stratum or group ==
 
@@ -253,8 +255,9 @@ end
 
 # A modifier's trace at one step into its column `col`: per stratum, per
 # group, or a whole-step modifier's own `forward!`, which defaults to its
-# state after the step.
+# state after the step. A modifier whose state never changes records nothing.
 function _trace!(col, m, v, s, v′, s′, t)
+    isstateless(m) && return nothing
     _whole_step(m) && return _whole_trace!(col, m, v, s, v′, s′, t)
     B = _blocks(m)
     G = _trace_groups(B, length(v))

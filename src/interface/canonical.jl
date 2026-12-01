@@ -167,6 +167,14 @@ CR.step_pullback(Scale(2.0), (; a = 2.0), 3.0, nothing, 1.0, nothing)
 """
 function step_pullback end
 
+# No modifier is of this type: its methods keep the method tables of `init`
+# and of `forward!` and `pullback!` for `Init()` from being empty, which a
+# static analysis of the calls to them reads as an error.
+struct _NoModifier end
+init(::_NoModifier, θ, history) = false
+forward!(::_NoModifier, ::Init, s, history) = nothing
+pullback!(grads, ::_NoModifier, ::Init, s, history) = nothing
+
 # Whether `m` is a pure step, starts its own state, has its own step
 # pullback and records a trace of its own: read from the method tables, so
 # each folds at compile time and a new method invalidates it. A method
