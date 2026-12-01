@@ -1,7 +1,7 @@
 # [Writing new types](@id extending)
 
-A new modifier, coupling or depletion form is a type with a [`forward!`](@ref ComposableRecurrences.forward!) method for each of its roles.
-One modifier built end to end shows each step, and the [pages after this one](@ref extending-next) cover the other cases.
+A new modifier is a type with a [`step`](@ref ComposableRecurrences.step) method, a pure function of one stratum's value and state.
+One modifier built end to end shows each part, and the [pages after this one](@ref extending-next) cover couplings, steps that read every stratum and the other cases.
 
 ```@example extending
 using ComposableRecurrences
@@ -22,30 +22,25 @@ where ``v_t`` is the value it receives, ``v'_t`` the value it passes on and ``s_
 struct Smooth{A}
     a::A
 end
-CR.blocks(::Smooth) = (1, 1)
-function CR.forward!(m::Smooth, ::CR.Init, s, history)
-    H = reshape(history, length(s), :)
-    s .= view(H, :, size(H, 2))
-    return nothing
-end
-function CR.forward!(m::Smooth, ::CR.Step, v, s, t)
-    for k in eachindex(v, s)
-        s[k] = m.a * s[k] + (1 - m.a) * v[k]
-        v[k] = s[k]
-    end
-    return nothing
+CR.init(::Smooth, θ, history) = last(history)
+function CR.step(::Smooth, θ, v, s)
+    s′ = θ.a * s + (1 - θ.a) * v
+    return s′, s′
 end
 nothing # hide
 ```
 
-The second argument of `forward!` is the role, a type with no fields that selects the method by dispatch.
-The role [`Step()`](@ref ComposableRecurrences.Step) computes one step from the values `v`, one per stratum, the state `s` and the time `t`.
-The role [`Init()`](@ref ComposableRecurrences.Init) sets the starting state from the call's history, here its last value.
-Both write in place and return `nothing`.
+The method `step` takes the parameters `θ`, the value `v` and the state `s` of one stratum at one time, and returns the new value and state.
+The parameters `θ` are a named tuple with one entry per field of the type, so `θ.a` is the field `a` read at this stratum and time.
+The method [`init`](@ref ComposableRecurrences.init) returns the starting state from the stratum's history, here its last value; without it the state starts at zero.
 
-The modifier acts on each stratum alone, so it is pointwise.
-It says so with `blocks(::Smooth) = (1, 1)`: one value and one state entry per stratum.
-[Rules for every type](@ref extending-rules) lists what else a `forward!` must respect, such as taking dual numbers.
+The field `a` may be any [parameter](@ref ComposableRecurrences.param), and `step` stays the same: one number, [`PerStratum`](@ref) for one per stratum, [`TimeVarying`](@ref) for one per time, or `TimeVarying(PerStratum(A))` for both.
+A field that is not a parameter, such as an integer or an index vector, reaches `step` unchanged.
+Read parameters from `θ`, not from the modifier, as the gradient is taken in `θ`.
+
+The same method runs in every loop of the package: in order, under [`Threaded()`](@ref ComposableRecurrences.Threaded) and inside a kernel on a device array.
+So it takes its arguments untyped, allocates nothing and writes nothing.
+[Rules for every type](@ref extending-rules) lists what else a step must respect, such as taking dual numbers.
 
 ## [In a model](@id extending-model)
 
@@ -70,70 +65,84 @@ model(a) = Recurrence(
 [argmax(model(a)(fill(1.8, 80); history = seed)) for a in (0.0, 0.5, 0.8)]
 ```
 
-Without a `pullback!`, the model is still differentiable: the operator's [rule](@ref adjoint-routing) differentiates the modifier's step locally with dual numbers.
+The model is differentiable on every [backend](@ref adjoint-backends) with nothing more written.
+In reverse mode the operator's [rule](@ref adjoint-routing) differentiates `step` with one forward-mode pass over `(v, s, θ)` at each stratum and time.
 
 ```@example extending
-using ForwardDiff
+using DifferentiationInterface, ForwardDiff, Mooncake
 
-loss(a) = sum(model(a)(fill(1.8, 80); history = seed))
-ForwardDiff.derivative(loss, 0.5)
+loss(a) = sum(model(a[1])(fill(1.8, 80); history = seed))
+gradient(loss, AutoMooncake(; config = nothing), [0.5]) ≈
+    gradient(loss, AutoForwardDiff(), [0.5])
 ```
 
 ## [Its pullback](@id extending-pullback)
 
-A `pullback!` gives the derivative in closed form instead.
+A [`step_pullback`](@ref ComposableRecurrences.step_pullback) gives the derivative in closed form instead.
+It is optional, and worth writing only where it is measurably faster than the forward-mode pass.
 The new value and state are both ``s'``, so their cotangents add:
 
 ```math
 \bar g = \bar v' + \bar s', \qquad
 \bar v = (1 - a) \, \bar g, \qquad
 \bar s = a \, \bar g, \qquad
-\bar a \mathrel{+}= (s - v) \, \bar g,
+\bar a = (s - v) \, \bar g,
 ```
 
 where a bar marks a cotangent, ``\bar g`` is the summed cotangent and ``s`` is the state before the step.
 
-A `pullback!` takes the named tuple `grads` first, then the same arguments as `forward!`.
-Its entries `grads.v` and `grads.s` hold the cotangents of the new value and state, and the method overwrites them with those of the old.
-The entry `grads.piece` holds the cotangents of the type's own fields.
-The function [`cotangent`](@ref ComposableRecurrences.cotangent) reads the entry of the field `a`, and [`add_cotangent!`](@ref ComposableRecurrences.add_cotangent!) adds to it.
-The `Init` pullback adds the state's cotangent into the last column of the history.
+The method takes the arguments of `step`, then the cotangents of the new value and state.
+It returns the cotangents of the old value and state, and a named tuple of the cotangents of the parameters, named as in `θ`.
 
 ```@example extending
-function CR.pullback!(grads, m::Smooth, ::CR.Step, v, s, t)
-    v̄, s̄ = grads.v, grads.s
-    for k in eachindex(v, s)
-        ḡ = v̄[k] + s̄[k]
-        ā = (s[k] - v[k]) * ḡ
-        CR.add_cotangent!(CR.cotangent(grads.piece, :a), ā)
-        v̄[k], s̄[k] = (1 - m.a) * ḡ, m.a * ḡ
-    end
-    return nothing
-end
-function CR.pullback!(grads, m::Smooth, ::CR.Init, s, history)
-    grads.history === nothing && return nothing
-    H̄ = reshape(grads.history, length(s), :)
-    view(H̄, :, size(H̄, 2)) .+= grads.s
-    return nothing
+function CR.step_pullback(::Smooth, θ, v, s, v̄′, s̄′)
+    ḡ = v̄′ + s̄′
+    return (1 - θ.a) * ḡ, θ.a * ḡ, (; a = (s - v) * ḡ)
 end
 
-grads = (; piece = (; a = Ref(0.0)), v = [1.0], s = [0.5])
-CR.pullback!(grads, Smooth(0.5), CR.Step(), [2.0], [1.0], 1)
-(grads.v, grads.s, grads.piece.a[])
+CR.step_pullback(Smooth(0.5), (; a = 0.5), 2.0, 1.0, 1.0, 0.5)
 ```
 
-[Parameters and gradients](@ref extending-parameters) gives the layout of `grads.piece` for every kind of field.
+## [A step on a group of strata](@id extending-group-step)
+
+A modifier that mixes a fixed number of strata declares its shape with [`blocks`](@ref ComposableRecurrences.blocks), and its `step` takes the group's values and state as tuples.
+This one moves a share ``a`` of the first value of each pair to the second, and keeps what moved as its state:
+
+```math
+x = a \, v_1, \qquad v'_1 = v_1 - x, \qquad v'_2 = v_2 + x, \qquad s' = x,
+```
+
+where ``v_1`` and ``v_2`` are the pair's values and ``x`` the amount moved.
+
+```@example extending
+struct Shift{A}
+    a::A
+end
+CR.blocks(::Shift) = (2, 1)
+function CR.step(::Shift, θ, v, s)
+    x = θ.a * v[1]
+    return (v[1] - x, v[2] + x), (x,)
+end
+
+r = Recurrence([0.6, 0.4]; modifiers = (Shift(PerStratum([0.1, 0.3])),))
+r(fill(1.1, 4, 3); history = ones(4, 2))
+```
+
+With `blocks` `(2, 1)` the four strata are two groups: strata 1 and 2 are the first values, strata 3 and 4 the second, and each group keeps one state entry.
+A parameter is read at the group, so the `PerStratum` holds one entry per group.
 
 ## [Checking a new type](@id extending-checks)
 
-The test [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) checks `forward!` with one `Arguments` per role, and here also the optional checks in braces; [Checking your type](@ref overview-gradients) lists them all.
+The test [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) checks the modifier with one `Arguments` per role, and here also the optional checks in braces; [Checking your type](@ref overview-gradients) lists them all.
+The `step` check asks that the step's result type is inferred and that `step_pullback` agrees with the forward-mode pass.
+It also fails a step that reads a parameter from the modifier's own fields instead of `θ`, whose gradient would be silently zero.
 
 ```@example extending
 using Interfaces: Interfaces, Arguments
 
-m = Smooth(0.3)
+m = Smooth(PerStratum([0.3, 0.6]))
 Interfaces.test(
-    CR.PieceInterface{(:pointwise, :nstate, :pullback)}, Smooth,
+    CR.PieceInterface{(:pointwise, :nstate, :pullback, :step)}, Smooth,
     [
         Arguments(; piece = m, role = CR.Init(), args = (zeros(2), ones(2, 3))),
         Arguments(;
@@ -144,17 +153,22 @@ Interfaces.test(
 ```
 
 Last, compare a reverse-mode gradient through the operator with its [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) twin, which takes plain automatic differentiation (AD) of the operator's code.
-Use Mooncake or Enzyme, and a loss that changes with every parameter, as forward-mode [backends](@ref adjoint-backends) never take the rule.
+Use Mooncake or Enzyme, and a loss that changes with every parameter, as forward-mode backends never take the rule.
 
 ```@example extending
-using DifferentiationInterface, Mooncake
-
 smooth(a) = Recurrence([0.5, 0.5]; modifiers = (Smooth(a[1]),))
 abs2_loss(op) = a -> sum(abs2, op(a)(fill(1.2, 30); history = [1.0, 2.0]))
 backend = AutoMooncake(; config = nothing)
 gradient(abs2_loss(smooth), backend, [0.3]) ≈
     gradient(abs2_loss(CR.NoAdjoint ∘ smooth), backend, [0.3])
 ```
+
+## [Steps that read every stratum](@id extending-every-stratum)
+
+A step that cannot be written per stratum or per group, such as one that calls a library on the whole vector, adds a [`forward!`](@ref ComposableRecurrences.forward!) method for the role [`Step()`](@ref ComposableRecurrences.Step) instead.
+It updates the values `v` and the state `s` in place, runs on host arrays, and takes the rule when it has a [`pullback!`](@ref ComposableRecurrences.pullback!) or is declared [linear](@ref ComposableRecurrences.islinear).
+Without either, the whole operator takes plain AD.
+[Steps across strata](@ref extending-steps) builds one.
 
 ## [Where next](@id extending-next)
 

@@ -15,7 +15,7 @@ Each operator call is differentiated in one of two ways:
 A call takes the rule when [`uses_adjoint(op, Run())`](@ref ComposableRecurrences.uses_adjoint) is `true` and every float it holds is a `Float16`, `Float32` or `Float64`.
 These floats may sit in an `Array`, a view or reshape of one, a sparse matrix or a `Diagonal`.
 Dual numbers, tracked values, `BigFloat`, abstractly typed fields and other array types take plain AD.
-The choice between the rule and plain AD depends only on these types, except for two checks described below: whether the local step can rebuild each component, and the number of [strata](@ref explanation-step).
+The choice between the rule and plain AD depends only on these types.
 
 The rule of a [`Recurrence`](@ref) calls the [`pullback!`](@ref ComposableRecurrences.pullback!) of its coupling and modifiers.
 It runs [the step](@ref explanation-step) backwards in time, with the symbols defined there.
@@ -37,80 +37,54 @@ where ``s_t`` is the modifiers' state and ``M^{*}_t`` their `pullback!` methods 
 The coupling's `pullback!` for [`Pressure()`](@ref ComposableRecurrences.Pressure) gives ``\bar p_t`` and ``\bar K_t``.
 The last line is for a kernel shared by every stratum.
 `uses_adjoint` finds a component's `pullback!` from its methods, so writing the method is enough; a method of `uses_adjoint` overrides it.
-A component without one is differentiated inside the rule with a local ForwardDiff step where that is cheap; otherwise the whole operator takes plain AD.
+A user component takes the rule in one of two ways.
 
-| Component without a `pullback!` | Rule or plain AD |
+| Component | Takes the rule |
 |---|---|
-| pointwise modifier or depletion form with only scalar float parameters | rule, local ForwardDiff step |
-| pointwise modifier with `PerStratum`, `TimeVarying` or `TimeVarying(PerStratum(x))` parameters read through [`param`](@ref ComposableRecurrences.param) | rule, local ForwardDiff step |
-| pointwise modifier with other float arrays, or views of them, that its step indexes, at most 24 entries a step | rule, local ForwardDiff step |
-| pointwise modifier with a `Diagonal`, sparse or other structured float array, or a depletion form with any array parameter | plain AD |
-| whole-step modifier (neither pointwise nor blockwise) with float scalars and float arrays, its values, state and parameters at most 24, counting only the entries a step reads for one that reads fewer than its arrays hold | rule, local ForwardDiff step |
-| the same with 25 to 48 | rule on Mooncake; on Enzyme the rule with at least 10 kernel lags per stratum on Julia 1.12 or later, else plain AD |
-| the same with more than 48 | plain AD |
-| blockwise modifier with float scalars and `PerStratum`, `TimeVarying` or `TimeVarying(PerStratum(x))` parameters read through `param` at its group | rule, local ForwardDiff step per group |
-| blockwise modifier with other float arrays | plain AD |
-| coupling with float scalars and float arrays, strata plus scalars and array entries at most 24 | rule, local ForwardDiff step |
-| the same coupling with 25 to 48 | rule on Mooncake; on Enzyme the rule with at least 10 kernel lags per stratum on Julia 1.12 or later, else plain AD |
-| the same coupling with more than 48 | plain AD |
-| coupling with a `Diagonal`, sparse or other structured float array | plain AD |
-| coupling, or whole-step modifier with no state of its own, declared linear with [`islinear`](@ref ComposableRecurrences.islinear) | rule, the matrix its `forward!` gives, built once per call outside the rule |
-| [`Pairwise`](@ref) route coupling | as a coupling, the widest route coupling setting whether the call takes the rule |
-| [`Transform`](@ref ComposableRecurrences.Transform) whose map holds floats | plain AD |
-| component that the local step cannot rebuild from its parameters | plain AD |
+| modifier or depletion form written as a pure [`step`](@ref ComposableRecurrences.step) | always, by its [local derivative](@ref adjoint-local-step) or its [`step_pullback`](@ref ComposableRecurrences.step_pullback) |
+| coupling or modifier written with [`forward!`](@ref ComposableRecurrences.forward!) | with a `pullback!`, or declared [`islinear`](@ref ComposableRecurrences.islinear); otherwise plain AD |
 
-A modifier with a [`Derived`](@ref ComposableRecurrences.Derived) parameter whose map holds floats takes plain AD even with a `pullback!`, as neither reaches those floats.
+A component declared linear runs as the matrix its `forward!` gives, built once per call outside the rule.
+A modifier that sets its starting state with `forward!` for [`Init()`](@ref ComposableRecurrences.Init) needs a `pullback!` for it too, and a call without one takes plain AD.
+
+A modifier with a [`Derived`](@ref ComposableRecurrences.Derived) parameter whose map holds floats takes plain AD, as neither a pullback nor the local derivative reaches those floats.
 An operator whose kernel is a `Derived` with such a map takes plain AD for the same reason.
 
-The [local step](@ref adjoint-local-step) rebuilds a component with dual numbers in place of its float parameters.
-For a coupling or a whole-step modifier, one pass of dual numbers seeds up to 24 inputs.
-Its limit of 24 in the table is therefore one pass per step, and its limit of 48 is two.
-A pointwise modifier's reads take passes of up to 12, so its limit of 24 is two passes.
-The `Recurrence` constructor checks the rebuild once and stores the result in the field `rebuilds`.
-
-The `Recurrence` constructor logs an `@info` when one of these components sends the operator to plain AD, naming the component and the reason.
+The `Recurrence` constructor logs an `@info` when a component sends the operator to plain AD, naming the component and the reason.
 It logs each message once per session, whatever the number types.
-A call sent to plain AD by its number of strata, or by its float or array types, logs nothing.
+A call sent to plain AD by its float or array types logs nothing.
 
-### [What the local step needs](@id adjoint-local-step)
+### [The local derivative of a pure step](@id adjoint-local-step)
 
-#### ForwardDiff
+A pure step maps one stratum's value ``v``, state ``s`` and parameters ``\theta`` to a new value and state.
+The rule's reverse pass needs the product of its Jacobian's transpose with the output cotangents,
 
-The local step needs `using ForwardDiff`, which the package loads only as an [extension](@ref extension-forwarddiff).
-Without it, a call with a component that takes the local step uses plain AD instead, and logs once which component and what to load.
-The gradient is the same, but slower.
-An initial state without its own `pullback!` still throws an `ArgumentError` that says to load ForwardDiff.
+```math
+\big(\bar v,\ \bar s,\ \bar\theta\big) =
+\Big(\frac{\partial (v', s')}{\partial (v, s, \theta)}\Big)^{\top}
+\big(\bar v',\ \bar s'\big),
+```
 
-A `Recurrence` built before ForwardDiff loads stores `nothing` in `rebuilds` and checks its components at each call that takes the rule, so it takes the local step once ForwardDiff is loaded.
+where a bar marks a cotangent and a prime the step's output.
+It takes that product from one evaluation of `step` on dual numbers, each float of ``(v, s, \theta)`` seeded with a partial of its own.
+The parameters are read at the stratum and time before the step, so the pass costs the same for every parameter form.
+Each cotangent goes back to the entry that was read.
+A group step seeds its group's values and state in the same pass, and more than 24 floats take further passes.
 
-#### Types it can rebuild
+#### What it reaches
 
-The local step rebuilds a type with dual numbers through `ConstructionBase.constructorof`, from its fields in order.
-These send the operator to plain AD:
-
-- a float field typed abstractly or as `Float64`;
-- a closure that captures a float;
-- a keyword-only constructor;
-- a constructor that changes its arguments.
-
-Integer fields, index ranges and integer arrays are structure, not parameters.
-Add a `ConstructionBase.constructorof` method for a type whose positional constructor differs.
-
-#### Parameters read with `param`
-
-A pointwise modifier's local step passes a `PerStratum` or `TimeVarying` parameter as the one entry the step reads at its stratum and time.
-So the step must read it at its own `k` and `t`, as `param(m.κ, k, t)`:
-
-- a step that indexes the array sends the operator to plain AD;
-- a step that reads another stratum or time gets the wrong entry, so it needs a `pullback!`.
+The local derivative reaches every field that is a [parameter](@ref ComposableRecurrences.param), or a tuple or named tuple of parameters.
+Integer fields, index ranges, integer arrays and functions without fields are structure, and reach the step unchanged.
+A float array that is not a parameter, or a closure that captures a float, is out of its reach, so such a modifier sends the operator to plain AD.
+Wrap an array in [`PerStratum`](@ref) or [`TimeVarying`](@ref) to make it a parameter.
 
 #### Ties and kinks
 
-The local step's dual numbers, and those of a `Transform` whose map has no [local rule](@ref extending-local-rules), compare by value only, as plain floats do.
-So at a tie, such as `x > 0 ? y / x : zero(x)` at `x = 0`, the local step takes the branch the step takes.
+The dual numbers of the local derivative, and those of a [`Transform`](@ref ComposableRecurrences.Transform) whose map has no [local rule](@ref extending-local-rules), compare by value only, as plain floats do.
+So at a tie, such as `x > 0 ? y / x : zero(x)` at `x = 0`, the derivative is that of the branch the step takes.
 
 ForwardDiff and the backends have derivative rules of their own for some functions, and such a rule picks the side of the function's kink.
-The local step and plain AD can pick different sides, as for `abs` at zero and, on Mooncake, `clamp` at a bound.
+The local derivative and plain AD can pick different sides, as for `abs` at zero and, on Mooncake, `clamp` at a bound.
 
 ## [Backends](@id adjoint-backends)
 

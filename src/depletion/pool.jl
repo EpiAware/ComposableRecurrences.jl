@@ -68,9 +68,9 @@ with them.
 The draw's `Hazard()` takes its hazard from the value over the population,
 ``v / N_t``; a `Hazard()` [flow](@ref ComposableRecurrences.Flow)'s demand
 is the rate itself.
-A form without a `pullback!` is differentiated by a
-[local step](@ref adjoint-routing) when its float parameters are scalars,
-and by plain AD otherwise.
+A form written as a pure [`ComposableRecurrences.step`](@ref), with the
+population as `θ.N`, takes the rule by its
+[local derivative](@ref adjoint-local-step).
 
 One pool, with draws that leave nothing over, is a pointwise step,
 `blocks` `(1, 1)`, whose state is the pool.
@@ -1259,8 +1259,8 @@ function _piece_trace_back(p::_Drawing, p̄, r̄, v, s, t, g)
     return v̄, (map(_ -> z, x)..., r̄est...), v̄′
 end
 
-# A `Depletion` uses its own pullback when each draw's form has one or the
-# form's local derivative covers it (see `_form_pullback`).
+# A `Depletion` uses its own pullback when each draw's form is a pure step
+# the rule takes, or has a `pullback!` (see `_form_pullback`).
 uses_adjoint(m::Depletion, ::Step) = _forms_adjoint(m.pieces)
 _forms_adjoint(::Tuple{}) = true
 function _forms_adjoint(ps::Tuple)
@@ -1274,12 +1274,6 @@ _forms(::Tuple{}) = ()
 _forms(ps::Tuple) = (_piece_form(first(ps))..., _forms(Base.tail(ps))...)
 _piece_form(p) = ()
 _piece_form(d::_Drawing) = (d.form,)
-
-# A draw's form among the parts the local step rebuilds, marked as a form:
-# its step takes the same arguments as a modifier's.
-struct _FormPart{F}
-    form::F
-end
 
 # == Trace ==
 

@@ -801,39 +801,16 @@ end
     struct DevStart{A}
         N::A
     end
-    for P in (DevDeep, DevShrink, DevStart)
-        @eval CR.blocks(::$P) = (1, 1)
-    end
     CR.depth(m::DevDeep) = m.w
-    CR.forward!(::DevDeep, ::CR.Step, v, s, t) = nothing
+    CR.step(::DevDeep, θ, v, s) = (v, s)
     struct DevCap{A}
         κ::A
     end
     Adapt.adapt_structure(to, m::DevCap) = DevCap(adapt(to, m.κ))
-    CR.blocks(::DevCap) = (1, 1)
-    function CR.forward!(m::DevCap, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            κ = CR.param(m.κ, k, t)
-            v[k] = v[k] * κ / (κ + v[k])
-        end
-        return nothing
-    end
-    function CR.forward!(m::DevShrink, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] = v[k] / (1 + m.a * v[k])
-        end
-        return nothing
-    end
-    function CR.forward!(m::DevStart, ::CR.Init, s, history)
-        s .= m.N .* (1 .+ 0.1 .* view(history, :, size(history, 2)))
-        return nothing
-    end
-    function CR.forward!(m::DevStart, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k], s[k] = min(v[k], s[k]), s[k] - min(v[k], s[k])
-        end
-        return nothing
-    end
+    CR.step(::DevCap, θ, v, s) = (v * θ.κ / (θ.κ + v), s)
+    CR.step(::DevShrink, θ, v, s) = (v / (1 + θ.a * v), s)
+    CR.init(::DevStart, θ, history) = θ.N * (1 + 0.1 * last(history))
+    CR.step(::DevStart, θ, v, s) = (min(v, s), s - min(v, s))
     function deep_case(m, S, dev)
         r = Recurrence(pmf; coupling = dense(S), modifiers = (m,))
         op = dev ? adapt(JLArray, r) : r
@@ -1203,11 +1180,10 @@ end
         CR.Redistribute(Diagonal(fill(0.1, S)), intensity(S))
     )
     @test CR._device_modifier(totals(S))
-    # These have their own vector pullbacks, which a device skips.
-    for m in (last(pools(S)), CR.Transform(*, PerStratum(fill(0.9, S))))
-        @test CR._has_vector_pullback(m)
-        @test CR._strata_loop(m)
-    end
+    # This has its own vector pullback, which a device skips.
+    m = last(pools(S))
+    @test CR._has_vector_pullback(m)
+    @test CR._strata_loop(m)
     # So do time-varying kernels, but not one given by change points.
     op, args = recurrence_case(I, S, true; kernel = tv_kernel())
     @test (@inferred route(op, args)) === Val(:rule)

@@ -126,9 +126,8 @@ The output is length `stop - start + 1` for a single series or `S` rows of
 it; the history sets which, and the number of strata.
 The output number type follows the inputs and fields; see
 [Output number type](@ref explanation-eltype).
-The constructor checks once whether the local step can rebuild every
-part it differentiates and stores the result in the field `rebuilds`; see
-[Rules and plain AD](@ref adjoint-routing).
+[Rules and plain AD](@ref adjoint-routing) says which calls take the
+package's reverse pass.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -166,15 +165,13 @@ size(whole), y ≈ hcat(fit.y, r(R; state = fit.state))
 ((2, 13), true)
 ```
 """
-struct Recurrence{K, C, M <: Tuple, B, N} <: AbstractOperator
+struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
     "The kernel, lag 1 first."
     kernel::K
     "How the strata's kernel convolutions mix."
     coupling::C
     "The modifiers, applied in order after the core of each step."
     modifiers::M
-    "Whether the local step rebuilds the parts that use it."
-    rebuilds::B
     function Recurrence(
             kernel::K, coupling::C, modifiers::M, names::Val = Val(nothing)
         ) where {K, C, M <: Tuple}
@@ -182,17 +179,15 @@ struct Recurrence{K, C, M <: Tuple, B, N} <: AbstractOperator
         _check_coupling_shape(coupling)
         _check_pairwise_coupling(kernel, coupling)
         _check_secondary(coupling, modifiers)
-        return Recurrence(
-            _Checked(), kernel, coupling, modifiers,
-            _check_parts(kernel, coupling, modifiers), names
-        )
+        _check_parts(kernel, coupling, modifiers)
+        return Recurrence(_Checked(), kernel, coupling, modifiers, names)
     end
     function Recurrence(
-            ::_Checked, kernel::K, coupling, modifiers::M, rebuilds::B,
+            ::_Checked, kernel::K, coupling, modifiers::M,
             ::Val{N} = Val(nothing)
-        ) where {K, M <: Tuple, B, N}
+        ) where {K, M <: Tuple, N}
         C = _stored_coupling(coupling)
-        return new{K, typeof(C), M, B, N}(kernel, C, modifiers, rebuilds)
+        return new{K, typeof(C), M, N}(kernel, C, modifiers)
     end
 end
 
@@ -231,7 +226,7 @@ end
 # The names `record` reads for the parts of a call other than modifiers.
 const _RECORD_PARTS = (:state, :trace, :pressure, :force)
 # The modifiers' names as a `Val`, `Val(nothing)` when they have none.
-_names(::Recurrence{K, C, M, B, N}) where {K, C, M, B, N} = Val(N)
+_names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 
 # The identity coupling is stored with an integer scale: reverse AD on Julia
 # 1.11 loses a scalar field's gradient beside a field wrapping a `Bool` in
@@ -267,12 +262,12 @@ end
 # A rebuild of a `Recurrence` from its fields checks its parts again and
 # keeps the modifiers' names, which its type carries.
 struct _RecurrenceFlat{N} end
-function (::_RecurrenceFlat{N})(kernel, coupling, modifiers, rebuilds) where {N}
+function (::_RecurrenceFlat{N})(kernel, coupling, modifiers) where {N}
     return Recurrence(kernel, coupling, modifiers, Val(N))
 end
 function ConstructionBase.constructorof(
-        ::Type{<:Recurrence{K, C, M, B, N}}
-    ) where {K, C, M, B, N}
+        ::Type{<:Recurrence{K, C, M, N}}
+    ) where {K, C, M, N}
     return _RecurrenceFlat{N}()
 end
 
@@ -1119,7 +1114,7 @@ end
 _trace_op(::Val{false}, r) = r
 _trace_op(::Val{true}, r) = _WithTrace(r)
 
-# == Rule or plain AD: routing and the local step ==
+# == Rule or plain AD: routing ==
 
 # A call that records its state routes through the rules too: a recurrence
 # whose output is `(y, state)`.
@@ -1127,11 +1122,8 @@ struct _WithState{R <: Recurrence} <: AbstractOperator
     r::R
 end
 
-# The route is read off the types so it folds; `rebuilds` records whether the
-# local step can rebuild each part (read per call by `_fit`).
-function uses_adjoint(r::Recurrence, ::Run)
-    return _type_adjoint(r) && r.rebuilds !== false
-end
+# The route is read off the types, so it folds.
+uses_adjoint(r::Recurrence, ::Run) = _type_adjoint(r)
 uses_adjoint(w::_WithState, ::Run) = uses_adjoint(w.r, Run())
 _type_adjoint(r::Recurrence) = _parts_adjoint(r.kernel, r.coupling, r.modifiers)
 _type_adjoint(w::_WithState) = _type_adjoint(w.r)
@@ -1145,104 +1137,37 @@ function _all_modifiers_adjoint(ms::Tuple)
         _all_modifiers_adjoint(Base.tail(ms))
 end
 
-# Routes add their couplings, which the local step rebuilds and fits.
+# Routes add their couplings.
 _kernel_adjoint(kernel) = true
 _no_adjoint_kernel(kernel) = ()
 _kernel_couplings(kernel) = ()
 
-# `:pullback` (its own `pullback!`), `:local` (a local derivative, when its
-# float parameters can be rebuilt with dual numbers), `:linear` (declared
+# `:pullback` (a pure step, or its own `pullback!`), `:linear` (declared
 # linear) or `:none`, which includes a `Derived` map with float fields.
 function _modifier_adjoint(m)
     _linear_step(m) && return :linear
     _derived_local(m) || return :none
     uses_adjoint(m, Step()) && return :pullback
-    _local_step_kind(m) && _array_params(m) && !_reads_outputs(m) && return :local
-    _block_local(m) && return :local
     return :none
 end
-_local_step_kind(m) = _strata_loop(m) || _whole_step(m)
-# A depletion with pools is blockwise but its forms get unresolved
-# parameters, so a rebuild with one entry for a `PerStratum` would break a
-# form that indexes it; one whose forms lack a pullback takes plain AD.
-function _block_local(m)
-    return !_strata_loop(m) && _blocks(m) !== nothing && _local_params(m) &&
-        !_reads_outputs(m)
-end
-_block_local(::Depletion) = false
 # A modifier whose step reads and writes the whole step's values at once:
 # neither pointwise nor blockwise.
 _whole_step(m) = !_strata_loop(m) && _blocks(m) === nothing
-# A whole-step modifier the rule differentiates with its local derivative.
-_whole_local(m) = _whole_step(m) && _modifier_adjoint(m) === :local
 
-# How the rule differentiates the coupling's `Pressure()` step: as for a
-# modifier, with `:local` when its float parameters are all scalars.
+# How the rule differentiates the coupling's `Pressure()` step.
 function _coupling_adjoint(C)
-    uses_adjoint(C, Pressure()) && return :pullback
-    _derived_local(C) && _array_params(C) && return :local
-    return :none
+    return uses_adjoint(C, Pressure()) ? :pullback : :none
 end
 # A linear coupling is replaced by its matrix per call; routes keep theirs.
 _primary_adjoint(C) = _linear_coupling(C) ? :linear : _coupling_adjoint(C)
 
-# `Val(true)` when the types send no part to the local step, so the route
-# folds; else whether each rebuilt part gives its scalars back, or `nothing`
-# when a part needs the dual-number extension and it is not loaded, so `_fit`
-# checks at call time.
+# Says once why a `Recurrence` whose types keep it from the rule takes plain
+# AD.
 function _check_parts(kernel, C, ms::Tuple)
-    _duals_loaded(nothing) || isempty(_dual_whys(kernel, C, ms)) || return nothing
-    if !_parts_adjoint(kernel, C, ms)
-        C_why = _primary_adjoint(C) === :none ? (_part_why(C),) : ()
-        _note_plain((_no_adjoint_kernel(kernel)..., C_why..., _no_adjoint(ms...)...))
-        return Val(true)
-    end
-    parts = _primary_parts(C, _kernel_couplings(kernel)...)
-    return _check_rebuilds((parts..., _local_parts(ms...)...))
-end
-_check_rebuilds(::Tuple{}) = Val(true)
-function _check_rebuilds(parts::Tuple)
-    oks = map(_check_rebuild, parts)
-    any(isnothing, oks) && return nothing
-    failed = _failed(parts, oks)
-    isempty(failed) && return true
-    _note_plain(map(_rebuild_why, failed))
-    return false
-end
-_failed(::Tuple{}, ::Tuple{}) = ()
-function _failed(ps::Tuple, oks::Tuple)
-    rest = _failed(Base.tail(ps), Base.tail(oks))
-    return first(oks) ? rest : (first(ps), rest...)
-end
-_rebuild_why(p::_FormPart) = _rebuild_why(p.form)
-function _rebuild_why(p)
-    name = nameof(typeof(p))
-    _reads_too_many(p) &&
-        return "$name reads more than $_READ_CAP entries of its arrays in a step"
-    return "$name cannot be rebuilt from its own parameters"
-end
-# The couplings, modifiers and depletion forms the local step rebuilds.
-function _local_part(C)
-    return _coupling_adjoint(C) === :local && _holds_floats(C) ? (C,) : ()
-end
-_coupling_parts() = ()
-_coupling_parts(C, Cs...) = (_local_part(C)..., _coupling_parts(Cs...)...)
-function _primary_parts(C, Cs...)
-    _linear_coupling(C) && return _coupling_parts(Cs...)
-    return _coupling_parts(C, Cs...)
-end
-_local_parts() = ()
-_local_parts(m, ms...) = (_local_modifier(m)..., _local_parts(ms...)...)
-function _local_modifier(m)
-    return _modifier_adjoint(m) === :local && _holds_floats(m) ? (m,) : ()
-end
-_local_modifier(m::Depletion) = _rebuilt_forms(_forms(m.pieces)...)
-_rebuilt_forms() = ()
-function _rebuilt_forms(f, fs...)
-    return (_rebuilt_form(f) ? (_FormPart(f),) : ())..., _rebuilt_forms(fs...)...
-end
-function _rebuilt_form(f)
-    return !uses_adjoint(f, Step()) && _scalar_params(f) && _param_tuple(f) !== ()
+    _parts_adjoint(kernel, C, ms) && return nothing
+    C_why = _primary_adjoint(C) === :none ? (_part_why(C),) : ()
+    _note_plain((_no_adjoint_kernel(kernel)..., C_why..., _no_adjoint(ms...)...))
+    return nothing
 end
 
 # Keyed on the message, so the same parts with other number types, dual
@@ -1269,187 +1194,20 @@ end
 function _part_why(m)
     name = nameof(typeof(m))
     _derived_local(m) || return "$name has a Derived map that holds floats"
+    _canonical(m) &&
+        return "$name holds floats in a field that is not a parameter"
     return "$name has no pullback! the rule can use"
 end
 _part_why(m::Depletion) = _form_why(_forms(m.pieces)...)
 _form_why() = "Depletion has a Derived map that holds floats"
 _form_why(f, fs...) = _form_adjoint(f) ? _form_why(fs...) : _part_why(f)
 
-# A part the local step cannot rebuild sends every call to plain AD.
-function _fit(r::Recurrence, gain, add, h, args...)
-    r.rebuilds === false && return :none
-    return _parts_fit(r, h, _last_time(gain, add, args...))
-end
-# Built before the dual-number extension loaded: check parts at call time.
-# Without the extension the call takes the rule, whose reverse pass says to
-# load it.
-function _fit(r::Recurrence{<:Any, <:Any, <:Tuple, Nothing}, gain, add, h, args...)
-    _check_now(r) || return :none
-    return _parts_fit(r, h, _last_time(gain, add, args...))
-end
-# The call's last time, as the run takes it: `stop` when given, else the
-# inputs' extent in time, else 2.
-_last_time(gain, add, s0 = nothing, τ0 = 1, stop = nothing, args...) =
-    something(stop, _extent(gain), _extent(add), 2)
-function _parts_fit(r, h, tlast = 2)
-    couplings = _couplings_fit(h, r.coupling, _kernel_couplings(r.kernel)...)
-    return _worse(couplings, _steps_fit(r.modifiers, _nstrata(h), tlast))
-end
-# A whole-step modifier's local derivative seeds the step's values, its
-# state and its parameters, and takes the same routes as a coupling's.
-function _steps_fit(ms::Tuple, S, tlast = 2)
-    return reduce(_worse, map(m -> _step_fit(m, S, tlast), ms); init = :one)
-end
-function _step_fit(m, S, tlast = 2)
-    _whole_local(m) || return :one
-    return _local_fit(S + nstate(m, S) + _step_inputs(m, S, tlast))
-end
-# For a modifier that reads fewer entries than its arrays hold, seed the most
-# a step reads at times 1, 2 and `tlast`; else every entry. A step that reads
-# more as the run goes on routes on its last step; past the cap, plain AD.
-function _step_inputs(m, S, tlast = 2)
-    _reads_step(m) || return _ninputs(m)
-    q = length(_param_tuple(m))
-    return q + min(_probe_step_reads(m, S, tlast), _nparams(m) - q)
-end
-# Seed only read entries when one step reads fewer than the arrays hold, the
-# same number at times 1 and 2; otherwise seed all, through views.
-function _reads_fewer(m, S)
-    _reads_step(m) || return false
-    return _probe_step_reads(m, S) < _nparams(m) - length(_param_tuple(m))
-end
-# Past two passes of dual numbers the benchmarks in the developer testing page
-# find plain AD cheaper.
-function _local_fit(n)
-    n <= _LOCAL_PRESSURE && return :one
-    return n <= _LOCAL_PRESSURE_WIDE ? :wide : :none
-end
-# The route that holds for both of two parts.
-function _worse(a::Symbol, b::Symbol)
-    (a === :none || b === :none) && return :none
-    return a === :wide || b === :wide ? :wide : :one
-end
-# The construction check of `r`'s parts, run on its primal values when it
-# is called; the backend extensions do not differentiate it. Without the
-# dual-number extension, parts that take a local derivative send the call to
-# plain AD, which needs no dual numbers. It logs nothing here, as a primal
-# call runs it too; a reverse pass says why (`_note_missing_duals`).
-function _check_now(r::Recurrence)
-    _duals_loaded(nothing) || isempty(_dual_whys(r.kernel, r.coupling, r.modifiers)) ||
-        return false
-    parts = (
-        _primary_parts(r.coupling, _kernel_couplings(r.kernel)...)...,
-        _local_parts(r.modifiers...)...,
-    )
-    return _check_rebuilds(parts) !== false
-end
+# Whether a call of `r` takes the rule, `:one`, or plain AD, `:none`: a
+# modifier that sets its initial state with `forward!` and has no
+# `pullback!` for it sends the call to plain AD.
+_fit(r::Recurrence, gain, add, h, args...) = _parts_fit(r, h)
+_parts_fit(r, h, tlast = 2) = _inits_fit(r.modifiers) ? :one : :none
 _fit(w::_WithState, args...) = _fit(w.r, args...)
-# A kernel of at least `_WIDE_RULE_LAGS` lags per stratum, for which a wide
-# call takes the rule where a backend's reverse pass allows it
-# (`_wide_rule`). On a 5 by 5 user coupling the rule measured 0.51-0.65 of
-# plain AD's time at 10 to 12 lags per stratum and level at 8. With 4 or
-# fewer it was slower on most wide calls (1.03-1.64), though a whole-step
-# modifier measured 0.85 at 3.
-const _WIDE_RULE_LAGS = 10
-function _long_kernel(r::Recurrence, gain, add, h, args...)
-    return _nlags(r.kernel) >= _WIDE_RULE_LAGS * _nstrata(h)
-end
-_long_kernel(w::_WithState, args...) = _long_kernel(w.r, args...)
-# The parts of `r` whose reverse pass takes a local derivative, each with why
-# it needs the dual-number extension.
-function _dual_whys(kernel, C, ms)
-    Cp = _primary_adjoint(C) === :local || _derived_duals(C) ? (C,) : ()
-    Ck = filter(K -> _coupling_adjoint(K) === :local, _kernel_couplings(kernel))
-    k = _derived_duals(kernel) ? (kernel,) : ()
-    whys = String[map(_dual_why, (k..., Cp..., Ck...))...]
-    # A modifier's own-init check reads the method table at run time, so the
-    # reasons are collected into a vector rather than a filtered tuple.
-    foreach(ms) do m
-        if _needs_duals(m)
-            push!(whys, _dual_why(m))
-        elseif _init_needs_duals(m)
-            push!(whys, _init_dual_why(m))
-        end
-    end
-    return whys
-end
-function _needs_duals(m)
-    return _modifier_adjoint(m) === :local || _local_modifier(m) !== () ||
-        _derived_duals(m)
-end
-function _init_dual_why(m)
-    return "$(nameof(typeof(m))) sets its own initial state without a " *
-        "`pullback!` for `Init`, and its local derivative needs " *
-        "`ForwardDiff`; add `using ForwardDiff` for the faster rule"
-end
-# Called by the reverse-mode rules of `_plain_hook`, so only a reverse pass
-# through plain AD logs, once, which parts need the dual-number extension.
-# A `NoAdjoint` call opted out of the rule, so it says nothing.
-function _note_missing_duals(op)
-    _duals_loaded(nothing) || !_derived_duals(op) ||
-        _note_plain((_dual_why(op),), _operator_name(op))
-    return nothing
-end
-_operator_name(op) = string(nameof(typeof(op)))
-_note_missing_duals(w::_WithState) = _note_missing_duals(w.r)
-function _note_missing_duals(r::Recurrence)
-    _duals_loaded(nothing) && return nothing
-    whys = _dual_whys(r.kernel, r.coupling, r.modifiers)
-    isempty(whys) || _note_plain(whys)
-    return nothing
-end
-# A held `Derived` map is named first; otherwise each part says why it takes
-# a local derivative.
-_dual_why(p) = _derived_duals(p) ? _derived_why(p) : _local_why(p)
-function _local_why(p)
-    return "$(nameof(typeof(p))) has no `pullback!`, and its local " *
-        "derivative needs `ForwardDiff`; add `using ForwardDiff` for the " *
-        "faster rule"
-end
-function _local_why(::Depletion)
-    return "a Depletion form without a `pullback!` takes a local derivative, " *
-        "which needs `ForwardDiff`; add `using ForwardDiff` for the faster rule"
-end
-function _derived_why(p)
-    return "$(nameof(typeof(p))) holds a Derived map whose partials are " *
-        "taken with dual numbers, which needs `ForwardDiff`; add " *
-        "`using ForwardDiff` for the faster rule"
-end
-function _coupling_fit(C, h)
-    _coupling_adjoint(C) === :local || return :one
-    return _local_fit(_nstrata(h) + _ninputs(C))
-end
-# The route that covers every coupling's fit: plain AD over the wider route
-# over one pass.
-_couplings_fit(h, C) = _coupling_fit(C, h)
-_couplings_fit(h, C, Cs...) = _worse(_coupling_fit(C, h), _couplings_fit(h, Cs...))
-# The parameters a coupling's local step seeds: its float scalars, folded
-# from the type, or every scalar and array entry.
-_ninputs(C) = _scalar_params(C) ? length(_param_tuple(C)) : _nparams(C)
-
-# Parameter forms a step reads one entry of through `param`, at stratum `k`
-# and time `t`: the local derivative seeds only that entry, as a scalar.
-const _EntryParam = Union{
-    PerStratum{<:AbstractVector{<:AbstractFloat}},
-    TimeVarying{<:Any, <:AbstractVector{<:AbstractFloat}},
-    TimeVarying{<:Any, <:PerStratum{<:AbstractMatrix{<:AbstractFloat}}},
-    TimeVarying{<:Any, <:_Piecewise{<:AbstractVector{<:AbstractFloat}}},
-    TimeVarying{<:Any, <:_Piecewise{<:PerStratum{<:AbstractMatrix{<:AbstractFloat}}}},
-}
-
-# A closure's captured floats are beyond the local derivative's reach.
-# Evaluated once per type by a generated function so the route folds.
-function _has_array_params(::Type{T}, entries::Bool) where {T}
-    entries && T <: _EntryParam && return false
-    T <: AbstractArray && return eltype(T) <: AbstractFloat || !isconcretetype(eltype(T))
-    T <: Function && return _has_float(T)
-    T <: Union{Real, Nothing, Symbol, AbstractString} && return false
-    isconcretetype(T) || return true
-    for F in fieldtypes(T)
-        _has_array_params(F, entries) && return true
-    end
-    return false
-end
 
 # Whether a type holds a float, or a field of unknown type that may. A
 # plain function or a callable singleton has no fields, so holds none.
@@ -1463,52 +1221,20 @@ function _has_float(::Type{T}) where {T}
     end
     return false
 end
-# Arrays of numbers are allowed: the local step seeds float entries, and
-# integers, ranges and index vectors are not parameters.
-function _has_opaque_params(::Type{T}) where {T}
-    if T <: AbstractArray
-        E = eltype(T)
-        isconcretetype(E) || return true
-        return !(E <: Real) && _has_float(E)
-    end
+# Whether a part's float parameters are all scalars: it holds no float
+# array. Evaluated once per type by a generated function so the route folds.
+function _has_float_array(::Type{T}) where {T}
+    T <: AbstractArray && return eltype(T) <: AbstractFloat || !isconcretetype(eltype(T))
     T <: Function && return _has_float(T)
     T <: Union{Real, Nothing, Symbol, AbstractString} && return false
     isconcretetype(T) || return true
     for F in fieldtypes(T)
-        _has_opaque_params(F) && return true
+        _has_float_array(F) && return true
     end
     return false
 end
 # After its helpers: a generator sees only the methods defined before it.
-@generated _scalar_params(m) = !_has_array_params(m, false)
-@generated _local_params(m) = !_has_array_params(m, true)
-# A `Diagonal` or sparse matrix: a step may read its fields, not its entries.
-function _has_structured_floats(::Type{T}) where {T}
-    T <: _EntryParam && return false
-    T <: AbstractArray && return eltype(T) <: AbstractFloat && !(T <: StridedArray)
-    T <: Union{Real, Nothing, Symbol, AbstractString, Function} && return false
-    isconcretetype(T) || return false
-    return any(_has_structured_floats, fieldtypes(T))
-end
-# Whether the local step can seed every float of a part: its scalars and
-# the entries of its strided float arrays.
-@generated function _array_params(m)
-    return !_has_opaque_params(m) && !_has_structured_floats(m)
-end
-# Whether a type holds a parameter read through `param` (`_EntryParam`).
-function _has_entries(::Type{T}) where {T}
-    T <: _EntryParam && return true
-    T <: Union{AbstractArray, Real, Nothing, Symbol, AbstractString, Function} &&
-        return false
-    isconcretetype(T) || return false
-    return any(_has_entries, fieldtypes(T))
-end
-# The step wraps each array so that the entries it reads are dual numbers, and
-# adds their cotangents to those entries.
-@generated function _reads_step(m)
-    return _has_array_params(m, false) && !_has_opaque_params(m) &&
-        !_has_structured_floats(m) && !_has_entries(m)
-end
+@generated _scalar_params(m) = !_has_float_array(m)
 
 # == Linear parts ==
 
@@ -1529,7 +1255,7 @@ function _linear_parts(route, r::Recurrence, h)
     S = _nstrata(h)
     C = _as_matrix(Val(_linear_coupling(r.coupling)), r.coupling, S)
     ms = map(m -> _as_step(Val(_linear_step(m)), m, S), r.modifiers)
-    return Recurrence(_Checked(), r.kernel, C, ms, r.rebuilds, _names(r))
+    return Recurrence(_Checked(), r.kernel, C, ms, _names(r))
 end
 _as_matrix(::Val{false}, C, S) = C
 _as_matrix(::Val{true}, C, S) = _coupling_matrix(C, S)

@@ -9,8 +9,7 @@
     struct Deep
         w::Int
     end
-    CR.blocks(::Deep) = (1, 1)
-    CR.forward!(::Deep, ::CR.Step, v, s, t) = nothing
+    CR.step(::Deep, θ, v, s) = (v, s)
     CR.depth(m::Deep) = m.w
 
     # The same, as a vector step, so the step collects every stratum.

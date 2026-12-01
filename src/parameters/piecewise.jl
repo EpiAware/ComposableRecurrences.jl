@@ -41,6 +41,7 @@ const _PIECEWISE_DEVICE = "a TimeVarying given by change points runs on the " *
 # == Modifier parameters ==
 
 # One number, or one per stratum, per segment.
+_isparam_type(::Type{<:_TVPiecewise}) = true
 param(x::_TVPiecewise, k, t) = param(_values(x), k, _segment(x.x, t))
 function add_param!(x̄, x::_TVPiecewise, v, k, t)
     return add_param!(_values_mirror(x̄), _values(x), v, k, _segment(x.x, t))

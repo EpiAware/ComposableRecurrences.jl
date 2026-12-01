@@ -141,6 +141,7 @@ Derived(f, args...) = Derived(f, args)
 
 # == Reads and cotangents ==
 
+_isparam_type(::Type{<:Derived}) = true
 param(x::Derived, k, t) = x.f(_params_at(x.args, k, t)...)
 
 function add_param!(x̄, x::Derived, v, k, t)

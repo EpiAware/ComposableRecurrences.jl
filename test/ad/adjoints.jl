@@ -43,18 +43,17 @@
         return nothing
     end
 
-    # Floored depletion from a per-stratum pool, no pullback of its own.
+    # Floored depletion from a per-stratum pool: a pure step with no pullback
+    # of its own. A vector of pools is one per stratum.
     struct PoolDepletion{P}
         pop::P
+        PoolDepletion(pop::P) where {P} = new{P}(pop)
+        PoolDepletion(pop::AbstractVector) = PoolDepletion(PerStratum(pop))
     end
-    CR.blocks(::PoolDepletion) = (1, 1)
-    CR.forward!(m::PoolDepletion, ::CR.Init, s, history) = (s .= m.pop; nothing)
-    function CR.forward!(m::PoolDepletion, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v′ = max(s[k] / m.pop[k], 1.0e-6) * v[k]
-            v[k], s[k] = v′, s[k] - v′
-        end
-        return nothing
+    CR.init(::PoolDepletion, θ, history) = θ.pop
+    function CR.step(::PoolDepletion, θ, v, s)
+        v′ = max(s / θ.pop, 1.0e-6) * v
+        return v′, s - v′
     end
 
     # A negative binomial probability generating function for `Transform`.
@@ -110,7 +109,7 @@
     # transpose, lag contributions, kernels computed from a distribution, a
     # hazard and survival or a chain of delays, time-varying, pairwise and
     # per-stratum kernels, sparse and `Diagonal` couplings, `Allocate` alone,
-    # dense and sparse routes and a whole-step modifier holding a vector.
+    # dense and sparse routes and a pure step with a per-stratum parameter.
     # Enzyme's pass with the operator constant reaches branches for a
     # constant part that only some operators have, so their scenarios are
     # here too: a constant movement, `Transform(clamp, lo, hi)`, a traced
@@ -142,13 +141,7 @@
         "Recurrence parameters from change points",
         "Convolution long kernel by the automatic method",
         "Kernel weights of a survival against a delay and calendar hazard",
-        "Recurrence user coupling without a pullback",
         "Recurrence per-stratum modifier without a pullback",
-        "Recurrence modifier with a vector field read by time",
-        "Recurrence user coupling holding a matrix",
-        "Recurrence whole-step modifier without a pullback",
-        "Recurrence routes with a user coupling without a pullback",
-        "Recurrence checked at the call",
         "Recurrence Redistribute, Transform(+) and Transform(clamp)",
         "Recurrence trace of the importation (Redistribute)",
         "Recurrence trace through a sparse coupling",
@@ -168,7 +161,6 @@
         "Recurrence pairwise kernel",
         "Recurrence grouped totals (Allocate)",
         "Recurrence routes, dense and sparse",
-        "Recurrence whole-step modifier holding a vector",
         "Convolution lag contributions",
         "Recurrence sparse coupling",
         "Recurrence per-stratum kernel, Diagonal coupling",
@@ -781,50 +773,6 @@ end
     end
 end
 
-# A user coupling holding a 5 by 5 matrix seeds 30 inputs, past one pass of
-# dual numbers, so its calls take the wide route: the rule on Mooncake, and
-# on Enzyme only from `_WIDE_RULE_LAGS` lags per stratum (Julia 1.12 and
-# later).
-@testitem "A wide call takes the rule on Enzyme from a long kernel" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: ComposableRecurrences as CR
-    using ADTypes: AutoMooncake, AutoEnzyme, AutoForwardDiff
-    using DifferentiationInterface: gradient
-    import Mooncake, Enzyme, ForwardDiff
-    struct WideMix{M}
-        M::M
-    end
-    CR.forward!(C::WideMix, ::CR.Pressure, q, p, t) = (q .= C.M * p; nothing)
-    S, T = 5, 8
-    W = [cos(k + t) for k in 1:S, t in 1:T]
-    backends = job_backends(
-        :mooncake_reverse => (AutoMooncake(; config = nothing), L -> true),
-        :enzyme_reverse => (
-            AutoEnzyme(;
-                mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-                function_annotation = Enzyme.Const
-            ),
-            L -> L >= CR._WIDE_RULE_LAGS * S && VERSION >= v"1.12",
-        ),
-    )
-    Lw = CR._WIDE_RULE_LAGS * S
-    for L in (Lw - 1, Lw), (backend, fires) in backends
-        g = fill(0.5 / L, L)
-        h = fill(0.3, S, L)
-        function f(θ)
-            C = WideMix(0.1 .* reshape(θ[1:(S^2)], S, S))
-            r = Recurrence(g; coupling = C)
-            return sum(W .* r(reshape(θ[(S^2 + 1):end], S, T); history = h))
-        end
-        θ = [0.5 .+ 0.1 .* cos.(1:(S^2)); 1.0 .+ 0.1 .* sin.(1:(S * T))]
-        rw = Recurrence(g; coupling = WideMix(ones(S, S)))
-        @test CR._fit(rw, ones(S, T), nothing, h) === :wide
-        n0 = CR._PULLBACK_CALLS[]
-        @test gradient(f, backend, θ) ≈ gradient(f, AutoForwardDiff(), θ)
-        @test (CR._PULLBACK_CALLS[] > n0) == fires(L)
-    end
-end
-
 @testitem "Transform: the rule runs unless the map has float fields" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [AdjointCases, JobBackends] begin
     using ADTypes: AutoMooncake, AutoEnzyme, AutoForwardDiff
     using DifferentiationInterface: gradient
@@ -909,37 +857,37 @@ end
     using ComposableRecurrences: ComposableRecurrences as CR
     using ADTypes: AutoMooncake, AutoEnzyme
     using DifferentiationInterface: gradient
-    # The local derivative of a modifier without a pullback needs
-    # ForwardDiff loaded.
     import Enzyme, Mooncake, ForwardDiff
     using ComposableRecurrences: NoAdjoint
-    # A pointwise modifier with no pullback that maps the value through a
-    # stored function and scales it by `a`.
+    # A pure step with no pullback that maps the value through a stored
+    # function and scales it by `a`.
     struct MapBy{F, T}
         f::F
         a::T
     end
-    CR.blocks(::MapBy) = (1, 1)
-    function CR.forward!(m::MapBy, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] = m.a * m.f(v[k])
-        end
-        return nothing
-    end
+    CR.step(::MapBy, θ, v, s) = (θ.a * θ.f(v), s)
     # A closure's captured value is a parameter the local derivative does not
     # reach, so the operator takes plain AD; a plain function keeps the rule.
     scale(b) = x -> b * x
-    # Pointwise modifiers that scale the strata in index ranges.
+    # A modifier with `forward!` and its `pullback!` that scales the strata
+    # in index ranges.
     struct Pick{I, T}
         idx::I
         a::T
     end
-    CR.blocks(::Pick) = (1, 1)
     _in(k, idx) = k in idx
     _in(k, idx::AbstractVector{<:AbstractVector}) = any(i -> k in i, idx)
     function CR.forward!(m::Pick, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             v[k] = _in(k, m.idx) ? m.a * v[k] : v[k]
+        end
+        return nothing
+    end
+    function CR.pullback!(grads, m::Pick, ::CR.Step, v, s, t)
+        for k in eachindex(v, s)
+            _in(k, m.idx) || continue
+            CR.add_cotangent!(CR.cotangent(grads.piece, :a), grads.v[k] * v[k])
+            grads.v[k] *= m.a
         end
         return nothing
     end
@@ -955,11 +903,9 @@ end
         r = Recurrence([0.3, 0.2]; modifiers = (m,))
         return sum(W .* w(r)(θ .* ones(3, 6); history = ones(3, 2)))
     end
-    # Scalar modifiers the default pullback cannot rebuild with dual numbers
-    # by `constructorof`: a keyword-only constructor, a field typed
-    # `Float64`, and a constructor that transforms its argument. The
-    # `Recurrence` constructor finds each by value, so `uses_adjoint` is
-    # false for them.
+    # A pure step's type is never rebuilt, so a keyword-only constructor, a
+    # field typed `Float64` and a constructor that transforms its argument
+    # all take the rule.
     struct ScaleKw
         a::Float64
         ScaleKw(; a) = new(a)
@@ -972,40 +918,30 @@ end
         Doubled(a::T) where {T} = new{T}(2a)
     end
     for M in (ScaleKw, ScaleF, Doubled)
-        @eval CR.blocks(::$M) = (1, 1)
-        @eval function CR.forward!(m::$M, ::CR.Step, v, s, t)
-            for k in eachindex(v, s)
-                v[k] = m.a * v[k]
-            end
-            return nothing
-        end
+        @eval CR.step(::$M, θ, v, s) = (θ.a * v, s)
     end
-    # Depletion forms with no pullback: the local derivative covers them.
+    # Depletion forms written as pure steps, with the population as `θ.N`:
+    # the local derivative covers them.
     struct Linear end
-    function CR.forward!(::Linear, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            y = v[i] * max(s[i], 0) / N
-            v[i], s[i] = y, s[i] - y
-        end
-        return nothing
+    function CR.step(::Linear, θ, v, s)
+        y = v * max(s, 0) / θ.N
+        return y, s - y
     end
     struct LinearRate{T, A}
         c::T
         α::A
     end
-    function CR.forward!(f::LinearRate, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            y = f.c * v[i] * max(s[i], 0)^f.α / N
-            v[i], s[i] = y, s[i] - y
-        end
-        return nothing
+    function CR.step(::LinearRate, θ, v, s)
+        y = θ.c * v * max(s, 0)^θ.α / θ.N
+        return y, s - y
     end
     struct DoubledRate{T}
         c::T
         DoubledRate(c::T) where {T} = new{T}(2c)
     end
-    function CR.forward!(f::DoubledRate, ::CR.Step, v, s, N)
-        return CR.forward!(LinearRate(f.c, 1.0), CR.Step(), v, s, N)
+    function CR.step(::DoubledRate, θ, v, s)
+        y = θ.c * v * max(s, 0) / θ.N
+        return y, s - y
     end
     # `(modifier, uses_adjoint, rule fires)`.
     cases = (
@@ -1015,16 +951,16 @@ end
         (θ -> Pick(1:2:3, θ), true, true),
         (θ -> Pick([1:1, 3:3], θ), true, true),
         (θ -> Pick([1, 3], θ), true, true),
-        (θ -> ScaleKw(; a = θ), false, false),
-        (θ -> ScaleF(θ), false, false),
-        (θ -> Doubled(θ), false, false),
+        (θ -> ScaleKw(; a = θ), true, true),
+        (θ -> ScaleF(θ), true, true),
+        (θ -> Doubled(θ), true, true),
         (θ -> CR.Depletion(100 * θ, Linear()), true, true),
         (θ -> CR.Depletion(100.0, LinearRate(θ, 1.1)), true, true),
         (
             θ -> CR.Depletion(100.0, Linear(), CR.Flow(:S => 0, θ; form = CR.Truncate())),
             true, true,
         ),
-        (θ -> CR.Depletion(100.0, DoubledRate(θ)), false, false),
+        (θ -> CR.Depletion(100.0, DoubledRate(θ)), true, true),
     )
     # Where the rule does not fire the operator already takes plain AD, so
     # its `NoAdjoint` would repeat that call.
@@ -1066,10 +1002,8 @@ end
             @test gradient(f, backend, θ) ≈ ref
             @test (UserPkg.CALLS[] > u0) == own
             # A user operator's own pullback is not the package's. A coupling
-            # or a whole-step modifier without one, whose arrays fit one pass
-            # of dual numbers, takes the package's rule with a local
-            # derivative.
-            rule = own || name in ("coupling, no pullback", "modifier, no pullback")
+            # or a whole-step modifier without one takes plain AD.
+            rule = own
             occursin("operator", name) ||
                 @test (CR._PULLBACK_CALLS[] > n0) == rule
         end
@@ -1995,12 +1929,10 @@ end
     using ComposableRecurrences: ComposableRecurrences as CR
     using ADTypes: AutoMooncake, AutoEnzyme
     using DifferentiationInterface: gradient
-    # The local derivative of a modifier without a pullback needs
-    # ForwardDiff loaded.
     import Enzyme, Mooncake, ForwardDiff
-    # Pointwise modifiers whose float field is typed `Float64`, so the
-    # local step cannot rebuild them and the operator takes plain AD; one
-    # type per backend, as the note is logged once per operator type.
+    # Modifiers with `forward!` and no `pullback!`, so the operator takes
+    # plain AD; one type per backend, as the note is logged once per
+    # operator type.
     struct ScaleM
         a::Float64
     end
@@ -2037,7 +1969,7 @@ end
     end
 end
 
-@testitem "Local coupling and entry-parameter steps: the rule and its limits" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
+@testitem "A pure step takes the rule at any size, a coupling without a pullback plain AD" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
     using ADTypes: AutoMooncake, AutoEnzyme, AutoForwardDiff
@@ -2063,45 +1995,35 @@ end
         q .= (1 - C.a) .* p .+ C.a * m
         return nothing
     end
-    # A modifier that reads its per-stratum parameter's array directly.
-    struct Direct{K}
-        κ::K
-    end
-    CR.blocks(::Direct) = (1, 1)
-    function CR.forward!(m::Direct, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] = v[k] / (1 + v[k] / m.κ.x[k])
-        end
-        return nothing
-    end
-    function loss(w, θ, S)
-        W = [cos(a * t) for a in 1:S, t in 1:6]
-        r = Recurrence([0.3, 0.2]; coupling = Blend(θ[1]), modifiers = (Direct(PerStratum(θ[2:(S + 1)])),))
-        return sum(W .* w(r)(fill(1.1, S, 6); history = ones(S, 2)))
-    end
-    # The same modifier reading its parameter through `param`.
+    # A pure step that reads a per-stratum parameter.
     struct Plain{K}
         κ::K
     end
-    CR.blocks(::Plain) = (1, 1)
-    function CR.forward!(m::Plain, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] = v[k] / (1 + v[k] / CR.param(m.κ, k, t))
-        end
-        return nothing
-    end
-    function loss_param(w, θ, S)
+    CR.step(::Plain, θ, v, s) = (v / (1 + v / θ.κ), s)
+    blend(a, S) = [(1 - a) * (i == j) + a / S for i in 1:S, j in 1:S]
+    function loss(w, θ, S)
         W = [cos(a * t) for a in 1:S, t in 1:6]
-        r = Recurrence([0.3, 0.2]; coupling = Blend(θ[1]), modifiers = (Plain(PerStratum(θ[2:(S + 1)])),))
+        r = Recurrence(
+            [0.3, 0.2]; coupling = Blend(θ[1]),
+            modifiers = (Plain(PerStratum(θ[2:(S + 1)])),)
+        )
         return sum(W .* w(r)(fill(1.1, S, 6); history = ones(S, 2)))
     end
-    # Blend's local step fires up to 23 strata (with its one scalar), and
-    # on Mooncake up to 47; Direct sends the operator to plain AD at any
-    # size. `fires` holds the Mooncake and the Enzyme outcome.
+    # The same mixing as a matrix, which has its own pullback.
+    function loss_matrix(w, θ, S)
+        W = [cos(a * t) for a in 1:S, t in 1:6]
+        r = Recurrence(
+            [0.3, 0.2]; coupling = blend(θ[1], S),
+            modifiers = (Plain(PerStratum(θ[2:(S + 1)])),)
+        )
+        return sum(W .* w(r)(fill(1.1, S, 6); history = ones(S, 2)))
+    end
+    # The pure step takes the rule at any number of strata; the coupling
+    # without a pullback sends the operator to plain AD at any size.
+    # `fires` holds the Mooncake and the Enzyme outcome.
     cases = (
-        (loss_param, 3, (true, true)), (loss_param, 23, (true, true)),
-        (loss_param, 24, (true, false)), (loss_param, 47, (true, false)),
-        (loss_param, 48, (false, false)), (loss, 3, (false, false)),
+        (loss_matrix, 3, (true, true)), (loss_matrix, 24, (true, true)),
+        (loss_matrix, 48, (true, true)), (loss, 3, (false, false)),
     )
     # Where the rule does not fire on a backend the operator already takes
     # plain AD there, so its `NoAdjoint` would repeat that call.
@@ -2296,17 +2218,13 @@ end
         n = typeof(v).parameters[1]
         check(flows_loss, [0.005 + 0.0005 * i for i in 1:n], v)
     end
-    # A modifier holding one tuple of `n` active scalars.
+    # A pure step holding one tuple of `n` active scalars, which its local
+    # derivative seeds in two passes.
     struct Weights{W}
         w::W
     end
-    CR.blocks(::Weights) = (1, 1)
-    function CR.forward!(m::Weights, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] *= m.w[mod1(t, length(m.w))]
-        end
-        return nothing
-    end
+    CR.isstateless(::Weights) = true
+    CR.step(::Weights, θ, v, s) = (v * sum(θ.w) / length(θ.w), nothing)
     function weights_loss(θ, ::Val{n}) where {n}
         m = Weights(ntuple(i -> θ[i], Val(n)))
         r = Recurrence([0.3, 0.2]; modifiers = (m,))
@@ -2428,15 +2346,25 @@ end
     using ADTypes: AutoForwardDiff, AutoMooncake
     CR = ComposableRecurrences
     ext = Base.get_extension(CR, :ComposableRecurrencesMooncakeExt)
-    # A modifier that reads its parameter's array directly, which the local
-    # step cannot rebuild, so `_fit` sends every call to plain AD.
+    # A modifier with a `pullback!` for its step that sets its initial state
+    # with `forward!` and has no `pullback!` for it, so `_fit` sends every
+    # call to plain AD.
     struct DirectRead{K}
         κ::K
     end
-    CR.blocks(::DirectRead) = (1, 1)
+    CR.forward!(::DirectRead, ::CR.Init, s, history) = (fill!(s, 0); nothing)
     function CR.forward!(m::DirectRead, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             v[k] = v[k] / (1 + v[k] / m.κ.x[k])
+        end
+        return nothing
+    end
+    function CR.pullback!(grads, m::DirectRead, ::CR.Step, v, s, t)
+        κ̄ = CR.cotangent(grads.piece, :κ)
+        for k in eachindex(v, s)
+            d = inv(1 + v[k] / m.κ.x[k])^2
+            CR.add_cotangent!(κ̄, grads.v[k] * (v[k] / m.κ.x[k])^2 * d, k)
+            grads.v[k] *= d
         end
         return nothing
     end

@@ -95,7 +95,7 @@ end
 function uses_adjoint(op::_Pressure, ::Run)
     r = op.r
     return _pressure_rule(r.kernel) &&
-        _parts_adjoint(r.kernel, r.coupling, ()) && r.rebuilds !== false
+        _parts_adjoint(r.kernel, r.coupling, ())
 end
 # `pressure` gives the rule a computed kernel's weights as a dense kernel,
 # with plain AD through the fill; on the computed kernel itself it is off.

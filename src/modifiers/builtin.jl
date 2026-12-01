@@ -266,34 +266,26 @@ struct Hazard{A, W, I, O}
     end
 end
 
-function forward!(form::Hazard, ::Step, v, s, N)
-    α = _alpha(form)
-    for k in eachindex(v, s)
-        x = _hazard(v[k], s[k], N, α)
-        e, em = _exp_neg(x)
-        v[k], s[k] = -s[k] * em, s[k] * e
-    end
-    return nothing
+@inline function step(::Hazard, θ, v, s)
+    x = _hazard(v, s, θ.N, _alpha_value(θ.α))
+    e, em = _exp_neg(x)
+    return -s * em, s * e
 end
 
-function pullback!(grads, form::Hazard, ::Step, v, s, N)
-    α = _alpha(form)
-    ᾱs = cotangent(grads.piece, :α)
-    for k in eachindex(v, s)
-        ȳ, s̄′ = grads.v[k], grads.s[k]
-        r = s[k] / N
-        h = _power_m1(r, α)
-        x = v[k] / N * h
-        e, em = _exp_neg(x)
-        x̄ = s[k] * e * (ȳ - s̄′)
-        s̄ = -ȳ * em + s̄′ * e
-        α == 1 || (s̄ += e * (ȳ - s̄′) * (α - 1) * x)
-        ᾱ = _primal_value(r) <= 0 ? zero(x̄ * x) : _times_log(α, r, x̄ * x)
-        grads.v[k], grads.s[k] = x̄ * h / N, s̄
-        grads.N[k] += -x̄ * α * x / N
-        add_cotangent!(ᾱs, ᾱ)
-    end
-    return nothing
+# Kept beside the local derivative for the empty pool: with an exponent
+# above one a dual pass multiplies the zero pool by the infinite slope of
+# its power, where this product form stays finite.
+@inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
+    α, N = _alpha_value(θ.α), θ.N
+    r = s / N
+    h = _power_m1(r, α)
+    x = v / N * h
+    e, em = _exp_neg(x)
+    x̄ = s * e * (ȳ - s̄′)
+    s̄ = -ȳ * em + s̄′ * e
+    α == 1 || (s̄ += e * (ȳ - s̄′) * (α - 1) * x)
+    ᾱ = _primal_value(r) <= 0 ? zero(x̄ * x) : _times_log(α, r, x̄ * x)
+    return x̄ * h / N, s̄, (; α = ᾱ, N = -x̄ * α * x / N)
 end
 
 @implements PieceInterface{(:pullback,)} Hazard [
@@ -356,37 +348,11 @@ end
 
 const _DEPLETION_FLOOR = 1.0e-6
 
-function forward!(form::Floor, ::Step, v, s, N)
-    α = _alpha(form)
-    for k in eachindex(v, s)
-        r = s[k] / N
-        f = max(_floor_power(max(r, zero(r)), α), oftype(r, _DEPLETION_FLOOR))
-        y = f * v[k]
-        v[k], s[k] = y, s[k] - y
-    end
-    return nothing
-end
-
-function pullback!(grads, form::Floor, ::Step, v, s, N)
-    α = _alpha(form)
-    ᾱs = cotangent(grads.piece, :α)
-    for k in eachindex(v, s)
-        ȳ, s̄′ = grads.v[k], grads.s[k]
-        r = s[k] / N
-        p = _floor_power(max(r, zero(r)), α)
-        fl = oftype(p, _DEPLETION_FLOOR)
-        ḡ = ȳ - s̄′
-        if p > fl
-            f̄ = ḡ * v[k]
-            ᾱ = _primal_value(r) <= 0 ? zero(f̄ * p) : _times_log(α, r, f̄ * p)
-            grads.v[k], grads.s[k] = ḡ * p, s̄′ + f̄ * α * _power_m1(r, α) / N
-            grads.N[k] += -f̄ * α * p / N
-            add_cotangent!(ᾱs, ᾱ)
-        else
-            grads.v[k] = ḡ * fl
-        end
-    end
-    return nothing
+@inline function step(::Floor, θ, v, s)
+    r = s / θ.N
+    p = _floor_power(max(r, zero(r)), _alpha_value(θ.α))
+    y = max(p, oftype(r, _DEPLETION_FLOOR)) * v
+    return y, s - y
 end
 
 @implements PieceInterface{(:pullback,)} Floor [
@@ -474,20 +440,22 @@ end
 # The population: any parameter, read at each step's stratum and time.
 _population(N) = _float_param(_check_param(:N, _as_param(N)))
 
-# A form is a type with an in-place Step on one-entry views, for a scalar
-# `N` of any real type or of one float type.
+# A form is a pure step whose parameters hold the population as `θ.N`, or a
+# type with an in-place Step on one-entry views, for a scalar `N` of any
+# real type or of one float type.
 function _check_form(form::F) where {F}
     _is_form(F) || throw(
         ArgumentError(
             "$(_describe(form)) is not a draw or a Flow: a draw's form " *
-                "implements forward!(form, Step(), v, s, N), writing v and s " *
-                "in place, and the population N comes first"
+                "implements step(form, θ, v, s), with the population in " *
+                "θ.N, and the population N comes first"
         )
     )
     return nothing
 end
 _is_form(x) = _is_form(typeof(x))
 function _is_form(::Type{F}) where {F}
+    Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any}) && return true
     return _form_step_for(F, Real) || _form_step_for(F, Float64) ||
         _form_step_for(F, Float32)
 end

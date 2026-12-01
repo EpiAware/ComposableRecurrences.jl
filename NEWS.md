@@ -29,8 +29,15 @@
 - A device sparse coupling in a form its array package cannot convert to CSR, such as COO or BSR, is an `ArgumentError` when the `Recurrence` is built.
   To migrate, convert the coupling to the device's CSR sparse matrix first.
 
-- ForwardDiff is a weak dependency.
-  A gradient through the local derivative of a coupling, modifier, depletion form or `Transform` without its own `pullback!` or `derivative` needs `using ForwardDiff`, and without it throws an `ArgumentError` that says so ([adjoints and backends][adjoints]).
+- A modifier that acts on each stratum, or each group of strata, is written as a pure step: `step(m, θ, v, s)` returns the new value and state, `init(m, θ, history)` the starting state, and the optional `step_pullback(m, θ, v, s, v̄′, s̄′)` its cotangents ([extending][extending]).
+  `θ` holds the modifier's fields, each parameter read at the stratum and time.
+  The rule takes a pure step's derivative from one forward-mode pass over `(v, s, θ)`, with any parameter form and without rebuilding the type.
+  A depletion form is a pure step whose `θ` holds the population as `θ.N`.
+- A coupling or modifier written with `forward!` takes the rule with a `pullback!`, or declared `islinear`; without either the operator takes plain AD ([adjoints and backends][adjoints]).
+  To migrate a pointwise or blockwise modifier that has no `pullback!`, write it as a pure step.
+- `Recurrence` has no field `rebuilds`.
+- `Transform` has no `pullback!` method for `Step()`; its pullback is its `step_pullback`.
+- ForwardDiff is a dependency, and the ForwardDiff extension is gone.
 
 ### New
 

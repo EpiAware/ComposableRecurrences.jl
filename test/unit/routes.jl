@@ -223,7 +223,7 @@ end
     halves = Recurrence(Pairwise(fill(0.2, 3, 3) => g, Halve() => g, Halve() => g))
     without = Recurrence(Pairwise(fill(0.2, 3, 3) => g, SparseMix(K) => g))
     @test CR.uses_adjoint(with, CR.Run())
-    @test CR.uses_adjoint(halves, CR.Run())
+    @test !CR.uses_adjoint(halves, CR.Run())
     @test !CR.uses_adjoint(without, CR.Run())
     empty!(CR._PLAIN_NOTED)
     @test_logs (:info, r"SparseMix has no pullback!") Recurrence(

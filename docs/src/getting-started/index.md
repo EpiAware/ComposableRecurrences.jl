@@ -29,7 +29,6 @@ None is needed to build or run a model.
 |---|---|---|---|
 | `using Distributions` | Discrete distributions as delay kernels | Delays from a named distribution | [Distributions](@ref extension-distributions) |
 | `using CensoredDistributions, Distributions` | Continuous distributions as kernels, censored to whole lags | Continuous delays | [CensoredDistributions](@ref extension-censored-distributions) |
-| `using ForwardDiff` | Dual-number local step for couplings and modifiers without a `pullback!` | Faster reverse-mode gradients through them | [ForwardDiff](@ref extension-forwarddiff) |
 | `using Enzyme` | Enzyme reverse-mode rules | Enzyme gradients | [Enzyme](@ref extension-enzyme) |
 | `using Mooncake` | Mooncake reverse-mode rules and `test_adjoint` | Mooncake gradients | [Mooncake](@ref extension-mooncake) |
 | `using ADTypes, Enzyme, EnzymeTestUtils` | `test_adjoint` for `AutoEnzyme` | Testing a new rule | [EnzymeTestUtils](@ref extension-enzyme-test-utils) |

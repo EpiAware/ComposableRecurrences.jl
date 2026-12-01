@@ -121,49 +121,56 @@ function Base.show(io::IO, form::Truncate)
     return nothing
 end
 
-function forward!(::_HardTruncate, ::Step, v, s, N)
-    for k in eachindex(v, s)
-        vk, sk = promote(v[k], s[k])
-        y = _removal(vk, sk)
-        v[k], s[k] = y, sk - y
-    end
-    return nothing
+@inline function step(::_HardTruncate, θ, v, s)
+    vk, sk = promote(v, s)
+    y = _removal(vk, sk)
+    return y, sk - y
 end
 
 # The softness goes to the smooth minimum in its own type: promoted with the
 # value and pool to a dual number first, the step took about 20% longer in
 # forward mode.
-function forward!(form::_SoftTruncate, ::Step, v, s, N)
-    for k in eachindex(v, s)
-        vk, sk = promote(v[k], s[k])
-        y = _soft_min(form.κ, vk, _pool_left(sk))
-        v[k], s[k] = y, sk - y
-    end
-    return nothing
+@inline function step(::_SoftTruncate, θ, v, s)
+    vk, sk = promote(v, s)
+    T = promote_type(typeof(vk), typeof(θ.κ))
+    y = convert(T, _soft_min(θ.κ, vk, _pool_left(sk)))
+    return y, sk - y
 end
 
 # What the pool holds, `max(s, 0)`, on the arm of the primal value, as in
 # `_removal`.
 _pool_left(s) = ifelse(_primal_value(s) > 0, s, zero(s))
 
-# The cotangents of `v` and `s`; neither form reads `N`, and the softness
-# takes its own.
-function pullback!(grads, ::_HardTruncate, ::Step, v, s, N)
+# A built-in form's draw on vectors of values and pools, for a population
+# `N`: its pure step at each entry.
+function forward!(form::_BuiltinForm, ::Step, v, s, N)
     for k in eachindex(v, s)
-        ȳ = grads.v[k] - grads.s[k]
-        v̄, s̄ = _removal_pullback(v[k], s[k], ȳ)
-        grads.v[k], grads.s[k] = v̄, grads.s[k] + s̄
+        v[k], s[k] = _draw(form, v[k], s[k], N)
     end
     return nothing
 end
-function pullback!(grads, form::_SoftTruncate, ::Step, v, s, N)
+
+# The draw's pullback on the same vectors, with the cotangent of `N` added
+# into `grads.N` at each entry.
+function pullback!(grads, form::_BuiltinForm, ::Step, v, s, N)
     for k in eachindex(v, s)
-        ȳ = grads.v[k] - grads.s[k]
-        v̄, c̄, κ̄ = _soft_min_back(form.κ, v[k], _pool_left(s[k]), ȳ)
-        add_cotangent!(cotangent(grads.piece, :κ), κ̄)
-        grads.v[k], grads.s[k] = v̄, grads.s[k] + ifelse(s[k] > 0, c̄, zero(ȳ))
+        g = (; piece = grads.piece, v = grads.v[k], s = grads.s[k])
+        grads.v[k], grads.s[k], N̄ = _form_pullback(g, form, v[k], s[k], N)
+        grads.N[k] += N̄
     end
     return nothing
+end
+
+# The cotangents of `v` and `s`; neither form reads `N`, and the softness
+# takes its own.
+@inline function step_pullback(::_HardTruncate, θ, v, s, v̄′, s̄′)
+    v̄, s̄ = _removal_pullback(v, s, v̄′ - s̄′)
+    return v̄, s̄′ + s̄, (;)
+end
+@inline function step_pullback(::_SoftTruncate, θ, v, s, v̄′, s̄′)
+    ȳ = v̄′ - s̄′
+    v̄, c̄, κ̄ = _soft_min_back(θ.κ, v, _pool_left(s), ȳ)
+    return v̄, s̄′ + ifelse(s > 0, c̄, zero(ȳ)), (; κ = κ̄)
 end
 
 # What a count `a` moves out of a pool holding `s`, and the

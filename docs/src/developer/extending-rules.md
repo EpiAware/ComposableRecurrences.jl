@@ -13,7 +13,7 @@ So do not annotate `Float64` or build `0.0`; use `zero(v)`, `oftype` and fields 
 In `pullback!`, `v`, `s`, `p` and `history` are the values `forward!` was given, so the values before the step.
 Read them, but do not write to them.
 Leave `grads` and the arguments after the role in `pullback!` untyped, so that the rule finds the method.
-A type without a `pullback!` still takes the rule when the [local step](@ref adjoint-local-step) can rebuild it.
+A modifier written as a pure [`step`](@ref ComposableRecurrences.step) needs no `pullback!`, as the rule takes its [local derivative](@ref adjoint-local-step).
 
 ## [Pointwise steps](@id extending-pointwise-rules)
 

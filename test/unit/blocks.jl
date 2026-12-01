@@ -29,13 +29,14 @@
         return nothing
     end
 
-    # The same step without a pullback.
+    # The same step as a pure step, without a pullback.
     struct MovePlain{A}
         a::A
     end
     CR.blocks(::MovePlain) = (2, 1)
-    function CR.forward!(m::MovePlain, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        return CR.forward!(Move(m.a), CR.Step(), v, s, t, g)
+    function CR.step(::MovePlain, θ, v, s)
+        x = θ.a * v[1]
+        return (v[1] - x, v[2] + x), (x,)
     end
 
     # A renewal over `G` groups of two compartments with the move written
@@ -137,7 +138,7 @@ end
     end
 end
 
-@testitem "Blocks: a group step without a pullback is differentiated locally" setup = [
+@testitem "Blocks: a pure group step without a pullback is differentiated locally" setup = [
     AdjointCheck, BlockChecks,
 ] begin
     using ComposableRecurrences, ForwardDiff
@@ -161,16 +162,14 @@ end
         @test flat(CR._block_back(g0, MovePlain(a), args...)) ≈
             flat(CR._block_back(gh, Move(a), args...))
     end
-    @test CR._modifier_adjoint(MovePlain(PerStratum([0.1, 0.3, 0.5]))) === :local
+    @test CR._modifier_adjoint(MovePlain(PerStratum([0.1, 0.3, 0.5]))) === :pullback
     g = [0.5, 0.3, 0.2]
     R = [1.0 + 0.1 * sin(k + t) for k in 1:6, t in 1:8]
     h = [1.0 + 0.2 * k * l for k in 1:6, l in 1:3]
     op = Recurrence(g; modifiers = (MovePlain(PerStratum([0.1, 0.3, 0.5])),))
-    @test op.rebuilds === true
     @test pullback_matches(op, recargs(R, nothing, h)...)
-    # A step that indexes the parameter's array, rather than reading it
-    # through `param`, cannot take the entry the local derivative passes, so
-    # the operator takes plain AD and says so.
+    # A group step written with `forward!` and no `pullback!` takes plain
+    # AD, and the operator says so.
     struct MoveIndexed{A}
         a::A
     end
@@ -179,10 +178,9 @@ end
         return CR.forward!(Move(m.a.x[g]), CR.Step(), v, s, t, g)
     end
     empty!(CR._PLAIN_NOTED)
-    op = @test_logs (:info, r"MoveIndexed cannot be rebuilt") Recurrence(
+    op = @test_logs (:info, r"MoveIndexed has no pullback!") Recurrence(
         g; modifiers = (MoveIndexed(PerStratum([0.1, 0.3, 0.5])),)
     )
-    @test op.rebuilds === false
     @test !CR.uses_adjoint(op, CR.Run())
     # A depletion's group step keeps its own pullback.
     d = CR.Depletion(

@@ -44,6 +44,7 @@ end
 
 # == Reads and cotangents ==
 
+_isparam_type(::Type{<:Gather}) = true
 Base.@propagate_inbounds param(x::Gather, k, t) = param(x.p, x.rows[k], t)
 function add_param!(x̄, x::Gather, v, k, t)
     return add_param!(cotangent(x̄, :p), x.p, v, @inbounds(x.rows[k]), t)

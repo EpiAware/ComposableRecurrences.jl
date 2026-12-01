@@ -320,8 +320,7 @@ end
 
 function _with_kernel(r::Recurrence, K)
     return Recurrence(
-        _Checked(), _dense_kernel(K), r.coupling, r.modifiers, r.rebuilds,
-        _names(r)
+        _Checked(), _dense_kernel(K), r.coupling, r.modifiers, _names(r)
     )
 end
 

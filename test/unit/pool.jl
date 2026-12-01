@@ -548,10 +548,9 @@ end
         @test CR.uses_adjoint(d, CR.Step())
         @test CR.uses_adjoint(Recurrence([0.5, 0.5]; modifiers = (d,)), CR.Run())
     end
-    # Without a draw there is no form for the rule to rebuild.
+    # Without a draw there is no form.
     ward = CR.Depletion(CR.Flow(1 => 2, 0.3); pools = (:A, :B))
     @test CR.uses_adjoint(ward, CR.Step())
-    @test CR._local_modifier(ward) == ()
 end
 
 @testitem "Depletion: pieces are modifiers" setup = [ReferenceAD, ModifierChecks] begin
@@ -879,11 +878,6 @@ end
     )
     @test CR.Depletion(10.0; pools = (:S,)) == CR.Depletion(10.0)
     @test CR.Depletion(f1; pools = (:A, :B)) isa CR.Depletion
-    # A form among the parts the local step rebuilds runs as a draw and
-    # explains itself as the form.
-    part = CR._FormPart(CR.Hazard(1.5))
-    @test CR._any_step(part, 2.0) === CR._draw(CR.Hazard(1.5), 2.0, 2.0, 1)
-    @test CR._rebuild_why(part) == CR._rebuild_why(CR.Hazard(1.5))
     # A form prints as written.
     @test repr(CR.Hazard()) == "ComposableRecurrences.Hazard()"
     @test repr(CR.Floor(1.5)) == "ComposableRecurrences.Floor(1.5)"

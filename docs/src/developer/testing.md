@@ -51,49 +51,30 @@ The table gives the rule time over the `NoAdjoint` time, from benchmark matrix c
 | sparse coupling | 0.75¹ | 0.28¹ | keep |
 | `TimeVarying` kernel and coupling | 0.71¹ | 0.85¹ | keep |
 | `Convolution` | 0.48 | 0.64 | keep |
-| pointwise modifier without a `pullback!` | 0.33⁸ | 0.75⁸ | keep |
-| pointwise modifier without a `pullback!`, `PerStratum` parameter | 0.52² | 0.95² | keep |
-| coupling without a `pullback!`, up to 24 strata and scalars | 0.47² | 0.96² | keep |
-| coupling without a `pullback!`, 25 to 48 strata and scalars | 0.81² | 1.84² | keep on Mooncake |
-| pointwise modifier without a `pullback!`, float vector read by time | 0.39⁴ | 0.86⁴ | keep |
-| whole-step modifier without a `pullback!`, 25 to 48 values, state and parameters | 0.84⁷ | plain AD | keep on Mooncake |
-| whole-step modifier without a `pullback!`, more than 48 | 11.7 to 157⁹ | plain AD | plain AD |
-| coupling without a `pullback!`, holding a matrix | 0.39⁴ | 0.55⁴ | keep |
-| `Pairwise` routes with a route coupling without a `pullback!`, up to 24 strata and scalars | 0.35⁵ | 0.83⁵ | keep |
-| the same with 25 to 48 strata and scalars | 0.59⁵ | plain AD | keep on Mooncake |
 | a sparse route coupling under plain AD | plain AD | 0.48 to 0.57⁶ | keep on Enzyme |
 
-² The worst within the row's limit, at `T` 200 and `L` 20, for the user types of the `custom_modifier_strata`, `custom_coupling` and `custom_coupling_dense` cases.
-The modifier was timed at 3, 5, 10, 20, 23 and 50 strata, the couplings at 5, 13, 20, 23, 26, 30, 36, 40 and 44.
-
 ³ A local timing, not a matrix case: 5 strata, a dense coupling, `T` 200 and `L` 20.
-
-⁴ The worst within the route's limit, at `T` 200 and `L` 20, for the user types of the `custom_modifier_vector` and `custom_coupling_matrix` cases.
-The modifier was timed at 1, 5 and 20 strata, the coupling at 2 to 5.
-On Enzyme the modifier's local step was 0.79 to 0.86 times plain AD, at 1, 5 and 20 strata, so it takes the rule there too.
-
-⁵ A local timing, not a matrix case: the worst within the row's limit against plain AD of the same model, at `T` 100 and `L` 6.
-The model has two routes, a dense user coupling with one scalar and a dense matrix.
-It was timed at 5, 11, 20, 22 and 23 strata, one pass, and at 30, 46 and 47, two passes.
-At 60 strata the call takes plain AD, within noise of the time before: 1.02 times it on Mooncake and 0.98 on Enzyme.
 
 ⁶ A local timing, not a matrix case: a `NoAdjoint` call of the `strata_routes` routes without the depletion, at `T` 200 and `L` 20, timed with and without the rule.
 It was timed at 5 and 50 strata, with the sparse route coupling constant and as a parameter.
 
-⁷ The worst of two rounds for the user type of the `custom_modifier_whole` case, at `T` 200, `L` 20 and `S` 20.
-On Enzyme the rule took 1.25 to 2.4 times plain AD, depending on the machine and the Julia version, so the call takes plain AD there.
-
-⁸ The `custom modifier` block of `benchmark/results/docs.csv`, the docs tier at 48f2396e: median times of the rule with `forward!` only over plain AD at `T` 200 and `L` 20.
-At `T` 100 and `L` 6 they are 0.60 on Mooncake and 0.61 on Enzyme.
-
-⁹ The rule's time over plain AD before the call took plain AD past two passes, for the user type of the `custom_modifier_matrix` case, which holds an `S × S` matrix, at `T` 200 and `L` 20: 11.7 at 20 strata and 157 at 50.
-It now takes plain AD there, at 0.93 to 1.01 times the `NoAdjoint` time.
-
 Every rule is faster than plain AD on each backend that takes it; where the decision names one backend, the other takes plain AD.
-The limits sit where a coupling whose cost grows with the strata squared stops beating plain AD, with 24 inputs per pass.
-On Enzyme it is 0.96 times plain AD at 23 strata, one pass, and 1.58 at 26, two passes.
-On Mooncake it is 0.77 at 44 strata, two passes, and 1.08 at 50, three.
-A coupling whose cost grows with the strata alone is 0.23 times plain AD on Mooncake at 50 strata, but the limit sends it to plain AD, so give such a coupling a `pullback!`.
+
+A [`step_pullback`](@ref ComposableRecurrences.step_pullback) is held to the same policy against the local derivative of its step.
+The script `benchmark/step_pullback_ab.jl` times a matrix case with the `step_pullback` of named types hidden, one arm per process.
+The table gives the fastest of two or three alternating runs with the local derivative over the fastest with the `step_pullback`, at `T` 200 and `L` 20.
+
+| Step | Case | Mooncake reverse | Enzyme reverse | Decision |
+|---|---|---|---|---|
+| `Hazard` | `renewal_depletion`, 1 stratum | 0.97 | 1.00 | keep, for the empty pool |
+| `Hazard` | `bvd_patch`, 5 strata | 1.02 | 1.04 | keep, for the empty pool |
+| `Floor` | `strata_mixing`, 5 strata | 0.98 | 1.03 | local derivative |
+| `Transform(clamp, lo, hi)` | `renewal_clamp`, 5 strata | 1.04 | 1.09 | local derivative |
+| `Truncate` | `capacity_beds`, 20 strata | 1.17 | 1.22 | keep the `step_pullback` |
+
+Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
+The form `Hazard` keeps its `step_pullback` for the empty pool.
+With an exponent above one, the dual numbers multiply the zero pool by an infinite slope there, and its product form stays finite.
 
 ## The benchmark matrix
 
@@ -111,7 +92,7 @@ A new case is a `Case` entry in `matrix_cases.jl` whose loss takes a `wrap` argu
 
 Some cases add arms:
 
-- Cases in `LOCAL_CASES` run a `local` arm, which replaces the `pullback!` of each pointwise modifier and user coupling with the local `ForwardDiff` step.
+- Cases in `LOCAL_CASES` run a `local` arm, which hides the `step_pullback` of each modifier that has one, so the rule takes its local derivative.
 - The `bvd_renewal`, `bvd_patches` and `bvd_delay` cases time the model of the [patch model case study](@ref tutorial-backend-case-study), in the `realistic` and `docs` tiers.
   They add a `loop` arm, a hand loop in the style of the BVDOutbreakSize backend.
   They also add a `handrule` arm, the same loop with the hand-written Mooncake rules in `benchmark/bvd_handrule.jl`.

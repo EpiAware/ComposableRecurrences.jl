@@ -72,8 +72,8 @@ end
         )
         ᾱ = Ref(0.0)
         grads(ᾱ) = (; piece = (; α = ᾱ), v = 0.7, s = -0.2)
-        fixed = CR._draw_back(grads(ᾱ), F(true), v, s, 100.0)
-        float = CR._draw_back(grads(Ref(0.0)), F(1.0), v, s, 100.0)
+        fixed = CR._form_pullback(grads(ᾱ), F(true), v, s, 100.0)
+        float = CR._form_pullback(grads(Ref(0.0)), F(1.0), v, s, 100.0)
         @test all(fixed[1:3] .≈ float[1:3])
         @test iszero(ᾱ[])
     end
@@ -524,16 +524,16 @@ end
     grads(θ̄) = (; piece = (; θ = θ̄), v = copy(v̄), s = zeros(3))
     b = PerStratum([0.1, 0.2, 0.3])
     g1, g2 = grads((; x = zeros(3))), grads((; x = zeros(3)))
-    CR.pullback!(g1, CR.Transform(+, b), CR.Step(), v, s, 1)
-    CR.pullback!(g2, CR.Transform(plus, b), CR.Step(), v, s, 1)
+    CR._vector_pullback!(g1, CR.Transform(+, b), v, s, 1)
+    CR._vector_pullback!(g2, CR.Transform(plus, b), v, s, 1)
     @test g1.v ≈ g2.v
     @test g1.piece.θ.x ≈ g2.piece.θ.x
     # Below the lower bound, then above the upper bound twice.
     lo, hi = 0.0, PerStratum([1.0, 0.4, 2.0])
     g1 = grads((Ref(0.0), (; x = zeros(3))))
     g2 = grads((Ref(0.0), (; x = zeros(3))))
-    CR.pullback!(g1, CR.Transform(clamp, lo, hi), CR.Step(), v, s, 1)
-    CR.pullback!(g2, CR.Transform(bounded, (lo, hi)), CR.Step(), v, s, 1)
+    CR._vector_pullback!(g1, CR.Transform(clamp, lo, hi), v, s, 1)
+    CR._vector_pullback!(g2, CR.Transform(bounded, (lo, hi)), v, s, 1)
     @test g1.v ≈ g2.v
     @test g1.piece.θ[1][] ≈ g2.piece.θ[1][]
     @test g1.piece.θ[2].x ≈ g2.piece.θ[2].x
@@ -756,13 +756,13 @@ end
     b̄ = zeros(2)
     g = (; piece = (; θ = b̄), v = [0.5, 2.0], s = [0.1, 0.2])
     m = CR.Transform(+, PerStratum([0.1, 0.2]))
-    @test CR.pullback!(g, m, CR.Step(), v, s, 1) === nothing
+    @test CR._vector_pullback!(g, m, v, s, 1) === nothing
     @test g.v == [0.5, 2.0]
     @test g.s == [0.1, 0.2]
     @test b̄ == [0.5, 2.0]
     # Without `b` it is the identity, with no parameter to add into.
     g = (; piece = (; θ = nothing), v = [0.5, 2.0], s = [0.1, 0.2])
-    @test CR.pullback!(g, CR.Transform(+), CR.Step(), v, s, 1) === nothing
+    @test CR._vector_pullback!(g, CR.Transform(+), v, s, 1) === nothing
     @test g.v == [0.5, 2.0]
 end
 
@@ -941,7 +941,7 @@ end
     end
     @test err isa ArgumentError
     @test occursin("NotAForm", err.msg) &&
-        occursin("forward!(form, Step(), v, s, N)", err.msg)
+        occursin("step(form, θ, v, s)", err.msg)
     @test_throws ArgumentError CR.Depletion(1.0, :floor)
     @test_throws ":floor is not a draw or a Flow" CR.Depletion(1.0, :floor)
     # A form for one float type, or for any real, is a form.
@@ -1124,10 +1124,10 @@ end
     @test isnan(ForwardDiff.value(CR._pool_power(0.0, Dual(NaN, 1.0))))
     grads(ᾱ) = (; piece = (; α = ᾱ), v = 1.0, s = 0.0)
     ᾱ = Ref(0.0)
-    CR._draw_back(grads(ᾱ), CR.Hazard(2.0), 1.0, NaN, 1.0)
+    CR._form_pullback(grads(ᾱ), CR.Hazard(2.0), 1.0, NaN, 1.0)
     @test isnan(ᾱ[])
     ᾱ = Ref(0.0)
-    CR._draw_back(grads(ᾱ), CR.Hazard(2.0), 1.0, 0.0, 1.0)
+    CR._form_pullback(grads(ᾱ), CR.Hazard(2.0), 1.0, 0.0, 1.0)
     @test ᾱ[] == 0
     # At an empty pool a dual exponent would give `log(0) * 0 = NaN`.
     g, h, R = [0.3, 0.5, 0.2], [5.0], fill(2.0, 6)

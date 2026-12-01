@@ -108,10 +108,11 @@ end
 # `ForwardDiff` loads): the call checks the modifier while traced.
 function rec_checked_at_call(θ)
     r0 = Recurrence(θ[1:L]; modifiers = (Lower(1.0),))
-    r = Recurrence(
-        ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
-        nothing
-    )
+    pure = isdefined(ComposableRecurrences, :step_pullback)
+    r = pure ? r0 : Recurrence(
+            ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
+            nothing
+        )
     return r(θ[(L + 1):end]; history = H1)
 end
 

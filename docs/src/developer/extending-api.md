@@ -2,6 +2,20 @@
 
 Every name for a new type, with the arguments of each role; the [easy path](@ref extending) shows them in use.
 
+## [The pure step](@id extending-pure-step)
+
+A modifier that acts on each stratum, or each group of strata, is three pure functions, of which only the first is needed.
+
+| Function | What it returns |
+|:--|:--|
+| [`step(m, θ, v, s)`](@ref ComposableRecurrences.step) | the new value and state `(v′, s′)` |
+| [`init(m, θ, history)`](@ref ComposableRecurrences.init) | the starting state; zero without a method |
+| [`step_pullback(m, θ, v, s, v̄′, s̄′)`](@ref ComposableRecurrences.step_pullback) | the cotangents `(v̄, s̄, θ̄)`; the forward-mode pass without a method |
+
+`θ` is a named tuple of the modifier's fields, each parameter read at the stratum, or group, and time.
+`v` and `s` are scalars, tuples for a modifier with [`blocks`](@ref ComposableRecurrences.blocks), and `s` is `nothing` for a modifier declared [`isstateless`](@ref ComposableRecurrences.isstateless).
+The operator derives the modifier's `Step()` and `Init()` roles, so it needs no `forward!`.
+
 ## [Roles](@id extending-roles)
 
 A role is one job a new type can do, named by a type with no fields.
@@ -61,8 +75,9 @@ The rows for a [blockwise step](@ref extending-blockwise), a [trace](@ref extend
   A blockwise group takes `g` after `t`, and its arguments are tuples of `Ref`s.
 
 It also checks that the rule finds any `pullback!` the type has.
-The optional checks are `:pointwise` and `:nstate` for a pointwise step and the state length, `:blocks` for a blockwise step and `:pullback`.
-The `:pullback` check compares each `pullback!` for `Step()` or `Pressure()` with the ForwardDiff Jacobian of `forward!` on the same inputs, so it needs `using ForwardDiff`.
+The optional checks are `:pointwise` and `:nstate` for a pointwise step and the state length, `:blocks` for a blockwise step, `:pullback` and `:step`.
+The `:pullback` check compares each `pullback!` for `Step()` or `Pressure()` with the ForwardDiff Jacobian of `forward!` on the same inputs.
+The `:step` check asks that a pure step's result type is inferred and that it reads its parameters from `θ`, and compares its `step_pullback` with the forward-mode pass.
 
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by automatic differentiation instead of its [rule](@ref adjoints-backends), so its gradient checks the rule's and timing both compares their cost.
 

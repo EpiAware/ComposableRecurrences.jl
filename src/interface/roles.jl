@@ -52,25 +52,25 @@ where ``v`` holds one value per [stratum](@ref PerStratum), ``s`` is the
 modifier's state after the previous step and ``s'`` its state after this
 one.
 A pointwise modifier acts on each stratum ``i`` separately,
-``(v'_i, s'_i) = M_i(v_i, s_i, t)``.
+``(v'_i, s'_i) = M_i(v_i, s_i, t)``, and is written as a pure
+[`ComposableRecurrences.step`](@ref), from which the operator derives this
+role.
 
   - `forward!(m, Step(), v, s, t)` updates the step's values `v` and the
     modifier's state `s` in place (one entry per stratum, or one per pool
     for a [`ComposableRecurrences.Depletion`](@ref) with several) and
     returns `nothing`.
-    A pointwise modifier, with [`ComposableRecurrences.blocks`](@ref)
-    `(1, 1)`, writes entry `k` from entry `k` only, and may be called on
-    a one-entry view of stratum `k`.
-  - `forward!(m, Step(), v, s, t, g)` is the group step of a blockwise
-    modifier ([`ComposableRecurrences.blocks`](@ref)), with `v` and `s`
-    tuples of one-entry views of group `g`'s values and state.
+    A modifier whose step reads every stratum at once defines this method.
   - `forward!(form, Step(), v, s, N)` draws `v` from pool `s` in place
-    for a depletion form, with `v` and `s` views and `N` a number.
+    for a built-in depletion form, with `v` and `s` vectors and `N` a
+    number.
 
 A step writes its outputs and returns `nothing`; one that returns anything
 else is an error.
 The matching [`ComposableRecurrences.pullback!`](@ref) takes `grads` first
 and then the same arguments, as `pullback!(grads, m, Step(), v, s, t)`.
+A modifier with `forward!` and no `pullback!` takes plain automatic
+differentiation of the whole operator.
 
 # Examples
 ```jldoctest
@@ -218,15 +218,16 @@ with ``f_{\mathrm{role}}`` the map of the role:
 ``r_t = R_M(v_t, s_{t-1}, v'_t, s_t)``.
 The outputs are written into the leading array arguments, and the method
 returns `nothing`; returning anything else is an error.
-To extend the package, define a type and add this method for its
+To extend the package with a coupling, or with a modifier whose step
+reads every stratum at once, define a type and add this method for its
 [role](@ref extending-roles):
 [`ComposableRecurrences.Step`](@ref) and [`ComposableRecurrences.Init`](@ref)
-for a modifier or depletion form, [`ComposableRecurrences.Pressure`](@ref)
+for a modifier, [`ComposableRecurrences.Pressure`](@ref)
 for a coupling and [`ComposableRecurrences.Trace`](@ref) for a modifier's
 record.
-
-A pointwise step runs under [`ComposableRecurrences.Parallel`](@ref) when
-it reads and writes only `eachindex(v)` entries, and allocates nothing.
+A modifier that acts on each stratum, or each group of strata, separately
+defines [`ComposableRecurrences.step`](@ref) instead, and the operator
+derives its `Step()` and `Init()`.
 
 # Arguments
 - `x`: the coupling, modifier or depletion form.
@@ -237,26 +238,24 @@ it reads and writes only `eachindex(v)` entries, and allocates nothing.
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-struct Offset{T}
+struct Shared{T}
     b::T
 end
-CR.blocks(::Offset) = (1, 1)
-function CR.forward!(m::Offset, ::CR.Step, v, s, t)
-    for k in eachindex(v)
-        v[k] += m.b
-    end
+function CR.forward!(m::Shared, ::CR.Step, v, s, t)
+    v .+= m.b * sum(v)
     return nothing
 end
-r = Recurrence([0.5, 0.5]; modifiers = (Offset(1.0),))
+CR.islinear(::Shared) = true
+r = Recurrence([0.5, 0.5]; modifiers = (Shared(1.0),))
 r(1.0; history = ones(2), stop = 4)
 
 # output
 
 4-element Vector{Float64}:
  2.0
- 2.5
- 3.25
- 3.875
+ 3.0
+ 5.0
+ 8.0
 ```
 """
 function forward! end
@@ -283,17 +282,17 @@ Output cotangents are read on entry and input cotangents accumulated; a
 buffer `forward!` updated in place is overwritten with the cotangent of its
 incoming value.
 It returns `nothing`.
-A pointwise or blockwise `Step` gets the same views as its `forward!`, with
-`grads.v` and `grads.s` views of the same entries.
 The [mirror](@ref extending-mirror) `grads.piece` has one entry per field:
 a `Ref` for a float scalar, an array of the same shape for a float array
 and `nothing` for a field held constant.
 An operator's native rule calls a method whose `grads` and arguments after
 the role are untyped, as only such a method sets
 [`ComposableRecurrences.uses_adjoint`](@ref).
-Without one, the object is differentiated by a
-[local dual-number step](@ref adjoint-local-step) inside the rule where that
-is cheap, and the whole operator takes plain AD otherwise.
+Without one, the whole operator takes plain AD, unless the object is
+declared [linear](@ref ComposableRecurrences.islinear).
+A modifier written as a pure [`ComposableRecurrences.step`](@ref) needs no
+`pullback!`: the rule takes its
+[local derivative](@ref adjoint-local-step).
 
 # Arguments
 - `grads`: the cotangents, `(; piece, ...)`, with `piece` the mirror of
@@ -306,14 +305,14 @@ is cheap, and the whole operator takes plain AD otherwise.
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-m = CR.Transform(clamp, 0.0, 1.0)
-grads = (; piece = (; θ = (Ref(0.0), Ref(0.0))), v = [1.0], s = [0.0])
-CR.pullback!(grads, m, CR.Step(), [2.0], [0.0], 1)
-grads.v, grads.piece.θ[2][]
+C = [0.9 0.1; 0.2 0.8]
+grads = (; piece = zeros(2, 2), q = [1.0, 0.0], p = zeros(2))
+CR.pullback!(grads, C, CR.Pressure(), nothing, [1.0, 2.0], 1)
+grads.p, grads.piece
 
 # output
 
-([0.0], 1.0)
+([0.9, 0.1], [1.0 2.0; 0.0 0.0])
 ```
 """
 function pullback! end
@@ -336,8 +335,7 @@ tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as
 `grads` holds no cotangents for this role.
 The operators look for the method with `Float64` arguments, so it should
 accept any `Real` arguments.
-Without one the partials come from a local forward-mode derivative, which
-needs `ForwardDiff` loaded.
+Without one the partials come from a local forward-mode derivative.
 The package's rules for `min` and `max` give the first argument the
 cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention,
 which also varies between its versions.
@@ -431,7 +429,7 @@ pullback!(grads, ::typeof(/), ::Local, y, a::Real, b::Real) = (inv(b), -a / b^2)
 pullback!(grads, ::typeof(exp), ::Local, y, a::Real) = (y,)
 pullback!(grads, ::typeof(log), ::Local, y, a::Real) = (inv(a),)
 # The smaller or larger argument takes the cotangent, and the first on a tie,
-# as the forward-mode derivative the operators took before gives.
+# as the local forward-mode derivative gives.
 function pullback!(grads, ::typeof(min), ::Local, y, a::Real, b::Real)
     return a <= b ? (one(a), zero(b)) : (zero(a), one(b))
 end
@@ -489,22 +487,12 @@ M_g\big(v_{1:n_v,\,g},\ s_{1:n_s,\,g},\ t\big),
 ```
 
 `(1, 1)` is a pointwise modifier ([`ComposableRecurrences.ispointwise`](@ref)),
-whose groups are the strata: it implements `forward!(m, Step(), v, s, t)`
-writing entry `k` of `v` and `s` from entry `k` only, for each `k` in
-`eachindex(v)`.
-The operator may call it on a one-entry view of stratum `k`, whose axes are
-`k:k`, so a parameter read at `k` through
-[`ComposableRecurrences.param`](@ref) reads the right entry; a broadcast
-against a field with one entry per stratum, such as `v .*= m.w`, cannot run
-on such a view.
-Any other shape is blockwise: the modifier implements
-`forward!(m, Step(), v, s, t, g)` with `v` and `s` tuples of one-entry views
-of group `g`'s ``n_v`` values and ``n_s`` state entries, writing them in
-place, and optionally `pullback!(grads, m, Step(), v, s, t, g)` with
-`grads.v` and `grads.s` tuples of views, overwritten with the input
-cotangents.
-Both return `nothing`, and the default vector
-[`ComposableRecurrences.Step`](@ref) loops the groups.
+whose groups are the strata, and the default for a modifier with a
+[`ComposableRecurrences.step`](@ref) method, which gets each stratum's value
+and state as scalars.
+Any other shape is blockwise: the modifier's `step` gets the tuple of group
+`g`'s ``n_v`` values and the tuple of its ``n_s`` state entries, and returns
+the new tuples.
 The group step reads parameters at group `g`, so a [`PerStratum`](@ref)
 parameter has ``G`` entries.
 `blocks` should follow from the type of `m`, not from the value of a field,
@@ -512,7 +500,8 @@ so the loops are compiled for its shape; a shape read from a field is known
 only at run time.
 [`ComposableRecurrences.ispointwise`](@ref) and
 [`ComposableRecurrences.nstate`](@ref) follow from it.
-The default is `nothing`.
+The default is `(1, 1)` for a modifier with a `step` method and `nothing`
+for any other.
 Groups of different sizes, such as the patches of
 [`ComposableRecurrences.Allocate`](@ref), are a value of the modifier, so
 its `blocks` is `nothing`.
@@ -533,7 +522,7 @@ CR.blocks(leaky), CR.blocks(CR.Transform(clamp, 0.0, 1.0)), CR.blocks(nothing)
 ((1, 2), (1, 1), nothing)
 ```
 """
-blocks(m) = nothing
+blocks(m) = _canonical(m) ? (1, 1) : nothing
 
 @doc raw"""
 Return the number of state entries modifier `m` keeps for `S`
@@ -604,6 +593,14 @@ struct Mix{A}
 end
 function CR.forward!(m::Mix, ::CR.Step, v, s, t)
     v .*= CR.param.(Ref(m.a), eachindex(v), t)
+    return nothing
+end
+function CR.pullback!(grads, m::Mix, ::CR.Step, v, s, t)
+    ā = CR.cotangent(grads.piece, :a)
+    for k in eachindex(v)
+        CR.add_param!(ā, m.a, grads.v[k] * v[k], k, t)
+        grads.v[k] *= CR.param(m.a, k, t)
+    end
     return nothing
 end
 CR.param_rows(::Mix, S) = S
@@ -838,15 +835,22 @@ _check_modifier_strata(m, S) = nothing
 # Defaults: a zero initial state, and a vector step that loops the
 # per-stratum or per-group step.
 function forward!(m, ::Init, s, history)
+    _starts_state(m) && return _init_states!(_blocks(m), m, s, history)
     fill!(s, zero(eltype(s)))
     return nothing
 end
+# Whether a pure step sets its own starting state.
+_starts_state(m) = _canonical(m) && _has_init(m) && !isstateless(m)
 
 forward!(m, ::Step, v, s, t) = _vector_step!(_blocks(m), m, v, s, t)
 
 # A pointwise modifier's step on stratum `k`, as new scalars: on one-entry
 # views of local slots, kept in registers when fully inlined.
-@inline function _step(m, v, s, t, k)
+Base.@propagate_inbounds function _step(m, v, s, t, k)
+    _canonical(m) && return _pure_step(m, _theta(m, k, t), v, s)
+    return _view_step(m, v, s, t, k)
+end
+@inline function _view_step(m, v, s, t, k)
     vr, sr = _slot(m, v), _slot(m, s)
     _written(m, @inline forward!(m, Step(), _At(vr, k), _At(sr, k), t))
     return vr[], sr[]
@@ -863,6 +867,12 @@ end
         m, @inline pullback!(g, m, Step(), _At(Ref(v), k), _At(Ref(s), k), t)
     )
     return v̄r[], s̄r[]
+end
+# A pointwise modifier's scalar step pullback: the pure step's, or its own
+# `pullback!` on one-entry views.
+Base.@propagate_inbounds function _step_pullback(grads, m, v, s, t, k)
+    _canonical(m) && return _pure_pullback(grads, m, v, s, t, k)
+    return _step_back(grads, m, v, s, t, k)
 end
 # The step's output, where the reverse pass gives it, at stratum `k`.
 _at_output(grads, g, k) = g
@@ -899,14 +909,23 @@ end
 
 # A built-in's kernel, or the modifier's `forward!` on tuples of one-entry
 # views of local slots.
-@inline function _block_step(m, v::Tuple, s::Tuple, t, g)
+Base.@propagate_inbounds function _block_step(m, v::Tuple, s::Tuple, t, g)
+    _canonical(m) && return _pure_step(m, _theta(m, g, t), v, s)
+    return _view_block_step(m, v, s, t, g)
+end
+@inline function _view_block_step(m, v::Tuple, s::Tuple, t, g)
     vr, sr = map(x -> _slot(m, x), v), map(x -> _slot(m, x), s)
     at = r -> _At(r, g)
     _written(m, @inline forward!(m, Step(), map(at, vr), map(at, sr), t, g))
     return map(getindex, vr), map(getindex, sr)
 end
-@inline function _block_back(grads, m, v::Tuple, s::Tuple, t, g)
-    uses_adjoint(m, Step()) || return _block_local_back(grads, m, v, s, t, g)
+Base.@propagate_inbounds function _block_back(
+        grads, m, v::Tuple, s::Tuple, t, g
+    )
+    _canonical(m) && return _pure_pullback(grads, m, v, s, t, g)
+    return _view_block_back(grads, m, v, s, t, g)
+end
+@inline function _view_block_back(grads, m, v::Tuple, s::Tuple, t, g)
     T = promote_type(
         map(typeof, (grads.v..., grads.s..., v..., s...))..., param_eltype(m),
     )
@@ -930,6 +949,13 @@ end
 # Group `g`'s step, on one-entry views of its entries of `v` and `s`.
 function _group_body!(g, v, s, m, t, ::Val{B}, G) where {B}
     nv, ns = B
+    if _canonical(m)
+        vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
+        v′, s′ = @inline _block_step(m, vg, sg, t, g)
+        _scatter!(v, v′, G, g)
+        _scatter!(s, s′, G, g)
+        return nothing
+    end
     vg, sg = _entries(v, Val(nv), G, g), _entries(s, Val(ns), G, g)
     _written(m, @inline forward!(m, Step(), vg, sg, t, g))
     return nothing
@@ -952,18 +978,21 @@ end
 end
 
 function _vector_step!(::Nothing, m, v, s, t)
+    if _canonical(m)
+        n = length(eachindex(v, s))
+        _each!(_pointwise_body!, Serial(), v, n, n, v, s, m, t)
+        return nothing
+    end
     blocks(m) === (1, 1) && throw(
         ArgumentError(
             "$(typeof(m)) has blocks (1, 1), so it is pointwise and " *
-                "needs forward!(m, Step(), v, s, t); a group step " *
-                "forward!(m, Step(), v, s, t, g) is called only for " *
-                "another shape"
+                "needs step(m, θ, v, s) or forward!(m, Step(), v, s, t)"
         )
     )
     throw(
         ArgumentError(
-            "$(typeof(m)) has no forward!(m, Step(), v, s, t), and is not " *
-                "blockwise (see blocks)"
+            "$(typeof(m)) has neither step(m, θ, v, s) nor " *
+                "forward!(m, Step(), v, s, t)"
         )
     )
 end
@@ -983,8 +1012,7 @@ function _vector_pullback!(grads, m, v, s, t)
 end
 function _split_pullback!(::Nothing, grads, m, v, s, t)
     _strata_loop(m) && return _strata_pullback!(grads, m, v, s, t)
-    uses_adjoint(m, Step()) && return pullback!(grads, m, Step(), v, s, t)
-    return _local_step_back!(grads, m, v, s, t)
+    return pullback!(grads, m, Step(), v, s, t)
 end
 # Groups that share a parameter add into stacked copies of its cotangent.
 function _split_pullback!(::Val{B}, grads, m, v, s, t) where {B}
@@ -1005,13 +1033,13 @@ function _group_back!(gs, acc, v̄, s̄, m, v, s, t, ::Val{B}, G) where {B}
             s = _entries(s̄, Val(ns), G, g),
         )
         vg, sg = _entries(v, Val(nv), G, g), _entries(s, Val(ns), G, g)
-        if uses_adjoint(m, Step())
-            _written(m, @inline pullback!(gg, m, Step(), vg, sg, t, g))
-        else
+        if _canonical(m)
             gl = (; piece = m̄, v = _held(gg.v), s = _held(gg.s))
-            v̄g, s̄g = _block_local_back(gl, m, _held(vg), _held(sg), t, g)
+            v̄g, s̄g = _block_back(gl, m, _held(vg), _held(sg), t, g)
             _hold!(gg.v, v̄g)
             _hold!(gg.s, s̄g)
+        else
+            _written(m, @inline pullback!(gg, m, Step(), vg, sg, t, g))
         end
     end
     return nothing
@@ -1021,18 +1049,23 @@ function _strata_pullback!(grads, m, v, s, t)
     v̄, s̄ = grads.v, grads.s
     n = length(eachindex(v, s, v̄, s̄))
     accs = _accumulators(Serial(), v, n, n, _param_slots(grads.piece, m))
-    _reduce_blocks!(_strata_steps_back!, accs, n, v̄, s̄, m, v, s, t)
+    out = get(grads, :out, nothing)
+    _reduce_blocks!(_strata_steps_back!, accs, n, v̄, s̄, m, v, s, t, out)
     _reduce!(accs)
     return nothing
 end
-function _strata_steps_back!(ks, acc, v̄, s̄, m, v, s, t)
+function _strata_steps_back!(ks, acc, v̄, s̄, m, v, s, t, out)
     m̄ = _unown(acc)
     for k in ks
-        @inbounds v̄[k], s̄[k] = _step_pullback(
-            (; piece = m̄, v = v̄[k], s = s̄[k]), m, v[k], s[k], t, k
-        )
+        g = _with_step_output((; piece = m̄, v = v̄[k], s = s̄[k]), out, k)
+        @inbounds v̄[k], s̄[k] = _step_pullback(g, m, v[k], s[k], t, k)
     end
     return nothing
+end
+# The step's output at stratum `k`, for a pullback that reads it.
+@inline _with_step_output(g, ::Nothing, k) = g
+Base.@propagate_inbounds function _with_step_output(g, out, k)
+    return merge(g, (; out = out[k]))
 end
 
 # == Modifier stages ==
