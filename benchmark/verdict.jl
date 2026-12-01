@@ -22,8 +22,12 @@ machine's load do not count alone.
 """
 const STATISTICS = ("min_ns", "median_ns")
 
-@doc raw"The quantile of the pooled A/A ratios that sets a target's band."
-const BAND_QUANTILE = 0.95
+@doc raw"""
+The quantile of the pooled A/A ratios that sets a target's band.
+At 0.9 one noisy cell among a target's twenty does not widen the band of
+the rest; that cell's own largest ratio still widens its own.
+"""
+const BAND_QUANTILE = 0.9
 
 @doc raw"The slots of a round, in the order of a round's first rotation."
 const SLOTS = ("base", "cand", "base2")
