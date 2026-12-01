@@ -471,27 +471,33 @@ The routes are
 - `plain AD`: `backend` on the whole of
   [`ComposableRecurrences.NoAdjoint`](@ref)`(r)`, without the rule.
 
-Each is timed through `backend` on host arrays.
-The first two are also timed as the rule's own forward and reverse pass on
-host arrays and on each device in `devices`, a NamedTuple of functions
-that move an operator or an array, such as
-`(; JLArray = a -> adapt(JLArray, a))`.
-`JLArray`s run device code on the host, so their times leave out a device
-compiler's cost.
+Each route is timed through `backend` on host arrays.
+The first two are also timed as the rule's forward and reverse pass alone,
+on host arrays and on each device.
 
-No time is reported for a wrong rule: three checks run first, and a failed
-one throws.
+Three checks run before any time is taken, and a failed one throws.
 Each `step_pullback` passes the `step` component of
 [`ComposableRecurrences.PieceInterface`](@ref) at the first outputs and the
 starting state.
-[`ComposableRecurrences.test_adjoint`](@ref) runs where `backend` has a
+[`ComposableRecurrences.test_adjoint`](@ref) passes where `backend` has a
 method.
 The gradients of the routes agree at `rtol`.
 
-The method comes from a package extension: load `ADTypes`,
-`DifferentiationInterface` and the backend's package.
-Each row spends `seconds` and keeps its fastest call, and the table is
-printed to `io` unless it is `nothing`.
+The method is defined when `ADTypes` and `DifferentiationInterface` are
+loaded.
+
+# Arguments
+- `backend`: the AD backend, an `ADTypes` type.
+- `r`: the recurrence.
+- `x`: its input.
+
+# Keyword arguments
+- `history`: the history of the call.
+- `devices`: a NamedTuple of functions, each moving an operator or an
+  array to a device, named as the rows are labelled.
+- `seconds`: the time spent on each row, whose fastest call is reported.
+- `rtol`: the relative tolerance of the gradient comparison.
+- `io`: where the table is printed, or `nothing`.
 
 # Returns
 A vector of rows `(; route, array, via, time_ns, allocs, bytes)`, where

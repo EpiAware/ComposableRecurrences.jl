@@ -9,34 +9,12 @@ import DifferentiationInterface as DI
 using Interfaces: Interfaces
 using LinearAlgebra: dot, norm
 
-# A pure step with its `step_pullback` hidden: the wrapper has none, so the
-# rule takes the local derivative, and it reads and adds the wrapped
-# modifier's parameters.
-struct _Hidden{M}
-    m::M
-end
-@inline CR.step(w::_Hidden, θ, v, s) = @inline CR.step(w.m, θ, v, s)
-@inline CR.init(w::_Hidden, θ, h) = @inline CR.init(w.m, θ, h)
-CR._starts_state(w::_Hidden) = CR._starts_state(w.m)
-CR.isstateless(w::_Hidden) = CR.isstateless(w.m)
-CR.blocks(w::_Hidden) = CR.blocks(w.m)
-CR._step_rule(w::_Hidden) = CR._step_rule(w.m)
-Base.@propagate_inbounds CR._theta(w::_Hidden, k, t) = CR._theta(w.m, k, t)
-Base.@propagate_inbounds function CR._add_theta!(
-        m̄, w::_Hidden, θ̄::NamedTuple, k, t
-    )
-    return CR._add_theta!(CR.cotangent(m̄, :m), w.m, θ̄, k, t)
-end
-
-_written(m) = CR._canonical(m) && CR._has_step_pullback(m)
-_hide(m) = _written(m) ? _Hidden(m) : m
-_hide(r::Recurrence) = Recurrence(r.kernel, r.coupling, map(_hide, r.modifiers))
-
 # The routes of `r`, by name: with its `step_pullback` methods where it has
 # any, and with every step's local derivative.
 function _routes(r::Recurrence)
-    any(_written, r.modifiers) || return (; var"local derivative" = r)
-    return (; step_pullback = r, var"local derivative" = _hide(r))
+    any(CR._has_written_pullback, r.modifiers) ||
+        return (; var"local derivative" = r)
+    return (; step_pullback = r, var"local derivative" = CR._local_route(r))
 end
 
 # Fixed weights of the output's shape: the cotangent of the timed loss.
@@ -94,7 +72,7 @@ function _check_steps(r, y, history)
     v = collect(vec(selectdim(reshape(y, S, :), 2, 1)))
     H = reshape(history, S, :)
     for m in r.modifiers
-        _written(m) || continue
+        CR._has_written_pullback(m) || continue
         s = zeros(eltype(v), CR.nstate(m, S))
         CR.forward!(m, Init(), s, H)
         args = (v, s, 1)
