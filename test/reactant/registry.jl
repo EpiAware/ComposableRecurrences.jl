@@ -17,12 +17,19 @@ const REGISTRY_BROKEN = union(
     Set(ADFixtures.broken_scenario_names()),
     get(ADFixtures.backend_broken_scenarios(), "Reactant", Set{String}())
 )
+# Broken under Reactant in the traced call only.
+const REGISTRY_BROKEN_FORWARD = get(
+    ADFixtures.backend_broken_scenarios(), "Reactant forward", Set{String}()
+)
 const REGISTRY_SKIP = get(
     ADFixtures.backend_skip_scenarios(), "Reactant", Set{String}()
 )
 
-"Whether registry scenario `name` is expected to work under Reactant."
-registry_works(name) = !(name in REGISTRY_BROKEN)
+"Whether `mode` of registry scenario `name` is expected to work under Reactant."
+function registry_works(name, mode)
+    name in REGISTRY_BROKEN && return false
+    return !(mode == "forward" && name in REGISTRY_BROKEN_FORWARD)
+end
 
 # The registry rows of a results file whose status disagrees with the
 # lists, and the CPU cells with no row, as messages.
@@ -41,8 +48,9 @@ function registry_mismatches(path)
         s = get(status, (name, mode), nothing)
         if s === nothing
             push!(out, "no row: $name $mode")
-        elseif s != "skipped" && (s == "works") != registry_works(name)
-            push!(out, "$name $mode is $s, the registry expects $(registry_works(name) ? "works" : "broken")")
+        elseif s != "skipped" && (s == "works") != registry_works(name, mode)
+            want = registry_works(name, mode) ? "works" : "broken"
+            push!(out, "$name $mode is $s, the registry expects $want")
         end
     end
     return out

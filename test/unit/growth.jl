@@ -175,3 +175,23 @@ end
     Fθ = ForwardDiff.jacobian(θ -> residual(z, θ), θ)
     @test ForwardDiff.jacobian(pair, θ) ≈ -(Fz \ Fθ)
 end
+
+@testitem "growth: a solve stops when done or at its limit" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    halve = x -> (first(x) / 2,)
+    small = x -> first(x) < 1
+    x, found = @inferred CR._iterate_until(halve, small, (8.0,), 10)
+    @test x == (0.5,)
+    @test found
+    x, found = @inferred CR._iterate_until(halve, small, (8.0,), 2)
+    @test x == (2.0,)
+    @test !found
+    # A Newton step with no logarithm to take is NaN, and counts as settled.
+    @test isnan(@inferred CR._newton_step(-1.0, 2.0))
+    @test CR._newton_step([1.0, 0.0], [2.0, 2.0])[1] == 0
+    @test isnan(CR._newton_step([1.0, 0.0], [2.0, 2.0])[2])
+    @test CR._settled((1.0, NaN))
+    @test !CR._settled((1.0, 0.1))
+    @test CR._settled(([1.0, 2.0], [0.0, NaN]))
+end

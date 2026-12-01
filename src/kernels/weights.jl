@@ -86,26 +86,29 @@ const _ComputedKernel = TimeVarying{Primary, <:_Computed}
 _over_time(::_Computed) = true
 
 # The coefficients a computed kernel reads: numbers, lag weights, values per
-# stratum or per time, and other computed weights.
+# stratum or per time, and other computed weights. An array coefficient's
+# entries are real numbers (`_real_entries`).
 const _TimeAxis = Union{
-    AbstractVector{<:Real}, PerStratum{<:AbstractMatrix{<:Real}},
+    AbstractVector{<:Number}, PerStratum{<:AbstractMatrix{<:Number}},
 }
 const _ArrayCoefficient = Union{
-    AbstractVector{<:Real}, PerStratum{<:AbstractVecOrMat{<:Real}},
+    AbstractVector{<:Number}, PerStratum{<:AbstractVecOrMat{<:Number}},
     TimeVarying{<:Any, <:Union{_TimeAxis, _Piecewise{<:_TimeAxis}}},
 }
 const _Coefficient = Union{Real, _ArrayCoefficient, _Computed}
 function _check_coefficient(x::_ArrayCoefficient)
+    _real_entries(_array(x)) || _coefficient_error(x)
     _require_one_based(_array(x))
     return nothing
 end
 _check_coefficient(x::_Computed) = nothing
 _check_coefficient(x::Real) = nothing
+_check_coefficient(x) = _coefficient_error(x)
 const _COEFFICIENTS = "a number, a vector of lag weights, a PerStratum " *
     "vector or matrix, a TimeVarying vector or PerStratum matrix (with or " *
     "without Primary(), or given by change points), a Derived, a Survival, " *
     "Increments or Normalised"
-@noinline function _check_coefficient(x)
+@noinline function _coefficient_error(x)
     throw(
         ArgumentError(
             "a computed kernel reads $_COEFFICIENTS; got $(_describe(x))"

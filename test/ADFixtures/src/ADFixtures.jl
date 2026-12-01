@@ -3565,7 +3565,11 @@ The names of every backend `backends` can list, Reactant included whether
 or not it is loaded, as a `Set{String}`: the keys the per-backend scenario
 lists may use.
 """
-backend_names() = union(Set(b.name for b in backends()), Set(["Reactant"]))
+function backend_names()
+    return union(
+        Set(b.name for b in backends()), Set(["Reactant", "Reactant forward"])
+    )
+end
 
 function _enzyme(mode)
     return AutoEnzyme(;
@@ -3582,13 +3586,15 @@ Per-backend broken scenario names (`Dict{String, Set{String}}`): the
 scenarios expected to fail on a backend, by backend name.
 
 `Reactant` lists the scenarios that do not run under Reactant, forward or
-reverse; `test/reactant/` reads it. `Enzyme reverse` lists the scenario
-whose modifier is chosen at run time, and its twin, which fail there with an
-upstream bug.
+reverse, and `Reactant forward` those whose traced call does not compile
+while its gradient does; `test/reactant/` reads both. `Enzyme reverse` lists
+the scenario whose modifier is chosen at run time, and its twin, which fail
+there with an upstream bug.
 """
 function backend_broken_scenarios()
     return Dict(
         "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
+        "Reactant forward" => Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD))),
         # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it
         # is put in a tuple passed to another call, an upstream bug.
         "Enzyme reverse" => Set(
@@ -3600,28 +3606,30 @@ function backend_broken_scenarios()
     )
 end
 
-# The scenarios that do not compile, or compile to wrong values, under
-# Reactant, forward and reverse, by cause (see test/reactant/RESULTS.md).
-# `test/reactant/` runs the scenarios without their twins, so only the
-# scenario names are listed.
+# The scenarios that do not compile under Reactant, forward and reverse, by
+# cause (see test/reactant/RESULTS.md). Each fails before any code of the
+# package runs, or in the scenario's own code. `test/reactant/` runs the
+# scenarios without their twins, so only the scenario names are listed.
 const REACTANT_BROKEN = Dict(
     # The modifier is a user's, written with `if` on its values, which a
-    # traced comparison cannot drive; written with `ifelse` it would trace.
+    # traced comparison cannot drive; written with `ifelse` it traces.
     "a user modifier branches with `if` on a traced value" => [
         "Recurrence whole-step modifier branching at a tie (occupancy)",
         "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
     ],
-    "sparse coupling from traced values" => [
+    # `SparseMatrixCSC` holds its nonzeros as a `Vector`, which `collect` of
+    # a traced array is not. With the nonzeros as a vector of traced numbers
+    # the coupling traces (the case `rec_sparse` of test/reactant/cases.jl).
+    "SparseMatrixCSC from a traced array of nonzeros" => [
         "Recurrence sparse coupling",
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
         "Recurrence trace through a sparse coupling",
         "Recurrence sparse user coupling declared linear",
     ],
-    # A traced value cannot be broadcast into a `Pair`, and change points
-    # given one by one stack their values into a plain vector of traced
-    # numbers, which a computed kernel does not read.
-    "change points from traced values" => [
+    # A traced array cannot be broadcast into a `Pair`. Change points written
+    # one by one trace (the case `rec_cp_traced`).
+    "`Pair.(starts, values)` over a traced array" => [
         "Convolution kernel from a held hazard given by change points",
         "Recurrence kernel shortened by a survival on change points",
     ],
@@ -3632,17 +3640,15 @@ const REACTANT_BROKEN = Dict(
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
     ],
-    # A kernel's weights held as a table are read as real numbers, which a
-    # traced number is not.
-    "a table of a kernel's weights from traced values" => [
+)
+
+# The scenarios whose traced call does not compile under Reactant while its
+# gradient compiles and is right, by cause.
+const REACTANT_BROKEN_FORWARD = Dict(
+    # Reactant's optimisation passes turn the program into one that does not
+    # verify: a product of an 11 × 3 and a 9 × 3 array.
+    "an optimisation pass of Reactant gives an invalid program" => [
         "Convolution transpose of normalised increments of a table",
-        "Convolution increments of a table per stratum",
-    ],
-    # The Newton solve of `growth` stops on a comparison of values, which a
-    # trace cannot drive.
-    "a Newton solve on traced values" => [
-        "Growth rate from a reproduction number",
-        "Growth rate and profile of strata that mix",
     ],
 )
 
