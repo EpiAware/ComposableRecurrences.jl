@@ -277,11 +277,12 @@ end
     end
     obj = Interfaces.Arguments(; piece = WritingGap(), role = CR.Trace(), args = whole)
     @test !Interfaces.test(CR.PieceInterface, WritingGap, (obj,); show = false)
-    # The default trace, the state after the step, passes, and is empty for
-    # a modifier whose state never changes.
+    # A trace that is the state after the step passes, and the trace is
+    # empty for a modifier whose state never changes.
     struct Total end
     CR.step(::Total, θ, v, s) = (v, s + v)
     CR.init(::Total, θ, history) = 0
+    CR.trace(::Total, θ, v, s, v′, s′) = (s′,)
     obj = Interfaces.Arguments(;
         piece = Total(), role = CR.Trace(), args = whole
     )
