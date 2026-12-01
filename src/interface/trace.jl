@@ -4,7 +4,7 @@
 # does not ask for one runs as before.
 
 @doc raw"""
-The role of a modifier's trace: what a call with `record = (:trace,)` records
+The role of a modifier's trace: what a call with `record = Trace()` records
 for it at each step.
 
 At absolute time ``t`` the modifier maps its values and state

@@ -44,13 +44,11 @@ function pullback!(grads, w::_WithTrace, ::Run, c)
     ȳ, tr̄ = grads.y
     T̄s = cotangent(tr̄, :modifiers)
     Q̄ = cotangent(tr̄, :pressure)
-    F̄ = cotangent(tr̄, :force)
     inner = (; piece = cotangent(grads.piece, :op), y = ȳ, args = grads.args)
-    quiet = _zero_trace(Q̄) && _zero_trace(F̄)
+    quiet = _zero_trace(Q̄)
     _zero_trace(T̄s) && quiet && return pullback!(inner, w.op, Run(), c)
     rec = _zero_trace(T̄s) ? c.rec : _traced_records(c.rec, T̄s, c.S)
-    pr = quiet ? c.pr :
-        merge(c.pr, (; Q̄ = _strata_rows(Q̄), F̄ = _strata_rows(F̄)))
+    pr = quiet ? c.pr : merge(c.pr, (; Q̄ = _strata_rows(Q̄)))
     return pullback!(inner, w.op, Run(), _with_fields(c, (; rec, pr)))
 end
 # `merge(c, x)` for a named tuple `x` whose names are all in `c`, with the
@@ -452,20 +450,16 @@ end
 # The mirrors have their inputs' shapes and the records the call's, so the
 # slots skip bounds checks.
 @inline function _gain_add_back!(acc, v̄k, pr, gain, C, t, τ, k)
-    v̄k += _traced_force(pr, k, t)
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
     γ = @inbounds _gain_back!(acc.ḡain, gain, v̄k * _pressure(C, pr, k, t), k, τ)
     return γ * v̄k + _traced_pressure(pr, k, t)
 end
 # The pressure records with the cotangents `Q̄` of the trace's pressure,
-# which joins each step's pressure cotangent, and `F̄` of its force, which
-# joins each step's value cotangent before the modifiers. A part the call
-# did not build has an empty cotangent, which adds nothing.
-const _TracedPressure = NamedTuple{(:P, :X, :Q̄, :F̄)}
+# which joins each step's pressure cotangent. A pressure the call did not
+# build has an empty cotangent, which adds nothing.
+const _TracedPressure = NamedTuple{(:P, :X, :Q̄)}
 _traced_pressure(pr, k, t) = false
 _traced_pressure(pr::_TracedPressure, k, t) = _trace_slot(pr.Q̄, k, t)
-_traced_force(pr, k, t) = false
-_traced_force(pr::_TracedPressure, k, t) = _trace_slot(pr.F̄, k, t)
 _trace_slot(::Nothing, k, t) = false
 _trace_slot(X̄, k, t) = isempty(X̄) ? zero(eltype(X̄)) : @inbounds X̄[k, t]
 
@@ -492,7 +486,6 @@ end
 @inline function _core_back!(
         acc, v̄k, pr::_TracedPressure, gain, C::_PointwiseCoupling, t, τ, k
     )
-    v̄k += _traced_force(pr, k, t)
     Pk = @inbounds pr.P[k, t]
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
     gk = @inbounds _gain_back!(acc.ḡain, gain, v̄k * (_coef(C, k) * Pk), k, τ)
