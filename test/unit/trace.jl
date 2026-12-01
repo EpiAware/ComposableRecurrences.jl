@@ -130,9 +130,9 @@ end
 @testitem "Trace: a pointwise modifier's host trace step allocates nothing" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
-    # The step reads its arguments through one-entry views of local slots,
-    # which stay off the heap only while every call on them inlines, the
-    # three-view `eachindex` included.
+    # The stratum's trace is a tuple of scalars scattered into its rows of
+    # the column, which stays off the heap only while every call on it
+    # inlines.
     S = 3
     m = CR.Depletion(PerStratum(fill(150.0, S)), CR.Floor())
     @test CR._blocks(m) === nothing && CR._strata_loop(m)
