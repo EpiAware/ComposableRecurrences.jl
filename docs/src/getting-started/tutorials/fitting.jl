@@ -360,7 +360,7 @@ summary = (
 )
 @assert abs(summary.R - only(truth.R)) < 0.3 #hide
 @assert abs(summary.ρ - only(truth.ρ)) < 0.05 #hide
-summary #hide
+map(x -> round(x; digits = 2), summary)
 
 # The reported share is found closely, as the outbreak's size fixes it.
 # The reproduction number is less certain, as the daily noise can also explain a faster or slower rise.
