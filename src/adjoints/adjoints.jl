@@ -487,7 +487,8 @@ loaded.
 - `devices`: a NamedTuple of functions, each moving an operator or an
   array to a device, named as the rows are labelled.
 - `seconds`: the time spent on each row, whose fastest call is reported.
-- `rtol`: the relative tolerance of the gradient comparison.
+- `rtol`: the relative tolerance of the gradient comparison, by default
+  the square root of the machine epsilon of the number type of `x`.
 - `io`: where the table is printed, or `nothing`.
 
 # Returns

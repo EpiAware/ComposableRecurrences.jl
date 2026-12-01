@@ -164,9 +164,13 @@ function _rule_rows(array, move, routes, x, history, w, seconds, rtol)
     end
 end
 
+# The tolerance follows the precision of the input: about `1e-8` in double
+# precision and `3e-4` in single, where a fixed `1e-8` cannot hold.
+_rtol(x) = sqrt(eps(float(real(eltype(x)))))
+
 function CR.gradient_routes(
         backend::AbstractADType, r::Recurrence, x; history,
-        devices = (;), seconds = 0.2, rtol = 1.0e-8, io = stdout
+        devices = (;), seconds = 0.2, rtol = _rtol(x), io = stdout
     )
     y = r(x; history)
     w = _weights(y)
