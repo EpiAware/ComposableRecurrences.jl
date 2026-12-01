@@ -237,6 +237,17 @@ end
     end
     CR.step(f::ReadsFieldForm, θ, v, s) = (min(f.p * v, s), s - min(f.p * v, s))
     @test !step_ok(ReadsFieldForm(0.5), ([2.0], [80.0], 100.0))
+    # A type whose constructor refuses the changed parameters cannot be
+    # checked for that, so its step passes.
+    struct Share{A}
+        a::A
+        function Share(a)
+            0 <= a <= 1 || throw(ArgumentError("a share is between 0 and 1"))
+            return new{typeof(a)}(a)
+        end
+    end
+    CR.step(::Share, θ, v, s) = (θ.a * v, s)
+    @test step_ok(Share(0.9), ([2.0], [1.0], 1))
     # A step whose result type depends on a value does not infer.
     struct Unstable end
     CR.step(::Unstable, θ, v, s) = v > 1 ? (v, s) : (1, s)
