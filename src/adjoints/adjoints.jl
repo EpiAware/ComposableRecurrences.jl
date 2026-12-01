@@ -476,10 +476,14 @@ The first two are also timed as the rule's forward and reverse pass alone,
 on host arrays and on each device.
 
 Before any time is taken, each `step_pullback` must pass the `step`
-component of [`ComposableRecurrences.PieceInterface`](@ref) and
-[`ComposableRecurrences.test_adjoint`](@ref), where `backend` has a method.
-The gradients of the routes must then agree at `rtol`, and a failed check
-throws.
+component of [`ComposableRecurrences.PieceInterface`](@ref) at the first
+outputs and the starting state.
+The rule must pass [`ComposableRecurrences.test_adjoint`](@ref) where
+`backend` has a method, and the gradients of the routes must agree at
+`rtol`; a failed check throws.
+
+The method is defined when `ADTypes` and `DifferentiationInterface` are
+loaded.
 
 # Arguments
 - `backend`: the AD backend, an `ADTypes` type.
