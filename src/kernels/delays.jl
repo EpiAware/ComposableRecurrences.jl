@@ -198,7 +198,7 @@ end
 # array of masses is a kernel, not a delay.
 function _isdelay(::Type{T}) where {T}
     return !(T <: AbstractArray) &&
-        hasmethod(delay_masses, Tuple{T, Int})
+        Core._hasmethod(Tuple{typeof(delay_masses), T, Int})
 end
 # A tuple is a delay when each of its links is a delay or a vector of
 # masses, so a tuple of anything else keeps the kernel-shape error.

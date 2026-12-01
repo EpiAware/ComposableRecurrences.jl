@@ -889,14 +889,19 @@ _check_modifier_strata(m, S) = nothing
 # method invalidates it. A method counts when its arguments after the role
 # are untyped.
 function _has_whole_step(m)
-    return hasmethod(forward!, Tuple{typeof(m), Step, Any, Any, Any})
+    sig = Tuple{typeof(forward!), typeof(m), Step, Any, Any, Any}
+    return Core._hasmethod(sig)
 end
 function _has_whole_pullback(m)
-    return hasmethod(pullback!, Tuple{Any, typeof(m), Step, Any, Any, Any})
+    sig = Tuple{typeof(pullback!), Any, typeof(m), Step, Any, Any, Any}
+    return Core._hasmethod(sig)
 end
-_has_whole_init(m) = hasmethod(forward!, Tuple{typeof(m), Init, Any, Any})
+function _has_whole_init(m)
+    return Core._hasmethod(Tuple{typeof(forward!), typeof(m), Init, Any, Any})
+end
 function _has_whole_init_pullback(m)
-    return hasmethod(pullback!, Tuple{Any, typeof(m), Init, Any, Any})
+    sig = Tuple{typeof(pullback!), Any, typeof(m), Init, Any, Any}
+    return Core._hasmethod(sig)
 end
 
 # A modifier's starting state before the first step, at absolute time `t0`:

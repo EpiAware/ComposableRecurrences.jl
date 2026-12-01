@@ -1,4 +1,4 @@
-# The lookups that route a modifier read the method tables with `hasmethod`.
+# The lookups that route a modifier read the method tables.
 # Each must fold to a constant from the modifier's type, so a route costs
 # nothing per call, and must see a method defined later.
 

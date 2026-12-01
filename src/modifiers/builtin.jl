@@ -442,7 +442,9 @@ function _check_form(form::F) where {F}
     return nothing
 end
 _is_form(x) = _is_form(typeof(x))
-_is_form(::Type{F}) where {F} = hasmethod(step, Tuple{F, Any, Any, Any})
+function _is_form(::Type{F}) where {F}
+    return Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any})
+end
 
 # The starting pool is per stratum, not over time.
 _check_constant(name, x) = _check_param(name, x)

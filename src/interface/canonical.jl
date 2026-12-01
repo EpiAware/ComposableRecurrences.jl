@@ -178,15 +178,20 @@ pullback!(grads, ::_NoModifier, ::Init, s, history) = nothing
 # Whether `m` is a pure step, starts its own state, has its own step
 # pullback and records a trace of its own: read from the method tables, so
 # each folds at compile time and a new method invalidates it. A method
-# counts when its arguments after the modifier are untyped.
-_canonical(m) = hasmethod(step, Tuple{typeof(m), Any, Any, Any})
-_has_init(m) = hasmethod(init, Tuple{typeof(m), Any, Any})
+# counts when its arguments after the modifier are untyped. The lookup is
+# the builtin, which also folds inside a device kernel's compiler, where
+# `hasmethod` does not.
+function _canonical(m)
+    return Core._hasmethod(Tuple{typeof(step), typeof(m), Any, Any, Any})
+end
+_has_init(m) = Core._hasmethod(Tuple{typeof(init), typeof(m), Any, Any})
 function _has_step_pullback(m)
-    sig = Tuple{typeof(m), Any, Any, Any, Any, Any}
-    return hasmethod(step_pullback, sig)
+    sig = Tuple{typeof(step_pullback), typeof(m), Any, Any, Any, Any, Any}
+    return Core._hasmethod(sig)
 end
 function _has_trace(m)
-    return hasmethod(trace, Tuple{typeof(m), Any, Any, Any, Any, Any})
+    sig = Tuple{typeof(trace), typeof(m), Any, Any, Any, Any, Any}
+    return Core._hasmethod(sig)
 end
 
 # == Parameters at a stratum and time ==
