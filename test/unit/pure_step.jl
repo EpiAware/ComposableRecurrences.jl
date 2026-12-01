@@ -292,6 +292,13 @@ end
     end
     op = Recurrence([0.5]; modifiers = (Whole(),))
     @test !CR.uses_adjoint(op, CR.Run())
+    # Its call routes to plain AD, and the rule called directly says why
+    # rather than failing inside a step.
+    args = (CR._run_args(op, ones(3), [1.0], nothing, nothing, 1)..., nothing)
+    @test CR._route_val(op, args...) === Val(:plain)
+    y, cache = CR._run_forward(op, args...)
+    grads = (; piece = nothing, y = one.(y), args = map(_ -> nothing, args))
+    @test_throws "Whole has no pullback!" CR._run_pullback!(grads, op, cache)
 end
 
 @testitem "Pure step: a depletion form" setup = [AdjointCheck] begin

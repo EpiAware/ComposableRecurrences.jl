@@ -136,9 +136,13 @@ end
     g = _dual_pass(f, x, ȳ, xs, Val(_DUAL_CHUNK), 0)
     for o in _DUAL_CHUNK:_DUAL_CHUNK:(N - 1)
         h = _dual_pass(f, x, ȳ, xs, Val(_DUAL_CHUNK), o)
-        g = ntuple(i -> ifelse(i > o, h[i], g[i]), Val(N))
+        g = _from_pass(g, h, o)
     end
     return g
+end
+# The cotangents `g` with those after leaf `o` taken from the pass `h`.
+@inline function _from_pass(g::NTuple{N, Any}, h::NTuple{N, Any}, o) where {N}
+    return ntuple(i -> ifelse(i > o, h[i], g[i]), Val(N))
 end
 # One pass of width `W` that seeds leaves `o + 1` to `o + W`; the cotangents
 # of the other leaves come back zero.

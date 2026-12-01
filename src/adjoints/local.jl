@@ -194,17 +194,24 @@ function _init_pass!(
     θd = Q == 0 ? θ : first(_unflat(θ, xd))
     hd = _seeded_rows(h̄, D, rows, Q - o, L)
     y = _init_value(m, init(m, θd, _only_row(m, hd)))
-    ḡ = ntuple(Val(Q)) do i
-        j = i - o
-        (1 <= j <= W) ? ḡ[i] + _contract(y, s̄, j, G) : ḡ[i]
-    end
-    h̄ === nothing && return ḡ
+    ḡ′ = _init_grads(ḡ, y, s̄, o, Val(W), G)
+    h̄ === nothing && return ḡ′
     for (i, r) in enumerate(at), c in 1:L
         j = Q + (i - 1) * L + c - o
         (1 <= j <= W) || continue
         h̄[r + (c - 1) * S] += _contract(y, s̄, j, G)
     end
-    return ḡ
+    return ḡ′
+end
+# The parameters' cotangents `ḡ` with those of a pass seeding leaves `o + 1`
+# to `o + W` added.
+function _init_grads(
+        ḡ::NTuple{Q, Any}, y, s̄, o, ::Val{W}, ::Type{G}
+    ) where {Q, W, G}
+    return ntuple(Val(Q)) do i
+        j = i - o
+        (1 <= j <= W) ? ḡ[i] + _contract(y, s̄, j, G) : ḡ[i]
+    end
 end
 _seeded_rows(::Nothing, ::Type{D}, rows::Tuple, off, L) where {D} = rows
 function _seeded_rows(h̄, ::Type{D}, rows::Tuple, off, L) where {D}

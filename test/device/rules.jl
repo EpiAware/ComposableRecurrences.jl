@@ -60,34 +60,18 @@ function _rule_passes(op0, args0, A)
     return _host(y), Array(x̄), vcat(_leaves(piece), _leaves(rest))
 end
 
-# A user modifier per stratum with a scalar parameter and no `pullback!`,
-# whose step reverses through its local derivative in a kernel.
+# A pure step per stratum with a scalar parameter and no `step_pullback`,
+# which reverses through its local derivative in a kernel.
 struct _DevShrink{A}
     a::A
 end
-CR.blocks(::_DevShrink) = (1, 1)
-function CR.forward!(m::_DevShrink, ::CR.Step, v, s, t)
-    for k in eachindex(v, s)
-        v[k] = v[k] / (1 + m.a * v[k])
-    end
-    return nothing
-end
-# One that starts its state from its own `Init`, read from the history,
-# whose pullback runs on host copies.
+CR.step(::_DevShrink, θ, v, s) = (v / (1 + θ.a * v), s)
+# One that starts its state from its own `init`, read from the history.
 struct _DevStart{A}
     N::A
 end
-CR.blocks(::_DevStart) = (1, 1)
-function CR.forward!(m::_DevStart, ::CR.Init, s, history)
-    s .= m.N .* (1 .+ 0.1 .* view(history, :, size(history, 2)))
-    return nothing
-end
-function CR.forward!(::_DevStart, ::CR.Step, v, s, t)
-    for k in eachindex(v, s)
-        v[k], s[k] = min(v[k], s[k]), s[k] - min(v[k], s[k])
-    end
-    return nothing
-end
+CR.init(::_DevStart, θ, history) = θ.N * (1 + 0.1 * last(history))
+CR.step(::_DevStart, θ, v, s) = (min(v, s), s - min(v, s))
 
 # A user modifier on pairs of strata with a scalar parameter, whose step
 # reverses one pair per kernel index through its `pullback!`, or through its
@@ -98,16 +82,17 @@ end
 struct _DevPairsLocal{A}
     a::A
 end
-for P in (_DevPairs, _DevPairsLocal)
-    @eval begin
-        CR.blocks(::$P) = (2, 2)
-        function CR.forward!(m::$P, ::CR.Step, v::Tuple, s::Tuple, t, g)
-            v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-            v[1][], v[2][] = v1 * m.a, v2 + 0.1 * s1
-            s[1][], s[2][] = 0.5 * s1 + v1, 0.5 * s2 + v2
-            return nothing
-        end
-    end
+CR.blocks(::Union{_DevPairs, _DevPairsLocal}) = (2, 2)
+function CR.forward!(m::_DevPairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
+    v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
+    v[1][], v[2][] = v1 * m.a, v2 + 0.1 * s1
+    s[1][], s[2][] = 0.5 * s1 + v1, 0.5 * s2 + v2
+    return nothing
+end
+# The same step as a pure step.
+function CR.step(::_DevPairsLocal, θ, v, s)
+    return (v[1] * θ.a, v[2] + 0.1 * s[1]),
+        (0.5 * s[1] + v[1], 0.5 * s[2] + v[2])
 end
 CR.uses_adjoint(::_DevPairs, ::CR.Step) = true
 function CR.pullback!(grads, m::_DevPairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
