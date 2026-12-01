@@ -293,16 +293,27 @@ function _convolve_back!(
     return nothing
 end
 
-# The terms of a convolution read its weights one at a time, which a
-# computed kernel holds only inside a call.
-function _contributions(c::_ComputedConvolution, route, x; kwargs...)
-    throw(
-        ArgumentError(
-            "contributions reads a kernel's weights lag by lag, and a " *
-                "computed kernel has none outside a call; pass the dense " *
-                "kernel of its weights, TimeVarying(K, Primary())"
-        )
+# The terms of a convolution with a computed kernel: its weights that land
+# by `stop`, from the walk that fills them, then the terms of the kernel of
+# those weights. The walk reads no coefficient after `stop`.
+function _contributions(
+        c::_ComputedConvolution, route, x; stop = nothing, kwargs...
     )
+    last = stop === nothing ? _extent(x) : Int(stop)
+    weights = _reroute(route, _KernelWeights(c.kernel, last))
+    K = adjoint_call(weights, min(last, _extent(x)))
+    dense = Convolution(_dense_kernel(_cover_times(K, last)))
+    return _contributions(
+        dense, _reroute(route, dense), x; stop = last, kwargs...
+    )
+end
+
+# Weights with zero columns for the times after the last input, which send
+# nothing, so the kernel covers the call's times.
+function _cover_times(K::AbstractArray{<:Any, N}, last) where {N}
+    more = max(last - size(K, N), 0)
+    dims = ntuple(d -> d == N ? more : size(K, d), Val(N))
+    return cat(K, fill!(similar(K, dims), false); dims = Val(N))
 end
 
 # == Recurrence ==
@@ -390,6 +401,8 @@ the kernel's number of lags.
 Every entry is computed, so a `TimeVarying(h)` argument read at the time
 ``\tau + l`` a weight lands covers the times up to `n + L - 1`, and a
 `TimeVarying(c, Primary())` one the times up to `n`.
+With `stop`, only the weights that land by `stop` are computed, the others
+are zero, and the arguments cover the times up to `stop`.
 It is differentiable, with the reverse pass of
 [`Derived`](@ref) and
 [`ComposableRecurrences.Survival`](@ref).
@@ -398,6 +411,9 @@ It is differentiable, with the reverse pass of
 - `kernel`: the kernel, `TimeVarying(w, Primary())` with `w` a `Derived` or
   a `Survival`.
 - `n`: the number of cohorts.
+
+# Keyword Arguments
+- `stop`: the last time a weight may land; `n + L - 1` when left out.
 
 # Examples
 ```jldoctest
@@ -418,14 +434,23 @@ round.(CR.kernel_weights(TimeVarying(reported, CR.Primary()), 2); digits = 3)
  0.709  0.734
 ```
 """
-function kernel_weights(kernel::_ComputedKernel, n::Integer)
-    return adjoint_call(_KernelWeights(kernel), Int(n))
+function kernel_weights(
+        kernel::_ComputedKernel, n::Integer;
+        stop::Union{Nothing, Integer} = nothing
+    )
+    return adjoint_call(_KernelWeights(kernel, _stop_time(stop)), Int(n))
 end
+_stop_time(::Nothing) = nothing
+_stop_time(stop::Integer) = Int(stop)
 
 # `kernel_weights` routes through the rules as an operator of its own.
-struct _KernelWeights{K <: _ComputedKernel} <: AbstractOperator
+# `stop` is the last time a weight may land, or `nothing` for every weight.
+struct _KernelWeights{K <: _ComputedKernel, T <: Union{Nothing, Int}} <:
+    AbstractOperator
     kernel::K
+    stop::T
 end
+_KernelWeights(kernel) = _KernelWeights(kernel, nothing)
 uses_adjoint(op::_KernelWeights, ::Run) = _derived_local(op.kernel)
 # Its only argument is the number of cohorts, so whether it runs on a device
 # follows its coefficients.
@@ -434,8 +459,11 @@ function _device_gate(op::_KernelWeights, n)
     return _on_gpu(_coef_array(op.kernel.x)) &&
         param_eltype(op) <: _IEEEFloat
 end
-# Every weight of the cohorts `1:n` lands by this time.
-_last_time(op::_KernelWeights, n) = n + _nlags(op.kernel) - 1
+# Every weight of the cohorts `1:n` lands by this time, unless the weights
+# stop sooner.
+_last_time(op::_KernelWeights, n) = _capped(op.stop, n + _nlags(op.kernel) - 1)
+_capped(::Nothing, last) = last
+_capped(stop::Int, last) = min(stop, last)
 function _run_forward(op::_KernelWeights, n)
     K, sc = _weights_walk(op, n, Val(true))
     return K, (; n, sc)
@@ -454,8 +482,10 @@ function _weights_walk(op::_KernelWeights, n, keep)
         ns = max(_coef_strata(x), 1)
         return _device_fill(x, like, Tp, ns, L, n, 0, last)
     end
-    # Every weight of cohorts `1:n` lands by `last`, so the walk writes each.
+    # Every weight of cohorts `1:n` lands by `last`, so the walk writes
+    # each; weights that stop sooner leave the later ones zero.
     K = _stratified(x) ? _alloc(Tp, _coef_strata(x), L, n) : _alloc(Tp, L, n)
+    op.stop === nothing || fill!(K, zero(Tp))
     return _walk_fill!(K, op.kernel, 0, last, keep)
 end
 function pullback!(grads, op::_KernelWeights, ::Run, cache)
