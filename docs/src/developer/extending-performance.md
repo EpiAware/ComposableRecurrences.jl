@@ -42,7 +42,6 @@ show_code(joinpath(BENCH, "docs_draw.jl")) # hide
 The model is a seeded renewal with this depletion, the case `renewal_depletion` of the [benchmark matrix](@ref testing) and its two copies `user_depletion` and `user_depletion_pullback`.
 The table gives the minimum time of one call in microseconds: the forward run, and the gradient with respect to the kernel, the seed and the gain on each backend.
 The hand loop is the same model written as one loop without the package, differentiated by plain AD, and the hand rule is a hand-written Mooncake rule for that loop.
-Forward-mode differentiation takes no rule, so ForwardDiff has one time per model.
 
 ```@example extending-performance
 routes_table("hazard depletion") # hide
@@ -52,9 +51,14 @@ routes_table("hazard depletion") # hide
 routes_summary() # hide
 ```
 
-ROUTES_READING
+```@example extending-performance
+routes_reading() # hide
+```
 
-For a step of a few operations a `step_pullback` has less to save.
+The local derivative of a step costs one evaluation of the step on dual numbers, so a `step_pullback` saves time only where its closed form costs less than that evaluation.
+The ForwardDiff column has no rule: forward-mode differentiation runs the same code by every route.
+
+The second example is a step of a few operations.
 The saturation ``v \kappa / (\kappa + v)`` in `benchmark/docs_modifier.jl` keeps no state and calls no special function.
 
 ```@example extending-performance

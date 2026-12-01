@@ -129,3 +129,27 @@ end
     @test findfirst("aaaaaaa1", page)[1] < findfirst("bbbbbbb2", page)[1]
     @test !occursin("/*RUNS*/[]", page)
 end
+
+@testitem "Benchmarks: the extension results hold every route the docs read" begin
+    using ComposableRecurrences
+    # The Performance page of "Writing new types" divides these times, so a
+    # results file without one of them fails here and not in the docs build.
+    file = joinpath(
+        pkgdir(ComposableRecurrences), "benchmark", "results", "extension.csv"
+    )
+    lines = readlines(file)
+    @test startswith(first(lines), "model,route,target,size,min_us")
+    rows = Set(Tuple(split(l, ',')[1:3]) for l in lines[2:end])
+    routes = Dict(
+        "hazard depletion" => (
+            "built-in rule", "user step_pullback", "user step only", "plain AD",
+        ),
+        "saturation" => ("user step_pullback", "user step only", "plain AD"),
+    )
+    for (model, names) in routes, route in names,
+            target in ("Mooncake reverse", "Enzyme reverse")
+        @test (model, route, target) in rows
+    end
+    revisions = unique(split(l, ',')[9] for l in lines[2:end])
+    @test length(revisions) == 1
+end

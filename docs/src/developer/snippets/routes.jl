@@ -68,7 +68,7 @@ function routes_summary()
         "The times are from one run of " *
             "`task -t benchmark/Taskfile.yml matrix-extension` at `T` " *
             "$(c.T) and `L` $(c.L), one stratum, revision " *
-            "`$(c.revision)`, Julia $(c.julia), on one core of a " *
+            "`$(c.revision)`, Julia $(c.julia), on one core of this CPU: " *
             "$(c.cpu).\n\n" *
             "Three ratios summarise the table.\n" *
             "The time with `step` only over the time of plain AD is " *
@@ -84,5 +84,29 @@ function saturation_summary()
     return Markdown.parse(
         "For the saturation, the time with the `step_pullback` over the " *
             "time with `step` only is $r."
+    )
+end
+# A ratio in words: inside `0.9` to `1.1` two routes are not told apart.
+function ratio_word(x)
+    0.9 <= x <= 1.1 && return "the same"
+    return x < 0.9 ? "lower" : "higher"
+end
+function word_on(model, a, b)
+    return on_backends(t -> ratio_word(route_ratio(model, a, b, t)))
+end
+# What the three ratios show, in words that follow the numbers.
+function routes_reading()
+    m = "hazard depletion"
+    plain = word_on(m, "user step only", "plain AD")
+    hand = word_on(m, "user step_pullback", "user step only")
+    builtin = word_on(m, "user step_pullback", "built-in rule")
+    return Markdown.parse(
+        "A ratio between 0.9 and 1.1 is not distinguished from the " *
+            "variation between runs.\n" *
+            "Against plain AD, the time with `step` only is $plain.\n" *
+            "Against `step` only, the time with the `step_pullback` is " *
+            "$hand.\n" *
+            "Against the built-in rule, the time with the `step_pullback` " *
+            "is $builtin."
     )
 end
