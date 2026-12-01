@@ -51,48 +51,40 @@ A modifier ``M`` maps the step's values and its own state at absolute time
 where ``v`` holds one value per [stratum](@ref PerStratum), ``s`` is the
 modifier's state after the previous step and ``s'`` its state after this
 one.
-A pointwise modifier acts on each stratum ``i`` separately,
-``(v'_i, s'_i) = M_i(v_i, s_i, t)``, and is written as a pure
-[`ComposableRecurrences.step`](@ref), from which the operator derives this
-role.
-
-  - `forward!(m, Step(), v, s, t)` updates the step's values `v` and the
-    modifier's state `s` in place (one entry per stratum, or one per pool
-    for a [`ComposableRecurrences.Depletion`](@ref) with several) and
-    returns `nothing`.
-    A modifier whose step reads every stratum at once defines this method.
-  - `forward!(form, Step(), v, s, N)` draws `v` from pool `s` in place
-    for a built-in depletion form, with `v` and `s` vectors and `N` a
-    number.
-
-A step writes its outputs and returns `nothing`; one that returns anything
-else is an error.
+A modifier that acts on each stratum, or each group of strata, separately
+is written as a pure [`ComposableRecurrences.step`](@ref), and has no
+method for this role.
+A whole-step modifier ([`ComposableRecurrences.blocks`](@ref) `nothing`),
+whose step reads every stratum at once, defines
+`forward!(m, Step(), v, s, t)`, which updates the step's values `v` and the
+modifier's state `s` in place and returns `nothing`; one that returns
+anything else is an error.
 The matching [`ComposableRecurrences.pullback!`](@ref) takes `grads` first
 and then the same arguments, as `pullback!(grads, m, Step(), v, s, t)`.
-A modifier with `forward!` and no `pullback!` takes plain automatic
-differentiation of the whole operator.
+A whole-step modifier with `forward!` and no `pullback!` takes plain
+automatic differentiation of the whole operator.
+The arguments after the role are untyped in both.
 
 # Examples
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-v, s = [2.0], [80.0]
-CR.forward!(CR.Hazard(), CR.Step(), v, s, 100.0)
-round.(v; digits = 3), round.(s; digits = 3)
+v, s = [2.0, 3.0], [0.0, 0.0]
+CR.forward!(CR.Redistribute([0.9 0.2; 0.1 0.8]), CR.Step(), v, s, 1)
+round.(v; digits = 2), round.(s; digits = 2)
 
 # output
 
-([1.584], [78.416])
+([2.4, 2.6], [0.6, 0.2])
 ```
 """
 struct Step end
 
 @doc raw"""
-The role of a modifier's initial state: `forward!(m, Init(), s, history)`
-writes the state `s` (one entry per stratum, or one per pool for a
-[`ComposableRecurrences.Depletion`](@ref) with several, allocated
-by the operator at its buffer eltype) from the full history, and returns
-`nothing`.
+The role of a whole-step modifier's starting state:
+`forward!(m, Init(), s, history)` writes the state `s`, of
+[`ComposableRecurrences.nstate`](@ref) entries allocated by the operator at
+its buffer eltype, from the full history, and returns `nothing`.
 
 It sets the state before the first step of the call at ``t_0``,
 
@@ -102,21 +94,37 @@ s_{t_0 - 1} = I_M(h), \qquad h = (y_{t_0 - m}, \dots, y_{t_0 - 1}),
 
 where ``h`` is the whole history of length ``m``, not only the last ``L``
 values the recursion reads, and ``I_M`` is the modifier's own map.
-The default is ``s_{t_0 - 1} = 0``.
+Without a method the state starts at zero.
+A modifier written as a pure [`ComposableRecurrences.step`](@ref) starts
+its state with [`ComposableRecurrences.init`](@ref) and has no method for
+this role.
+A whole-step modifier with a `forward!` for this role and a `pullback!`
+for [`ComposableRecurrences.Step`](@ref) needs
+`pullback!(grads, m, Init(), s, history)` too, with
+`grads = (; piece, s, history)`, to take the rule.
 
 # Examples
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-s = zeros(2)
-CR.forward!(CR.Depletion(PerStratum([100.0, 50.0])), CR.Init(), s, ones(2, 3))
-s
+struct Carried end
+function CR.forward!(::Carried, ::CR.Init, s, history)
+    s .= sum(history)
+    return nothing
+end
+function CR.forward!(::Carried, ::CR.Step, v, s, t)
+    v .+= s
+    return nothing
+end
+r = Recurrence([1.0]; modifiers = (Carried(),))
+r(1.0; history = [1.0, 2.0], stop = 3)
 
 # output
 
-2-element Vector{Float64}:
- 100.0
-  50.0
+3-element Vector{Float64}:
+ 5.0
+ 8.0
+ 11.0
 ```
 """
 struct Init end
@@ -226,8 +234,8 @@ for a modifier, [`ComposableRecurrences.Pressure`](@ref)
 for a coupling and [`ComposableRecurrences.Trace`](@ref) for a modifier's
 record.
 A modifier that acts on each stratum, or each group of strata, separately
-defines [`ComposableRecurrences.step`](@ref) instead, and the operator
-derives its `Step()` and `Init()`.
+defines [`ComposableRecurrences.step`](@ref) instead, and has no method
+here.
 
 # Arguments
 - `x`: the coupling, modifier or depletion form.

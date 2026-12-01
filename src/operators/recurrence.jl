@@ -135,7 +135,7 @@ package's reverse pass.
   or a named tuple, as `modifiers = (; pool, imports)`, whose names key
   their traces.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
-- `step`: for a kernel of delays only, the width of a lag in the delays'
+- `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
 # Examples
@@ -189,12 +189,12 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
 end
 
 function Recurrence(
-        kernel; coupling = I, modifiers = (), lags = nothing, step = 1
+        kernel; coupling = I, modifiers = (), lags = nothing, width = 1
     )
     lags === nothing || return Recurrence(
-        _delay_kernel(kernel, lags, 1, step); coupling, modifiers
+        _delay_kernel(kernel, lags, 1, width); coupling, modifiers
     )
-    _check_no_step(step)
+    _check_no_step(width)
     _check_no_delays(kernel)
     k, C = _fold(kernel, _as_coupling(coupling))
     return Recurrence(k, C, Tuple(modifiers), _modifier_names(modifiers))

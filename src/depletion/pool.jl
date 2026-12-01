@@ -22,7 +22,7 @@ s_{t_0 - 1, i} = s_{0,i}, \qquad
 
 where ``v_{t,i}`` is the value entering the modifier, ``v'_{t,i}`` the value
 it passes on, ``s_{0,i}`` the starting pool, ``N_{t,i}`` the population at
-time ``t``, ``F`` the draw's form, `forward!(form, Step(), v, s, N)`, and
+time ``t``, ``F`` the draw's form, its `step(form, θ, v, s)`, and
 ``\Phi_t`` the flows, such as a count ``r_t`` out of the pool,
 ``s^{*} - \min\big(r_t, \max(s^{*}, 0)\big)``.
 The hazard fraction divides by `N` whatever the pool starts at.
@@ -60,8 +60,8 @@ another act together, then each count flow in the order given; a count
 flow from `0` brings its demand in from outside.
 
 A draw is a form, `Hazard()`, `Floor()`, `Truncate()`, `Truncate(κ)`
-or a [new type](@ref extending-form) with a `forward!(form, Step(), v, s, N)`
-method, which draws from the first pool alone.
+or a [new type](@ref extending-form) with a `step(form, θ, v, s)` method,
+which draws from the first pool alone.
 A built-in form given `weights`, `into` or `overflow`, such as
 `Hazard(; weights = (S = 1, V = σ))` or `Truncate(; into = :O)`, is a draw
 with them.
@@ -103,13 +103,8 @@ A `Depletion` holds the fields `pools` (each pool's starting value,
 `nothing` for its default) and `pieces`: the draws, each with `N` and its
 pools named by position, and the flows given one after another as one
 tuple.
-Each part is a modifier on the pools it shares with the others: its group
-step `forward!(piece, Step(), v, s, t, g)` takes the group's values and
-its pools, then the queue, as tuples of one-entry views, with
-`pullback!` and [`ComposableRecurrences.Trace`](@ref) alike, and the
-`Depletion` runs them in order.
-A draw's trace is the value it passes on and what it leaves, and a run of
-flows' the amount each moves.
+Each part acts on the pools it shares with the others, and the `Depletion`
+runs them in order on each group's values, pools and queue.
 
 # Arguments
 - `N`: the population a draw reads, or the capacity a draw fills up to,

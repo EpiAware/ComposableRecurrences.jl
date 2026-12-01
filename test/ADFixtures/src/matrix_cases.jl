@@ -2798,7 +2798,10 @@ end
 # A pointwise modifier that indexes a vector field by time and a coupling
 # that holds a matrix, neither with a `pullback!`: the local derivative
 # seeds the entries a step reads, or every entry of the coupling's arrays.
-"A seasonal scale `a[t]` on the new value."
+"""
+A seasonal scale `a[t]` on the new value: a `TimeVarying` parameter with
+the pure step, a vector indexed by the step otherwise.
+"""
 struct Seasonal{A}
     a::A
 end
@@ -2808,7 +2811,9 @@ struct MatrixPressure{M}
 end
 if supports(:_read_pullback)
     @pointwise Seasonal
-    if IN_PLACE
+    if PURE_STEP
+        CR.step(::Seasonal, θ, v, s) = (θ.a * v, s)
+    elseif IN_PLACE
         function CR.forward!(m::Seasonal, ::CR.Step, v, s, t)
             for k in eachindex(v, s)
                 v[k] = m.a[t] * v[k]
@@ -2828,7 +2833,8 @@ if supports(:_read_pullback)
         W = _weights(S, T)
         f = function (θ)
             g, logh, logR, a = _unpack(θ, (L,), (S, L), (S, T), (T,))
-            r = Recurrence(g; modifiers = (Seasonal(a),))
+            m = Seasonal(PURE_STEP ? TimeVarying(a) : a)
+            r = Recurrence(g; modifiers = (m,))
             y = wrap(r)(exp.(logR); history = exp.(logh))
             return sum(W .* log.(y))
         end

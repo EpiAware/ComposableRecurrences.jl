@@ -8,69 +8,62 @@ const CR = ComposableRecurrences
 struct Smooth{A}
     a::A
 end
-CR.blocks(::Smooth) = (1, 1)
-function CR.forward!(m::Smooth, ::CR.Step, v, s, t)
-    for k in eachindex(v, s)
-        s[k] = m.a * s[k] + (1 - m.a) * v[k]
-        v[k] = s[k]
-    end
-    return nothing
+CR.init(::Smooth, θ, history) = last(history)
+function CR.step(::Smooth, θ, v, s)
+    s′ = θ.a * s + (1 - θ.a) * v
+    return s′, s′
 end
 ```
 
+## [Overview](@id extending-trace-overview)
+
 A call with `record = Trace()` returns `(; y, trace)`, with `trace` holding one matrix per modifier, [`ntrace`](@ref ComposableRecurrences.ntrace) rows by the steps.
-By default a modifier's trace is its state after each step.
+
+| Part | Method | Default |
+|---|---|---|
+| what is recorded | [`trace(m, θ, v, s, v′, s′)`](@ref ComposableRecurrences.trace) returns a tuple | the state after the step |
+| its rows | [`ntrace(m, S)`](@ref ComposableRecurrences.ntrace) | [`nstate(m, S)`](@ref ComposableRecurrences.nstate) |
+| their names | [`trace_rows(m, S)`](@ref ComposableRecurrences.trace_rows) | none |
+
 A modifier whose state never changes records nothing, and declares so with `isstateless(::MyModifier) = true` ([`isstateless`](@ref ComposableRecurrences.isstateless)); the call leaves it out of `trace`.
 
 ## [A trace of its own](@id extending-trace-own)
 
-A modifier can instead record a function of the step's values and state before and after it, `v`, `s`, `v′` and `s′`.
-Its `forward!` for the role [`Trace()`](@ref ComposableRecurrences.Trace) writes it into `r`.
-
-| Type | `forward!` | `pullback!` | `grads` |
-|---|---|---|---|
-| modifier trace | `forward!(m, Trace(), r, v, s, v′, s′, t)` writes `r` | `pullback!(grads, m, Trace(), v, s, t)` | the mirror; `trace` holds the cotangent of `r`, in its shape; add into `v`, `s`, `v′` and `s′` |
-
-For a pointwise modifier `r` is a tuple of vectors, one per trace value, indexed as `v`.
-For a modifier on whole vectors it is the step's column of `ntrace` rows.
+The method `trace` is a pure function of one stratum at one step, as `step` is: of the parameters `θ`, the value and state before the step, `v` and `s`, and after it, `v′` and `s′`.
+It returns the values to record as a tuple.
 
 The smoothing modifier records its smoothed value and what it leaves of the value it receives,
 
 ```math
-r_t = \big(s_t,\ v_t - s_t\big),
+r_t = \big(s_t,\ v_t - s_t\big).
 ```
 
-and the pullback sends their cotangents to the inputs and outputs of the step:
-
-```math
-\bar v = \bar r_2, \qquad \bar s' = \bar r_1 - \bar r_2,
-```
-
-with ``\bar s`` and ``\bar v'`` zero.
-Two values per stratum give ``2S`` rows.
+Two values per stratum give ``2S`` rows: the first value of every stratum, then the second.
 
 ```@example extending-traces
 CR.ntrace(::Smooth, S) = 2S
-function CR.forward!(m::Smooth, ::CR.Trace, r, v, s, v′, s′, t)
-    smoothed, left = r
-    for k in eachindex(v)
-        smoothed[k], left[k] = s′[k], v[k] - s′[k]
-    end
-    return nothing
-end
-function CR.pullback!(grads, m::Smooth, ::CR.Trace, v, s, t)
-    r̄₁, r̄₂ = grads.trace
-    for k in eachindex(v)
-        grads.v[k] += r̄₂[k]
-        grads.s′[k] += r̄₁[k] - r̄₂[k]
-    end
-    return nothing
-end
+CR.trace(::Smooth, θ, v, s, v′, s′) = (s′, v - s′)
 
 r = Recurrence([0.5, 0.5]; modifiers = (Smooth(0.5),))
-y, trace = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
-only(trace)
+run = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
+only(run.trace)
 ```
+
+A loss may read the trace: the rule differentiates `trace` as it does `step`, with one forward-mode pass.
+
+```@example extending-traces
+using DifferentiationInterface, ForwardDiff, Mooncake
+
+function loss(a)
+    r = Recurrence([0.5, 0.5]; modifiers = (Smooth(a[1]),))
+    run = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
+    return sum(abs2, only(run.trace))
+end
+gradient(loss, AutoMooncake(; config = nothing), [0.5]) ≈
+    gradient(loss, AutoForwardDiff(), [0.5])
+```
+
+A blockwise modifier's `trace` gets the tuples of its group's values and state entries, and `ntrace` counts its values per group.
 
 ## [Named rows](@id extending-trace-rows)
 
@@ -79,11 +72,8 @@ A call then returns its trace as a named tuple of views of its matrix, one per n
 
 ```@example extending-traces
 CR.trace_rows(::Smooth, S) = (; smoothed = S, left = S)
-y, trace = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
-only(trace).left
+run = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
+only(run.trace).left
 ```
 
-A blockwise modifier records its trace per group, with `g` after `t` and tuples of one-entry views, as its step does.
-Its `pullback!(grads, m, Trace(), v, s, t, g)` adds `grads.trace`, a tuple of views, into the views in `v`, `s`, `v′` and `s′`, and is given the values before the step.
-One whose trace is not linear in the step's outputs computes them with the step's `forward!`.
-`PieceInterface` checks that a trace leaves `v`, `s`, `v′` and `s′` unchanged.
+A modifier whose step reads every stratum records its trace through [the roles](@ref extending-roles).

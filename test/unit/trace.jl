@@ -117,18 +117,12 @@ end
         CR.Redistribute(K, 0.1),
         CR.Allocate([[1, 2]], 1.0),
     )
-    default_fwd = which(
-        CR.forward!, Tuple{Any, CR.Trace, Any, Any, Any, Any, Any, Any}
-    )
-    default_back = which(
-        CR.pullback!, Tuple{Any, Any, CR.Trace, Any, Any, Any}
-    )
+    # Neither has a trace method of its own: its trace is its state.
     for m in pieces
         @test CR._trace_is_state(m)
-        sig = Tuple{typeof(m), CR.Trace, Any, Any, Any, Any, Any, Any}
-        @test which(CR.forward!, sig) === default_fwd
-        back = Tuple{Any, typeof(m), CR.Trace, Any, Any, Any}
-        @test which(CR.pullback!, back) === default_back
+        A = Any
+        @test !hasmethod(CR.forward!, Tuple{typeof(m), CR.Trace, A, A, A, A, A, A})
+        @test !hasmethod(CR.pullback!, Tuple{A, typeof(m), CR.Trace, A, A, A})
     end
     @test !CR._trace_is_state(CR.Depletion(100.0))
 end
@@ -326,12 +320,12 @@ end
     end
 end
 
-@testitem "Trace: a Depletion group's trace and pullback on one-entry views" setup = [ReferenceAD] begin
+@testitem "Trace: a Depletion group's trace and pullback on one group" setup = [ReferenceAD] begin
     using ComposableRecurrences, ForwardDiff
     CR = ComposableRecurrences
-    # The group methods a caller reaches directly, which the run passes by
-    # for the gathered values: a ward of two pools, one group, against the
-    # run's own group trace and forward mode.
+    # One group's trace and its pullback, on the tuples of the group's
+    # values and state: a ward of two pools, one group, against the trace
+    # of the whole step and forward mode.
     build(θ) = CR.Depletion(
         CR.Flow(1 => 2, θ[1]), CR.Flow(1 => 0, θ[2]; form = CR.Share()),
         CR.Flow(2 => 0, θ[3]); pools = (:A, :B)
@@ -339,32 +333,21 @@ end
     θ = [0.3, 0.2, 0.1]
     m = build(θ)
     n = CR.ntrace(m, 2)
-    refs(x) = map(Ref, Tuple(x))
-    function trace(z)
-        r = ntuple(_ -> Ref(zero(eltype(z))), n)
-        CR.forward!(
-            build(z[9:end]), CR.Trace(), r, refs(z[1:2]), refs(z[3:4]),
-            refs(z[5:6]), refs(z[7:8]), 1, 1
-        )
-        return collect(map(x -> x[], r))
-    end
+    parts(z) = (Tuple(z[1:2]), Tuple(z[3:4]), Tuple(z[5:6]), Tuple(z[7:8]))
+    trace(z) = collect(CR._unit_trace(build(z[9:end]), parts(z)..., 1, 1))
     z = [4.0, 3.0, 0.0, 0.0, 2.6, 4.1, 0.0, 0.0, θ...]
     col = zeros(n)
-    CR._group_trace!(m, CR._blocks(m), col, z[1:2], z[3:4], z[5:6], z[7:8], 1, 1, 1)
+    CR._trace!(col, m, z[1:2], z[3:4], z[5:6], z[7:8], 1)
     @test trace(z) ≈ col
     r̄ = [0.7, -0.4, 1.1][1:n]
     ref = ReferenceAD.gradient(x -> sum(r̄ .* trace(x)), z)
     piece = (;
         pieces = (map(_ -> (; demand = Ref(0.0), form = nothing), only(m.pieces)),),
     )
-    grads = (;
-        piece, trace = refs(r̄), v = refs(zeros(2)), s = refs(zeros(2)),
-        v′ = refs(zeros(2)), s′ = refs(zeros(2)),
-    )
-    @test CR.pullback!(grads, m, CR.Trace(), refs(z[1:2]), refs(z[3:4]), 1, 1) === nothing
-    x̄ = [map(x -> x[], (grads.v..., grads.s..., grads.v′..., grads.s′...))...]
+    v, s = parts(z)
+    x̄ = CR._unit_trace_back(piece, m, Tuple(r̄), v, s, 1, 1)
     d̄ = [f̄.demand[] for f̄ in only(piece.pieces)]
-    @test [x̄; d̄] ≈ ref
+    @test [reduce(vcat, map(collect, x̄)); d̄] ≈ ref
 end
 
 @testitem "Trace: the default is the state after the step" setup = [TraceChecks] begin
@@ -399,10 +382,10 @@ end
     end
 end
 
-@testitem "Trace: user traces written in place, for each kind of step" setup = [AdjointCheck] begin
+@testitem "Trace: user traces, for each kind of step" setup = [AdjointCheck] begin
     using ComposableRecurrences
-    # Pointwise: the smoothed value and what it leaves of the value, as
-    # a tuple of series over the strata.
+    # Pointwise: the smoothed value and what it leaves of the value, a row
+    # of each over the strata.
     struct Smoothing{A}
         a::A
     end
@@ -411,52 +394,18 @@ end
         return s′, s′
     end
     CR.ntrace(::Smoothing, S) = 2S
-    function CR.forward!(m::Smoothing, ::CR.Trace, r, v, s, v′, s′, t)
-        smoothed, left = r
-        for k in eachindex(v)
-            smoothed[k], left[k] = s′[k], v[k] - s′[k]
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, m::Smoothing, ::CR.Trace, v, s, t)
-        s̄′, r̄ = grads.trace
-        for k in eachindex(v)
-            grads.v[k] += r̄[k]
-            grads.s′[k] += s̄′[k] - r̄[k]
-        end
-        return nothing
-    end
+    CR.trace(::Smoothing, θ, v, s, v′, s′) = (s′, v - s′)
     # Blockwise: two values and two state entries per group; its trace is
     # the group's total after the step.
     struct Pairs{A}
         a::A
     end
     CR.blocks(::Pairs) = (2, 2)
-    function CR.forward!(m::Pairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-        v[1][], v[2][] = v1 * m.a, v2 + s1
-        s[1][], s[2][] = s1 + v1, s2 + v2
-        return nothing
-    end
-    function CR.pullback!(grads, m::Pairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v̄1, v̄2 = grads.v[1][], grads.v[2][]
-        s̄1, s̄2 = grads.s[1][], grads.s[2][]
-        CR.add_cotangent!(CR.cotangent(grads.piece, :a), v̄1 * v[1][])
-        grads.v[1][], grads.v[2][] = v̄1 * m.a + s̄1, v̄2 + s̄2
-        grads.s[1][], grads.s[2][] = v̄2 + s̄1, s̄2
-        return nothing
+    function CR.step(::Pairs, θ, v, s)
+        return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
     end
     CR.ntrace(::Pairs, S) = S ÷ 2
-    function CR.forward!(m::Pairs, ::CR.Trace, r::Tuple, v::Tuple, s::Tuple, v′::Tuple, s′::Tuple, t, g)
-        only(r)[] = v′[1][] + v′[2][]
-        return nothing
-    end
-    function CR.pullback!(grads, m::Pairs, ::CR.Trace, v::Tuple, s::Tuple, t, g)
-        r̄ = only(grads.trace)[]
-        grads.v′[1][] += r̄
-        grads.v′[2][] += r̄
-        return nothing
-    end
+    CR.trace(::Pairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
     # Whole step: each value mixed with the mean, its trace the mean.
     struct Mean{B}
         b::B
@@ -506,9 +455,9 @@ end
         r = Recurrence(g; modifiers = mods)
         @test pullback_matches(CR._WithTrace(r), recargs(R, nothing, h)...)
     end
-    # A trace that returns its values rather than writing them is an error.
+    # A whole-step trace that returns its values rather than writing them
+    # is an error.
     struct Returns end
-    CR.blocks(::Returns) = (1, 1)
     CR.forward!(::Returns, ::CR.Step, v, s, t) = nothing
     CR.nstate(::Returns, S) = S
     CR.forward!(::Returns, ::CR.Trace, r, v, s, v′, s′, t) = (s′,)
@@ -645,8 +594,6 @@ end
     JLArrays.allowscalar(false)
     for A in (Array, JLArray)
         @test_throws DimensionMismatch CR._copy_trace!(A(zeros(3)), A(ones(2)))
-        # A step's trace arrives as a tuple of its records.
-        @test_throws DimensionMismatch CR._copy_trace!((A(zeros(3)),), A(ones(2)))
         r = A(zeros(2))
         CR._copy_trace!(r, A([1.0, 2.0]))
         @test Array(r) == [1.0, 2.0]

@@ -12,35 +12,21 @@
     using ComposableRecurrences: ComposableRecurrences as CR
     using LinearAlgebra, Random, SparseArrays
 
-    # Pointwise hazard depletion with a scalar pool, a hand-written in-place
-    # pullback and a pooled initial state.
+    # Pointwise hazard depletion with a scalar pool, a hand-written
+    # `step_pullback` and a pooled initial state.
     struct Hazard{T}
         N::T
     end
-    CR.blocks(::Hazard) = (1, 1)
-    CR.uses_adjoint(::Hazard, ::CR.Step) = true
-    CR.forward!(m::Hazard, ::CR.Init, s, history) = (fill!(s, m.N); nothing)
-    function CR.forward!(m::Hazard, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            x = v[k] / m.N
-            v[k], s[k] = -s[k] * expm1(-x), s[k] * exp(-x)
-        end
-        return nothing
+    CR.init(::Hazard, θ, history) = θ.N
+    function CR.step(::Hazard, θ, v, s)
+        x = v / θ.N
+        return -s * expm1(-x), s * exp(-x)
     end
-    function CR.pullback!(grads, m::Hazard, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v̄, s̄ = grads.v[k], grads.s[k]
-            x = v[k] / m.N
-            e = exp(-x)
-            x̄ = s[k] * e * (v̄ - s̄)
-            CR.add_cotangent!(CR.cotangent(grads.piece, :N), -x̄ * x / m.N)
-            grads.v[k], grads.s[k] = x̄ / m.N, -v̄ * expm1(-x) + s̄ * e
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, m::Hazard, ::CR.Init, s, history)
-        CR.add_cotangent!(CR.cotangent(grads.piece, :N), sum(grads.s))
-        return nothing
+    function CR.step_pullback(::Hazard, θ, v, s, v̄′, s̄′)
+        x = v / θ.N
+        e = exp(-x)
+        x̄ = s * e * (v̄′ - s̄′)
+        return x̄ / θ.N, -v̄′ * expm1(-x) + s̄′ * e, (; N = -x̄ * x / θ.N)
     end
 
     # Floored depletion from a per-stratum pool: a pure step with no pullback
@@ -1587,13 +1573,12 @@ end
     using ADTypes: AutoMooncake, AutoEnzyme, AutoForwardDiff
     using DifferentiationInterface: gradient
     import Enzyme, ForwardDiff, Mooncake
-    # No pullback and a float-array field: routed to plain AD, which must
-    # still give the pool its gradient.
+    # A whole-step modifier with no pullback and a float-array field: routed
+    # to plain AD, which must still give the pool its gradient.
     struct PoolDep{P}
         pop::P
     end
     CR.forward!(m::PoolDep, ::CR.Init, s, history) = (s .= m.pop; nothing)
-    CR.blocks(::PoolDep) = (1, 1)
     function CR.forward!(m::PoolDep, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             v′ = max(s[k] / m.pop[k], 1.0e-6) * v[k]
@@ -1930,9 +1915,9 @@ end
     using ADTypes: AutoMooncake, AutoEnzyme
     using DifferentiationInterface: gradient
     import Enzyme, Mooncake, ForwardDiff
-    # Modifiers with `forward!` and no `pullback!`, so the operator takes
-    # plain AD; one type per backend, as the note is logged once per
-    # operator type.
+    # Whole-step modifiers with `forward!` and no `pullback!`, so the
+    # operator takes plain AD; one type per backend, as the note is logged
+    # once per operator type.
     struct ScaleM
         a::Float64
     end
@@ -1940,11 +1925,8 @@ end
         a::Float64
     end
     for M in (ScaleM, ScaleE)
-        @eval CR.blocks(::$M) = (1, 1)
         @eval function CR.forward!(m::$M, ::CR.Step, v, s, t)
-            for k in eachindex(v, s)
-                v[k] = m.a * v[k]
-            end
+            v .*= m.a
             return nothing
         end
     end
@@ -2255,38 +2237,26 @@ end
         a::A
     end
     CR.blocks(::Move) = (2, 1)
-    function CR.forward!(m::Move, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2 = v[1][], v[2][]
-        x = CR.param(m.a, g, t) * v1
-        v[1][], v[2][], s[1][] = v1 - x, v2 + x, x
-        return nothing
+    function CR.step(::Move, θ, v, s)
+        x = θ.a * v[1]
+        return (v[1] - x, v[2] + x), (x,)
     end
-    function CR.pullback!(grads, m::Move, ::CR.Step, v, s, t, g)
-        v̄1, v̄2, s̄ = grads.v[1][], grads.v[2][], grads.s[1][]
-        a = CR.param(m.a, g, t)
-        c = v̄2 + s̄ - v̄1
-        CR.add_param!(CR.cotangent(grads.piece, :a), m.a, c * v[1][], g, t)
-        grads.v[1][], grads.v[2][], grads.s[1][] = v̄1 + a * c, v̄2, zero(s̄)
-        return nothing
+    function CR.step_pullback(::Move, θ, v, s, v̄′, s̄′)
+        c = v̄′[2] + s̄′[1] - v̄′[1]
+        return (v̄′[1] + θ.a * c, v̄′[2]), (zero(c),), (; a = c * v[1])
     end
-    # Two values and two state entries per group, with a typed pullback.
+    # Two values and two state entries per group, with its own pullback.
     struct Keep{A}
         a::A
     end
     CR.blocks(::Keep) = (2, 2)
-    function CR.forward!(m::Keep, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-        v[1][], v[2][] = v1 * m.a, v2 + s1
-        s[1][], s[2][] = s1 + v1, s2 + 1
-        return nothing
+    function CR.step(::Keep, θ, v, s)
+        return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + 1)
     end
-    function CR.pullback!(grads, m::Keep, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v̄1, v̄2 = grads.v[1][], grads.v[2][]
-        s̄1, s̄2 = grads.s[1][], grads.s[2][]
-        CR.add_cotangent!(CR.cotangent(grads.piece, :a), v̄1 * v[1][])
-        grads.v[1][], grads.v[2][] = v̄1 * m.a + s̄1, v̄2
-        grads.s[1][], grads.s[2][] = v̄2 + s̄1, s̄2
-        return nothing
+    function CR.step_pullback(::Keep, θ, v, s, v̄′, s̄′)
+        v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2])
+        s̄ = (v̄′[2] + s̄′[1], s̄′[2])
+        return v̄, s̄, (; a = v̄′[1] * v[1])
     end
     g = [0.5, 0.5]
     R = [1.0 + 0.1 * sin(k + t) for k in 1:4, t in 1:6]
@@ -2346,9 +2316,9 @@ end
     using ADTypes: AutoForwardDiff, AutoMooncake
     CR = ComposableRecurrences
     ext = Base.get_extension(CR, :ComposableRecurrencesMooncakeExt)
-    # A modifier with a `pullback!` for its step that sets its initial state
-    # with `forward!` and has no `pullback!` for it, so `_fit` sends every
-    # call to plain AD.
+    # A whole-step modifier with a `pullback!` for its step that sets its
+    # initial state with `forward!` and has no `pullback!` for it, so every
+    # call takes plain AD.
     struct DirectRead{K}
         κ::K
     end
@@ -2378,7 +2348,9 @@ end
         return sum(W .* r(fill(1.1, 3, 8); history = ones(3, 2), add = θ[4]))
     end
     θ = [5.0, 6.0, 7.0, 0.5]
-    @test CR._fit(Recurrence([0.3, 0.2]; modifiers = (DirectRead(PerStratum(θ[1:3])),)), true, nothing, ones(3, 2)) === :none
+    m = DirectRead(PerStratum(θ[1:3]))
+    @test !CR.uses_adjoint(m, CR.Step())
+    @test !CR.uses_adjoint(Recurrence([0.3, 0.2]; modifiers = (m,)), CR.Run())
     mc = AutoMooncake(; config = nothing)
     empty!(ext._PLAIN_RULES)
     ref = gradient(loss, AutoForwardDiff(), θ)

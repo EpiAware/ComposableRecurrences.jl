@@ -250,8 +250,9 @@ end
     R = rand(rng, S, T)
     b = rand(rng, T)
     w = (t, a, c, i) -> (a == c) * g[i]
-    scale_then_shift = Recurrence(g; modifiers = (Scale(2.0), Shift(b)))
-    shift_then_scale = Recurrence(g; modifiers = (Shift(b), Scale(2.0)))
+    shift = Shift(TimeVarying(b))
+    scale_then_shift = Recurrence(g; modifiers = (Scale(2.0), shift))
+    shift_then_scale = Recurrence(g; modifiers = (shift, Scale(2.0)))
     ref1 = naive_recurrence(
         w, h, T; gain = (a, t) -> R[a, t], post! = (v, t) -> (v .= 2 .* v .+ b[t])
     )
@@ -273,7 +274,8 @@ end
     h = 5 .* rand(rng, S, L)
     R = 1.5 .+ rand(rng, S, T)
     pop = [200.0, 300.0, 40.0]
-    y = Recurrence(g; coupling = K, modifiers = (FlooredDepletion(pop),))(
+    depletion = FlooredDepletion(PerStratum(pop))
+    y = Recurrence(g; coupling = K, modifiers = (depletion,))(
         R; history = h
     )
     susceptible = copy(pop)
@@ -382,7 +384,9 @@ end
     S, L, T = 3, 4, 10
     r = Recurrence(
         rand(rng, L); coupling = rand(rng, S, S),
-        modifiers = (FlooredDepletion([50.0, 80.0, 60.0]), Scale(0.9))
+        modifiers = (
+            FlooredDepletion(PerStratum([50.0, 80.0, 60.0])), Scale(0.9),
+        )
     )
     h = rand(rng, S, L)
     R = 1 .+ rand(rng, S, T)
@@ -449,13 +453,7 @@ end
     struct Scale{T}
         b::T
     end
-    CR.blocks(::Scale) = (1, 1)
-    function CR.forward!(m::Scale, ::CR.Step, v, s, t)
-        for k in eachindex(v)
-            v[k] *= CR.param(m.b, k, t)
-        end
-        return nothing
-    end
+    CR.step(::Scale, θ, v, s) = (v * θ.b, s)
     R, h = fill(1.1, 2, 6), ones(2, 2)
     for (good, bad, name) in (
             (
@@ -521,7 +519,7 @@ end
     b = rand(rng, T)
     h = rand(rng, L)
     R = 1 .+ rand(rng, T)
-    r = Recurrence(TimeVarying(G); modifiers = (Shift(b),))
+    r = Recurrence(TimeVarying(G); modifiers = (Shift(TimeVarying(b)),))
     full = r(R; history = h)
     ref = naive_recurrence(
         (t, a, c, i) -> G[i, t], reshape(h, 1, L), T;

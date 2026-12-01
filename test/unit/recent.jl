@@ -453,7 +453,8 @@ end
                     CR.Flow(:S => 0, 0.1 * Recent(W; coupling = C); form = CR.Truncate())
                 ),
             ),
-            # Init reads the population at time 1, the first step's row.
+            # Init reads the population at the call's first time, the first
+            # step's row.
             (CR.Depletion(100.0 + 5 * Recent(W; coupling = C)),),
         )
         for ms in mods

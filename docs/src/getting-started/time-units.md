@@ -26,8 +26,8 @@ A delay gives its masses on whole steps of its own unit:
 p_l = P\big(l \Delta \le D < (l + 1) \Delta\big), \qquad l = 0, \dots, L - 1,
 ```
 
-where ``D`` is the delay in its own unit and ``\Delta`` is the step in that unit.
-``\Delta`` is the `step` keyword of [`delay_masses`](@ref ComposableRecurrences.delay_masses), and `Recurrence` and [`Convolution`](@ref) pass it on.
+where ``D`` is the delay in its own unit and ``\Delta`` is the lag width in that unit.
+``\Delta`` is the `width` keyword of [`delay_masses`](@ref ComposableRecurrences.delay_masses), and `Recurrence` and [`Convolution`](@ref) pass it on.
 It is 1 by default, so a delay in days gives masses on days.
 
 ```@example time-units
@@ -127,7 +127,7 @@ There are three choices.
    This costs nothing, but puts jumps at the week boundaries that the data do not show.
 2. Infer the daily series as a latent process, with the weekly sums as its likelihood.
    This is the most faithful choice, and costs a latent series to fit.
-3. Step at the data's cadence, with the delays censored on weeks through `step`.
+3. Step at the data's cadence, with the delays censored on weeks through `width`.
    This needs no daily series, but loses the timing within a week.
 
 The first is one line:
@@ -141,7 +141,7 @@ x[6:9]
 The third steps by week, with the delays censored on weeks:
 
 ```@example time-units
-weekly_renewal = Recurrence(gi; lags = 4, step = 7)
+weekly_renewal = Recurrence(gi; lags = 4, width = 7)
 k = weekly_renewal.kernel
 round.(k; digits = 3), round(sum(k); digits = 2)
 ```
@@ -156,7 +156,7 @@ A model on quarter days with delays in days has ``\Delta = 0.25``.
 The kernel's `lags` count steps, not days, so 10 days of a delay are 40 lags:
 
 ```@example time-units
-delay = Convolution(LogNormal(1.5, 0.75); lags = 40, step = 0.25)
+delay = Convolution(LogNormal(1.5, 0.75); lags = 40, width = 0.25)
 length(delay.kernel), round(sum(delay.kernel); digits = 2)
 ```
 

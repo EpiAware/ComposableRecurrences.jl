@@ -226,7 +226,7 @@ The output has the layout of `x` and length `stop - start + 1`.
   [`ComposableRecurrences.Direct`](@ref) or
   [`ComposableRecurrences.FFTMethod`](@ref).
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
-- `step`: for a kernel of delays only, the width of a lag in the delays'
+- `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
 # Examples
@@ -253,11 +253,11 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     function Convolution(
-            kernel::K; method = Auto(), lags = nothing, step = 1
+            kernel::K; method = Auto(), lags = nothing, width = 1
         ) where {K}
         lags === nothing ||
-            return Convolution(_delay_kernel(kernel, lags, 0, step); method)
-        _check_no_step(step)
+            return Convolution(_delay_kernel(kernel, lags, 0, width); method)
+        _check_no_step(width)
         _check_no_delays(kernel)
         kernel isa Union{_PairwiseKernel, _Routes} && throw(
             ArgumentError(

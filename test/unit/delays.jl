@@ -147,7 +147,7 @@ end
 
 @testitem "delay_masses: a method of the wrong length is caught" setup = [DelayCases] begin
     struct ShortDelay <: DiscreteUnivariateDistribution end
-    CR.delay_masses(::ShortDelay, lags; step = 1) = [1.0]
+    CR.delay_masses(::ShortDelay, lags; width = 1) = [1.0]
     @test_throws ArgumentError Convolution(ShortDelay(); lags = 3)
 end
 
@@ -244,52 +244,52 @@ end
     @test_throws ArgumentError Recurrence(arrays; lags = 4)
 end
 
-@testitem "Discrete delays: a step sums whole lags" setup = [DelayCases] begin
+@testitem "Discrete delays: a width sums whole lags" setup = [DelayCases] begin
     for (d, n) in ((Poisson(6.0), 7), (NegativeBinomial(3, 0.4), 2))
         by_hand = [sum(pdf(d, n * l + j) for j in 0:(n - 1)) for l in 0:4]
-        m = @inferred CR.delay_masses(d, 5; step = n)
+        m = @inferred CR.delay_masses(d, 5; width = n)
         @test m ≈ by_hand
-        @test CR.delay_masses(d, 5; step = float(n)) ≈ by_hand
-        @test Convolution(d; lags = 5, step = n).kernel ≈ by_hand
-        @test Recurrence(d; lags = 5, step = n).kernel ≈ by_hand[2:end]
+        @test CR.delay_masses(d, 5; width = float(n)) ≈ by_hand
+        @test Convolution(d; lags = 5, width = n).kernel ≈ by_hand
+        @test Recurrence(d; lags = 5, width = n).kernel ≈ by_hand[2:end]
     end
-    @test CR.delay_masses(Poisson(2.0), 4; step = 1) == masses(Poisson(2.0), 4)
-    for step in (0.25, 1.5, 0, -2)
-        @test_throws ArgumentError CR.delay_masses(Poisson(2.0), 4; step)
+    @test CR.delay_masses(Poisson(2.0), 4; width = 1) == masses(Poisson(2.0), 4)
+    for width in (0.25, 1.5, 0, -2)
+        @test_throws ArgumentError CR.delay_masses(Poisson(2.0), 4; width)
     end
     err = try
-        Convolution(Poisson(2.0); lags = 4, step = 0.25)
+        Convolution(Poisson(2.0); lags = 4, width = 0.25)
     catch e
         e
     end
     @test occursin("whole number", sprint(showerror, err))
 end
 
-@testitem "Delay distributions: step is checked" setup = [DelayCases] begin
+@testitem "Delay distributions: width is checked" setup = [DelayCases] begin
     k = [0.2, 0.5, 0.3]
-    @test CR.delay_masses(k, 3; step = 7) === k
+    @test CR.delay_masses(k, 3; width = 7) === k
     d = Poisson(1.0)
-    for step in (0, -1, :week, nothing)
-        @test_throws ArgumentError Convolution(d; lags = 3, step)
-        @test_throws ArgumentError Recurrence(d; lags = 3, step)
+    for width in (0, -1, :week, nothing)
+        @test_throws ArgumentError Convolution(d; lags = 3, width)
+        @test_throws ArgumentError Recurrence(d; lags = 3, width)
     end
-    # A step needs a kernel of delays and `lags`.
-    @test_throws ArgumentError Convolution(k; step = 7)
-    @test_throws ArgumentError Recurrence(k; step = 7)
-    @test_throws ArgumentError Recurrence(d; step = 7)
-    @test_throws ArgumentError Recurrence(k; lags = 3, step = 7)
+    # A width needs a kernel of delays and `lags`.
+    @test_throws ArgumentError Convolution(k; width = 7)
+    @test_throws ArgumentError Recurrence(k; width = 7)
+    @test_throws ArgumentError Recurrence(d; width = 7)
+    @test_throws ArgumentError Recurrence(k; lags = 3, width = 7)
     err = try
-        Recurrence(k; step = 7)
+        Recurrence(k; width = 7)
     catch e
         e
     end
     @test occursin("lags", sprint(showerror, err))
-    @test Convolution(k; step = 1).kernel === k
+    @test Convolution(k; width = 1).kernel === k
 end
 
-@testitem "Discrete delays: gradients reach the parameters on a step" setup = [ReferenceAD, DelayCases] begin
+@testitem "Discrete delays: gradients reach the parameters on a width" setup = [ReferenceAD, DelayCases] begin
     x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0]
-    conv(λ) = sum(Convolution(Poisson(λ); lags = 4, step = 2)(x))
+    conv(λ) = sum(Convolution(Poisson(λ); lags = 4, width = 2)(x))
     g = ReferenceAD.derivative(conv, 1.5)
     ϵ = 1.0e-6
     @test g ≈ (conv(1.5 + ϵ) - conv(1.5 - ϵ)) / 2ϵ rtol = 1.0e-6
@@ -391,9 +391,9 @@ end
     m(d) = pdf.(d, 0:5)
     @test Convolution((d, e); lags = 6).kernel ≈ cut(full(m(d), m(e)), 6)
     @test Convolution((d, b); lags = 6).kernel ≈ cut(full(m(d), b), 6)
-    # On a step, each delay's masses are on lags of that width.
-    @test Convolution((d, e); lags = 3, step = 2).kernel ≈ cut(
-        full(CR.delay_masses(d, 3; step = 2), CR.delay_masses(e, 3; step = 2)), 3
+    # On a width, each delay's masses are on lags of that width.
+    @test Convolution((d, e); lags = 3, width = 2).kernel ≈ cut(
+        full(CR.delay_masses(d, 3; width = 2), CR.delay_masses(e, 3; width = 2)), 3
     )
     # A chain per stratum.
     d2, e2 = Poisson(2.5), Geometric(0.6)
@@ -433,12 +433,12 @@ end
     using ComposableRecurrences, LinearAlgebra
     CR = ComposableRecurrences
     # A delay type that is not a Distributions type, with its own method,
-    # which serves a step of 1 only.
+    # which serves a width of 1 only.
     struct GeometricDelay{T}
         p::T
     end
-    function CR.delay_masses(d::GeometricDelay, lags; step = 1)
-        isone(step) || throw(ArgumentError("whole units only"))
+    function CR.delay_masses(d::GeometricDelay, lags; width = 1)
+        isone(width) || throw(ArgumentError("whole units only"))
         return map(l -> d.p * (1 - d.p)^l, 0:(lags - 1))
     end
     masses(d, lags) = CR.delay_masses(d, lags)
@@ -488,28 +488,28 @@ end
     @test_throws ArgumentError Recurrence(ds; lags = 3)
 end
 
-@testitem "A delay type of its own: a step" setup = [OwnDelay] begin
-    # A method with `step`: the masses of `step` units summed for a lag.
+@testitem "A delay type of its own: a width" setup = [OwnDelay] begin
+    # A method with `width`: the masses of `width` units summed for a lag.
     struct SteppedDelay
         p::Float64
     end
-    function CR.delay_masses(d::SteppedDelay, lags; step = 1)
-        q = (1 - d.p)^step
+    function CR.delay_masses(d::SteppedDelay, lags; width = 1)
+        q = (1 - d.p)^width
         return map(l -> (1 - q) * q^l, 0:(lags - 1))
     end
     units = CR.delay_masses(SteppedDelay(0.3), 12)
-    c = @inferred Convolution(SteppedDelay(0.3); lags = 4, step = 3)
+    c = @inferred Convolution(SteppedDelay(0.3); lags = 4, width = 3)
     @test c.kernel ≈ vec(sum(reshape(units, 3, :); dims = 1))
-    r = Recurrence(SteppedDelay(0.3); lags = 4, step = 3)
+    r = Recurrence(SteppedDelay(0.3); lags = 4, width = 3)
     @test r.kernel ≈ c.kernel[2:end]
-    # A method that serves a step of 1 only still takes the keyword.
-    @test Convolution(GeometricDelay(0.4); lags = 4, step = 1).kernel ≈
+    # A method that serves a width of 1 only still takes the keyword.
+    @test Convolution(GeometricDelay(0.4); lags = 4, width = 1).kernel ≈
         masses(GeometricDelay(0.4), 4)
     @test_throws ArgumentError Convolution(
-        GeometricDelay(0.4); lags = 4, step = 2
+        GeometricDelay(0.4); lags = 4, width = 2
     )
-    # The operators always pass `step`, so a method without it is a
-    # MethodError, even at a step of 1.
+    # The operators always pass `width`, so a method without it is a
+    # MethodError, even at a width of 1.
     struct UnitDelay end
     CR.delay_masses(::UnitDelay, lags) = fill(0.25, lags)
     @test CR._isdelay(UnitDelay)
@@ -549,7 +549,7 @@ end
         m = @inferred CR.delay_masses(d, 30)
         @test m isa Vector{Float64}
         @test m ≈ censored(d, 30)
-        @test CR.delay_masses(d, 30; step = 1) ≈ m
+        @test CR.delay_masses(d, 30; width = 1) ≈ m
         @test m ≈ [by_hand(d, l, 1) for l in 0:29] atol = 1.0e-8
     end
     @test CR._isdelay(LogNormal{Float64})
@@ -579,29 +579,29 @@ end
     @test g != 0
 end
 
-@testitem "Continuous delays: a weekly step on a daily delay" setup = [CensoredDelays] begin
+@testitem "Continuous delays: a weekly width on a daily delay" setup = [CensoredDelays] begin
     d = Gamma(2.0, 3.0)
-    m = @inferred CR.delay_masses(d, 5; step = 7)
+    m = @inferred CR.delay_masses(d, 5; width = 7)
     @test m ≈ [by_hand(d, l, 7) for l in 0:4] atol = 1.0e-8
     # Censoring on weeks by hand with CensoredDistributions.
     weeks = double_interval_censored(d; primary_event = Uniform(0, 7), interval = 7)
     @test m ≈ [pdf(weeks, 7l) for l in 0:4]
-    @test CR.delay_masses(d, 5; step = 7.0) ≈ m
-    c = @inferred Convolution(d; lags = 5, step = 7)
+    @test CR.delay_masses(d, 5; width = 7.0) ≈ m
+    c = @inferred Convolution(d; lags = 5, width = 7)
     @test c.kernel ≈ m
-    r = @inferred Recurrence(d; lags = 5, step = 7)
+    r = @inferred Recurrence(d; lags = 5, width = 7)
     @test r.kernel ≈ m[2:end]
-    ps = Recurrence(PerStratum([d, Gamma(3.0, 2.0)]); lags = 5, step = 7)
+    ps = Recurrence(PerStratum([d, Gamma(3.0, 2.0)]); lags = 5, width = 7)
     @test ps.kernel.x[1, :] ≈ m[2:end]
 end
 
-@testitem "Continuous delays: a quarter-day step on a daily delay" setup = [CensoredDelays] begin
+@testitem "Continuous delays: a quarter-day width on a daily delay" setup = [CensoredDelays] begin
     d = LogNormal(1.5, 0.75)
-    m = CR.delay_masses(d, 80; step = 0.25)
+    m = CR.delay_masses(d, 80; width = 0.25)
     @test m ≈ [by_hand(d, l, 0.25) for l in 0:79] atol = 1.0e-8
-    @test Convolution(d; lags = 80, step = 0.25).kernel ≈ m
+    @test Convolution(d; lags = 80, width = 0.25).kernel ≈ m
     # Lags count steps, so 80 quarter days cover the 20 days of 20 daily
-    # lags. The primary event spans one step, a quarter day here, so the
+    # lags. The primary event spans one lag, a quarter day here, so the
     # sums of four quarter days are not the daily masses, whose primary
     # event spans a day.
     daily = CR.delay_masses(d, 20)
@@ -609,9 +609,9 @@ end
     @test !(vec(sum(reshape(m, 4, :); dims = 1)) ≈ daily)
 end
 
-@testitem "Continuous delays: gradients reach the parameters on a step" setup = [ReferenceAD, CensoredDelays] begin
+@testitem "Continuous delays: gradients reach the parameters on a width" setup = [ReferenceAD, CensoredDelays] begin
     x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 2.0, 3.0]
-    conv(μ) = sum(Convolution(LogNormal(μ, 0.75); lags = 4, step = 7)(x))
+    conv(μ) = sum(Convolution(LogNormal(μ, 0.75); lags = 4, width = 7)(x))
     g = ReferenceAD.derivative(conv, 1.2)
     ϵ = 1.0e-6
     @test g ≈ (conv(1.2 + ϵ) - conv(1.2 - ϵ)) / 2ϵ rtol = 1.0e-5

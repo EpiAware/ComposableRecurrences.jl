@@ -1,7 +1,7 @@
 # == delay_masses ==
 
 @doc raw"""
-    delay_masses(k, lags; step = 1)
+    delay_masses(k, lags; width = 1)
 
 Return the masses of a delay `k` on lags `0` to `lags - 1`, lag 0 first, as a
 vector of length `lags`:
@@ -11,30 +11,30 @@ vector of length `lags`:
 p_l = P\big(l \Delta \le D < (l + 1) \Delta\big),
 ```
 
-where ``D`` is the delay in its own unit, ``\Delta`` = `step` is the width
+where ``D`` is the delay in its own unit, ``\Delta`` = `width` is the width
 of a lag in that unit and ``L`` = `lags`.
-With the default `step = 1` a lag is one unit of the delay.
-A delay on continuous time is censored with both windows one step wide:
-its primary event is uniform over one step and ``D`` runs from the start of
-that step, so four masses with `step = 0.25` do not sum to the mass with
-`step = 1`.
+With the default `width = 1` a lag is one unit of the delay.
+A delay on continuous time is censored with both windows one lag wide:
+its primary event is uniform over one lag and ``D`` runs from the start of
+that lag, so four masses with `width = 0.25` do not sum to the mass with
+`width = 1`.
 A [`Convolution`](@ref) kernel is this vector.
 A [`Recurrence`](@ref) kernel starts at lag 1, so it is the vector without
 ``p_0``, and its sum ``\sum_{l=1}^{L-1} p_l`` scales the gain.
 `lags` has no default: a kernel of delays without `lags` is an error, and
 so is `lags` on a kernel with no delays.
-Both operators pass `step` on, and `step` without `lags` is an error.
-A step other than 1 suits a model whose [time unit](@ref time-units)
-differs from the delay's unit, such as `step = 7` for weekly steps and
+Both operators pass `width` on, and `width` without `lags` is an error.
+A width other than 1 suits a model whose [time unit](@ref time-units)
+differs from the delay's unit, such as `width = 7` for weekly steps and
 delays in days.
 
-The method for a vector returns it as it is, whatever `lags` and `step`.
+The method for a vector returns it as it is, whatever `lags` and `width`.
 A package that owns a delay type adds a method for that type:
 
   - it returns an `AbstractVector` of length `lags`, lag 0 first;
-  - it takes `step` as a keyword, defaulting to 1, and gives lag `l` the
+  - it takes `width` as a keyword, defaulting to 1, and gives lag `l` the
     mass on ``[l \Delta, (l + 1) \Delta)``; the operators always pass it,
-    so a method that serves `step = 1` only still takes the keyword;
+    so a method that serves `width = 1` only still takes the keyword;
   - it builds the masses from the delay's parameters with differentiable
     operations, so that gradients reach those parameters through the
     kernel;
@@ -56,7 +56,7 @@ censors the delay.
 - `lags`: the number of lags, from lag 0.
 
 # Keyword Arguments
-- `step`: the width of a lag in the delay's own unit; `1` by default.
+- `width`: the width of a lag in the delay's own unit; `1` by default.
 
 # Examples
 ```jldoctest
@@ -69,7 +69,7 @@ ComposableRecurrences.delay_masses(k, 3) === k
 true
 ```
 """
-delay_masses(k::AbstractVector, lags; step = 1) = k
+delay_masses(k::AbstractVector, lags; width = 1) = k
 
 @doc raw"""
 Return the masses of a chain of delays `ds`, each a delay or a vector of
@@ -80,8 +80,8 @@ masses: the first `lags` masses of their full linear convolution,
 \qquad l = 0, \dots, L - 1.
 ```
 
-Each delay's masses come from its own method, on lags `step` units wide.
-A vector of masses is read as given, whatever its length and `step`, so
+Each delay's masses come from its own method, on lags `width` units wide.
+A vector of masses is read as given, whatever its length and `width`, so
 it must already be on lags of that width.
 
 A chain of discretised delays and a
@@ -100,14 +100,14 @@ Convolution((a, b); lags = 4).kernel
 ([0.1, 0.5, 0.4], [0.1, 0.5, 0.4, 0.0])
 ```
 """
-function delay_masses(ds::Tuple{Any, Vararg{Any}}, lags; step = 1)
-    return _chain_masses(map(d -> _link_masses(d, lags, step), ds), lags)
+function delay_masses(ds::Tuple{Any, Vararg{Any}}, lags; width = 1)
+    return _chain_masses(map(d -> _link_masses(d, lags, width), ds), lags)
 end
 
 # A vector in a chain is its masses whatever its length; a delay's masses
 # are checked to have `lags` entries.
-_link_masses(k::AbstractVector, lags, step) = k
-_link_masses(d, lags, step) = _masses(d, (; lags, step), 0)
+_link_masses(k::AbstractVector, lags, width) = k
+_link_masses(d, lags, width) = _masses(d, (; lags, width), 0)
 
 _chain_masses(ms::Tuple{Any}, lags) = _cut(only(ms), lags)
 function _chain_masses(ms::Tuple{Any, Any}, lags)
@@ -198,7 +198,7 @@ end
 # array of masses is a kernel, not a delay.
 function _isdelay(::Type{T}) where {T}
     return !(T <: AbstractArray) &&
-        Core._hasmethod(Tuple{typeof(delay_masses), T, Int})
+        hasmethod(delay_masses, Tuple{T, Int})
 end
 # A tuple is a delay when each of its links is a delay or a vector of
 # masses, so a tuple of anything else keeps the kernel-shape error.
@@ -240,22 +240,22 @@ function _check_no_delays(kernel)
     return nothing
 end
 
-# `step` is the width of a lag in a delay's own unit, so it is positive,
+# `width` is the width of a lag in a delay's own unit, so it is positive,
 # and it has meaning only where `lags` turns delays into masses.
-function _check_step(step)
-    step isa Real && step > 0 || throw(
+function _check_step(width)
+    width isa Real && width > 0 || throw(
         ArgumentError(
-            "step is the width of a lag in the delay's unit and must be a " *
-                "positive number; got $(repr(step))"
+            "width is the width of a lag in the delay's unit and must be a " *
+                "positive number; got $(repr(width))"
         )
     )
     return nothing
 end
-function _check_no_step(step)
-    step isa Real && isone(step) || throw(
+function _check_no_step(width)
+    width isa Real && isone(width) || throw(
         ArgumentError(
-            "step sets the width of a lag for a kernel of delays, so it " *
-                "needs `lags`; got step = $(repr(step)) without it"
+            "width sets the width of a lag for a kernel of delays, so it " *
+                "needs `lags`; got width = $(repr(width)) without it"
         )
     )
     return nothing
@@ -274,23 +274,23 @@ function _check_lags(lags, origin)
 end
 
 # A kernel with no delays takes no `lags`.
-function _delay_kernel(kernel, lags, origin, step)
+function _delay_kernel(kernel, lags, origin, width)
     _check_lags(lags, origin)
-    _check_step(step)
+    _check_step(width)
     _has_delays(typeof(kernel)) || throw(
         ArgumentError(
             "`lags` turns delays into masses, and $(_describe(kernel)) holds " *
                 "no delays; build the operator without `lags`"
         )
     )
-    return _masses_kernel(kernel, (; lags, step), origin)
+    return _masses_kernel(kernel, (; lags, width), origin)
 end
 
 # The masses of `d` from lag `origin`, on the `grid.lags` lags of
-# `grid.step` units each.
+# `grid.width` units each.
 function _masses(d, grid, origin)
-    (; lags, step) = grid
-    m = delay_masses(d, lags; step)
+    (; lags, width) = grid
+    m = delay_masses(d, lags; width)
     length(m) == lags || throw(
         ArgumentError(
             "delay_masses($(nameof(typeof(d))), $(lags)) returned " *

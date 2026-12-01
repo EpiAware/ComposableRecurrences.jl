@@ -1,5 +1,5 @@
 # Discrete delay distributions as delays: their masses are their
-# probabilities on whole units, summed over the `step` units of a lag, so
+# probabilities on whole units, summed over the `width` units of a lag, so
 # `Recurrence(kernel; lags)` and `Convolution(kernel; lags)` take them as
 # they take any type with a `delay_masses` method. A continuous distribution
 # takes its masses from the CensoredDistributions extension, which makes the
@@ -11,23 +11,23 @@ using Distributions: ContinuousUnivariateDistribution,
     DiscreteUnivariateDistribution, pdf
 
 function ComposableRecurrences.delay_masses(
-        d::DiscreteUnivariateDistribution, lags; step = 1
+        d::DiscreteUnivariateDistribution, lags; width = 1
     )
-    n = _units_per_lag(step)
+    n = _units_per_lag(width)
     isone(n) && return map(l -> pdf(d, l), 0:(lags - 1))
     return map(l -> sum(j -> pdf(d, l * n + j), 0:(n - 1)), 0:(lags - 1))
 end
 
 # A discrete delay has mass on whole units only, so a lag holds a whole
 # number of them.
-function _units_per_lag(step)
-    step isa Real && step > 0 && isinteger(step) || throw(
+function _units_per_lag(width)
+    width isa Real && width > 0 && isinteger(width) || throw(
         ArgumentError(
-            "a discrete delay has mass on whole units only, so step must " *
-                "be a positive whole number; got $(repr(step))"
+            "a discrete delay has mass on whole units only, so width must " *
+                "be a positive whole number; got $(repr(width))"
         )
     )
-    return Int(step)
+    return Int(width)
 end
 function ComposableRecurrences.delay_masses(
         d::ContinuousUnivariateDistribution, lags; kwargs...

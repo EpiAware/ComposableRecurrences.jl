@@ -39,6 +39,9 @@ const IN_PLACE = isdefined(ComposableRecurrences, :forward!)
 # Whether a pointwise or blockwise modifier is written as a pure step,
 # `step(m, θ, v, s)`, which the rule differentiates locally.
 const PURE_STEP = isdefined(ComposableRecurrences, :step_pullback)
+# Whether such a modifier records its own trace as a pure function,
+# `trace(m, θ, v, s, v′, s′)`, rather than with `forward!` on views.
+const PURE_TRACE = isdefined(ComposableRecurrences, :trace)
 
 # A `Depletion` with a form and a starting pool, spelled as the loaded release
 # takes it: as a draw and flows since `Depletion` took its pieces, with the
@@ -166,19 +169,29 @@ end
 """
 CTIDM's floored susceptible depletion as a pointwise modifier: the value is
 scaled by `max(s / pop, 1e-6)` and removed from the pool `s`, which starts at
-`pop`.
+`pop`. With the pure step `pop` is a parameter, such as `PerStratum(pops)`;
+otherwise it is a vector over the strata.
 """
 struct FlooredDepletion{P}
     pop::P
 end
-@in_place function ComposableRecurrences.forward!(
-        m::FlooredDepletion, ::ComposableRecurrences.Init, s, history
-    )
-    s .= m.pop
-    return nothing
-end
 @pointwise FlooredDepletion
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.init(::FlooredDepletion, θ, history) = θ.pop
+    function ComposableRecurrences.step(::FlooredDepletion, θ, v, s)
+        v′ = max(s / θ.pop, 1.0e-6) * v
+        return v′, s - v′
+    end
+else
+    @in_place function ComposableRecurrences.forward!(
+            m::FlooredDepletion, ::ComposableRecurrences.Init, s, history
+        )
+        s .= m.pop
+        return nothing
+    end
+end
+if PURE_STEP
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::FlooredDepletion, ::ComposableRecurrences.Step, v, s, t
         )
@@ -1311,12 +1324,25 @@ function _trace_pool(w, θ)
 end
 
 # Pointwise traces: a depletion's pool, drawn value and overflow, and a
-# user modifier's own trace, written in place with its own pullback.
+# user modifier's own trace: a pure `trace`, or written in place with its
+# own pullback.
 "A pointwise smoothing at rate `a`, whose trace is its smoothed value and what it leaves of the value."
 struct TracedSmooth{A}
     a::A
 end
-if isdefined(ComposableRecurrences, :_trace_series)
+# Whether a user modifier records a trace of its own.
+const MODIFIER_TRACES = PURE_TRACE ||
+    isdefined(ComposableRecurrences, :_trace_series)
+if PURE_TRACE
+    function ComposableRecurrences.step(::TracedSmooth, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return s′, s′
+    end
+    ComposableRecurrences.ntrace(::TracedSmooth, S) = 2S
+    function ComposableRecurrences.trace(::TracedSmooth, θ, v, s, v′, s′)
+        return s′, v - s′
+    end
+elseif MODIFIER_TRACES
     @pointwise TracedSmooth
     if PURE_STEP
         function ComposableRecurrences.step(::TracedSmooth, θ, v, s)
@@ -1371,7 +1397,7 @@ const S4 = 4
 const WS4 = [cos(0.7 * a * t) for a in 1:S4, t in 1:T]
 const LOGR4 = [0.1 * sin(a + t) for a in 1:S4, t in 1:T]
 const POP4 = [60.0, 90.0, 70.0, 80.0]
-const USER_TRACES = isdefined(ComposableRecurrences, :_trace_series) &&
+const USER_TRACES = MODIFIER_TRACES &&
     isdefined(ComposableRecurrences, :blocks)
 
 "A pointwise decay at rate `a`, whose state gathers what passes it."
@@ -1390,7 +1416,32 @@ end
 struct TracedMean{B}
     b::B
 end
-if USER_TRACES
+if PURE_TRACE
+    # Each step has its own `step_pullback`; the traces' pullbacks are the
+    # package's.
+    function CR.step(::GatherDecay, θ, v, s)
+        return v, θ.a * s + v
+    end
+    function CR.step_pullback(::GatherDecay, θ, v, s, v̄′, s̄′)
+        return v̄′ + s̄′, θ.a * s̄′, (; a = s̄′ * s)
+    end
+    for P in (GatherPairs, TracedPairs)
+        @eval begin
+            CR.blocks(::$P) = (2, 2)
+            function CR.step(::$P, θ, v, s)
+                return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
+            end
+            function CR.step_pullback(::$P, θ, v, s, v̄′, s̄′)
+                v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2] + s̄′[2])
+                s̄ = (v̄′[2] + s̄′[1], s̄′[2])
+                return v̄, s̄, (; a = v̄′[1] * v[1])
+            end
+        end
+    end
+    CR.ntrace(::TracedPairs, S) = S ÷ 2
+    CR.trace(::TracedPairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
+end
+if USER_TRACES && !PURE_TRACE
     CR.blocks(::GatherDecay) = (1, 1)
     CR.uses_adjoint(::GatherDecay, ::CR.Step) = true
     CR.forward!(::GatherDecay, ::CR.Init, s, history) = (fill!(s, 0); nothing)
@@ -1446,6 +1497,8 @@ if USER_TRACES
         grads.v′[2][] += r̄
         return nothing
     end
+end
+if USER_TRACES
     function CR.forward!(m::TracedMean, ::CR.Step, v, s, t)
         μ = sum(v) / length(v)
         v .= (1 - m.b) .* v .+ m.b * μ
@@ -2172,7 +2225,7 @@ end
 # The same delay on lags two units wide: each lag sums two whole units.
 function _delay_distribution_step(w, θ)
     logλ, w0, ϵ = _unpack(θ, (1,), (L,), (T,))
-    c = Convolution(Poisson(exp(only(logλ))); lags = L + 1, step = 2)
+    c = Convolution(Poisson(exp(only(logλ))); lags = L + 1, width = 2)
     return sum(W1 .* w(c)(ϵ; history = w0))
 end
 
@@ -2499,9 +2552,11 @@ const _PROBES = Dict{Symbol, Function}(
             TimeVarying(ones(2, 2), ComposableRecurrences.Primary())
         )
     ),
+    # A user modifier's own trace, as a pure `trace` or written in place.
+    :modifier_traces => () -> MODIFIER_TRACES,
     # Delays on lags of a width other than one unit.
-    :delay_step => () -> _accepts(
-        () -> Convolution(Poisson(1.0); lags = 2, step = 2)
+    :delay_width => () -> _accepts(
+        () -> Convolution(Poisson(1.0); lags = 2, width = 2)
     ),
 )
 
@@ -2544,14 +2599,14 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence trace of the importation (Redistribute)" => (:Trace,),
     "Recurrence trace through a sparse coupling" => (:Trace,),
     "Recurrence trace of a protected pool" => (:Trace, :depletion_pools),
-    # A trace written in place, with `forward!`.
-    "Recurrence trace of pointwise modifiers" => (:_trace_series,),
+    # A user modifier's own trace.
+    "Recurrence trace of pointwise modifiers" => (:modifier_traces,),
     # User modifiers' traces on groups and over the whole step, with their
     # own pullbacks, as `blocks` declares the groups.
     "Recurrence default traces of user modifiers" =>
-        (:_trace_series, :blocks, :depletion_pools),
+        (:modifier_traces, :blocks, :depletion_pools),
     "Recurrence user traces on groups and over the whole step" =>
-        (:_trace_series, :blocks),
+        (:modifier_traces, :blocks),
     "Recurrence trace of a ward's flows" => (:Trace, :depletion_pools),
     "Recurrence trace of a weekly budget with a queue" => (:Trace, :pool_fill),
     "Recurrence capacity, dropped overflow after a truncated draw" => (:pool_fill,),
@@ -2753,12 +2808,17 @@ end
 # A modifier that indexes a vector field by time and a coupling that holds
 # a matrix, neither with a `pullback!`: the local derivative seeds the
 # entries a step reads, or every entry of the coupling's arrays.
-"A scale `a[t]` on the new value, read by time."
+"""
+A scale `a[t]` on the new value, read by time: a `TimeVarying` parameter
+with the pure step, a vector indexed by the step otherwise.
+"""
 struct ByTime{A}
     a::A
 end
 @pointwise ByTime
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.step(::ByTime, θ, v, s) = (θ.a * v, s)
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::ByTime, ::ComposableRecurrences.Step, v, s, t
         )
@@ -2789,7 +2849,8 @@ end
 
 function _modifier_by_time(w, θ)
     logh, logR, a = _unpack(θ, (S, L), (S, T), (T,))
-    r = Recurrence(G0; coupling = K0, modifiers = (ByTime(a),))
+    m = ByTime(PURE_STEP ? TimeVarying(a) : a)
+    r = Recurrence(G0; coupling = K0, modifiers = (m,))
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
@@ -3211,7 +3272,7 @@ _REQUIRES[
 ] = (:delay_masses,)
 _REQUIRES["Convolution chain of two delays as masses"] = (:chained_delays,)
 _REQUIRES["Convolution Poisson delay distribution on a step of two units"] =
-    (:delay_masses, :delay_step)
+    (:delay_masses, :delay_width)
 
 _REQUIRES["Convolution transpose of a Primary kernel with a tail"] =
     (:_TransposedConvolution,)
@@ -3535,7 +3596,6 @@ function backend_plain_scenarios()
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
                 "Recurrence user coupling holding a matrix",
-                "Recurrence modifier with a vector field read by time",
                 "Recurrence whole-step modifier without a pullback",
                 "Recurrence whole-step modifier holding a vector",
                 "Recurrence whole-step modifier reading a vector by time",
