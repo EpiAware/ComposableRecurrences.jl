@@ -513,6 +513,13 @@ end
     end
     # A total of zero keeps zero weights.
     @test iszero(kw(CR.Normalised(Derived(*, 0.0, p))))
+    # A total that is not finite is not floored: its cohort's weights are
+    # not finite, and the other cohorts keep theirs.
+    F = [0.1 * l + 0.01 * t for l in 1:4, t in 1:3]
+    F[2, 1] = NaN
+    K = CR.kernel_weights(computed(CR.Normalised(computed(F))), 3)
+    @test all(isnan, K[:, 1])
+    @test K[:, 2:3] ≈ normalised(F[:, 2:3])
     # Arithmetic lowers to Derived, and the maps show as their formula.
     pmf = CR.Normalised(CR.Increments(cdf))
     @test 2.0 * pmf isa Derived && pmf * CR.Survival(p) isa Derived

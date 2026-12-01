@@ -20,10 +20,8 @@ end
     test_gradients("ReverseDiff (compiled)"; category = :rules)
 end
 
-# A compiled tape replays the operations recorded at one input at every
-# other, so the floor under a `Normalised` kernel's total must not be a
-# branch on the total: recorded where every total is zero, the tape has to
-# give the gradient where none is.
+# Recording at zero totals must replay at positive ones, so the floor under
+# a `Normalised` kernel's total cannot branch on the total.
 @testitem "A compiled tape recorded at a zero total replays at a positive one" tags = [:ad, :reversediff_compiled] begin
     using ComposableRecurrences
     using ForwardDiff: ForwardDiff
