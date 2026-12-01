@@ -107,7 +107,7 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
     window_sums, Trace, Resume, ntrace, trace_rows, add_cotangent!, param_rows,
     kernel_weights, Increments, Normalised, growth_rate, step, init,
-    step_pullback
+    step_pullback, gradient_routes
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.

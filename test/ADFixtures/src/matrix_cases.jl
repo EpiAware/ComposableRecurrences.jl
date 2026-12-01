@@ -1185,8 +1185,11 @@ end
 if PURE_STEP
     # A pure step with its `step_pullback` hidden: the wrapper has none, and
     # reads and adds the wrapped modifier's parameters.
-    CR.step(w::LocalStep, θ, v, s) = CR.step(w.m, θ, v, s)
-    CR.init(w::LocalStep, θ, h) = CR.init(w.m, θ, h)
+    # Inlined, so the wrapper costs no call a step: without it the `local`
+    # arm ran about 10 ns a step slower than the same step with no
+    # `step_pullback` to hide.
+    @inline CR.step(w::LocalStep, θ, v, s) = @inline CR.step(w.m, θ, v, s)
+    @inline CR.init(w::LocalStep, θ, h) = @inline CR.init(w.m, θ, h)
     CR._starts_state(w::LocalStep) = CR._starts_state(w.m)
     CR.isstateless(w::LocalStep) = CR.isstateless(w.m)
     CR.blocks(w::LocalStep) = CR.blocks(w.m)
@@ -1283,12 +1286,13 @@ end
 include("matrix_naive.jl")
 
 # The user-written modifier in the repository's benchmark folder, in a
-# single renewal: once with `forward!` only and once with its `pullback!`.
-# Skipped where the file is absent (a copied fixture package).
+# single renewal: once with `step` only and once with its `step_pullback`.
+# Skipped where the file is absent (a copied fixture package), and on a
+# release before the pure step, which the file is written with.
 const DOCS_MODIFIER = joinpath(
     @__DIR__, "..", "..", "..", "benchmark", "docs_modifier.jl"
 )
-if isfile(DOCS_MODIFIER)
+if isfile(DOCS_MODIFIER) && PURE_STEP
     include(DOCS_MODIFIER)
     function _custom_modifier(M)
         return function (wrap, z::Size)

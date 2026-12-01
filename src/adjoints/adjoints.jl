@@ -447,3 +447,74 @@ methods(ComposableRecurrences.test_adjoint)
 ```
 """
 function test_adjoint end
+
+@doc raw"""
+Time the gradient of the recurrence `r` by each route its pure steps can
+take, after checking that the routes agree.
+
+The gradient is of the loss ``\ell = \langle w, y \rangle`` in the
+recurrence's parameters, its input `x` and its `history`, where ``y`` is
+the output of `r(x; history)` and ``w`` fixed weights of its shape.
+The routes are
+
+- `step_pullback`: the rule with each
+  [`ComposableRecurrences.step_pullback`](@ref) as written, when a modifier
+  of `r` has one;
+- `local derivative`: the rule with every pure
+  [`ComposableRecurrences.step`](@ref) differentiated by one forward-mode
+  pass, any `step_pullback` hidden;
+- `plain AD`: `backend` on the whole of
+  [`ComposableRecurrences.NoAdjoint`](@ref)`(r)`, without the rule.
+
+Each is timed through `backend` on host arrays.
+The first two are also timed as the rule's own forward and reverse pass,
+which is what a backend calls, on host arrays and on each device in
+`devices`.
+A device compiler's own cost is not part of a time on `JLArray`s, which
+run device code on the host.
+
+Before any time is taken, each `step_pullback` is checked with the `step`
+component of [`ComposableRecurrences.PieceInterface`](@ref),
+[`ComposableRecurrences.test_adjoint`](@ref) runs where `backend` has a
+method, and the gradients of the routes are compared at `rtol`.
+A failed check throws, so no time is reported for a wrong rule.
+
+The method comes from a package extension: load ADTypes,
+DifferentiationInterface and the backend's package.
+
+# Arguments
+- `backend`: an ADTypes backend, such as `AutoMooncake(; config = nothing)`.
+- `r`: the recurrence holding the modifiers.
+- `x`: its input.
+
+# Keyword arguments
+- `history`: the history `r` is called with.
+- `devices`: a NamedTuple of functions that move an operator or an array
+  to a device, by name, such as `(; JLArray = a -> adapt(JLArray, a))`.
+- `seconds`: the time spent on each row; the fastest call is kept.
+- `rtol`: the tolerance of the comparison of the routes' gradients.
+- `io`: where the table is printed, or `nothing`.
+
+# Returns
+A vector of rows `(; route, array, via, time_ns, allocs, bytes)`, where
+`via` is the backend or `"rule passes"`.
+
+# Examples
+```julia
+using ComposableRecurrences, ADTypes, DifferentiationInterface, Mooncake
+CR = ComposableRecurrences
+struct Scale{A}
+    a::A
+end
+CR.isstateless(::Scale) = true
+CR.step(::Scale, θ, v, s) = (θ.a * v, nothing)
+function CR.step_pullback(::Scale, θ, v, s, v̄′, s̄′)
+    return θ.a * v̄′, nothing, (; a = v * v̄′)
+end
+r = Recurrence(fill(0.1, 10); modifiers = (Scale(0.9),))
+CR.gradient_routes(
+    AutoMooncake(; config = nothing), r, fill(1.1, 100); history = ones(10)
+)
+```
+"""
+function gradient_routes end
