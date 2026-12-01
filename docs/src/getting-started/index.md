@@ -13,8 +13,7 @@ Read these pages in order when the package is new to you.
 2. [Time units](@ref time-units) covers weekly data, weekly parameters and delays given in days.
 3. The [API overview](@ref api-overview) says what each part of the package is, and links the page that covers it.
 
-The remaining pages in this section are tutorials, and each builds one model.
-[Renewal then delay](@ref tutorial-renewal-delay) is the first of them.
+The [tutorials](@ref tutorials) each build one model, and their index groups them by what they model.
 The [FAQ](@ref infectious-disease-models) lists model features, such as vaccination or a bed cap, with the tutorial that builds each.
 
 The other sections answer narrower questions.

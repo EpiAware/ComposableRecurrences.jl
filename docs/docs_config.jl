@@ -248,25 +248,28 @@ const PACKAGE_TUTORIALS = [
     "Three towns, step by step" => "getting-started/three-towns.md",
     # A tutorial on fitting to data belongs here, after the first model.
     "Time units" => "getting-started/time-units.md",
-    "Renewal then delay" =>
-        "getting-started/tutorials/renewal-then-delay.md",
-    "Vaccination" => "getting-started/tutorials/vaccination.md",
-    "Imported cases" => "getting-started/tutorials/imported-cases.md",
-    "Clinical outcomes" =>
-        "getting-started/tutorials/clinical-outcomes.md",
-    "Forecasting" => "getting-started/tutorials/forecasting.md",
-    "Reproduction number from a run" =>
-        "getting-started/tutorials/reproduction-number.md",
-    "Latent processes driving R_t" =>
-        "getting-started/tutorials/latent-processes.md",
-    "Spatial models" =>
-        "getting-started/tutorials/spatial-strata.md",
-    "Time-varying delays and kernels" =>
-        "getting-started/tutorials/time-varying-delays.md",
-    "Occupancy and capacity" =>
-        "getting-started/tutorials/occupancy.md",
-    "Branching processes" =>
-        "getting-started/tutorials/transform.md",
+    "Tutorials" => [
+        "Overview" => "getting-started/tutorial-index.md",
+        "Renewal then delay" =>
+            "getting-started/tutorials/renewal-then-delay.md",
+        "Imported cases" => "getting-started/tutorials/imported-cases.md",
+        "Forecasting" => "getting-started/tutorials/forecasting.md",
+        "Reproduction number from a run" =>
+            "getting-started/tutorials/reproduction-number.md",
+        "Latent processes driving R_t" =>
+            "getting-started/tutorials/latent-processes.md",
+        "Vaccination" => "getting-started/tutorials/vaccination.md",
+        "Spatial models" =>
+            "getting-started/tutorials/spatial-strata.md",
+        "Branching processes" =>
+            "getting-started/tutorials/transform.md",
+        "Clinical outcomes" =>
+            "getting-started/tutorials/clinical-outcomes.md",
+        "Time-varying delays and kernels" =>
+            "getting-started/tutorials/time-varying-delays.md",
+        "Occupancy and capacity" =>
+            "getting-started/tutorials/occupancy.md",
+    ],
 ]
 
 # Whole extra top-level nav groups the package owns (e.g. "Tools", "Guide",
