@@ -91,6 +91,10 @@
 - The extension API is public: `forward`, `forward!`, `pullback!`, `blocks`, `nstate`, `depth`, `param`, `add_param!`, `cotangent`, `add_cotangent!`, `uses_adjoint`, `test_adjoint`, `Executor` and `each!` ([extending][extending]).
 - `blocks(m)` marks a modifier that steps groups of compartments together, and `nstate(m, S)` sizes a modifier's state; a resumed call checks each state against it.
 - Extensions for Distributions, ForwardDiff, Enzyme, Mooncake, EnzymeTestUtils, FFTW, KernelAbstractions, GPUArraysCore, GPUArrays and Reactant, each loaded with its package ([extensions][extensions]).
+- `gradient_routes(backend, r, x; history)` times the gradient of a recurrence by each route its pure steps can take: with each `step_pullback` as written, with the local derivative, and by plain AD of the whole operator ([extending][extending]).
+  It checks the `step_pullback` first, reports allocations, and times the rule's own passes on device arrays such as `JLArray`s.
+  The method comes from an extension on ADTypes and DifferentiationInterface.
+- `benchmark/ab.jl` compares two revisions interleaved on one machine and gives a verdict per benchmark only outside the noise band of an A/A run, and `benchmark/suite/run.jl` records a hand-run of the suite by commit and machine with a history page.
 
 ### Changed
 
