@@ -3,7 +3,7 @@
 module ComposableRecurrencesDifferentiationInterfaceExt
 
 using ADTypes: AbstractADType
-using ComposableRecurrences: ComposableRecurrences as CR, Init, NoAdjoint,
+using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint,
     PieceInterface, Recurrence, Run, Step
 import DifferentiationInterface as DI
 using Interfaces: Interfaces
@@ -74,7 +74,7 @@ function _check_steps(r, y, history)
     for m in r.modifiers
         CR._has_written_pullback(m) || continue
         s = zeros(eltype(v), CR.nstate(m, S))
-        CR.forward!(m, Init(), s, H)
+        CR._init!(m, s, H, 1)
         args = (v, s, 1)
         obj = Interfaces.Arguments(; piece = m, role = Step(), args)
         ok = Interfaces.test(
