@@ -1402,7 +1402,8 @@ with ``n`` the length of `x`, and a term whose output time ``s + l`` is
 after `stop` is zero.
 `stop = n + L - 1` gives every term of the inputs from `start`.
 
-A kernel computed from coefficients is an `ArgumentError`.
+A kernel computed from coefficients needs them only up to `stop`, which
+is the length of `x` when left out; terms that land later are zero.
 
 # Arguments
 - `c`: the convolution, or its [`ComposableRecurrences.NoAdjoint`](@ref).
@@ -1424,11 +1425,11 @@ c = Convolution([0.5, 0.3, 0.2])
 x = [1.0, 2.0, 4.0, 8.0]
 by_output = CR.contributions(c, x)
 by_input = CR.contributions(c, x; indexing = CR.Primary())
-vec(sum(by_output; dims = 1)) ≈ c(x), by_output, by_input
+vec(sum(by_output; dims = 1)) ≈ c(x), by_output[:, 4], by_input[:, 4]
 
 # output
 
-(true, [0.5 1.0 2.0 4.0; 0.0 0.3 0.6 1.2; 0.0 0.0 0.2 0.4], [0.5 1.0 2.0 4.0; 0.3 0.6 1.2 0.0; 0.2 0.4 0.0 0.0])
+(true, [4.0, 1.2, 0.4], [4.0, 0.0, 0.0])
 ```
 """
 contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)

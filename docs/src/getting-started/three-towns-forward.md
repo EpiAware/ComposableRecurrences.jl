@@ -22,8 +22,9 @@ C_{t,i} &= \rho \sum_{d=0}^{D} w_d \, I_{t-d,i}.
 \end{aligned}
 ```
 
-``g_l`` is the generation interval distribution on lags ``l = 1, \dots, L`` with ``L = 6``, ``K_{ij}`` the coupling, ``R_{t,i}`` the reproduction number in a fully susceptible population and ``N_i`` the population of town ``i``.
-``w_d`` is the reporting delay distribution on delays ``d = 0, \dots, D`` with ``D = 6``, and ``\rho = 0.4`` the reported share.
+The generation interval distribution ``g_l`` has lags ``l = 1, \dots, L`` with ``L = 6``.
+The coupling is ``K_{ij}``, the reproduction number in a fully susceptible population ``R_{t,i}`` and the population of town ``i`` ``N_i``.
+The reporting delay distribution ``w_d`` has delays ``d = 0, \dots, D`` with ``D = 6``, and the reported share is ``\rho = 0.4``.
 The run covers ``T = 75`` days.
 The values of `gi`, `K`, `pop`, `seed`, `R`, `towns` and `T` are those of [Three towns, step by step](@ref tutorial-three-towns).
 
@@ -41,7 +42,9 @@ using ForwardDiff
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
-renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
+renewal = Recurrence(
+    gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),)
+)
 delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
 ρ = 0.4
 run = renewal(R; history = seed, record = Pressure())
@@ -154,6 +157,66 @@ lines_by(
 )
 ```
 
+### A delay from a hazard by reporting day
+
+Reporting delays are often modelled through a discrete-time hazard, the probability of a report at delay ``d`` given none before it, with effects of the day the report would be made [Hohle2014, Gunther2021](@cite).
+With a baseline ``\beta_d`` by delay and an effect ``\eta_t`` of reporting day ``t``,
+
+```math
+h_{s,d} = \operatorname{logit}^{-1}\big(\beta_d + \eta_{s+d}\big),
+\qquad
+w_{s,d} = h_{s,d} \prod_{k=0}^{d-1} \big(1 - h_{s,k}\big),
+\qquad
+n_{s,i,d} = \rho \, w_{s,d} \, I_{s,i}.
+```
+
+The delay distribution ``w_{s,\cdot}`` now depends on the infection day ``s``.
+[`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, and [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay.
+Here ``\eta_t = -1.5`` on days 6 and 7 of each week and 0 otherwise.
+
+```@example forward
+using ComposableRecurrences: Derived, Increments, Survival
+
+inverse_logit(b, e) = 1 / (1 + exp(-(b + e)))
+
+# The delay convolution whose hazard is a baseline by delay `β` plus an
+# effect `η` of the reporting day.
+function hazard_delay(β, η)
+    hazard = Derived(inverse_logit, β, TimeVarying(η))
+    mass = Increments(1 - Survival(hazard))
+    return Convolution(TimeVarying(mass, Primary()))
+end
+
+β = [-3.0, -1.0, 0.0, 0.3, 0.3, 0.3, 0.3]
+η = [mod1(t, 7) >= 6 ? -1.5 : 0.0 for t in 1:τ]
+by_hazard = reporting_triangle(hazard_delay(β, η), infections[:, 1:τ], ρ)
+size(by_hazard)
+```
+
+The effect ``\eta`` is given for days 1 to ``\tau`` only.
+The truncated triangle needs no later value, since a term that arrives after ``\tau`` is not computed.
+
+```@example forward
+share = reported(by_hazard) ./ (ρ .* infections[:, 1:τ])
+round.(share[1, 29:τ]; digits = 2)
+```
+
+```@example forward
+cells = DataFrame(
+    day = repeat(20:τ; inner = 7), delay = repeat(0:6; outer = τ - 19),
+    value = vec(by_hazard[1, :, 20:τ])
+)
+draw(
+    data(cells) * mapping(:day, :delay, :value => "Expected reports") *
+        visual(Heatmap);
+    axis = (xlabel = "Infection day", ylabel = "Delay (days)"),
+    figure = (size = (640, 300),)
+)
+```
+
+With every delay included, between 96% and 99% of an infection day's reports are made within six days, depending on the day of the week.
+By day 40 the share observed is 0.94 for infection day 36, 0.65 for day 38 and 0.05 for day 40.
+
 ## [Case reproduction number](@id forward-sum)
 
 The instantaneous reproduction number is the ratio of new infections to the infection pressure on the same day [Fraser2007, Cori2013](@cite).
@@ -199,11 +262,13 @@ round.(case[:, [1, 36, 50, 75]]; digits = 2)
 ```
 
 ```@example forward
-both = vcat(
-    @transform(long(instantaneous, towns; name = :town), :series = "Instantaneous"),
-    @transform(long(case, towns; name = :town), :series = "Case"),
+# A long table of `x` by town, labelled as the series `label`.
+by_town(x, label) = @transform(long(x, towns; name = :town), :series = label)
+
+lines_by(
+    vcat(by_town(instantaneous, "Instantaneous"), by_town(case, "Case")),
+    :series; col = :town, xlabel = "Day", ylabel = "Reproduction number"
 )
-lines_by(both, :series; col = :town, xlabel = "Day", ylabel = "Reproduction number")
 ```
 
 The case reproduction number is the instantaneous one averaged over the following generation interval, whose mean is 3.4 days.
@@ -219,7 +284,7 @@ Z_{s,j} = 1 + \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, e_{s+l,i} \, Z_{s+l,i}
 \qquad Z_{s,j} = 0 \text{ for } s > T.
 ```
 
-``Z`` on day ``s`` depends on its own values on later days, so it is a recurrence in decreasing ``s``.
+The value of ``Z`` on day ``s`` depends on its own values on later days, so it is a recurrence in decreasing ``s``.
 With ``W_{s,i} = e_{s,i} Z_{s,i}``,
 
 ```math
@@ -255,7 +320,7 @@ lines_by(
 One infection on day 1 has 1,220 expected descendants by day 75 in town A, 12,669 in town B and 9,886 in town C.
 An infection on day 75 has 1, itself.
 
-``Z`` is also a sensitivity.
+The expected number of descendants is also a sensitivity.
 With ``e`` held fixed the renewal equation is linear in an added infection ``a_{s,j}``, and ``Z_{s,j}`` is the derivative of the total number of infections with respect to ``a_{s,j}``.
 The two computations agree:
 

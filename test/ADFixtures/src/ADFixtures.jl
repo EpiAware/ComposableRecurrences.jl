@@ -2330,6 +2330,17 @@ function _computed_table(w, θ)
     return sum(WT[1, :, :] .* K)
 end
 
+# The terms of that hazard's delay mass by input time, up to the last time:
+# the hazard of the calendar time is given up to it and no further.
+function _computed_terms(w, θ)
+    a, g, X = _unpack(θ, (L,), (T,), (S, T - 2))
+    η = Derived(_reported_hazard, a, TimeVarying(g))
+    pmf = ComposableRecurrences.Increments(1 - _Survival(η))
+    c = w(Convolution(TimeVarying(pmf, CR_P)))
+    Y = ComposableRecurrences.contributions(c, X; stop = T, indexing = CR_P)
+    return sum(WTI .* Y)
+end
+
 # A generation interval that a cohort's survival shortens, in a recurrence.
 function _computed_recurrence(w, θ)
     g, z, logh, logR = _unpack(θ, (L,), (T,), (S, L), (S, T))
@@ -2377,6 +2388,13 @@ push!(
         "Kernel weights of a survival against a delay and calendar hazard",
         _computed_table,
         () -> _flat(-1 .+ 0.2 .* (1:L), 0.3 .* sin.(1:(T + L - 1))),
+    ),
+    (
+        "Convolution lag contributions of a kernel from a calendar hazard",
+        _computed_terms,
+        () -> _flat(
+            -1 .+ 0.2 .* (1:L), 0.3 .* sin.(1:T), 1 .+ LOGR[:, 1:(T - 2)]
+        ),
     ),
     (
         "Recurrence kernel shortened by a survival", _computed_recurrence,
@@ -2560,6 +2578,17 @@ const _PROBES = Dict{Symbol, Function}(
     :number_history => () -> _accepts(
         () -> Recurrence([0.5])(ones(2); history = 1.0)
     ),
+    # The terms of a kernel computed from coefficients.
+    :computed_terms => () -> _accepts(
+        () -> ComposableRecurrences.contributions(
+            Convolution(
+                TimeVarying(
+                    1 - ComposableRecurrences.Survival([0.5, 0.5]),
+                    ComposableRecurrences.Primary()
+                )
+            ), ones(2)
+        )
+    ),
     # A lag map over a kernel's weights held as a table.
     :table_lag_map => () -> _accepts(
         () -> ComposableRecurrences.Increments(
@@ -2687,6 +2716,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution of one series per stratum as a tuple" => (:_StackRows,),
     "Kernel weights of a survival against a delay and calendar hazard" =>
         (:Survival, :_KernelWeights),
+    "Convolution lag contributions of a kernel from a calendar hazard" =>
+        (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),
