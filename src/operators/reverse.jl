@@ -2,7 +2,7 @@
 # of the operator and the outputs are read on a reversed time axis, and the
 # recurrence itself runs the call, so its steps, rules and device path are
 # the ones a forward run takes.
-struct _Reversed{R <: Recurrence}
+struct _Reversed{R <: Union{Recurrence, NoAdjoint{<:Recurrence}}}
     r::R
 end
 
@@ -37,6 +37,7 @@ covers the absolute times `start:stop` and returns them in time order:
   - `tail`: the outputs at times `stop + 1` to `stop + h`, in time order,
     length `h` or `S × h`; zeros when left out.
     It is the terminal condition, as `history` is the initial one.
+    Not with a `Primary()` kernel, which has no column for those times.
   - `start`, `stop`: the first and last times.
     `stop` defaults to the length of `gain` or `add`.
   - `record`: [`ComposableRecurrences.Pressure()`](@ref
@@ -73,6 +74,7 @@ Z = 1 .+ Convolution(vcat(0, g))'(W)
 ```
 """
 Base.reverse(r::Recurrence) = _Reversed(r)
+Base.reverse(r::NoAdjoint{<:Recurrence}) = _Reversed(r)
 Base.reverse(v::_Reversed) = v.r
 
 function Base.show(io::IO, v::_Reversed)
@@ -91,6 +93,7 @@ end
     start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
     stop >= start - 1 ||
         throw(ArgumentError("stop ($stop) is before start ($start)"))
+    _check_reversed_tail(_route_op(v.r).kernel, tail)
     w = start:stop
     out = _flip(v.r, w)(
         _flip_input(gain, w); history = _flip_tail(tail),
@@ -105,6 +108,23 @@ _check_reversed_record(::Val{false}) = nothing
         ArgumentError(
             "a reversed recurrence takes record = Pressure() and Trace(); " *
                 "a state from Resume() resumes towards later times only"
+        )
+    )
+end
+
+_route_op(r::Recurrence) = r
+_route_op(n::NoAdjoint) = n.op
+
+# A `Primary()` kernel reads the column of each value's own time, and has
+# none for the times of a tail.
+_check_reversed_tail(kernel, tail) = nothing
+_check_reversed_tail(::TimeVarying{Primary}, ::Nothing) = nothing
+@noinline function _check_reversed_tail(::TimeVarying{Primary}, tail)
+    throw(
+        ArgumentError(
+            "a Primary() kernel reads the column of each value's own time " *
+                "and has none for the times after stop, so a reversed " *
+                "recurrence with one takes no tail"
         )
     )
 end
@@ -126,7 +146,9 @@ _time_length(x::AbstractVecOrMat) = size(x, ndims(x))
 
 # == The reversed time axis ==
 
-# The columns `w` of an array over time, last first.
+# The columns `w` of an array over time, last first. Indexing by a reversed
+# range copies on a device as on the host, where `reverse` reads a device
+# array one entry at a time.
 function _flip_array(A::AbstractArray, w)
     last(w) <= size(A, ndims(A)) || throw(
         DimensionMismatch(
@@ -134,9 +156,9 @@ function _flip_array(A::AbstractArray, w)
                 "than stop = $(last(w))"
         )
     )
-    d = ndims(A)
-    return reverse(_time_slice(A, w); dims = d)
+    return _time_slice(A, last(w):-1:first(w))
 end
+_flip_array(A::AbstractArray) = _flip_array(A, axes(A, ndims(A)))
 _time_slice(A::AbstractVector, w) = A[w]
 _time_slice(A::AbstractMatrix, w) = A[:, w]
 _time_slice(A::AbstractArray{<:Any, 3}, w) = A[:, :, w]
@@ -149,7 +171,7 @@ _flip_input(x, w) = _flip(x, w)
 
 # The outputs after `stop`, nearest last, as the history of the run.
 _flip_tail(tail::Union{Nothing, Number}) = tail
-_flip_tail(tail::AbstractVecOrMat) = reverse(tail; dims = ndims(tail))
+_flip_tail(tail::AbstractVecOrMat) = _flip_array(tail)
 
 # `x` with every `TimeVarying` array it holds read on the reversed axis.
 # Arrays outside a `TimeVarying` are not over time and are kept.
@@ -186,7 +208,7 @@ end
 
 # == The outputs in time order ==
 
-_in_time_order(y::AbstractArray) = reverse(y; dims = ndims(y))
+_in_time_order(y::AbstractArray) = _flip_array(y)
 _in_time_order(x::Tuple) = map(_in_time_order, x)
 function _in_time_order(x::NamedTuple{K}) where {K}
     return NamedTuple{K}(map(_in_time_order, Tuple(x)))

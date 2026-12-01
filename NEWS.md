@@ -4,6 +4,8 @@
 
 ### Breaking
 
+- `growth_rate(R, g)` is removed.
+  Use `growth(Recurrence(g), R).rate`.
 - Couplings, modifiers and depletion forms implement `forward!` in place for `Step()`, `Init()` and `Pressure()`, and `forward!` and `pullback!` return `nothing`; returning a value is an `ArgumentError` ([extending][extending]).
   A pointwise modifier no longer has a scalar step `forward(m, Step(), v, s, t, k)`: its `forward!(m, Step(), v, s, t)` writes each entry of `v` and `s` from its own, and the operator may call it on a one-entry view of each stratum.
   A blockwise group step takes tuples of one-entry views, and a depletion form `forward!(form, Step(), v, s, N, α)` writes `v` and `s` in place.
@@ -41,6 +43,9 @@
 
 ### New
 
+- `ComposableRecurrences.contributions(c, x; indexing = Primary())` lays the terms of a convolution out by input time, zero where they arrive after `stop`, and `contributions` is public ([three towns, by infection day][forward]).
+- `reverse(r)` runs a `Recurrence` backwards in time, each output from the outputs after it, with the kernel, coupling, modifiers, records and rules of `r` ([three towns, by infection day][forward]).
+- `ComposableRecurrences.growth(r, gain)` returns the rate and the profile over strata at which a recurrence grows, and `ComposableRecurrences.growth_gain(r, rate)` the scale of the gain for a rate ([API overview][api]).
 - `Recurrence(TimeVarying(K, Primary()))` runs for vector, `PerStratum` and `Pairwise` kernels, so each output keeps the kernel of the time it was produced ([time-varying delays][tv]).
 - `TimeVarying(ks, indexing)` takes a vector of kernel columns of any lengths, for `Convolution` and `Recurrence` ([API overview][api]).
 - `TimeVarying([t₁ => c₁, t₂ => c₂, ...], indexing)` gives a kernel, coupling or modifier parameter by its change points, storing one value per segment; a `Secondary()` kernel switches between fixed-kernel loops at the change points, and a `Primary()` convolution sums one fixed convolution per segment ([time-varying delays][tv]).
@@ -121,6 +126,7 @@
 - A `Pool` with 32 or more flows and a part with a tuple of 35 or more numbers infer, and their Enzyme reverse gradients work; before, the element type and the `Pool`'s construction did not infer, and Enzyme failed or crashed.
 - `param_eltype` infers through nested structs such as `Depletion`.
 
+[forward]: https://composablerecurrences.epiaware.org/stable/getting-started/three-towns-forward/
 [api]: https://composablerecurrences.epiaware.org/stable/getting-started/api-overview/
 [delays]: https://composablerecurrences.epiaware.org/stable/getting-started/api-overview/#overview-delays
 [renewal]: https://composablerecurrences.epiaware.org/stable/getting-started/tutorials/renewal-then-delay/

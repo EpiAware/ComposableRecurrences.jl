@@ -4,9 +4,10 @@
 # A step from the history `h[i, l] = v[i] exp(ρ (l - L))` returns
 # `exp(ρ) M(ρ) v`, with `M(ρ)` the gain, coupling and kernel discounted at
 # rate `ρ`, so the recurrence's own step gives `M(ρ) v` for every kernel and
-# coupling form. The solve runs in the callers' number types and ends with a
-# Newton step from the root: Newton's map has zero slope at its root, so that
-# step carries the implicit-function derivative under every backend.
+# coupling form. `_growth_root` finds the root as primal values, which
+# automatic differentiation does not trace. One Newton step from the root in
+# the callers' number types then carries the implicit-function derivative, as
+# Newton's map has zero slope at its root.
 
 @doc raw"""
 Return the growth of the recurrence `r` under `gain`, as `(; rate, profile)`:
@@ -83,7 +84,8 @@ round.(profile; digits = 3), y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), 2)
 function growth(r::Recurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r)
     mixes, stratified = _mixes(lin), _stratified(lin, gain)
-    return _growth(mixes, stratified, lin, gain, Int(at))
+    root = _growth_root(mixes, stratified, lin, gain, Int(at))
+    return _growth_step(mixes, stratified, lin, gain, Int(at), root)
 end
 
 @doc raw"""
@@ -134,6 +136,7 @@ end
 # == The linear core ==
 
 # The kernel and coupling of `r` without its modifiers.
+_growth_core(r::Recurrence{<:Any, <:Any, Tuple{}}) = r
 function _growth_core(r::Recurrence)
     return Recurrence(r.kernel, r.coupling, (), Val(nothing))
 end
@@ -205,6 +208,23 @@ function _discounted(lin, gain, at, v::AbstractVector, ρ, L)
     return m, d
 end
 
+# One series with a kernel vector and a number as its gain sums its lags
+# directly, without a history.
+const _PlainRenewal = Recurrence{
+    <:AbstractVector{<:Real}, <:UniformScaling, Tuple{},
+}
+function _discounted(lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L)
+    T = promote_type(typeof(ρ), eltype(lin.kernel))
+    m = d = zero(T)
+    for (l, w) in pairs(lin.kernel)
+        e = w * exp(-ρ * l)
+        m += e
+        d += l * e
+    end
+    c = lin.coupling.λ * gain * v
+    return c * m, c * d
+end
+
 _growth_float(lin, xs...) = float(param_eltype((lin.kernel, lin.coupling, xs...)))
 
 # The values must be positive for a rate to exist; NaN passes, as in the
@@ -237,9 +257,8 @@ end
 # == Strata that do not mix ==
 
 # Newton on `log m(ρ)`, convex and falling in `ρ`, so after the first step
-# the iterates rise to the root. The step after the settled one is the
-# Newton step that carries the derivative.
-function _growth(::Val{false}, ::Val{false}, lin, gain, at)
+# the iterates rise to the root.
+function _growth_root(::Val{false}, ::Val{false}, lin, gain, at)
     L = _nlags(lin.kernel)
     v = one(_growth_float(lin, gain))
     ρ = zero(v)
@@ -248,13 +267,11 @@ function _growth(::Val{false}, ::Val{false}, lin, gain, at)
         _check_discounted(m)
         Δ = log(m) * m / d
         ρ += Δ
-        _settled(Δ, ρ) || continue
-        m, d = _discounted(lin, gain, at, v, ρ, L)
-        return (; rate = ρ + log(m) * m / d, profile = true)
+        _settled(Δ, ρ) && return _primal_value(ρ)
     end
     return _growth_stalled()
 end
-function _growth(::Val{false}, ::Val{true}, lin, gain, at)
+function _growth_root(::Val{false}, ::Val{true}, lin, gain, at)
     L = _nlags(lin.kernel)
     S = _growth_strata(lin, gain)
     v = ones(_growth_float(lin, gain), S)
@@ -264,11 +281,23 @@ function _growth(::Val{false}, ::Val{true}, lin, gain, at)
         _check_discounted(m)
         Δ = log.(m) .* m ./ d
         ρ = ρ .+ Δ
-        _settled(Δ, ρ) || continue
-        m, d = _discounted(lin, gain, at, v, ρ, L)
-        return (; rate = ρ .+ log.(m) .* m ./ d, profile = true)
+        _settled(Δ, ρ) && return map(_primal_value, ρ)
     end
     return _growth_stalled()
+end
+
+# The Newton step from the root `ρ`, which carries the derivative.
+function _growth_step(::Val{false}, ::Val{false}, lin, gain, at, ρ)
+    L = _nlags(lin.kernel)
+    v = one(_growth_float(lin, gain))
+    m, d = _discounted(lin, gain, at, v, ρ, L)
+    return (; rate = ρ + log(m) * m / d, profile = true)
+end
+function _growth_step(::Val{false}, ::Val{true}, lin, gain, at, ρ)
+    L = _nlags(lin.kernel)
+    v = ones(_growth_float(lin, gain), length(ρ))
+    m, d = _discounted(lin, gain, at, v, ρ, L)
+    return (; rate = ρ .+ log.(m) .* m ./ d, profile = true)
 end
 
 function _growth_gain(::Val{false}, ::Val{false}, lin, rate, at)
@@ -308,9 +337,9 @@ end
 # iteration is on `M + I`, which has the same vectors and converges when
 # `M` cycles.
 function _dominant(M)
-    v = _power(M)
-    u = _power(transpose(M))
-    return sum(M * v), v, u
+    v, λ = _power(M)
+    u, _ = _power(transpose(M))
+    return λ, v, u
 end
 function _power(M)
     S = size(M, 1)
@@ -326,7 +355,7 @@ function _power(M)
         copyto!(v, w)
         moved > tol || break
     end
-    return v
+    return v, sum(M * v)
 end
 function _largest_change(w, v)
     c = zero(float(_primal_value(first(v))))
@@ -338,7 +367,7 @@ end
 
 # Newton on `log λ(ρ)`, convex and falling in `ρ` for a non-negative
 # matrix, with `λ'(ρ) = -uᵀ D v / uᵀ v` and `D v = -M'(ρ) v`.
-function _growth(::Val{true}, stratified, lin, gain, at)
+function _growth_root(::Val{true}, stratified, lin, gain, at)
     L = _nlags(lin.kernel)
     S = _growth_strata(lin, gain)
     ρ = zero(_growth_float(lin, gain))
@@ -350,16 +379,19 @@ function _growth(::Val{true}, stratified, lin, gain, at)
         Δ = log(λ) * λ * _dot(u, v) / _dot(u, Dv)
         ρ += Δ
         _settled(Δ, ρ) || continue
-        return _eigen_step(lin, gain, at, ρ, L, S)
+        M = _discounted_matrix(lin, gain, at, ρ, L, S)
+        return _primal_value(ρ), map(_primal_value, first(_power(M)))
     end
     return _growth_stalled()
 end
 
-# One Newton step on `F(v, ρ) = (M(ρ) v - v, Σ v - 1)` from the settled
-# pair, whose Jacobian is `[M - I, M' v; 1ᵀ, 0]`.
-function _eigen_step(lin, gain, at, ρ, L, S)
+# One Newton step on `F(v, ρ) = (M(ρ) v - v, Σ v - 1)` from the root, whose
+# Jacobian is `[M - I, M' v; 1ᵀ, 0]`.
+function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ0, v))
+    L = _nlags(lin.kernel)
+    S = length(v)
+    ρ = ρ0 * one(_growth_float(lin, gain))
     M = _discounted_matrix(lin, gain, at, ρ, L, S)
-    _, v, _ = _dominant(M)
     Dv = _lagged(lin, gain, at, v, ρ, L)
     J = zeros(eltype(M), S + 1, S + 1)
     F = zeros(eltype(M), S + 1)
@@ -381,8 +413,7 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     ρ = float(rate) * one(_growth_float(lin))
     S = _growth_strata(lin)
     M = _discounted_matrix(lin, true, at, ρ, _nlags(lin.kernel), S)
-    λ, _, _ = _dominant(M)
-    return inv(λ)
+    return inv(last(_power(M)))
 end
 
 function _dot(a, b)

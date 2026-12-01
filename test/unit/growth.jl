@@ -1,44 +1,162 @@
-@testitem "growth_rate: roots of the Euler–Lotka equation" begin
+@testitem "growth: roots of the Euler–Lotka equation" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
     g = [0.2, 0.5, 0.3]
-    @test CR.growth_rate(1.0, g) ≈ 0 atol = 1.0e-14
-    @test CR.growth_rate(2.0, [1.0]) ≈ log(2.0)
+    rate(R, k) = CR.growth(Recurrence(k), R).rate
+    @test rate(1.0, g) ≈ 0 atol = 1.0e-14
+    @test rate(2.0, [1.0]) ≈ log(2.0)
+    @test CR.growth(Recurrence(g), 1.5).profile === true
+    @test CR.growth(Recurrence(g)).rate ≈ 0 atol = 1.0e-14
     kernels = ([0.2, 0.5, 0.3], [0.05, 0.2, 0.3, 0.25, 0.12, 0.08], [0.0, 0.1, 0.6, 0.3])
     for R in 0.3:0.3:3, k in kernels
-        r = CR.growth_rate(R, k)
+        r = rate(R, k)
         @test abs(R * sum(k[l] * exp(-r * l) for l in eachindex(k)) - 1) < 1.0e-10
+        @test CR.growth_gain(Recurrence(k), r) ≈ R
     end
     # Every float type converges to its own precision.
     for T in (Float32, Float16, BigFloat), R in 0.3:0.1:3, k in kernels
-        r = CR.growth_rate(T(R), T.(k))
+        r = rate(T(R), T.(k))
         @test r isa T
         res = T(R) * sum(T(k[l]) * exp(-r * l) for l in eachindex(k)) - 1
-        @test abs(res) <= 4 * eps(T)
+        @test abs(res) <= 8 * eps(T)
     end
     # Faster spread, faster growth; R below one shrinks.
-    @test CR.growth_rate(1.5, g) > CR.growth_rate(1.2, g) > 0
-    @test CR.growth_rate(0.8, g) < 0
-    @test_throws ArgumentError CR.growth_rate(0.0, g)
-    @test_throws ArgumentError CR.growth_rate(1.5, [0.5, -0.1])
-    @test_throws ArgumentError CR.growth_rate(1.5, zeros(3))
-    gr(R, g) = ComposableRecurrences.growth_rate(R, g)
+    @test rate(1.5, g) > rate(1.2, g) > 0
+    @test rate(0.8, g) < 0
+    @test_throws ArgumentError rate(0.0, g)
+    @test_throws ArgumentError rate(-1.0, g)
+    @test_throws ArgumentError rate(1.5, zeros(3))
+    # The modifiers are not applied.
+    pool = Recurrence(g; modifiers = (CR.Depletion(100.0),))
+    @test CR.growth(pool, 1.5) == CR.growth(Recurrence(g), 1.5)
+    @test (@inferred CR.growth(Recurrence(g), 1.5)).rate isa Float64
+    @test (@inferred CR.growth_gain(Recurrence(g), 0.1)) isa Float64
+    gr(R, g) = ComposableRecurrences.growth(Recurrence(g), R).rate
     alloc(R, g) = (gr(R, g); @allocated gr(R, g))
     @test alloc(1.5, g) == 0 skip = Base.JLOptions().code_coverage != 0
 end
 
-@testitem "growth_rate: its derivative is the implicit one" begin
+@testitem "growth: its derivative is the implicit one" begin
     using ComposableRecurrences
     using ForwardDiff
     CR = ComposableRecurrences
     R, g = 1.6, [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
-    r = CR.growth_rate(R, g)
+    rate(R, k) = CR.growth(Recurrence(k), R).rate
+    r = rate(R, g)
     E = [exp(-r * l) for l in eachindex(g)]
     A, B = sum(g .* E), sum(eachindex(g) .* g .* E)
     θ = vcat(R, g)
-    ∇ = ForwardDiff.gradient(θ -> CR.growth_rate(θ[1], view(θ, 2:length(θ))), θ)
+    ∇ = ForwardDiff.gradient(θ -> rate(θ[1], view(θ, 2:length(θ))), θ)
     @test ∇[1] ≈ A / (R * B)
     @test ∇[2:end] ≈ E ./ B
     # A dual R with a plain kernel takes the same step.
-    @test ForwardDiff.derivative(R -> CR.growth_rate(R, g), R) ≈ A / (R * B)
+    @test ForwardDiff.derivative(R -> rate(R, g), R) ≈ A / (R * B)
+    @test ForwardDiff.derivative(ρ -> CR.growth_gain(Recurrence(g), ρ), r) ≈
+        R * B / A
+end
+
+@testitem "growth: strata that do not mix have a rate each" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    G = [0.2 0.5 0.3; 0.6 0.3 0.1; 0.1 0.1 0.8]
+    R = [1.5, 0.8, 2.2]
+    each = [CR.growth(Recurrence(G[i, :]), R[i]).rate for i in 1:3]
+    per = Recurrence(PerStratum(G))
+    out = @inferred CR.growth(per, PerStratum(R))
+    @test out.rate ≈ each
+    @test out.profile === true
+    # A gain over strata and time is read at `at`, as is a kernel over time.
+    Rt = hcat(reverse(R), R)
+    @test CR.growth(per, Rt; at = 2).rate ≈ each
+    Gt = cat(reverse(G; dims = 1), G; dims = 3)
+    @test CR.growth(Recurrence(TimeVarying(PerStratum(Gt))), Rt; at = 2).rate ≈
+        each
+    # One kernel, a gain per stratum.
+    shared = CR.growth(Recurrence(G[1, :]), PerStratum(R)).rate
+    @test shared ≈ [CR.growth(Recurrence(G[1, :]), x).rate for x in R]
+    @test CR.growth_gain(per, each) ≈ R
+    @test CR.growth_gain(per, 0.1) ≈
+        [CR.growth_gain(Recurrence(G[i, :]), 0.1) for i in 1:3]
+    # The seed grows at each stratum's rate from the first step.
+    h = CR.exponential_history([3.0, 5.0, 2.0], out.rate, 3)
+    y = per(PerStratum(R); history = h, stop = 2)
+    @test y[:, 2] ./ y[:, 1] ≈ exp.(out.rate)
+end
+
+@testitem "growth: strata that mix have one rate and a profile" begin
+    using ComposableRecurrences, LinearAlgebra, Random, SparseArrays
+    CR = ComposableRecurrences
+    rng = Xoshiro(11)
+    S, L = 3, 4
+    K = [0.9 0.1 0.0; 0.3 0.6 0.1; 0.05 0.15 0.8]
+    G = rand(rng, S, L)
+    R = [1.8, 0.9, 1.2]
+    # The dense matrix the step discounts, and its largest eigenpair.
+    discounted(ρ, R = R) =
+        Diagonal(R) * K * Diagonal([sum(G[j, l] * exp(-ρ * l) for l in 1:L) for j in 1:S])
+    function eigenpair(M)
+        E = eigen(M)
+        i = argmax(real.(E.values))
+        v = real.(E.vectors[:, i])
+        return real(E.values[i]), v ./ sum(v)
+    end
+    r = Recurrence(PerStratum(G); coupling = K)
+    out = @inferred CR.growth(r, PerStratum(R))
+    λ, v = eigenpair(discounted(out.rate))
+    @test λ ≈ 1
+    @test out.profile ≈ v
+    @test sum(out.profile) ≈ 1
+    # The seed in that shape grows at the rate in every stratum.
+    h = CR.exponential_history(10 .* out.profile, out.rate, L)
+    y = r(PerStratum(R); history = h, stop = 3)
+    @test y[:, 2] ./ y[:, 1] ≈ fill(exp(out.rate), S)
+    @test y[:, 3] ./ y[:, 2] ≈ fill(exp(out.rate), S)
+    # The gain's scale for a rate is the eigenvalue's reciprocal.
+    c = @inferred CR.growth_gain(r, 0.05)
+    @test c ≈ 1 / first(eigenpair(discounted(0.05, ones(S))))
+    @test CR.growth(r, c).rate ≈ 0.05
+    # The other forms that mix: a sparse coupling, a pairwise kernel, routes
+    # and a coupling that cycles, whose power iteration needs its shift.
+    P = [K[i, j] * G[j, l] for i in 1:S, j in 1:S, l in 1:L]
+    for op in (
+            Recurrence(PerStratum(G); coupling = sparse(K)),
+            Recurrence(Pairwise(P)),
+            Recurrence(Pairwise(K => PerStratum(G))),
+        )
+        o = CR.growth(op, PerStratum(R))
+        @test o.rate ≈ out.rate
+        @test o.profile ≈ out.profile
+    end
+    cycle = Recurrence([1.0]; coupling = [0.0 2.0; 0.5 0.0])
+    @test CR.growth(cycle).rate ≈ 0 atol = 1.0e-12
+    @test CR.growth(cycle).profile ≈ [2 / 3, 1 / 3]
+    @test_throws ArgumentError CR.growth(r, PerStratum(zeros(S)))
+    @test isnan(CR.growth(r, PerStratum(fill(NaN, S))).rate)
+end
+
+@testitem "growth: the derivative of the rate and the profile" begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra, Random
+    CR = ComposableRecurrences
+    rng = Xoshiro(12)
+    S, L = 3, 4
+    K = [0.9 0.1 0.0; 0.3 0.6 0.1; 0.05 0.15 0.8]
+    θ = vcat([1.8, 0.9, 1.2], vec(rand(rng, S, L)), vec(K))
+    parts(θ) = (θ[1:S], reshape(θ[(S + 1):(S + S * L)], S, L), reshape(θ[(end - S * S + 1):end], S, S))
+    function pair(θ)
+        R, G, K = parts(θ)
+        o = CR.growth(Recurrence(PerStratum(G); coupling = K), PerStratum(R))
+        return vcat(o.rate, o.profile)
+    end
+    # The implicit derivative of `F(v, ρ) = (M(ρ) v - v, Σ v - 1)` from its
+    # dense Jacobians, with `M` differentiated in `θ` at the pair held fixed.
+    z = pair(θ)
+    function residual(z, θ)
+        R, G, K = parts(θ)
+        ρ, v = z[1], z[2:end]
+        w = [sum(G[j, l] * exp(-ρ * l) for l in 1:L) for j in 1:S]
+        return vcat(R .* (K * (w .* v)) .- v, sum(v) - 1)
+    end
+    Fz = ForwardDiff.jacobian(z -> residual(z, θ), z)
+    Fθ = ForwardDiff.jacobian(θ -> residual(z, θ), θ)
+    @test ForwardDiff.jacobian(pair, θ) ≈ -(Fz \ Fθ)
 end

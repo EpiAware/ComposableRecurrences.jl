@@ -654,6 +654,42 @@ function _triangle(w, θ)
     return sum(WT .* Y)
 end
 
+# The same terms by input time, each input's delay pmf scaled by its own
+# value, up to twice the lags past the last input.
+const WTI = [cos(a + d * t) for a in 1:S, d in 1:L, t in 1:(T - 2)]
+function _triangle_by_input(w, θ)
+    G, X, logρ = _unpack(θ, (L, T), (S, T - 2), (S, T))
+    primary = ComposableRecurrences.Primary()
+    Y = ComposableRecurrences.contributions(
+        w(Convolution(TimeVarying(G, primary))), X;
+        gain = exp.(logρ), stop = T, indexing = primary
+    )
+    return sum(WTI .* Y)
+end
+
+# A recurrence run backwards in time (`reverse`) from its outputs after the
+# last time: strata that mix through a coupling over time, a depletion and
+# an add input, and the pressure it records.
+function _reversed_strata(w, θ)
+    g, K, logt, logR, A = _unpack(θ, (L,), (S, S, T), (S, L), (S, T), (S, T))
+    dep = depletion(PerStratum(POP))
+    r = Recurrence(g; coupling = TimeVarying(K), modifiers = (dep,))
+    out = reverse(w(r))(
+        exp.(logR); add = A, tail = exp.(logt), start = 2,
+        record = ComposableRecurrences.Pressure()
+    )
+    return sum(WS[:, 2:end] .* log.(out.y)) + sum(WS[:, 2:end] .* out.pressure)
+end
+# The expected eventual descendants of one input at each time: a reversed
+# recurrence, then the transpose of a convolution of its outputs.
+function _descendants(w, θ)
+    g, logR = _unpack(θ, (L,), (T,))
+    R = exp.(logR)
+    W = reverse(w(Recurrence(g)))(R; add = R)
+    Z = 1 .+ w(transpose(Convolution(vcat(0, g))))(W)
+    return sum(W1 .* Z)
+end
+
 # A sum that reads forward from each time (`transpose`): each column is a
 # cohort's delay pmf, over a series extended past its end by its last value.
 function _forward_sum(w, θ)
@@ -1961,6 +1997,21 @@ const _SCENARIOS = [
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR, [0.4]),
     ),
     (
+        "Convolution lag contributions by input time", _triangle_by_input,
+        () -> _flat(fill(0.25, L, T), 1 .+ LOGR[:, 1:(T - 2)], LOGR),
+    ),
+    (
+        "Recurrence reversed in time, with a coupling over time and depletion",
+        _reversed_strata,
+        () -> _flat(
+            G0, repeat(K0, 1, 1, T), fill(log(5.0), S, L), LOGR, 1 .+ LOGR
+        ),
+    ),
+    (
+        "Recurrence reversed in time, then a transposed convolution",
+        _descendants, () -> _flat(G0, LOGR[1, :]),
+    ),
+    (
         "Convolution transpose of a Primary kernel with a tail", _forward_sum,
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR),
     ),
@@ -2362,7 +2413,17 @@ push!(
 # input, the zeros a backend is prepared at included.
 function _growth_rate(w, θ)
     logR, logg = _unpack(θ, (1,), (L,))
-    return ComposableRecurrences.growth_rate(exp(only(logR)), exp.(logg))^2
+    r = Recurrence(exp.(logg))
+    return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
+end
+# The same for strata that mix: the rate and the profile over strata, from
+# a Newton step on both.
+const WG = [0.7, -0.4, 1.1]
+function _growth_strata(w, θ)
+    logR, logG, K = _unpack(θ, (S,), (S, L), (S, S))
+    r = Recurrence(PerStratum(exp.(logG)); coupling = K)
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
 end
 
 push!(
@@ -2370,6 +2431,12 @@ push!(
     (
         "Growth rate from a reproduction number", _growth_rate,
         () -> _flat([log(1.6)], log.(G0)),
+    ),
+    (
+        "Growth rate and profile of strata that mix", _growth_strata,
+        () -> _flat(
+            [log(1.6), log(0.9), log(1.2)], repeat(log.(G0)', S), K0
+        ),
     ),
 )
 
@@ -2510,7 +2577,13 @@ const _PROBES = Dict{Symbol, Function}(
 # that uses a new feature, named by a public or internal name that came
 # with it, e.g. `"..." => (:Transform,)`.
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
-    "Growth rate from a reproduction number" => (:growth_rate,),
+    "Growth rate from a reproduction number" => (:growth,),
+    "Growth rate and profile of strata that mix" => (:growth,),
+    "Convolution lag contributions by input time" => (:_term_column,),
+    "Recurrence reversed in time, with a coupling over time and depletion" =>
+        (:_Reversed,),
+    "Recurrence reversed in time, then a transposed convolution" =>
+        (:_Reversed,),
     "Recurrence grouped totals (Allocate)" => (:Allocate,),
     "Recurrence gain and add as parameters (Allocate)" => (:_ParamInput,),
     "Recurrence gain and add as parameters over a transpose" => (:_ParamInput,),
@@ -3473,10 +3546,11 @@ const REACTANT_BROKEN = Dict(
         "Convolution transpose of normalised increments of a table",
         "Convolution increments of a table per stratum",
     ],
-    # `growth_rate` takes `Real` arguments, and its Newton solve stops on a
-    # comparison of values, which a trace cannot drive.
+    # The Newton solve of `growth` stops on a comparison of values, which a
+    # trace cannot drive.
     "a Newton solve on traced values" => [
         "Growth rate from a reproduction number",
+        "Growth rate and profile of strata that mix",
     ],
 )
 
@@ -3525,12 +3599,13 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
     growth = "Growth rate from a reproduction number"
+    mixed = "Growth rate and profile of strata that mix"
     # With the pure step, a coupling or a modifier written with `forward!`
     # and no `pullback!` takes plain AD on every backend.
     if PURE_STEP
         plain = Set(
             [
-                growth, coupling,
+                growth, mixed, coupling,
                 "Recurrence user coupling without a pullback",
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
@@ -3546,13 +3621,14 @@ function backend_plain_scenarios()
         return Dict("Enzyme reverse" => plain, "Mooncake reverse" => copy(plain))
     end
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling, growth]), "Mooncake reverse" => Set([growth])
+        "Enzyme reverse" => Set([coupling, growth, mixed]),
+        "Mooncake reverse" => Set([growth, mixed]),
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
     short = "Recurrence whole-step modifier branching at a tie over five steps (occupancy)"
     return Dict(
-        "Enzyme reverse" => Set([coupling, occupancy, short, growth]),
-        "Mooncake reverse" => Set([occupancy, growth]),
+        "Enzyme reverse" => Set([coupling, occupancy, short, growth, mixed]),
+        "Mooncake reverse" => Set([occupancy, growth, mixed]),
     )
 end
 

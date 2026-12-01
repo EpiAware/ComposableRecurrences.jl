@@ -618,6 +618,27 @@ end
             hand[:, :, 3:6]
         @test CR.contributions(CR.NoAdjoint(conv), X; history = h) ≈
             CR.contributions(conv, X; history = h)
+        # By input time the same terms sit `d` columns back, and those of
+        # the history's inputs are left out.
+        byinput(lo, hi, n) = [
+            lo <= s + d <= hi ? hand[k, d + 1, s + d] : 0.0
+                for k in 1:S, d in 0:(L - 1), s in lo:n
+        ]
+        Yp = CR.contributions(conv, X; gain = G, history = h, indexing = P)
+        @test Yp ≈ byinput(1, T, T)
+        @test dropdims(sum(Yp; dims = 2); dims = 2) ≈
+            [sum(hand[k, d + 1, s + d] for d in 0:min(L - 1, T - s); init = 0.0) for k in 1:S, s in 1:T]
+        @test CR.contributions(
+            conv, X; gain = G, history = h, start = 3, stop = 6, indexing = P
+        ) ≈ byinput(3, 6, 6)
+        # The columns stop with the inputs, and `stop` past them keeps
+        # the terms that arrive later.
+        late = CR.contributions(
+            conv, X[:, 1:5]; gain = G, history = h, stop = T, indexing = P
+        )
+        @test late ≈ byinput(1, T, 5)
+        @test CR.contributions(CR.NoAdjoint(conv), X; history = h, indexing = P) ≈
+            CR.contributions(conv, X; history = h, indexing = P)
         if !(kernel isa PerStratum || kernel isa TimeVarying && kernel.x isa PerStratum)
             hist1 = history ? H[1, :] : nothing
             Y1 = CR.contributions(conv, X[1, :]; gain = 0.5, history = hist1)
@@ -628,6 +649,15 @@ end
     conv = Convolution(c)
     @test (@inferred CR.contributions(conv, X; gain = G)) isa Array{Float64, 3}
     @test (@inferred CR.contributions(conv, X[1, :])) isa Matrix{Float64}
+    @test (@inferred CR.contributions(conv, X; gain = G, indexing = P)) isa
+        Array{Float64, 3}
+    @test CR.contributions(conv, X[1, :]; indexing = P, stop = T + D - 1) ≈
+        c .* transpose(X[1, :])
+    @test CR.contributions(conv, X; indexing = CR.Secondary()) ==
+        CR.contributions(conv, X)
+    @test size(CR.contributions(conv, X; indexing = P, start = 4, stop = 3)) ==
+        (S, D, 0)
+    @test_throws TypeError CR.contributions(conv, X; indexing = :input)
     @test_throws MethodError CR.contributions(conv, X; add = 1.0)
     @test_throws ArgumentError CR.contributions(Convolution(TimeVarying(Ct, P)), X; history = H)
     @test_throws DimensionMismatch CR.contributions(conv, X; gain = rand(rng, 3, T))

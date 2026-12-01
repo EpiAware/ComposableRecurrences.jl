@@ -126,6 +126,18 @@
             d -> Convolution(TimeVarying(d.(KR), Primary()))(d(RS)),
         "contributions" =>
             d -> contributions(Convolution(d(g0)), d(x0)),
+        "contributions by input time, Primary kernel with a gain" =>
+            d -> contributions(
+            Convolution(TimeVarying(d(TVK), Primary())), d(RS[:, 1:(T - 2)]);
+            gain = d(RS), stop = T, indexing = Primary()
+        ),
+        "Recurrence reversed in time, kernel over time and depletion" =>
+            d -> reverse(
+            Recurrence(
+                TimeVarying(d(TVK)); coupling = d(K0),
+                modifiers = (Depletion(PerStratum(d(NS))),)
+            )
+        )(d(RS); add = d(RS), tail = d(HS), start = 2),
         "Depletion (Hazard)" =>
             (d, F = Float64) -> Recurrence(d(g0); modifiers = (Depletion(F(60)),))(
             d(1.5 .* R0); history = d(H1)
