@@ -13,8 +13,8 @@ Each table maps model features to the code that builds them, with the tutorial t
 | Control measure from ``t_0`` to ``t_1`` cutting transmission by ``c`` | ``R_t \big(1 - c\, \mathbb{1}[t_0 \le t \le t_1]\big)``, or any multiplier ``m_t`` as ``R_t m_t`` | the gain `R .* measure` | [Three towns](@ref overview-build) ramps the reduction in over six days |
 | Imported cases ``\iota_t`` | ``v_t = R_t \sum_l g_l I_{t-l} + \iota_t`` | `add = ι`, or [`Transform(+, TimeVarying(ι))`](@ref ComposableRecurrences.Transform) after depletion | [Imported cases](@ref tutorial-imports) |
 | Instantaneous or effective reproduction number from a run | the infections over the pressure, as the [call table](@ref explanation-calls) gives | `y ./ pressure(r, y; history)`, with [`pressure`](@ref ComposableRecurrences.pressure) | [The reproduction number from a run](@ref tutorial-reproduction-number) |
-| Log reproduction number as a latent process | ``\log R_t = \phi \log R_{t-1} + \epsilon_t`` | `Recurrence([φ])(; history, add = ϵ)` | [Latent processes driving R_t](@ref tutorial-latent-rt) |
-| Behavioural response to incidence | – | [`Transform`](@ref ComposableRecurrences.Transform), before `Depletion` | [Latent processes driving R_t](@ref tutorial-latent-rt) |
+| Log reproduction number as a latent process | ``\log R_t = \phi \log R_{t-1} + \epsilon_t`` | `Recurrence([φ])(; history, add = ϵ)` | [Latent processes driving the reproduction number](@ref tutorial-latent-rt) |
+| Behavioural response to incidence | – | [`Transform`](@ref ComposableRecurrences.Transform), before `Depletion` | [Latent processes driving the reproduction number](@ref tutorial-latent-rt) |
 
 Random walks and autoregressions are [recurrences](@ref explanation-time-series), and moving averages are convolutions.
 

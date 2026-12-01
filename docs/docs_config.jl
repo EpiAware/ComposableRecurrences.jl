@@ -47,7 +47,7 @@ const TUTORIAL_STUBS = [
     "reproduction-number.md" =>
         "# [The reproduction number from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
-        "# [Latent processes driving R_t](@id tutorial-latent-rt)",
+        "# [Latent processes driving the reproduction number](@id tutorial-latent-rt)",
     "spatial-strata.md" =>
         "# [Spatial models](@id tutorial-spatial-strata)",
     "time-varying-delays.md" =>
@@ -252,7 +252,7 @@ const PACKAGE_TUTORIALS = [
     "Forecasting" => "getting-started/tutorials/forecasting.md",
     "Reproduction number from a run" =>
         "getting-started/tutorials/reproduction-number.md",
-    "Latent processes driving R_t" =>
+    "Latent processes driving the reproduction number" =>
         "getting-started/tutorials/latent-processes.md",
     "Spatial models" =>
         "getting-started/tutorials/spatial-strata.md",
