@@ -10,9 +10,9 @@ using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
     _checked_call, _growth_root,
     _check_parts, _check_pieces, _check_secondary, _check_unit,
     _convolve_masses, _convolve_masses_back!, _current,
-    _fft_convolve!, _fft_convolve_back!, _fit, _flat_groups, _hooked_plain,
+    _fft_convolve!, _fft_convolve_back!, _flat_groups,
     _join_history, _pad_front,
-    _movement, _movement_back!, _plain_hook, _route, _run_forward,
+    _movement, _movement_back!, _plain_hook, _run_forward,
     _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
 using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
@@ -165,11 +165,6 @@ function Mooncake.rrule!!(
     end
     return CoDual(v, dv), stack_values_pb
 end
-# The route a call takes, read from the sizes of its parts, carries no
-# derivative either. Traced, its walk over a part's fields dispatches on
-# each field's type, and for a field that is a view Julia 1.13 crashed
-# compiling the derived rule.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fit), Vararg}
 # The plain-AD hook carries no derivative.
 Mooncake.@is_primitive Mooncake.DefaultCtx Tuple{typeof(_plain_hook), Vararg}
 function Mooncake.frule!!(
@@ -380,61 +375,6 @@ function (s::_ScanPullback)(ȳ)
 end
 _scan_rdata(::NoRData) = (NoRData(), NoRData())
 _scan_rdata(op̄) = (op̄.data.kernel, op̄.data.coupling)
-
-# `_fit` picks the route per call, so a rule Mooncake derived for `_route`
-# would infer plain AD through the whole run even when no call takes it. As
-# a primitive the route compiles the rule and builds plain AD's rule the
-# first time a call takes it.
-Mooncake.@is_primitive(
-    Mooncake.DefaultCtx, Mooncake.ReverseMode,
-    Tuple{typeof(_route), Val{:rule}, Vararg}
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(_route)}, ::CoDual{Val{:rule}}, args::Vararg{CoDual, N}
-    ) where {N}
-    _fit(map(primal, args)...) === :none && return _plain_route(args...)
-    y, pb = Mooncake.rrule!!(Mooncake.zero_fcodual(_ad), args...)
-    return y, _RoutePullback(pb)
-end
-# The route's pullback: the rule's cotangents after one for the `Val`.
-struct _RoutePullback{P}
-    pb::P
-end
-function (r::_RoutePullback)(ȳ)
-    r̄ = r.pb(ȳ)
-    return (first(r̄), NoRData(), Base.tail(r̄)...)
-end
-# The output is typed as the rule route's, which inference folds, so the
-# primitive's return type does not widen for the calls that take the rule.
-function _plain_route(args::Vararg{CoDual, N}) where {N}
-    rule = _plain_rule(map(primal, args)...)
-    y, pb = rule(Mooncake.zero_fcodual(_hooked_plain), args...)
-    return _as_rule_output(y, args...), _RoutePullback{Any}(pb)
-end
-function _as_rule_output(y, args::Vararg{CoDual, N}) where {N}
-    R = Base.promote_op(_rule_route, map(typeof, args)...)
-    return R isa DataType && R <: Tuple && isconcretetype(fieldtype(R, 1)) ?
-        y::fieldtype(R, 1) : y
-end
-_rule_route(args...) = Mooncake.rrule!!(Mooncake.zero_fcodual(_ad), args...)
-# Plain AD's rules, one per argument types, built at the world of the call
-# that needs it, as Mooncake builds its lazy rules, and rebuilt when a call
-# runs in a newer world. Like Mooncake's own rule caches it keeps an entry
-# for each argument types that has taken this route.
-const _PLAIN_RULES = Dict{Type, Tuple{UInt, Any}}()
-const _PLAIN_RULES_LOCK = ReentrantLock()
-function _plain_rule(ps::Vararg{Any, N}) where {N}
-    world = Base.tls_world_age()
-    return lock(_PLAIN_RULES_LOCK) do
-        built = get(_PLAIN_RULES, typeof(ps), nothing)
-        built !== nothing && first(built) == world && return last(built)
-        interp = Mooncake.get_interpreter(Mooncake.ReverseMode, world)
-        sig = Tuple{typeof(_hooked_plain), map(typeof, ps)...}
-        rule = Mooncake.build_rrule(interp, sig; skip_world_age_check = true)
-        _PLAIN_RULES[typeof(ps)] = (world, rule)
-        return rule
-    end
-end
 
 function ComposableRecurrences.test_adjoint(
         ::AutoMooncake, op, ::Run, args...; rng = Xoshiro(1), kwargs...

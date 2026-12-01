@@ -144,7 +144,7 @@ using Interfaces: Interfaces, Arguments
 
 m = Smooth(PerStratum([0.3, 0.6]))
 Interfaces.test(
-    CR.PieceInterface{(:pointwise, :nstate, :pullback, :step)}, Smooth,
+    CR.PieceInterface{(:nstate, :pullback, :step)}, Smooth,
     [
         Arguments(; piece = m, role = CR.Init(), args = (zeros(2), ones(2, 3))),
         Arguments(;
@@ -167,10 +167,10 @@ gradient(abs2_loss(smooth), backend, [0.3]) ≈
 
 ## [Steps that read every stratum](@id extending-every-stratum)
 
-A step that cannot be written per stratum or per group, such as one that calls a library on the whole vector, adds a [`forward!`](@ref ComposableRecurrences.forward!) method for the role [`Step()`](@ref ComposableRecurrences.Step) instead.
-It updates the values `v` and the state `s` in place, runs on host arrays, and takes the rule when it has a [`pullback!`](@ref ComposableRecurrences.pullback!) or is declared [linear](@ref ComposableRecurrences.islinear).
+A step that cannot be written per stratum or per group, such as one that calls a library on the whole vector, is written with [the roles](@ref extending-roles), the advanced route.
+Its [`forward!`](@ref ComposableRecurrences.forward!) method updates the values `v` and the state `s` of every stratum in place.
+It runs on host arrays, and takes the rule when it has a [`pullback!`](@ref ComposableRecurrences.pullback!) or is declared [linear](@ref ComposableRecurrences.islinear).
 Without either, the whole operator takes plain AD.
-[Steps across strata](@ref extending-steps) builds one.
 
 ## [Where next](@id extending-next)
 
@@ -180,5 +180,5 @@ Without either, the whole operator takes plain AD.
 - [Traces](@ref extending-trace): what a modifier records.
 - [Depletion forms](@ref extending-form): new ways for a pool to give.
 - [Extension API](@ref overview-extending): every role and name.
-- [Rules for every type](@ref extending-rules): number types, threads and pointwise steps.
+- [Rules for every type](@ref extending-rules): untyped arguments, number types and threads.
 - [Performance and trimming](@ref extending-performance): speed and trimmed executables.

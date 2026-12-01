@@ -12,7 +12,8 @@
         y = Recurrence(g; coupling)(R; history = h)
         @test eltype(y) == Float32
     end
-    r = Recurrence(g; coupling = K, modifiers = (FlooredDepletion(fill(100.0f0, S)),))
+    pop32 = FlooredDepletion(PerStratum(fill(100.0f0, S)))
+    r = Recurrence(g; coupling = K, modifiers = (pop32,))
     @test eltype(r(R; history = h)) == Float32
     @test eltype(Recurrence(PerStratum(ones(Float32, S, L)))(R; history = h)) ==
         Float32
@@ -21,7 +22,7 @@
 
     # Mixed precision promotes, including a modifier state built from a
     # Float32 parameter with a Float64 history.
-    y = Recurrence(g; modifiers = (FlooredDepletion(fill(100.0f0, S)),))(
+    y = Recurrence(g; modifiers = (pop32,))(
         R; history = Float64.(h)
     )
     @test eltype(y) == Float64
@@ -52,7 +53,9 @@ end
         return isapprox(vec(gr), fd; rtol = 1.0e-5, atol = 1.0e-7)
     end
     rec(g, K, h, R, pop; kw...) = sum(
-        W .* Recurrence(g; coupling = K, modifiers = (FlooredDepletion(pop),))(
+        W .* Recurrence(
+            g; coupling = K, modifiers = (FlooredDepletion(PerStratum(pop)),)
+        )(
             R; history = h, kw...
         )
     )

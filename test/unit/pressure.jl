@@ -40,7 +40,7 @@ end
         Recurrence(TimeVarying(Pairwise(tv(A)))),
         Recurrence(Pairwise(K => g, Diagonal(ones(S)) => [0.0, 0.0, 0.0, 0.5, 0.5])),
         Recurrence(NegativeBinomial(4, 0.6); lags = 5, coupling = K),
-        Recurrence(NegativeBinomial(4, 0.6); lags = 5, step = 2),
+        Recurrence(NegativeBinomial(4, 0.6); lags = 5, width = 2),
     ]
     for r in ops
         @test recovered(r, R, h) ≈ R atol = 1.0e-12 rtol = 1.0e-12

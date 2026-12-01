@@ -121,7 +121,7 @@ end
     sat = (k, t, v, s) -> (v * κ.x[k] / (κ.x[k] + v), s)
     @test r(R; history = h) ≈ naive(g, R, h, zeros(S), sat)
     v, s = [1.0, 2.0, 3.0], [9.0, 9.0, 9.0]
-    CR.forward!(Saturate(κ), CR.Step(), v, s, 1)
+    CR._stage!(Saturate(κ), v, s, 1)
     @test s == [9.0, 9.0, 9.0]
     @test v ≈ [5 / 6, 12 / 8, 21 / 10]
     # The step allocates nothing and its result type is inferred.
@@ -186,7 +186,7 @@ end
         back(h̄) = begin
             ā = zeros(2)
             grads = (; piece = (; a = (; x = ā)), s = s̄, history = h̄)
-            CR.pullback!(grads, m, CR.Init(), zeros(2), h)
+            CR._init_back!(grads, m, zeros(2), h, 1)
             ā
         end
         @test back(nothing) == back(zero(h))
@@ -358,8 +358,9 @@ end
     y, cache = CR._run_forward(op, args...)
     grads = (; piece = nothing, y = one.(y), args = map(_ -> nothing, args))
     @test_throws "Whole has no pullback!" CR._run_pullback!(grads, op, cache)
-    # A starting state set by `forward!` with no `pullback!` beside it takes
-    # plain AD too, and its pullback called directly says what is missing.
+    # A whole-step modifier whose starting state is set by `forward!` with
+    # no `pullback!` beside it takes plain AD too, and the operator says
+    # what is missing.
     struct StartsAt{A}
         a::A
     end
@@ -369,13 +370,43 @@ end
         grads.s .+= grads.v
         return nothing
     end
-    op = Recurrence([0.5]; modifiers = (StartsAt(0.1),))
-    args = (CR._run_args(op, ones(3), [1.0], nothing, nothing, 1)..., nothing)
-    @test CR._fit(op, args...) === :none
-    grads = (; piece = (; a = Ref(0.0)), s = [1.0], history = nothing)
-    @test_throws "has no pullback! for Init" CR.pullback!(
-        grads, StartsAt(0.1), CR.Init(), [0.1], [1.0]
+    @test !CR.uses_adjoint(StartsAt(0.1), CR.Step())
+    empty!(CR._PLAIN_NOTED)
+    why = r"StartsAt has a forward! for Init\(\) and no pullback! for it"
+    op = @test_logs (:info, why) Recurrence([0.5]; modifiers = (StartsAt(0.1),))
+    @test !CR.uses_adjoint(op, CR.Run())
+    @test op(1.0; history = [1.0], stop = 2) ≈ [0.6, 0.4]
+end
+
+@testitem "Pure step: a typed step is an error at the call" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # A typed method is not found for the untyped call, so the call says
+    # what to change rather than running without the step.
+    struct TypedHalve end
+    CR.isstateless(::TypedHalve) = true
+    CR.step(::TypedHalve, θ, v::Real, s) = (v / 2, nothing)
+    r = Recurrence([0.5]; modifiers = (TypedHalve(),))
+    @test_throws ArgumentError r(1.0; history = [1.0], stop = 2)
+    @test_throws "types its arguments after the modifier" r(
+        1.0; history = [1.0], stop = 2
     )
+end
+
+@testitem "Pure step: init reads its parameters at the call's start" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # The state starts at the parameter, and each step adds it to the value
+    # and keeps it, so the output shows the time `init` read.
+    struct StartAt{A}
+        a::A
+    end
+    CR.init(::StartAt, θ, history) = θ.a
+    CR.step(::StartAt, θ, v, s) = (v + s, s)
+    a = TimeVarying([10.0, 20.0, 30.0, 40.0])
+    r = Recurrence([0.0]; modifiers = (StartAt(a),))
+    @test r(1.0; history = [1.0], stop = 2) == [10.0, 10.0]
+    @test r(1.0; history = [1.0], start = 3, stop = 4) == [30.0, 30.0]
 end
 
 @testitem "Pure step: a depletion form" setup = [AdjointCheck] begin

@@ -116,34 +116,20 @@ end
         return v′, s - v′
     end
 
-    # Hazard depletion with a scalar pool and hand-written pullbacks.
+    # Hazard depletion with a scalar pool and a hand-written step pullback.
     struct Hazard{T}
         N::T
     end
-    CR.blocks(::Hazard) = (1, 1)
-    CR.uses_adjoint(::Hazard, ::CR.Step) = true
-    CR.forward!(m::Hazard, ::CR.Init, s, history) = (fill!(s, m.N); nothing)
-    function CR.forward!(m::Hazard, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            x = v[k] / m.N
-            v[k], s[k] = -s[k] * expm1(-x), s[k] * exp(-x)
-        end
-        return nothing
+    CR.init(::Hazard, θ, history) = θ.N
+    function CR.step(::Hazard, θ, v, s)
+        x = v / θ.N
+        return -s * expm1(-x), s * exp(-x)
     end
-    function CR.pullback!(grads, m::Hazard, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v̄, s̄ = grads.v[k], grads.s[k]
-            x = v[k] / m.N
-            e = exp(-x)
-            x̄ = s[k] * e * (v̄ - s̄)
-            CR.add_cotangent!(CR.cotangent(grads.piece, :N), -x̄ * x / m.N)
-            grads.v[k], grads.s[k] = x̄ / m.N, -v̄ * expm1(-x) + s̄ * e
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, m::Hazard, ::CR.Init, s, history)
-        CR.add_cotangent!(CR.cotangent(grads.piece, :N), sum(grads.s))
-        return nothing
+    function CR.step_pullback(::Hazard, θ, v, s, v̄, s̄)
+        x = v / θ.N
+        e = exp(-x)
+        x̄ = s * e * (v̄ - s̄)
+        return x̄ / θ.N, -v̄ * expm1(-x) + s̄ * e, (; N = -x̄ * x / θ.N)
     end
 
     # Vector-level with a scalar parameter, and its pullback.
@@ -803,10 +789,6 @@ end
         θ = CR._params((m,))
         nv, ns = length(v), length(s)
         out, s′ = CR._block_step(m, v, s, t, g)
-        # The public in-place step, on one-entry vectors, writes the same.
-        vr, sr = map(x -> [x], v), map(x -> [x], s)
-        @test CR.forward!(m, CR.Step(), vr, sr, t, g) === nothing
-        @test map(only, vr) == out && map(only, sr) == s′
         v̄, s̄ = Tuple(randn(rng, length(out))), Tuple(randn(rng, length(s′)))
         function step(z)
             p = only(CR._rebuild((m,), z[(nv + ns + 1):end]))
@@ -816,17 +798,8 @@ end
             return dot(collect(v̄), collect(o)) + dot(collect(s̄), collect(q))
         end
         ref = ReferenceAD.gradient(step, [v..., s..., θ...])
-        # The step's in-place pullback on one-entry vectors, its kernel, and
-        # the dispatch on the draw the kernel goes through.
-        function inplace(m̄, grads)
-            gv, gs = map(x -> [x], grads.v), map(x -> [x], grads.s)
-            vr, sr = map(x -> [x], v), map(x -> [x], s)
-            gg = (; piece = m̄, v = gv, s = gs)
-            @test CR.pullback!(gg, m, CR.Step(), vr, sr, t, g) === nothing
-            return map(only, gv), map(only, gs)
-        end
+        # The step's pullback and the dispatch on the draw it goes through.
         for back in (
-                inplace,
                 (m̄, grads) -> CR._block_back(grads, m, v, s, t, g),
                 (m̄, grads) -> CR._group_pullback(grads, m, v, s, t, g),
             )
@@ -1125,7 +1098,6 @@ end
         @test CR.uses_adjoint(op, CR.Run())
         @test val(op) == [Val{route}]
         @test val(CR._WithState(op)) == [Val{route}]
-        @test CR._fit(op, args...) === :one
         @test pullback_matches(op, recargs(ones(2, 4), nothing, ones(2, 2))...)
     end
     # A coupling or a vector-level modifier with `forward!` and no
@@ -1184,15 +1156,12 @@ end
     struct VecForm
         w::Vector{Float64}
     end
-    function CR.forward!(f::VecForm, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            y = min(v[i] * f.w[1], s[i])
-            v[i], s[i] = y, s[i] - y
-        end
-        return nothing
+    function CR.step(::VecForm, θ, v, s)
+        y = min(v * θ.w[1], s)
+        return y, s - y
     end
     @test CR._part_why(CR.Depletion(50.0, VecForm([1.0]))) ==
-        "VecForm has no pullback! the rule can use"
+        "VecForm holds floats in a field that is not a parameter"
     # Roles the rule does not call pass the adjoint check.
     @test CR._adjoint_found(CR.Transform(clamp, 0.0, 1.0), CR.Init())
     # A `pullback!` method opts a modifier in, and declaring `uses_adjoint`
@@ -1252,11 +1221,11 @@ end
         @test val(op) == [Val{rule ? :rule : :plain}]
     end
     # Integer ranges and arrays are structure, not parameters, for the gate.
+    # A whole-step modifier, as it reads the stratum index.
     struct Pick{I, T}
         idx::I
         a::T
     end
-    CR.blocks(::Pick) = (1, 1)
     function CR.forward!(m::Pick, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             v[k] = k in m.idx ? m.a * v[k] : v[k]
@@ -1349,10 +1318,10 @@ end
         @test val(op) == [Val{:rule}]
         @test pullback_matches(op, recargs(ones(2, 4), nothing, ones(2, 2))...)
     end
-    # A form with `forward!` and no `pullback!` sends the operator to plain
-    # AD.
+    # A form whose floats sit in a field that is not a parameter sends the
+    # operator to plain AD.
     empty!(CR._PLAIN_NOTED)
-    op = @test_logs (:info, r"VecForm has no pullback!") Recurrence(
+    op = @test_logs (:info, r"VecForm holds floats") Recurrence(
         g; modifiers = (CR.Depletion(50.0, VecForm([0.7])),)
     )
     @test !CR.uses_adjoint(op, CR.Run())
@@ -1384,11 +1353,8 @@ end
     # Declared for a role with no `pullback!` method: the reverse pass
     # throws the `MethodError` of the missing method.
     struct Halved end
-    CR.blocks(::Halved) = (1, 1)
     function CR.forward!(::Halved, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] /= 2
-        end
+        v ./= 2
         return nothing
     end
     CR.uses_adjoint(::Halved, ::CR.Step) = true
@@ -1512,11 +1478,11 @@ end
     m, h = Capped(5.0), ones(3, 4)
     init_back(s̄) = (; piece = (; κ = Ref(0.0)), s = s̄, history = zeros(3, 4))
     zero_grads, one_grads = init_back(zeros(3)), init_back(ones(3))
-    CR.pullback!(zero_grads, m, CR.Init(), zeros(3), h)
+    CR._init_back!(zero_grads, m, zeros(3), h, 1)
     @test DUAL_INITS[] == 0
     @test all(iszero, zero_grads.history)
     # A nonzero one takes the derivative.
-    CR.pullback!(one_grads, m, CR.Init(), zeros(3), h)
+    CR._init_back!(one_grads, m, zeros(3), h, 1)
     @test DUAL_INITS[] > 0
     @test one_grads.history ≈ ones(3, 4)
     r = Recurrence([0.3, 0.2, 0.1]; modifiers = (m,))
@@ -1670,20 +1636,22 @@ end
     end
 end
 
-@testitem "Adjoint: the default-Init check sees a method defined later" begin
+@testitem "Adjoint: the starting state sees an Init method defined later" begin
     using ComposableRecurrences
     const CR = ComposableRecurrences
-    # The check is cached per signature and world age, so an `Init` method
-    # defined after the first check is found by the next.
+    # The method lookup folds per world age, so an `Init` method defined
+    # after the first starting state is found by the next.
     struct LateInit end
-    s, h = zeros(2), ones(2, 3)
-    @test CR._default_init(LateInit(), s, h)
-    @test CR._default_init(LateInit(), s, h)
+    CR.forward!(::LateInit, ::CR.Step, v, s, t) = nothing
+    s, h = fill(2.0, 2), ones(2, 3)
+    CR._init!(LateInit(), s, h, 1)
+    @test s == zeros(2)
     @eval function CR.forward!(::LateInit, ::CR.Init, s, history)
         s .= 1
         return nothing
     end
-    @test !Base.invokelatest(CR._default_init, LateInit(), s, h)
+    Base.invokelatest(CR._init!, LateInit(), s, h, 1)
+    @test s == ones(2)
 end
 
 @testitem "Adjoint: local derivatives take the step's branch at a tie" setup = [
@@ -1764,42 +1732,23 @@ end
     struct Decay{A}
         a::A
     end
-    CR.blocks(::Decay) = (1, 1)
-    CR.uses_adjoint(::Decay, ::CR.Step) = true
-    CR.forward!(::Decay, ::CR.Init, s, history) = (fill!(s, 0); nothing)
-    CR.pullback!(grads, ::Decay, ::CR.Init, s, history) = nothing
-    function CR.forward!(m::Decay, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            s[k] = m.a * s[k] + v[k]
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, m::Decay, ::CR.Step, v, s, t)
-        v̄, s̄ = grads.v, grads.s
-        for k in eachindex(v, s)
-            CR.add_cotangent!(CR.cotangent(grads.piece, :a), s̄[k] * s[k])
-            v̄[k], s̄[k] = v̄[k] + s̄[k], m.a * s̄[k]
-        end
-        return nothing
+    CR.step(::Decay, θ, v, s) = (v, θ.a * s + v)
+    function CR.step_pullback(::Decay, θ, v, s, v̄, s̄)
+        return v̄ + s̄, θ.a * s̄, (; a = s̄ * s)
     end
     # Two values and two state entries per group.
     struct Keep{A}
         a::A
     end
     CR.blocks(::Keep) = (2, 2)
-    function CR.forward!(m::Keep, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-        v[1][], v[2][] = v1 * m.a, v2 + s1
-        s[1][], s[2][] = s1 + v1, s2 + v2
-        return nothing
+    function CR.step(::Keep, θ, v, s)
+        return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
     end
-    function CR.pullback!(grads, m::Keep, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v̄1, v̄2 = grads.v[1][], grads.v[2][]
-        s̄1, s̄2 = grads.s[1][], grads.s[2][]
-        CR.add_cotangent!(CR.cotangent(grads.piece, :a), v̄1 * v[1][])
-        grads.v[1][], grads.v[2][] = v̄1 * m.a + s̄1, v̄2 + s̄2
-        grads.s[1][], grads.s[2][] = v̄2 + s̄1, s̄2
-        return nothing
+    function CR.step_pullback(::Keep, θ, v, s, v̄, s̄)
+        v̄1, v̄2 = v̄
+        s̄1, s̄2 = s̄
+        v̄0, s̄0 = (v̄1 * θ.a + s̄1, v̄2 + s̄2), (v̄2 + s̄1, s̄2)
+        return v̄0, s̄0, (; a = v̄1 * v[1])
     end
     g, R, h = [0.5, 0.3], [1.0 + 0.1 * sin(k + t) for k in 1:4, t in 1:6], ones(4, 2)
     K = [0.0 0.2 0.1 0.0; 0.1 0.0 0.0 0.2; 0.2 0.1 0.0 0.1; 0.0 0.1 0.2 0.0]

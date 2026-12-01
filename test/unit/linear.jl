@@ -113,9 +113,9 @@ end
     CR.forward!(::Halve, ::CR.Step, v, s, t) = (v .*= 0.5; nothing)
     struct Keeps end
     CR.forward!(::Keeps, ::CR.Step, v, s, t) = (s .+= v; nothing)
+    # A pointwise pure step is not a whole-step modifier, so it fails.
     struct Each end
-    CR.blocks(::Each) = (1, 1)
-    CR.forward!(::Each, ::CR.Step, v, s, t) = (v .*= 0.5; nothing)
+    CR.step(::Each, θ, v, s) = (0.5 * v, s)
     CR.islinear(::Union{Mix, Squared, Shifted, Timed, Halve, Keeps, Each}) =
         true
     @test check(Mix, pressure(Mix([0.9 0.1 0.0; 0.2 0.8 0.0; 0.0 0.3 0.7])))

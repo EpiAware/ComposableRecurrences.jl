@@ -7,26 +7,18 @@
     const CR = ComposableRecurrences
 
     # Two compartments per group: a share `a` of the first moves to the
-    # second, and the state keeps what moved.
+    # second, and the state keeps what moved. Written with its own pullback.
     struct Move{A}
         a::A
     end
     CR.blocks(::Move) = (2, 1)
-    function CR.forward!(m::Move, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2 = v[1][], v[2][]
-        x = CR.param(m.a, g, t) * v1
-        v[1][], v[2][] = v1 - x, v2 + x
-        s[1][] = x
-        return nothing
+    function CR.step(::Move, θ, v, s)
+        x = θ.a * v[1]
+        return (v[1] - x, v[2] + x), (x,)
     end
-    function CR.pullback!(grads, m::Move, ::CR.Step, v, s, t, g)
-        v̄1, v̄2, s̄ = grads.v[1][], grads.v[2][], grads.s[1][]
-        a = CR.param(m.a, g, t)
-        c = v̄2 + s̄ - v̄1
-        CR.add_param!(CR.cotangent(grads.piece, :a), m.a, c * v[1][], g, t)
-        grads.v[1][], grads.v[2][] = v̄1 + a * c, v̄2
-        grads.s[1][] = zero(s̄)
-        return nothing
+    function CR.step_pullback(::Move, θ, v, s, v̄′, s̄′)
+        c = v̄′[2] + s̄′[1] - v̄′[1]
+        return (v̄′[1] + θ.a * c, v̄′[2]), (zero(c),), (; a = c * v[1])
     end
 
     # The same step as a pure step, without a pullback.
@@ -168,18 +160,20 @@ end
     h = [1.0 + 0.2 * k * l for k in 1:6, l in 1:3]
     op = Recurrence(g; modifiers = (MovePlain(PerStratum([0.1, 0.3, 0.5])),))
     @test pullback_matches(op, recargs(R, nothing, h)...)
-    # A group step written with `forward!` and no `pullback!` takes plain
-    # AD, and the operator says so.
+    # A group step that holds floats in a field that is not a parameter is
+    # out of the local derivative's reach, so it takes plain AD, and the
+    # operator says so.
     struct MoveIndexed{A}
         a::A
     end
     CR.blocks(::MoveIndexed) = (2, 1)
-    function CR.forward!(m::MoveIndexed, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        return CR.forward!(Move(m.a.x[g]), CR.Step(), v, s, t, g)
+    function CR.step(::MoveIndexed, θ, v, s)
+        return CR.step(Move(θ.a[1]), (; a = θ.a[1]), v, s)
     end
     empty!(CR._PLAIN_NOTED)
-    op = @test_logs (:info, r"MoveIndexed has no pullback!") Recurrence(
-        g; modifiers = (MoveIndexed(PerStratum([0.1, 0.3, 0.5])),)
+    why = r"MoveIndexed holds floats in a field that is not a parameter"
+    op = @test_logs (:info, why) Recurrence(
+        g; modifiers = (MoveIndexed([0.1, 0.3, 0.5]),)
     )
     @test !CR.uses_adjoint(op, CR.Run())
     # A depletion's group step keeps its own pullback.
@@ -188,21 +182,18 @@ end
         CR.Flow(1 => 2, 1.0; form = CR.Truncate()); pools = (:S, :V)
     )
     @test CR._modifier_adjoint(d) === :pullback
-    # A blockwise depletion whose form has no pullback takes plain AD: the
-    # form receives its `PerStratum` unresolved and may index it.
+    # A blockwise depletion whose form holds floats out of the local
+    # derivative's reach takes plain AD.
     struct IndexedShare{W}
         w::W
     end
-    function CR.forward!(f::IndexedShare, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            y = min(v[i] * f.w.x[1], s[i])
-            v[i], s[i] = y, s[i] - y
-        end
-        return nothing
+    function CR.step(::IndexedShare, θ, v, s)
+        y = min(v * θ.w[1], s)
+        return y, s - y
     end
     dd = CR.Depletion(
         10.0, CR.Flow(:O => 0, 0.1; form = CR.Share()),
-        IndexedShare(PerStratum([0.5, 0.4])); pools = (O = 0.0,)
+        IndexedShare([0.5, 0.4]); pools = (O = 0.0,)
     )
     @test CR._blocks(dd) !== nothing
     @test !CR.uses_adjoint(dd, CR.Step())
@@ -228,11 +219,8 @@ end
     init = Interfaces.Arguments(;
         piece = d, role = CR.Init(), args = (zeros(4), ones(2, 3))
     )
-    blockwise = CR.PieceInterface{(:blocks, :nstate)}
+    blockwise = CR.PieceInterface{(:nstate,)}
     @test Interfaces.test(blockwise, typeof(d), (obj, init); show = false)
-    # A modifier that is not blockwise passes the blocks check, so one
-    # declaration covers a type with both kinds.
-    @test CR._blocks_ok(CR.Transform(clamp, 0.0, 1.0), CR.Step(), ([1.0], [0.0], 1))
     # A depletion is pointwise unless its pools make it blockwise.
     @test CR.ispointwise(
         CR.Depletion(100.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate()))
@@ -294,35 +282,27 @@ end
         a::A
     end
     CR.blocks(::Swap) = (2, 0)
-    function CR.forward!(m::Swap, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2 = v[1][], v[2][]
-        x = m.a * (v1 - v2)
-        v[1][], v[2][] = v1 - x, v2 + x
-        return nothing
+    function CR.step(::Swap, θ, v, s)
+        x = θ.a * (v[1] - v[2])
+        return (v[1] - x, v[2] + x), ()
     end
     @test CR.nstate(Swap(0.1), 4) == 0
     swap = Recurrence([1.0]; modifiers = (Swap(0.25),))
     y = swap(; history = [4.0, 1.0, 0.0, 2.0][:, :], stop = 1)
     # Group 1 is entries 1 and 3, group 2 entries 2 and 4.
     @test vec(y) ≈ [4.0 - 1.0, 1.0 + 0.25, 1.0, 2.0 - 0.25]
-    # Two values and two state entries per group, with a typed pullback.
+    # Two values and two state entries per group, with its own pullback.
     struct Keep{A}
         a::A
     end
     CR.blocks(::Keep) = (2, 2)
-    function CR.forward!(m::Keep, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-        v[1][], v[2][] = v1 * m.a, v2 + s1
-        s[1][], s[2][] = s1 + v1, s2 + 1
-        return nothing
+    function CR.step(::Keep, θ, v, s)
+        return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + 1)
     end
-    function CR.pullback!(grads, m::Keep, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v̄1, v̄2 = grads.v[1][], grads.v[2][]
-        s̄1, s̄2 = grads.s[1][], grads.s[2][]
-        CR.add_cotangent!(CR.cotangent(grads.piece, :a), v̄1 * v[1][])
-        grads.v[1][], grads.v[2][] = v̄1 * m.a + s̄1, v̄2
-        grads.s[1][], grads.s[2][] = v̄2 + s̄1, s̄2
-        return nothing
+    function CR.step_pullback(::Keep, θ, v, s, v̄′, s̄′)
+        v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2])
+        s̄ = (v̄′[2] + s̄′[1], s̄′[2])
+        return v̄, s̄, (; a = v̄′[1] * v[1])
     end
     @test CR.uses_adjoint(Keep(0.5), CR.Step())
     @test CR.nstate(Keep(0.5), 6) == 6
@@ -362,11 +342,12 @@ end
         ValShape(), 2
     )
     @test !CR.ispointwise(ValShape())
-    # A `(1, 1)` shape is pointwise, so a group step alone is not called.
+    # A declared shape without a `step` has no step to run, and the call
+    # says so.
     struct GroupOnly end
     CR.blocks(::GroupOnly) = (1, 1)
-    CR.forward!(::GroupOnly, ::CR.Step, v::Tuple, s::Tuple, t, g) = nothing
-    @test_throws "has blocks (1, 1), so it is pointwise" CR.forward!(
-        GroupOnly(), CR.Step(), [1.0], [0.0], 1
+    r = Recurrence([1.0]; modifiers = (GroupOnly(),))
+    @test_throws "has blocks (1, 1) and no step(m, θ, v, s)" r(
+        1.0; history = [1.0], stop = 1
     )
 end

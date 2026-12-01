@@ -126,8 +126,7 @@ end
 @testitem "depth: an invalid depth names the value" setup = [DeepBuffer] begin
     using ComposableRecurrences
     struct BadDepth end
-    CR.blocks(::BadDepth) = (1, 1)
-    CR.forward!(::BadDepth, ::CR.Step, v, s, t) = nothing
+    CR.step(::BadDepth, θ, v, s) = (v, s)
     CR.depth(::BadDepth) = -2
     r = Recurrence([0.5, 0.5]; modifiers = (BadDepth(),))
     err = try

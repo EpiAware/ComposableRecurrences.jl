@@ -10,7 +10,7 @@ const CR = ComposableRecurrences
 ## [Fast methods](@id extending-fast)
 
 - Keep `step` free of allocations and of writes, so it stays a pure function of its arguments.
-- Keep `forward!` and `pullback!` free of allocations: loop with `eachindex` over the arrays you index, write in place, and add `@inbounds` only to such loops.
+- Keep the `forward!` and `pullback!` of a coupling or whole-step modifier free of allocations: loop with `eachindex` over the arrays you index, write in place, and add `@inbounds` only to such loops.
 - Use concrete field types through type parameters, so every call is type stable.
 
 The [benchmark matrix](@ref testing) times the gradient of a renewal with a stateless pointwise modifier, the saturation ``v \kappa / (\kappa + v)`` in `benchmark/docs_modifier.jl`, under Mooncake and Enzyme in reverse mode.
@@ -73,8 +73,8 @@ A method for a narrower type replaces the general one for that type alone, so a 
 | To speed up | Add a method |
 |---|---|
 | a coupling with structure, such as low rank or banded | `forward!(C::MyCoupling, Pressure(), q, p, t)`, and its `pullback!` |
-| a modifier at one parameter form | `forward!(m::MyModifier{<:PerStratum}, Step(), v, s, t)` |
-| a depletion form at one number type | `forward!(form::MyForm, Step(), v::AbstractVector{Float32}, s::AbstractVector{Float32}, N::Float32)` |
+| a modifier or depletion form at one parameter form | `step(m::MyModifier{<:PerStratum}, θ, v, s)`, typed in the modifier only |
+| the derivative of a pure step | `step_pullback(m::MyModifier, θ, v, s, v̄′, s̄′)`, where timing shows it is faster |
 
 A rank-one coupling ``K = u w^\top`` mixes the strata in ``2S`` operations, where a dense matrix takes ``S^2``:
 

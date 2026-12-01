@@ -296,32 +296,32 @@ end
     @test CR.depth(f) == 0
 end
 
-@testitem "Recent: a read before the window is an error" begin
+@testitem "Recent: Init reads at the start; a read before the window is an error" begin
     using ComposableRecurrences
     using ComposableRecurrences: Recent
     using ForwardDiff: Dual
     const CR = ComposableRecurrences
-    # Depletion's Init reads N at time 1, before a run that starts at 5.
-    r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(100.0 + Recent(3)),))
-    @test_throws "read at time 1" r(fill(1.2, 8); history = ones(4), start = 5)
-    # The read still errors for strata of floats and of dual numbers with
-    # a history deeper than the window.
-    r = Recurrence(
-        [0.5, 0.3]; modifiers = (CR.Depletion(PerStratum([100.0, 90.0]) + Recent(3)),)
-    )
-    for x in (identity, v -> Dual{Nothing}.(v, 1.0))
-        @test_throws "read at time 1" r(
-            x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2
-        )
+    # Depletion's Init reads N at the call's start, inside the window: its
+    # default pool is the population read there, from a later start too.
+    N = 100.0 + Recent(3)
+    function run(; kw...)
+        r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(N; kw...),))
+        return r(fill(1.2, 8); history = [1.0, 2.0, 3.0, 4.0], start = 5)
     end
-    # Inside a kernel the message cannot be built, so it is a constant that
-    # gives the same advice.
+    @test run() ≈ run(pools = (S = 109.0,))
+    # For strata of floats and of dual numbers with a history deeper than
+    # the window.
+    NS = PerStratum([100.0, 90.0]) + Recent(3)
+    r = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(NS),))
+    pool0 = (S = PerStratum([103.0, 93.0]),)
+    r0 = Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(NS; pools = pool0),))
+    for x in (identity, v -> Dual{Nothing}.(v, 1.0))
+        @test r(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2) ≈
+            r0(x(fill(1.2, 2, 10)); history = x(ones(2, 5)), start = 2)
+    end
+    # Inside a kernel the message cannot be built, so it is a constant.
     @test_throws ArgumentError(CR._RECENT_BEFORE_WINDOW) CR._before_window(
         CR._InKernel(), nothing, 1
-    )
-    @test endswith(CR._RECENT_BEFORE_WINDOW, CR._RECENT_INIT)
-    @test_throws CR._RECENT_INIT r(
-        fill(1.2, 2, 10); history = ones(2, 5), start = 2
     )
 end
 
@@ -453,7 +453,8 @@ end
                     CR.Flow(:S => 0, 0.1 * Recent(W; coupling = C); form = CR.Truncate())
                 ),
             ),
-            # Init reads the population at time 1, the first step's row.
+            # Init reads the population at the call's first time, the first
+            # step's row.
             (CR.Depletion(100.0 + 5 * Recent(W; coupling = C)),),
         )
         for ms in mods

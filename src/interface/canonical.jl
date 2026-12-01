@@ -75,12 +75,13 @@ For a modifier with a [`ComposableRecurrences.step`](@ref) method it sets
 the state before the first step of the call,
 
 ```math
-s_{t_0 - 1, i} = I_M(\theta_{1,i}, h_i), \qquad
+s_{t_0 - 1, i} = I_M(\theta_{t_0,i}, h_i), \qquad
 h_i = (y_{t_0 - m, i}, \dots, y_{t_0 - 1, i}),
 ```
 
-where ``h_i`` is the whole history of stratum ``i``, a vector, and
-``\theta_{1,i}`` the modifier's parameters read at the stratum and time 1.
+where ``t_0`` is the call's first time, its `start`, ``h_i`` is the whole
+history of stratum ``i``, a vector, and ``\theta_{t_0,i}`` the modifier's
+parameters read at the stratum and that time.
 A blockwise modifier gets the tuple of its group's ``n_v`` histories and
 returns the tuple of its ``n_s`` state entries.
 Without a method the state starts at zero.
@@ -89,7 +90,7 @@ forward-mode passes.
 
 # Arguments
 - `m`: the modifier.
-- `θ`: its parameters at this stratum, or group, and time 1.
+- `θ`: its parameters at this stratum, or group, and the call's first time.
 - `history`: the stratum's history, or the tuple of a group's histories.
 
 # Examples
@@ -166,24 +167,30 @@ CR.step_pullback(Scale(2.0), (; a = 2.0), 3.0, nothing, 1.0, nothing)
 """
 function step_pullback end
 
-# No modifier is of this type: its `init` keeps the function's method table
-# from being empty, which a static analysis of the calls below reads as an
-# error.
+# No modifier is of this type: its methods keep the method tables of `init`
+# and of `forward!` and `pullback!` for `Init()` from being empty, which a
+# static analysis of the calls to them reads as an error.
 struct _NoModifier end
 init(::_NoModifier, θ, history) = false
+forward!(::_NoModifier, ::Init, s, history) = nothing
+pullback!(grads, ::_NoModifier, ::Init, s, history) = nothing
 
-# Whether `m` is a pure step, starts its own state and has its own step
-# pullback: read from the method tables, so each folds at compile time and
-# a new method invalidates it. A method counts when its arguments after the
-# modifier are untyped.
+# Whether `m` is a pure step, starts its own state, has its own step
+# pullback and records a trace of its own: read from the method tables, so
+# each folds at compile time and a new method invalidates it. A method
+# counts when its arguments after the modifier are untyped. The lookup is
+# the builtin, which also folds inside a device kernel's compiler, where
+# `hasmethod` does not.
 function _canonical(m)
     return Core._hasmethod(Tuple{typeof(step), typeof(m), Any, Any, Any})
 end
-function _has_init(m)
-    return Core._hasmethod(Tuple{typeof(init), typeof(m), Any, Any})
-end
+_has_init(m) = Core._hasmethod(Tuple{typeof(init), typeof(m), Any, Any})
 function _has_step_pullback(m)
     sig = Tuple{typeof(step_pullback), typeof(m), Any, Any, Any, Any, Any}
+    return Core._hasmethod(sig)
+end
+function _has_trace(m)
+    sig = Tuple{typeof(trace), typeof(m), Any, Any, Any, Any, Any}
     return Core._hasmethod(sig)
 end
 
@@ -323,27 +330,28 @@ Base.@propagate_inbounds Base.getindex(r::_Row, i::Int) = r.h[r.k, i]
     return Expr(:tuple, (:(_history_row(h, $(i - 1) * G + g)) for i in 1:n)...)
 end
 
-# A pure step's states from its `init`, per stratum or per group; a number
-# starts every entry of a group's state.
-function _init_states!(::Nothing, m, s, history)
+# A pure step's states from its `init`, per stratum or per group, with its
+# parameters read at the call's first time `t0`; a number starts every
+# entry of a group's state.
+function _init_states!(::Nothing, m, s, history, t0)
     n = length(s)
-    _each!(_init_body!, Serial(), s, n, n, s, m, history)
+    _each!(_init_body!, Serial(), s, n, n, s, m, history, t0)
     return nothing
 end
-function _init_body!(k, s, m, history)
-    @inbounds s[k] = init(m, _theta(m, k, 1), _history_row(history, k))
+function _init_body!(k, s, m, history, t0)
+    @inbounds s[k] = init(m, _theta(m, k, t0), _history_row(history, k))
     return nothing
 end
-function _init_states!(::Val{B}, m, s, history) where {B}
+function _init_states!(::Val{B}, m, s, history, t0) where {B}
     nv, ns = B
     ns == 0 && return nothing
     G = length(s) ÷ ns
-    _each!(_init_group_body!, Serial(), s, G, G, s, m, history, Val(B), G)
+    _each!(_init_group_body!, Serial(), s, G, G, s, m, history, Val(B), G, t0)
     return nothing
 end
-function _init_group_body!(g, s, m, history, ::Val{B}, G) where {B}
+function _init_group_body!(g, s, m, history, ::Val{B}, G, t0) where {B}
     nv, ns = B
-    x = init(m, _theta(m, g, 1), _history_rows(history, Val(nv), G, g))
+    x = init(m, _theta(m, g, t0), _history_rows(history, Val(nv), G, g))
     _scatter!(s, _init_entries(x, Val(ns)), G, g)
     return nothing
 end

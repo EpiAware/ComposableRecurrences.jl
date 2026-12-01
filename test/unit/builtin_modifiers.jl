@@ -116,18 +116,9 @@ end
             CR._draw(F(false), 2.0, 80.0, 100.0) .≈ CR._draw(F(0.0), 2.0, 80.0, 100.0)
         )
     end
-    # Other forms hold no exponent, so a form typed for floats is drawn as
-    # it is.
+    # Other forms hold no exponent, so a form is drawn as it is.
     struct Float64Form end
-    function CR.forward!(
-            ::Float64Form, ::CR.Step, v::AbstractVector{Float64},
-            s::AbstractVector{Float64}, N::Float64
-        )
-        for i in eachindex(v, s)
-            v[i], s[i] = v[i], s[i] - v[i]
-        end
-        return nothing
-    end
+    CR.step(::Float64Form, θ, v, s) = (v, s - v)
     @test CR.Depletion(60.0, Float64Form()).pieces[1].form === Float64Form()
     @test CR._draw(Float64Form(), 2.0, 80.0, 60.0) === (2.0, 78.0)
 end
@@ -139,9 +130,8 @@ end
     # for floats and for dual numbers carrying the inputs' derivatives.
     v0, s0 = [0.5, 150.0, 20.0], [80.0, 60.0, 5.0]
     function step(v, s, α)
-        v, s = copy(v), copy(s)
-        CR.forward!(CR.Hazard(α), CR.Step(), v, s, 100.0)
-        return vcat(v, s)
+        out = map((x, y) -> CR._draw(CR.Hazard(α), x, y, 100.0), v, s)
+        return vcat(first.(out), last.(out))
     end
     for (α, a) in ((true, 1.0), (false, 0.0))
         @test step(v0, s0, α) ≈ step(v0, s0, a)
@@ -157,14 +147,18 @@ end
     CR = ComposableRecurrences
     h = [1.0 2.0; 3.0 1.0]
     N = [100.0, 50.0]
-    init(m, h) = (s = zeros(size(h, 1)); CR.forward!(m, CR.Init(), s, h); s)
+    init(m, h) = (s = zeros(size(h, 1)); CR._init!(m, s, h, 1); s)
     m = CR.Depletion(PerStratum(N); pools = (S = PerStratum(N .- vec(sum(h; dims = 2))),))
     @test init(m, h) ≈ [97.0, 46.0]
     @test init(CR.Depletion(80.0), h) == [80.0, 80.0]
     @test init(CR.Depletion(PerStratum(N)), h) == N
-    @test_throws DimensionMismatch init(CR.Depletion(PerStratum([1.0, 2.0, 3.0])), h)
-    @test_throws DimensionMismatch init(
-        CR.Depletion(80.0; pools = (S = PerStratum([1.0, 2.0, 3.0]),)), h
+    # A call checks the population and the pools against its strata.
+    call(m) = Recurrence([0.5]; modifiers = (m,))(ones(2, 3); history = h)
+    @test_throws DimensionMismatch call(
+        CR.Depletion(PerStratum([1.0, 2.0, 3.0]))
+    )
+    @test_throws DimensionMismatch call(
+        CR.Depletion(80.0; pools = (S = PerStratum([1.0, 2.0, 3.0]),))
     )
     # A plain array is not a parameter; the starting pool does not vary over
     # time.
@@ -466,12 +460,12 @@ end
     using ComposableRecurrences
     CR = ComposableRecurrences
     v, s = [-1.0, 0.5, 3.0], zeros(3)
-    CR.forward!(CR.Transform(clamp, 0.0, 1.0), CR.Step(), v, s, 1)
+    CR._stage!(CR.Transform(clamp, 0.0, 1.0), v, s, 1)
     @test v == [0.0, 0.5, 1.0]
     v = [-1.0, 0.5, 3.0]
-    CR.forward!(
+    CR._stage!(
         CR.Transform(clamp, PerStratum([-2.0, 0.6, 0.0]), PerStratum([0.0, 1.0, 2.0])),
-        CR.Step(), v, s, 1
+        v, s, 1
     )
     @test v == [-1.0, 0.6, 2.0]
     r = Recurrence([2.0]; modifiers = (CR.Transform(clamp, 0.0, 5.0),))
@@ -613,9 +607,10 @@ end
     ) ≈ naive(Nt, pool0)
     @test run(CR.Depletion(TimeVarying(Nt[1, :]); pools = (S = 90.0,))) ≈
         naive(repeat(Nt[1:1, :], 2), [90.0, 90.0])
-    # A Derived population, and the default pool is the population at time 1.
+    # A Derived population, and the default pool is the population at the
+    # call's first time.
     grow = Derived((a, b) -> a + b, PerStratum([105.0, 110.0]), TimeVarying(2.0 .* (1:T)))
-    @test run(CR.Depletion(grow)) ≈ naive(Nt, Nt[:, 1])
+    @test run(CR.Depletion(grow)) ≈ naive(Nt, Nt[:, start])
     # An integer population is stored as floats.
     @test CR.Depletion(TimeVarying(1:T)).pieces[1].N.x == float.(1:T)
     @test CR.Depletion(TimeVarying(PerStratum(round.(Int, Nt)))).pieces[1].N.x.x == Nt
@@ -694,15 +689,18 @@ end
         )
         @test c.v && c.s && c.θ
     end
-    # The default pool is the population at time 1, so its cotangent lands
-    # there.
+    # The default pool is the population at the call's first time, so its
+    # cotangent lands there.
     m = CR.Depletion(TimeVarying(PerStratum([100.0 110.0; 60.0 70.0])))
-    m̄ = ModifierChecks.mirror(m)
-    CR.pullback!(
-        (; piece = m̄, s = [0.7, -1.2], history = nothing), m, CR.Init(),
-        zeros(2), ones(2, 1)
-    )
-    @test m̄.pieces[1].N.x.x == [0.7 0.0; -1.2 0.0]
+    for t0 in (1, 2)
+        m̄ = ModifierChecks.mirror(m)
+        CR._init_back!(
+            (; piece = m̄, s = [0.7, -1.2], history = nothing), m,
+            zeros(2), ones(2, 1), t0
+        )
+        @test m̄.pieces[1].N.x.x[:, t0] == [0.7, -1.2]
+        @test all(iszero, m̄.pieces[1].N.x.x[:, 3 - t0])
+    end
 end
 
 @testitem "Depletion init pullback matches ForwardDiff" setup = [ReferenceAD, ModifierChecks] begin
@@ -718,14 +716,15 @@ end
             CR.Depletion(wrap(θ[1:n]))
         function pool(θ)
             s = zeros(eltype(θ), 3)
-            CR.forward!(build(θ), CR.Init(), s, h)
+            CR._init!(build(θ), s, h, 1)
             return s
         end
         θ = with_pool0 ? vcat(N0, 0.9 .* N0) : N0
         expected = transpose(ReferenceAD.jacobian(pool, θ)) * s̄
         m = build(θ)
         m̄ = ModifierChecks.mirror(m)
-        CR.pullback!((; piece = m̄, s = s̄, history = nothing), m, CR.Init(), zeros(3), h)
+        grads = (; piece = m̄, s = s̄, history = nothing)
+        CR._init_back!(grads, m, zeros(3), h, 1)
         N̄ = ModifierChecks.flat(m̄.pieces[1].N)
         @test vcat(N̄, ModifierChecks.flat(m̄.pools)) ≈ expected
     end
@@ -944,42 +943,21 @@ end
         occursin("step(form, θ, v, s)", err.msg)
     @test_throws ArgumentError CR.Depletion(1.0, :floor)
     @test_throws ":floor is not a draw or a Flow" CR.Depletion(1.0, :floor)
-    # A form for one float type, or for any real, is a form.
-    function take_all!(v, s)
-        for i in eachindex(v, s)
-            v[i], s[i] = v[i], s[i] - v[i]
-        end
-        return nothing
-    end
+    # A form with a pure step is a form, and keeps a Float32 run in Float32.
     struct Float32Form end
-    function CR.forward!(
-            ::Float32Form, ::CR.Step, v::AbstractVector{Float32},
-            s::AbstractVector{Float32}, N::Float32
-        )
-        return take_all!(v, s)
-    end
-    struct RealForm end
-    function CR.forward!(
-            ::RealForm, ::CR.Step, v::AbstractVector{<:Real}, s::AbstractVector{<:Real},
-            N::Real
-        )
-        return take_all!(v, s)
-    end
-    struct SameTypeForm end
-    function CR.forward!(
-            ::SameTypeForm, ::CR.Step, v::AbstractVector{T}, s::AbstractVector{T},
-            N::T
-        ) where {T <: Real}
-        return take_all!(v, s)
-    end
+    CR.step(::Float32Form, θ, v, s) = (v, s - v)
     m = CR.Depletion(100.0f0, Float32Form())
     @test m.pieces[1].N isa Float32 && m.pieces[1].form === Float32Form()
     y = Recurrence(Float32[0.5, 0.5]; modifiers = (m,))(
         fill(1.0f0, 3); history = Float32[1, 1]
     )
     @test eltype(y) == Float32
-    @test CR.Depletion(1.0, RealForm()).pieces[1].form === RealForm()
-    @test CR.Depletion(1.0, SameTypeForm()).pieces[1].form === SameTypeForm()
+    # A step that types its arguments after the form is not a form's step.
+    struct RealForm end
+    CR.step(::RealForm, θ, v::Real, s::Real) = (v, s - v)
+    @test_throws "RealForm() is not a draw or a Flow" CR.Depletion(
+        1.0, RealForm()
+    )
 end
 
 @testitem "Variants: one path per step" begin
@@ -1032,35 +1010,24 @@ end
     CR = ComposableRecurrences
     # Take what is asked, up to the pool.
     struct Linear end
-    function CR.forward!(::Linear, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            y = min(v[i], s[i])
-            v[i], s[i] = y, s[i] - y
-        end
-        return nothing
+    function CR.step(::Linear, θ, v, s)
+        y = min(v, s)
+        return y, s - y
     end
     # It holds an exponent it does not read, whose cotangent is zero.
     struct LinearWithPullback{A}
         α::A
     end
     LinearWithPullback() = LinearWithPullback(1.0)
-    function CR.forward!(::LinearWithPullback, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            y = min(v[i], s[i])
-            v[i], s[i] = y, s[i] - y
-        end
-        return nothing
+    function CR.step(::LinearWithPullback, θ, v, s)
+        y = min(v, s)
+        return y, s - y
     end
-    function CR.pullback!(ḡ, f::LinearWithPullback, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            take = v[i] < s[i]
-            v̄ = take ? ḡ.v[i] - ḡ.s[i] : zero(v[i])
-            s̄ = take ? ḡ.s[i] : ḡ.v[i]
-            ḡ.v[i], ḡ.s[i] = v̄, s̄
-            ḡ.N[i] += zero(N)
-            CR.add_cotangent!(CR.cotangent(ḡ.piece, :α), zero(f.α))
-        end
-        return nothing
+    function CR.step_pullback(::LinearWithPullback, θ, v, s, v̄′, s̄′)
+        take = v < s
+        v̄ = take ? v̄′ - s̄′ : zero(v̄′)
+        s̄ = take ? s̄′ : v̄′
+        return v̄, s̄, (; α = zero(θ.α), N = zero(θ.N))
     end
     h = [1.0, 2.0]
     function naive(R, N)
@@ -1198,24 +1165,13 @@ end
     struct Scale{A}
         a::A
     end
-    CR.blocks(::Scale) = (1, 1)
-    function CR.forward!(m::Scale, ::CR.Step, v, s, t)
-        for k in eachindex(v)
-            v[k] *= CR.param(m.a, k, t)
-        end
-        return nothing
-    end
+    CR.step(::Scale, θ, v, s) = (v * θ.a, s)
     # Two values per group, one group per pair of strata.
     struct PairScale{A}
         a::A
     end
     CR.blocks(::PairScale) = (2, 0)
-    function CR.forward!(m::PairScale, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        a = CR.param(m.a, g, t)
-        v[1][] *= a
-        v[2][] *= a
-        return nothing
-    end
+    CR.step(::PairScale, θ, v, s) = ((v[1] * θ.a, v[2] * θ.a), ())
     run(m, S) = Recurrence([0.4, 0.3]; modifiers = (m,))(
         fill(1.2, S, 4); history = ones(S, 2)
     )
@@ -1231,11 +1187,6 @@ end
     )
     @test_throws DimensionMismatch("a has 2 strata, expected 3") run(
         Scale(CR.Derived(*, 2.0, PerStratum([1.0, 2.0]))), 3
-    )
-    # A bare array read with param says which wrappers to use.
-    @test_throws ArgumentError run(Scale([1.0, 2.0, 3.0]), 3)
-    @test_throws r"PerStratum\(x\).*TimeVarying\(x\)" run(
-        Scale([1.0, 2.0, 3.0]), 3
     )
     # A blockwise modifier's parameters have one entry per group.
     @test size(run(PairScale(PerStratum([0.5, 0.8])), 4)) == (4, 4)
@@ -1258,6 +1209,11 @@ end
     end
     # Undeclared, it is not checked: two rows run on two strata.
     @test size(run(Mix(PerStratum([1.0, 2.0])), 2)) == (2, 4)
+    # A bare array read with param says which wrappers to use.
+    @test_throws ArgumentError run(Mix([1.0, 2.0, 3.0]), 3)
+    @test_throws r"PerStratum\(x\).*TimeVarying\(x\)" run(
+        Mix([1.0, 2.0, 3.0]), 3
+    )
     CR.param_rows(::Mix, S) = S
     @test size(run(Mix(PerStratum([0.5, 0.8, 1.1])), 3)) == (3, 4)
     # A scalar field has no rows to check.

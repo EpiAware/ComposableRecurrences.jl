@@ -231,7 +231,7 @@ The output has the layout of `x` and length `stop - start + 1`.
 - `lags`: for a kernel of delays, the number of lags from lag 0; for an
   array of weights, the range of lags they sit on, such as
   `1:length(g)`, in place of the default `0:(L - 1)`.
-- `step`: for a kernel of delays only, the width of a lag in the delays'
+- `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
 # Examples
@@ -258,13 +258,13 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     function Convolution(
-            kernel::K; method = Auto(), lags = nothing, step = 1
+            kernel::K; method = Auto(), lags = nothing, width = 1
         ) where {K}
         lags isa AbstractUnitRange &&
             return Convolution(_on_lags(kernel, lags); method)
         lags === nothing ||
-            return Convolution(_delay_kernel(kernel, lags, 0, step); method)
-        _check_no_step(step)
+            return Convolution(_delay_kernel(kernel, lags, 0, width); method)
+        _check_no_step(width)
         _check_no_delays(kernel)
         kernel isa Union{_PairwiseKernel, _Routes} && throw(
             ArgumentError(
@@ -291,7 +291,8 @@ end
 function _on_lags(g::AbstractVector{<:Real}, lags)
     _check_lag_range(lags, length(g))
     n = first(lags)
-    # Not `vcat`: a kernel that is a view would not compile under Enzyme.
+    # Not `vcat`: with a kernel that is a view, a reverse-mode backend does
+    # not compile it.
     k = fill!(similar(g, n + length(g)), false)
     copyto!(k, n + 1, g, firstindex(g), length(g))
     return k

@@ -785,7 +785,8 @@ end
 end
 
 @testitem "JLArrays: the rule passes of user pointwise modifiers match the CPU" setup = [DeviceRules] begin
-    # The local derivative of a step without a `pullback!` uses dual numbers.
+    # The local derivative of a step without a `step_pullback` uses dual
+    # numbers.
     using ForwardDiff
     import Adapt
     # A user modifier per stratum that passes the value through and asks for
@@ -828,13 +829,13 @@ end
         @testset "$name, $S strata" for (name, case) in cases
             (op0, args0), (op1, args1) = case(false), case(true)
             @test inferred_route(op1, args1...) === Val(:rule)
-            @test CR._fit(op1, args1...) === :one
             matches_host(op0, args0, op1, args1, S)
         end
     end
     # A pure step's `init`, here reading the history, reverses on the
-    # device and takes the rule; every cotangent, the history's too, is the
-    # host's.
+    # device and takes the rule, with a scalar parameter and with one held
+    # as a device array per stratum, per time or both; every cotangent, the
+    # history's and the parameter's too, is the host's.
     function all_cotangents(op, args)
         y, cache = CR._run_forward(op, args...)
         W = cos.(0.1 .* reshape(1:length(y), size(y)))
@@ -846,25 +847,30 @@ end
         host(a) = a isa AbstractArray ? Array(a) : a
         return Array(y), map(host, grads.args), piece
     end
-    for S in (4, CR._KERNEL_BLOCKS + 1)
-        (op0, args0) = modified_case((DevStart(50.0),), S, false)
-        (op1, args1) = modified_case((DevStart(50.0),), S, true)
+    Adapt.adapt_structure(to, m::DevStart) = DevStart(adapt(to, m.N))
+    starts(S) = (
+        DevStart(50.0),
+        DevStart(PerStratum(collect(range(40.0, 60.0; length = S)))),
+        DevStart(TimeVarying(collect(range(40.0, 60.0; length = T)))),
+        DevStart(TimeVarying(PerStratum(50 .+ weights(S)))),
+    )
+    for S in (4, CR._KERNEL_BLOCKS + 1), m in starts(S)
+        (op0, args0) = modified_case((m,), S, false)
+        (op1, args1) = modified_case((m,), S, true)
         @test inferred_route(op1, args1...) === Val(:rule)
-        @test CR._fit(op1, args1...) === :one
         y0, ḡ0, p̄0 = all_cotangents(op0, args0)
         y1, ḡ1, p̄1 = all_cotangents(op1, args1)
         @test y1 ≈ y0
         @test all(map((a, b) -> a === b || a ≈ b, ḡ1, ḡ0))
         @test agree(p̄1, p̄0)
     end
-    # One whose `Init` is set by `forward!` for device states, with no
+    # A whole-step modifier whose `Init` is set by `forward!`, with no
     # `pullback!` for it, keeps plain AD, also with a history that is a
     # view.
     struct DevStartOn{A}
         N::A
     end
-    CR.blocks(::DevStartOn) = (1, 1)
-    function CR.forward!(m::DevStartOn, ::CR.Init, s::JLArray, history)
+    function CR.forward!(m::DevStartOn, ::CR.Init, s, history)
         fill!(s, m.N)
         return nothing
     end
@@ -873,7 +879,7 @@ end
     op, h = adapt(JLArray, r), JLArray(fill(1.0, 4, L + 1))
     x, hv = JLArray(inputs(4)), view(h, :, 1:L)
     args = (CR._run_args(op, x, hv, nothing, nothing, 1)..., nothing)
-    @test CR._fit(op, args...) === :none
+    @test inferred_route(op, args...) === Val(:plain)
     # A modifier holding an array keeps plain AD on a device, as its
     # step may read the array from the host.
     op, args = modified_case((DevShrink(fill(0.1, 4)),), 4, true)
@@ -907,57 +913,33 @@ end
     struct DevTracedPairs{A}
         a::A
     end
-    for P in (DevPairs, DevTracedPairs)
-        @eval begin
-            CR.blocks(::$P) = (2, 2)
-            function CR.forward!(m::$P, ::CR.Step, v::Tuple, s::Tuple, t, g)
-                v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-                v[1][], v[2][] = v1 * m.a, v2 + 0.1 * s1
-                s[1][], s[2][] = 0.5 * s1 + v1, 0.5 * s2 + v2
-                return nothing
-            end
-            function CR.pullback!(
-                    grads, m::$P, ::CR.Step, v::Tuple, s::Tuple, t, g
-                )
-                v̄1, v̄2 = grads.v[1][], grads.v[2][]
-                s̄1, s̄2 = grads.s[1][], grads.s[2][]
-                CR.add_cotangent!(CR.cotangent(grads.piece, :a), v̄1 * v[1][])
-                grads.v[1][], grads.v[2][] = v̄1 * m.a + s̄1, v̄2 + s̄2
-                grads.s[1][], grads.s[2][] = 0.1 * v̄2 + 0.5 * s̄1, 0.5 * s̄2
-                return nothing
-            end
-        end
+    CR.blocks(::Union{DevPairs, DevTracedPairs}) = (2, 2)
+    function CR.step(::Union{DevPairs, DevTracedPairs}, θ, v, s)
+        return (v[1] * θ.a, v[2] + 0.1 * s[1]),
+            (0.5 * s[1] + v[1], 0.5 * s[2] + v[2])
     end
-    # One step reverses through its `pullback!`, the other through its local
-    # derivative.
-    CR.uses_adjoint(::DevTracedPairs, ::CR.Step) = true
+    # One step reverses through its `step_pullback`, the other through its
+    # local derivative.
+    function CR.step_pullback(::DevTracedPairs, θ, v, s, v̄′, s̄′)
+        v̄1, v̄2 = v̄′
+        s̄1, s̄2 = s̄′
+        v̄ = (v̄1 * θ.a + s̄1, v̄2 + s̄2)
+        s̄ = (0.1 * v̄2 + 0.5 * s̄1, 0.5 * s̄2)
+        return v̄, s̄, (; a = v̄1 * v[1])
+    end
     CR.ntrace(::DevTracedPairs, S) = S ÷ 2
-    # The same pairs with a `pullback!` for the whole step, which indexes the
-    # device arrays from the host, so the call keeps plain AD.
+    CR.trace(::DevTracedPairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
+    # A whole-step modifier, whose `forward!` and `pullback!` read the
+    # whole vectors, so the call keeps plain AD.
     struct DevVectorPairs{A}
         a::A
     end
-    CR.blocks(::DevVectorPairs) = (2, 2)
-    function CR.forward!(m::DevVectorPairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v[1][] *= m.a
+    function CR.forward!(m::DevVectorPairs, ::CR.Step, v, s, t)
+        v .*= m.a
         return nothing
     end
     function CR.pullback!(grads, m::DevVectorPairs, ::CR.Step, v, s, t)
-        return nothing
-    end
-    function CR.forward!(
-            m::DevTracedPairs, ::CR.Trace, r::Tuple, v::Tuple, s::Tuple,
-            v′::Tuple, s′::Tuple, t, g
-        )
-        only(r)[] = v′[1][] + v′[2][]
-        return nothing
-    end
-    function CR.pullback!(
-            grads, m::DevTracedPairs, ::CR.Trace, v::Tuple, s::Tuple, t, g
-        )
-        r̄ = only(grads.trace)[]
-        grads.v′[1][] += r̄
-        grads.v′[2][] += r̄
+        grads.v .*= m.a
         return nothing
     end
     # The traces of pointwise, grouped and user modifiers, written and
@@ -978,7 +960,7 @@ end
         return Array(y), map(Array, Ts), Array(x̄), piece
     end
     # A user modifier on fixed groups takes the rule on a device, through
-    # its own `pullback!` or, without one, its local derivative.
+    # its own `step_pullback` or, without one, its local derivative.
     many = 2 * (CR._KERNEL_BLOCKS + 1)
     cases = (
         "pools per stratum" => (pools, :rule),
@@ -1180,10 +1162,10 @@ end
         CR.Redistribute(Diagonal(fill(0.1, S)), intensity(S))
     )
     @test CR._device_modifier(totals(S))
-    # This has its own vector pullback, which a device skips.
+    # This steps stratum by stratum, as a device kernel runs it.
     m = last(pools(S))
-    @test CR._has_vector_pullback(m)
     @test CR._strata_loop(m)
+    @test CR._device_modifier(m)
     # So do time-varying kernels, but not one given by change points.
     op, args = recurrence_case(I, S, true; kernel = tv_kernel())
     @test (@inferred route(op, args)) === Val(:rule)

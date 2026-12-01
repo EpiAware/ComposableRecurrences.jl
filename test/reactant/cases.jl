@@ -59,11 +59,15 @@ struct Lower
     lo::Float64
 end
 ComposableRecurrences.blocks(::Lower) = (1, 1)
-function ComposableRecurrences.forward!(m::Lower, ::Step, v, s, t)
-    for k in eachindex(v, s)
-        v[k] = max(v[k], m.lo)
+if isdefined(ComposableRecurrences, :step_pullback)
+    ComposableRecurrences.step(::Lower, θ, v, s) = (max(v, θ.lo), s)
+else
+    function ComposableRecurrences.forward!(m::Lower, ::Step, v, s, t)
+        for k in eachindex(v, s)
+            v[k] = max(v[k], m.lo)
+        end
+        return nothing
     end
-    return nothing
 end
 
 "A case: `fwd(θ)` is the operator's output at parameters `θ`."

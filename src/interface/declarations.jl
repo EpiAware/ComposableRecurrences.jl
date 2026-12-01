@@ -8,32 +8,31 @@
             a -> !islinear(a.piece) || _linear_ok(a.piece, a.role, a.args),
     ),
     optional = (
-        pointwise = "a Step and an Init work stratum by stratum" =>
-            a -> _pointwise_ok(a.piece, a.role, a.args),
-        blocks = "a vector Step matches the group Step on each group" =>
-            a -> _blocks_ok(a.piece, a.role, a.args),
         nstate = "Init and Step keep the state at nstate(m, S) entries" =>
             a -> _nstate_ok(a.piece, a.role, a.args),
         stateless = "a type declared isstateless keeps its state in Step" =>
             a -> _stateless_ok(a.piece, a.role, a.args),
-        pullback = "pullback! matches the `ForwardDiff` Jacobian of forward!" =>
+        pullback = "the step's pullback matches its `ForwardDiff` Jacobian" =>
             a -> !_checks_pullback(a) || _pullback_ok(a.piece, a.role, a.args),
-        step = "a pure step infers and its step_pullback matches its local derivative" =>
+        step = "a pure step has untyped methods, infers and matches its step_pullback" =>
             a -> _step_ok(a.piece, a.role, a.args),
     ),
-) "An operator, coupling, modifier or depletion form with `forward` or
-`forward!` for a role.
+) "An operator, coupling, modifier or depletion form in one of its roles.
 
-The mandatory `forward` component checks that `forward` (for `Run()`) or
-`forward!` (for the other roles) runs and keeps to its role's conventions
-(outputs written into the leading arrays and `nothing` returned, inputs
-unchanged).
+The mandatory `forward` component checks that the type runs in its role and
+keeps to the role's conventions: `forward` for `Run()`, a modifier's step
+on the whole vectors for `Step()` (its pure
+[`ComposableRecurrences.step`](@ref) at each stratum or group, or a
+whole-step modifier's `forward!`), a depletion form's draw at each entry,
+the starting state for `Init()`, a coupling's `forward!` for `Pressure()`
+and a modifier's trace for `Trace()`.
+Outputs are written into the leading arrays, `forward!` returns `nothing`
+and inputs are unchanged.
 The mandatory `adjoint` component checks that a `pullback!` method for the
 type and role is found by [`ComposableRecurrences.uses_adjoint`](@ref): a
-method with a typed `grads` or typed arguments after the role is not, apart
-from a blockwise group step's with `v::Tuple, s::Tuple`, and needs a
-`uses_adjoint` method, and one with the wrong number of arguments fails
-too.
+method with a typed `grads` or typed arguments after the role is not, and
+needs a `uses_adjoint` method, and one with the wrong number of arguments
+fails too.
 The mandatory `linear` component checks a type declared linear
 ([`ComposableRecurrences.islinear`](@ref)): for a coupling's `Pressure()`,
 or a whole-step modifier's `Step()`, built as the matrix ``A`` from
@@ -41,39 +40,33 @@ or a whole-step modifier's `Step()`, built as the matrix ``A`` from
 ``A x`` at `rtol = 1e-8`, at the given time and at a later one, and a
 modifier's step leaves its state as it was; it passes any other type and
 role, and fails a declared modifier that is not a whole-step one.
-The optional `pointwise` component checks that a pointwise modifier's
-step on the whole vectors equals its step on a one-entry view of each
-stratum,
-
-```math
-M(v, s, t)_i = M_i(v_i, s_i, t), \\qquad i = 1, \\dots, S,
-```
-
-where ``M`` is the modifier, ``v`` and ``s`` its value and state vectors at
-time ``t`` and ``S`` the number of strata.
-It passes any other modifier.
-The optional `blocks` component checks the same for a blockwise modifier
-([`ComposableRecurrences.blocks`](@ref)), group by group, and passes any
-other modifier.
 The optional `nstate` component checks the state length against
 [`ComposableRecurrences.nstate`](@ref).
 The optional `stateless` component checks that a modifier declared
 [`ComposableRecurrences.isstateless`](@ref) leaves its state as it was in
 `Step()`, and passes any other modifier and role.
-The optional `pullback` component checks a `pullback!` for a modifier's or
-a depletion form's `Step()`, or a coupling's `Pressure()`, against the
-Jacobian ``J`` of `forward!` from `ForwardDiff`: for a fixed cotangent
-``\\bar o`` of the outputs it compares the cotangents of the type's float
-parameters and the role's inputs with ``J^\\top \\bar o`` at
-`rtol = 1e-8`.
-It passes any other role and a type without a `pullback!`.
+The optional `pullback` component checks the pullback of a modifier's or a
+depletion form's `Step()`, or a coupling's `Pressure()`, against the
+Jacobian ``J`` of the forward step from `ForwardDiff`: for a fixed
+cotangent ``\\bar o`` of the outputs it compares the cotangents of the
+type's float parameters ``\\theta`` and the role's inputs ``u``,
+
+```math
+(\\bar\\theta, \\bar u) = J^\\top \\bar o, \\qquad
+J = \\frac{\\partial o}{\\partial (\\theta, u)},
+```
+
+at `rtol = 1e-8`.
+It passes any other role and a type the rule does not take.
 
 The optional `step` component checks a modifier or depletion form written
 as a pure [`ComposableRecurrences.step`](@ref), at each stratum or group of
-its `Step()` arguments: the step's result type is inferred from its
-arguments, the step reads its float parameters from `θ` and not from the
+its `Step()` arguments: each of its `step`, `init`, `step_pullback` and
+`trace` methods takes its arguments after the modifier untyped, as a typed
+method is not found; the step's result type is inferred from its
+arguments; the step reads its float parameters from `θ` and not from the
 type's own fields (its result is unchanged when those fields change and
-`θ` is held), and a [`ComposableRecurrences.step_pullback`](@ref) gives the
+`θ` is held); and a [`ComposableRecurrences.step_pullback`](@ref) gives the
 cotangents of the local forward-mode derivative at `rtol = 1e-8`, with no
 cotangent left out for a parameter the step depends on.
 It passes any other type and role.
@@ -81,6 +74,11 @@ It passes any other type and role.
 Test objects are `Arguments(; piece, role, args)`, with `kwargs` for `Run()`
 and `pullback = false` for an object the `pullback` component passes
 without a check.
+The arguments are those of the role on whole vectors: `(v, s, t)` for a
+modifier's `Step()`, `(v, s, N)` with a float population `N` for a
+depletion form's, `(s, history)` for `Init()`, `(q, p, t)` for `Pressure()`
+and `(r, v, s, v′, s′, t)`, with `r` the step's column of
+[`ComposableRecurrences.ntrace`](@ref) rows, for `Trace()`.
 
 # Examples
 
@@ -102,35 +100,50 @@ function _forward_ok(op, ::Run, args, kwargs)
     y, cache = forward(op, Run(), args...; kwargs...)
     return size(y) == size(x) && first(args) == x
 end
+# A modifier's step on the whole vectors, or a depletion form's draw at each
+# entry, told from a modifier's step by a float population where a modifier
+# takes an integer time.
+function _run_step!(m, v, s, x)
+    _draws_from(m, x) || return _stage!(m, v, s, x)
+    for k in eachindex(v, s)
+        v[k], s[k] = _draw(m, v[k], s[k], x)
+    end
+    return nothing
+end
+_draws_from(m, x) = x isa AbstractFloat
 function _forward_ok(m, ::Step, args, kwargs)
     v, s = float(copy(args[1])), float(copy(args[2]))
-    out = forward!(m, Step(), v, s, args[3:end]...)
+    out = _forward_step!(m, v, s, args[3])
     return out === nothing && length(v) == length(args[1]) &&
         length(s) == length(args[2])
 end
+# A whole-step modifier's own `forward!`, called directly so that a value
+# it returns fails the check.
+function _forward_step!(m, v, s, x)
+    direct = !_draws_from(m, x) && _whole_step(m) && _has_whole_step(m)
+    return direct ? forward!(m, Step(), v, s, x) : _run_step!(m, v, s, x)
+end
 function _forward_ok(m, ::Init, args, kwargs)
     s = float(copy(args[1]))
-    return forward!(m, Init(), s, args[2]) === nothing && all(isfinite, s)
+    return _init!(m, s, args[2], 1) === nothing && all(isfinite, s)
 end
 function _forward_ok(C, ::Pressure, args, kwargs)
     q, p = float(copy(args[1])), copy(args[2])
     out = forward!(C, Pressure(), q, p, args[3])
     return out === nothing && p == args[2] && all(isfinite, q)
 end
-# A trace writes into `r` (a vector, a tuple of vectors, or a group's
-# one-entry values) and leaves the step's values and state as they were.
+# A trace writes the step's column `r` and leaves the step's values and
+# state as they were.
 function _forward_ok(m, ::Trace, args, kwargs)
-    r, ins = deepcopy(args[1]), _snapshot(args[2:end])
-    out = forward!(m, Trace(), r, args[2:end]...)
-    return out === nothing && _snapshot(args[2:end]) == ins && _finite(r)
+    r, ins = float(copy(args[1])), map(_snapshot, args[2:end])
+    direct = _whole_step(m) && _has_whole_trace(m)
+    out = direct ? forward!(m, Trace(), r, args[2:end]...) :
+        _trace!(r, m, args[2:end]...)
+    return out === nothing && map(_snapshot, args[2:end]) == ins &&
+        all(isfinite, r)
 end
-_snapshot(x::Tuple) = map(_snapshot, x)
-_snapshot(x::Ref) = x[]
 _snapshot(x::AbstractArray) = copy(x)
 _snapshot(x) = x
-_finite(x::Tuple) = all(_finite, x)
-_finite(x::Ref) = isfinite(x[])
-_finite(x::AbstractArray) = all(isfinite, x)
 
 # == The linear component ==
 
@@ -152,55 +165,11 @@ function _linear_ok(m, ::Step, args)
     A = _step_matrix(m, length(v))
     s = float(copy(args[2]))
     v′, s′, v″ = copy(v), copy(s), copy(v)
-    forward!(m, Step(), v′, s′, args[3])
-    forward!(m, Step(), v″, copy(s), args[3] + 7)
+    _stage!(m, v′, s′, args[3])
+    _stage!(m, v″, copy(s), args[3] + 7)
     return isapprox(v′, A * v; rtol = 1.0e-8) && v″ == v′ && s′ == s
 end
 _linear_probe(x) = [float(eltype(x))(1 + sin(3k)) for k in eachindex(x)]
-
-# == The pointwise component ==
-
-# A pointwise modifier's Step on the whole vectors matches its Step on each
-# stratum's one-entry view.
-_pointwise_ok(piece, role, args) = true
-function _pointwise_ok(m, ::Step, args)
-    _strata_loop(m) || return true
-    v, s = float(copy(args[1])), float(copy(args[2]))
-    t = args[3]
-    # A step that broadcasts against a length-S field cannot run on one
-    # stratum's view, which fails the check rather than the call.
-    pairs = try
-        [_step(m, v[k], s[k], t, k) for k in eachindex(v)]
-    catch e
-        e isa DimensionMismatch || rethrow()
-        return false
-    end
-    forward!(m, Step(), v, s, t)
-    return v ≈ first.(pairs) && s ≈ last.(pairs)
-end
-
-# == The blocks component ==
-
-# A blockwise modifier's vector Step matches its group Step on each group.
-_blocks_ok(piece, role, args) = true
-_blocks_ok(m, ::Step, args) = _groups_ok(_blocks(m), m, args)
-_groups_ok(::Nothing, m, args) = true
-function _groups_ok(::Val{B}, m, args) where {B}
-    nv, ns = B
-    v, s = float(copy(args[1])), float(copy(args[2]))
-    t = args[3]
-    G = length(v) ÷ nv
-    groups = map(1:G) do g
-        vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
-        _block_step(m, vg, sg, t, g)
-    end
-    forward!(m, Step(), v, s, t)
-    return all(1:G) do g
-        v′, s′ = groups[g]
-        all(i -> v[(i - 1) * G + g] ≈ v′[i], 1:nv) &&
-            all(j -> s[(j - 1) * G + g] ≈ s′[j], 1:ns)
-    end
-end
 
 # == The nstate component ==
 
@@ -211,7 +180,7 @@ function _nstate_ok(m, ::Init, args)
     n = nstate(m, _nstrata(args[2]))
     s = float(copy(args[1]))
     length(s) == n || return false
-    forward!(m, Init(), s, args[2])
+    _init!(m, s, args[2], 1)
     return length(s) == n
 end
 function _nstate_ok(m, ::Step, args)
@@ -219,8 +188,9 @@ function _nstate_ok(m, ::Step, args)
     S = length(v)
     n = nstate(m, S)
     length(s) == n || return false
-    forward!(m, Step(), v, s, args[3:end]...)
-    return length(s) == n && (blocks(m) !== (1, 1) || n == S)
+    blocks(m) === (1, 1) && n != S && return false
+    _run_step!(m, v, s, args[3])
+    return length(s) == n
 end
 
 # == The stateless component ==
@@ -232,7 +202,7 @@ function _stateless_ok(m, ::Step, args)
     isstateless(m) || return true
     v, s = float(copy(args[1])), float(copy(args[2]))
     s0 = copy(s)
-    forward!(m, Step(), v, s, args[3:end]...)
+    _stage!(m, v, s, args[3])
     return isequal(s, s0)
 end
 
@@ -242,10 +212,20 @@ end
 # type infers, and a `step_pullback` agrees with the local derivative.
 _step_ok(piece, role, args) = true
 function _step_ok(m, ::Step, args::Tuple{Any, Any, Any})
+    _untyped_ok(m) || return false
     _canonical(m) || return true
     v, s, t = float(copy(args[1])), float(copy(args[2])), args[3]
-    args[3] isa AbstractFloat && return _form_step_ok(m, v, s, t)
+    _draws_from(m, t) && return _form_step_ok(m, v, s, t)
     return _units_ok(_blocks(m), m, v, s, t)
+end
+# Each method of the pure step's functions for the type takes its arguments
+# after the modifier untyped: a typed one is not found, so is not called.
+function _untyped_ok(m)
+    T = typeof(m)
+    return !_typed_method(step, Tuple{T, Any, Any, Any}) &&
+        !_typed_method(init, Tuple{T, Any, Any}) &&
+        !_typed_method(step_pullback, Tuple{T, Any, Any, Any, Any, Any}) &&
+        !_typed_method(trace, Tuple{T, Any, Any, Any, Any, Any})
 end
 function _units_ok(::Nothing, m, v, s, t)
     w = _probe_cotangent(2 * length(v))
@@ -335,12 +315,16 @@ end
 # == The pullback component ==
 
 _checks_pullback(a) = !haskey(a, :pullback) || a.pullback
-# A blockwise group step on tuples passes: the vector step's check covers it.
 _pullback_ok(piece, role, args) = true
 function _pullback_ok(x, role::Union{Step, Pressure}, args)
-    uses_adjoint(x, role) || return true
-    first(args) isa AbstractVector || return true
+    _checked_adjoint(x, role, args) || return true
     return _pullback_matches(x, role, args)
+end
+# A depletion form's draw is checked when the rule takes its pure step.
+_checked_adjoint(x, role, args) = uses_adjoint(x, role)
+function _checked_adjoint(x, ::Step, args)
+    _draws_from(x, args[3]) && return _form_adjoint(x)
+    return uses_adjoint(x, Step())
 end
 # A modifier's step, with the pullback the rule calls on the whole vectors.
 function _pullback_matches(m, ::Step, args::Tuple{Any, Any, Any})
@@ -348,7 +332,7 @@ function _pullback_matches(m, ::Step, args::Tuple{Any, Any, Any})
     P, nv = _nparams(m), length(v)
     J = _check_jacobian([_params(m); v; s]) do z
         vz, sz = z[(P + 1):(P + nv)], z[(P + nv + 1):end]
-        forward!(_rebuild(m, view(z, 1:P)), Step(), vz, sz, t)
+        _stage!(_rebuild(m, view(z, 1:P)), vz, sz, t)
         return [vz; sz]
     end
     w = _probe_cotangent(nv + length(s))
@@ -356,8 +340,7 @@ function _pullback_matches(m, ::Step, args::Tuple{Any, Any, Any})
     _vector_pullback!(grads, m, v, s, t)
     return _close(J, w, [_mirror_params(grads.piece, m); grads.v; grads.s])
 end
-# A depletion form's draw, told from a modifier's step by a float `N` where a
-# modifier takes an integer time. The cotangent of `N` arrives indexed as `v`.
+# A depletion form's draw, with the cotangent of `N` summed over the entries.
 function _pullback_matches(f, ::Step, args::Tuple{Any, Any, AbstractFloat})
     return _form_pullback_matches(f, args)
 end
@@ -413,8 +396,13 @@ end
 _zero_mirror(x::Diagonal{<:AbstractFloat}) = (; diag = zero(x.diag))
 _zero_mirror(::_Leafless) = nothing
 _zero_mirror(x::Union{Tuple, NamedTuple}) = map(_zero_mirror, x)
-function _zero_mirror(x)
-    isstructtype(typeof(x)) || return nothing
-    names = fieldnames(typeof(x))
-    return NamedTuple{names}(map(n -> _zero_mirror(getfield(x, n)), names))
+# Unrolled field by field, so the mirror's type is inferred as concrete, as
+# an AD backend's is. Julia counts a NamedTuple type with an abstract field
+# tuple as free of mutable fields, so a write through a `Ref` held in a
+# mirror of such a type can be removed as dead code.
+@generated function _zero_mirror(x)
+    isstructtype(x) || return :(nothing)
+    names = fieldnames(x)
+    vals = map(n -> :(_zero_mirror(getfield(x, $(QuoteNode(n))))), names)
+    return :(NamedTuple{$names}(($(vals...),)))
 end

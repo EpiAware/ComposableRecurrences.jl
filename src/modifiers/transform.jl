@@ -158,16 +158,8 @@ _probe(::Nothing) = (0.0,)
 _probe(θ::Union{Tuple, NamedTuple}) = (0.0, map(_ -> 0.0, θ))
 _probe(θ) = (0.0, 0.0)
 
-_theta_pairs(::Nothing) = ()
-_theta_pairs(θ::Union{Tuple, NamedTuple}) = map(x -> :θ => x, Tuple(θ))
-_theta_pairs(θ) = (:θ => θ,)
 
-# == Init and Step ==
-
-function forward!(m::Transform, ::Init, s, history)
-    return _zero_state!(s, _theta_pairs(m.θ)...)
-end
-pullback!(grads, ::Transform, ::Init, s, history) = nothing
+# == Step ==
 
 _call(f, v, ::Nothing) = f(v)
 _call(f, v, θ) = f(v, θ)
@@ -244,7 +236,7 @@ end
 _restructure(::Tuple, x) = x
 _restructure(::NamedTuple{K}, x) where {K} = NamedTuple{K}(x)
 
-@implements PieceInterface{(:pointwise, :nstate, :pullback)} Transform [
+@implements PieceInterface{(:nstate, :pullback, :step)} Transform [
     Arguments(;
         piece = Transform(
             (v, θ) -> θ.a * v + θ.b, (; a = PerStratum([0.5, 2.0]), b = 0.1)

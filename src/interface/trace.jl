@@ -26,35 +26,32 @@ without a draw it records the amount each flow moves, a row per flow over
 the groups, by name when every flow is named.
 [`ComposableRecurrences.Redistribute`](@ref) records its arrivals, its
 state.
-A modifier records its trace with
-`forward!(m, Trace(), r, v, s, v′, s′, t)`, writing into `r`, which takes
-the shape of `v` for its kind of step:
-for a pointwise modifier ([`ComposableRecurrences.ispointwise`](@ref)) a
-tuple of vectors, one per trace value, indexed by stratum as `v` is, their
-`k`th entries filling row `(j - 1) * S + k`;
-for a blockwise modifier ([`ComposableRecurrences.blocks`](@ref)), as
-`forward!(m, Trace(), r, v, s, v′, s′, t, g)` for group `g`, a tuple of
-one-entry views filling rows `(j - 1) * G + g` for ``G`` groups, with
-`v`, `s`, `v′` and `s′` tuples of one-entry views;
-for any other modifier the step's column of
-[`ComposableRecurrences.ntrace`](@ref) rows.
-Its pullback, `pullback!(grads, m, Trace(), v, s, t)` (with `g` for a
-group), is given `grads = (; piece, trace, v, s, v′, s′)`: `trace` holds
-the cotangent of `r`, in its shape, and the pullback adds the cotangents
-of the step's inputs and outputs into `v`, `s`, `v′` and `s′` and those of
-the modifier's parameters into `piece`.
+A pointwise or blockwise modifier records a trace of its own with a
+[`ComposableRecurrences.trace`](@ref) method, a pure function of one
+stratum's, or one group's, values and state before and after the step.
+A whole-step modifier ([`ComposableRecurrences.blocks`](@ref) `nothing`)
+records one with `forward!(m, Trace(), r, v, s, v′, s′, t)`, writing the
+step's column `r` of [`ComposableRecurrences.ntrace`](@ref) rows.
+Its pullback, `pullback!(grads, m, Trace(), v, s, t)`, is given
+`grads = (; piece, trace, v, s, v′, s′)`: `trace` holds the cotangent of
+`r`, and the pullback adds the cotangents of the step's inputs and outputs
+into `v`, `s`, `v′` and `s′` and those of the modifier's parameters into
+`piece`.
 
 # Examples
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-r = ([0.0], [0.0], [0.0])
-CR.forward!(CR.Depletion(100.0), CR.Trace(), r, [2.0], [80.0], [1.6], [78.4], 1)
-r
+r = Recurrence([0.5, 0.5]; modifiers = (CR.Depletion(100.0),))
+run = r(1.2; history = ones(2), stop = 2, record = CR.Trace())
+round.(only(run.trace); digits = 3)
 
 # output
 
-([78.4], [1.6], [0.3999999999999999])
+3×2 Matrix{Float64}:
+ 98.807  97.516
+  1.193   1.291
+  0.007   0.024
 ```
 """
 struct Trace end
@@ -137,26 +134,146 @@ function _named_rows(rows::NamedTuple{N}, x) where {N}
 end
 _rows(x, a, b) = view(x, size(x, 1) == 0 ? (1:0) : (a:b), :)
 
-# By default the trace is the state after the step.
-function forward!(m, ::Trace, r, v, s, v′, s′, t)
-    _copy_trace!(r, s′)
-    return nothing
+@doc raw"""
+Return the values modifier `m` records at one stratum and step, as a tuple,
+from its parameters `θ`, the value and state before the step, `v` and `s`,
+and after it, `v′` and `s′`.
+
+For a modifier with a [`ComposableRecurrences.step`](@ref) method it is the
+map ``R_M`` of the [trace](@ref ComposableRecurrences.Trace) at stratum
+``i`` and absolute time ``t``,
+
+```math
+r_{t,i} = R_M\big(\theta_{t,i},\ v_{t,i},\ s_{t-1,i},\ v'_{t,i},\ s_{t,i}\big),
+```
+
+a tuple of ``n`` numbers, with
+[`ComposableRecurrences.ntrace`](@ref) `(m, S)` declared as ``n S``.
+A blockwise modifier gets the tuples of its group's values and state
+entries, and `ntrace(m, S)` is ``n`` per group.
+Without a method the modifier records its state after the step.
+The method takes its arguments after the modifier untyped, allocates
+nothing and writes nothing, as `step` does.
+The reverse pass differentiates it with one forward-mode pass over
+`(v, s, v′, s′, θ)`.
+
+# Arguments
+- `m`: the modifier.
+- `θ`: its parameters at this stratum, or group, and time.
+- `v`, `s`: the value and state before the step.
+- `v′`, `s′`: the value and state after it.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Smooth{A}
+    a::A
 end
-function forward!(
-        m, ::Trace, r::Tuple, v::Tuple, s::Tuple, v′::Tuple, s′::Tuple, t, g
+CR.init(::Smooth, θ, history) = last(history)
+function CR.step(::Smooth, θ, v, s)
+    s′ = θ.a * s + (1 - θ.a) * v
+    return s′, s′
+end
+CR.ntrace(::Smooth, S) = 2S
+CR.trace(::Smooth, θ, v, s, v′, s′) = (s′, v - s′)
+r = Recurrence([0.5, 0.5]; modifiers = (Smooth(0.5),))
+run = r(2.0; history = [1.0, 2.0], stop = 3, record = CR.Trace())
+only(run.trace)
+
+# output
+
+2×3 Matrix{Float64}:
+ 2.5  3.5  4.75
+ 0.5  1.0  1.25
+```
+"""
+function trace end
+# The placeholder's, so the method table is not empty (see `_NoModifier`).
+trace(::_NoModifier, θ, v, s, v′, s′) = ()
+
+# == The trace of one stratum or group ==
+
+# The values a pointwise modifier records at stratum `k`, or a blockwise one
+# at group `k`, as a tuple: its `trace`, or its state after the step. A
+# built-in whose parameters are not its fields has its own methods.
+Base.@propagate_inbounds function _unit_trace(m, v, s, v′, s′, t, k)
+    _has_trace(m) || return _state_trace(s′)
+    return @inline trace(m, _theta(m, k, t), v, s, v′, s′)
+end
+@inline _state_trace(s′::Tuple) = s′
+@inline _state_trace(s′) = (s′,)
+
+# The cotangents `(v̄, s̄, v̄′, s̄′)` the trace's cotangent `r̄`, a tuple, adds
+# to those of the step's inputs and outputs, with the parameters' added
+# into the mirror `m̄`. The step runs again for its outputs.
+Base.@propagate_inbounds function _unit_trace_back(m̄, m, r̄, v, s, t, k)
+    _has_trace(m) || return _state_trace_back(r̄, v, s)
+    θ = _theta(m, k, t)
+    v′, s′ = @inline step(m, θ, v, s)
+    v̄, s̄, v̄′, s̄′, θ̄ = _trace_grads(m, θ, v, s, v′, s′, r̄, _active(m̄, m))
+    _add_theta!(m̄, m, θ̄, k, t)
+    return v̄, s̄, v̄′, s̄′
+end
+# The state's own cotangent is the trace's; a group's is the tuple, and a
+# stratum's its one entry.
+@inline function _state_trace_back(r̄::Tuple, v, s)
+    z = zero(first(r̄))
+    return _zeros_like(v, z), _zeros_like(s, z), _zeros_like(v, z),
+        _shaped_like(s, r̄)
+end
+@inline _zeros_like(x::Tuple, z) = map(_ -> z, x)
+@inline _zeros_like(x, z) = z
+@inline _shaped_like(s::Tuple, r̄) = r̄
+@inline _shaped_like(s, r̄) = only(r̄)
+@inline function _trace_grads(m, θ, v, s, v′, s′, r̄, ::Val{true})
+    f = @inline z -> @inline trace(m, z[5], z[1], z[2], z[3], z[4])
+    return _dual_back(f, (v, s, v′, s′, θ), r̄)
+end
+@inline function _trace_grads(m, θ, v, s, v′, s′, r̄, ::Val{false})
+    f = @inline z -> @inline trace(m, θ, z[1], z[2], z[3], z[4])
+    v̄, s̄, v̄′, s̄′ = _dual_back(f, (v, s, v′, s′), r̄)
+    return v̄, s̄, v̄′, s̄′, (;)
+end
+
+# The values a unit records, checked against the `n` its `ntrace` declares.
+@inline _trace_values(m, r::NTuple{n, Any}, ::Val{n}) where {n} = r
+@noinline function _trace_values(m, r, ::Val{n}) where {n}
+    throw(
+        ArgumentError(
+            "the trace of $(nameof(typeof(m))) is $(_describe(r)); " *
+                "ntrace declares a tuple of $n values per stratum or group"
+        )
     )
-    foreach((x, y) -> x[] = y[], r, s′)
+end
+
+# == The trace of a step ==
+
+# A whole-step modifier's own trace, read from the method tables as its
+# step is (`_has_whole_step`).
+function _has_whole_trace(m)
+    sig = Tuple{
+        typeof(forward!), typeof(m), Trace, Any, Any, Any, Any, Any, Any,
+    }
+    return Core._hasmethod(sig)
+end
+
+# A modifier's trace at one step into its column `col`: per stratum, per
+# group, or a whole-step modifier's own `forward!`, which defaults to its
+# state after the step. A modifier whose state never changes records nothing.
+function _trace!(col, m, v, s, v′, s′, t)
+    isstateless(m) && return nothing
+    _whole_step(m) && return _whole_trace!(col, m, v, s, v′, s′, t)
+    B = _blocks(m)
+    G = _trace_groups(B, length(v))
+    _each!(_trace_body!, Serial(), v, G, G, col, m, v, s, v′, s′, t, B, G)
     return nothing
 end
-function pullback!(grads, m, ::Trace, v, s, t)
-    _add_trace!(grads.s′, grads.trace)
+function _whole_trace!(col, m, v, s, v′, s′, t)
+    _has_whole_trace(m) || return _copy_trace!(col, s′)
+    _written(m, forward!(m, Trace(), col, v, s, v′, s′, t))
     return nothing
 end
-function pullback!(grads, m, ::Trace, v::Tuple, s::Tuple, t, g)
-    foreach((x̄, r̄) -> x̄[] += r̄[], grads.s′, grads.trace)
-    return nothing
-end
-_copy_trace!(r::Tuple, s′) = _copy_trace!(first(r), s′)
 function _copy_trace!(r::AbstractVector, s′)
     length(r) == length(s′) || throw(
         DimensionMismatch("trace has $(length(r)) entries, state $(length(s′))")
@@ -164,7 +281,7 @@ function _copy_trace!(r::AbstractVector, s′)
     copyto!(r, s′)
     return nothing
 end
-_add_trace!(s̄′, r̄::Tuple) = _add_trace!(s̄′, first(r̄))
+# A trace's cotangent added into that of the state it copies.
 function _add_trace!(s̄′, r̄::AbstractVector)
     _on_gpu(s̄′) && return (s̄′ .+= r̄; nothing)
     for k in eachindex(s̄′, r̄)
@@ -172,89 +289,21 @@ function _add_trace!(s̄′, r̄::AbstractVector)
     end
     return nothing
 end
-
-# A modifier's trace at one step into its column `col`.
-_trace!(col, m, v, s, v′, s′, t) = _trace!(_blocks(m), col, m, v, s, v′, s′, t)
-function _trace!(::Nothing, col, m, v, s, v′, s′, t)
-    _on_gpu(v) && _strata_loop(m) &&
-        return _device_traces!(nothing, col, m, v, s, v′, s′, t)
-    r = _strata_loop(m) ? _trace_series(col, Val(ntrace(m, 1)), length(v)) : col
-    _written(m, forward!(m, Trace(), r, v, s, v′, s′, t))
-    return nothing
-end
-# A blockwise modifier's trace, one group at a time on one-entry views.
-function _trace!(::Val{B}, col, m, v, s, v′, s′, t) where {B}
-    _on_gpu(v) && return _device_traces!(Val(B), col, m, v, s, v′, s′, t)
-    G = _ngroups(Val(B), length(v))
-    for g in 1:G
-        _group_trace!(m, Val(B), col, v, s, v′, s′, t, G, g)
-    end
-    return nothing
-end
-# A function barrier, so each group's views and step specialise on `B`.
-function _group_trace!(m, ::Val{B}, col, v, s, v′, s′, t, G, g) where {B}
-    nv, ns = B
-    r = _group_views(col, Val(ntrace(m, nv)), G, g)
-    _written(
-        m, forward!(
-            m, Trace(), r, _group_views(v, Val(nv), G, g),
-            _group_views(s, Val(ns), G, g), _group_views(v′, Val(nv), G, g),
-            _group_views(s′, Val(ns), G, g), t, g
-        )
-    )
-    return nothing
-end
-# The `n` series of a column, the `j`th in rows `(j - 1) * S + 1` to
-# `j * S`, and a group's one-entry views of them.
-function _trace_series(col, ::Val{n}, S) where {n}
-    return ntuple(j -> view(col, ((j - 1) * S + 1):(j * S)), Val(n))
-end
-function _group_views(x, ::Val{n}, G, g) where {n}
-    return ntuple(j -> _At(x, (j - 1) * G + g), Val(n))
-end
-
-# == On a device ==
-
-# On a device each stratum's trace of a pointwise modifier (`B` nothing), or
-# each group's of a blockwise one, is one index of a kernel, on one-entry
-# views of local slots as its step runs, and writes only its own rows of the
-# column.
-function _device_traces!(B, col, m, v, s, v′, s′, t)
-    G = _trace_groups(B, length(v))
-    _each!(_trace_body!, Serial(), v, G, G, col, m, v, s, v′, s′, t, B, G)
-    return nothing
-end
 _trace_groups(::Nothing, S) = S
 _trace_groups(::Val{B}, S) where {B} = _ngroups(Val(B), S)
 _trace_shape(::Nothing) = (1, 1)
 _trace_shape(::Val{B}) where {B} = B
+# Stratum or group `g`'s trace, written into its own rows of the column:
+# value `j` in row `(j - 1) * G + g`.
 function _trace_body!(g, col, m, v, s, v′, s′, t, B, G)
-    _slot_trace!(m, B, col, v, s, v′, s′, t, G, g)
-    return nothing
-end
-# A pointwise modifier's trace takes its vector arguments as one-entry views;
-# a blockwise one's takes tuples of them and the group.
-@inline function _slot_trace!(m, B, col, v, s, v′, s′, t, G, g)
     nv, ns = _trace_shape(B)
-    T = eltype(col)
-    r = ntuple(_ -> Ref(zero(T)), Val(ntrace(m, nv)))
-    slots(x, n) = _group_slots(y -> _slot(m, y), x, n, G, g)
-    args = (
-        slots(v, Val(nv)), slots(s, Val(ns)), slots(v′, Val(nv)),
-        slots(s′, Val(ns)),
+    r = @inline _unit_trace(
+        m, _unit_of(B, v, Val(nv), G, g), _unit_of(B, s, Val(ns), G, g),
+        _unit_of(B, v′, Val(nv), G, g), _unit_of(B, s′, Val(ns), G, g), t, g
     )
-    _written(m, @inline _slot_forward!(B, m, map(x -> _At(x, g), r), args, t, g))
-    _scatter!(col, map(getindex, r), G, g)
+    _scatter!(col, _trace_values(m, r, Val(ntrace(m, nv))), G, g)
     return nothing
 end
-# Group `g`'s entries of `x` as one-entry views of local slots that `slot`
-# makes from each value.
-@inline function _group_slots(slot, x, n, G, g)
-    return map(y -> _At(slot(y), g), _gather(x, n, G, g))
-end
-@inline function _slot_forward!(::Nothing, m, r, args, t, g)
-    return @inline forward!(m, Trace(), r, map(only, args)..., t)
-end
-@inline function _slot_forward!(::Val, m, r, args, t, g)
-    return @inline forward!(m, Trace(), r, args..., t, g)
-end
+# Stratum `g`'s entry of `x`, or group `g`'s entries as a tuple.
+Base.@propagate_inbounds _unit_of(::Nothing, x, n, G, g) = x[g]
+Base.@propagate_inbounds _unit_of(::Val, x, n, G, g) = _gather(x, n, G, g)
