@@ -1,0 +1,295 @@
+# schema=1
+# timestamp=2026-12-01T21:35:29Z
+# git_sha=48745751731cd9a0ab0e51f0a16656c120896b14
+# commit_date=2026-12-01T20:57:13Z
+# label=Record the comparison of the redesign with the earlier main and its figures
+# dirty=false
+# machine=intel-r-xeon-r-processor-2-10ghz-4t
+# cpu=Intel(R) Xeon(R) Processor @ 2.10GHz
+# cpu_threads=4
+# memory_gb=13
+# os=Linux
+# arch=x86_64
+# julia=1.13.4
+# julia_threads=1
+# blas=libopenblas64_.so
+# blas_threads=1
+# tier=ci
+# targets=primal,ForwardDiff,Mooncake reverse,Mooncake forward,Enzyme reverse
+# repeats=2
+# seconds=1
+# Mooncake=0.5.74
+# Enzyme=0.13.221
+# ForwardDiff=1.5.0
+# DifferentiationInterface=0.7.22
+repeat	case	size	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr
+1	overview	T200_L20_S3	Enzyme reverse	rule	ok	47916.0	83437.0	88	72704	96.99	1.1598309323050322e-15
+1	overview	T200_L20_S3	Enzyme reverse	NoAdjoint	ok	139466.0	161430.0	86	115056	20.26	5.476979402551542e-16
+1	overview	T200_L20_S3	Enzyme reverse	loop	ok	102685.0	112307.5	42	73056	1.56	8.054381474340674e-16
+1	overview	T200_L20_S3	Enzyme reverse	copy loop	error: IllegalTypeAnalysisException: Enzyme compilation failed due to illegal type analysis. This usually indicates the use of a Union type, which is not ful						
+1	overview	T200_L20_S3	Enzyme reverse	accumulate	error: IllegalTypeAnalysisException: Enzyme compilation failed due to illegal type analysis. This usually indicates the use of a Union type, which is not ful						
+1	overview	T200_L20_S3	Enzyme reverse	handrule	skipped: same as loop arm						
+1	renewal	T200_L20_S1	Enzyme reverse	rule	ok	8399.0	9589.0	29	18544	5.02	7.084887442556494e-16
+1	renewal	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	13576.0	14871.0	29	11872	3.17	9.91884241957909e-16
+1	strata_mixing	T200_L20_S5	Enzyme reverse	rule	ok	73371.0	108326.5	80	131192	6.41	1.2708392984310376e-14
+1	strata_mixing	T200_L20_S5	Enzyme reverse	NoAdjoint	ok	279680.0	377764.5	472	194432	5.12	7.944301490926638e-15
+1	strata_mixing	T200_L20_S5	Enzyme reverse	loop	ok	312099.0	376858.0	49	319168	1.62	4.7796502507102685e-15
+1	strata_mixing	T200_L20_S5	Enzyme reverse	accumulate	ok	1.899584e6	2.490399e6	10877	1925216	4.5	4.5991686657225094e-15
+1	bvd_renewal_call	T200_L20_S1	Enzyme reverse	rule	ok	15808.0	18164.5	50	26952	5.46	2.1694441884158506e-15
+1	bvd_renewal_call	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	22432.0	23588.5	44	16736	4.84	1.5211532492993952e-15
+1	bvd_renewal_call	T200_L20_S1	Enzyme reverse	loop	ok	26823.0	29826.5	40	20368	1.47	1.6270831413118872e-15
+1	bvd_renewal_call	T200_L20_S1	Enzyme reverse	handrule	skipped: same as loop arm						
+1	delay_fixed	T200_L20_S1	Enzyme reverse	rule	ok	3213.0	4101.5	22	14368	4.28	4.192067219156156e-16
+1	delay_fixed	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	19136.0	23702.0	67	14208	6.87	5.589422958874875e-16
+1	delay_fixed	T200_L20_S1	Enzyme reverse	loop	ok	128650.0	195344.0	14	263232	0.51	5.589422958874875e-16
+1	delay_fixed	T200_L20_S1	Enzyme reverse	accumulate	ok	63882.0	115143.0	1431	220800	1.46	5.589422958874875e-16
+1	random_walk	T30_L1_S1	Enzyme reverse	rule	ok	181.0	208.5	7	1200	5.15	1.9901617000276991e-16
+1	random_walk	T30_L1_S1	Enzyme reverse	NoAdjoint	ok	248.0	284.0	6	1152	3.12	1.9901617000276991e-16
+1	random_walk	T30_L1_S1	Enzyme reverse	loop	ok	220.0	394.5	8	1696	0.28	1.9901617000276991e-16
+1	random_walk	T30_L1_S1	Enzyme reverse	accumulate	ok	235.0	594.0	13	2336	0.41	1.9901617000276991e-16
+1	conv_fixed	T200_L20_S1	Enzyme reverse	rule	ok	3039.0	3966.5	27	12944	6.54	4.3926855727354407e-16
+1	conv_fixed	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	16635.0	19943.5	41	11584	7.93	5.856914096980588e-16
+1	conv_fixed	T200_L20_S1	Enzyme reverse	loop	ok	25824.0	27394.5	20	20160	0.5	7.321142621225734e-16
+1	overview	T200_L20_S3	ForwardDiff	rule	ok	2.597831e6	4.025244e6	1050	9776400	2.15	0.0
+1	overview	T200_L20_S3	ForwardDiff	NoAdjoint	ok	3.017468e6	3.854106e6	1050	9776400	1.34	0.0
+1	overview	T200_L20_S3	ForwardDiff	loop	ok	8.200283e6	1.00134635e7	850	12850400	0.82	0.0
+1	overview	T200_L20_S3	ForwardDiff	copy loop	ok	4.9476249e7	5.4271238e7	381600	302483600	1.43	0.0
+1	overview	T200_L20_S3	ForwardDiff	accumulate	ok	6.3823172e7	9.3387781e7	401607	302523712	2.5	0.0
+1	overview	T200_L20_S3	ForwardDiff	handrule	skipped: same as loop arm						
+1	renewal	T200_L20_S1	ForwardDiff	rule	ok	402974.0	512411.5	320	1382880	1.27	0.0
+1	renewal	T200_L20_S1	ForwardDiff	NoAdjoint	ok	457678.0	523205.0	320	1382880	1.23	0.0
+1	strata_mixing	T200_L20_S5	ForwardDiff	rule	ok	1.1850054e7	1.5600049e7	2304	32424192	1.73	0.0
+1	strata_mixing	T200_L20_S5	ForwardDiff	NoAdjoint	ok	1.320242e7	1.64120885e7	2304	32424192	1.51	0.0
+1	strata_mixing	T200_L20_S5	ForwardDiff	loop	ok	3.1769263e7	3.6224922e7	1824	42091776	0.89	0.0
+1	strata_mixing	T200_L20_S5	ForwardDiff	accumulate	ok	1.65065855e8	1.92104745e8	540288	750383616	2.12	0.0
+1	bvd_renewal_call	T200_L20_S1	ForwardDiff	rule	ok	840608.0	934878.0	462	2123264	1.04	0.0
+1	bvd_renewal_call	T200_L20_S1	ForwardDiff	NoAdjoint	ok	711437.0	929712.5	462	2123264	1.08	0.0
+1	bvd_renewal_call	T200_L20_S1	ForwardDiff	loop	ok	1.968242e6	2.4582635e6	528	2672384	0.69	0.0
+1	bvd_renewal_call	T200_L20_S1	ForwardDiff	handrule	skipped: same as loop arm						
+1	delay_fixed	T200_L20_S1	ForwardDiff	rule	ok	381869.0	582246.0	180	881120	0.75	0.0
+1	delay_fixed	T200_L20_S1	ForwardDiff	NoAdjoint	ok	390833.0	441739.5	180	881120	0.72	0.0
+1	delay_fixed	T200_L20_S1	ForwardDiff	loop	ok	327676.0	404042.0	120	834880	0.39	0.0
+1	delay_fixed	T200_L20_S1	ForwardDiff	accumulate	ok	4.757957e6	7.014609e6	20300	18363680	0.76	0.0
+1	random_walk	T30_L1_S1	ForwardDiff	rule	ok	2942.0	4487.5	18	17712	1.06	0.0
+1	random_walk	T30_L1_S1	ForwardDiff	NoAdjoint	ok	2950.0	4313.0	18	17712	1.13	0.0
+1	random_walk	T30_L1_S1	ForwardDiff	loop	ok	4198.0	6086.5	27	27336	0.34	0.0
+1	random_walk	T30_L1_S1	ForwardDiff	accumulate	ok	6155.0	9043.0	36	36192	0.46	0.0
+1	conv_fixed	T200_L20_S1	ForwardDiff	rule	ok	344063.0	397695.0	228	1231200	0.58	0.0
+1	conv_fixed	T200_L20_S1	ForwardDiff	NoAdjoint	ok	338959.0	380318.0	228	1231200	0.67	0.0
+1	conv_fixed	T200_L20_S1	ForwardDiff	loop	ok	407611.0	458291.5	228	1231200	0.4	0.0
+1	overview	T200_L20_S3	Mooncake forward	rule	ok	2.8089203e7	3.53660295e7	101428	30323168	34.34	9.423626324978388e-16
+1	overview	T200_L20_S3	Mooncake forward	NoAdjoint	ok	2.9303626e7	4.2488364e7	101434	30323360	2.74	9.423626324978388e-16
+1	overview	T200_L20_S3	Mooncake forward	loop	ok	4.8339745e7	5.0921645e7	24623	27327616	4.49	7.490574771136826e-16
+1	overview	T200_L20_S3	Mooncake forward	copy loop	ok	5.1198774e8	5.954096365e8	8687036	935834472	9.14	7.410030956393423e-16
+1	overview	T200_L20_S3	Mooncake forward	accumulate	ok	6.83359254e8	7.13224911e8	9524453	965223224	16.39	7.410030956393423e-16
+1	overview	T200_L20_S3	Mooncake forward	handrule	skipped: same as loop arm						
+1	renewal	T200_L20_S1	Mooncake forward	rule	ok	1.536857e6	2.142871e6	7215	3319872	4.56	1.133581990809039e-15
+1	renewal	T200_L20_S1	Mooncake forward	NoAdjoint	ok	1.804693e6	2.5261455e6	7218	3320000	0.92	1.133581990809039e-15
+1	strata_mixing	T200_L20_S5	Mooncake forward	rule	ok	1.432996094e9	1.432996094e9	12587014	494555880	6.43	4.879226297600066e-15
+1	strata_mixing	T200_L20_S5	Mooncake forward	NoAdjoint	ok	1.440003879e9	1.440003879e9	12588162	494739272	2.89	4.879226297600066e-15
+1	strata_mixing	T200_L20_S5	Mooncake forward	loop	ok	1.463482026e9	1.463482026e9	12570979	493071576	3.53	2.0910969846857424e-15
+1	strata_mixing	T200_L20_S5	Mooncake forward	accumulate	ok	2.622208735e9	2.622208735e9	24045252	2244342216	11.17	2.0910969846857416e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake forward	rule	ok	3.391568e6	4.433217e6	10161	4802528	2.8	1.7626734030878786e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake forward	NoAdjoint	ok	3.645971e6	4.571942e6	10164	4802688	0.92	1.7626734030878786e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake forward	loop	ok	6.040233e6	7.3525525e6	10162	5736320	1.75	1.898263664863868e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake forward	handrule	skipped: same as loop arm						
+1	delay_fixed	T200_L20_S1	Mooncake forward	rule	ok	1.282718e6	2.1186e6	6253	3219824	3.01	2.7947114794374375e-16
+1	delay_fixed	T200_L20_S1	Mooncake forward	NoAdjoint	ok	1.127876e6	1.9456925e6	6260	3220176	0.66	2.7947114794374375e-16
+1	delay_fixed	T200_L20_S1	Mooncake forward	loop	ok	2.079195e6	2.6613525e6	3368	2119456	0.83	2.7947114794374375e-16
+1	delay_fixed	T200_L20_S1	Mooncake forward	accumulate	ok	1.151617e7	2.3427985e7	392255	45490216	3.62	2.7947114794374375e-16
+1	random_walk	T30_L1_S1	Mooncake forward	rule	ok	12537.0	21273.0	442	50816	2.13	2.3218553166989823e-16
+1	random_walk	T30_L1_S1	Mooncake forward	NoAdjoint	ok	11936.0	18699.0	442	50816	1.01	2.3218553166989823e-16
+1	random_walk	T30_L1_S1	Mooncake forward	loop	ok	15148.0	26433.5	568	69968	0.84	2.6535489333702655e-16
+1	random_walk	T30_L1_S1	Mooncake forward	accumulate	ok	301426.0	357049.5	3205	253792	2.78	2.6535489333702655e-16
+1	conv_fixed	T200_L20_S1	Mooncake forward	rule	ok	1.097315e6	1.9983845e6	5733	2817904	1.47	2.928457048490294e-16
+1	conv_fixed	T200_L20_S1	Mooncake forward	NoAdjoint	ok	1.172406e6	1.7427245e6	5736	2817984	0.66	2.928457048490294e-16
+1	conv_fixed	T200_L20_S1	Mooncake forward	loop	ok	1.509914e6	2.096921e6	4852	2726336	0.74	2.928457048490294e-16
+1	overview	T200_L20_S3	Mooncake reverse	rule	ok	60186.0	70427.5	75	68008	32.68	1.1598309323050322e-15
+1	overview	T200_L20_S3	Mooncake reverse	NoAdjoint	ok	390546.0	469601.5	556	153720	32.28	7.248943326906451e-16
+1	overview	T200_L20_S3	Mooncake reverse	loop	ok	839590.0	981685.5	10837	232720	13.05	6.201873735242319e-16
+1	overview	T200_L20_S3	Mooncake reverse	copy loop	ok	2.464402e6	3.061642e6	21287	2043328	18.4	5.154804143578034e-16
+1	overview	T200_L20_S3	Mooncake reverse	accumulate	ok	2.182295e6	2.816977e6	25109	2157984	33.71	5.154804143578034e-16
+1	overview	T200_L20_S3	Mooncake reverse	handrule	ok	100156.0	117185.5	47	55408	2.93	5.476979402551548e-16
+1	renewal	T200_L20_S1	Mooncake reverse	rule	ok	13175.0	14668.5	32	18256	5.74	8.501864931067792e-16
+1	renewal	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	55096.0	56933.0	30	11792	8.17	8.501864931067792e-16
+1	strata_mixing	T200_L20_S5	Mooncake reverse	rule	ok	104486.0	123875.5	130	116264	10.85	1.2334982808473636e-14
+1	strata_mixing	T200_L20_S5	Mooncake reverse	NoAdjoint	ok	609203.0	681110.5	119	74512	6.96	7.088569837967443e-15
+1	strata_mixing	T200_L20_S5	Mooncake reverse	loop	ok	838949.0	1.152231e6	18101	393296	5.3	5.675834672718444e-15
+1	strata_mixing	T200_L20_S5	Mooncake reverse	accumulate	ok	3.140073e6	3.880276e6	14527	2232712	19.22	2.4894011722449305e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake reverse	rule	ok	22777.0	25425.5	54	31872	7.02	2.440624711967832e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	71234.0	74924.5	44	21776	6.66	1.8982636648638694e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake reverse	loop	ok	70280.0	73217.0	1634	71024	4.59	1.8092825555733745e-15
+1	bvd_renewal_call	T200_L20_S1	Mooncake reverse	handrule	ok	21741.0	23046.0	30	17760	1.82	2.711805235519812e-15
+1	delay_fixed	T200_L20_S1	Mooncake reverse	rule	ok	7856.0	8882.0	22	14256	3.78	4.192067219156156e-16
+1	delay_fixed	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	33386.0	36280.0	236	51696	6.67	2.7947114794374375e-16
+1	delay_fixed	T200_L20_S1	Mooncake reverse	loop	ok	58606.0	66229.5	10	6736	1.48	5.589422958874875e-16
+1	delay_fixed	T200_L20_S1	Mooncake reverse	accumulate	ok	143558.0	271231.5	4643	459400	9.16	5.589422958874875e-16
+1	random_walk	T30_L1_S1	Mooncake reverse	rule	ok	923.0	1105.0	12	1600	5.26	1.9901617000276991e-16
+1	random_walk	T30_L1_S1	Mooncake reverse	NoAdjoint	ok	1578.0	1671.5	10	1296	4.4	1.9901617000276991e-16
+1	random_walk	T30_L1_S1	Mooncake reverse	loop	ok	1515.0	2063.5	17	2720	1.45	1.9901617000276991e-16
+1	random_walk	T30_L1_S1	Mooncake reverse	accumulate	ok	5729.0	6841.0	122	6384	6.43	1.9901617000276991e-16
+1	conv_fixed	T200_L20_S1	Mooncake reverse	rule	ok	7344.0	8673.5	34	17136	2.58	4.3926855727354407e-16
+1	conv_fixed	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	30835.0	45324.0	382	59248	5.12	2.928457048490294e-16
+1	conv_fixed	T200_L20_S1	Mooncake reverse	loop	ok	53145.0	55005.5	24	15984	1.67	7.321142621225734e-16
+1	overview	T200_L20_S3	primal	rule	ok	25546.0	30527.0	22	20624	0.0	
+1	overview	T200_L20_S3	primal	NoAdjoint	skipped: same as rule arm						
+1	overview	T200_L20_S3	primal	loop	ok	26108.0	27644.0	17	20272	0.0	
+1	overview	T200_L20_S3	primal	copy loop	ok	121723.0	156566.0	6830	779928	0.0	
+1	overview	T200_L20_S3	primal	accumulate	ok	162044.0	199964.0	7232	791896	0.42	
+1	overview	T200_L20_S3	primal	handrule	skipped: same as loop arm						
+1	renewal	T200_L20_S1	primal	rule	ok	2713.0	3078.0	11	5664	0.0	
+1	renewal	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+1	strata_mixing	T200_L20_S5	primal	rule	ok	24956.0	29860.0	23	34704	0.0	
+1	strata_mixing	T200_L20_S5	primal	NoAdjoint	skipped: same as rule arm						
+1	strata_mixing	T200_L20_S5	primal	loop	ok	38978.0	42532.0	18	34320	0.0	
+1	strata_mixing	T200_L20_S5	primal	accumulate	ok	140663.0	221363.5	4826	792320	0.0	
+1	bvd_renewal_call	T200_L20_S1	primal	rule	ok	8240.0	9914.5	15	7920	0.0	
+1	bvd_renewal_call	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+1	bvd_renewal_call	T200_L20_S1	primal	loop	ok	8503.0	10858.0	16	9872	0.0	
+1	bvd_renewal_call	T200_L20_S1	primal	handrule	skipped: same as loop arm						
+1	delay_fixed	T200_L20_S1	primal	rule	ok	729.0	1406.5	9	5456	0.0	
+1	delay_fixed	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+1	delay_fixed	T200_L20_S1	primal	loop	ok	3799.0	4390.5	4	3328	0.0	
+1	delay_fixed	T200_L20_S1	primal	accumulate	ok	13703.0	18147.0	811	93448	0.0	
+1	random_walk	T30_L1_S1	primal	rule	ok	88.0	94.0	4	608	0.0	
+1	random_walk	T30_L1_S1	primal	NoAdjoint	skipped: same as rule arm						
+1	random_walk	T30_L1_S1	primal	loop	ok	145.0	156.0	6	912	0.0	
+1	random_walk	T30_L1_S1	primal	accumulate	ok	107.0	120.0	8	1216	0.0	
+1	conv_fixed	T200_L20_S1	primal	rule	ok	961.0	1518.0	9	5264	0.0	
+1	conv_fixed	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+1	conv_fixed	T200_L20_S1	primal	loop	ok	2884.0	3182.0	8	5216	0.0	
+2	overview	T200_L20_S3	Enzyme reverse	rule	ok	47066.0	52809.5	88	72704	94.79	1.1598309323050322e-15
+2	overview	T200_L20_S3	Enzyme reverse	NoAdjoint	ok	164202.0	249585.5	86	115056	20.19	5.476979402551542e-16
+2	overview	T200_L20_S3	Enzyme reverse	loop	ok	89425.0	103022.0	42	73056	1.67	8.054381474340674e-16
+2	overview	T200_L20_S3	Enzyme reverse	copy loop	error: IllegalTypeAnalysisException: Enzyme compilation failed due to illegal type analysis. This usually indicates the use of a Union type, which is not ful						
+2	overview	T200_L20_S3	Enzyme reverse	accumulate	error: IllegalTypeAnalysisException: Enzyme compilation failed due to illegal type analysis. This usually indicates the use of a Union type, which is not ful						
+2	overview	T200_L20_S3	Enzyme reverse	handrule	skipped: same as loop arm						
+2	renewal	T200_L20_S1	Enzyme reverse	rule	ok	8293.0	9579.0	29	18544	4.36	7.084887442556494e-16
+2	renewal	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	14021.0	15276.5	29	11872	3.24	9.91884241957909e-16
+2	strata_mixing	T200_L20_S5	Enzyme reverse	rule	ok	78290.0	115216.0	80	131192	6.55	1.2708392984310376e-14
+2	strata_mixing	T200_L20_S5	Enzyme reverse	NoAdjoint	ok	270514.0	331901.0	472	194432	5.13	7.944301490926638e-15
+2	strata_mixing	T200_L20_S5	Enzyme reverse	loop	ok	299689.0	356830.5	49	319168	1.43	4.7796502507102685e-15
+2	strata_mixing	T200_L20_S5	Enzyme reverse	accumulate	ok	1.930513e6	2.413009e6	10877	1925216	4.86	4.5991686657225094e-15
+2	bvd_renewal_call	T200_L20_S1	Enzyme reverse	rule	ok	14621.0	16255.5	50	26952	5.52	2.1694441884158506e-15
+2	bvd_renewal_call	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	23230.0	25015.0	44	16736	4.87	1.5211532492993952e-15
+2	bvd_renewal_call	T200_L20_S1	Enzyme reverse	loop	ok	33960.0	36431.5	40	20368	1.62	1.6270831413118872e-15
+2	bvd_renewal_call	T200_L20_S1	Enzyme reverse	handrule	skipped: same as loop arm						
+2	delay_fixed	T200_L20_S1	Enzyme reverse	rule	ok	3325.0	4305.5	22	14368	4.49	4.192067219156156e-16
+2	delay_fixed	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	18932.0	23733.5	67	14208	7.68	5.589422958874875e-16
+2	delay_fixed	T200_L20_S1	Enzyme reverse	loop	ok	128754.0	191211.5	14	263232	0.48	5.589422958874875e-16
+2	delay_fixed	T200_L20_S1	Enzyme reverse	accumulate	ok	62783.0	113210.5	1431	220800	1.57	5.589422958874875e-16
+2	random_walk	T30_L1_S1	Enzyme reverse	rule	ok	187.0	245.5	7	1200	6.27	1.9901617000276991e-16
+2	random_walk	T30_L1_S1	Enzyme reverse	NoAdjoint	ok	253.0	307.5	6	1152	3.77	1.9901617000276991e-16
+2	random_walk	T30_L1_S1	Enzyme reverse	loop	ok	221.0	413.0	8	1696	0.3	1.9901617000276991e-16
+2	random_walk	T30_L1_S1	Enzyme reverse	accumulate	ok	185.0	539.0	13	2336	0.52	1.9901617000276991e-16
+2	conv_fixed	T200_L20_S1	Enzyme reverse	rule	ok	3146.0	3972.5	27	12944	7.27	4.3926855727354407e-16
+2	conv_fixed	T200_L20_S1	Enzyme reverse	NoAdjoint	ok	16322.0	19146.0	41	11584	7.94	5.856914096980588e-16
+2	conv_fixed	T200_L20_S1	Enzyme reverse	loop	ok	25319.0	27129.5	20	20160	0.47	7.321142621225734e-16
+2	overview	T200_L20_S3	ForwardDiff	rule	ok	3.070136e6	3.8169105e6	1050	9776400	1.9	0.0
+2	overview	T200_L20_S3	ForwardDiff	NoAdjoint	ok	2.827363e6	3.762421e6	1050	9776400	1.48	0.0
+2	overview	T200_L20_S3	ForwardDiff	loop	ok	7.222936e6	8.4791955e6	850	12850400	0.62	0.0
+2	overview	T200_L20_S3	ForwardDiff	copy loop	ok	6.6454769e7	7.2588127e7	381600	302483600	1.54	0.0
+2	overview	T200_L20_S3	ForwardDiff	accumulate	ok	8.3416461e7	1.0087959e8	401607	302523712	2.55	0.0
+2	overview	T200_L20_S3	ForwardDiff	handrule	skipped: same as loop arm						
+2	renewal	T200_L20_S1	ForwardDiff	rule	ok	375895.0	499264.0	320	1382880	1.17	0.0
+2	renewal	T200_L20_S1	ForwardDiff	NoAdjoint	ok	302427.0	461581.0	320	1382880	1.11	0.0
+2	strata_mixing	T200_L20_S5	ForwardDiff	rule	ok	1.18572e7	1.54516425e7	2304	32424192	1.62	0.0
+2	strata_mixing	T200_L20_S5	ForwardDiff	NoAdjoint	ok	1.371164e7	1.5276401e7	2304	32424192	1.37	0.0
+2	strata_mixing	T200_L20_S5	ForwardDiff	loop	ok	3.2515745e7	3.5118794e7	1824	42091776	0.88	0.0
+2	strata_mixing	T200_L20_S5	ForwardDiff	accumulate	ok	1.82356971e8	2.13311976e8	540288	750383616	2.0	0.0
+2	bvd_renewal_call	T200_L20_S1	ForwardDiff	rule	ok	760037.0	896042.5	462	2123264	1.14	0.0
+2	bvd_renewal_call	T200_L20_S1	ForwardDiff	NoAdjoint	ok	699122.0	872180.5	462	2123264	1.19	0.0
+2	bvd_renewal_call	T200_L20_S1	ForwardDiff	loop	ok	2.352205e6	2.4405715e6	528	2672384	0.72	0.0
+2	bvd_renewal_call	T200_L20_S1	ForwardDiff	handrule	skipped: same as loop arm						
+2	delay_fixed	T200_L20_S1	ForwardDiff	rule	ok	396322.0	444257.0	180	881120	0.66	0.0
+2	delay_fixed	T200_L20_S1	ForwardDiff	NoAdjoint	ok	396133.0	477552.5	180	881120	0.73	0.0
+2	delay_fixed	T200_L20_S1	ForwardDiff	loop	ok	397018.0	447550.0	120	834880	0.38	0.0
+2	delay_fixed	T200_L20_S1	ForwardDiff	accumulate	ok	4.582263e6	6.773817e6	20300	18363680	0.81	0.0
+2	random_walk	T30_L1_S1	ForwardDiff	rule	ok	3367.0	4966.0	18	17712	0.99	0.0
+2	random_walk	T30_L1_S1	ForwardDiff	NoAdjoint	ok	2983.0	4301.5	18	17712	1.11	0.0
+2	random_walk	T30_L1_S1	ForwardDiff	loop	ok	4592.0	5867.5	27	27336	0.34	0.0
+2	random_walk	T30_L1_S1	ForwardDiff	accumulate	ok	6045.0	8028.5	36	36192	0.43	0.0
+2	conv_fixed	T200_L20_S1	ForwardDiff	rule	ok	353342.0	397637.5	228	1231200	0.68	0.0
+2	conv_fixed	T200_L20_S1	ForwardDiff	NoAdjoint	ok	308938.0	440779.5	228	1231200	0.59	0.0
+2	conv_fixed	T200_L20_S1	ForwardDiff	loop	ok	391083.0	453615.0	228	1231200	0.31	0.0
+2	overview	T200_L20_S3	Mooncake forward	rule	ok	2.8080558e7	3.9798187e7	101428	30323168	34.28	9.423626324978388e-16
+2	overview	T200_L20_S3	Mooncake forward	NoAdjoint	ok	3.093129e7	3.9522678e7	101434	30323360	2.68	9.423626324978388e-16
+2	overview	T200_L20_S3	Mooncake forward	loop	ok	4.0638977e7	5.15082715e7	24623	27327616	4.85	7.490574771136826e-16
+2	overview	T200_L20_S3	Mooncake forward	copy loop	ok	5.42385341e8	5.657437115e8	8687036	935834472	8.98	7.410030956393423e-16
+2	overview	T200_L20_S3	Mooncake forward	accumulate	ok	5.65231809e8	6.32607522e8	9524453	965223224	16.63	7.410030956393423e-16
+2	overview	T200_L20_S3	Mooncake forward	handrule	skipped: same as loop arm						
+2	renewal	T200_L20_S1	Mooncake forward	rule	ok	1.547865e6	2.40499e6	7215	3319872	4.69	1.133581990809039e-15
+2	renewal	T200_L20_S1	Mooncake forward	NoAdjoint	ok	1.509184e6	2.548682e6	7218	3320000	0.91	1.133581990809039e-15
+2	strata_mixing	T200_L20_S5	Mooncake forward	rule	ok	1.479157003e9	1.479157003e9	12587014	494555880	6.51	4.879226297600066e-15
+2	strata_mixing	T200_L20_S5	Mooncake forward	NoAdjoint	ok	1.22120264e9	1.22120264e9	12588162	494739272	2.59	4.879226297600066e-15
+2	strata_mixing	T200_L20_S5	Mooncake forward	loop	ok	1.409465459e9	1.409465459e9	12570979	493071576	3.54	2.0910969846857424e-15
+2	strata_mixing	T200_L20_S5	Mooncake forward	accumulate	ok	2.528359562e9	2.528359562e9	24045252	2244342216	10.94	2.0910969846857416e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake forward	rule	ok	3.007104e6	3.851911e6	10161	4802528	2.53	1.7626734030878786e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake forward	NoAdjoint	ok	3.526519e6	4.4989005e6	10164	4802688	0.91	1.7626734030878786e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake forward	loop	ok	6.211992e6	7.326727e6	10162	5736320	1.68	1.898263664863868e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake forward	handrule	skipped: same as loop arm						
+2	delay_fixed	T200_L20_S1	Mooncake forward	rule	ok	1.122039e6	2.011232e6	6253	3219824	2.77	2.7947114794374375e-16
+2	delay_fixed	T200_L20_S1	Mooncake forward	NoAdjoint	ok	1.066293e6	1.7041205e6	6260	3220176	0.56	2.7947114794374375e-16
+2	delay_fixed	T200_L20_S1	Mooncake forward	loop	ok	2.077862e6	2.6583395e6	3368	2119456	0.74	2.7947114794374375e-16
+2	delay_fixed	T200_L20_S1	Mooncake forward	accumulate	ok	9.314461e6	2.2496958e7	392255	45490216	3.91	2.7947114794374375e-16
+2	random_walk	T30_L1_S1	Mooncake forward	rule	ok	11757.0	17608.0	442	50816	1.92	2.3218553166989823e-16
+2	random_walk	T30_L1_S1	Mooncake forward	NoAdjoint	ok	12883.0	17176.0	442	50816	0.88	2.3218553166989823e-16
+2	random_walk	T30_L1_S1	Mooncake forward	loop	ok	15661.0	25761.0	568	69968	0.69	2.6535489333702655e-16
+2	random_walk	T30_L1_S1	Mooncake forward	accumulate	ok	306778.0	390417.0	3205	253792	2.44	2.6535489333702655e-16
+2	conv_fixed	T200_L20_S1	Mooncake forward	rule	ok	1.152024e6	1.882674e6	5733	2817904	1.61	2.928457048490294e-16
+2	conv_fixed	T200_L20_S1	Mooncake forward	NoAdjoint	ok	1.271697e6	1.96937e6	5736	2817984	0.63	2.928457048490294e-16
+2	conv_fixed	T200_L20_S1	Mooncake forward	loop	ok	1.395445e6	2.186398e6	4852	2726336	0.71	2.928457048490294e-16
+2	overview	T200_L20_S3	Mooncake reverse	rule	ok	54455.0	66443.0	75	68008	31.98	1.1598309323050322e-15
+2	overview	T200_L20_S3	Mooncake reverse	NoAdjoint	ok	367088.0	428031.5	556	153720	31.9	7.248943326906451e-16
+2	overview	T200_L20_S3	Mooncake reverse	loop	ok	945671.0	1.036154e6	10837	232720	13.02	6.201873735242319e-16
+2	overview	T200_L20_S3	Mooncake reverse	copy loop	ok	2.326411e6	2.8647415e6	21287	2043328	17.87	5.154804143578034e-16
+2	overview	T200_L20_S3	Mooncake reverse	accumulate	ok	2.225177e6	3.060831e6	25109	2157984	32.93	5.154804143578034e-16
+2	overview	T200_L20_S3	Mooncake reverse	handrule	ok	104938.0	119282.0	47	55408	2.96	5.476979402551548e-16
+2	renewal	T200_L20_S1	Mooncake reverse	rule	ok	12461.0	14014.0	32	18256	5.78	8.501864931067792e-16
+2	renewal	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	42794.0	45471.5	30	11792	8.05	8.501864931067792e-16
+2	strata_mixing	T200_L20_S5	Mooncake reverse	rule	ok	96224.0	114303.5	130	116264	11.12	1.2334982808473636e-14
+2	strata_mixing	T200_L20_S5	Mooncake reverse	NoAdjoint	ok	540518.0	650885.0	119	74512	6.83	7.088569837967443e-15
+2	strata_mixing	T200_L20_S5	Mooncake reverse	loop	ok	1.04051e6	1.277399e6	18101	393296	5.2	5.675834672718444e-15
+2	strata_mixing	T200_L20_S5	Mooncake reverse	accumulate	ok	3.192727e6	3.9271525e6	14527	2232712	18.92	2.4894011722449305e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake reverse	rule	ok	21074.0	23312.0	54	31872	6.93	2.440624711967832e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	76743.0	78953.0	44	21776	6.47	1.8982636648638694e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake reverse	loop	ok	70495.0	73795.0	1634	71024	4.83	1.8092825555733745e-15
+2	bvd_renewal_call	T200_L20_S1	Mooncake reverse	handrule	ok	21538.0	22951.5	30	17760	1.83	2.711805235519812e-15
+2	delay_fixed	T200_L20_S1	Mooncake reverse	rule	ok	7590.0	8852.0	22	14256	3.79	4.192067219156156e-16
+2	delay_fixed	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	44586.0	50701.5	236	51696	6.58	2.7947114794374375e-16
+2	delay_fixed	T200_L20_S1	Mooncake reverse	loop	ok	57407.0	59495.5	10	6736	1.7	5.589422958874875e-16
+2	delay_fixed	T200_L20_S1	Mooncake reverse	accumulate	ok	148675.0	289028.0	4643	459400	9.12	5.589422958874875e-16
+2	random_walk	T30_L1_S1	Mooncake reverse	rule	ok	921.0	1127.5	12	1600	5.03	1.9901617000276991e-16
+2	random_walk	T30_L1_S1	Mooncake reverse	NoAdjoint	ok	1561.0	1643.0	10	1296	4.42	1.9901617000276991e-16
+2	random_walk	T30_L1_S1	Mooncake reverse	loop	ok	1431.0	2004.5	17	2720	1.42	1.9901617000276991e-16
+2	random_walk	T30_L1_S1	Mooncake reverse	accumulate	ok	6025.0	7097.0	122	6384	6.25	1.9901617000276991e-16
+2	conv_fixed	T200_L20_S1	Mooncake reverse	rule	ok	7842.0	11992.0	34	17136	2.43	4.3926855727354407e-16
+2	conv_fixed	T200_L20_S1	Mooncake reverse	NoAdjoint	ok	30147.0	33696.0	382	59248	5.45	2.928457048490294e-16
+2	conv_fixed	T200_L20_S1	Mooncake reverse	loop	ok	52012.0	54729.5	24	15984	1.54	7.321142621225734e-16
+2	overview	T200_L20_S3	primal	rule	ok	15297.0	18441.5	22	20624	0.0	
+2	overview	T200_L20_S3	primal	NoAdjoint	skipped: same as rule arm						
+2	overview	T200_L20_S3	primal	loop	ok	25642.0	27244.0	17	20272	0.0	
+2	overview	T200_L20_S3	primal	copy loop	ok	117319.0	158600.5	6830	779928	0.0	
+2	overview	T200_L20_S3	primal	accumulate	ok	140600.0	204344.0	7232	791896	0.39	
+2	overview	T200_L20_S3	primal	handrule	skipped: same as loop arm						
+2	renewal	T200_L20_S1	primal	rule	ok	2711.0	3144.5	11	5664	0.0	
+2	renewal	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+2	strata_mixing	T200_L20_S5	primal	rule	ok	25132.0	31870.0	23	34704	0.0	
+2	strata_mixing	T200_L20_S5	primal	NoAdjoint	skipped: same as rule arm						
+2	strata_mixing	T200_L20_S5	primal	loop	ok	37330.0	40851.0	18	34320	0.0	
+2	strata_mixing	T200_L20_S5	primal	accumulate	ok	129030.0	212474.5	4826	792320	0.0	
+2	bvd_renewal_call	T200_L20_S1	primal	rule	ok	6778.0	8189.0	15	7920	0.0	
+2	bvd_renewal_call	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+2	bvd_renewal_call	T200_L20_S1	primal	loop	ok	8309.0	9154.0	16	9872	0.0	
+2	bvd_renewal_call	T200_L20_S1	primal	handrule	skipped: same as loop arm						
+2	delay_fixed	T200_L20_S1	primal	rule	ok	692.0	1294.0	9	5456	0.0	
+2	delay_fixed	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+2	delay_fixed	T200_L20_S1	primal	loop	ok	4107.0	4318.0	4	3328	0.0	
+2	delay_fixed	T200_L20_S1	primal	accumulate	ok	13363.0	16660.5	811	93448	0.0	
+2	random_walk	T30_L1_S1	primal	rule	ok	81.0	85.0	4	608	0.0	
+2	random_walk	T30_L1_S1	primal	NoAdjoint	skipped: same as rule arm						
+2	random_walk	T30_L1_S1	primal	loop	ok	145.0	153.0	6	912	0.0	
+2	random_walk	T30_L1_S1	primal	accumulate	ok	105.0	126.0	8	1216	0.0	
+2	conv_fixed	T200_L20_S1	primal	rule	ok	688.0	1204.0	9	5264	0.0	
+2	conv_fixed	T200_L20_S1	primal	NoAdjoint	skipped: same as rule arm						
+2	conv_fixed	T200_L20_S1	primal	loop	ok	2869.0	3198.0	8	5216	0.0	
