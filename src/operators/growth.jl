@@ -382,10 +382,13 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
         v = first(_power(M))
         Dv = map(_primal_value, _lagged(lin, gain, at, v, ρ, L))
         J = [M - I -Dv; ones(eltype(M), 1, S) 0]
-        return _primal_value(ρ), v, inv(J)
+        return _primal_value(ρ), v, _inverse(J)
     end
     return _growth_stalled()
 end
+
+# NaN passes, as in the value checks, where a factorisation would throw.
+_inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
 
 # One Newton step on `F` from the root, with the root and the inverse
 # Jacobian held fixed, so only `M(ρ) v` is in the callers' number types.
