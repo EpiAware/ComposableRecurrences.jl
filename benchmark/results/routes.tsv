@@ -1,0 +1,76 @@
+# cpu=Intel(R) Xeon(R) Processor @ 2.10GHz
+# julia=1.13.4
+# opencl=cpu-skylake-avx512-Intel(R) Xeon(R) Processor @ 2.10GHz
+backend	S	T	L	route	array	via	time_ns	allocs	bytes
+Mooncake reverse	1	200	20	step_pullback	Array	AutoMooncake	4917.0	50	16032
+Mooncake reverse	1	200	20	local derivative	Array	AutoMooncake	6197.0	50	16032
+Mooncake reverse	1	200	20	plain AD	Array	AutoMooncake	56706.0	42	7456
+Mooncake reverse	1	200	20	step_pullback	Array	rule passes	5896.0	49	15488
+Mooncake reverse	1	200	20	local derivative	Array	rule passes	6150.0	49	15488
+Mooncake reverse	1	200	20	step_pullback	JLArray	rule passes	21405.0	205	24656
+Mooncake reverse	1	200	20	local derivative	JLArray	rule passes	20323.0	205	24656
+Mooncake reverse	1	200	20	step_pullback	CLArray (pocl)	rule passes	965289.0	3917	467120
+Mooncake reverse	1	200	20	local derivative	CLArray (pocl)	rule passes	939992.0	4217	471920
+Mooncake reverse	10	200	20	step_pullback	Array	AutoMooncake	48435.0	58	138800
+Mooncake reverse	10	200	20	local derivative	Array	AutoMooncake	50233.0	58	138800
+Mooncake reverse	10	200	20	plain AD	Array	AutoMooncake	702755.0	53	87720
+Mooncake reverse	10	200	20	step_pullback	Array	rule passes	52306.0	56	136768
+Mooncake reverse	10	200	20	local derivative	Array	rule passes	55228.0	56	136768
+Mooncake reverse	10	200	20	step_pullback	JLArray	rule passes	163740.0	211	142432
+Mooncake reverse	10	200	20	local derivative	JLArray	rule passes	127332.0	211	142432
+Mooncake reverse	10	200	20	step_pullback	CLArray (pocl)	rule passes	980965.0000000001	3624	414544
+Mooncake reverse	10	200	20	local derivative	CLArray (pocl)	rule passes	1.13935e6	3552	413392
+Mooncake reverse	100	200	20	step_pullback	Array	AutoMooncake	607033.0	61	1365176
+Mooncake reverse	100	200	20	local derivative	Array	AutoMooncake	666868.0	61	1365176
+Mooncake reverse	100	200	20	plain AD	Array	AutoMooncake	7.964779999999999e6	54	852496
+Mooncake reverse	100	200	20	step_pullback	Array	rule passes	508617.99999999994	58	1348736
+Mooncake reverse	100	200	20	local derivative	Array	rule passes	620319.0	58	1348736
+Mooncake reverse	100	200	20	step_pullback	JLArray	rule passes	1.316252e6	214	1355216
+Mooncake reverse	100	200	20	local derivative	JLArray	rule passes	1.414349e6	214	1355216
+Mooncake reverse	100	200	20	step_pullback	CLArray (pocl)	rule passes	2.434361e6	4141	423280
+Mooncake reverse	100	200	20	local derivative	CLArray (pocl)	rule passes	2.31759e6	3683	415680
+Mooncake reverse	1000	200	20	step_pullback	Array	AutoMooncake	7.793442e6	64	13626608
+Mooncake reverse	1000	200	20	local derivative	Array	AutoMooncake	9.323035e6	64	13626608
+Mooncake reverse	1000	200	20	plain AD	Array	AutoMooncake	1.10302592e8	56	8498784
+Mooncake reverse	1000	200	20	step_pullback	Array	rule passes	6.266491e6	61	13466168
+Mooncake reverse	1000	200	20	local derivative	Array	rule passes	7.814888000000001e6	61	13466168
+Mooncake reverse	1000	200	20	step_pullback	JLArray	rule passes	1.1738742e7	221	13473888
+Mooncake reverse	1000	200	20	local derivative	JLArray	rule passes	1.2181851e7	221	13473888
+Mooncake reverse	1000	200	20	step_pullback	CLArray (pocl)	rule passes	1.1155722e7	4026	421168
+Mooncake reverse	1000	200	20	local derivative	CLArray (pocl)	rule passes	1.5579998e7	4378	426800
+Enzyme reverse	1	200	20	step_pullback	Array	AutoEnzyme	5263.0	57	14592
+Enzyme reverse	1	200	20	local derivative	Array	AutoEnzyme	5746.0	63	14720
+Enzyme reverse	1	200	20	plain AD	Array	AutoEnzyme	16947.0	60	13968
+Enzyme reverse	1	200	20	step_pullback	Array	rule passes	6012.0	49	15488
+Enzyme reverse	1	200	20	local derivative	Array	rule passes	6634.0	49	15488
+Enzyme reverse	1	200	20	step_pullback	JLArray	rule passes	19438.0	205	24656
+Enzyme reverse	1	200	20	local derivative	JLArray	rule passes	20602.0	205	24656
+Enzyme reverse	1	200	20	step_pullback	CLArray (pocl)	rule passes	998756.0	4105	470128
+Enzyme reverse	1	200	20	local derivative	CLArray (pocl)	rule passes	970613.0	3880	466528
+Enzyme reverse	10	200	20	step_pullback	Array	AutoEnzyme	55041.0	75	139392
+Enzyme reverse	10	200	20	local derivative	Array	AutoEnzyme	59869.0	81	139520
+Enzyme reverse	10	200	20	plain AD	Array	AutoEnzyme	74514.0	69	88376
+Enzyme reverse	10	200	20	step_pullback	Array	rule passes	54676.0	56	136768
+Enzyme reverse	10	200	20	local derivative	Array	rule passes	62409.99999999999	56	136768
+Enzyme reverse	10	200	20	step_pullback	JLArray	rule passes	110169.0	211	142432
+Enzyme reverse	10	200	20	local derivative	JLArray	rule passes	126978.99999999999	211	142432
+Enzyme reverse	10	200	20	step_pullback	CLArray (pocl)	rule passes	1.007148e6	3571	413696
+Enzyme reverse	10	200	20	local derivative	CLArray (pocl)	rule passes	918060.0	3339	409984
+Enzyme reverse	100	200	20	step_pullback	Array	AutoEnzyme	582199.0	78	1365768
+Enzyme reverse	100	200	20	local derivative	Array	AutoEnzyme	674613.0	84	1365896
+Enzyme reverse	100	200	20	plain AD	Array	AutoEnzyme	956340.0	70	853152
+Enzyme reverse	100	200	20	step_pullback	Array	rule passes	524567.0	58	1348736
+Enzyme reverse	100	200	20	local derivative	Array	rule passes	563668.0	58	1348736
+Enzyme reverse	100	200	20	step_pullback	JLArray	rule passes	1.344631e6	214	1355216
+Enzyme reverse	100	200	20	local derivative	JLArray	rule passes	1.410829e6	214	1355216
+Enzyme reverse	100	200	20	step_pullback	CLArray (pocl)	rule passes	2.484009e6	3959	420096
+Enzyme reverse	100	200	20	local derivative	CLArray (pocl)	rule passes	2.503541e6	3844	418256
+Enzyme reverse	1000	200	20	step_pullback	Array	AutoEnzyme	6.892995e6	81	13627200
+Enzyme reverse	1000	200	20	local derivative	Array	AutoEnzyme	8.474546e6	87	13627328
+Enzyme reverse	1000	200	20	plain AD	Array	AutoEnzyme	1.9634718e7	72	8499440
+Enzyme reverse	1000	200	20	step_pullback	Array	rule passes	6.732413e6	61	13466168
+Enzyme reverse	1000	200	20	local derivative	Array	rule passes	8.761564e6	61	13466168
+Enzyme reverse	1000	200	20	step_pullback	JLArray	rule passes	1.1930544e7	221	13473888
+Enzyme reverse	1000	200	20	local derivative	JLArray	rule passes	1.2880595e7	221	13473888
+Enzyme reverse	1000	200	20	step_pullback	CLArray (pocl)	rule passes	1.1731767e7	4497	428704
+Enzyme reverse	1000	200	20	local derivative	CLArray (pocl)	rule passes	1.2918762e7	4160	423312

@@ -13,8 +13,8 @@ Each table maps model features to the code that builds them, with the tutorial t
 | Control measure from ``t_0`` to ``t_1`` cutting transmission by ``c`` | ``R_t \big(1 - c\, \mathbb{1}[t_0 \le t \le t_1]\big)``, or any multiplier ``m_t`` as ``R_t m_t`` | the gain `R .* measure` | [Three towns](@ref overview-build) ramps the reduction in over six days |
 | Imported cases ``\iota_t`` | ``v_t = R_t \sum_l g_l I_{t-l} + \iota_t`` | `add = ι`, or [`Transform(+, TimeVarying(ι))`](@ref ComposableRecurrences.Transform) after depletion | [Imported cases](@ref tutorial-imports) |
 | Instantaneous or effective reproduction number from a run | the infections over the pressure, as the [call table](@ref explanation-calls) gives | `y ./ pressure(r, y; history)`, with [`pressure`](@ref ComposableRecurrences.pressure) | [The reproduction number from a run](@ref tutorial-reproduction-number) |
-| Log reproduction number as a latent process | ``\log R_t = \phi \log R_{t-1} + \epsilon_t`` | `Recurrence([φ])(; history, add = ϵ)` | [Latent processes driving R_t](@ref tutorial-latent-rt) |
-| Behavioural response to incidence | – | [`Transform`](@ref ComposableRecurrences.Transform), before `Depletion` | [Latent processes driving R_t](@ref tutorial-latent-rt) |
+| Log reproduction number as a latent process | ``\log R_t = \phi \log R_{t-1} + \epsilon_t`` | `Recurrence([φ])(; history, add = ϵ)` | [Latent processes driving the reproduction number](@ref tutorial-latent-rt) |
+| Behavioural response to incidence | – | [`Transform`](@ref ComposableRecurrences.Transform), before `Depletion` | [Latent processes driving the reproduction number](@ref tutorial-latent-rt) |
 
 Random walks and autoregressions are [recurrences](@ref explanation-time-series), and moving averages are convolutions.
 
@@ -81,4 +81,8 @@ Within one step a hazard flow acts before a count flow, so waning comes before t
 |---|---|---|---|
 | Seed days returned with the run | ``I_1, \dots, I_m`` then the renewal | `r(R; history, include_history = true)` | [What a call returns](@ref explanation-returns) |
 | Seed on an exponential growth path | ``h_l = I_0 e^{r (l - L)}``, at a given rate ``r`` per step | [`exponential_history(I0, r, L)`](@ref ComposableRecurrences.exponential_history) | [Renewal then delay](@ref tutorial-renewal-delay) |
+| Growth rate from a reproduction number, Euler–Lotka | ``R \sum_l g_l e^{-r l} = 1``; with strata that mix, the rate and profile ``v`` with ``M(r) v = v`` | [`growth(renewal, R)`](@ref ComposableRecurrences.growth), and [`growth_gain(renewal, r)`](@ref ComposableRecurrences.growth_gain) for ``R`` from ``r`` | [Operators](@ref explanation-seeding) |
+| Reports by infection day and delay, cut at the present day | ``n_{s,d} = \rho\, w_d\, I_s`` for ``s + d \le T`` | [`contributions(delay, I; gain = ρ, indexing = Primary())`](@ref ComposableRecurrences.contributions) | [Reporting triangle](@ref forward-table) |
+| Case reproduction number | ``R^c_s = \sum_l g_l R_{s+l}`` | [`Convolution(g; lags = 1:L)'(R)`](@ref Base.transpose(::Convolution)) | [Case reproduction number](@ref forward-sum) |
+| Expected descendants of one infection | ``Z_s = 1 + \sum_l g_l R_{s+l} Z_{s+l}`` | [`reverse(Recurrence(g))(R; add = R)`](@ref Base.reverse(::Recurrence)), then the transposed convolution | [Expected descendants](@ref forward-recurrence) |
 | Forecast after a fit | continue ``I_t`` from the fitted days | [`r(R; history, record = Resume())`](@ref Recurrence), then `r(R; state)` | [Forecasting](@ref tutorial-forecasting) |

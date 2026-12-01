@@ -276,6 +276,10 @@ v_{t,i} = \gamma_{t,i} \sum_{j=1}^{S} K_{ij} \sum_{l=1}^{L} k_{j,l} \, y_{t-l,j}
 where ``y_{t,j}`` is the value of stratum ``j`` at time ``t`` and ``k_{j,l}`` its kernel weight on lag ``l``.
 ``K_{ij}`` is the coupling's weight of stratum ``j`` in stratum ``i``, and ``\gamma_{t,i}`` and ``a_{t,i}`` the gain and `add` of stratum ``i``.
 
+A coupling is square: a recurrence's outputs are its own later inputs, so they have the same strata.
+A map of a series from ``S`` strata to ``S'``, such as towns summed to a region or one series shared out to several, is a matrix product `W * X` with `W` an ``S' \times S`` matrix, before or after an operator.
+A delay per mapped stratum is then `Convolution(PerStratum(P))(W * X)`.
+
 This order sets what a per-stratum coefficient means.
 
 - A [`PerStratum`](@ref) kernel belongs to the stratum sending, since the kernel weights each stratum's own past.

@@ -90,7 +90,8 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ForwardDiff: ForwardDiff
 using Interfaces: Interfaces, Arguments, @interface, @implements
-using LinearAlgebra: Adjoint, Diagonal, I, Transpose, UniformScaling, mul!
+using LinearAlgebra: Adjoint, Diagonal, I, Transpose, UniformScaling, dot,
+    mul!
 using PrecompileTools: @compile_workload, @setup_workload
 using SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, nonzeros, nzrange,
     rowvals
@@ -108,9 +109,10 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
     Parallel, Device, EXECUTOR, param, add_param!, Direct, FFTMethod,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
-    window_sums, Trace, Resume, ntrace, trace_rows, add_cotangent!, param_rows,
-    kernel_weights, Increments, Normalised, growth_rate, step, init,
-    step_pullback, select, Batched
+    window_sums, contributions, Trace, Resume, ntrace, trace_rows,
+    add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
+    growth_gain, step, init, step_pullback, gradient_routes,
+    select, Batched
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -181,10 +183,10 @@ include("couplings/batched.jl")
 include("operators/convolution.jl")
 # The transpose of a convolution, a sum that reads the series forward.
 include("operators/transpose.jl")
+# A recurrence run backwards in time, on a reversed time axis.
+include("operators/reverse.jl")
 # The pressure a recurrence's steps draw against, from given outputs.
 include("operators/pressure.jl")
-# The growth rate of a renewal from its reproduction number.
-include("operators/growth.jl")
 # Sums over consecutive windows of a series, read off at their last times.
 include("operators/windows.jl")
 # A Convolution of one input series per stratum, passed as a tuple.
@@ -205,6 +207,9 @@ include("kernels/walk.jl")
 include("kernels/computed.jl")
 # A kernel shared by strata, read at each stratum's row of a smaller one.
 include("kernels/gathered.jl")
+
+# The growth of a recurrence: the rate and profile its step continues.
+include("operators/growth.jl")
 
 # One-line summaries of the public types for the REPL and the docs.
 include("interface/show.jl")

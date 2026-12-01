@@ -46,7 +46,13 @@
     @test_throws "non-negative" start(-1.0)
     # The growth rate of a NaN reproduction number or interval.
     g = [0.2, 0.5, 0.3]
-    @test isnan(CR.growth_rate(NaN, g))
-    @test isnan(CR.growth_rate(1.5, [0.2, NaN, 0.3]))
-    @test_throws "R must be positive" CR.growth_rate(-1.0, g)
+    @test isnan(CR.growth(Recurrence(g), NaN).rate)
+    @test isnan(CR.growth(Recurrence([0.2, NaN, 0.3]), 1.5).rate)
+    @test isnan(CR.growth(Recurrence(g), -1.0).rate)
+    # Strata that mix give NaN too, from the power iteration.
+    mixed = Recurrence(g; coupling = [0.9 0.1; 0.3 0.7])
+    nan = CR.growth(mixed, PerStratum([NaN, 1.2]))
+    @test isnan(nan.rate)
+    @test all(isnan, nan.profile)
+    @test isnan(CR.growth(mixed, PerStratum([-1.0, -1.0])).rate)
 end

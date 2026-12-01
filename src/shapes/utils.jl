@@ -542,3 +542,12 @@ function Base.similar(
     )
     return _At(Ref{T}(), first(r))
 end
+
+# The times `start:stop` of a call that reads a series forward: from time 1,
+# and empty at most.
+function _check_window(start, stop)
+    start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
+    stop >= start - 1 ||
+        throw(ArgumentError("stop ($stop) is before start ($start)"))
+    return nothing
+end

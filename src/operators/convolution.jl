@@ -184,9 +184,12 @@ weights the inputs reaching output ``t``, as above; with
 the input at time ``\tau``, which spreads forward through it, so the weight
 is ``k_{i,l}(t - l)`` and input mass is conserved up to the window's end.
 
-To weight lags from 1, as a renewal's infection pressure does, prepend a
-zero: `Convolution(vcat(0, g))` recomputes ``\sum_{l=1}^{L} g_l\, y_{t-l}``
-from the outputs ``y`` of a [`Recurrence`](@ref) with kernel ``g``.
+To weight lags from 1, as a renewal's infection pressure does, give the
+kernel's lags: `Convolution(g; lags = 1:length(g))` recomputes
+``\sum_{l=1}^{L} g_l\, y_{t-l}`` from the outputs ``y`` of a
+[`Recurrence`](@ref) with kernel ``g``.
+It is the kernel with zeros on the lags before the first, so its transpose
+and its [`ComposableRecurrences.contributions`](@ref) count lags from 0.
 A sum that reads the inputs forward from each time is the transpose
 `c'`, which [`transpose`](@ref Base.transpose(::Convolution)) sets out.
 
@@ -225,7 +228,9 @@ The output has the layout of `x` and length `stop - start + 1`.
   [`ComposableRecurrences.Auto`](@ref) (the default),
   [`ComposableRecurrences.Direct`](@ref) or
   [`ComposableRecurrences.FFTMethod`](@ref).
-- `lags`: for a kernel of delays only, the number of lags from lag 0.
+- `lags`: for a kernel of delays, the number of lags from lag 0; for an
+  array of weights, the range of lags they sit on, such as
+  `1:length(g)`, in place of the default `0:(L - 1)`.
 - `step`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
@@ -255,6 +260,8 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     function Convolution(
             kernel::K; method = Auto(), lags = nothing, step = 1
         ) where {K}
+        lags isa AbstractUnitRange &&
+            return Convolution(_on_lags(kernel, lags); method)
         lags === nothing ||
             return Convolution(_delay_kernel(kernel, lags, 0, step); method)
         _check_no_step(step)
@@ -276,6 +283,49 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
         _check_one_based(kernel)
         return new{K, typeof(method)}(kernel)
     end
+end
+
+# A kernel of weights on the lags `lags`, as the kernel from lag 0: zeros
+# on the lags before the first, so every body, the transpose and the terms
+# read it as any other kernel.
+function _on_lags(g::AbstractVector{<:Real}, lags)
+    _check_lag_range(lags, length(g))
+    return vcat(zeros(eltype(g), first(lags)), g)
+end
+function _on_lags(g::PerStratum{<:AbstractMatrix}, lags)
+    _check_lag_range(lags, size(g.x, 2))
+    return PerStratum(_pad_lags(g.x, first(lags), 2))
+end
+function _on_lags(g::TimeVarying{I, <:AbstractMatrix}, lags) where {I}
+    _check_lag_range(lags, size(g.x, 1))
+    return TimeVarying{I}(_pad_lags(g.x, first(lags), 1))
+end
+function _on_lags(
+        g::TimeVarying{I, <:PerStratum{<:AbstractArray{<:Any, 3}}}, lags
+    ) where {I}
+    _check_lag_range(lags, size(g.x.x, 2))
+    return TimeVarying{I}(PerStratum(_pad_lags(g.x.x, first(lags), 2)))
+end
+@noinline function _on_lags(g, lags)
+    throw(
+        ArgumentError(
+            "lags as a range places an array of weights on those lags; " *
+                "got $(_describe(g))"
+        )
+    )
+end
+function _pad_lags(A::AbstractArray, n, dim)
+    front = ntuple(d -> d == dim ? n : size(A, d), ndims(A))
+    return cat(fill!(similar(A, front), false), A; dims = dim)
+end
+function _check_lag_range(lags, n)
+    first(lags) >= 0 && length(lags) == n && return nothing
+    throw(
+        ArgumentError(
+            "lags = $lags must start at 0 or later and hold the kernel's " *
+                "$n lags"
+        )
+    )
 end
 
 # A method is a singleton `ConvolutionMethod`, so the type carries it.
@@ -384,8 +434,8 @@ function _primal(c::Convolution, x, gain, add, history, start, stop)
 end
 
 # `_Buffered()`'s per-lag `axpy` vectorises for IEEE floats and suits device
-# arrays; `_Gathered()` reads in place, for wide numbers on CPU arrays. A
-# tracked array input is not a CPU array here and keeps the buffer.
+# arrays; `_Gathered()` reads in place, for wide numbers on CPU arrays. Any
+# other array type keeps the buffer.
 struct _Buffered end
 struct _Gathered end
 const _FixedKernel = Union{AbstractVector, PerStratum}
@@ -1324,8 +1374,7 @@ end
 # == contributions ==
 
 @doc raw"""
-Return the lag contributions of a [`Convolution`](@ref): the terms of its
-sum over lags, before the sum,
+Return the terms of a [`Convolution`](@ref) before its sum over lags,
 
 ```math
 c_{t,i,l} = \gamma_{t,i}\, k_{i,l}(t)\, x_{t-l,i},
@@ -1334,40 +1383,48 @@ c_{t,i,l} = \gamma_{t,i}\, k_{i,l}(t)\, x_{t-l,i},
 
 in the notation of [`Convolution`](@ref), so that
 ``\sum_l c_{t,i,l} + a_{t,i} = y_{t,i}``.
-A [`ComposableRecurrences.Primary`](@ref) kernel reads ``k_{i,l}(t - l)``,
-so ``c_{t,i,l}`` is the share of the input at time ``t - l`` that arrives
-at ``t``: a reporting triangle by arrival time.
-Terms whose input is before the history, or past a ragged column's end,
-are zero.
-A kernel computed from coefficients (`TimeVarying(d, Primary())` with `d` a
-[`ComposableRecurrences.Derived`](@ref) or a
-[`ComposableRecurrences.Survival`](@ref)) is an `ArgumentError`: pass the
-dense kernel of its weights, `TimeVarying(K, Primary())`.
-
-Takes the arguments of a call of `c` except `add`, which no lag carries.
 The output is `L × T` for a single series and `S × L × T` for `S` strata,
-with `T = stop - start + 1` and lag 0 first, so summing over the lag axis
-gives `c(x; gain, history, start, stop)`.
-A [`ComposableRecurrences.NoAdjoint`](@ref) convolution is differentiated
-by plain AD.
+lag 0 first, with a column per output time ``t``.
+
+With `indexing = Primary()` a column holds the terms of one input time
+``s``,
+
+```math
+d_{s,i,l} = c_{s+l,i,l},
+\qquad s = t_0, \dots, \min(t_1, n),
+```
+
+with ``n`` the length of `x`, and a term whose output time ``s + l`` is
+after `stop` is zero.
+`stop = n + L - 1` gives every term of the inputs from `start`.
+
+A kernel computed from coefficients is an `ArgumentError`.
 
 # Arguments
-- `c`: the convolution, or its `NoAdjoint`.
+- `c`: the convolution, or its [`ComposableRecurrences.NoAdjoint`](@ref).
 - `x`: the inputs, as in a call of `c`.
 
 # Keyword Arguments
 - `gain`, `history`, `start`, `stop`: as in a call of `c`.
+- `indexing`: the time a column belongs to,
+  [`ComposableRecurrences.Secondary()`](@ref ComposableRecurrences.Secondary)
+  (the default) for the output's or
+  [`ComposableRecurrences.Primary()`](@ref ComposableRecurrences.Primary)
+  for the input's.
 
 # Examples
 ```jldoctest
 using ComposableRecurrences
+CR = ComposableRecurrences
 c = Convolution([0.5, 0.3, 0.2])
-Y = ComposableRecurrences.contributions(c, [1.0, 2.0, 4.0, 8.0])
-vec(sum(Y; dims = 1)) ≈ c([1.0, 2.0, 4.0, 8.0]), Y
+x = [1.0, 2.0, 4.0, 8.0]
+by_output = CR.contributions(c, x)
+by_input = CR.contributions(c, x; indexing = CR.Primary())
+vec(sum(by_output; dims = 1)) ≈ c(x), by_output, by_input
 
 # output
 
-(true, [0.5 1.0 2.0 4.0; 0.0 0.3 0.6 1.2; 0.0 0.0 0.2 0.4])
+(true, [0.5 1.0 2.0 4.0; 0.0 0.3 0.6 1.2; 0.0 0.0 0.2 0.4], [0.5 1.0 2.0 4.0; 0.3 0.6 1.2 0.0; 0.2 0.4 0.0 0.0])
 ```
 """
 contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
@@ -1376,16 +1433,29 @@ function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
 end
 function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
-        stop = nothing
+        stop = nothing, indexing::Union{Primary, Secondary} = Secondary()
     )
-    op = _reroute(route, _Contributions(c))
+    op = _reroute(route, _Contributions(c, indexing))
     return adjoint_call(op, x, gain, _seed_history(history, x), start, stop)
 end
 
 # `contributions` routes through the rules as an operator of its own, with
-# positional arguments `(x, gain, history, start, stop)`.
-struct _Contributions{C <: Convolution} <: AbstractOperator
+# positional arguments `(x, gain, history, start, stop)`. `I` is the time a
+# column belongs to: the output's (`Secondary`) or the input's (`Primary`).
+struct _Contributions{C <: Convolution, I <: Union{Primary, Secondary}} <:
+    AbstractOperator
     c::C
+    indexing::I
+end
+
+# The column of output row `j`'s term at lag `d` among `n` columns, or 0 for
+# a term the layout does not hold: by input time it is `d` columns back.
+_term_column(::Secondary, j, d, n) = j
+_term_column(::Primary, j, d, n) = ifelse(d < j <= n + d, j - d, 0)
+# By input time the columns stop with the inputs.
+_term_columns(::Secondary, x, start, stop) = stop - start + 1
+function _term_columns(::Primary, x, start, stop)
+    return max(min(stop, _extent(x)) - start + 1, 0)
 end
 
 function _run_forward(op::_Contributions, x, gain, history, start, stop)
@@ -1393,28 +1463,36 @@ function _run_forward(op::_Contributions, x, gain, history, start, stop)
     Tp, S, m, stop = _check_conv(kernel, x, gain, nothing, history, start, stop)
     X, o = _input_buffer(Tp, kernel, x, history, m, S, start, stop)
     T = stop - start + 1
+    n = _term_columns(op.indexing, x, start, stop)
     L = _nlags(kernel)
-    C = x isa AbstractVector ? _zeros(x, Tp, L, T) : _zeros(x, Tp, S, L, T)
-    _with_executor(_contribute!, C, kernel, X, gain, o, start)
+    C = x isa AbstractVector ? _zeros(x, Tp, L, n) : _zeros(x, Tp, S, L, n)
+    _with_executor(_contribute!, C, kernel, X, gain, o, start, T, op.indexing)
     return C, (; gain = _tape(gain), start, stop, X, o, m)
 end
 
 # Each stratum is one index of the executor loop.
-function _contribute!(ex, C, kernel, X, gain, m, start)
+function _contribute!(ex, C, kernel, X, gain, m, start, T, ix)
     work = _work(_ConvLoop(), C, length(C))
-    _each!(_contributions_body!, ex, C, size(X, 2), work, C, kernel, X, gain, m, start)
+    _each!(
+        _contributions_body!, ex, C, size(X, 2), work, C, kernel, X, gain, m,
+        start, T, ix
+    )
     return C
 end
 
-# Stratum `k`'s terms: lag `d` at output row `j` reads buffer row
-# `m + t - d`, and rows before the buffer are zero inputs.
-function _contributions_body!(k, C, kernel, X, gain, m, start)
+# Stratum `k`'s terms over `T` output times: lag `d` at output row `j` reads
+# buffer row `m + t - d`, and rows before the buffer are zero inputs.
+function _contributions_body!(k, C, kernel, X, gain, m, start, T, ix)
     L = size(C, ndims(C) - 1)
-    for j in axes(C, ndims(C))
+    n = size(C, ndims(C))
+    for j in 1:T
         t = start + j - 1
         g = _at(gain, k, t)
         @inbounds for d in 0:(min(L, m + t) - 1)
-            _setcell!(C, g * _lagweight(kernel, k, d, t) * X[m + t - d, k], k, d + 1, j)
+            col = _term_column(ix, j, d, n)
+            col == 0 && continue
+            v = g * _lagweight(kernel, k, d, t) * X[m + t - d, k]
+            _setcell!(C, v, k, d + 1, col)
         end
     end
     return nothing
@@ -1452,13 +1530,16 @@ function pullback!(grads, op::_Contributions, ::Run, cache)
     C̄ = grads.y
     X̄ = zero(X)
     L = _nlags(kernel)
+    n = size(C̄, ndims(C̄))
     for k in axes(X, 2), j in 1:(stop - start + 1)
         t = start + j - 1
         g = _at(gain, k, t)
         acc = zero(eltype(X̄))
         for d in 0:(min(L, o + t) - 1)
             r = o + t - d
-            @inbounds a = _cell(C̄, k, d + 1, j)
+            col = _term_column(op.indexing, j, d, n)
+            col == 0 && continue
+            @inbounds a = _cell(C̄, k, d + 1, col)
             @inbounds w = _lagweight(kernel, k, d, t)
             @inbounds x = X[r, k]
             acc += a * w * x

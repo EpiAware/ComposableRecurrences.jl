@@ -1,4 +1,4 @@
-# # [Latent processes driving R_t](@id tutorial-latent-rt)
+# # [Latent processes driving the reproduction number](@id tutorial-latent-rt)
 #
 # ## Introduction
 #

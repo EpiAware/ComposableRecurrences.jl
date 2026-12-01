@@ -142,6 +142,8 @@ works	0.0e+00	2.4	13.2	3.3				Recurrence effective reproduction number from its 
 works	2.1e-15	1.3	13.1	39.5				Recurrence effective reproduction number from its trace	reverse	registry	cpu	12	0.0
 works	2.8e-15	11.8	106.6	5.0				Recurrence pressure from its trace, by coupling and with no input	forward	registry	cpu	12	0.0
 works	5.9e-13	2.3	148.8	190.3				Recurrence pressure from its trace, by coupling and with no input	reverse	registry	cpu	12	0.0
+works	4.6e-16	63.8	30.6	7.2				Recurrence pressure and a named trace read from one record	forward	registry	cpu	12	0.0
+works	9.1e-14	3.8	66.9	135.3				Recurrence pressure and a named trace read from one record	reverse	registry	cpu	12	0.0
 works	1.5e-16	3.9	14.7	3.9				Recurrence capacity, dropped overflow after a truncated draw	forward	registry	cpu	12	0.0
 works	2.4e-14	1.6	45.8	67.3				Recurrence capacity, dropped overflow after a truncated draw	reverse	registry	cpu	12	0.0
 works	4.0e-16	2.4	8.1	2.2				Recurrence depletion with truncated draws	forward	registry	cpu	12	0.0
@@ -292,7 +294,15 @@ works	1.6e-16	8.1	196.8	11.4				conv_derived_kernel	forward	cases	cpu	400	0.0
 works	3.4e-16	13.7	440.9	2644.2				conv_derived_kernel	reverse	cases	cpu	400	0.0
 works	3.6e-16	2.2	13.8	8.8				rec_cp_strata_const	forward	cases	cpu	400	0.0
 works	4.8e-15	1.1	342.7	5788.6				rec_cp_strata_const	reverse	cases	cpu	400	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, Tuple{UnitRange{Int64}}, true}) The function `growth_rate` exists, but no method is defined for this combination of argument types. Closest	Growth rate from a reproduction number	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, Tuple{UnitRange{Int64}}, true}) The function `growth_rate` exists, but no method is defined for this combination of argument types. Closest	Growth rate from a reproduction number	reverse	registry	cpu	12	0.0
 works	0.0e+00	43.2	6.5	0.9				Recurrence gain and add as parameters over a transpose	forward	registry	cpu	12	0.0
 works	8.0e-15	2.6	9.8	31.7				Recurrence gain and add as parameters over a transpose	reverse	registry	cpu	12	0.0
+works	4.6e-15	32.9	72.1	1.6				Convolution lag contributions by input time	forward	registry	cpu	12	0.0
+works	1.2e-14	4.0	127.2	98.3				Convolution lag contributions by input time	reverse	registry	cpu	12	0.0
+works	4.6e-16	25.8	16.4	3.4				Recurrence reversed in time, with a coupling over time and depletion	forward	registry	cpu	12	0.0
+works	4.7e-14	1.6	105.1	287.7				Recurrence reversed in time, with a coupling over time and depletion	reverse	registry	cpu	12	0.0
+works	1.9e-16	14.1	10.3	1.0				Recurrence reversed in time, then a transposed convolution	forward	registry	cpu	12	0.0
+works	2.8e-15	1.3	10.2	6.4				Recurrence reversed in time, then a transposed convolution	reverse	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	_growth_root	MethodError: no method matching _discounted(::Recurrence{Reactant.TracedRArray{Float64, 1}, LinearAlgebra.UniformScaling{Int64}, Tuple{}, nothing}, ::Reactant.TracedRNumber{Float64}, ::Int64, ::Reactant.TracedRNumber{Float64}, ::Reactant.TracedRNumber{Float64}, ::Int64) The function `_discounted` ex	Growth rate from a reproduction number	forward	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	_growth_root	MethodError: no method matching _discounted(::Recurrence{Reactant.TracedRArray{Float64, 1}, LinearAlgebra.UniformScaling{Int64}, Tuple{}, nothing}, ::Reactant.TracedRNumber{Float64}, ::Int64, ::Reactant.TracedRNumber{Float64}, ::Reactant.TracedRNumber{Float64}, ::Int64) The function `_discounted` ex	Growth rate from a reproduction number	reverse	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	TypeError	_solvable	TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context	Growth rate and profile of strata that mix	forward	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	TypeError	_solvable	TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context	Growth rate and profile of strata that mix	reverse	registry	cpu	12	0.0
