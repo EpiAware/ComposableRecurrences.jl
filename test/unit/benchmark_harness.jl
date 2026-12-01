@@ -24,8 +24,11 @@
         end
         return dir
     end
+    # The scripts load standard libraries only. `Pkg.test` hands its child
+    # processes a load path without them, so the script gets its own.
     function script(args...)
-        return read(`$(Base.julia_cmd()) --startup-file=no $args`, String)
+        cmd = `$(Base.julia_cmd()) --startup-file=no $args`
+        return read(addenv(cmd, "JULIA_LOAD_PATH" => "@stdlib"), String)
     end
 end
 

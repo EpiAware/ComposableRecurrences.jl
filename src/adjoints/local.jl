@@ -151,13 +151,17 @@ function _init_unit_back!(m̄, h̄, m, s̄, rows::Tuple, at, k, S, t0)
     Q, n = length(xs), length(xs) + length(rows) * L
     ḡ = map(_ -> zero(T) * zero(_cotangent_type(s̄)), xs)
     for o in 0:_INIT_CHUNK:(n - 1)
-        ḡ = _init_pass!(ḡ, h̄, m, s̄, θ, xs, rows, at, S, L, o, D)
+        ḡ, live = _init_pass!(ḡ, h̄, m, s̄, θ, xs, rows, at, S, L, o, D)
+        live || return nothing
     end
     Q == 0 || _add_theta!(m̄, m, first(_shaped(θ, ḡ)), k, t0)
     return nothing
 end
 # One pass seeding inputs `o + 1` to `o + _INIT_CHUNK`: the parameters
-# first, then each history row in turn.
+# first, then each history row in turn. It returns the parameters'
+# cotangents and whether the result carries a derivative: one that does not,
+# such as a constant starting state, has none in any pass, so the passes
+# stop.
 function _init_pass!(
         ḡ, h̄, m, s̄, θ, xs::NTuple{Q, Any}, rows::Tuple, at, S, L, o,
         ::Type{D}
@@ -166,14 +170,15 @@ function _init_pass!(
     θd = Q == 0 ? θ : first(_unflat(θ, xd))
     hd = _seeded_rows(h̄, D, rows, Q - o, L)
     y = _init_value(m, init(m, θd, _only_row(m, hd)))
+    _has_partials(y, G) || return ḡ, false
     ḡ′ = _init_grads(ḡ, y, s̄, o, Val(W), G)
-    h̄ === nothing && return ḡ′
+    h̄ === nothing && return ḡ′, true
     for (i, r) in enumerate(at), c in 1:L
         j = Q + (i - 1) * L + c - o
         (1 <= j <= W) || continue
         h̄[r + (c - 1) * S] += _contract(y, s̄, j, G)
     end
-    return ḡ′
+    return ḡ′, true
 end
 # The parameters' cotangents `ḡ` with those of a pass seeding leaves `o + 1`
 # to `o + W` added.

@@ -519,6 +519,33 @@ end
     @test step_ok(Untyped())
 end
 
+@testitem "Pure step: a constant init has no derivative" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # A starting state that is not a dual number of the pass is constant in
+    # the parameters and the history, so the passes over them stop.
+    G = typeof(ForwardDiff.Tag(CR._StepTag(), Float64))
+    d = ForwardDiff.Dual{G}(1.0, 1.0)
+    @test CR._has_partials(d, G)
+    @test CR._has_partials((0, d), G)
+    @test !CR._has_partials(0, G)
+    @test !CR._has_partials((0.0, false), G)
+    @test !CR._has_partials(ForwardDiff.Dual{Nothing}(1.0, 1.0), G)
+    struct FromZero end
+    CR.init(::FromZero, θ, history) = 0
+    CR.step(::FromZero, θ, v, s) = (v + s, s + v)
+    struct FromLast end
+    CR.init(::FromLast, θ, history) = last(history)
+    CR.step(::FromLast, θ, v, s) = (v + s, s + v)
+    function history_cotangent(m)
+        grads = (; piece = nothing, s = [1.0, 2.0], history = zeros(2, 3))
+        CR._init_back!(grads, m, zeros(2), ones(2, 3), 1)
+        return grads.history
+    end
+    @test history_cotangent(FromZero()) == zeros(2, 3)
+    @test history_cotangent(FromLast()) == [0.0 0.0 1.0; 0.0 0.0 2.0]
+end
+
 @testitem "Pure step: init reads its parameters at the call's start" begin
     using ComposableRecurrences
     CR = ComposableRecurrences

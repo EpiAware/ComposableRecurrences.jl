@@ -908,8 +908,8 @@ end
 end
 
 @testitem "JLArrays: the rule passes of traced runs match the CPU" setup = [DeviceRules] begin
-    # A user modifier on pairs of strata, with its own trace (the pair's
-    # total after the step) or the default one (its state after the step).
+    # A user modifier on pairs of strata, whose trace is the pair's total
+    # after the step or its state after the step.
     struct DevPairs{A}
         a::A
     end
@@ -931,6 +931,7 @@ end
         s̄ = (0.1 * v̄2 + 0.5 * s̄1, 0.5 * s̄2)
         return v̄, s̄, (; a = v̄1 * v[1])
     end
+    CR.trace(::DevPairs, θ, v, s, v′, s′) = s′
     CR.ntrace(::DevTracedPairs, S) = S ÷ 2
     CR.trace(::DevTracedPairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
     # A whole-step modifier, whose `forward!` and `pullback!` read the
@@ -977,7 +978,7 @@ end
             S -> (pools(S)..., CR.Redistribute(moves(S))), :rule,
         ),
         "a user modifier's own trace" => (S -> (DevTracedPairs(0.9),), :rule),
-        "a user modifier's default trace" => (S -> (DevPairs(0.9),), :rule),
+        "a user modifier's state trace" => (S -> (DevPairs(0.9),), :rule),
     )
     op, args = modified_case((DevVectorPairs(0.9),), 4, true)
     @test inferred_route(op, args...) === Val(:plain)
