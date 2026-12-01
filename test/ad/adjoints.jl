@@ -910,6 +910,7 @@ end
     end
     for M in (ScaleKw, ScaleF, Doubled)
         @eval CR.step(::$M, θ, v, s) = (θ.a * v, s)
+        @eval CR.init(::$M, θ, history) = 0
     end
     # Depletion forms written as pure steps, with the population as `θ.N`:
     # the local derivative covers them.

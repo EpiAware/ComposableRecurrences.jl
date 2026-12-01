@@ -1470,6 +1470,7 @@ if PURE_TRACE
             function CR.step(::$P, θ, v, s)
                 return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
             end
+            CR.init(::$P, θ, history) = 0
             function CR.step_pullback(::$P, θ, v, s, v̄′, s̄′)
                 v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2] + s̄′[2])
                 s̄ = (v̄′[2] + s̄′[1], s̄′[2])
@@ -1477,6 +1478,9 @@ if PURE_TRACE
             end
         end
     end
+    # The state after the step, as a trace.
+    CR.trace(::GatherDecay, θ, v, s, v′, s′) = (s′,)
+    CR.trace(::GatherPairs, θ, v, s, v′, s′) = s′
     CR.ntrace(::TracedPairs, S) = S ÷ 2
     CR.trace(::TracedPairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
 end
@@ -1586,6 +1590,7 @@ if PURE_STEP
                 total, n = s[1] + v[1], s[2] + 1
                 return (v[1] + θ.a * total / n,), (total, n)
             end
+            CR.init(::$M, θ, history) = 0
         end
     end
     function CR.step_pullback(::AddMeanHand, θ, v, s, v̄, s̄)
@@ -1621,7 +1626,7 @@ elseif IN_PLACE && isdefined(ComposableRecurrences, :blocks)
     end
 end
 
-# The default traces of a pointwise and a grouped user modifier, before a
+# The state traces of a pointwise and a grouped user modifier, before a
 # depletion.
 function _trace_user_default(w, θ)
     logh, logR, a = _unpack(θ, (S4, L), (S4, T), (2,))

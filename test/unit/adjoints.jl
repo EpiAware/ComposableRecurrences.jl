@@ -1267,6 +1267,7 @@ end
     end
     for M in (ScaleKw, Doubled)
         @eval CR.step(::$M, θ, v, s) = (θ.a * v, s)
+        @eval CR.init(::$M, θ, history) = 0
     end
     for m in (ScaleKw(; a = 0.5), Doubled(0.5))
         op = @test_logs Recurrence(g; modifiers = (m,))
