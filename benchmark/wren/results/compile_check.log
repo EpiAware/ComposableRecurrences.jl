@@ -1,0 +1,18 @@
+== renewal cr
+renewal	cr	enzyme_reverse	89.4	0.01	false	true	true
+renewal	cr	mooncake_reverse	40.0	0.2	missing	true	true
+== renewal hand
+renewal	hand	enzyme_reverse	53.3	0.01	false	true	true
+renewal	hand	mooncake_reverse	35.8	0.13	missing	true	true
+== strata cr
+strata	cr	enzyme_reverse	110.4	0.01	true	true	true
+strata	cr	mooncake_reverse	53.0	0.19	missing	true	true
+== strata hand
+strata	hand	enzyme_reverse	83.2	0.01	true	true	true
+strata	hand	mooncake_reverse	51.2	0.15	missing	true	true
+== tvdelay cr
+tvdelay	cr	enzyme_reverse	80.3	0.01	false	true	true
+tvdelay	cr	mooncake_reverse	49.8	0.14	missing	true	true
+== tvdelay hand
+tvdelay	hand	enzyme_reverse	55.0	0.01	false	true	true
+tvdelay	hand	mooncake_reverse	45.4	0.13	missing	true	true
