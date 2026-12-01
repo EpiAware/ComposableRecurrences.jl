@@ -162,7 +162,7 @@ kept.rows, kept.p === population.p
 
 A batch is ``B`` independent copies of an ``S``-stratum model: particles, scenarios, posterior draws or replicate simulations.
 The copies run as ``B S`` strata, with stratum ``(b - 1) S + i`` being stratum ``i`` of batch ``b``, so there is no batch axis inside the operators.
-Two pieces make the copies one model.
+A coupling and a shared parameter make the copies one model.
 
 - [`Batched(K)`](@ref ComposableRecurrences.Batched) is the coupling that mixes the strata of each batch by the same ``S \times S`` matrix,
 

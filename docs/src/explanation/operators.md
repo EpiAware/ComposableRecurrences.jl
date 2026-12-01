@@ -76,7 +76,8 @@ The keyword `stop` defaults to the common length of the time-indexed inputs, and
 An operator can be built inside a model, once for each draw of its parameters: its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
 A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
 Without a gain, a recurrence takes a gain of 1.
-A call's `record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resume), [`Pressure()`](@ref ComposableRecurrences.Pressure) and [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, and the call returns `y` and a field for each, always in the order `state`, `pressure`, `trace`.
+A call's `record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resume), [`Pressure()`](@ref ComposableRecurrences.Pressure) and [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple.
+The call returns `y` and a field for each, always in the order `state`, `pressure`, `trace`.
 The field `pressure` is the pressure of each step, shaped like `y`.
 The field `trace` holds one matrix per modifier that records something, with a column per step.
 Pass the modifiers as a named tuple, as `modifiers = (; pool, imports)`, and `trace` is keyed by those names, as `trace.pool`.
@@ -188,14 +189,15 @@ It drops strata that have finished, repeats those a resampling step keeps and re
 using ComposableRecurrences: select
 pool = Depletion(PerStratum([50.0, 80.0, 60.0]))
 r = Recurrence(k; modifiers = (pool,))
-first_part = r(fill(1.6, 3, 20); history = ones(3, 3), stop = 12, record = Resume())
+R = fill(1.6, 3, 20)
+first_part = r(R; history = ones(3, 3), stop = 12, record = Resume())
 kept = [3, 1]
 r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
-rest = r_kept(fill(1.6, 2, 20); state = select(first_part.state, kept))
-rest ≈ r(fill(1.6, 3, 20); state = first_part.state)[kept, :]
+rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
+rest ≈ r(R; state = first_part.state)[kept, :]
 ```
 
-[Fitting to data](@ref tutorial-fitting) builds a particle filter from these two pieces.
+[Fitting to data](@ref tutorial-fitting) builds a particle filter from resumed calls and `select`.
 
 ## [Seeding](@id explanation-seeding)
 
