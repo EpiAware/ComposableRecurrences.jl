@@ -31,6 +31,9 @@ seed that `r` continues.
 The modifiers of `r` are not applied.
 Strata that mix must all reach each other, with a non-negative kernel,
 coupling and gain.
+An input with no rate, such as a gain that is zero, negative or infinite,
+or a solve that does not converge, gives `NaN` and not an error, so a
+sampler rejects the draw.
 A [`TimeVarying`](@ref) gain, kernel or coupling is read as the step at
 time `at` reads it, so the result is the growth were that step repeated.
 The derivative is exact under every automatic differentiation backend,
@@ -215,17 +218,11 @@ function _growth_float(lin, xs...)
     return float(param_eltype((lin.kernel, lin.coupling, xs...)))
 end
 
-# The values must be positive for a rate to exist; NaN passes, as in the
-# value checks, so a sampler's proposal gives NaN rather than an error.
-function _check_discounted(m)
-    all(x -> (p = _primal_value(x); p > 0 || isnan(p)), m) && return nothing
-    throw(
-        ArgumentError(
-            "growth needs a positive gain and a kernel with a positive " *
-                "sum; the discounted step gave $(map(_primal_value, m))"
-        )
-    )
-end
+# A rate exists only for positive, finite values. Anything else gives NaN,
+# not an error, so a sampler rejects the draw.
+_solvable(m) = all(x -> (p = _primal_value(x); p > 0 && isfinite(p)), m)
+_nan_like(x::Number) = oftype(float(_primal_value(x)), NaN)
+_nan_like(x::AbstractArray) = map(_nan_like, x)
 
 const _GROWTH_STEPS = 100
 const _POWER_STEPS = 100_000
@@ -237,12 +234,6 @@ function _settled(Δ, ρ)
         return !(abs(_primal_value(δ)) > tol * scale)
     end
 end
-@noinline function _growth_stalled()
-    throw(
-        ArgumentError("growth did not converge in $(_GROWTH_STEPS) steps")
-    )
-end
-
 # == Strata that do not mix ==
 
 # Newton on `log m(ρ)`, convex and falling in `ρ`, so after the first step
@@ -253,12 +244,12 @@ function _growth_root(::Val{false}, ::Val{false}, lin, gain, at)
     ρ = zero(v)
     for _ in 1:_GROWTH_STEPS
         m, d = _discounted(lin, gain, at, v, ρ, L)
-        _check_discounted(m)
+        _solvable(m) || break
         Δ = log(m) * m / d
         ρ += Δ
         _settled(Δ, ρ) && return _primal_value(ρ)
     end
-    return _growth_stalled()
+    return _nan_like(ρ)
 end
 function _growth_root(::Val{false}, ::Val{true}, lin, gain, at)
     L = _nlags(lin.kernel)
@@ -267,12 +258,13 @@ function _growth_root(::Val{false}, ::Val{true}, lin, gain, at)
     ρ = zero(v)
     for _ in 1:_GROWTH_STEPS
         m, d = _discounted(lin, gain, at, v, ρ, L)
-        _check_discounted(m)
-        Δ = log.(m) .* m ./ d
+        ok = _solvable.(m)
+        safe = ifelse.(ok, m, one.(m))
+        Δ = ifelse.(ok, log.(safe) .* safe ./ d, _nan_like.(m))
         ρ = ρ .+ Δ
         _settled(Δ, ρ) && return map(_primal_value, ρ)
     end
-    return _growth_stalled()
+    return _nan_like(ρ)
 end
 
 # The Newton step from the root `ρ`, which carries the derivative.
@@ -337,22 +329,15 @@ function _power(M)
     for _ in 1:_POWER_STEPS
         w = M * v .+ v
         s = sum(w)
-        p = _primal_value(s)
-        p > 0 || isnan(p) || _check_discounted(w)
+        _solvable(s) || break
         w = w ./ s
         moved = _largest_change(w, v)
         v = w
         moved > tol || return v, sum(M * v)
     end
-    return _power_stalled()
-end
-@noinline function _power_stalled()
-    throw(
-        ArgumentError(
-            "growth found no profile in $(_POWER_STEPS) steps: its strata " *
-                "must all reach each other"
-        )
-    )
+    # No profile: a value that is not positive and finite, or strata that
+    # do not all reach each other.
+    return v .* _nan_like(first(v)), first(v) * _nan_like(first(v))
 end
 function _largest_change(w, v)
     c = zero(float(_primal_value(first(v))))
@@ -373,7 +358,7 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     for _ in 1:_GROWTH_STEPS
         M = _discounted_matrix(lin, gain, at, ρ, L, S)
         λ, v, u = _dominant(M)
-        _check_discounted(λ)
+        _solvable(λ) || break
         Dv = _lagged(lin, gain, at, v, ρ, L)
         Δ = log(λ) * λ * dot(u, v) / dot(u, Dv)
         ρ += Δ
@@ -384,10 +369,11 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
         J = [M - I -Dv; ones(eltype(M), 1, S) 0]
         return _primal_value(ρ), v, _inverse(J)
     end
-    return _growth_stalled()
+    nan = _nan_like(ρ)
+    return nan, fill(nan, S), fill(nan, S + 1, S + 1)
 end
 
-# NaN passes, as in the value checks, where a factorisation would throw.
+# A matrix that is not finite gives NaN, where a factorisation would throw.
 _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
 
 # One Newton step on `F` from the root, with the root and the inverse

@@ -145,11 +145,11 @@ R^c_{s,j} = \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, e_{s+l,i},
 the case reproduction number.
 It is a sum over later days, so it is the transpose of a convolution.
 The inner sum maps the towns that are infected to the town that infects, and is the matrix product `K' * effective`.
-The generation interval starts at lag 1, so its convolution kernel has a zero on lag 0.
+The generation interval starts at lag 1, so the convolution takes `lags = 1:6`.
 The days after day 75 are not in the run, and `tail` holds them at the last day's values.
 
 ```@example forward
-forward = Convolution(vcat(0, gi))'
+forward = Convolution(gi; lags = 1:6)'
 passed_on = K' * effective
 case_R = forward(passed_on; tail = repeat(passed_on[:, end], 1, 6))
 round.(case_R[:, [1, 36, 50, 75]]; digits = 2)

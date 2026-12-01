@@ -45,6 +45,7 @@
 
 - `ComposableRecurrences.contributions(c, x; indexing = Primary())` lays the terms of a convolution out by input time, zero where they arrive after `stop`, and `contributions` is public ([three towns, by infection day][forward]).
 - `reverse(r)` runs a `Recurrence` backwards in time, each output from the outputs after it, with the kernel, coupling, modifiers, records and rules of `r` ([three towns, by infection day][forward]).
+- `Convolution(g; lags = a:b)` places an array of weights on the lags `a:b`, so a kernel from lag 1 is used without a padded zero ([API overview][api]).
 - `ComposableRecurrences.growth(r, gain)` returns the rate and the profile over strata at which a recurrence grows, and `ComposableRecurrences.growth_gain(r, rate)` the scale of the gain for a rate ([API overview][api]).
 - `Recurrence(TimeVarying(K, Primary()))` runs for vector, `PerStratum` and `Pairwise` kernels, so each output keeps the kernel of the time it was produced ([time-varying delays][tv]).
 - `TimeVarying(ks, indexing)` takes a vector of kernel columns of any lengths, for `Convolution` and `Recurrence` ([API overview][api]).

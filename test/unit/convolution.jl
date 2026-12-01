@@ -578,6 +578,47 @@ end
     @test_throws ArgumentError conv(X; gain = TimeVarying(rand(rng, T)))
 end
 
+@testitem "Convolution: weights on a range of lags" begin
+    using ComposableRecurrences, Random
+    import ComposableRecurrences as CR
+    rng = Xoshiro(29)
+    S, L, T = 2, 3, 7
+    X = rand(rng, S, T)
+    g, Gs = rand(rng, L), rand(rng, S, L)
+    Gt, G3 = rand(rng, L, T), rand(rng, S, L, T)
+    P = CR.Primary()
+    # Each kernel on lags 2:4 with the same kernel behind two zeros.
+    function pad(A, dim)
+        front = ntuple(d -> d == dim ? 2 : size(A, d), ndims(A))
+        return cat(zeros(front), A; dims = dim)
+    end
+    cases = (
+        (g, vcat(zeros(2), g)),
+        (PerStratum(Gs), PerStratum(pad(Gs, 2))),
+        (TimeVarying(Gt), TimeVarying(pad(Gt, 1))),
+        (TimeVarying(Gt, P), TimeVarying(pad(Gt, 1), P)),
+        (TimeVarying(PerStratum(G3)), TimeVarying(PerStratum(pad(G3, 2)))),
+    )
+    for (kernel, padded) in cases
+        c, ref = Convolution(kernel; lags = 2:4), Convolution(padded)
+        @test c(X) == ref(X)
+        @test c'(X) == ref'(X)
+        @test CR.contributions(c, X) == CR.contributions(ref, X)
+        @test typeof(c) == typeof(ref)
+    end
+    # A renewal's pressure from its outputs, with the kernel as it is.
+    r = Recurrence(g)
+    y = r(fill(1.2, T); history = ones(L))
+    @test Convolution(g; lags = 1:L)(y; history = ones(L)) ≈ y ./ 1.2
+    @test Convolution(g; lags = 0:(L - 1))(y) == Convolution(g)(y)
+    @test (@inferred Convolution(g; lags = 1:L)) isa Convolution
+    @test_throws "must start at 0" Convolution(g; lags = -1:1)
+    @test_throws "hold the kernel's 3 lags" Convolution(g; lags = 1:2)
+    @test_throws "array of weights" Convolution(
+        TimeVarying([1 => g, 3 => g]); lags = 1:L
+    )
+end
+
 @testitem "Convolution: contributions" setup = [Reference] begin
     using ComposableRecurrences, Random
     import ComposableRecurrences as CR

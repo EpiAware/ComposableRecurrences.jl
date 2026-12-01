@@ -23,9 +23,11 @@
     # Faster spread, faster growth; R below one shrinks.
     @test rate(1.5, g) > rate(1.2, g) > 0
     @test rate(0.8, g) < 0
-    @test_throws ArgumentError rate(0.0, g)
-    @test_throws ArgumentError rate(-1.0, g)
-    @test_throws ArgumentError rate(1.5, zeros(3))
+    # An input with no rate gives NaN, so a sampler rejects the draw.
+    for (R, k) in ((0.0, g), (-1.0, g), (Inf, g), (NaN, g), (1.5, zeros(3)))
+        @test isnan(rate(R, k))
+    end
+    @test rate(Inf32, Float32.(g)) isa Float32
     # The modifiers are not applied.
     pool = Recurrence(g; modifiers = (CR.Depletion(100.0),))
     @test CR.growth(pool, 1.5) == CR.growth(Recurrence(g), 1.5)
@@ -75,6 +77,10 @@ end
     shared = CR.growth(Recurrence(G[1, :]), PerStratum(R)).rate
     @test shared ≈ [CR.growth(Recurrence(G[1, :]), x).rate for x in R]
     @test CR.growth_gain(per, each) ≈ R
+    # A stratum with no rate is NaN and the others keep theirs.
+    part = CR.growth(per, PerStratum([1.5, 0.0, Inf])).rate
+    @test part[1] ≈ each[1]
+    @test isnan(part[2]) && isnan(part[3])
     @test CR.growth_gain(per, 0.1) ≈
         [CR.growth_gain(Recurrence(G[i, :]), 0.1) for i in 1:3]
     # The seed grows at each stratum's rate from the first step.
@@ -131,8 +137,13 @@ end
     cycle = Recurrence([1.0]; coupling = [0.0 2.0; 0.5 0.0])
     @test CR.growth(cycle).rate ≈ 0 atol = 1.0e-12
     @test CR.growth(cycle).profile ≈ [2 / 3, 1 / 3]
-    @test_throws ArgumentError CR.growth(r, PerStratum(zeros(S)))
-    @test isnan(CR.growth(r, PerStratum(fill(NaN, S))).rate)
+    # An input with no rate gives NaN: no gain, an infinite or NaN gain,
+    # and strata that do not reach each other.
+    for bad in (zeros(S), fill(Inf, S), fill(NaN, S), [1.5, Inf, 1.2])
+        o = @inferred CR.growth(r, PerStratum(bad))
+        @test isnan(o.rate)
+        @test all(isnan, o.profile)
+    end
 end
 
 @testitem "growth: the derivative of the rate and the profile" begin

@@ -184,9 +184,12 @@ weights the inputs reaching output ``t``, as above; with
 the input at time ``\tau``, which spreads forward through it, so the weight
 is ``k_{i,l}(t - l)`` and input mass is conserved up to the window's end.
 
-To weight lags from 1, as a renewal's infection pressure does, prepend a
-zero: `Convolution(vcat(0, g))` recomputes ``\sum_{l=1}^{L} g_l\, y_{t-l}``
-from the outputs ``y`` of a [`Recurrence`](@ref) with kernel ``g``.
+To weight lags from 1, as a renewal's infection pressure does, give the
+kernel's lags: `Convolution(g; lags = 1:length(g))` recomputes
+``\sum_{l=1}^{L} g_l\, y_{t-l}`` from the outputs ``y`` of a
+[`Recurrence`](@ref) with kernel ``g``.
+It is the kernel with zeros on the lags before the first, so its transpose
+and its [`ComposableRecurrences.contributions`](@ref) count lags from 0.
 A sum that reads the inputs forward from each time is the transpose
 `c'`, which [`transpose`](@ref Base.transpose(::Convolution)) sets out.
 
@@ -225,7 +228,9 @@ The output has the layout of `x` and length `stop - start + 1`.
   [`ComposableRecurrences.Auto`](@ref) (the default),
   [`ComposableRecurrences.Direct`](@ref) or
   [`ComposableRecurrences.FFTMethod`](@ref).
-- `lags`: for a kernel of delays only, the number of lags from lag 0.
+- `lags`: for a kernel of delays, the number of lags from lag 0; for an
+  array of weights, the range of lags they sit on, such as
+  `1:length(g)`, in place of the default `0:(L - 1)`.
 - `step`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
@@ -255,6 +260,8 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     function Convolution(
             kernel::K; method = Auto(), lags = nothing, step = 1
         ) where {K}
+        lags isa AbstractUnitRange &&
+            return Convolution(_on_lags(kernel, lags); method)
         lags === nothing ||
             return Convolution(_delay_kernel(kernel, lags, 0, step); method)
         _check_no_step(step)
@@ -276,6 +283,49 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
         _check_one_based(kernel)
         return new{K, typeof(method)}(kernel)
     end
+end
+
+# A kernel of weights on the lags `lags`, as the kernel from lag 0: zeros
+# on the lags before the first, so every body, the transpose and the terms
+# read it as any other kernel.
+function _on_lags(g::AbstractVector{<:Real}, lags)
+    _check_lag_range(lags, length(g))
+    return vcat(zeros(eltype(g), first(lags)), g)
+end
+function _on_lags(g::PerStratum{<:AbstractMatrix}, lags)
+    _check_lag_range(lags, size(g.x, 2))
+    return PerStratum(_pad_lags(g.x, first(lags), 2))
+end
+function _on_lags(g::TimeVarying{I, <:AbstractMatrix}, lags) where {I}
+    _check_lag_range(lags, size(g.x, 1))
+    return TimeVarying{I}(_pad_lags(g.x, first(lags), 1))
+end
+function _on_lags(
+        g::TimeVarying{I, <:PerStratum{<:AbstractArray{<:Any, 3}}}, lags
+    ) where {I}
+    _check_lag_range(lags, size(g.x.x, 2))
+    return TimeVarying{I}(PerStratum(_pad_lags(g.x.x, first(lags), 2)))
+end
+@noinline function _on_lags(g, lags)
+    throw(
+        ArgumentError(
+            "lags as a range places an array of weights on those lags; " *
+                "got $(_describe(g))"
+        )
+    )
+end
+function _pad_lags(A::AbstractArray, n, dim)
+    front = ntuple(d -> d == dim ? n : size(A, d), ndims(A))
+    return cat(fill!(similar(A, front), false), A; dims = dim)
+end
+function _check_lag_range(lags, n)
+    first(lags) >= 0 && length(lags) == n && return nothing
+    throw(
+        ArgumentError(
+            "lags = $lags must start at 0 or later and hold the kernel's " *
+                "$n lags"
+        )
+    )
 end
 
 # A method is a singleton `ConvolutionMethod`, so the type carries it.
