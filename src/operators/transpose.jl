@@ -169,10 +169,7 @@ function _check_transpose(kernel, x, tail, start, stop)
     end
     _check_kernel_strata(kernel, S)
     stop = stop === nothing ? n : stop
-    start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
-    stop >= start - 1 || throw(
-        ArgumentError("stop ($stop) is before start ($start)")
-    )
+    _check_window(start, stop)
     # Times past the end of `x` and `tail` read zeros, so outputs that read
     # only those are zero.
     last = min(stop + _nlags(kernel) - 1, n + m)

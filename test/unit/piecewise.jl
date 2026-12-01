@@ -267,7 +267,9 @@ end
     # The lag contributions, and a route that reads its kernel step by step.
     for ix in (CR.Secondary(), CR.Primary()), ps in (KS, GS)
         (ix isa CR.Primary) == (ps === GS) || continue
-        op = CR._Contributions(Convolution(TimeVarying(ps, ix)))
+        op = CR._Contributions(
+            Convolution(TimeVarying(ps, ix)), CR.Secondary()
+        )
         h = ix isa CR.Primary ? nothing : X[:, 1:2]
         @test pullback_matches(op, X, 0.5, h, 1, nothing)
     end

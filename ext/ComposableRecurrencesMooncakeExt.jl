@@ -105,9 +105,11 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_checked_call), Vararg,
 }
-# Nor is `growth_rate`'s root on primal values: its last Newton step carries
-# the derivative.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_growth_root), Any, Any}
+# Nor is the root of `growth` on primal values: the Newton step after it
+# carries the derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_growth_root), Vararg,
+}
 # Nor is its check that only the kernel takes `Primary()` indexing.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_secondary), Any, Tuple,

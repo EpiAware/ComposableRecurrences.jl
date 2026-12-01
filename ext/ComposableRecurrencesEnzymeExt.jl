@@ -225,8 +225,8 @@ end
 EnzymeRules.inactive(::typeof(_check_parts), args...) = nothing
 # Nor are a call's checks against its recurrence, which return only sizes.
 EnzymeRules.inactive(::typeof(_checked_call), args...) = nothing
-# Nor is `growth_rate`'s root on primal values: its last Newton step carries
-# the derivative.
+# Nor is the root of `growth` on primal values: the Newton step after it
+# carries the derivative.
 EnzymeRules.inactive(::typeof(_growth_root), args...) = nothing
 # Nor is the call-time check that picks its route.
 EnzymeRules.inactive(::typeof(_fit), args...) = nothing

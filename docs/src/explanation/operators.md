@@ -65,8 +65,12 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`renewal(gain; history, add, start, stop)`](@ref Recurrence) | the run, a vector or strata × time |
 | [`delay(x; gain, add, history, start, stop)`](@ref Convolution) | an array shaped like `x` |
 | [`renewal(gain; history, record = (Resume(), Pressure(), Trace()))`](@ref Recurrence) | `(; y, state, pressure, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
-| [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum |
+| [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum, with a column per output time |
+| [`ComposableRecurrences.contributions(delay, x; indexing = Primary(), ...)`](@ref ComposableRecurrences.contributions) | the same terms with a column per input time, zero where they arrive after `stop` |
 | [`delay'(x; tail, start, stop)`](@ref Base.transpose(::Convolution)) | the transpose, which reads `x` forward from each time |
+| [`reverse(renewal)(gain; tail, add, start, stop, record)`](@ref Base.reverse(::Recurrence)) | the run backwards in time, each output from the outputs after it |
+| [`ComposableRecurrences.growth(renewal, gain; at)`](@ref ComposableRecurrences.growth) | `(; rate, profile)`, the rate and the profile over strata of the exponential history the step continues |
+| [`ComposableRecurrences.growth_gain(renewal, rate; at)`](@ref ComposableRecurrences.growth_gain) | the scale of the gain at which the recurrence grows at `rate` |
 | [`pressure(renewal, y; history, start)`](@ref ComposableRecurrences.pressure) | ``K_t p_t`` recomputed from `y`; `y` over it is the gain as run |
 | [`ComposableRecurrences.window_sums(y, ends; dims)`](@ref ComposableRecurrences.window_sums) | the sums of `y` over windows ending at `ends` |
 | [`ComposableRecurrences.window_sums(y, starts, stops; dims)`](@ref ComposableRecurrences.window_sums) | the sums of `y` over windows from `starts` to `stops`, which may leave gaps or overlap |
@@ -182,6 +186,7 @@ A recurrence needs values before its first step, in one of two places.
   The inputs then cover the seed times too, which a [`Primary`](@ref ComposableRecurrences.Primary) kernel needs, since only times from 1 have a column.
 
 [`exponential_history`](@ref ComposableRecurrences.exponential_history) builds a seed that grows at a fixed rate, as at the start of an epidemic.
+[`growth`](@ref ComposableRecurrences.growth) gives the rate at which a recurrence grows under a gain and, for strata that mix, the profile over strata to scale the seed by.
 A seed drawn from a finite pool should leave the pool smaller; the `pools` keyword of [`Depletion`](@ref ComposableRecurrences.Depletion) does this.
 
 ```@example operators

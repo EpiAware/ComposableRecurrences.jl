@@ -81,4 +81,8 @@ Within one step a hazard flow acts before a count flow, so waning comes before t
 |---|---|---|---|
 | Seed days returned with the run | ``I_1, \dots, I_m`` then the renewal | `r(R; history, include_history = true)` | [What a call returns](@ref explanation-returns) |
 | Seed on an exponential growth path | ``h_l = I_0 e^{r (l - L)}``, at a given rate ``r`` per step | [`exponential_history(I0, r, L)`](@ref ComposableRecurrences.exponential_history) | [Renewal then delay](@ref tutorial-renewal-delay) |
+| Growth rate from a reproduction number, Euler–Lotka | ``R \sum_l g_l e^{-r l} = 1``; with strata that mix, the rate and profile ``v`` with ``M(r) v = v`` | [`growth(renewal, R)`](@ref ComposableRecurrences.growth), and [`growth_gain(renewal, r)`](@ref ComposableRecurrences.growth_gain) for ``R`` from ``r`` | [Operators](@ref explanation-seeding) |
+| Reports by infection day and delay, cut at the present day | ``n_{s,d} = \rho\, w_d\, I_s`` for ``s + d \le T`` | [`contributions(delay, I; gain = ρ, indexing = Primary())`](@ref ComposableRecurrences.contributions) | [Reporting triangle](@ref forward-table) |
+| Case reproduction number | ``R^c_s = \sum_l g_l R_{s+l}`` | [`Convolution(g; lags = 1:L)'(R)`](@ref Base.transpose(::Convolution)) | [Case reproduction number](@ref forward-sum) |
+| Expected descendants of one infection | ``Z_s = 1 + \sum_l g_l R_{s+l} Z_{s+l}`` | [`reverse(Recurrence(g))(R; add = R)`](@ref Base.reverse(::Recurrence)), then the transposed convolution | [Expected descendants](@ref forward-recurrence) |
 | Forecast after a fit | continue ``I_t`` from the fitted days | [`r(R; history, record = Resume())`](@ref Recurrence), then `r(R; state)` | [Forecasting](@ref tutorial-forecasting) |

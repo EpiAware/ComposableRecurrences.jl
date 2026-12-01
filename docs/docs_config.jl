@@ -240,6 +240,8 @@ const HISTORY_REGRESSION_THRESHOLD = 1.1
 # in the nav; the kit itself writes no tutorial page.
 const PACKAGE_TUTORIALS = [
     "Three towns, step by step" => "getting-started/three-towns.md",
+    "Reporting triangle, case reproduction number and descendants" =>
+        "getting-started/three-towns-forward.md",
     "Time units" => "getting-started/time-units.md",
     "Infectious disease models" =>
         "domain-guides/infectious-disease-models.md",

@@ -30,6 +30,7 @@ pages = [
     "Getting started" => [
         "Overview" => "getting-started/index.md",
         "Three towns, step by step" => "getting-started/three-towns.md",
+        "Reporting triangle, case reproduction number and descendants" => "getting-started/three-towns-forward.md",
         "Time units" => "getting-started/time-units.md",
         "Infectious disease models" => "domain-guides/infectious-disease-models.md",
         "Renewal then delay" => "getting-started/tutorials/renewal-then-delay.md",
