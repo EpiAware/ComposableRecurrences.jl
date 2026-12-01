@@ -17,7 +17,7 @@ Fast, [composable](https://composablerecurrences.epiaware.org/stable/explanation
 
 - Epidemic models are built from recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
 - These are usually hand-written loops, rewritten and re-debugged for each new model.
-- Here they are building blocks that combine, so adding strata, mixing between them, a finite population or a time-varying delay does not mean starting again.
+- Here they are building blocks that combine, so adding groups such as ages or regions, mixing between them, a finite population or a time-varying delay does not mean starting again.
 - The aim is the speed of hand-written loops and hand-written gradients, without having to write them.
 - The same model code runs on CPU and GPU arrays, and under forward- and reverse-mode automatic differentiation.
 
