@@ -128,8 +128,11 @@ end
     build(U) = Recurrence(
         g; modifiers = (Scaled(TimeVarying(PerStratum(U)), 0.1),)
     )
-    @test reverse(build(U))(R; tail) ≈
+    @test (@inferred reverse(build(U))(R; tail)) ≈
         back(build(back(U))(back(R); history = back(tail)))
+    record = (CR.Pressure(), CR.Trace())
+    @test (@inferred reverse(build(U))(R; tail, record)).y ≈
+        reverse(build(U))(R; tail)
 end
 
 @testitem "Reverse: spellings and checks" begin

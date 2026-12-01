@@ -617,6 +617,9 @@ end
     @test_throws "array of weights" Convolution(
         TimeVarying([1 => g, 3 => g]); lags = 1:L
     )
+    # A computed kernel sets its own first lag, with `from`.
+    computed = TimeVarying(1 - CR.Survival([0.2, 0.3, 0.1]), P)
+    @test_throws "array of weights" Convolution(computed; lags = 1:L)
 end
 
 @testitem "Convolution: contributions" setup = [Reference] begin
