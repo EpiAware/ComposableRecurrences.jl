@@ -1,0 +1,48 @@
+# label=7b6a4ee2
+# rev=7b6a4ee241a4bfd61fee5527ffbee34a5e945f97
+# tier=ci
+# target=Enzyme reverse
+# julia=1.13.4
+# threads=1
+# host=vm
+# started=2026-12-01T19:10:08.015
+# load_start=1.00
+# executor=serial
+# rules=true
+# ForwardDiff=1.5.0
+# Enzyme=0.13.221
+# Mooncake=0.5.74
+# ComposableRecurrences=0.2.0
+# DifferentiationInterface=0.7.22
+case	size	S	T	L	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr	check	nparams	load
+overview	T200_L20_S3	3	200	20	Enzyme reverse	rule	ok	47384.0	53865.0	88	72704	97.99	5.799154661525156e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme reverse	NoAdjoint	ok	108836.0	135050.5	86	110256	20.9	1.0953958805103074e-15	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme reverse	local	ok	124650.0	138556.0	106	117304	15.27	1.1598309323050312e-15	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme reverse	loop	ok	103859.0	114586.5	42	73056	1.92	8.054381474340674e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme reverse	copy loop	error: IllegalTypeAnalysisException: Enzyme compilation failed due to illegal type analysis. This usually indicates the use of a Union type, which is not ful								600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme reverse	accumulate	error: IllegalTypeAnalysisException: Enzyme compilation failed due to illegal type analysis. This usually indicates the use of a Union type, which is not ful								600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme reverse	handrule	skipped: same as loop arm								600	1.00
+renewal	T200_L20_S1	1	200	20	Enzyme reverse	rule	ok	8168.0	12107.0	29	18544	5.3	7.084887442556492e-16	ForwardDiff	240	1.00
+renewal	T200_L20_S1	1	200	20	Enzyme reverse	NoAdjoint	ok	13764.0	14731.5	29	11872	3.58	8.50186493106779e-16	ForwardDiff	240	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme reverse	rule	ok	78870.0	118564.0	81	131224	14.48	1.2621263943281804e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme reverse	NoAdjoint	ok	315415.0	460662.0	473	180064	7.02	7.944301490926638e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme reverse	local	ok	280976.0	350991.5	497	182064	12.56	7.944301490926638e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme reverse	loop	ok	364548.0	515113.5	49	319168	1.6	4.7796502507102685e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme reverse	accumulate	ok	2.178162e6	2.72388e6	10877	1925216	5.49	4.5991686657225094e-15	ForwardDiff	1145	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme reverse	rule	ok	20334.0	38257.5	52	27000	13.13	1.389800183203903e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme reverse	NoAdjoint	ok	23502.0	24862.5	44	16752	7.05	1.6270831413118864e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme reverse	loop	ok	34667.0	36880.0	40	20368	1.67	1.6270831413118872e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme reverse	handrule	skipped: same as loop arm								260	1.00
+delay_fixed	T200_L20_S1	1	200	20	Enzyme reverse	rule	ok	3000.0	4140.0	22	14368	4.71	4.192067219156156e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Enzyme reverse	NoAdjoint	ok	21657.0	28170.5	67	14208	7.82	5.589422958874875e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Enzyme reverse	loop	ok	127955.0	195036.0	14	263232	0.59	5.589422958874875e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Enzyme reverse	accumulate	ok	66231.0	118518.5	1431	220800	1.64	5.589422958874875e-16	ForwardDiff	240	1.00
+random_walk	T30_L1_S1	1	30	1	Enzyme reverse	rule	ok	188.0	634.0	7	1200	5.48	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Enzyme reverse	NoAdjoint	ok	251.0	397.0	6	1152	3.09	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Enzyme reverse	loop	ok	230.0	446.0	8	1696	0.28	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Enzyme reverse	accumulate	ok	238.0	589.0	13	2336	0.5	1.9901617000276991e-16	ForwardDiff	31	1.00
+conv_fixed	T200_L20_S1	1	200	20	Enzyme reverse	rule	ok	3274.0	4245.5	27	12944	6.84	4.3926855727354407e-16	ForwardDiff	220	1.00
+conv_fixed	T200_L20_S1	1	200	20	Enzyme reverse	NoAdjoint	ok	16850.0	20150.0	41	11584	7.66	5.856914096980588e-16	ForwardDiff	220	1.00
+conv_fixed	T200_L20_S1	1	200	20	Enzyme reverse	loop	ok	24285.0	25989.0	20	20160	0.5	7.321142621225734e-16	ForwardDiff	220	1.00
+# load_end=1.00
+# finished=2026-12-01T19:15:51.864

@@ -1,0 +1,29 @@
+# label=f1d5fd6f
+# rev=f1d5fd6f0a52d0b080d94b95dd45da578f101613
+# tier=ci
+# target=Enzyme forward
+# julia=1.13.4
+# threads=1
+# host=vm
+# started=2026-12-01T18:05:51.347
+# load_start=0.93
+# executor=serial
+# rules=true
+# ForwardDiff=1.5.0
+# Enzyme=0.13.221
+# Mooncake=0.5.74
+# ComposableRecurrences=0.2.0
+# DifferentiationInterface=0.7.22
+case	size	S	T	L	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr	check	nparams	load
+overview	T200_L20_S3	3	200	20	Enzyme forward	rule	ok	1.5185959e7	1.83721715e7	12798	13098688	126.22	1.1598309323050322e-15	ForwardDiff	600	0.93
+overview	T200_L20_S3	3	200	20	Enzyme forward	NoAdjoint	ok	1.4932776e7	1.9365734e7	14226	13151552	39.27	1.1598309323050322e-15	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	loop	ok	1.1723404e7	1.5211698e7	8932	12862080	5.83	9.020907251261553e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	copy loop	skipped: Enzyme forward does not compile this baseline								600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	accumulate	skipped: Enzyme forward does not compile this baseline								600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	handrule	skipped: same as loop arm								600	1.00
+renewal	T200_L20_S1	1	200	20	Enzyme forward	rule	ok	953692.0	1.3620025e6	2550	1436160	4.95	8.501864931067792e-16	ForwardDiff	240	1.00
+renewal	T200_L20_S1	1	200	20	Enzyme forward	NoAdjoint	ok	1.225926e6	1.490897e6	2835	1454880	4.18	8.501864931067792e-16	ForwardDiff	240	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	rule	ok	4.0177299e7	4.7832205e7	25629	42103072	21.47	1.1550821439216482e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	NoAdjoint	ok	4.6364217e7	6.1211648e7	26990	42270320	20.71	1.1550821439216482e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	loop	ok	3.8165465e7	4.5124692e7	18399	41635744	8.64	5.675834672718444e-15	ForwardDiff	1145	1.00
+# finished=crashed: segmentation fault in the Julia runtime after the rows above

@@ -1,0 +1,46 @@
+# label=f1d5fd6f
+# rev=f1d5fd6f0a52d0b080d94b95dd45da578f101613
+# tier=ci
+# target=ForwardDiff
+# julia=1.13.4
+# threads=1
+# host=vm
+# started=2026-12-01T18:24:08.396
+# load_start=1.00
+# executor=serial
+# rules=false
+# ForwardDiff=1.5.0
+# Enzyme=0.13.221
+# Mooncake=0.5.74
+# ComposableRecurrences=0.2.0
+# DifferentiationInterface=0.7.22
+case	size	S	T	L	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr	check	nparams	load
+overview	T200_L20_S3	3	200	20	ForwardDiff	rule	ok	2.5077e6	3.914386e6	1050	9776400	2.02	0.0	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	ForwardDiff	NoAdjoint	ok	2.790028e6	3.72225e6	1050	9776400	1.47	0.0	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	ForwardDiff	loop	ok	6.34139e6	7.490331e6	850	12850400	0.83	0.0	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	ForwardDiff	copy loop	ok	4.9556526e7	6.69644455e7	381600	302483600	1.72	0.0	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	ForwardDiff	accumulate	ok	5.8332791e7	8.3840184e7	401607	302523712	2.45	0.0	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	ForwardDiff	handrule	skipped: same as loop arm								600	1.00
+renewal	T200_L20_S1	1	200	20	ForwardDiff	rule	ok	381483.0	500019.0	320	1382880	1.31	0.0	ForwardDiff	240	1.00
+renewal	T200_L20_S1	1	200	20	ForwardDiff	NoAdjoint	ok	293854.0	441761.5	320	1382880	1.14	0.0	ForwardDiff	240	1.00
+strata_mixing	T200_L20_S5	5	200	20	ForwardDiff	rule	ok	1.1401012e7	1.62705235e7	2304	32424192	1.72	0.0	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	ForwardDiff	NoAdjoint	ok	1.2326557e7	1.47092665e7	2304	32424192	1.58	0.0	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	ForwardDiff	loop	ok	3.5529751e7	3.8231491e7	1824	42091776	1.01	0.0	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	ForwardDiff	accumulate	ok	1.35440951e8	1.52875058e8	540288	750383616	2.17	0.0	ForwardDiff	1145	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	ForwardDiff	rule	ok	718120.0	889981.5	462	2123264	1.0	0.0	ForwardDiff	260	1.08
+bvd_renewal_call	T200_L20_S1	1	200	20	ForwardDiff	NoAdjoint	ok	661793.0	844062.0	462	2123264	1.08	0.0	ForwardDiff	260	1.07
+bvd_renewal_call	T200_L20_S1	1	200	20	ForwardDiff	loop	ok	2.199189e6	2.3321915e6	528	2672384	0.54	0.0	ForwardDiff	260	1.07
+bvd_renewal_call	T200_L20_S1	1	200	20	ForwardDiff	handrule	skipped: same as loop arm								260	1.07
+delay_fixed	T200_L20_S1	1	200	20	ForwardDiff	rule	ok	372323.0	475480.5	180	881120	0.73	0.0	ForwardDiff	240	1.07
+delay_fixed	T200_L20_S1	1	200	20	ForwardDiff	NoAdjoint	ok	350013.0	469619.5	180	881120	0.7	0.0	ForwardDiff	240	1.06
+delay_fixed	T200_L20_S1	1	200	20	ForwardDiff	loop	ok	408517.0	456087.5	120	834880	0.32	0.0	ForwardDiff	240	1.06
+delay_fixed	T200_L20_S1	1	200	20	ForwardDiff	accumulate	ok	3.060742e6	4.8544115e6	20300	18363680	0.74	0.0	ForwardDiff	240	1.06
+random_walk	T30_L1_S1	1	30	1	ForwardDiff	rule	ok	2745.0	4221.0	18	17712	1.09	0.0	ForwardDiff	31	1.06
+random_walk	T30_L1_S1	1	30	1	ForwardDiff	NoAdjoint	ok	2900.0	4367.5	18	17712	1.02	0.0	ForwardDiff	31	1.05
+random_walk	T30_L1_S1	1	30	1	ForwardDiff	loop	ok	4415.0	6096.5	27	27336	0.29	0.0	ForwardDiff	31	1.05
+random_walk	T30_L1_S1	1	30	1	ForwardDiff	accumulate	ok	6290.0	9131.5	36	36192	0.45	0.0	ForwardDiff	31	1.05
+conv_fixed	T200_L20_S1	1	200	20	ForwardDiff	rule	ok	298602.0	366941.0	228	1231200	0.52	0.0	ForwardDiff	220	1.05
+conv_fixed	T200_L20_S1	1	200	20	ForwardDiff	NoAdjoint	ok	332783.0	400878.5	228	1231200	0.54	0.0	ForwardDiff	220	1.04
+conv_fixed	T200_L20_S1	1	200	20	ForwardDiff	loop	ok	385762.0	482887.0	228	1231200	0.4	0.0	ForwardDiff	220	1.04
+# load_end=1.04
+# finished=2026-12-01T18:25:40.016

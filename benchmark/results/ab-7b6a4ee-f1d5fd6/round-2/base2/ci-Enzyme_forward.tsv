@@ -1,0 +1,38 @@
+# label=7b6a4ee2
+# rev=7b6a4ee241a4bfd61fee5527ffbee34a5e945f97
+# tier=ci
+# target=Enzyme forward
+# julia=1.13.4
+# threads=1
+# host=vm
+# started=2026-12-01T19:20:48.154
+# load_start=1.00
+# executor=serial
+# rules=true
+# ForwardDiff=1.5.0
+# Enzyme=0.13.221
+# Mooncake=0.5.74
+# ComposableRecurrences=0.2.0
+# DifferentiationInterface=0.7.22
+case	size	S	T	L	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr	check	nparams	load
+overview	T200_L20_S3	3	200	20	Enzyme forward	rule	ok	1.2820981e7	1.6231288e7	12798	13098688	117.54	9.584713954465189e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	NoAdjoint	ok	1.3252896e7	1.6042054e7	14226	13151552	36.47	9.584713954465189e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	local	ok	1.2678225e7	1.63241465e7	13816	13157216	35.48	9.584713954465189e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	loop	ok	1.1428409e7	1.2461987e7	8932	12862080	5.69	9.020907251261553e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	copy loop	skipped: Enzyme forward does not compile this baseline								600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	accumulate	skipped: Enzyme forward does not compile this baseline								600	1.00
+overview	T200_L20_S3	3	200	20	Enzyme forward	handrule	skipped: same as loop arm								600	1.00
+renewal	T200_L20_S1	1	200	20	Enzyme forward	rule	ok	1.044077e6	1.359977e6	2550	1436160	4.38	1.4169774885112984e-15	ForwardDiff	240	1.00
+renewal	T200_L20_S1	1	200	20	Enzyme forward	NoAdjoint	ok	1.013883e6	1.346541e6	2835	1454880	3.93	1.4169774885112984e-15	ForwardDiff	240	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	rule	ok	4.0487523e7	4.5077877e7	25701	42105376	22.34	1.1550821439216482e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	NoAdjoint	ok	3.4645862e7	4.61805145e7	27062	42272624	20.79	1.1550821439216482e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	local	ok	4.1850359e7	4.7885774e7	27638	42314096	19.55	1.1550821439216482e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	loop	ok	3.908526e7	5.0670986e7	18399	41635744	6.97	5.675834672718444e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Enzyme forward	accumulate	ok	5.59888092e8	5.73499052e8	5384008	940789680	12.11	3.186433500473511e-15	ForwardDiff	1145	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme forward	rule	ok	1.470637e6	1.658549e6	3895	2185520	8.91	3.660937067951744e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme forward	NoAdjoint	ok	1.428505e6	2.609765e6	4206	2214736	9.52	3.660937067951744e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme forward	loop	ok	1.733767e6	2.228607e6	4743	2746032	3.25	2.8473954972958023e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Enzyme forward	handrule	skipped: same as loop arm								260	1.00
+delay_fixed	T200_L20_S1	1	200	20	Enzyme forward	rule	ok	915605.0	1.363347e6	2040	1383120	6.43	2.7947114794374375e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Enzyme forward	NoAdjoint	ok	985451.0	1.3545485e6	2835	1414080	6.48	2.7947114794374375e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Enzyme forward	loop	ok	1.559811e6	2.067368e6	765	840480	0.8	2.7947114794374375e-16	ForwardDiff	240	1.00

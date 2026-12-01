@@ -1,0 +1,48 @@
+# label=7b6a4ee2
+# rev=7b6a4ee241a4bfd61fee5527ffbee34a5e945f97
+# tier=ci
+# target=Mooncake reverse
+# julia=1.13.4
+# threads=1
+# host=vm
+# started=2026-12-01T18:25:48.637
+# load_start=1.04
+# executor=serial
+# rules=true
+# ForwardDiff=1.5.0
+# Enzyme=0.13.221
+# Mooncake=0.5.74
+# ComposableRecurrences=0.2.0
+# DifferentiationInterface=0.7.22
+case	size	S	T	L	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr	check	nparams	load
+overview	T200_L20_S3	3	200	20	Mooncake reverse	rule	ok	71623.0	118815.5	75	68008	31.89	5.799154661525156e-16	ForwardDiff	600	1.03
+overview	T200_L20_S3	3	200	20	Mooncake reverse	NoAdjoint	ok	394560.0	474903.5	556	153720	30.18	1.1598309323050312e-15	ForwardDiff	600	1.02
+overview	T200_L20_S3	3	200	20	Mooncake reverse	local	ok	272522.0	369600.5	109	45616	9.72	1.1598309323050312e-15	ForwardDiff	600	1.01
+overview	T200_L20_S3	3	200	20	Mooncake reverse	loop	ok	706987.0	941919.5	10837	232720	12.03	6.201873735242319e-16	ForwardDiff	600	1.01
+overview	T200_L20_S3	3	200	20	Mooncake reverse	copy loop	ok	2.354888e6	2.989744e6	21287	2043328	17.05	5.154804143578034e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Mooncake reverse	accumulate	ok	2.570375e6	3.178715e6	25109	2157984	32.43	5.154804143578034e-16	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Mooncake reverse	handrule	ok	100762.0	115156.0	47	55408	2.42	5.476979402551548e-16	ForwardDiff	600	1.00
+renewal	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	12523.0	13850.5	32	18256	7.05	1.2752797396601685e-15	ForwardDiff	240	1.00
+renewal	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	52404.0	55563.0	30	11792	8.1	1.1335819908090388e-15	ForwardDiff	240	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	rule	ok	88074.0	112268.5	134	116488	12.54	1.2733286996032826e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	NoAdjoint	ok	509801.0	671013.5	122	74576	6.5	7.088569837967443e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	local	ok	654496.0	799061.0	167	77296	8.51	7.088569837967443e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	loop	ok	892118.0	1.191626e6	18101	393296	4.75	5.675834672718444e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	accumulate	ok	3.066965e6	3.4500025e6	14527	2232712	18.38	2.4894011722449305e-15	ForwardDiff	1145	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	20625.0	25707.5	56	32000	7.78	1.2203123559839147e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	61549.0	80176.5	45	21808	6.9	1.6270831413118864e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	loop	ok	71975.0	74939.0	1634	71024	4.71	1.8092825555733745e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	handrule	ok	21780.0	23168.5	30	17760	1.61	2.711805235519812e-15	ForwardDiff	260	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	6319.0	8406.0	22	14256	3.67	4.192067219156156e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	32275.0	36220.5	236	51696	6.26	2.7947114794374375e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	loop	ok	63353.0	65275.5	10	6736	1.62	5.589422958874875e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	accumulate	ok	147125.0	268810.5	4643	459400	9.2	5.589422958874875e-16	ForwardDiff	240	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	rule	ok	963.0	1528.0	12	1600	5.01	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	NoAdjoint	ok	1546.0	2108.0	10	1296	4.36	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	loop	ok	1438.0	2011.5	17	2720	1.27	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	accumulate	ok	5662.0	7048.5	122	6384	5.99	1.9901617000276991e-16	ForwardDiff	31	1.00
+conv_fixed	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	7495.0	8749.5	34	17136	2.3	4.3926855727354407e-16	ForwardDiff	220	1.00
+conv_fixed	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	29093.0	33194.0	382	59248	5.05	2.928457048490294e-16	ForwardDiff	220	1.00
+conv_fixed	T200_L20_S1	1	200	20	Mooncake reverse	loop	ok	51832.0	54500.5	24	15984	1.68	7.321142621225734e-16	ForwardDiff	220	1.00
+# load_end=1.00
+# finished=2026-12-01T18:33:17.167

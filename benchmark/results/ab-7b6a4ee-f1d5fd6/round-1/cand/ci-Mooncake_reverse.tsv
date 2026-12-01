@@ -1,0 +1,46 @@
+# label=f1d5fd6f
+# rev=f1d5fd6f0a52d0b080d94b95dd45da578f101613
+# tier=ci
+# target=Mooncake reverse
+# julia=1.13.4
+# threads=1
+# host=vm
+# started=2026-12-01T17:11:43.497
+# load_start=1.00
+# executor=serial
+# rules=true
+# ForwardDiff=1.5.0
+# Enzyme=0.13.221
+# Mooncake=0.5.74
+# ComposableRecurrences=0.2.0
+# DifferentiationInterface=0.7.22
+case	size	S	T	L	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr	check	nparams	load
+overview	T200_L20_S3	3	200	20	Mooncake reverse	rule	ok	61127.0	83658.5	75	68008	37.09	1.1598309323050322e-15	ForwardDiff	600	1.00
+overview	T200_L20_S3	3	200	20	Mooncake reverse	NoAdjoint	ok	324546.0	444721.0	556	153720	32.61	7.248943326906451e-16	ForwardDiff	600	1.05
+overview	T200_L20_S3	3	200	20	Mooncake reverse	loop	ok	896077.0	1.0538285e6	10837	232720	11.87	6.201873735242319e-16	ForwardDiff	600	1.03
+overview	T200_L20_S3	3	200	20	Mooncake reverse	copy loop	ok	2.334039e6	3.101702e6	21287	2043328	18.32	5.154804143578034e-16	ForwardDiff	600	1.02
+overview	T200_L20_S3	3	200	20	Mooncake reverse	accumulate	ok	2.432617e6	3.5823345e6	25109	2157984	32.8	5.154804143578034e-16	ForwardDiff	600	1.01
+overview	T200_L20_S3	3	200	20	Mooncake reverse	handrule	ok	78979.0	115522.5	47	55408	2.77	5.476979402551548e-16	ForwardDiff	600	1.00
+renewal	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	11418.0	13552.5	32	18256	5.89	8.501864931067792e-16	ForwardDiff	240	1.00
+renewal	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	55044.0	61017.0	30	11792	7.83	8.501864931067792e-16	ForwardDiff	240	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	rule	ok	102708.0	124214.0	130	116264	11.79	1.2334982808473636e-14	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	NoAdjoint	ok	593038.0	679195.0	119	74512	6.96	7.088569837967443e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	loop	ok	942561.0	1.150139e6	18101	393296	5.29	5.675834672718444e-15	ForwardDiff	1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	Mooncake reverse	accumulate	ok	3.121572e6	4.051178e6	14527	2232712	19.82	2.4894011722449305e-15	ForwardDiff	1145	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	24168.0	26621.0	54	31872	7.7	2.440624711967832e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	62399.0	65360.5	44	21776	7.48	1.8982636648638694e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	loop	ok	72919.0	75554.0	1634	71024	5.0	1.8092825555733745e-15	ForwardDiff	260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	Mooncake reverse	handrule	ok	21715.0	23225.5	30	17760	1.75	2.711805235519812e-15	ForwardDiff	260	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	7539.0	8546.5	22	14256	3.82	4.192067219156156e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	33744.0	36617.0	236	51696	6.6	2.7947114794374375e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	loop	ok	51864.0	60217.5	10	6736	1.6	5.589422958874875e-16	ForwardDiff	240	1.00
+delay_fixed	T200_L20_S1	1	200	20	Mooncake reverse	accumulate	ok	142003.0	274894.0	4643	459400	9.29	5.589422958874875e-16	ForwardDiff	240	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	rule	ok	980.0	1122.0	12	1600	5.19	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	NoAdjoint	ok	1558.0	1761.0	10	1296	4.34	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	loop	ok	1272.0	1941.0	17	2720	1.5	1.9901617000276991e-16	ForwardDiff	31	1.00
+random_walk	T30_L1_S1	1	30	1	Mooncake reverse	accumulate	ok	5653.0	7016.0	122	6384	5.95	1.9901617000276991e-16	ForwardDiff	31	1.00
+conv_fixed	T200_L20_S1	1	200	20	Mooncake reverse	rule	ok	7723.0	8847.5	34	17136	2.45	4.3926855727354407e-16	ForwardDiff	220	1.00
+conv_fixed	T200_L20_S1	1	200	20	Mooncake reverse	NoAdjoint	ok	27357.0	37421.5	382	59248	5.22	2.928457048490294e-16	ForwardDiff	220	1.00
+conv_fixed	T200_L20_S1	1	200	20	Mooncake reverse	loop	ok	52353.0	55217.0	24	15984	1.58	7.321142621225734e-16	ForwardDiff	220	1.00
+# load_end=1.00
+# finished=2026-12-01T17:18:47.534

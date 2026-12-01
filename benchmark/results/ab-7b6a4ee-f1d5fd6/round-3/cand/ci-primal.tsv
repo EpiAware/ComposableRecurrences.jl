@@ -1,0 +1,46 @@
+# label=f1d5fd6f
+# rev=f1d5fd6f0a52d0b080d94b95dd45da578f101613
+# tier=ci
+# target=primal
+# julia=1.13.4
+# threads=1
+# host=vm
+# started=2026-12-01T19:39:53.642
+# load_start=1.00
+# executor=serial
+# rules=false
+# ForwardDiff=1.5.0
+# Enzyme=0.13.221
+# Mooncake=0.5.74
+# ComposableRecurrences=0.2.0
+# DifferentiationInterface=0.7.22
+case	size	S	T	L	target	arm	status	min_ns	median_ns	allocs	memory	prep_s	relerr	check	nparams	load
+overview	T200_L20_S3	3	200	20	primal	rule	ok	15331.0	31218.0	22	20624	0.0			600	1.00
+overview	T200_L20_S3	3	200	20	primal	NoAdjoint	skipped: same as rule arm								600	1.00
+overview	T200_L20_S3	3	200	20	primal	loop	ok	25889.0	37261.5	17	20272	0.0			600	1.00
+overview	T200_L20_S3	3	200	20	primal	copy loop	ok	128171.0	165473.5	6830	779928	0.0			600	1.00
+overview	T200_L20_S3	3	200	20	primal	accumulate	ok	159920.0	196751.5	7232	791896	0.41			600	1.00
+overview	T200_L20_S3	3	200	20	primal	handrule	skipped: same as loop arm								600	1.00
+renewal	T200_L20_S1	1	200	20	primal	rule	ok	2704.0	2996.0	11	5664	0.0			240	1.00
+renewal	T200_L20_S1	1	200	20	primal	NoAdjoint	skipped: same as rule arm								240	1.00
+strata_mixing	T200_L20_S5	5	200	20	primal	rule	ok	24862.0	30502.5	23	34704	0.0			1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	primal	NoAdjoint	skipped: same as rule arm								1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	primal	loop	ok	34186.0	43457.5	18	34320	0.0			1145	1.00
+strata_mixing	T200_L20_S5	5	200	20	primal	accumulate	ok	138480.0	238556.0	4826	792320	0.0			1145	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	primal	rule	ok	8157.0	8649.0	15	7920	0.0			260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	primal	NoAdjoint	skipped: same as rule arm								260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	primal	loop	ok	8110.0	8800.0	16	9872	0.0			260	1.00
+bvd_renewal_call	T200_L20_S1	1	200	20	primal	handrule	skipped: same as loop arm								260	1.00
+delay_fixed	T200_L20_S1	1	200	20	primal	rule	ok	1204.0	1718.5	9	5456	0.0			240	1.00
+delay_fixed	T200_L20_S1	1	200	20	primal	NoAdjoint	skipped: same as rule arm								240	1.00
+delay_fixed	T200_L20_S1	1	200	20	primal	loop	ok	4360.0	4579.0	4	3328	0.0			240	1.00
+delay_fixed	T200_L20_S1	1	200	20	primal	accumulate	ok	13601.0	18168.5	811	93448	0.0			240	1.00
+random_walk	T30_L1_S1	1	30	1	primal	rule	ok	87.0	92.0	4	608	0.0			31	1.00
+random_walk	T30_L1_S1	1	30	1	primal	NoAdjoint	skipped: same as rule arm								31	1.00
+random_walk	T30_L1_S1	1	30	1	primal	loop	ok	154.0	187.0	6	912	0.0			31	1.00
+random_walk	T30_L1_S1	1	30	1	primal	accumulate	ok	108.0	117.0	8	1216	0.0			31	1.00
+conv_fixed	T200_L20_S1	1	200	20	primal	rule	ok	702.0	1194.0	9	5264	0.0			220	1.00
+conv_fixed	T200_L20_S1	1	200	20	primal	NoAdjoint	skipped: same as rule arm								220	1.00
+conv_fixed	T200_L20_S1	1	200	20	primal	loop	ok	2955.0	3221.5	8	5216	0.0			220	1.00
+# load_end=1.00
+# finished=2026-12-01T19:40:24.967
