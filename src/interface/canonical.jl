@@ -166,6 +166,12 @@ CR.step_pullback(Scale(2.0), (; a = 2.0), 3.0, nothing, 1.0, nothing)
 """
 function step_pullback end
 
+# No modifier is of this type: its `init` keeps the function's method table
+# from being empty, which a static analysis of the calls below reads as an
+# error.
+struct _NoModifier end
+init(::_NoModifier, θ, history) = false
+
 # Whether `m` is a pure step, starts its own state and has its own step
 # pullback: read from the method tables, so each folds at compile time and
 # a new method invalidates it. A method counts when its arguments after the
@@ -251,8 +257,11 @@ end
 # == The step and its pullback on scalars ==
 
 # A stateless modifier's step gets no state and keeps the one it is given.
-@inline function _pure_step(m, θ, v, s)
-    isstateless(m) || return @inline step(m, θ, v, s)
+# The choice is a dispatch, so the step is compiled for the modifier's own
+# type on either arm.
+@inline _pure_step(m, θ, v, s) = _pure_step(Val(isstateless(m)), m, θ, v, s)
+@inline _pure_step(::Val{false}, m, θ, v, s) = @inline step(m, θ, v, s)
+@inline function _pure_step(::Val{true}, m, θ, v, s)
     v′, _ = @inline step(m, θ, v, nothing)
     return v′, s
 end
@@ -260,7 +269,12 @@ end
 # The cotangents `(v̄, s̄, θ̄)` of a pure step: from its `step_pullback`, or
 # from one dual pass over `(v, s, θ)`, without `θ` when `active` is false.
 @inline function _pure_back(m, θ, v, s, v̄, s̄, active::Val)
-    isstateless(m) || return _pure_grads(m, θ, v, s, v̄, s̄, active)
+    return _pure_back(Val(isstateless(m)), m, θ, v, s, v̄, s̄, active)
+end
+@inline function _pure_back(::Val{false}, m, θ, v, s, v̄, s̄, active::Val)
+    return _pure_grads(m, θ, v, s, v̄, s̄, active)
+end
+@inline function _pure_back(::Val{true}, m, θ, v, s, v̄, s̄, active::Val)
     v̄0, _, θ̄ = _pure_grads(m, θ, v, nothing, v̄, nothing, active)
     return v̄0, s̄, θ̄
 end
