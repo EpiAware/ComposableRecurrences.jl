@@ -2775,7 +2775,7 @@ end
     using ADTypes: AutoMooncake, AutoEnzyme
     import DifferentiationInterface as DI
     import Mooncake, Enzyme
-    T = 8
+    const T = 8
     # A ward of two pools with a rate above one, as an unbounded share or
     # a `Derived` share, carried without a kernel or with the kernel
     # `[true]`, its pools starting empty.
@@ -2792,7 +2792,7 @@ end
             pools = (:u, :c)
         )
     end
-    pool = ComposableRecurrences.Transform(clamp, 0.0, Inf)
+    const pool = ComposableRecurrences.Transform(clamp, 0.0, Inf)
     # The record reaches the call through a function that is not inlined.
     @noinline run(r, record) = r(; stop = T, record)
     function loss(θ, ::Val{bare}, unbounded::Val) where {bare}
