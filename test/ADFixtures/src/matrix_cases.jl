@@ -1064,6 +1064,7 @@ The `NoAdjoint` and `local` arms also need the analytic adjoint
 (`uses_adjoint`).
 """
 function available(c::Case, arm::AbstractString = "rule")
+    arm == "local" && PURE_STEP && !LOCAL_ROUTE && return false
     extra = arm in ("NoAdjoint", "local") ? _TWIN_REQUIRES : ()
     return supports(get(REQUIRES, c.name, ())..., extra...)
 end
@@ -1181,21 +1182,11 @@ differentiates its step locally with `ForwardDiff` in its place.
 struct LocalStep{M}
     m::M
 end
+# The package hides a pure step's `step_pullback` itself (`_local_route`);
+# releases before the pure step hide a `pullback!` with the wrapper here.
 # Older releases, which the history workflow loads, have no adjoints.
-if PURE_STEP
-    # A pure step with its `step_pullback` hidden: the wrapper has none, and
-    # reads and adds the wrapped modifier's parameters.
-    CR.step(w::LocalStep, θ, v, s) = CR.step(w.m, θ, v, s)
-    CR.init(w::LocalStep, θ, h) = CR.init(w.m, θ, h)
-    CR._starts_state(w::LocalStep) = CR._starts_state(w.m)
-    CR.isstateless(w::LocalStep) = CR.isstateless(w.m)
-    CR.blocks(w::LocalStep) = CR.blocks(w.m)
-    CR._step_rule(w::LocalStep) = CR._step_rule(w.m)
-    CR._theta(w::LocalStep, k, t) = CR._theta(w.m, k, t)
-    function CR._add_theta!(m̄, w::LocalStep, θ̄::NamedTuple{K}, k, t) where {K}
-        return CR._add_theta!(CR.cotangent(m̄, :m), w.m, θ̄, k, t)
-    end
-elseif supports(_TWIN_REQUIRES...)
+const LOCAL_ROUTE = isdefined(CR, :_local_route)
+if !PURE_STEP && supports(_TWIN_REQUIRES...)
     _inner(grads) = merge(grads, (; piece = CR.cotangent(grads.piece, :m)))
     @pointwise LocalStep
     # Releases that read the adjoint off `pullback!` methods differentiate
@@ -1238,12 +1229,11 @@ end
 # `pullback!`, and a user coupling with one, is differentiated locally
 # instead, the rest of the rule kept.
 function _hide(m)
-    PURE_STEP &&
-        return CR._canonical(m) && CR._has_step_pullback(m) ? LocalStep(m) : m
     return CR.ispointwise(m) && CR.uses_adjoint(m, CR.Step()) ? LocalStep(m) : m
 end
 _hide_coupling(C) = C
 function _local(r::Recurrence)
+    LOCAL_ROUTE && return CR._local_route(r)
     return Recurrence(r.kernel, _hide_coupling(r.coupling), map(_hide, r.modifiers))
 end
 _local(op) = op
@@ -1283,12 +1273,13 @@ end
 include("matrix_naive.jl")
 
 # The user-written modifier in the repository's benchmark folder, in a
-# single renewal: once with `forward!` only and once with its `pullback!`.
-# Skipped where the file is absent (a copied fixture package).
+# single renewal: once with `step` only and once with its `step_pullback`.
+# Skipped where the file is absent (a copied fixture package), and on a
+# release without the pure step.
 const DOCS_MODIFIER = joinpath(
     @__DIR__, "..", "..", "..", "benchmark", "docs_modifier.jl"
 )
-if isfile(DOCS_MODIFIER)
+if isfile(DOCS_MODIFIER) && PURE_STEP
     include(DOCS_MODIFIER)
     function _custom_modifier(M)
         return function (wrap, z::Size)
