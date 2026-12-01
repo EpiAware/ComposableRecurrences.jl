@@ -34,7 +34,6 @@ const PENDING_CODE_LENGTH = (
     "README.md",
     "docs/src/developer/extending-performance.md",
     "docs/src/developer/testing.md",
-    "docs/src/explanation/ad-gpu-performance.md",
     "docs/src/getting-started/three-towns.md",
     "docs/src/getting-started/time-units.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
