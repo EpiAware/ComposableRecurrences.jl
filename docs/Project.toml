@@ -1,5 +1,6 @@
 [deps]
 ADFixtures = "09061bce-e10c-4c3e-b2cd-e198b26477f6"
+Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 AlgebraOfGraphics = "cbdf2221-f076-402e-a563-3d30da359d67"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
@@ -32,6 +33,7 @@ ComposableRecurrences = {path = ".."}
 
 [compat]
 ADTypes = "1"
+Adapt = "4"
 AlgebraOfGraphics = "0.13"
 CairoMakie = "0.15"
 CensoredDistributions = "0.2.22"

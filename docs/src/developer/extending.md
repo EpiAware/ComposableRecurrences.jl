@@ -181,6 +181,72 @@ gradient(abs2_loss(smooth), backend, [0.3]) ≈
     gradient(abs2_loss(CR.NoAdjoint ∘ smooth), backend, [0.3])
 ```
 
+## [On a device array](@id extending-device)
+
+A call whose arrays are device arrays, such as GPU arrays, runs its loop over strata as a kernel on the device ([Running on GPU arrays](@ref extension-gpuarrays)).
+The package calls `step`, `init`, `trace` and the local derivative or `step_pullback` inside that kernel, so the forward run, the rule's reverse pass and the trace need no method written for the device.
+The author of a modifier writes one method for it: `Adapt.adapt_structure`, which moves the arrays its parameters hold.
+
+A device compiler accepts a `step` under these conditions.
+
+- Each field is a bits type, such as a number or a `Val`, or a parameter that holds device arrays.
+- The method allocates nothing and captures no host array.
+- The method raises no error whose message interpolates a value.
+- The number type of the result follows the arguments, so that `Float32` inputs give `Float32` results.
+
+The example runs `Smooth` with one weight per stratum in single precision on a `JLArray`, and compares the output with the host run.
+
+```@example extending
+using Adapt, JLArrays, KernelAbstractions
+
+Adapt.adapt_structure(to, m::Smooth) = Smooth(adapt(to, m.a))
+weights = PerStratum(Float32[0.3, 0.6])
+host = Recurrence(Float32[0.5, 0.5]; modifiers = (Smooth(weights),))
+x = Float32[1.1 1.2 1.3 1.2; 0.9 1.0 1.1 1.0]
+h = ones(Float32, 2, 2)
+device = adapt(JLArray, host)
+y = device(JLArray(x); history = JLArray(h))
+typeof(y), Array(y) ≈ host(x; history = h)
+```
+
+[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) with `devices` checks a modifier on a device.
+It runs the rule's forward and reverse pass on the host and on each device, and throws unless the cotangents agree.
+The rows with `rule passes` time those two passes.
+
+```@example extending
+devices = (; JLArray = a -> adapt(JLArray, a))
+CR.gradient_routes(backend, host, x; history = h, devices)
+nothing # hide
+```
+
+The device support has these limits.
+
+- JLArrays runs each kernel as Julia code on the CPU, so it checks the kernel's result and not the four conditions above.
+  The OpenCL workflow compiles the pure steps of `test/device/rules.jl` as device code, on the CPU device of pocl.
+  No user modifier has been run on a physical GPU.
+- A user's whole-step modifier does not take the rule on a device: the operator takes plain AD there.
+- [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) checks a modifier on host arrays.
+
+## [Under Reactant](@id extending-reactant)
+
+Reactant traces a call into one compiled program: each number in `step` is then a traced value, and a comparison of traced values is not a `Bool`.
+A `step` therefore has no branch on a value.
+A branch written with `if`, `&&`, `||` or the ternary operator on a traced comparison raises a `TypeError` when the call is compiled.
+The same step written with `ifelse`, `min` or `max` compiles.
+
+```julia
+# Refused under Reactant: a branch on a value.
+CR.step(::Cap, θ, v, s) = (v > θ.c ? θ.c : v, nothing)
+# Compiles: both arms are computed and one is selected.
+CR.step(::Cap, θ, v, s) = (ifelse(v > θ.c, θ.c, v), nothing)
+CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
+```
+
+`Smooth` has no branch and compiles as written.
+The test "Reactant traces a user's pure step without a branch" in `test/reactant/extension_check.jl` compiles these steps and compares the forward run and the reverse-mode gradient with the host.
+At an exact tie, where both arguments of `min` are equal, the reverse-mode gradient under Reactant is that of the first argument and the gradient of the host run is that of the second.
+The Reactant support matrix in `test/reactant` lists what else runs ([Testing and benchmarking](@ref testing)).
+
 ## [Steps that read every stratum](@id extending-every-stratum)
 
 A whole-step modifier is one whose step reads every stratum at once, such as a mean over strata or a library call on the whole vector.
