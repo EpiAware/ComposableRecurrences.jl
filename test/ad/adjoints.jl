@@ -1044,6 +1044,34 @@ end
     end
 end
 
+# A parameter unpacked from a flat vector is a view, and Enzyme does not
+# compile `vcat` of a view with an array, so a kernel given on its lags is
+# padded without one.
+@testitem "Enzyme: a kernel on its lags may be a view of the parameters" tags = [:ad, :enzyme, :enzyme_forward, :enzyme_reverse, :compat_floor] setup = [JobBackends] begin
+    using ComposableRecurrences
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+    x = [1.0 + 0.1 * sin(t) for t in 1:8]
+    X = [1.0 + 0.1 * sin(t + k) for k in 1:2, t in 1:8]
+    losses = (
+        θ -> sum(abs2, Convolution(view(θ, 1:3); lags = 1:3)(x)),
+        θ -> sum(
+            abs2, Convolution(
+                PerStratum(reshape(view(θ, 1:6), 2, 3)); lags = 1:3
+            )(X)
+        ),
+    )
+    θ = [0.5, 0.3, 0.2, 0.4, 0.1, 0.25]
+    modes = job_backends(
+        :enzyme_forward => Enzyme.set_runtime_activity(Enzyme.Forward),
+        :enzyme_reverse => Enzyme.set_runtime_activity(Enzyme.Reverse),
+    )
+    for loss in losses, mode in modes
+        g = Enzyme.gradient(mode, Const(loss), θ)[1]
+        @test g ≈ ForwardDiff.gradient(loss, θ) rtol = 1.0e-8
+    end
+end
+
 @testitem "Enzyme: the chained delay rule's pullback" tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, Enzyme, ForwardDiff
     CR = ComposableRecurrences

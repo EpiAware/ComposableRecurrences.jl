@@ -290,7 +290,11 @@ end
 # read it as any other kernel.
 function _on_lags(g::AbstractVector{<:Real}, lags)
     _check_lag_range(lags, length(g))
-    return vcat(zeros(eltype(g), first(lags)), g)
+    n = first(lags)
+    # Not `vcat`: a kernel that is a view would not compile under Enzyme.
+    k = fill!(similar(g, n + length(g)), false)
+    copyto!(k, n + 1, g, firstindex(g), length(g))
+    return k
 end
 function _on_lags(g::PerStratum{<:AbstractMatrix}, lags)
     _check_lag_range(lags, size(g.x, 2))
