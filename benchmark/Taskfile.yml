@@ -6,6 +6,9 @@
 #   task -t benchmark/Taskfile.yml matrix-docs
 #   task -t benchmark/Taskfile.yml threshold -- --target=gradient
 #   task -t benchmark/Taskfile.yml benchmark-methods
+#   task -t benchmark/Taskfile.yml ab -- --base=origin/main
+#   task -t benchmark/Taskfile.yml suite -- --no-save
+#   task -t benchmark/Taskfile.yml figures -- ab-results
 version: '3'
 
 tasks:
@@ -55,3 +58,23 @@ tasks:
     cmds:
       - julia --project=benchmark -e 'using Pkg; Pkg.instantiate()'
       - julia --project=benchmark --threads=1 benchmark/methods.jl {{.CLI_ARGS}}
+
+  ab:
+    desc: "Compare HEAD with a base revision, interleaved, with an A/A noise band (usage: task -t benchmark/Taskfile.yml ab -- --base=origin/main)"
+    dir: '{{.TASKFILE_DIR}}/..'
+    cmds:
+      - julia --startup-file=no benchmark/ab.jl {{.CLI_ARGS}}
+
+  suite:
+    desc: "Time this commit on this machine and save the run (usage: task -t benchmark/Taskfile.yml suite -- --no-save)"
+    dir: '{{.TASKFILE_DIR}}/..'
+    cmds:
+      - julia --project=benchmark -e 'using Pkg; Pkg.instantiate()'
+      - julia --startup-file=no benchmark/suite/run.jl {{.CLI_ARGS}}
+
+  figures:
+    desc: "Draw the performance figures from an A/B result directory (usage: task -t benchmark/Taskfile.yml figures -- ab-results)"
+    dir: '{{.TASKFILE_DIR}}/..'
+    cmds:
+      - julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+      - julia --project=docs --startup-file=no benchmark/figures.jl {{.CLI_ARGS}}

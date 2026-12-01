@@ -150,7 +150,13 @@ end
         # A late start reads the earlier cohorts too.
         @test computed(input; start = 7) ≈ dense(input; start = 7)
         @test computed(input; stop = 20, gain = 0.5) ≈ dense(input; stop = 20, gain = 0.5)
-        @test_throws "lag by lag" CR.contributions(computed, input)
+        # The terms are those of the kernel of its weights, in both layouts.
+        for indexing in (CR.Secondary(), CR.Primary())
+            @test CR.contributions(computed, input; indexing) ≈
+                CR.contributions(dense, input; indexing)
+            @test CR.contributions(computed, input; indexing, stop = 20, gain = 0.5) ≈
+                CR.contributions(dense, input; indexing, stop = 20, gain = 0.5)
+        end
         @test computed'(input) ≈ dense'(input)
     end
     # In a recurrence the kernel's lags start at 1, so entry `i` is lag `i`.
@@ -513,6 +519,17 @@ end
     end
     # A total of zero keeps zero weights.
     @test iszero(kw(CR.Normalised(Derived(*, 0.0, p))))
+    # A total that is not finite is not floored. A `NaN` total gives its
+    # cohort `NaN` weights, an infinite one zero for its finite entries and
+    # `NaN` for the infinite one, and the other cohorts keep theirs.
+    F = [0.1 * l + 0.01 * t for l in 1:4, t in 1:3]
+    F[2, 1] = NaN
+    F[3, 2] = Inf
+    K = CR.kernel_weights(computed(CR.Normalised(computed(F))), 3)
+    @test all(isnan, K[:, 1])
+    @test iszero(K[[1, 2, 4], 2])
+    @test isnan(K[3, 2])
+    @test K[:, 3] ≈ normalised(F[:, 3:3])
     # Arithmetic lowers to Derived, and the maps show as their formula.
     pmf = CR.Normalised(CR.Increments(cdf))
     @test 2.0 * pmf isa Derived && pmf * CR.Survival(p) isa Derived
@@ -891,5 +908,74 @@ end
         @test conv(mapped(pw()))(x) ==
             conv(mapped(TimeVarying(dense(starts, v, 2 * n))))(x)
         check(conv(mapped(pw())), args, sin.(1:T))
+    end
+end
+
+# The terms of a computed kernel read no coefficient after `stop`: a hazard
+# by delay scaled by a level of the day a term lands, given up to `stop`.
+@testitem "Weights: the terms of a computed kernel stop with its coefficients" begin
+    using ComposableRecurrences, ForwardDiff, Random
+    const CR = ComposableRecurrences
+    rng = Xoshiro(61)
+    P = CR.Primary()
+    L, T = 4, 9
+    base = [0.2, 0.3, 0.4, 0.5]
+    level, x = 0.5 .+ rand(rng, T), 1 .+ rand(rng, T)
+    function kernel(level)
+        hazard = CR.Derived(*, base, TimeVarying(level))
+        return TimeVarying(CR.Increments(1 - CR.Survival(hazard)), P)
+    end
+    terms(level, x; kw...) =
+        CR.contributions(Convolution(kernel(level)), x; kw...)
+    # Each input's survival walked by hand, up to the lag that lands by
+    # `stop`, with a column per input or per output time.
+    function hand(level, x, stop, by_input)
+        n = min(stop, length(x))
+        C = zeros(promote_type(eltype(level), eltype(x)), L, by_input ? n : stop)
+        for s in 1:n
+            surv, before = one(eltype(C)), zero(eltype(C))
+            for d in 0:min(L - 1, stop - s)
+                surv *= 1 - base[d + 1] * level[s + d]
+                C[d + 1, by_input ? s : s + d] = (1 - surv - before) * x[s]
+                before = 1 - surv
+            end
+        end
+        return C
+    end
+    @test terms(level, x; indexing = P) ≈ hand(level, x, T, true)
+    @test terms(level, x) ≈ hand(level, x, T, false)
+    @test terms(level, x; stop = 6, indexing = P) ≈ hand(level, x, 6, true)
+    @test terms(level, x[1:5]; stop = 7, indexing = P) ≈
+        hand(level, x[1:5], 7, true)
+    @test terms(level, x; start = 3, stop = 8) ≈
+        hand(level, x, 8, false)[:, 3:8]
+    @test vec(sum(terms(level, x); dims = 1)) ≈
+        Convolution(kernel(level))(x)
+    @test CR.contributions(CR.NoAdjoint(Convolution(kernel(level))), x) ≈
+        terms(level, x)
+    c = Convolution(kernel(level))
+    @test (@inferred CR.contributions(c, x; indexing = P)) isa Matrix{Float64}
+    # The derivative in the level and the inputs.
+    W = rand(rng, L, T)
+    θ = vcat(level, x)
+    f(θ) = sum(W .* terms(θ[1:T], θ[(T + 1):end]; indexing = P))
+    g(θ) = sum(W .* hand(θ[1:T], θ[(T + 1):end], T, true))
+    @test ForwardDiff.gradient(f, θ) ≈ ForwardDiff.gradient(g, θ)
+    # The weights that land by `stop`, with zeros after, where every weight
+    # would need the level `L - 1` days past it.
+    k = kernel(level)
+    K = @inferred CR.kernel_weights(k, T; stop = T)
+    @test K[:, 1:(T - L + 1)] ≈ CR.kernel_weights(k, T - L + 1)
+    @test all(iszero, K[2:end, T])
+    @test K .* transpose(x) ≈ hand(level, x, T, true)
+    @test_throws DimensionMismatch CR.kernel_weights(k, T)
+    # A kernel per stratum.
+    Ps = [0.5 0.3 0.2 0.0; 0.1 0.2 0.3 0.4]
+    ks = TimeVarying(PerStratum(Ps) * CR.Survival(TimeVarying(0.1 .* level)), P)
+    X = 1 .+ rand(rng, 2, T)
+    dense = Convolution(TimeVarying(PerStratum(CR.kernel_weights(ks, T; stop = T)), P))
+    for indexing in (CR.Secondary(), P)
+        @test CR.contributions(Convolution(ks), X; indexing) ≈
+            CR.contributions(dense, X; indexing)
     end
 end

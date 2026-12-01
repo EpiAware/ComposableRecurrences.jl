@@ -20,6 +20,34 @@ end
     test_gradients("ReverseDiff (compiled)"; category = :rules)
 end
 
+# Recording at zero totals must replay at positive ones, so the floor under
+# a `Normalised` kernel's total cannot branch on the total.
+@testitem "A compiled tape recorded at a zero total replays at a positive one" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences
+    using ForwardDiff: ForwardDiff
+    using ReverseDiff: ReverseDiff
+    CR = ComposableRecurrences
+    L, T = 4, 9
+    primary = CR.Primary()
+    # A table's increments, and a kernel computed entry by entry.
+    table(θ) = CR.Increments(TimeVarying(reshape(θ, L, T), primary))
+    walked(θ) = CR.Derived(*, θ[1:L], TimeVarying(θ[(L + 1):(2L + T)]))
+    kernel(x) = TimeVarying(CR.Normalised(x), primary)
+    losses = (
+        θ -> sum(sin, Convolution(kernel(table(θ)))(1:T)),
+        θ -> sum(sin, transpose(Convolution(kernel(table(θ))))(1:T)),
+        θ -> sum(sin, Convolution(kernel(walked(θ)))(1:T)),
+        θ -> sum(sin, CR.kernel_weights(kernel(table(θ)), T)),
+    )
+    θ = vec([0.1 * l + 0.02 * sin(t + l) for l in 1:L, t in 1:T])
+    @testset "loss $i" for (i, loss) in enumerate(losses)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(loss, zero(θ)))
+        g = ReverseDiff.gradient!(similar(θ), tape, θ)
+        ref = ForwardDiff.gradient(loss, θ)
+        @test all(isapprox.(g, ref; rtol = 1.0e-8, atol = 1.0e-12))
+    end
+end
+
 @testitem "Enzyme forward gradients" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers, GradientChecks] begin
     test_gradients("Enzyme forward"; category = :rules)
 end

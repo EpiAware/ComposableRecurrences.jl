@@ -578,6 +578,50 @@ end
     @test_throws ArgumentError conv(X; gain = TimeVarying(rand(rng, T)))
 end
 
+@testitem "Convolution: weights on a range of lags" begin
+    using ComposableRecurrences, Random
+    import ComposableRecurrences as CR
+    rng = Xoshiro(29)
+    S, L, T = 2, 3, 7
+    X = rand(rng, S, T)
+    g, Gs = rand(rng, L), rand(rng, S, L)
+    Gt, G3 = rand(rng, L, T), rand(rng, S, L, T)
+    P = CR.Primary()
+    # Each kernel on lags 2:4 with the same kernel behind two zeros.
+    function pad(A, dim)
+        front = ntuple(d -> d == dim ? 2 : size(A, d), ndims(A))
+        return cat(zeros(front), A; dims = dim)
+    end
+    cases = (
+        (g, vcat(zeros(2), g)),
+        (PerStratum(Gs), PerStratum(pad(Gs, 2))),
+        (TimeVarying(Gt), TimeVarying(pad(Gt, 1))),
+        (TimeVarying(Gt, P), TimeVarying(pad(Gt, 1), P)),
+        (TimeVarying(PerStratum(G3)), TimeVarying(PerStratum(pad(G3, 2)))),
+    )
+    for (kernel, padded) in cases
+        c, ref = Convolution(kernel; lags = 2:4), Convolution(padded)
+        @test c(X) == ref(X)
+        @test c'(X) == ref'(X)
+        @test CR.contributions(c, X) == CR.contributions(ref, X)
+        @test typeof(c) == typeof(ref)
+    end
+    # A renewal's pressure from its outputs, with the kernel as it is.
+    r = Recurrence(g)
+    y = r(fill(1.2, T); history = ones(L))
+    @test Convolution(g; lags = 1:L)(y; history = ones(L)) ≈ y ./ 1.2
+    @test Convolution(g; lags = 0:(L - 1))(y) == Convolution(g)(y)
+    @test (@inferred Convolution(g; lags = 1:L)) isa Convolution
+    @test_throws "must start at 0" Convolution(g; lags = -1:1)
+    @test_throws "hold the kernel's 3 lags" Convolution(g; lags = 1:2)
+    @test_throws "array of weights" Convolution(
+        TimeVarying([1 => g, 3 => g]); lags = 1:L
+    )
+    # A computed kernel sets its own first lag, with `from`.
+    computed = TimeVarying(1 - CR.Survival([0.2, 0.3, 0.1]), P)
+    @test_throws "array of weights" Convolution(computed; lags = 1:L)
+end
+
 @testitem "Convolution: contributions" setup = [Reference] begin
     using ComposableRecurrences, Random
     import ComposableRecurrences as CR
@@ -618,6 +662,32 @@ end
             hand[:, :, 3:6]
         @test CR.contributions(CR.NoAdjoint(conv), X; history = h) ≈
             CR.contributions(conv, X; history = h)
+        # By input time the same terms sit `d` columns back, and those of
+        # the history's inputs are left out.
+        byinput(lo, hi, n) = [
+            lo <= s + d <= hi ? hand[k, d + 1, s + d] : 0.0
+                for k in 1:S, d in 0:(L - 1), s in lo:n
+        ]
+        Yp = CR.contributions(conv, X; gain = G, history = h, indexing = P)
+        @test Yp ≈ byinput(1, T, T)
+        sent(k, s) = sum(
+            hand[k, d + 1, s + d] for d in 0:min(L - 1, T - s); init = 0.0
+        )
+        @test dropdims(sum(Yp; dims = 2); dims = 2) ≈
+            [sent(k, s) for k in 1:S, s in 1:T]
+        @test CR.contributions(
+            conv, X; gain = G, history = h, start = 3, stop = 6, indexing = P
+        ) ≈ byinput(3, 6, 6)
+        # The columns stop with the inputs, and `stop` past them keeps
+        # the terms that arrive later.
+        late = CR.contributions(
+            conv, X[:, 1:5]; gain = G, history = h, stop = T, indexing = P
+        )
+        @test late ≈ byinput(1, T, 5)
+        plain = CR.contributions(
+            CR.NoAdjoint(conv), X; history = h, indexing = P
+        )
+        @test plain ≈ CR.contributions(conv, X; history = h, indexing = P)
         if !(kernel isa PerStratum || kernel isa TimeVarying && kernel.x isa PerStratum)
             hist1 = history ? H[1, :] : nothing
             Y1 = CR.contributions(conv, X[1, :]; gain = 0.5, history = hist1)
@@ -628,6 +698,15 @@ end
     conv = Convolution(c)
     @test (@inferred CR.contributions(conv, X; gain = G)) isa Array{Float64, 3}
     @test (@inferred CR.contributions(conv, X[1, :])) isa Matrix{Float64}
+    @test (@inferred CR.contributions(conv, X; gain = G, indexing = P)) isa
+        Array{Float64, 3}
+    @test CR.contributions(conv, X[1, :]; indexing = P, stop = T + D - 1) ≈
+        c .* transpose(X[1, :])
+    @test CR.contributions(conv, X; indexing = CR.Secondary()) ==
+        CR.contributions(conv, X)
+    @test size(CR.contributions(conv, X; indexing = P, start = 4, stop = 3)) ==
+        (S, D, 0)
+    @test_throws TypeError CR.contributions(conv, X; indexing = :input)
     @test_throws MethodError CR.contributions(conv, X; add = 1.0)
     @test_throws ArgumentError CR.contributions(Convolution(TimeVarying(Ct, P)), X; history = H)
     @test_throws DimensionMismatch CR.contributions(conv, X; gain = rand(rng, 3, T))

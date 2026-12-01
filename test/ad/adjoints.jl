@@ -290,7 +290,10 @@
             ),
             (
                 "lag contributions, ragged",
-                CR._Contributions(Convolution(TimeVarying([rand(rng, mod(τ, 4)) for τ in 1:T]))),
+                CR._Contributions(
+                    Convolution(TimeVarying([rand(rng, mod(τ, 4)) for τ in 1:T])),
+                    CR.Secondary()
+                ),
                 (R[1, :], rand(rng, T), h[1, :], 2, nothing),
             ),
             # A late start leaves the inputs no output reads out of the
@@ -310,7 +313,8 @@
             ),
             (
                 "lag contributions from a late start",
-                CR._Contributions(Convolution(rand(rng, 3))), (R, true, h, 5, nothing),
+                CR._Contributions(Convolution(rand(rng, 3)), CR.Secondary()),
+                (R, true, h, 5, nothing),
             ),
         ]
         rng = Xoshiro(21)
@@ -1023,6 +1027,34 @@ end
         @testset "$(typeof(op).name.name) $(nameof(typeof(backend)))" begin
             CR.test_adjoint(backend, op, CR.Run(), xs...)
         end
+    end
+end
+
+# A parameter unpacked from a flat vector is a view, and Enzyme does not
+# compile `vcat` of a view with an array, so a kernel given on its lags is
+# padded without one.
+@testitem "Enzyme: a kernel on its lags may be a view of the parameters" tags = [:ad, :enzyme, :enzyme_forward, :enzyme_reverse, :compat_floor] setup = [JobBackends] begin
+    using ComposableRecurrences
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+    x = [1.0 + 0.1 * sin(t) for t in 1:8]
+    X = [1.0 + 0.1 * sin(t + k) for k in 1:2, t in 1:8]
+    losses = (
+        θ -> sum(abs2, Convolution(view(θ, 1:3); lags = 1:3)(x)),
+        θ -> sum(
+            abs2, Convolution(
+                PerStratum(reshape(view(θ, 1:6), 2, 3)); lags = 1:3
+            )(X)
+        ),
+    )
+    θ = [0.5, 0.3, 0.2, 0.4, 0.1, 0.25]
+    modes = job_backends(
+        :enzyme_forward => Enzyme.set_runtime_activity(Enzyme.Forward),
+        :enzyme_reverse => Enzyme.set_runtime_activity(Enzyme.Reverse),
+    )
+    for loss in losses, mode in modes
+        g = Enzyme.gradient(mode, Const(loss), θ)[1]
+        @test g ≈ ForwardDiff.gradient(loss, θ) rtol = 1.0e-8
     end
 end
 

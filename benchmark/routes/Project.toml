@@ -1,0 +1,23 @@
+[deps]
+ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
+Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
+ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
+DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
+Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
+JLArrays = "27aeb0d3-9eb9-45fb-866b-73c2ecf80fcb"
+Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
+OpenCL = "08131aa3-fb12-5dee-8b74-c09406e224a2"
+pocl_jll = "627d6b7a-bbe6-5189-83e7-98cc0a5aeadd"
+
+[sources]
+ComposableRecurrences = {path = "../.."}
+
+[compat]
+ADTypes = "1"
+Adapt = "4"
+DifferentiationInterface = "0.6, 0.7"
+Enzyme = "0.13.221"
+JLArrays = "0.3.1, 0.4, 0.5"
+Mooncake = "0.5.70"
+OpenCL = "0.10, 1"
+pocl_jll = "7"

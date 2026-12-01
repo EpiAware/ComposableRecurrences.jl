@@ -1037,7 +1037,7 @@ end
         TimeVarying(PerStratum(rand(rng, S, D, T))), TimeVarying(ks),
     )
     for k in kernels, start in (1, 3)
-        op = CR._Contributions(Convolution(k))
+        op = CR._Contributions(Convolution(k), CR.Secondary())
         @test pullback_matches(op, X, rand(rng, S, T), rand(rng, S, 2), start, nothing)
         @test constant_kernel_matches(
             op, X, 0.5, nothing, start, nothing; constant = p -> (; c = (; kernel = nothing))
@@ -1046,7 +1046,7 @@ end
             @test pullback_matches(op, x, rand(rng, T), nothing, start, 6)
     end
     for k in (TimeVarying(rand(rng, D, T), CR.Primary()), TimeVarying(ks, CR.Primary()))
-        op = CR._Contributions(Convolution(k))
+        op = CR._Contributions(Convolution(k), CR.Secondary())
         @test pullback_matches(op, X, rand(rng, T), nothing, 2, nothing)
         @test pullback_matches(op, x, 0.7, nothing, 1, nothing)
     end

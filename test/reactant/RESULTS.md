@@ -68,6 +68,9 @@ Total run time 26.3 min, timeout 600 s a case.
 | Convolution of a series that ends before the outputs | works (0.9 s / 8.7 µs) | works (0.9 s / 12.0 µs) |
 | Convolution of a short series with gain, add and history | works (1.3 s / 5.8 µs) | works (1.1 s / 12.9 µs) |
 | Convolution lag contributions | works (30.0 s / 64.5 µs) | works (3.4 s / 97.9 µs) |
+| Convolution lag contributions by input time | works (32.9 s / 72.1 µs) | works (4.0 s / 127.2 µs) |
+| Recurrence reversed in time, with a coupling over time and depletion | works (25.8 s / 16.4 µs) | works (1.6 s / 105.1 µs) |
+| Recurrence reversed in time, then a transposed convolution | works (14.1 s / 10.3 µs) | works (1.3 s / 10.2 µs) |
 | Convolution transpose of a Primary kernel with a tail | works (3.3 s / 6.4 µs) | works (1.3 s / 62.6 µs) |
 | Convolution transpose of normalised increments of a table | error: ArgumentError in `_check_lag_map` | error: ArgumentError in `_check_lag_map` |
 | Convolution increments of a table per stratum | error: ArgumentError in `_check_lag_map` | error: ArgumentError in `_check_lag_map` |
@@ -123,9 +126,11 @@ Total run time 26.3 min, timeout 600 s a case.
 | Recurrence kernel shortened by a survival on change points | error: MethodError | error: MethodError |
 | Convolution kernel from a hazard and a survival | works (3.6 s / 10.2 µs) | works (1.7 s / 50.5 µs) |
 | Kernel weights of a survival against a delay and calendar hazard | works (2.6 s / 9.7 µs) | works (1.7 s / 32.6 µs) |
+| Convolution lag contributions of a kernel from a calendar hazard | works (39.8 s / 105.0 µs) | works (4.9 s / 70.2 µs) |
 | Recurrence kernel shortened by a survival | works (2.6 s / 9.3 µs) | works (2.2 s / 71.0 µs) |
 | Window sums of each series, either way round | works (2.4 s / 13.2 µs) | works (1.1 s / 13.7 µs) |
-| Growth rate from a reproduction number | error: MethodError | error: MethodError |
+| Growth rate from a reproduction number | error: MethodError in `_growth_root` | error: MethodError in `_growth_root` |
+| Growth rate and profile of strata that mix | error: TypeError in `_solvable` | error: TypeError in `_solvable` |
 | Window sums over gapped and overlapping windows | works (30.1 s / 14.5 µs) | works (3.1 s / 11.8 µs) |
 | Recurrence user coupling without a pullback | works (1.8 s / 9.9 µs) | works (1.1 s / 14.8 µs) |
 | Recurrence per-stratum modifier without a pullback | works (2.6 s / 14.6 µs) | works (1.2 s / 14.6 µs) |
@@ -463,10 +468,20 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | conv_derived_kernel | reverse | cpu | 400 | works | 3.4e-16 | 13.7 | 440.9 | 2644.2 |  |  |
 | cases | rec_cp_strata_const | forward | cpu | 400 | works | 3.6e-16 | 2.2 | 13.8 | 8.8 |  |  |
 | cases | rec_cp_strata_const | reverse | cpu | 400 | works | 4.8e-15 | 1.1 | 342.7 | 5788.6 |  |  |
-| registry | Growth rate from a reproduction number | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, |
-| registry | Growth rate from a reproduction number | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching growth_rate(::Reactant.TracedRNumber{Float64}, ::SubArray{Reactant.TracedRNumber{Float64}, 1, Reactant.TracedRArray{Float64, 1}, |
 | registry | Recurrence gain and add as parameters over a transpose | forward | cpu | 12 | works | 0.0e+00 | 43.2 | 6.5 | 0.9 |  |  |
 | registry | Recurrence gain and add as parameters over a transpose | reverse | cpu | 12 | works | 8.0e-15 | 2.6 | 9.8 | 31.7 |  |  |
+| registry | Convolution lag contributions by input time | forward | cpu | 12 | works | 4.6e-15 | 32.9 | 72.1 | 1.6 |  |  |
+| registry | Convolution lag contributions by input time | reverse | cpu | 12 | works | 1.2e-14 | 4.0 | 127.2 | 98.3 |  |  |
+| registry | Recurrence reversed in time, with a coupling over time and depletion | forward | cpu | 12 | works | 4.6e-16 | 25.8 | 16.4 | 3.4 |  |  |
+| registry | Recurrence reversed in time, with a coupling over time and depletion | reverse | cpu | 12 | works | 4.7e-14 | 1.6 | 105.1 | 287.7 |  |  |
+| registry | Recurrence reversed in time, then a transposed convolution | forward | cpu | 12 | works | 1.9e-16 | 14.1 | 10.3 | 1.0 |  |  |
+| registry | Recurrence reversed in time, then a transposed convolution | reverse | cpu | 12 | works | 2.8e-15 | 1.3 | 10.2 | 6.4 |  |  |
+| registry | Growth rate from a reproduction number | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _growth_root | MethodError: no method matching _discounted(::Recurrence{Reactant.TracedRArray{Float64, 1}, LinearAlgebra.UniformScaling{Int64}, Tuple{}, nothing}, ::Reactant.T |
+| registry | Growth rate from a reproduction number | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _growth_root | MethodError: no method matching _discounted(::Recurrence{Reactant.TracedRArray{Float64, 1}, LinearAlgebra.UniformScaling{Int64}, Tuple{}, nothing}, ::Reactant.T |
+| registry | Growth rate and profile of strata that mix | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | _solvable | TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context |
+| registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | _solvable | TypeError: non-boolean (Reactant.TracedRNumber{Bool}) used in boolean context |
+| registry | Convolution lag contributions of a kernel from a calendar hazard | forward | cpu | 12 | works | 4.5e-16 | 39.8 | 105.0 | 2.5 |  |  |
+| registry | Convolution lag contributions of a kernel from a calendar hazard | reverse | cpu | 12 | works | 4.0e-15 | 4.9 | 70.2 | 46.5 |  |  |
 
 ## The Reactant extension
 

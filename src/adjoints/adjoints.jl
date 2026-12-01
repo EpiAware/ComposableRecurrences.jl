@@ -438,3 +438,78 @@ methods(ComposableRecurrences.test_adjoint)
 ```
 """
 function test_adjoint end
+
+@doc raw"""
+Time the gradient of the recurrence `r` by each route its pure steps can
+take, after checking that the routes agree.
+
+The gradient is of a weighted sum of the recurrence's output,
+
+```math
+\ell = \langle w, y \rangle, \qquad y = r(x; h),
+```
+
+in the recurrence's parameters, its input ``x`` and its history ``h``,
+where ``w`` holds fixed weights of the shape of ``y``.
+The routes are
+
+- `step_pullback`: the rule with each
+  [`ComposableRecurrences.step_pullback`](@ref) as written, when a modifier
+  of `r` has one;
+- `local derivative`: the rule with every pure
+  [`ComposableRecurrences.step`](@ref) differentiated by one forward-mode
+  pass, any `step_pullback` hidden;
+- `plain AD`: `backend` on the whole of
+  [`ComposableRecurrences.NoAdjoint`](@ref)`(r)`, without the rule.
+
+Each route is timed through `backend` on host arrays.
+The first two are also timed as the rule's forward and reverse pass alone,
+on host arrays and on each device.
+
+Three checks run before any time is taken, and a failed one throws.
+Each `step_pullback` passes the `step` component of
+[`ComposableRecurrences.PieceInterface`](@ref) at the first outputs and the
+starting state.
+[`ComposableRecurrences.test_adjoint`](@ref) passes where `backend` has a
+method.
+The gradients of the routes agree at `rtol`.
+
+The method is defined when `ADTypes` and `DifferentiationInterface` are
+loaded.
+
+# Arguments
+- `backend`: the AD backend, an `ADTypes` type.
+- `r`: the recurrence.
+- `x`: its input.
+
+# Keyword arguments
+- `history`: the history of the call.
+- `devices`: a NamedTuple of functions, each moving an operator or an
+  array to a device, named as the rows are labelled.
+- `seconds`: the time spent on each row, whose fastest call is reported.
+- `rtol`: the relative tolerance of the gradient comparison.
+- `io`: where the table is printed, or `nothing`.
+
+# Returns
+A vector of rows `(; route, array, via, time_ns, allocs, bytes)`, where
+`via` is the backend or `"rule passes"`.
+
+# Examples
+```julia
+using ComposableRecurrences, ADTypes, DifferentiationInterface, Mooncake
+CR = ComposableRecurrences
+struct Scale{A}
+    a::A
+end
+CR.isstateless(::Scale) = true
+CR.step(::Scale, θ, v, s) = (θ.a * v, nothing)
+function CR.step_pullback(::Scale, θ, v, s, v̄′, s̄′)
+    return θ.a * v̄′, nothing, (; a = v * v̄′)
+end
+r = Recurrence(fill(0.1, 10); modifiers = (Scale(0.9),))
+CR.gradient_routes(
+    AutoMooncake(; config = nothing), r, fill(1.1, 100); history = ones(10)
+)
+```
+"""
+function gradient_routes end
