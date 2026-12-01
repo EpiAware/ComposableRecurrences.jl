@@ -69,8 +69,8 @@ end
     Rt = hcat(reverse(R), R)
     @test CR.growth(per, Rt; at = 2).rate ≈ each
     Gt = cat(reverse(G; dims = 1), G; dims = 3)
-    @test CR.growth(Recurrence(TimeVarying(PerStratum(Gt))), Rt; at = 2).rate ≈
-        each
+    over_time = Recurrence(TimeVarying(PerStratum(Gt)))
+    @test CR.growth(over_time, Rt; at = 2).rate ≈ each
     # One kernel, a gain per stratum.
     shared = CR.growth(Recurrence(G[1, :]), PerStratum(R)).rate
     @test shared ≈ [CR.growth(Recurrence(G[1, :]), x).rate for x in R]
@@ -92,8 +92,9 @@ end
     G = rand(rng, S, L)
     R = [1.8, 0.9, 1.2]
     # The dense matrix the step discounts, and its largest eigenpair.
+    weight(ρ, j) = sum(G[j, l] * exp(-ρ * l) for l in 1:L)
     discounted(ρ, R = R) =
-        Diagonal(R) * K * Diagonal([sum(G[j, l] * exp(-ρ * l) for l in 1:L) for j in 1:S])
+        Diagonal(R) * K * Diagonal([weight(ρ, j) for j in 1:S])
     function eigenpair(M)
         E = eigen(M)
         i = argmax(real.(E.values))
@@ -141,7 +142,10 @@ end
     S, L = 3, 4
     K = [0.9 0.1 0.0; 0.3 0.6 0.1; 0.05 0.15 0.8]
     θ = vcat([1.8, 0.9, 1.2], vec(rand(rng, S, L)), vec(K))
-    parts(θ) = (θ[1:S], reshape(θ[(S + 1):(S + S * L)], S, L), reshape(θ[(end - S * S + 1):end], S, S))
+    function parts(θ)
+        G = reshape(θ[(S + 1):(S + S * L)], S, L)
+        return θ[1:S], G, reshape(θ[(end - S * S + 1):end], S, S)
+    end
     function pair(θ)
         R, G, K = parts(θ)
         o = CR.growth(Recurrence(PerStratum(G); coupling = K), PerStratum(R))

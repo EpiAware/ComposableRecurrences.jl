@@ -626,8 +626,11 @@ end
         ]
         Yp = CR.contributions(conv, X; gain = G, history = h, indexing = P)
         @test Yp ≈ byinput(1, T, T)
+        sent(k, s) = sum(
+            hand[k, d + 1, s + d] for d in 0:min(L - 1, T - s); init = 0.0
+        )
         @test dropdims(sum(Yp; dims = 2); dims = 2) ≈
-            [sum(hand[k, d + 1, s + d] for d in 0:min(L - 1, T - s); init = 0.0) for k in 1:S, s in 1:T]
+            [sent(k, s) for k in 1:S, s in 1:T]
         @test CR.contributions(
             conv, X; gain = G, history = h, start = 3, stop = 6, indexing = P
         ) ≈ byinput(3, 6, 6)
@@ -637,8 +640,10 @@ end
             conv, X[:, 1:5]; gain = G, history = h, stop = T, indexing = P
         )
         @test late ≈ byinput(1, T, 5)
-        @test CR.contributions(CR.NoAdjoint(conv), X; history = h, indexing = P) ≈
-            CR.contributions(conv, X; history = h, indexing = P)
+        plain = CR.contributions(
+            CR.NoAdjoint(conv), X; history = h, indexing = P
+        )
+        @test plain ≈ CR.contributions(conv, X; history = h, indexing = P)
         if !(kernel isa PerStratum || kernel isa TimeVarying && kernel.x isa PerStratum)
             hist1 = history ? H[1, :] : nothing
             Y1 = CR.contributions(conv, X[1, :]; gain = 0.5, history = hist1)

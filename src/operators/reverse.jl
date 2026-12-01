@@ -48,8 +48,9 @@ covers the absolute times `start:stop` and returns them in time order:
 Every time-indexed array is read at the times `start:stop`: a
 [`TimeVarying`](@ref) array at its columns `start:stop`, whatever its
 indexing.
-A `TimeVarying` given by change points or by one vector per time has no
-single array to reverse and is an `ArgumentError`, as is
+A `TimeVarying` given by change points or by one vector per time, or a
+kernel computed from coefficients, has no single array to reverse and is an
+`ArgumentError`, as is
 [`ComposableRecurrences.Resume()`](@ref ComposableRecurrences.Resume): a
 state resumes a run towards later times only.
 
@@ -190,6 +191,10 @@ function _flip(x::TimeVarying{I, <:PerStratum}, w) where {I}
 end
 function _flip(x::TimeVarying{I, <:Pairwise}, w) where {I}
     return TimeVarying{I}(Pairwise(_flip_array(x.x.x, w)))
+end
+# A movement held as a kernel and an intensity over time.
+function _flip(x::TimeVarying{I, <:_Movement}, w) where {I}
+    return TimeVarying{I}(_Movement(x.x.K, _flip_input(x.x.E, w)))
 end
 @noinline function _flip(x::TimeVarying, w)
     throw(

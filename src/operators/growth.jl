@@ -225,7 +225,9 @@ function _discounted(lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L)
     return c * m, c * d
 end
 
-_growth_float(lin, xs...) = float(param_eltype((lin.kernel, lin.coupling, xs...)))
+function _growth_float(lin, xs...)
+    return float(param_eltype((lin.kernel, lin.coupling, xs...)))
+end
 
 # The values must be positive for a rate to exist; NaN passes, as in the
 # value checks, so a sampler's proposal gives NaN rather than an error.
@@ -243,10 +245,10 @@ const _GROWTH_STEPS = 100
 _growth_tol(ρ) = 8 * eps(typeof(float(_primal_value(first(ρ)))))
 function _settled(Δ, ρ)
     tol = _growth_tol(ρ)
-    return all(
-        ((δ, x),) -> !(abs(_primal_value(δ)) > tol * max(1, abs(_primal_value(x)))),
-        zip(Δ, ρ)
-    )
+    return all(zip(Δ, ρ)) do (δ, x)
+        scale = max(1, abs(_primal_value(x)))
+        return !(abs(_primal_value(δ)) > tol * scale)
+    end
 end
 @noinline function _growth_stalled()
     throw(
