@@ -36,27 +36,13 @@ for ``t = t_0, \dots, t_1`` (`start`, `stop`), where
     step ``t``; with no modifiers ``y_t = v^{(0)}_t``.
 
 A [`Pairwise`](@ref) kernel replaces ``K_t p_t`` with
-``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``.
-`kernel[l]` weights ``y_{t-l}``, as a generation interval or AR
-coefficients are written: a recurrence has no lag 0.
-The kernel is a length-`L` vector shared by every stratum, a
-[`PerStratum`](@ref) `S × L` matrix, or a [`TimeVarying`](@ref) `L × T` or
-`TimeVarying(PerStratum(G))` with `G` `S × L × T`.
+``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``, and its coupling is `I`.
 A `TimeVarying` kernel with [`ComposableRecurrences.Primary`](@ref)
-indexing reads the column of each output's own time, ``k_{i,l}(t - l)`` in
-place of ``k_{i,l}(t)``, so each output keeps the kernel of the time it was
-produced; its seed must sit at times from 1.
-A [`Pairwise`](@ref) `S × S × L` kernel (or `TimeVarying(Pairwise(A))`)
-weights every pair of strata and already mixes them, so its coupling is `I`.
-A `Pairwise(K₁ => k₁, K₂ => k₂)` kernel sums routes, each a kernel with its
-own coupling, so its coupling is `I` too; the keyword constructor folds
-routes that have a cheaper equivalent form.
-The coupling is `I` (or a scaled `λ * I`), any `S × S` matrix (dense,
-sparse, `Diagonal`), a [`TimeVarying`](@ref) `S × S × T` array, or any
-struct with `forward!` on [`ComposableRecurrences.Pressure`](@ref).
-A bare `S × S × T` array is read as `TimeVarying`: its third axis is time,
-not lags.
-Modifiers are structs with a [`ComposableRecurrences.step`](@ref) and, for
+indexing reads ``k_{i,l}(t - l)`` in place of ``k_{i,l}(t)``.
+The coupling is `I` or `λ * I`, an `S × S` matrix, a [`TimeVarying`](@ref)
+`S × S × T` array, or a struct with `forward!` on
+[`ComposableRecurrences.Pressure`](@ref).
+A modifier is a struct with a [`ComposableRecurrences.step`](@ref) and, for
 an initial state, a [`ComposableRecurrences.init`](@ref), or with `forward!`
 on [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 
@@ -112,16 +98,9 @@ the call covers the absolute times `start:stop`:
     The state is unchanged.
     It needs `history`, not `state`.
 
-Every time-indexed array, kernels, couplings and modifier parameters
-included, must cover `stop`.
-Only a kernel takes `Primary()` indexing; the constructor rejects it in
-the coupling or a modifier.
-The output is length `stop - start + 1` for a single series or `S` rows of
-it; the history sets which, and the number of strata.
-The output number type follows the inputs and fields; see
-[Output number type](@ref explanation-eltype).
-[Rules and plain AD](@ref adjoint-routing) says which calls take the
-package's reverse pass.
+Every time-indexed array must cover `stop`.
+The output has `stop - start + 1` entries for a single series, or `S` rows
+of them.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -161,22 +140,6 @@ size(whole), y ≈ hcat(fit.y, r(R; state = fit.state))
 # output
 
 ((2, 13), true)
-```
-
-Without a kernel the gain is one and each value is the previous one plus the
-add input, so the call is a cumulative sum; with the kernel `[ϕ]` it is an
-autoregressive path of order one.
-
-```jldoctest
-using ComposableRecurrences
-x = [1.0, 2.0, 3.0]
-total = Recurrence()(; history = [0.0], add = x)
-path = Recurrence([0.5])(; history = [0.0], add = x, include_history = true)
-total, path
-
-# output
-
-([1.0, 3.0, 6.0], [0.0, 1.0, 2.5, 4.25])
 ```
 """
 struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator

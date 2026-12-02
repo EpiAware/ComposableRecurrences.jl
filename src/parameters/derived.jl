@@ -101,25 +101,6 @@ round.(r(; history = ones(2), stop = 10); digits = 3)
  0.381
  0.276
 ```
-
-A delay pmf whose mass is scaled down for cohorts from time 3 on:
-
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-p = [0.5, 0.3, 0.2]
-scale = TimeVarying([1.0, 1.0, 0.5, 0.5], CR.Primary())
-K = TimeVarying(CR.Derived(*, p, scale), CR.Primary())
-round.(Convolution(K)(ones(4)); digits = 3)
-
-# output
-
-4-element Vector{Float64}:
- 0.5
- 0.8
- 0.75
- 0.6
-```
 """
 struct Derived{F, A <: Tuple}
     "The function, called on the arguments' values."

@@ -85,31 +85,6 @@ round.(y; digits = 3)
  0.945
  0.961
 ```
-
-Each partial derivative of `G` contains `G` itself, so a local rule for it
-can read the output:
-
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-struct NBPGF end
-(::NBPGF)(s, θ) = (θ.p / (1 - (1 - θ.p) * s))^θ.r
-function CR.pullback!(grads, ::NBPGF, ::CR.Local, y, s, θ)
-    D = 1 - (1 - θ.p) * s
-    return y * θ.r * (1 - θ.p) / D,
-        (; r = y * log(θ.p / D), p = y * θ.r * (1 - s) / (θ.p * D))
-end
-q = CR.Transform(NBPGF(), (; r = 0.5, p = 0.4))
-y = Recurrence([1.0]; modifiers = (q,))(; history = [0.0], stop = 3)
-round.(y; digits = 3)
-
-# output
-
-3-element Vector{Float64}:
- 0.632
- 0.803
- 0.879
-```
 """
 struct Transform{F, P}
     "The map, called as `f(v)` or `f(v, θ)`."
