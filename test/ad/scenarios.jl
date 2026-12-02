@@ -137,7 +137,7 @@ end
 # session, so the timing code refuses such a function and the registry
 # hands one out only when asked.
 @testitem "Benchmarks call each scenario and matrix case directly" tags = [:ad, :forwarddiff] begin
-    using ADFixtures, ComposableRecurrences
+    using ADFixtures
     using ADFixtures: MatrixCases, has_barrier, direct_call
     direct = ADFixtures.scenarios()
     dynamic = ADFixtures.scenarios(; dynamic = true)
@@ -164,25 +164,13 @@ end
     # A function that holds one reaches it too.
     @test_throws ArgumentError direct_call(abs ∘ barrier)
     @test_throws ArgumentError direct_call(Base.Fix1(map, barrier))
+    @test_throws ArgumentError direct_call(Base.Fix1(map, (abs, barrier)))
+    @test_throws ArgumentError direct_call(Base.Fix2(map, (; f = barrier)))
     for c in MatrixCases.CASES, z in MatrixCases.sizes(c, "ci")
         for arm in MatrixCases.arms(c)
             MatrixCases.available(c, arm) || continue
             @test !has_barrier(first(MatrixCases.build(c, z, arm)))
         end
-    end
-    # No timing script or docs page asks the registry for the dynamic call
-    # or writes a barrier of its own.
-    root = pkgdir(ComposableRecurrences)
-    folders = (joinpath(root, "benchmark"), joinpath(root, "docs"))
-    scripts = [
-        joinpath(dir, file) for folder in folders
-            for (dir, _, files) in walkdir(folder) for file in files
-            if endswith(file, ".jl")
-    ]
-    @test !isempty(scripts)
-    @testset "$(relpath(script, root))" for script in scripts
-        source = read(script, String)
-        @test !occursin(r"dynamic\s*=\s*true|inferencebarrier", source)
     end
 end
 

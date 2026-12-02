@@ -162,7 +162,7 @@ if _MATRIX
                 @warn "matrix case not built" c.name
                 continue
             end
-            ADFixtures.direct_call(f)
+            f = ADFixtures.direct_call(f)
             _selected("primal") && (
                 eval_group[label] = @benchmarkable(
                     $f($θ), evals = 1, seconds = 1, gctrial = false
@@ -173,7 +173,7 @@ if _MATRIX
                     continue
                 c.sparse && entry.name == "Enzyme reverse" && continue
                 f, θ = MatrixCases.build(c, z, arm)
-                ADFixtures.direct_call(f)
+                f = ADFixtures.direct_call(f)
                 prep = try
                     p = DI.prepare_gradient(f, entry.backend, copy(θ))
                     DI.gradient(f, p, entry.backend, θ)

@@ -2280,8 +2280,8 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         raw::X
         offset::O
     end
-    # A revision before the pure step has no functions to add these to;
-    # the case is then left out by its `REQUIRES`.
+    # Defined only where the pure step exists; elsewhere the case is left
+    # out by its `REQUIRES`.
     if PURE_STEP
         CR.blocks(::_Census) = (4, 1)
         CR.init(::_Census, θ, history) = 0

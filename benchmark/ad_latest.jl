@@ -22,9 +22,8 @@ _group(data, tags = String[]) = Dict("tags" => tags, "data" => data)
 @doc raw"""
     group_tags(files)
 
-The tags of the saved results `files`' `"AD gradients"` groups, sorted.
-The suite tags a group whose functions it called directly, and the
-published file keeps the tag only if every run merged into it has it.
+The tags every `"AD gradients"` group of the saved results `files`
+shares, sorted.
 """
 function group_tags(files)
     runs = (first(BenchmarkTools.load(f)) for f in files if isfile(f))

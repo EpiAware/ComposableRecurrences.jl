@@ -3444,14 +3444,9 @@ end
 @doc raw"""
     Dynamic(f)
 
-`f` reached through one dynamic call.
-Enzyme then compiles a scenario once and reuses it across the operators a
-test runs, while the scenario itself, from its parameter blocks on, is
-inferred.
-The call is for the tests alone.
-A backend pays a run-time lookup at it, of a microsecond or more, which is
-not a cost of the code under test, so a benchmark times the scenario's own
-function (see `direct_call`).
+`f` reached through one dynamic call, so that Enzyme compiles a scenario
+once for every operator a test runs.
+For the tests only: a benchmark times `f` itself (see `direct_call`).
 """
 struct Dynamic{F} <: Function
     f::F
@@ -3461,21 +3456,22 @@ end
 @doc raw"""
     has_barrier(f)
 
-Whether a call of `f` goes through a `Dynamic` call: `f` is one, or a
-function it holds is.
+Whether `f` is a `Dynamic` call, or holds one in a function, tuple or
+named tuple it holds.
 """
 has_barrier(::Dynamic) = true
 function has_barrier(f::Function)
     return any(i -> has_barrier(getfield(f, i)), 1:nfields(f))
 end
+has_barrier(t::Union{Tuple, NamedTuple}) = any(has_barrier, t)
 has_barrier(_) = false
 
 @doc raw"""
     direct_call(f)
 
-`f`, for a benchmark to time.
-Throws an `ArgumentError` if a call of `f` goes through a `Dynamic` call,
-whose run-time lookup would be timed with it.
+`f`, for a benchmark to time, or an `ArgumentError` if `has_barrier(f)`:
+the dynamic call's run-time lookup, a microsecond or more, would be timed
+with it.
 """
 function direct_call(f)
     has_barrier(f) && throw(
