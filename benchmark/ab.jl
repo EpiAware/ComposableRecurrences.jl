@@ -75,6 +75,9 @@ end
 
 # Resolve the candidate's benchmark environment, give the base the same
 # manifest and precompile both, so no timed process compiles a package.
+# Resolving the base keeps the candidate's versions and rewrites the
+# package's own entry: a revision's dependencies and extensions can differ
+# from the other's, and a manifest that lists the wrong ones does not load.
 function instantiate(trees)
     julia = Base.julia_cmd()
     setup(tree, code) = run(
@@ -87,7 +90,7 @@ function instantiate(trees)
         joinpath(cand, "benchmark", "Manifest.toml"),
         joinpath(base, "benchmark", "Manifest.toml"); force = true
     )
-    code = "using Pkg; Pkg.instantiate(); Pkg.precompile()"
+    code = "using Pkg; Pkg.resolve(); Pkg.instantiate(); Pkg.precompile()"
     foreach(t -> setup(t, code), trees)
     return nothing
 end
