@@ -503,10 +503,10 @@ end
 # own concern.
 function ComposableRecurrences._run(
         ::Type{Tp}, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val;
-        picks = nothing
+        picks = nothing, share = Val(false)
     ) where {Tp <: TracedRNumber}
     return @allowscalar ComposableRecurrences._run(
-        Tp, Traced(), r, gain, add, h, s0, τ0, L, D, S, T, cache; picks
+        Tp, Traced(), r, gain, add, h, s0, τ0, L, D, S, T, cache; picks, share
     )
 end
 

@@ -1017,28 +1017,37 @@ _typed_method(f, sig) = !hasmethod(f, sig) && !isempty(methods(f, sig))
 # their write-back. Generated as straight-line indexing, which AD backends
 # differentiate more cheaply than a closure or a recursion over the tuple.
 @generated function _gather(x, ::Val{n}, G, g) where {n}
-    return Expr(:tuple, (:(x[$(i - 1) * G + g]) for i in 1:n)...)
+    vals = Expr(:tuple, (:(x[$(i - 1) * G + g]) for i in 1:n)...)
+    return :(Base.@_propagate_inbounds_meta; $vals)
 end
 @generated function _scatter!(x, xs::Tuple, G, g)
     body = (:(x[$(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
-    return Expr(:block, body..., :(return x))
+    return Expr(
+        :block, :(Base.@_propagate_inbounds_meta), body..., :(return x)
+    )
 end
 # The same along column `t` of a strata × time matrix, and along row `r` of
 # a time × strata one, indexed in place: a view would not reach a device
 # kernel's arrays on every backend.
 @generated function _gather_column(x, t, ::Val{n}, G, g) where {n}
-    return Expr(:tuple, (:(x[$(i - 1) * G + g, t]) for i in 1:n)...)
+    vals = Expr(:tuple, (:(x[$(i - 1) * G + g, t]) for i in 1:n)...)
+    return :(Base.@_propagate_inbounds_meta; $vals)
 end
 @generated function _scatter_column!(x, t, xs::Tuple, G, g)
     body = (:(x[$(i - 1) * G + g, t] = xs[$i]) for i in 1:fieldcount(xs))
-    return Expr(:block, body..., :(return x))
+    return Expr(
+        :block, :(Base.@_propagate_inbounds_meta), body..., :(return x)
+    )
 end
 @generated function _gather_row(x, r, ::Val{n}, G, g) where {n}
-    return Expr(:tuple, (:(x[r, $(i - 1) * G + g]) for i in 1:n)...)
+    vals = Expr(:tuple, (:(x[r, $(i - 1) * G + g]) for i in 1:n)...)
+    return :(Base.@_propagate_inbounds_meta; $vals)
 end
 @generated function _scatter_row!(x, r, xs::Tuple, G, g)
     body = (:(x[r, $(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
-    return Expr(:block, body..., :(return x))
+    return Expr(
+        :block, :(Base.@_propagate_inbounds_meta), body..., :(return x)
+    )
 end
 
 # A blockwise modifier's step on group `g`, on the tuples of its values and

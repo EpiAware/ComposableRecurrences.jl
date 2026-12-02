@@ -79,21 +79,29 @@ function _reverse!(c, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
 end
 function _reverse_run!(c, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
     _count_pullback()
-    (; r, H, D, S, T, τ0) = c
+    return _reverse_on!(_cache_buffer(c), c, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
+end
+# The pass on the buffer `H` as the run read it.
+function _reverse_on!(H, c, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
+    (; r, D, S, T, τ0) = c
     H̄ = _seeded(c, H, Ȳ, D)
     # Parameters that read the outputs send their cotangents into `H̄`. The
     # bound modifiers enter the step loop through a function barrier.
     modifiers = _bind(r.modifiers, H, H̄, D - τ0 + 1)
     if _reads_across(modifiers)
-        _reverse!(Serial(), c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
+        _reverse!(
+            Serial(), c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
+        )
     else
-        _with_executor(_reverse!, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
+        _with_executor(
+            _reverse!, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
+        )
     end
     return nothing
 end
 
-function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
-    (; r, kernel, gain, h, s0, τ0, L, D, S, T, H, pr, rec, init) = c
+function _reverse!(ex, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄)
+    (; r, kernel, gain, h, s0, τ0, L, D, S, T, pr, rec, init) = c
     coupling = r.coupling
     h̄end = cotangent(st̄, :history)
     h̄end === nothing || _seed_rows!(H̄, h̄end, T)
@@ -118,8 +126,8 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
         accs = _accumulators(ex, H, U, _work(_RunLoop(), H, T * work), acc)
         _reduce_blocks!(
             _series_back!, accs, U,
-            H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, modifiers, H, τ0, L,
-            D, T
+            H̄, kbuf, s̄s, rec, pr, gain, c.add, coupling, kernel, modifiers, H,
+            τ0, L, D, T
         )
     else
         m̄v = _all_pointwise(modifiers) ? _step_slots(m̄s, modifiers, H) :
@@ -303,7 +311,8 @@ end
 
 # Each stratum's step writes only its own slots and the block's accumulator.
 function _series_back!(
-        ks, acc, H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, ms, H, τ0, L, D, T
+        ks, acc, H̄, kbuf, s̄s, rec, pr, gain, add, coupling, kernel, ms, H, τ0,
+        L, D, T
     )
     for (ts, g, j) in Iterators.reverse(_kernel_runs(kernel, τ0, T))
         kb = _run_buffer(kbuf, kernel, j)
@@ -315,10 +324,10 @@ function _series_back!(
             )
             continue
         end
-        if size(H, 2) == 1 && _carries(g, H)
+        if _one_unit(ms, H) && _carries(g, H)
             _carried_back!(
-                g, _run_steps(ts, T), first(ks), acc, kb, s̄s, rec, pr, gain,
-                coupling, ms, H, H̄, τ0, L, D
+                g, _run_steps(ts, T), _unit(ms, size(H, 2), first(ks)), acc, kb,
+                s̄s, rec, pr, gain, add, coupling, ms, H, H̄, τ0, L, D
             )
             continue
         end
@@ -397,28 +406,94 @@ end
     β = @inbounds _at(gain, k, τ) * _coef(C, k) * newest
     return muladd(β, carry, β * h̄)
 end
-# A one-stratum run through pointwise modifiers carries its cotangent too:
-# each step sends its last value its pressure's times the newest weight.
+# One unit's run through its modifiers carries its cotangent too: each step
+# sends each stratum's last value its pressure's times the newest weight.
 function _carried_back!(
-        g, steps, k, acc, kb, s̄s, rec, pr, gain, coupling, ms, H, H̄, τ0, L, D
+        g, steps, u, acc, kb, s̄s, rec, pr, gain, add, coupling, ms, H, H̄, τ0,
+        L, D
     )
-    w = _stratum_weights(g, k)
-    b = _stratum_buffer(kb, g, k)
-    carry = zero(eltype(H̄))
+    w = _unit_weights(g, u)
+    b = _unit_buffers(kb, g, u)
+    _valueless(rec) && return _carried_steps_back!(
+        Val(true), w, b, steps, u, acc, s̄s, rec, pr, gain, add, coupling, ms,
+        H, H̄, τ0, L, D
+    )
+    return _carried_steps_back!(
+        Val(false), w, b, steps, u, acc, s̄s, rec, pr, gain, add, coupling, ms,
+        H, H̄, τ0, L, D
+    )
+end
+function _carried_steps_back!(
+        retake::Val, w, b, steps, u, acc, s̄s, rec, pr, gain, add, coupling, ms,
+        H, H̄, τ0, L, D
+    )
+    carry = _unit_row(H̄, 0, u)
     for t in reverse(steps)
         τ = τ0 + t - 1
-        v̄k = _thread_back(
-            ms, acc.m̄s, rec, s̄s, @inbounds(H̄[D + t, k]) + carry, τ, t, k,
-            @inbounds(H[D + t, k])
+        ȳ = _plus(_unit_row(H̄, D + t, u), carry)
+        y = _unit_row(H, D + t, u)
+        R = _retaken(retake, rec, w, u, H, gain, add, coupling, t, τ, L, D)
+        v̄ = @inbounds _thread_back(ms, acc.m̄s, R, s̄s, ȳ, τ, t, u, y)
+        carry = _carried_value_back!(
+            w, b, u, acc, v̄, carry, pr, gain, coupling, H, H̄, t, τ, L, D
         )
-        p̄ = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
-        L >= 1 || (carry = zero(carry); continue)
-        _older_back!(b, w, p̄, H, H̄, t + D - L - 1, L, k)
-        carry = p̄ * @inbounds(w[L])
     end
-    row = D + first(steps) - 1
-    row >= 1 && @inbounds(H̄[row, k] += carry)
+    _add_row!(H̄, D + first(steps) - 1, carry, u)
     return nothing
+end
+# The records with the first modifier's values at step `t` taken again
+# from the buffer, for a run that recorded none (`_retakes`).
+@inline _retaken(::Val{false}, rec, w, u, H, gain, add, C, t, τ, L, D) = rec
+@inline function _retaken(::Val{true}, rec, w, u, H, gain, add, C, t, τ, L, D)
+    y = _unit_row(H, D + t - 1, u)
+    x = _carried_value(w, u, H, nothing, gain, add, C, y, t, τ, L, D)
+    return _given(rec, x)
+end
+@inline _plus(a, b) = a + b
+@inline function _plus(
+        a::Tuple{Vararg{Any, N}}, b::Tuple{Vararg{Any, N}}
+    ) where {N}
+    return ntuple(i -> a[i] + b[i], Val(N))
+end
+# Each stratum of unit `u`'s slice of the kernel buffer.
+@inline _unit_buffers(kb, g, k::Integer) = _stratum_buffer(kb, g, k)
+@inline function _unit_buffers(kb, g, u::_Group{n}) where {n}
+    ks = _strata(u)
+    return ntuple(i -> _stratum_buffer(kb, g, ks[i]), Val(n))
+end
+# Add `x̄` into buffer row `row` of unit `u`; a run from the buffer's first
+# row has no row before it.
+@inline function _add_row!(H̄, row, x̄, k::Integer)
+    row >= 1 && @inbounds(H̄[row, k] += x̄)
+    return nothing
+end
+@inline function _add_row!(H̄, row, x̄::Tuple, u::_Group{n}) where {n}
+    ks = _strata(u)
+    ntuple(i -> _add_row!(H̄, row, x̄[i], ks[i]), Val(n))
+    return nothing
+end
+# Unit `u`'s values' cotangents `v̄` back through the core and the older
+# lags, and the cotangent its last values carry to the step before.
+@inline function _carried_value_back!(
+        w, b, k::Integer, acc, v̄k, carry, pr, gain, coupling, H, H̄, t, τ, L, D
+    )
+    p̄ = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
+    L >= 1 || return zero(carry)
+    _older_back!(b, w, p̄, H, H̄, t + D - L - 1, L, k)
+    return oftype(carry, p̄ * @inbounds(w[L]))
+end
+@inline function _carried_value_back!(
+        w::Tuple, b::Tuple, u::_Group{n}, acc, v̄::Tuple, carry::Tuple, pr, gain,
+        coupling, H, H̄, t, τ, L, D
+    ) where {n}
+    ks = _strata(u)
+    return ntuple(Val(n)) do i
+        @inline
+        return _carried_value_back!(
+            w[i], b[i], ks[i], acc, v̄[i], carry[i], pr, gain, coupling, H, H̄,
+            t, τ, L, D
+        )
+    end
 end
 _stratum_buffer(kb::AbstractMatrix, ::AbstractVector, k) = view(kb, :, k)
 _stratum_buffer(kb::AbstractMatrix, ::PerStratum, k) = view(kb, k, :)
@@ -427,7 +502,9 @@ _stratum_buffer(::Nothing, g, k) = nothing
 # `y` is the last modifier's output, the buffer's value; each other
 # modifier's output is the next one's recorded value.
 _thread_back(::Tuple{}, m̄s, rec, s̄s, v̄, τ, t, k, y) = v̄
-function _thread_back(ms::Tuple, m̄s, rec, s̄s, v̄, τ, t, k, y)
+Base.@propagate_inbounds function _thread_back(
+        ms::Tuple, m̄s, rec, s̄s, v̄, τ, t, k, y
+    )
     v̄ = _thread_back(
         Base.tail(ms), Base.tail(m̄s), Base.tail(rec), Base.tail(s̄s), v̄, τ, t, k,
         y
@@ -439,9 +516,11 @@ function _thread_back(ms::Tuple, m̄s, rec, s̄s, v̄, τ, t, k, y)
 end
 # `rec` holds this modifier's records first, then those of the modifiers
 # after it, which give its output (see `_output_at`).
-function _series_stage_back!(::Val{true}, m, m̄, rec, s̄, v̄, τ, t, k, y)
+Base.@propagate_inbounds function _series_stage_back!(
+        ::Val{true}, m, m̄, rec, s̄, v̄, τ, t, k, y
+    )
     R = first(rec)
-    vk, sk = R.V[k, t], _state_at(R.S, k, t)
+    vk, sk = _value_at(R, k, t), _state_at(_state_records(R), k, t)
     v̄, s̄k, a, b = _trace_out(R, m, m̄, v̄, s̄[k], vk, sk, τ, t, k)
     g = _with_output(
         Val(_wants_output(m)), (; piece = m̄, v = v̄, s = s̄k), Base.tail(rec), y,
@@ -453,32 +532,32 @@ function _series_stage_back!(::Val{true}, m, m̄, rec, s̄, v̄, τ, t, k, y)
 end
 # A blockwise modifier's group, as `_group_back!` reverses it; the series
 # step takes it only with plain records, so no trace to add.
-function _series_stage_back!(
+Base.@propagate_inbounds function _series_stage_back!(
         ::Val{false}, m, m̄, rec, s̄, v̄::Tuple, τ, t, u::_Group{n}, y
     ) where {n}
     R = first(rec)
     ns = Val(_state_entries(_blocks(m)))
-    su = _group_state_at(R.S, ns, u, t)
+    su = _group_state_at(_state_records(R), ns, u, t)
     gg = (; piece = m̄, v = v̄, s = _gather(s̄, ns, u.G, u.g))
-    v = _gather_column(R.V, t, Val(n), u.G, u.g)
+    v = _group_value_at(R, Val(n), u, t)
     v̄u, s̄u = @inline _block_back(gg, m, v, su, τ, u.g)
     _scatter!(s̄, s̄u, u.G, u.g)
     return v̄u
 end
 # A pointwise modifier's pullback at each stratum of a group.
-function _series_stage_back!(
+Base.@propagate_inbounds function _series_stage_back!(
         ::Val{true}, m, m̄, rec, s̄, v̄::Tuple, τ, t, u::_Group{n}, y
     ) where {n}
     ks = _strata(u)
     return ntuple(Val(n)) do i
-        @inline
+        Base.@_propagate_inbounds_meta
         return _series_stage_back!(
             Val(true), m, m̄, rec, s̄, v̄[i], τ, t, ks[i], y[i]
         )
     end
 end
 # One series, as the carried run reverses it, is one group of one value.
-function _series_stage_back!(
+Base.@propagate_inbounds function _series_stage_back!(
         ::Val{false}, m, m̄, rec, s̄, v̄, τ, t, k::Integer, y
     )
     return only(
@@ -649,13 +728,36 @@ _seeded(H, ::Nothing, D) = _zeros(H, eltype(H), size(H)...)
 # A cotangent `Ȳ` that `_shared_shadow` gave the rule already sits in the
 # buffer's cotangent, below zero rows.
 function _seeded(c::NamedTuple{N}, H, Ȳ, D) where {N}
-    :ȳ in N && Ȳ === c.ȳ && return c.H̄
+    :ȳ in N && Ȳ === c.ȳ && _shares(H, Ȳ) && return _read_like(H, c.H̄)
     return _seeded(H, Ȳ, D)
 end
+# Whether an output's cotangent lies in the buffer's cotangent as the run
+# read the buffer: one series, or strata held strata × time.
+_shares(H, Ȳ) = false
+_shares(::Matrix, ::Vector) = true
+_shares(::Transpose{<:Any, <:Matrix}, ::Matrix) = true
+# The array `P̄` read in the layout of buffer `H`.
+_read_like(H, P̄) = P̄
+_read_like(::Transpose, P̄) = transpose(P̄)
 function _seeded(H, Ȳ, D)
     H̄ = similar(H)
     fill!(view(H̄, 1:D, :), zero(eltype(H̄)))
     return _set_rows!(H̄, Ȳ, D)
+end
+# The cotangent of a buffer held strata × time takes the output's in memory
+# order.
+function _seeded(H::Transpose{<:Any, <:Matrix}, Ȳ::Matrix, D)
+    P = parent(H)
+    S = size(P, 1)
+    size(Ȳ) == (S, size(P, 2) - D) || throw(
+        DimensionMismatch(
+            "cotangent $(size(Ȳ)) against buffer $(size(H)) after row $D"
+        )
+    )
+    P̄ = similar(P)
+    fill!(view(P̄, :, 1:D), zero(eltype(P̄)))
+    copyto!(P̄, D * S + 1, Ȳ, 1, length(Ȳ))
+    return transpose(P̄)
 end
 _set_rows!(H̄, x̄::AbstractVector, o) = (view(H̄, (o + 1):size(H̄, 1), 1) .= x̄; H̄)
 function _set_rows!(H̄, x̄::AbstractMatrix, o)
@@ -906,11 +1008,11 @@ end
 # cotangent, and the older lags' rows of `H̄`.
 @inline function _older_back!(kbuf, g, a, H, H̄, o, L, k)
     @inbounds kbuf[L] = muladd(a, H[o + L, k], kbuf[L])
-    _span_back!(kbuf, g, a, H, H̄, o + 1, 1, L - 1, k)
+    L > 1 && _span_back!(kbuf, g, a, H, H̄, o + 1, 1, L - 1, k)
     return nothing
 end
 @inline function _older_back!(::Nothing, g, a, H, H̄, o, L, k)
-    _span_back!(nothing, g, a, H, H̄, o + 1, 1, L - 1, k)
+    L > 1 && _span_back!(nothing, g, a, H, H̄, o + 1, 1, L - 1, k)
     return nothing
 end
 # Lag `i` reads column `τ`, or `τ - i` for a `Primary()` kernel, whose lags
@@ -1019,7 +1121,20 @@ function _shared_shadow(y::Vector{E}, c, H::Matrix{E}, D) where {E <: _IEEEFloat
     m = Memory{E}(undef, length(H))
     fill!(m, zero(E))
     H̄ = Base.wrap(Array, m, size(H))
-    ȳ = Base.wrap(Array, memoryref(m, D + 1), (length(y),))
+    ȳ = _memory_tail(m, D, (length(y),))
+    return ȳ, merge(c, (; H̄, ȳ))
+end
+# A strata output's cotangent is the columns after the history of a
+# strata × time array, which a run that read its buffer in that layout takes
+# as the buffer's cotangent; any other run copies it out (`_seeded`).
+function _shared_shadow(
+        y::Matrix{E}, c, H::Matrix{E}, D
+    ) where {E <: _IEEEFloat}
+    S, T = size(y)
+    m = Memory{E}(undef, S * (D + T))
+    fill!(m, zero(E))
+    H̄ = Base.wrap(Array, m, (S, D + T))
+    ȳ = _memory_tail(m, D * S, (S, T))
     return ȳ, merge(c, (; H̄, ȳ))
 end
 
