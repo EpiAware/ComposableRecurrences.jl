@@ -201,6 +201,18 @@ rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
 rest ≈ r(R; state = first_part.state)[kept, :]
 ```
 
+A method that keeps its own state vector, such as a filter from another package, reads a `State` as one vector and builds one back.
+The vector [`vec(state)`](@ref Base.vec(::ComposableRecurrences.State)) holds each stratum's outputs, oldest first, then each modifier's state.
+The call [`State(like, x; t)`](@ref ComposableRecurrences.State(::ComposableRecurrences.State, ::AbstractVector)) returns the state of that shape whose next step is at time `t`.
+Time is absolute in every call and the vector holds none, so the method passes it.
+
+```@example operators
+state = first_part.state
+x = vec(state)
+again = ComposableRecurrences.State(state, x; t = state.t)
+length(state), vec(again) == x
+```
+
 [A particle filter and SMC² for a renewal model](@ref tutorial-particle-filter) builds a particle filter from resumed calls and `select`.
 
 ## [Seeding](@id explanation-seeding)

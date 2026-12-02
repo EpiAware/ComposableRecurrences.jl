@@ -327,6 +327,9 @@ A call with `state` continues exactly as one call over both ranges would;
 Its fields are internal: pass a state back as `state`, read the next time
 as `state.t`, and reorder, repeat or drop its strata with
 [`ComposableRecurrences.select`](@ref).
+[`vec(state)`](@ref Base.vec(::ComposableRecurrences.State)) and
+[`State(like, x; t)`](@ref ComposableRecurrences.State(::ComposableRecurrences.State, ::AbstractVector))
+convert it to and from one vector.
 
 # Examples
 ```jldoctest

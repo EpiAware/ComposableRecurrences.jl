@@ -42,6 +42,7 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | additive input | `add =`, before the modifiers |
 | seed and resume | `history =`, `state =` |
 | reorder, repeat or drop strata | `select(state, strata)` |
+| a state as one vector | `vec(state)`, `State(like, x; t)` |
 | modifiers | `Depletion`, `Redistribute`, `Allocate`, `Transform` |
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
 | filling a pool | `Depletion(C, Truncate(; into = :O); pools)` |
@@ -173,6 +174,8 @@ include("depletion/pool.jl")
 include("operators/recurrence.jl")
 # Strata of a state or of a parameter: reorder, repeat or drop them.
 include("operators/select.jl")
+# A state as one flat vector, and back.
+include("operators/state_vector.jl")
 # A call with its trace, built from the records after the run.
 include("operators/trace_run.jl")
 # The analytic reverse pass of the recurrence.
