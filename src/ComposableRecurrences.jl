@@ -120,9 +120,11 @@ include("shapes/wrappers.jl")
 # Shape and eltype helpers shared by the operators.
 include("shapes/utils.jl")
 
-# interface: roles, the pure step, the trace role and `PieceInterface`.
+# adjoints: the local derivatives the interface reads.
 # Local forward-mode derivatives and dual numbers in the primal helpers.
-include("interface/duals.jl")
+include("adjoints/duals.jl")
+
+# interface: roles, the pure step, the trace role and `PieceInterface`.
 # Roles, `forward!`, `pullback!` and the stage loop.
 include("interface/roles.jl")
 # The pure step: `step`, `init` and `step_pullback`.
@@ -130,11 +132,11 @@ include("interface/canonical.jl")
 # The trace role: what a call with `record = Trace()` records per modifier.
 include("interface/trace.jl")
 # `PieceInterface` and its checks; each type declares it beside its methods.
-include("interface/declarations.jl")
+include("interface/piece_interface.jl")
 
 # couplings: how strata mix.
-# The built-in couplings, `forward!` and `pullback!` on `Pressure()`.
-include("couplings/builtin.jl")
+# The couplings by matrix type, `forward!` and `pullback!` on `Pressure()`.
+include("couplings/matrices.jl")
 
 # adjoints: executors and the routing to the native rules.
 # How loops over independent strata, series or times run.
