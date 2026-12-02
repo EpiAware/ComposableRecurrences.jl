@@ -104,11 +104,17 @@ function delay_masses(ds::Tuple{Any, Vararg{Any}}, lags; width = 1)
     return _chain_masses(map(d -> _link_masses(d, lags, width), ds), lags)
 end
 
-# A vector in a chain is its masses whatever its length; a delay's masses
-# are checked to have `lags` entries.
+@doc raw"""
+Return the masses of chain link `d`: a vector as it is, whatever its length, or
+a delay's masses, checked to have `lags` entries.
+"""
 _link_masses(k::AbstractVector, lags, width) = k
 _link_masses(d, lags, width) = _masses(d, (; lags, width), 0)
 
+@doc raw"""
+Return the first `lags` masses of the convolution of the masses `ms` of a
+chain's links.
+"""
 _chain_masses(ms::Tuple{Any}, lags) = _cut(only(ms), lags)
 function _chain_masses(ms::Tuple{Any, Any}, lags)
     return _convolve_masses(ms[1], ms[2], lags)
@@ -118,7 +124,9 @@ function _chain_masses(ms::Tuple, lags)
     return _chain_masses((m, Base.tail(Base.tail(ms))...), lags)
 end
 
-# The masses of `a` on lags `0` to `lags - 1`, with zeros past its end.
+@doc raw"""
+Return the masses of `a` on lags `0` to `lags - 1`, with zeros past its end.
+"""
 function _cut(a, lags)
     i, n = firstindex(a), length(a)
     return map(l -> l < n ? a[i + l] : zero(eltype(a)), 0:(lags - 1))
@@ -126,8 +134,10 @@ end
 
 # == Chained masses ==
 
-# The full linear convolution of `a` and `b` on lags `0` to `lags - 1`:
-# only the products of entries that both exist are taken.
+@doc raw"""
+Return the full linear convolution of `a` and `b` on lags `0` to `lags - 1`,
+taking only the products of entries that both exist.
+"""
 function _convolve_masses(a, b, lags)
     c = zeros(promote_type(eltype(a), eltype(b)), lags)
     return _convolve_masses!(c, a, b)
@@ -136,6 +146,10 @@ end
 # Floats take each entry of `a` times `b` in turn, which vectorises; other
 # numbers, such as dual numbers, take each lag's sum in one accumulator,
 # which keeps it out of memory.
+@doc raw"""
+Add the linear convolution of `a` and `b` on the lags of `c` into `c` and return
+it.
+"""
 function _convolve_masses!(c::AbstractVector{<:_IEEEFloat}, a, b)
     i₀, j₀, k₀ = firstindex(a), firstindex(b), firstindex(c)
     L, nb = length(c), length(b)
@@ -160,12 +174,19 @@ function _convolve_masses!(c, a, b)
     return c
 end
 
-# Either cotangent may be `nothing`; `c̄` passes through unchanged.
+@doc raw"""
+Add the cotangents of `a` and `b` from the cotangent `c̄` of their convolution
+into `ā` and `b̄`, either of which may be `nothing`, leaving `c̄` unchanged.
+"""
 function _convolve_masses_back!(ā, b̄, c̄, a, b)
     ā === nothing || _correlate_masses!(ā, c̄, b)
     b̄ === nothing || _correlate_masses!(b̄, c̄, a)
     return nothing
 end
+@doc raw"""
+Add the correlation of the cotangent `c̄` with `y` into `x̄`, the cotangent of
+the convolution's other factor, and return `x̄`.
+"""
 function _correlate_masses!(x̄, c̄, y)
     i₀, j₀, k₀ = firstindex(x̄), firstindex(y), firstindex(c̄)
     L, ny = length(c̄), length(y)
@@ -181,9 +202,15 @@ end
 
 # == Delay kernels ==
 
-# The masses of a continuous delay, from the extension that makes the
-# censoring choice; until it loads, the error says which package to load.
+@doc raw"""
+Return the masses of continuous delay `d`, which an extension that makes the
+censoring choice provides; until it loads, throw an error.
+"""
 _continuous_masses(d, lags; kwargs...) = _no_censoring(d)
+@doc raw"""
+Throw the error that continuous delay `d` has no masses on whole lags until a
+censoring choice discretises it.
+"""
 @noinline function _no_censoring(d)
     throw(
         ArgumentError(
@@ -193,9 +220,12 @@ _continuous_masses(d, lags; kwargs...) = _no_censoring(d)
     )
 end
 
-# A delay is a value whose type has a `delay_masses` method, read from the
-# type so the branches fold, and a method added later invalidates them; an
-# array of masses is a kernel, not a delay.
+# It is read from the type so the branches fold, and a method added
+# later invalidates them; an array of masses is a kernel, not a delay.
+@doc raw"""
+Return whether type `T` is a delay: not an array, and with a `delay_masses`
+method.
+"""
 function _isdelay(::Type{T}) where {T}
     return !(T <: AbstractArray) &&
         Core._hasmethod(Tuple{typeof(delay_masses), T, Int})
@@ -208,28 +238,42 @@ function _isdelay(::Type{T}) where {T <: Tuple}
     (T isa DataType && !Base.isvatuple(T)) || return false
     return _links(T)
 end
+@doc raw"""
+Return whether each link of tuple type `T` is a vector of masses or a delay.
+"""
 _links(::Type{Tuple{}}) = true
 function _links(::Type{T}) where {T <: Tuple}
     H = Base.tuple_type_head(T)
     return (_is_masses(H) || _isdelay(H)) && _links(Base.tuple_type_tail(T))
 end
-# Whether a link of type `H` is a vector of masses: a vector of real
-# numbers, or of a number type that stands for one and adds a method.
+@doc raw"""
+Return whether a link of type `H` is a vector of masses: a vector of real
+numbers, or of a number type that stands for one and adds a method.
+"""
 _is_masses(::Type{H}) where {H} = H <: AbstractVector{<:Real}
 
-# Whether a kernel holds delays, from its type.
+@doc raw"""
+Return whether a kernel of type `T` holds delays.
+"""
 _has_delays(::Type{T}) where {T} = _isdelay(T)
 _has_delays(::Type{<:AbstractArray{E}}) where {E} = _isdelay(E)
 _has_delays(::Type{<:PerStratum{A}}) where {A} = _has_delays(A)
 _has_delays(::Type{<:Pairwise{A}}) where {A} = _has_delays(A)
 _has_delays(::Type{<:TimeVarying{I, A}}) where {I, A} = _has_delays(A)
 _has_delays(::Type{<:_Routes{C, G}}) where {C, G} = _any_delays(G)
+@doc raw"""
+Return whether any kernel type in tuple type `G` holds delays.
+"""
 _any_delays(::Type{Tuple{}}) = false
 function _any_delays(::Type{G}) where {G <: Tuple}
     return _has_delays(Base.tuple_type_head(G)) ||
         _any_delays(Base.tuple_type_tail(G))
 end
 
+@doc raw"""
+Throw an error when `kernel` holds delays, since they need `lags` to become
+masses.
+"""
 function _check_no_delays(kernel)
     _has_delays(typeof(kernel)) && throw(
         ArgumentError(
@@ -240,8 +284,10 @@ function _check_no_delays(kernel)
     return nothing
 end
 
-# `width` is the width of a lag in a delay's own unit, so it is positive,
-# and it has meaning only where `lags` turns delays into masses.
+@doc raw"""
+Throw an error unless `width`, the width of a lag in a delay's own unit, is a
+positive number.
+"""
 function _check_step(width)
     width isa Real && width > 0 || throw(
         ArgumentError(
@@ -251,6 +297,10 @@ function _check_step(width)
     )
     return nothing
 end
+@doc raw"""
+Throw an error unless `width` is one, since it has meaning only where `lags`
+turns delays into masses.
+"""
 function _check_no_step(width)
     width isa Real && isone(width) || throw(
         ArgumentError(
@@ -261,6 +311,10 @@ function _check_no_step(width)
     return nothing
 end
 
+@doc raw"""
+Throw an error unless `lags` is an integer above `origin`, the first lag of the
+operator's kernel.
+"""
 function _check_lags(lags, origin)
     lags isa Integer && lags > origin || throw(
         ArgumentError(
@@ -273,7 +327,10 @@ function _check_lags(lags, origin)
     return nothing
 end
 
-# A kernel with no delays takes no `lags`.
+@doc raw"""
+Return `kernel` with its delays turned into masses from lag `origin`, throwing
+an error for a bad `lags` or `width` or a kernel with no delays.
+"""
 function _delay_kernel(kernel, lags, origin, width)
     _check_lags(lags, origin)
     _check_step(width)
@@ -286,8 +343,10 @@ function _delay_kernel(kernel, lags, origin, width)
     return _masses_kernel(kernel, (; lags, width), origin)
 end
 
-# The masses of `d` from lag `origin`, on the `grid.lags` lags of
-# `grid.width` units each.
+@doc raw"""
+Return the masses of `d` from lag `origin`, on the `grid.lags` lags of
+`grid.width` units each.
+"""
 function _masses(d, grid, origin)
     (; lags, width) = grid
     m = delay_masses(d, lags; width)
@@ -300,8 +359,16 @@ function _masses(d, grid, origin)
     return m[(firstindex(m) + origin):end]
 end
 
+@doc raw"""
+Return the masses from lag `origin` of each delay in array `A` as one array,
+lags first and the axes of `A` after.
+"""
 _stack_masses(A, grid, origin) = stack(d -> _masses(d, grid, origin), A)
 
+@doc raw"""
+Return kernel `x` with any delays it holds turned into masses from lag `origin`
+on `grid`.
+"""
 function _masses_kernel(x, grid, origin)
     return _isdelay(typeof(x)) ? _masses(x, grid, origin) : x
 end
