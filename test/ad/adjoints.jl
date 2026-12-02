@@ -45,39 +45,6 @@
     # A negative binomial probability generating function for `Transform`.
     nb_pgf(q, θ) = (θ.p / (1 - (1 - θ.p) * q))^θ.r
 
-    # A route that records the operator it reaches and the positional
-    # arguments of its Run, then runs it as the operator itself would.
-    struct Capture{O}
-        op::O
-        seen::Base.RefValue{Any}
-    end
-    (c::Capture)(args...; kwargs...) = CR._invoke(c.op, c, args...; kwargs...)
-    function CR.contributions(c::Capture, args...; kwargs...)
-        return CR._contributions(c.op, c, args...; kwargs...)
-    end
-    CR._reroute(c::Capture, op) = Capture(op, c.seen)
-    function CR.adjoint_call(c::Capture, args...)
-        c.seen[] = (c.op, args)
-        return CR.adjoint_call(c.op, args...)
-    end
-
-    # `x` with each view copied to an array of its own. The scenarios cut
-    # their slots as views of one parameter vector, and the finite
-    # differences EnzymeTestUtils takes read a view's parent.
-    plain(x::Union{SubArray, Base.ReshapedArray}) = collect(x)
-    plain(x::Diagonal) = Diagonal(plain(x.diag))
-    plain(x::AbstractArray) = x
-    plain(x::Union{Tuple, NamedTuple}) = map(plain, x)
-    # The walk does not specialise on `x`: inferring it for each nested
-    # type of a deep operator, such as a depletion's tuple of flows, took
-    # minutes on Julia 1.13.
-    function plain(@nospecialize x)
-        T = typeof(x)
-        isstructtype(T) && fieldcount(T) > 0 || return x
-        fields = Any[plain(getfield(x, i)) for i in 1:fieldcount(T)]
-        return CR.constructorof(T)(fields...)
-    end
-
     # The AD registry scenarios whose operators `test_adjoint` checks. Every
     # scenario's gradient runs through its rule on every backend in the
     # registry item; the rule tester adds the operator as an argument of
@@ -154,19 +121,19 @@
     )
 
     # `(name, op, args, rtol)` for each scenario of `ADJOINT_SCENARIOS` at
-    # its starting parameters: the operator the scenario calls, its Run
-    # arguments and the tolerance the entry gives the rule testers.
+    # its starting parameters: the operator of the scenario's last call, its
+    # Run arguments and the tolerance the entry gives the rule testers.
     function registry_cases()
-        entries = filter(e -> first(e) in ADJOINT_SCENARIOS, ADFixtures._SCENARIOS)
-        length(entries) == length(ADJOINT_SCENARIOS) ||
+        calls = ADFixtures.calls(; names = ADJOINT_SCENARIOS)
+        of(c) = first(split(c.name, " (call "))
+        # In the registry's order, which the slices are cut from.
+        names = unique(map(of, calls))
+        length(names) == length(ADJOINT_SCENARIOS) ||
             error("an entry of `ADJOINT_SCENARIOS` names no registry scenario")
-        return map(entries) do entry
-            name, f, θ0 = entry
-            seen = Ref{Any}(nothing)
-            f(op -> Capture(op, seen), θ0())
-            seen[] === nothing && error("scenario $(repr(name)) reached no rule through `Capture`")
-            op, args = seen[]
-            (name, plain(op), plain(args), ADFixtures.rule_rtol(entry))
+        return map(names) do name
+            c = last(filter(c -> of(c) == name, calls))
+            rtol = c.single ? ADFixtures.FLOAT32_RTOL : ADFixtures.RULE_RTOL
+            (name, c.op, c.args, rtol)
         end
     end
 
@@ -707,8 +674,10 @@ end
     test_adjoint_slice("Enzyme reverse", AutoEnzyme(), 2)
 end
 
-# Both reverse backends take the same slices, so one job checks them.
-@testitem "The test_adjoint slices cover every operator once" tags = [:ad, :enzyme_reverse] setup = [AdjointCases] begin
+# Both reverse backends take the same slices, and the check differentiates
+# nothing, so it runs with the registry's other bookkeeping in the
+# ForwardDiff job, which has the time the reverse jobs lack.
+@testitem "The test_adjoint slices cover every operator once" tags = [:ad, :forwarddiff] setup = [AdjointCases] begin
     n = ADFixtures.ADJOINT_SLICES
     cases = adjoint_cases()
     slices = [ADFixtures.take_slice(eachindex(cases), (k, n)) for k in 1:n]
@@ -2402,7 +2371,7 @@ end
     @test Base.invokelatest(gradient, loss, prep2, mc, θ) ≈ ref
 end
 
-@testitem "Parameters over a transpose or adjoint take the rule" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "Parameters over a transpose or adjoint take the rule" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, Mooncake, Enzyme, ForwardDiff
     using ComposableRecurrences: Derived
     CR = ComposableRecurrences
@@ -2419,11 +2388,17 @@ end
         end
         g = ForwardDiff.gradient(f, δ)
         n = CR._PULLBACK_CALLS[]
-        rule = Mooncake.build_rrule(f, δ)
-        @test Mooncake.value_and_gradient!!(rule, f, δ)[2][2] ≈ g
-        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
-        @test Enzyme.gradient(mode, Enzyme.Const(f), δ)[1] ≈ g
-        @test CR._PULLBACK_CALLS[] - n == 2
+        if job_runs(:mooncake_reverse)
+            rule = Mooncake.build_rrule(f, δ)
+            @test Mooncake.value_and_gradient!!(rule, f, δ)[2][2] ≈ g
+        end
+        if job_runs(:enzyme_reverse)
+            mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+            @test Enzyme.gradient(mode, Enzyme.Const(f), δ)[1] ≈ g
+        end
+        # Each backend's pullback runs the rule once.
+        @test CR._PULLBACK_CALLS[] - n ==
+            count(job_runs, (:mooncake_reverse, :enzyme_reverse))
     end
 end
 
@@ -2462,7 +2437,7 @@ end
     end
 end
 
-@testitem "Computed kernels with change points: Mooncake and Enzyme against the padded hazard" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "Computed kernels with change points: Mooncake and Enzyme against the padded hazard" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme
     using ComposableRecurrences: Survival, Primary
     # A hazard read a day late and held past the grid: `hand` reads it as a
@@ -2487,10 +2462,14 @@ end
     @test held(h) == hand(h)
     g = ForwardDiff.gradient(hand, h)
     @test ForwardDiff.gradient(held, h) ≈ g
-    rule = Mooncake.build_rrule(held, h)
-    @test Mooncake.value_and_gradient!!(rule, held, h)[2][2] ≈ g
-    for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
-        @test Enzyme.gradient(mode, Enzyme.Const(held), h)[1] ≈ g
+    if job_runs(:mooncake_reverse)
+        rule = Mooncake.build_rrule(held, h)
+        @test Mooncake.value_and_gradient!!(rule, held, h)[2][2] ≈ g
+    end
+    if job_runs(:enzyme_reverse)
+        for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+            @test Enzyme.gradient(mode, Enzyme.Const(held), h)[1] ≈ g
+        end
     end
     # The same inside the lag maps, `Increments` alone and normalised, whose
     # total reads the hazard past the last cohort.
@@ -2506,10 +2485,14 @@ end
         pad(v) = mapped(W, TimeVarying(v[[1, 1, 2, 2, fill(3, 9)...]]))
         @test hold(v) == pad(v)
         g = ForwardDiff.gradient(pad, v)
-        rule = Mooncake.build_rrule(hold, v)
-        @test Mooncake.value_and_gradient!!(rule, hold, v)[2][2] ≈ g
-        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
-        @test Enzyme.gradient(mode, Enzyme.Const(hold), v)[1] ≈ g
+        if job_runs(:mooncake_reverse)
+            rule = Mooncake.build_rrule(hold, v)
+            @test Mooncake.value_and_gradient!!(rule, hold, v)[2][2] ≈ g
+        end
+        if job_runs(:enzyme_reverse)
+            mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+            @test Enzyme.gradient(mode, Enzyme.Const(hold), v)[1] ≈ g
+        end
     end
 end
 
@@ -2587,15 +2570,15 @@ end
     end
 end
 
-@testitem "include_history: Mooncake and Enzyme gradients against the joined run" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "include_history: Mooncake and Enzyme gradients against the joined run" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme
     using DifferentiationInterface, ADTypes
     CR = ComposableRecurrences
     T = 9
-    backends = (
-        AutoMooncake(; config = nothing),
-        AutoEnzyme(; mode = set_runtime_activity(Reverse)),
-        AutoEnzyme(; mode = Reverse),
+    backends = job_backends(
+        :mooncake_reverse => AutoMooncake(; config = nothing),
+        :enzyme_reverse => AutoEnzyme(; mode = set_runtime_activity(Reverse)),
+        :enzyme_reverse => AutoEnzyme(; mode = Reverse),
     )
     # The scan and the buffer run, each with a history that is a view of
     # the parameters, as a sampled vector hands it over. The operator and
@@ -2647,7 +2630,7 @@ end
     end
 end
 
-@testitem "Ragged PerStratum rows: reverse gradients come back to each row as given" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "Ragged PerStratum rows: reverse gradients come back to each row as given" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme, ReverseDiff
     R = [1.1 + 0.1 * k * t for k in 1:2, t in 1:8]
     H = [1.0 + 0.1 * k * l for k in 1:2, l in 1:3]
@@ -2656,23 +2639,27 @@ end
     flat(v) = loss([v[1:3], v[4:4]])
     g = ForwardDiff.gradient(flat, reduce(vcat, rows))
     expected = [g[1:3], g[4:4]]
-    cache = Mooncake.prepare_gradient_cache(loss, rows)
-    _, (_, ḡ) = Mooncake.value_and_gradient!!(cache, loss, rows)
-    @test length.(ḡ) == [3, 1]
-    @test ḡ ≈ expected
-    # The fixed arrays go in as `Const` arguments, not captured.
-    run(ks, R, H) = sum(Recurrence(PerStratum(ks))(R; history = H))
-    ē = Enzyme.gradient(
-        Enzyme.Reverse, Enzyme.Const(run), rows, Enzyme.Const(R),
-        Enzyme.Const(H)
-    )[1]
-    @test length.(ē) == [3, 1]
-    @test ē ≈ expected
+    if job_runs(:mooncake_reverse)
+        cache = Mooncake.prepare_gradient_cache(loss, rows)
+        _, (_, ḡ) = Mooncake.value_and_gradient!!(cache, loss, rows)
+        @test length.(ḡ) == [3, 1]
+        @test ḡ ≈ expected
+    end
+    if job_runs(:enzyme_reverse)
+        # The fixed arrays go in as `Const` arguments, not captured.
+        run(ks, R, H) = sum(Recurrence(PerStratum(ks))(R; history = H))
+        ē = Enzyme.gradient(
+            Enzyme.Reverse, Enzyme.Const(run), rows, Enzyme.Const(R),
+            Enzyme.Const(H)
+        )[1]
+        @test length.(ē) == [3, 1]
+        @test ē ≈ expected
+    end
     # ReverseDiff takes a flat vector, which `flat` splits into rows.
     @test ReverseDiff.gradient(flat, reduce(vcat, rows)) ≈ g
 end
 
-@testitem "Allocate: gradients through its traced imports against ForwardDiff of plain AD" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "Allocate: gradients through its traced imports against ForwardDiff of plain AD" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, ForwardDiff, LinearAlgebra, Mooncake, Enzyme
     CR = ComposableRecurrences
     S, T = 5, 8
@@ -2706,16 +2693,20 @@ end
     for spill in (nothing, CR.Redistribute(M, 0.3))
         g = ForwardDiff.gradient(z -> loss(CR.NoAdjoint, z, spill), x)
         f = z -> loss(identity, z, spill)
-        n0 = CR._PULLBACK_CALLS[]
-        rule = Mooncake.build_rrule(f, x)
-        @test Mooncake.value_and_gradient!!(rule, f, x)[2][2] ≈ g
-        @test CR._PULLBACK_CALLS[] > n0
-        mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
-        @test Enzyme.gradient(mode, Enzyme.Const(f), x)[1] ≈ g
+        if job_runs(:mooncake_reverse)
+            n0 = CR._PULLBACK_CALLS[]
+            rule = Mooncake.build_rrule(f, x)
+            @test Mooncake.value_and_gradient!!(rule, f, x)[2][2] ≈ g
+            @test CR._PULLBACK_CALLS[] > n0
+        end
+        if job_runs(:enzyme_reverse)
+            mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+            @test Enzyme.gradient(mode, Enzyme.Const(f), x)[1] ≈ g
+        end
     end
 end
 
-@testitem "Recurrence: a record of the pressure or the trace against plain AD of both" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "Recurrence: a record of the pressure or the trace against plain AD of both" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, ForwardDiff, LinearAlgebra
     using ComposableRecurrences: Depletion, Transform, NoAdjoint,
         Pressure, Trace, _PULLBACK_CALLS
@@ -2741,9 +2732,9 @@ end
     pool(run) = run.trace.pool
     both(run) = vcat(vec(run.trace.pool), vec(run.pressure))
     θ = vcat([1.0, 1.2], fill(0.1, 2T), fill(1.1, 2T))
-    backends = (
-        AutoMooncake(; config = nothing),
-        AutoEnzyme(;
+    backends = job_backends(
+        :mooncake_reverse => AutoMooncake(; config = nothing),
+        :enzyme_reverse => AutoEnzyme(;
             mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
             function_annotation = Enzyme.Duplicated
         ),
@@ -2770,7 +2761,7 @@ end
     end
 end
 
-@testitem "Recurrence: a record through a function barrier, without a kernel and with an unbounded share, against the plain forms" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] begin
+@testitem "Recurrence: a record through a function barrier, without a kernel and with an unbounded share, against the plain forms" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, ForwardDiff
     using ComposableRecurrences: Depletion, Flow, Share, Truncate, Split,
         Derived, Pressure, Trace, _PULLBACK_CALLS
@@ -2809,9 +2800,9 @@ end
     @test (@inferred loss(θ, Val(true), Val(true))) ≈
         loss(θ, Val(false), Val(false))
     expected = ForwardDiff.gradient(z -> loss(z, Val(false), Val(false)), θ)
-    backends = (
-        AutoMooncake(; config = nothing),
-        AutoEnzyme(;
+    backends = job_backends(
+        :mooncake_reverse => AutoMooncake(; config = nothing),
+        :enzyme_reverse => AutoEnzyme(;
             mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
             function_annotation = Enzyme.Duplicated
         ),

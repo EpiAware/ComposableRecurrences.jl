@@ -1,4 +1,5 @@
 [deps]
+ADFixtures = "09061bce-e10c-4c3e-b2cd-e198b26477f6"
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
@@ -34,6 +35,7 @@ TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
+ADFixtures = {path = "ADFixtures"}
 ComposableRecurrences = {path = ".."}
 
 [compat]
