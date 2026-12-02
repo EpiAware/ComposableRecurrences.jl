@@ -472,10 +472,14 @@ function _eigen_jacobian(
     )
     M = _primal_matrix(lin, gain, at, ρ, L, S)
     Dv = _fixed(_lagged(lin, gain, at, v, ρ, L))
-    # Joined with `hcat` and `vcat`: Julia 1.11 does not infer the bracket
-    # form.
-    T = eltype(M)
-    J = vcat(hcat(M - I, -Dv), hcat(ones(T, 1, S), zeros(T, 1, 1)))
+    # Filled block by block in an array like `M`, so that it infers on
+    # Julia 1.11 and takes the number type of the entries, tracked or not.
+    T = promote_type(eltype(M), eltype(Dv))
+    J = similar(M, T, S + 1, S + 1)
+    view(J, 1:S, 1:S) .= M - I
+    view(J, 1:S, S + 1) .= .-Dv
+    view(J, S + 1, 1:S) .= one(T)
+    view(J, S + 1, S + 1:S + 1) .= zero(T)
     return ρ, v, _inverse(J)
 end
 

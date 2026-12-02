@@ -67,6 +67,33 @@
                 fired = ComposableRecurrences._PULLBACK_CALLS[] > calls
                 rules_fire && test_rule_fires(s.name, fired, plain, s.name in broken)
             end
+            name == "ReverseDiff (compiled)" &&
+                test_replay(scens, backend; rtol, broken)
+        end
+        return nothing
+    end
+
+    # A compiled tape replays the operations it recorded, so a value taken
+    # as a constant when it was recorded gives a wrong gradient elsewhere.
+    # Each scenario of `scens` is recorded at its parameters and replayed at
+    # a point shifted by about 1% of each entry, or by 0.01 where an entry
+    # is zero, against the ForwardDiff gradient there.
+    function test_replay(scens, backend; rtol, broken)
+        forward = only(
+            b.backend for b in ADFixtures.backends() if b.name == "ForwardDiff"
+        )
+        @testset "$(s.name), replayed at a second point" for s in scens
+            prep = DI.prepare_gradient(s.f, backend, copy(s.x))
+            T = eltype(s.x)
+            scale = map(v -> iszero(v) ? one(v) : abs(v), s.x)
+            x = s.x .+ T(0.01) .* scale .* sin.(T.(eachindex(s.x)))
+            ref = DI.gradient(s.f, forward, x)
+            g = DI.gradient(s.f, prep, backend, x)
+            if s.name in broken
+                @test_broken entrywise(g, ref; rtol)
+            else
+                @test entrywise(g, ref; rtol)
+            end
         end
         return nothing
     end
