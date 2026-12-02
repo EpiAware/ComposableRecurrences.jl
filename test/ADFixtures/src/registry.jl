@@ -2540,11 +2540,13 @@ function _growth_rate(w, θ)
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
 end
 # The same for strata that mix: the rate and the profile over strata, from
-# a Newton step on both.
+# a Newton step on both. The coupling is `K0` scaled entry by entry by the
+# exponential of its parameters, so that it mixes the strata at the zero
+# vector too.
 const WG = [0.7, -0.4, 1.1]
 function _growth_strata(w, θ)
-    logR, logG, K = _unpack(θ, (S,), (S, L), (S, S))
-    r = Recurrence(PerStratum(exp.(logG)); coupling = K)
+    logR, logG, logK = _unpack(θ, (S,), (S, L), (S, S))
+    r = Recurrence(PerStratum(exp.(logG)); coupling = K0 .* exp.(logK))
     out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
     return out.rate^2 + sum(WG .* out.profile)
 end
@@ -2558,7 +2560,7 @@ push!(
     (
         "Growth rate and profile of strata that mix", _growth_strata,
         () -> _flat(
-            [log(1.6), log(0.9), log(1.2)], repeat(log.(G0)', S), K0
+            [log(1.6), log(0.9), log(1.2)], repeat(log.(G0)', S), zeros(S, S)
         ),
     ),
 )

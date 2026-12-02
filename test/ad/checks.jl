@@ -68,7 +68,7 @@
                 rules_fire && test_rule_fires(s.name, fired, plain, s.name in broken)
             end
             name == "ReverseDiff (compiled)" &&
-                test_replay(scens, backend; rtol, broken)
+                test_replay(scens, backend; rtol)
         end
         return nothing
     end
@@ -77,8 +77,10 @@
     # as a constant when it was recorded gives a wrong gradient elsewhere.
     # Each scenario of `scens` is recorded at its parameters and replayed at
     # a point shifted by about 1% of each entry, or by 0.01 where an entry
-    # is zero, against the ForwardDiff gradient there.
-    function test_replay(scens, backend; rtol, broken)
+    # is zero, against the ForwardDiff gradient there. A scenario whose
+    # loop runs as many steps at both points replays there, so the check
+    # holds for every scenario, those broken on the backend included.
+    function test_replay(scens, backend; rtol)
         forward = only(
             b.backend for b in ADFixtures.backends() if b.name == "ForwardDiff"
         )
@@ -89,11 +91,7 @@
             x = s.x .+ T(0.01) .* scale .* sin.(T.(eachindex(s.x)))
             ref = DI.gradient(s.f, forward, x)
             g = DI.gradient(s.f, prep, backend, x)
-            if s.name in broken
-                @test_broken entrywise(g, ref; rtol)
-            else
-                @test entrywise(g, ref; rtol)
-            end
+            @test entrywise(g, ref; rtol)
         end
         return nothing
     end
