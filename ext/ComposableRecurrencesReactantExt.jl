@@ -462,23 +462,22 @@ end
 const _TracedValue = Union{TracedRNumber, AnyTracedRArray}
 ComposableRecurrences._fixed(x::_TracedValue) = Reactant.ignore_derivatives(x)
 function ComposableRecurrences._iterate_until(
-        step::F, done::D, x::Tuple{_TracedValue, Vararg}, n::Integer
-    ) where {F, D}
-    x = step(x)
-    found = done(x)
-    # `step` and `done` are passed to `_call` so the loop takes them, and
-    # the traced values they hold, as its variables. The integers they hold,
-    # such as the number of lags, stay constants, so the count is traced by
-    # hand.
+        step::F, done::D, x::Tuple{_TracedValue, Vararg}, n::Integer,
+        args::Vararg{Any, N}
+    ) where {F, D, N}
+    x = step(x, args...)
+    found = done(x, args...)
+    # The loop carries `x`, `found`, the count and the traced values in
+    # `args`. The integers in `args`, such as the number of lags, stay
+    # constants, so the count is traced by hand.
     i = Reactant.promote_to(TracedRNumber{Int}, 1)
     @trace track_numbers = false while !found & (i < n)
-        x = _call(step, x)
-        found = _call(done, x)
+        x = step(x, args...)
+        found = done(x, args...)
         i += 1
     end
     return x, found
 end
-_call(f::F, x) where {F} = f(x)
 # A traced matrix's values are not known while tracing, so it is inverted
 # as it is: one that is not finite gives values that are not finite.
 ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)

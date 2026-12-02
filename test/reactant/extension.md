@@ -42,9 +42,9 @@ Each method below was found by tracing the cases in this folder one failure at a
 
 10. The solves of `growth` (`_iterate_until`, `_fixed`, `_inverse`, `_growth`).
     `growth` finds its root with loops that stop on a comparison of values.
-    The package writes each loop once, as `_iterate_until(step, done, x, n)`, whose step and stopping rule choose with `ifelse`.
+    The package writes each loop once, as `_iterate_until(step, done, x, n, args...)`, whose step and stopping rule choose with `ifelse`.
     For traced values it is one `@trace while`, a `stablehlo.while` whose condition is traced.
-    The loop takes `step` and `done` as variables, through `_call`, so the traced values they hold are operands of the `while`.
+    `step` and `done` are functions of `x` and `args` alone, so every traced value the loop reads is one of its variables and an operand of the `while`.
     The root is marked with `ignore_derivatives`, so Enzyme differentiates only the Newton step taken from it, which carries the implicit derivative.
     A traced Jacobian is inverted without the check that its entries are finite.
 
