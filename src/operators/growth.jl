@@ -471,11 +471,13 @@ function _eigen_jacobian(
         v = _dominant(_primal_matrix(lin, gain, at, ρ, L, S))[2]
     )
     M = _primal_matrix(lin, gain, at, ρ, L, S)
-    Dv = _fixed(_lagged(lin, gain, at, v, ρ, L))
+    # Negated before it is fixed, so both blocks are the arrays `_fixed`
+    # returns and join as they are, whatever the number type.
+    mDv = _fixed(-_lagged(lin, gain, at, v, ρ, L))
     # Joined with `hcat` and `vcat`: Julia 1.11 does not infer the bracket
     # form.
     T = eltype(M)
-    J = vcat(hcat(M - I, -Dv), hcat(ones(T, 1, S), zeros(T, 1, 1)))
+    J = vcat(hcat(M - I, mDv), hcat(ones(T, 1, S), zeros(T, 1, 1)))
     return ρ, v, _inverse(J)
 end
 
