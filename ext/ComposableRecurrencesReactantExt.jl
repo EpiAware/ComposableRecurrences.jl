@@ -478,6 +478,15 @@ function ComposableRecurrences._iterate_until(
     end
     return x, found
 end
+# The Newton step on a traced value chooses with `ifelse`, as a traced
+# comparison cannot leave the function early. The arm not taken sees one,
+# so its logarithm is defined.
+function ComposableRecurrences._newton_step(m::TracedRNumber, d::Number)
+    CR = ComposableRecurrences
+    ok = CR._solvable(m)
+    Δ = CR._log_step(ifelse(ok, m, one(m)), d)
+    return ifelse(ok, Δ, oftype(Δ, NaN))
+end
 # A traced matrix's values are not known while tracing, so it is inverted
 # as it is: one that is not finite gives values that are not finite.
 ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
