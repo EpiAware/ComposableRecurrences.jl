@@ -45,6 +45,19 @@ tasks:
         julia --startup-file=no benchmark/matrix_report.jl matrix-results/docs
         --docs=benchmark/results/docs.csv
 
+  matrix-extension:
+    desc: Time the routes of a user's extension and rewrite benchmark/results/extension.csv
+    dir: '{{.TASKFILE_DIR}}/..'
+    cmds:
+      - julia --project=benchmark -e 'using Pkg; Pkg.instantiate()'
+      - >-
+        julia --project=benchmark benchmark/matrix.jl --tier=extension
+        --targets="primal,ForwardDiff,Mooncake reverse,Enzyme reverse"
+        --out=matrix-results/extension {{.CLI_ARGS}}
+      - >-
+        julia --startup-file=no benchmark/matrix_report.jl
+        matrix-results/extension --extension=benchmark/results/extension.csv
+
   threshold:
     desc: "Time Serial against Threaded across loop work sizes (usage: task -t benchmark/Taskfile.yml threshold -- --target=gradient)"
     dir: '{{.TASKFILE_DIR}}/..'

@@ -236,6 +236,7 @@ end
     # column.
     struct Gap end
     CR.step(::Gap, θ, v, s) = (0.75 * v, s)
+    CR.init(::Gap, θ, history) = 0
     CR.ntrace(::Gap, S) = S
     CR.trace(::Gap, θ, v, s, v′, s′) = (v - v′,)
     pointwise = (zeros(2), [2.0, 3.0], [0.0, 0.0], [1.5, 2.25], [0.0, 0.0], 1)
@@ -248,6 +249,7 @@ end
     struct GroupGap end
     CR.blocks(::GroupGap) = (2, 1)
     CR.step(::GroupGap, θ, v, s) = ((v[1] / 2, v[2]), s)
+    CR.init(::GroupGap, θ, history) = 0
     CR.ntrace(::GroupGap, S) = S ÷ 2
     CR.trace(::GroupGap, θ, v, s, v′, s′) = (v[1] - v′[1],)
     # Group 1 is entries 1 and 3, group 2 entries 2 and 4.
@@ -275,10 +277,12 @@ end
     end
     obj = Interfaces.Arguments(; piece = WritingGap(), role = CR.Trace(), args = whole)
     @test !Interfaces.test(CR.PieceInterface, WritingGap, (obj,); show = false)
-    # The default trace, the state after the step, passes, and is empty for
-    # a modifier whose state never changes.
+    # A trace that is the state after the step passes, and the trace is
+    # empty for a modifier whose state never changes.
     struct Total end
     CR.step(::Total, θ, v, s) = (v, s + v)
+    CR.init(::Total, θ, history) = 0
+    CR.trace(::Total, θ, v, s, v′, s′) = (s′,)
     obj = Interfaces.Arguments(;
         piece = Total(), role = CR.Trace(), args = whole
     )
@@ -351,6 +355,7 @@ end
     struct DoubleState end
     CR.nstate(::DoubleState, S) = 2S
     CR.step(::DoubleState, θ, v, s) = (v, s)
+    CR.init(::DoubleState, θ, history) = 0
     obj = Interfaces.Arguments(;
         piece = DoubleState(), role = CR.Step(), args = ([1.0, 2.0], zeros(4), 1)
     )

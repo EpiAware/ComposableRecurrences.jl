@@ -729,6 +729,7 @@ end
         w::Int
     end
     CR.step(::DeepPass, θ, v, s) = (v, s)
+    CR.init(::DeepPass, θ, history) = 0
     CR.depth(m::DeepPass) = m.w
     S, L, T, D = 3, 3, 9, 7
     g, K = [0.5, 0.3, 0.2], [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]

@@ -116,6 +116,7 @@ end
     # A pointwise pure step is not a whole-step modifier, so it fails.
     struct Each end
     CR.step(::Each, θ, v, s) = (0.5 * v, s)
+    CR.init(::Each, θ, history) = 0
     CR.islinear(::Union{Mix, Squared, Shifted, Timed, Halve, Keeps, Each}) =
         true
     @test check(Mix, pressure(Mix([0.9 0.1 0.0; 0.2 0.8 0.0; 0.0 0.3 0.7])))

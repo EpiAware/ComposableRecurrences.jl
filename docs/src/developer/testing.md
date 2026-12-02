@@ -1,12 +1,11 @@
 # [Testing and benchmarking](@id testing)
 
-These tools check a new modifier, coupling or depletion form, and time the package.
-
-A new type is [checked](@ref extending-checks) against [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), and its gradient against ForwardDiff and plain AD.
+A new modifier, coupling or depletion form is [checked](@ref extending-checks) against [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), and its gradient against ForwardDiff and against plain automatic differentiation (AD) of the operator's code.
+The benchmark matrix times every operator on each backend, and `benchmark/ab.jl` compares two revisions.
 
 ## [Comparing with plain automatic differentiation](@id compare-plain-ad)
 
-[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) gives the plain automatic differentiation route to compare with.
+[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) wraps an operator so that a backend differentiates its code and does not take its rule.
 
 ```@example testing
 using ComposableRecurrences
@@ -22,7 +21,7 @@ R = fill(1.4, 60)
 )
 ```
 
-Time a rule on a reverse-mode backend, as forward-mode [backends](@ref adjoint-backends) never take it.
+A rule is timed on a reverse-mode backend, as forward-mode [backends](@ref adjoint-backends) do not take it.
 
 ## [Rule timings](@id rule-timings)
 
@@ -75,6 +74,20 @@ The table gives the fastest of two or three alternating runs with the local deri
 Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
 The form `Hazard` keeps its `step_pullback` for the empty pool.
 With an exponent above one, the dual numbers multiply the zero pool by an infinite slope there, and its product form stays finite.
+
+## Comparing two revisions
+
+`benchmark/ab.jl` times a base revision and a candidate revision on one machine, each in a fresh process, one process at a time.
+A round runs the base, the candidate and the base again, in an order that rotates by round.
+The two base runs time the same code, so their ratio measures the noise of the run, and a benchmark is reported as faster or slower only outside it.
+
+```bash
+julia benchmark/ab.jl --base=origin/main --cand=HEAD --rounds=3 \
+    --targets=primal,ForwardDiff
+```
+
+The report is written to `ab-results/REPORT.md`.
+A change made for speed is kept only with such a comparison, and with a stated cause for the difference.
 
 ## The benchmark matrix
 

@@ -856,6 +856,7 @@ end
         a::T
     end
     CR.step(::MapBy, θ, v, s) = (θ.a * θ.f(v), s)
+    CR.init(::MapBy, θ, history) = 0
     # A closure's captured value is a parameter the local derivative does not
     # reach, so the operator takes plain AD; a plain function keeps the rule.
     scale(b) = x -> b * x
@@ -909,6 +910,7 @@ end
     end
     for M in (ScaleKw, ScaleF, Doubled)
         @eval CR.step(::$M, θ, v, s) = (θ.a * v, s)
+        @eval CR.init(::$M, θ, history) = 0
     end
     # Depletion forms written as pure steps, with the population as `θ.N`:
     # the local derivative covers them.
@@ -2014,6 +2016,7 @@ end
         κ::K
     end
     CR.step(::Plain, θ, v, s) = (v / (1 + v / θ.κ), s)
+    CR.init(::Plain, θ, history) = 0
     blend(a, S) = [(1 - a) * (i == j) + a / S for i in 1:S, j in 1:S]
     function loss(w, θ, S)
         W = [cos(a * t) for a in 1:S, t in 1:6]
@@ -2273,6 +2276,7 @@ end
         x = θ.a * v[1]
         return (v[1] - x, v[2] + x), (x,)
     end
+    CR.init(::Move, θ, history) = 0
     function CR.step_pullback(::Move, θ, v, s, v̄′, s̄′)
         c = v̄′[2] + s̄′[1] - v̄′[1]
         return (v̄′[1] + θ.a * c, v̄′[2]), (zero(c),), (; a = c * v[1])
@@ -2285,6 +2289,7 @@ end
     function CR.step(::Keep, θ, v, s)
         return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + 1)
     end
+    CR.init(::Keep, θ, history) = 0
     function CR.step_pullback(::Keep, θ, v, s, v̄′, s̄′)
         v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2])
         s̄ = (v̄′[2] + s̄′[1], s̄′[2])

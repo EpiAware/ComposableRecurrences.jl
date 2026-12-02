@@ -66,6 +66,7 @@ struct _DevShrink{A}
     a::A
 end
 CR.step(::_DevShrink, θ, v, s) = (v / (1 + θ.a * v), s)
+CR.init(::_DevShrink, θ, history) = 0
 # One that starts its state from its own `init`, read from the history.
 struct _DevStart{A}
     N::A
@@ -87,6 +88,7 @@ function CR.step(::Union{_DevPairs, _DevPairsLocal}, θ, v, s)
     return (v[1] * θ.a, v[2] + 0.1 * s[1]),
         (0.5 * s[1] + v[1], 0.5 * s[2] + v[2])
 end
+CR.init(::Union{_DevPairs, _DevPairsLocal}, θ, history) = 0
 function CR.step_pullback(::_DevPairs, θ, v, s, v̄′, s̄′)
     v̄1, v̄2 = v̄′
     s̄1, s̄2 = s̄′

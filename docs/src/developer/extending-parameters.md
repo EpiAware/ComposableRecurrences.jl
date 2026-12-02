@@ -1,6 +1,7 @@
 # [Parameters and gradients](@id extending-parameters)
 
-A modifier parameter can take any form and still get its gradient, building on [Writing new types](@ref extending).
+A parameter is a field of a modifier or coupling that a step reads through [`param`](@ref ComposableRecurrences.param): a number, a [`PerStratum`](@ref), a [`TimeVarying`](@ref) or a derived form.
+The gradient with respect to a parameter is accumulated in the mirror of the type that holds it, and a map can declare its own derivative.
 
 ```@example extending-parameters
 using ComposableRecurrences
@@ -9,7 +10,9 @@ const CR = ComposableRecurrences
 
 ## [The gradient mirror](@id extending-mirror)
 
-`grads.piece` mirrors the type's fields, one entry per field, by field type:
+The mirror of a type is the object that holds the cotangents of its fields, with one entry per field.
+A `pullback!` receives it as `grads.piece`.
+The entry depends on the type of the field:
 
 | Field | Mirror entry |
 |---|---|
@@ -27,13 +30,14 @@ A whole-step modifier's [`pullback!`](@ref ComposableRecurrences.pullback!) gets
 
 ## [A per-stratum parameter](@id extending-param)
 
-This modifier adds ``b_k`` to the value of stratum ``k``:
+The example adds ``b_k`` to the value of stratum ``k``,
 
 ```math
 v'_{t,k} = v_{t,k} + b_k.
 ```
 
-It keeps no state, so it declares [`isstateless`](@ref ComposableRecurrences.isstateless) and gets `s` as `nothing`.
+where ``v_{t,k}`` is the value of stratum ``k`` at time ``t``.
+It keeps no state, so it declares [`isstateless`](@ref ComposableRecurrences.isstateless) and receives `nothing` as `s`.
 Its `step_pullback` returns the cotangent of `b` under the name `b`, as in `θ`.
 
 ```@example extending-parameters
@@ -71,7 +75,7 @@ A whole-step modifier, written with [the roles](@ref extending-roles), reads a p
 Read a mirror entry with [`cotangent`](@ref ComposableRecurrences.cotangent), which returns `nothing` for a field the backend holds constant, and add to a field that is not a parameter with [`add_cotangent!`](@ref ComposableRecurrences.add_cotangent!), which skips `nothing`.
 Call `add_param!` for every parameter, even with a `nothing` mirror, as a `Recent` parameter still sends its cotangent to the outputs it read.
 
-This modifier adds to each stratum a share ``b_k`` of the total over strata:
+The example adds to each stratum a share ``b_k`` of the total over strata,
 
 ```math
 v'_{t,k} = v_{t,k} + b_k \sum_{j=1}^{S} v_{t,j},
@@ -113,10 +117,10 @@ grads.piece.b.x
 
 The map of a [`Derived`](@ref ComposableRecurrences.Derived) parameter or a [`Transform`](@ref ComposableRecurrences.Transform) is differentiated one entry at a time.
 Without a rule of its own, each entry takes a local forward-mode derivative, which evaluates the map on dual numbers.
-A map whose derivative has a closed form can say so with a [`pullback!`](@ref ComposableRecurrences.pullback!) method in the [`Local`](@ref ComposableRecurrences.Local) role.
+A map whose derivative has a closed form declares it with a [`pullback!`](@ref ComposableRecurrences.pullback!) method in the [`Local`](@ref ComposableRecurrences.Local) role.
 It receives the map's value at the entry, as the forward pass computed it, before the map's arguments, and returns the partial derivatives, one per argument.
 
-Write the map as a callable struct, or a named function, so the method is for a type you own.
+The map is a callable struct or a named function, so that the method is defined for a type the author owns.
 A reporting-delay hazard on the logit scale, ``h = \operatorname{logistic}(a + \gamma)``, has ``\partial h / \partial a = \partial h / \partial \gamma = h (1 - h)``:
 
 ```@example extending-parameters
@@ -132,7 +136,7 @@ delay = TimeVarying(CR.Increments(1 - CR.Survival(hazard)), CR.Primary())
 round.(CR.kernel_weights(delay, 2); digits = 3)
 ```
 
-The operators find the method from the types, so a map without one costs nothing to check.
+The operators find the method from the types at compile time, so a map without one adds no cost per call.
 `identity`, `+`, `-`, `*`, `/`, `exp`, `log`, `min` and `max` have rules already, and [LogExpFunctions](@ref extension-log-exp-functions) adds `logistic`, `log1pexp` and `logit`.
 A `Transform` map `f(v, θ)` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as `θ`.
 A map with float fields of its own keeps taking plain AD, as the rule gives no gradient for those fields; pass them in `θ`.

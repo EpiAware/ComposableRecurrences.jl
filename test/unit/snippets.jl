@@ -75,6 +75,7 @@ end
     function ComposableRecurrences.step(::LooseScale, θ, v, s)
         return θ.a * v + θ.params.b, s
     end
+    ComposableRecurrences.init(::LooseScale, θ, history) = 0
 
     # Adds each stratum's history total, set once by its `init`.
     struct HistoryTotal end
@@ -87,6 +88,7 @@ end
         b::B
     end
     ComposableRecurrences.step(::Shift, θ, v, s) = (v + θ.b, s)
+    ComposableRecurrences.init(::Shift, θ, history) = 0
 end
 
 # Pullback checks for modifiers against a local ForwardDiff Jacobian, shared

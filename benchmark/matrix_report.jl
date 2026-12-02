@@ -6,8 +6,10 @@
 #
 #   julia benchmark/matrix_report.jl DIR [PREVIOUS_DIR] [--out=FILE]
 #       [--docs=benchmark/results/docs.csv]
+#       [--extension=benchmark/results/extension.csv]
 #
-# `--docs` also writes the docs table from the `docs` tier of DIR.
+# `--docs` also writes the docs table from the `docs` tier of DIR, and
+# `--extension` the routes of a user's extension from its `extension` tier.
 #
 # A change counts as a regression or an improvement only when the minimum
 # and the median both move by at least `THRESHOLD`, so noise on a shared
@@ -537,14 +539,6 @@ const DOCS_BLOCKS = [
         ],
     ),
     (
-        "custom modifier", "custom_modifier", "forward only",
-        [
-            ("custom_modifier", "NoAdjoint") => "plain AD",
-            ("custom_modifier", "rule") => "forward only",
-            ("custom_modifier_pullback", "rule") => "with pullback!",
-        ],
-    ),
-    (
         "backend renewal", "bvd_renewal", "ComposableRecurrences",
         [
             ("bvd_renewal", "rule") => "ComposableRecurrences",
@@ -713,13 +707,6 @@ function docs_csv(run)
                 r === nothing && continue
                 startswith(r["status"], "skipped") && continue
                 m = run.meta["docs " * target]
-                # Without the backend's rules a pullback! is never called, so
-                # the modifier block would time the same code twice.
-                block == "custom modifier" && !_isprimal(target) &&
-                    target != "ForwardDiff" && get(m, "rules", "") != "true" &&
-                    continue
-                block == "custom modifier" &&
-                    (_isprimal(target) || target == "ForwardDiff") && continue
                 ok = _ok(r)
                 status = ok ? "ok" : first(split(r["status"], ':'))
                 num(k) = ok ? @sprintf("%.2f", _num(r, k) / 1.0e3) : ""
@@ -742,17 +729,72 @@ function docs_csv(run)
     return String(take!(io))
 end
 
+# == The routes of a user's extension ==
+
+# The rows of `benchmark/results/extension.csv`, which the Performance page
+# of "Writing new types" reads: per model, each route of its gradient as
+# `(case, arm) => route`, from a run of the `extension` tier.
+const EXTENSION_MODELS = [
+    "hazard depletion" => [
+        ("renewal_depletion", "rule") => "built-in rule",
+        ("user_depletion_pullback", "rule") => "user step_pullback",
+        ("user_depletion", "rule") => "user step only",
+        ("user_depletion", "NoAdjoint") => "plain AD",
+        ("renewal_depletion", "loop") => "hand loop",
+        ("renewal_depletion", "handrule") => "hand loop with hand rule",
+    ],
+    "saturation" => [
+        ("custom_modifier_pullback", "rule") => "user step_pullback",
+        ("custom_modifier", "rule") => "user step only",
+        ("custom_modifier", "NoAdjoint") => "plain AD",
+    ],
+]
+const EXTENSION_COLUMNS = [
+    "model", "route", "target", "size", "min_us", "median_us", "allocs",
+    "relerr", "revision", "julia", "cpu", "load",
+]
+
+function extension_csv(run)
+    io = IOBuffer()
+    println(io, join(EXTENSION_COLUMNS, ','))
+    ix = index(run)
+    sizes = unique(r["size"] for r in run.rows if r["tier"] == "extension")
+    for (model, routes) in EXTENSION_MODELS, target in ["primal"; GRADIENT_ORDER]
+        m = get(run.meta, "extension " * target, nothing)
+        m === nothing && continue
+        for sz in sizes, ((case, arm), route) in routes
+            r = get(ix, ("extension", case, sz, target, arm), nothing)
+            (r === nothing || !_ok(r)) && continue
+            us(k) = @sprintf("%.2f", _num(r, k) / 1.0e3)
+            row = [
+                model, route, target, sz, us("min_ns"), us("median_ns"),
+                r["allocs"], r["relerr"], first(get(m, "rev", ""), 8),
+                get(m, "julia", ""), replace(get(m, "cpu", ""), ',' => ' '),
+                get(m, "load_start", ""),
+            ]
+            println(io, join(row, ','))
+        end
+    end
+    return String(take!(io))
+end
+
+# Write `make(run)` to the file an option `--name=FILE` gives, if any.
+function write_option(name, make, dir)
+    j = findfirst(a -> startswith(a, "--$name="), ARGS)
+    j === nothing && return nothing
+    file = ARGS[j][(length(name) + 4):end]
+    mkpath(dirname(file))
+    write(file, make(read_run(dir)))
+    println("wrote ", file)
+    return nothing
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
     pos = filter(a -> !startswith(a, "--"), ARGS)
     i = findfirst(a -> startswith(a, "--out="), ARGS)
     out = i === nothing ? joinpath(first(pos), "REPORT.md") : ARGS[i][7:end]
     write(out, report(first(pos), get(pos, 2, nothing)))
     println("wrote ", out)
-    j = findfirst(a -> startswith(a, "--docs="), ARGS)
-    if j !== nothing
-        docs = ARGS[j][8:end]
-        mkpath(dirname(docs))
-        write(docs, docs_csv(read_run(first(pos))))
-        println("wrote ", docs)
-    end
+    write_option("docs", docs_csv, first(pos))
+    write_option("extension", extension_csv, first(pos))
 end

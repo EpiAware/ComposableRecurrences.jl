@@ -38,32 +38,35 @@ round.(y; digits = 3)
 struct Run end
 
 @doc raw"""
-The role of one step of a modifier, or of a depletion form inside its
-[`ComposableRecurrences.Depletion`](@ref).
+The role of one step of a whole-step modifier, in
+`forward!(m, Step(), v, s, t)` and `pullback!(grads, m, Step(), v, s, t)`.
 
-A modifier ``M`` maps the step's values and its own state at absolute time
-``t`` to new ones,
+At absolute time ``t`` the modifier ``M`` maps the values and its state to
+new ones,
 
 ```math
-(v', s') = M(v, s, t), \qquad v, v', s, s' \in \mathbb{R}^S,
+(v', s') = M(v, s, t), \qquad v, v' \in \mathbb{R}^S,
 ```
 
-where ``v`` holds one value per [stratum](@ref PerStratum), ``s`` is the
-modifier's state after the previous step and ``s'`` its state after this
-one.
-A modifier that acts on each stratum, or each group of strata, separately
-is written as a pure [`ComposableRecurrences.step`](@ref), and has no
-method for this role.
-A whole-step modifier ([`ComposableRecurrences.blocks`](@ref) `nothing`),
-whose step reads every stratum at once, defines
-`forward!(m, Step(), v, s, t)`, which updates the step's values `v` and the
-modifier's state `s` in place and returns `nothing`; one that returns
-anything else is an error.
-The matching [`ComposableRecurrences.pullback!`](@ref) takes `grads` first
-and then the same arguments, as `pullback!(grads, m, Step(), v, s, t)`.
-A whole-step modifier with `forward!` and no `pullback!` takes plain
-automatic differentiation of the whole operator.
-The arguments after the role are untyped in both.
+where ``v`` holds one value per [stratum](@ref PerStratum), ``S`` is the
+number of strata, ``s`` is the state after the previous step and ``s'`` the
+state after this one.
+`forward!` overwrites `v` and `s` with ``v'`` and ``s'``.
+`pullback!` overwrites the cotangents of ``v'`` and ``s'`` in `grads.v` and
+`grads.s` with those of ``v`` and ``s``, and adds those of the modifier's
+parameters into `grads.piece`.
+A modifier with a [`ComposableRecurrences.step`](@ref) method has no method
+for this role.
+
+# Arguments
+- `v`: the values, one per stratum.
+- `s`: the state, of [`ComposableRecurrences.nstate`](@ref) entries.
+- `t`: the absolute time.
+- `grads`: `(; piece, v, s)`, for `pullback!`.
+
+Each method takes these arguments untyped and returns `nothing`.
+[Steps across strata](@ref extending-roles) shows a modifier written with
+this role.
 
 # Examples
 ```jldoctest
@@ -81,27 +84,35 @@ round.(v; digits = 2), round.(s; digits = 2)
 struct Step end
 
 @doc raw"""
-The role of a whole-step modifier's starting state:
-`forward!(m, Init(), s, history)` writes the state `s`, of
-[`ComposableRecurrences.nstate`](@ref) entries allocated by the operator at
-its buffer eltype, from the full history, and returns `nothing`.
+The role of the starting state of a whole-step modifier, in
+`forward!(m, Init(), s, history)` and
+`pullback!(grads, m, Init(), s, history)`.
 
-It sets the state before the first step of the call at ``t_0``,
+It sets the state before the first step of a call that starts at time
+``t_0``,
 
 ```math
 s_{t_0 - 1} = I_M(h), \qquad h = (y_{t_0 - m}, \dots, y_{t_0 - 1}),
 ```
 
-where ``h`` is the whole history of length ``m``, not only the last ``L``
-values the recursion reads, and ``I_M`` is the modifier's own map.
-Without a method the state starts at zero.
-A modifier written as a pure [`ComposableRecurrences.step`](@ref) starts
-its state with [`ComposableRecurrences.init`](@ref) and has no method for
-this role.
-A whole-step modifier with a `forward!` for this role and a `pullback!`
-for [`ComposableRecurrences.Step`](@ref) needs
-`pullback!(grads, m, Init(), s, history)` too, with
-`grads = (; piece, s, history)`, to take the rule.
+where ``I_M`` is the modifier's map, ``y`` the output and ``h`` the whole
+history, of length ``m``.
+`forward!` writes the state into `s`; without a method the state is zero.
+`pullback!` reads the cotangent of the state in `grads.s`, adds that of the
+history into `grads.history` and those of the modifier's parameters into
+`grads.piece`.
+A modifier with a [`ComposableRecurrences.step`](@ref) method starts its
+state with [`ComposableRecurrences.init`](@ref) and has no method for this
+role.
+
+# Arguments
+- `s`: the state, of [`ComposableRecurrences.nstate`](@ref) entries.
+- `history`: the history, a vector for one stratum or a matrix of strata by
+  time.
+- `grads`: `(; piece, s, history)`, for `pullback!`.
+
+Each method takes these arguments untyped and returns `nothing`.
+[Steps across strata](@ref extending-roles) gives the roles side by side.
 
 # Examples
 ```jldoctest
@@ -511,6 +522,7 @@ can accept a user's own modifier without listing types.
 using ComposableRecurrences
 CR = ComposableRecurrences
 struct Halve end
+CR.isstateless(::Halve) = true
 CR.step(::Halve, θ, v, s) = (v / 2, s)
 CR.ismodifier(Halve()), CR.ismodifier(CR.Depletion(9.0)), CR.ismodifier(0.5)
 
@@ -905,8 +917,8 @@ function _has_whole_init_pullback(m)
 end
 
 # A modifier's starting state before the first step, at absolute time `t0`:
-# a pure step's `init`, a whole-step modifier's `forward!` for `Init()`, or
-# zero.
+# a pure step's `init`, or a whole-step modifier's `forward!` for `Init()`
+# and zero without one.
 function _init!(m, s, history, t0)
     _canonical(m) && return _pure_init!(m, s, history, t0)
     _has_whole_init(m) || return _zero!(s)
@@ -914,15 +926,38 @@ function _init!(m, s, history, t0)
     return nothing
 end
 function _pure_init!(m, s, history, t0)
-    _starts_state(m) || return _zero!(s)
+    _keeps_state(m) || return _zero!(s)
+    _has_init(m) || _no_method(m, :init)
     return _init_states!(_blocks(m), m, s, history, t0)
 end
 function _zero!(s)
     fill!(s, zero(eltype(s)))
     return nothing
 end
-# Whether a pure step sets its own starting state.
-_starts_state(m) = _canonical(m) && _has_init(m) && !isstateless(m)
+# Whether a pure step keeps a state, which its `init` starts.
+_keeps_state(m) = _canonical(m) && !isstateless(m) && _has_entries(_blocks(m))
+_has_entries(::Nothing) = true
+_has_entries(::Val{B}) where {B} = B[2] > 0
+
+# A step that keeps state has no default `init` or `trace`: a method the
+# call cannot see, a typed one among them, is an error. Each entry gives
+# the arguments after the modifier and the method that restores the default.
+const _STATE_METHODS = (
+    init = ("θ, history", "0 starts the state at zero"),
+    trace = ("θ, v, s, v′, s′", "(s′,) records the state after the step"),
+)
+@noinline function _no_method(m, f::Symbol)
+    name = nameof(typeof(m))
+    args, default = _STATE_METHODS[f]
+    call = "$f(::$name, $args)"
+    throw(
+        ArgumentError(
+            "$name keeps state and has no $call: write it with $args " *
+                "untyped ($call = $default), or declare " *
+                "isstateless(::$name) = true if the step keeps no state"
+        )
+    )
+end
 
 # A pointwise modifier's step on stratum `k`, as new scalars: its pure
 # `step` on its parameters read there. A built-in whose parameters are not

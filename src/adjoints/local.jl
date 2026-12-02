@@ -55,12 +55,12 @@ _pressure_buffers(C̄, C, Tp) = nothing
 
 # == Init pullback ==
 
-# The default starting state is zero and has no cotangent. A pure step's
-# `init` is differentiated stratum by stratum in its parameters, read at
-# the call's first time `t0`, and the stratum's history; a zero cotangent is
-# skipped, as the derivative in the whole history costs more than the rest
-# of the pass. A whole-step modifier's `forward!` for `Init()` reverses
-# through its own `pullback!`.
+# A whole-step modifier's default starting state is zero and has no cotangent.
+# A pure step's `init` is differentiated stratum by stratum in its parameters,
+# read at the call's first time `t0`, and the stratum's history; a zero
+# cotangent is skipped, as the derivative in the whole history costs more than
+# the rest of the pass. A whole-step modifier's `forward!` for `Init()`
+# reverses through its own `pullback!`.
 function _init_back!(grads, m, s, history, t0)
     _canonical(m) && return _pure_init_back!(grads, m, history, t0)
     _has_whole_init(m) || return nothing
@@ -68,7 +68,7 @@ function _init_back!(grads, m, s, history, t0)
     return nothing
 end
 function _pure_init_back!(grads, m, history, t0)
-    _starts_state(m) || return nothing
+    _keeps_state(m) || return nothing
     m̄, s̄, h̄ = grads.piece, grads.s, grads.history
     all(iszero, s̄) && return nothing
     m̄ === nothing && h̄ === nothing && return nothing
@@ -151,13 +151,17 @@ function _init_unit_back!(m̄, h̄, m, s̄, rows::Tuple, at, k, S, t0)
     Q, n = length(xs), length(xs) + length(rows) * L
     ḡ = map(_ -> zero(T) * zero(_cotangent_type(s̄)), xs)
     for o in 0:_INIT_CHUNK:(n - 1)
-        ḡ = _init_pass!(ḡ, h̄, m, s̄, θ, xs, rows, at, S, L, o, D)
+        ḡ, live = _init_pass!(ḡ, h̄, m, s̄, θ, xs, rows, at, S, L, o, D)
+        live || return nothing
     end
     Q == 0 || _add_theta!(m̄, m, first(_shaped(θ, ḡ)), k, t0)
     return nothing
 end
 # One pass seeding inputs `o + 1` to `o + _INIT_CHUNK`: the parameters
-# first, then each history row in turn.
+# first, then each history row in turn. It returns the parameters'
+# cotangents and whether the result carries a derivative: one that does not,
+# such as a constant starting state, has none in any pass, so the passes
+# stop.
 function _init_pass!(
         ḡ, h̄, m, s̄, θ, xs::NTuple{Q, Any}, rows::Tuple, at, S, L, o,
         ::Type{D}
@@ -166,14 +170,15 @@ function _init_pass!(
     θd = Q == 0 ? θ : first(_unflat(θ, xd))
     hd = _seeded_rows(h̄, D, rows, Q - o, L)
     y = _init_value(m, init(m, θd, _only_row(m, hd)))
+    _has_partials(y, G) || return ḡ, false
     ḡ′ = _init_grads(ḡ, y, s̄, o, Val(W), G)
-    h̄ === nothing && return ḡ′
+    h̄ === nothing && return ḡ′, true
     for (i, r) in enumerate(at), c in 1:L
         j = Q + (i - 1) * L + c - o
         (1 <= j <= W) || continue
         h̄[r + (c - 1) * S] += _contract(y, s̄, j, G)
     end
-    return ḡ′
+    return ḡ′, true
 end
 # The parameters' cotangents `ḡ` with those of a pass seeding leaves `o + 1`
 # to `o + W` added.
@@ -234,12 +239,16 @@ function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:Dual})
     return _Chained(g)
 end
 
-# A `Depletion`'s step on dual numbers stays behind a call. A draw calls
-# `exp` and `expm1`, and a dual number is many floats wide: inlined, those
-# calls sit in the series loop's body among the kernel sum's dual numbers,
-# and the loop runs slower than with the step behind one call. A step of a
-# few operations, such as a `Transform`'s, is faster inlined.
-@noinline _series_step(m::Depletion, v::Dual, s, τ, k) = _step(m, v, s, τ, k)
+# A carried run's kernel sum on dual numbers stays behind a call, so it is
+# vectorised on its own. Compiled into the loop with the steps that read
+# it, the vectoriser packs the sum's partials in the order the next step's
+# arithmetic takes them, not the order they lie in memory, and each lag is
+# then read through gathers and shuffles in place of consecutive loads. With
+# a hazard draw after the sum, a forward-mode gradient at 200 steps and 20
+# lags took about half as long again with the sum inlined.
+@noinline function _carried_dot(w, H::AbstractMatrix{<:Dual}, r, L, k, y)
+    return _window_dot(w, H, r, L, k, y)
+end
 
 # Dual numbers branch on their value, as plain floats do. `e^{-x}` and
 # `expm1(-x)` share the slope `-e^{-x}`, so the partials take one multiply.
@@ -366,7 +375,12 @@ struct _LocalRoute{M}
 end
 @inline step(w::_LocalRoute, θ, v, s) = @inline step(w.m, θ, v, s)
 @inline init(w::_LocalRoute, θ, h) = @inline init(w.m, θ, h)
-_starts_state(w::_LocalRoute) = _starts_state(w.m)
+@inline function trace(w::_LocalRoute, θ, v, s, v′, s′)
+    return @inline trace(w.m, θ, v, s, v′, s′)
+end
+_has_init(w::_LocalRoute) = _has_init(w.m)
+_has_trace(w::_LocalRoute) = _has_trace(w.m)
+_no_method(w::_LocalRoute, f::Symbol) = _no_method(w.m, f)
 isstateless(w::_LocalRoute) = isstateless(w.m)
 blocks(w::_LocalRoute) = blocks(w.m)
 _step_rule(w::_LocalRoute) = _step_rule(w.m)
