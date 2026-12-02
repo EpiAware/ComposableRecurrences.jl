@@ -158,6 +158,7 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 The `history` holds the values before `start`, oldest first.
 The recursion reads only the last ``L`` of them, and zeros stand for any that are missing.
 For a single stratum a number is one value before `start`, so `history = 1.0` is `history = [1.0]`.
+A vector is the values of one series, so one value before `start` for each of ``S`` strata is `history = PerStratum(x)`, which is `history = reshape(x, S, 1)`.
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
 
 A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.

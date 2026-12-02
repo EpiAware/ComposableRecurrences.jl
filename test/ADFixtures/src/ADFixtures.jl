@@ -311,6 +311,19 @@ function _delay_number_history(w, θ)
     return sum(W1 .* w(Convolution(g))(ϵ; history = only(w0)))
 end
 
+# One value before time 1 for each stratum, as `PerStratum` of a vector:
+# coupled strata of a recurrence, and a delay.
+function _strata_history(w, θ)
+    logh, logR = _unpack(θ, (S,), (S, T))
+    r = Recurrence([0.9]; coupling = K0)
+    y = w(r)(exp.(logR); history = PerStratum(exp.(logh)))
+    return sum(WS .* log.(y))
+end
+function _delay_strata_history(w, θ)
+    g, w0, ϵ = _unpack(θ, (2,), (S,), (S, T))
+    return sum(WS .* w(Convolution(g))(ϵ; history = PerStratum(w0)))
+end
+
 # Strata with a gain per stratum and an add read from a per-group force,
 # itself a `Derived`, by each stratum of its group, as parameters, with no
 # modifiers, so the traced step of Reactant reads them too.
@@ -1874,6 +1887,14 @@ const _SCENARIOS = [
     (
         "Convolution with a number as its history", _delay_number_history,
         () -> _flat([0.4, 0.6], [1.5], W1),
+    ),
+    (
+        "Recurrence with a value for each stratum as its history",
+        _strata_history, () -> _flat(zeros(S), LOGR),
+    ),
+    (
+        "Convolution with a value for each stratum as its history",
+        _delay_strata_history, () -> _flat([0.4, 0.6], [1.5, 0.5, 1.0], WS),
     ),
     (
         "Recurrence gain per stratum and add read per group (Gather)",

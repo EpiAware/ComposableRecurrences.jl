@@ -77,7 +77,9 @@ the call covers the absolute times `start:stop`:
     with the strata of a strata × time input, or else of one group of the
     first modifier whose groups hold more than one value, such as a
     `Depletion` whose flows move between named pools.
-    A number is the one output before `start` of a single stratum.
+    A number is the one output before `start` of a single stratum, and
+    `PerStratum(x)` of a length-`S` vector is one output before `start`
+    for each stratum.
     The recursion reads the last ``D`` outputs, with ``D`` at least `L`
     and at least the [`ComposableRecurrences.depth`](@ref) of each part,
     and a shorter history is zero-padded.
@@ -987,8 +989,22 @@ end
 _seed_history(h, like) = h
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
+# `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
+_seed_history(h::PerStratum, like) = _strata_history(h.x)
+_strata_history(x::AbstractVector) = reshape(x, length(x), 1)
+_strata_history(x::AbstractMatrix) = x
+_strata_history(x) = _bad_strata_history(x)
+@noinline function _bad_strata_history(x)
+    throw(
+        ArgumentError(
+            "history = PerStratum(x) takes a vector, one value for each " *
+                "stratum, or a strata × lags matrix; got $(_describe(x))"
+        )
+    )
+end
 _seed_length(h) = size(h, ndims(h))
 _seed_length(::Number) = 1
+_seed_length(h::PerStratum) = size(_strata_history(h.x), 2)
 
 # The run's buffer, `D + T` rows by `S` strata, with the history loaded.
 function _history_buffer(h, ::Type{Tp}, D, T, S) where {Tp}
