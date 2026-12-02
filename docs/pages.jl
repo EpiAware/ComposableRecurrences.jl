@@ -31,23 +31,26 @@ pages = [
         "Overview" => "getting-started/index.md",
         "FAQ" => "getting-started/faq.md",
         "Three towns, step by step" => "getting-started/three-towns.md",
-        "Reporting triangle, case reproduction number and descendants" => "getting-started/three-towns-forward.md",
         "Time units" => "getting-started/time-units.md",
-        "Tutorials" => [
-            "Overview" => "getting-started/tutorial-index.md",
+        "Transmission" => [
             "Renewal then delay" => "getting-started/tutorials/renewal-then-delay.md",
             "Imported cases" => "getting-started/tutorials/imported-cases.md",
-            "Forecasting" => "getting-started/tutorials/forecasting.md",
             "Reproduction number from a run" => "getting-started/tutorials/reproduction-number.md",
             "Latent processes driving the reproduction number" => "getting-started/tutorials/latent-processes.md",
+            "Branching processes" => "getting-started/tutorials/transform.md",
+        ],
+        "Populations and places" => [
             "Vaccination" => "getting-started/tutorials/vaccination.md",
             "Spatial models" => "getting-started/tutorials/spatial-strata.md",
-            "Branching processes" => "getting-started/tutorials/transform.md",
+        ],
+        "Delays and reporting" => [
+            "Reporting triangle, case reproduction number and descendants" => "getting-started/tutorials/three-towns-forward.md",
             "Clinical outcomes" => "getting-started/tutorials/clinical-outcomes.md",
             "Time-varying delays and kernels" => "getting-started/tutorials/time-varying-delays.md",
             "Occupancy and capacity" => "getting-started/tutorials/occupancy.md",
         ],
-        "Fitting" => [
+        "Forecasting and fitting" => [
+            "Forecasting" => "getting-started/tutorials/forecasting.md",
             "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
         ],
     ],
