@@ -125,16 +125,24 @@ end
     @test on_a_device[] > length(losses()) ÷ 2
 end
 
-# A reverse-mode gradient of each scenario compiles the wrapper and the
-# rule for it, so the gradient is checked on every `stride`-th scenario;
+# A gradient of each scenario compiles the wrapper and the rule for it, so
+# the gradient is checked on every `stride`-th scenario on each backend;
 # `CR_CHUNKED_GRADIENT_STRIDE=1` checks them all.
-@testitem "The gradient of a run in chunks equals that of the single run" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
-    using ADTypes: AutoMooncake
+@testitem "The gradient of a run in chunks equals that of the single run" tags = [:ad, :forwarddiff, :reversediff, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [ChunkedRuns, JobBackends] begin
     using DifferentiationInterface: gradient
-    using Mooncake: Mooncake
-    backend = AutoMooncake(; config = nothing)
+    import Enzyme, ForwardDiff, Mooncake, ReverseDiff
+    named(name) =
+        only(b.backend for b in ADFixtures.backends() if b.name == name)
+    backends = job_backends(
+        :forwarddiff => "ForwardDiff", :reversediff => "ReverseDiff (tape)",
+        :mooncake_reverse => "Mooncake reverse",
+        :enzyme_reverse => "Enzyme reverse",
+    )
     stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
-    @testset "$(s.name)" for s in losses()[1:stride:end]
+    @testset "$name: $(s.name)" for name in backends,
+            s in losses()[1:stride:end]
+
+        backend = named(name)
         rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8
         whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)
         parts = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)

@@ -50,9 +50,9 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `gain`: a scalar, a length-`T` vector, `S × T` or a
     [parameter](@ref ComposableRecurrences.param), read at absolute time
     `t`; one when left out.
-  - `history`: the outputs before `start`, oldest first, length `h` or
-    `S × h`; zeros when left out
-    ([History and state](@ref explanation-history-state)).
+  - `history`: the outputs before `start`, oldest first, length `h`,
+    `S × h`, or `S × h × B` for [batches](@ref explanation-batches); zeros
+    when left out ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`.
   - `add`: `nothing`, or an input of the forms `gain` takes.
@@ -247,11 +247,8 @@ The buffer depth is the number of kernel weights, or the furthest any
 part reads back if that is more.
 `history` holds the last ``D`` outputs, `states` each modifier's state and
 `t` the time of the next step, ``t_1 + 1``.
-A call with `state` continues exactly as one call over both ranges would;
-[`ComposableRecurrences.Resume`](@ref) states this as a contract.
-Its fields are internal: pass a state back as `state`, read the next time
-as `state.t`, and reorder, repeat or drop its strata with
-[`ComposableRecurrences.select`](@ref).
+A call with `state` continues exactly as one call over both ranges would
+([History and state](@ref explanation-history-state)).
 
 # Examples
 ```jldoctest
@@ -291,42 +288,10 @@ A call with `record = Resume()` that ends at time ``t_1`` returns
 
 the last outputs, each modifier's state and the next time, as for
 [`ComposableRecurrences.State`](@ref).
+A call with `state` continues from where it ended, as one call over both
+ranges would.
 It sits in a `record` tuple beside [`ComposableRecurrences.Pressure`](@ref)
 and [`ComposableRecurrences.Trace`](@ref).
-
-# A run in chunks
-
-A run in chunks, each resumed from the state the one before returned, is
-the single run.
-For a run ``Y_{t_0:t_1}`` over the times ``t_0`` to ``t_1`` and any cuts
-``t_0 \le a < b < t_1``,
-
-```math
-Y_{t_0:t_1}(h) = \big[\; Y_{t_0:a}(h),\ \ Y_{a+1:b}(\mathrm{state}_a),\ \
-Y_{b+1:t_1}(\mathrm{state}_b) \;\big],
-```
-
-where ``h`` is the history, ``\mathrm{state}_a`` the state returned by the
-chunk that ended at ``a`` and the brackets join along time.
-This holds for the outputs, the pressure, each modifier's trace and the
-state after the last step, for their gradients, and on host and device
-arrays.
-
-Time is absolute in every call.
-A resumed call starts at `state.t`, and its `gain`, its `add` and every
-time-varying kernel, coupling and parameter are read at the absolute time
-of each step, as in the single run.
-So each chunk takes the inputs the single run takes, with `stop` its last
-time; without `stop` it runs to the last time its inputs cover.
-An input drawn for one chunk alone, such as the noise of one step, is a
-parameter without a time axis, a number or `PerStratum(x)`, or sits in the
-chunk's columns of an array that covers the times up to `stop`.
-
-[`ComposableRecurrences.select`](@ref) reorders, repeats or drops the
-strata of a state between chunks.
-With every stratum selected in place it changes nothing, and with a
-permutation it permutes the outputs of the chunks that follow, when the
-parameters are selected alike and no coupling mixes the strata moved.
 
 # Examples
 ```jldoctest

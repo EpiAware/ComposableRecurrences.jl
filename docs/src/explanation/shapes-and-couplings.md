@@ -131,7 +131,7 @@ For a convolution it is `repeat(ρ, 1, T)` as the gain, or `ρ .* c(x)` without 
 
 ## [Parameters shared across strata](@id explanation-shared-parameters)
 
-Strata often cross two factors, such as age groups and locations, or the particles of a filter and the strata of the model.
+Strata can cross two factors, such as age groups and locations, or the particles of a filter and the strata of the model.
 A parameter then differs over one factor only, and a `PerStratum` of it would repeat each value.
 [`Gather(p, rows)`](@ref ComposableRecurrences.Gather) stores the parameter once per level and reads it by an index:
 
@@ -166,7 +166,7 @@ kept.rows, kept.p === population.p
 
 ## [Batches of strata](@id explanation-batches)
 
-A batch is ``B`` independent copies of an ``S``-stratum model: particles, scenarios, posterior draws or replicate simulations.
+A batch is ``B`` independent copies of an ``S``-stratum model.
 The copies run as ``B S`` strata, with stratum ``(b - 1) S + i`` being stratum ``i`` of batch ``b``, so there is no batch axis inside the operators.
 A coupling and a shared parameter make the copies one model.
 
@@ -193,8 +193,7 @@ h = ones(2, 2, 3) .* reshape([1.0, 2.0, 4.0], 1, 1, 3)
 size(batched(1.4; history = h, stop = 5))
 ```
 
-A [resumed call](@ref explanation-history-state) works on the ``B S`` strata, and `select` of whole batches resamples them.
-A modifier whose groups hold more than one value lays its strata out group by group, so its batches are groups and not consecutive strata.
+A [resumed call](@ref explanation-history-state) works on the ``B S`` strata, and `select` with `each = S` selects whole batches.
 
 ## [Nesting](@id explanation-nesting)
 
