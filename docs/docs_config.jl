@@ -40,10 +40,11 @@ const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
 const TUTORIAL_STUBS = [
     "renewal-then-delay.md" =>
         "# [Renewal then delay](@id tutorial-renewal-delay)",
-    "vaccination.md" => "# [Vaccination](@id tutorial-vaccination)",
+    "vaccination.md" =>
+        "# [All-or-nothing, leaky and waning vaccination](@id tutorial-vaccination)",
     "imported-cases.md" => "# [Imported cases](@id tutorial-imports)",
     "clinical-outcomes.md" =>
-        "# [Clinical outcomes](@id tutorial-clinical-outcomes)",
+        "# [Symptom onsets, hospital admissions and deaths as a chain of delays](@id tutorial-clinical-outcomes)",
     "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
     "conjugate-reproduction-number.md" =>
         "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
@@ -56,7 +57,7 @@ const TUTORIAL_STUBS = [
     "time-varying-delays.md" =>
         "# [Time-varying delays and kernels](@id tutorial-time-varying-kernels)",
     "occupancy.md" =>
-        "# [Occupancy and capacity](@id tutorial-occupancy)",
+        "# [Hospital bed occupancy and bed capacity from admissions](@id tutorial-occupancy)",
     "transform.md" =>
         "# [Branching processes](@id tutorial-branching)",
     "backend-case-study.md" =>
