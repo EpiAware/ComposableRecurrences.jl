@@ -1653,6 +1653,43 @@ elseif IN_PLACE && isdefined(ComposableRecurrences, :blocks)
     end
 end
 
+"A user's copy of the hazard depletion of a pool that starts at `pool`."
+struct HazardCopy{T, P}
+    N::T
+    pool::P
+end
+if PURE_TRACE
+    # The step, its starting pool, its pullback and the built-in's trace:
+    # the pool, the value drawn and what the draw leaves.
+    CR.init(::HazardCopy, θ, history) = θ.pool
+    function CR.step(::HazardCopy, θ, v, s)
+        em = expm1(-v / θ.N)
+        return -s * em, s * (em + 1)
+    end
+    function CR.step_pullback(::HazardCopy, θ, v, s, v̄′, s̄′)
+        x = v / θ.N
+        em = expm1(-x)
+        x̄ = s * (em + 1) * (v̄′ - s̄′)
+        s̄ = s̄′ * (em + 1) - v̄′ * em
+        return x̄ / θ.N, s̄, (; N = -x̄ * x / θ.N)
+    end
+    CR.ntrace(::HazardCopy, S) = 3S
+    CR.trace(::HazardCopy, θ, v, s, v′, s′) = (s′, v′, v - v′)
+end
+
+# A user's copy of the hazard depletion, with its pullback and its trace,
+# and the populations as parameters: what the built-in gives, through the
+# public route alone.
+function _hazard_copy(w, θ)
+    logh, logR, logN = _unpack(θ, (S4, L), (S4, T), (S4,))
+    seed, N = exp.(logh), exp.(logN)
+    pool = N .- vec(sum(seed; dims = 2))
+    m = HazardCopy(PerStratum(N), PerStratum(pool))
+    r = Recurrence(G0; modifiers = (m,))
+    y, tr = returning_trace(w(r), exp.(logR); history = seed)
+    return sum(WS4 .* log.(y)) + sum([WS4; WS4; WS4] .* only(tr.modifiers))
+end
+
 # The state traces of a pointwise and a grouped user modifier, before a
 # depletion.
 function _trace_user_default(w, θ)
@@ -2180,6 +2217,10 @@ const _SCENARIOS = [
         () -> _flat(zeros(S4, L), 0.3 .+ LOGR4, [0.6, 0.8]),
     ),
     (
+        "Recurrence user copy of the hazard depletion", _hazard_copy,
+        () -> _flat(zeros(S4, L), 0.3 .+ LOGR4, log.(POP4)),
+    ),
+    (
         "Recurrence user traces on groups and over the whole step",
         _trace_user_written, () -> _flat(zeros(S4, L), 0.3 .+ LOGR4, [0.8, 0.3]),
     ),
@@ -2689,6 +2730,7 @@ const _PROBES = Dict{Symbol, Function}(
     ),
     # A user modifier's own trace, as a pure `trace` or written in place.
     :modifier_traces => () -> MODIFIER_TRACES,
+    :pure_trace => () -> PURE_TRACE,
     # Delays on lags of a width other than one unit.
     :delay_width => () -> _accepts(
         () -> Convolution(Poisson(1.0); lags = 2, width = 2)
@@ -2748,6 +2790,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:modifier_traces, :blocks, :depletion_pools),
     "Recurrence user traces on groups and over the whole step" =>
         (:modifier_traces, :blocks),
+    # A user's step with its own `trace`, a pure function.
+    "Recurrence user copy of the hazard depletion" => (:pure_trace,),
     "Recurrence trace of a ward's flows" => (:Trace, :depletion_pools),
     "Recurrence trace of a weekly budget with a queue" => (:Trace, :pool_fill),
     "Recurrence capacity, dropped overflow after a truncated draw" => (:pool_fill,),

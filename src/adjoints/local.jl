@@ -141,6 +141,10 @@ function _init_groups_back_block!(
 end
 # One stratum's or group's `init`: `rows` are its histories, the rows `at`
 # of the `S` rows of the history, and `s̄` the cotangent of what it returns.
+# The parameters are seeded first, with the history held, and then the
+# history, with the parameters held. Each part stops at a pass whose result
+# carries no derivative: an `init` that does not read the history, or that
+# returns a constant, then costs no pass over it.
 function _init_unit_back!(m̄, h̄, m, s̄, rows::Tuple, at, k, S, t0)
     θ = _theta(m, k, t0)
     xs = m̄ === nothing ? () : promote(_flat(θ)...)
@@ -148,20 +152,22 @@ function _init_unit_back!(m̄, h̄, m, s̄, rows::Tuple, at, k, S, t0)
     T = float(promote_type(map(typeof, xs)..., eltype(first(rows))))
     G = typeof(ForwardDiff.Tag(_StepTag(), T))
     D = Dual{G, T, _INIT_CHUNK}
-    Q, n = length(xs), length(xs) + length(rows) * L
     ḡ = map(_ -> zero(T) * zero(_cotangent_type(s̄)), xs)
-    for o in 0:_INIT_CHUNK:(n - 1)
-        ḡ, live = _init_pass!(ḡ, h̄, m, s̄, θ, xs, rows, at, S, L, o, D)
-        live || return nothing
+    for o in 0:_INIT_CHUNK:(length(xs) - 1)
+        ḡ, live = _init_pass!(ḡ, nothing, m, s̄, θ, xs, rows, at, S, 0, o, D)
+        live || break
     end
-    Q == 0 || _add_theta!(m̄, m, first(_shaped(θ, ḡ)), k, t0)
+    isempty(xs) || _add_theta!(m̄, m, first(_shaped(θ, ḡ)), k, t0)
+    for o in 0:_INIT_CHUNK:(length(rows) * L - 1)
+        _, live = _init_pass!((), h̄, m, s̄, θ, (), rows, at, S, L, o, D)
+        live || break
+    end
     return nothing
 end
-# One pass seeding inputs `o + 1` to `o + _INIT_CHUNK`: the parameters
-# first, then each history row in turn. It returns the parameters'
-# cotangents and whether the result carries a derivative: one that does not,
-# such as a constant starting state, has none in any pass, so the passes
-# stop.
+# One pass seeding inputs `o + 1` to `o + _INIT_CHUNK` of the parameters
+# `xs` followed by each history row in turn; the history is seeded only
+# with a cotangent `h̄` to add into. It returns the parameters' cotangents
+# and whether the result carries a derivative.
 function _init_pass!(
         ḡ, h̄, m, s̄, θ, xs::NTuple{Q, Any}, rows::Tuple, at, S, L, o,
         ::Type{D}

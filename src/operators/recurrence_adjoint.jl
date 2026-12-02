@@ -134,16 +134,19 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
             accs, H̄, kbuf, s̄s, rec, bufs, pr, gain, coupling, kernel, modifiers,
             H, τ0, L, D, S, T
         )
-        foreach(modifiers, m̄s, rec, bufs) do m, m̄, R, b
-            _finish_pass!(m̄, m, R, b, τ0)
-        end
+        _tuples_foreach(
+            (m, m̄, R, b) -> _finish_pass!(m̄, m, R, b, τ0),
+            Tuple(modifiers), Tuple(m̄s), Tuple(rec), Tuple(bufs)
+        )
     end
     _reduce!(accs)
     _kernel_finish!(ḡ, kbuf)
     # An `Init` that reads the outputs adds into the history rows of `H̄`,
     # so the history is scattered after it.
     if s0 === nothing
-        foreach(modifiers, m̄s, s̄s, init) do m, m̄, s̄, s
+        _tuples_foreach(
+            Tuple(modifiers), Tuple(m̄s), Tuple(s̄s), Tuple(init)
+        ) do m, m̄, s̄, s
             _init_back!((; piece = m̄, s = s̄, history = h̄), m, s, h, τ0)
         end
     elseif s̄0 !== nothing
