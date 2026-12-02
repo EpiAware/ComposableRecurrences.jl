@@ -127,8 +127,8 @@ Total run time 34.8 min, timeout 600 s a case.
 | Convolution lag contributions of a kernel from a calendar hazard | works (4.7 s / 105.8 µs) | works (3.2 s / 68.7 µs) |
 | Recurrence kernel shortened by a survival | works (3.6 s / 8.9 µs) | works (2.0 s / 45.7 µs) |
 | Window sums of each series, either way round | works (2.5 s / 13.5 µs) | works (1.1 s / 11.3 µs) |
-| Growth rate from a reproduction number | works (43.3 s / 13.1 µs) | works (3.1 s / 11.0 µs) |
-| Growth rate and profile of strata that mix | works (34.8 s / 217.5 µs) | works (4.8 s / 298.8 µs) |
+| Growth rate from a reproduction number | works (39.6 s / 7.7 µs) | works (4.3 s / 7.0 µs) |
+| Growth rate and profile of strata that mix | works (34.8 s / 256.4 µs) | works (6.9 s / 337.9 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 21.1 µs) | works (1.2 s / 12.8 µs) |
 | Recurrence user coupling without a pullback | works (2.2 s / 10.7 µs) | works (1.2 s / 10.6 µs) |
 | Recurrence per-stratum modifier without a pullback | works (2.7 s / 12.6 µs) | works (1.3 s / 13.2 µs) |
@@ -397,10 +397,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence kernel shortened by a survival | reverse | cpu | 12 | works | 2.0e-14 | 2.0 | 45.7 | 79.5 |  |  |
 | registry | Window sums of each series, either way round | forward | cpu | 12 | works | 2.1e-16 | 2.5 | 13.5 | 0.9 |  |  |
 | registry | Window sums of each series, either way round | reverse | cpu | 12 | works | 2.9e-16 | 1.1 | 11.3 | 21.1 |  |  |
-| registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 43.3 | 13.1 | 0.2 |  |  |
-| registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 3.1 | 11.0 | 1.9 |  |  |
-| registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 34.8 | 217.5 | 10.0 |  |  |
-| registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 4.8 | 298.8 | 58.2 |  |  |
+| registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 39.6 | 7.7 | 0.3 |  |  |
+| registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 4.3 | 7.0 | 1.7 |  |  |
+| registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 34.8 | 256.4 | 11.5 |  |  |
+| registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 6.9 | 337.9 | 56.4 |  |  |
 | registry | Window sums over gapped and overlapping windows | forward | cpu | 12 | works | 2.0e-16 | 1.3 | 21.1 | 0.8 |  |  |
 | registry | Window sums over gapped and overlapping windows | reverse | cpu | 12 | works | 3.1e-16 | 1.2 | 12.8 | 15.6 |  |  |
 | registry | Recurrence user coupling without a pullback | forward | cpu | 12 | works | 1.2e-15 | 2.2 | 10.7 | 2.8 |  |  |
@@ -540,9 +540,10 @@ Each method below was found by tracing the cases in this folder one failure at a
    A `TimeVarying(PerStratum(...))` parameter, and one given by change points with per-stratum values, is read at its linear index instead, as the kernel weights from change points are.
    The registry's grouped-totals (`Allocate`) scenarios cover the dense parameter, `rec_cp_strata_const` the change points held as host constants, and "Recurrence parameters from change points" traced ones.
 
-10. The solves of `growth` (`_iterate_until`, `_fixed`, `_inverse`, `_growth`).
+10. The solves of `growth` (`_iterate_until`, `_newton_step`, `_fixed`, `_inverse`, `_growth`).
     `growth` finds its root with loops that stop on a comparison of values.
-    The package writes each loop once, as `_iterate_until(step, done, x, n, args...)`, whose step and stopping rule choose with `ifelse`.
+    The package writes each loop once, as `_iterate_until(step, done, x, n, args...)`.
+    The Newton step returns early where the value has no logarithm, which the host runs without taking that logarithm, and the extension adds a method that chooses with `ifelse` for a traced value.
     For traced values it is one `@trace while`, a `stablehlo.while` whose condition is traced.
     `step` and `done` are functions of `x` and `args` alone, so every traced value the loop reads is one of its variables and an operand of the `while`.
     The root is marked with `ignore_derivatives`, so Enzyme differentiates only the Newton step taken from it, which carries the implicit derivative.

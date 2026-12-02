@@ -240,8 +240,8 @@ end
 # the root is found to the square root of the float's precision.
 _growth_tol(ρ) = sqrt(eps(float(_primal_type(eltype(ρ)))))
 function _settled(Δ::Number, ρ::Number)
-    scale = max(1, abs(_primal_value(ρ)))
-    return !(abs(_primal_value(Δ)) > _growth_tol(ρ) * scale)
+    a = abs(_primal_value(ρ))
+    return !(abs(_primal_value(Δ)) > _growth_tol(ρ) * max(one(a), a))
 end
 _settled(Δ, ρ) = mapreduce(_settled, &, Δ, ρ)
 # A Newton iterate `(ρ, Δ)` has settled.
