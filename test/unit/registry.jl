@@ -10,12 +10,16 @@
 # `CR_REGISTRY=full` in the environment they run every scenario, as the
 # device jobs do (`test/device/registry.jl`).
 
+# The registry without its AD layer: `test/ADFixtures/src/registry.jl`
+# needs none of the AD packages the `ADFixtures` module loads, so these
+# items read the scenarios without loading Enzyme, Mooncake or the
+# DifferentiationInterface test tools.
+@testmodule Registry begin
+    include(joinpath(@__DIR__, "..", "ADFixtures", "src", "registry.jl"))
+end
+
 @testsnippet RegistryChecks begin
-    # `test/ADFixtures` is not a dependency of the test environment; it is
-    # loaded by path.
-    fixtures = joinpath(@__DIR__, "..", "ADFixtures")
-    fixtures in LOAD_PATH || push!(LOAD_PATH, fixtures)
-    using ADFixtures: ADFixtures
+    const ADFixtures = Registry
     using ComposableRecurrences
     using JLArrays: JLArrays, JLArray, JLSparseMatrixCSC, JLSparseMatrixCSR
     using Test
@@ -45,7 +49,7 @@ end
 # Every name in the lists is a call of a scenario, so a renamed scenario
 # cannot leave an entry that no longer applies. The scenarios are not run
 # here.
-@testitem "Registry: the lists name scenarios the registry holds" setup = [RegistryChecks] begin
+@testitem "Registry: the lists name scenarios the registry holds" setup = [Registry, RegistryChecks] begin
     scenarios = [first(e) for e in ADFixtures._SCENARIOS]
     @test ADFixtures.UNREACHED ⊆ scenarios
     listed = union(DEVICE_PLAIN, keys(DEVICE_REFUSED), keys(HOST_FIXTURES))
@@ -55,12 +59,6 @@ end
     @test isdisjoint(keys(DEVICE_REFUSED), keys(HOST_FIXTURES))
     # One item below for each slice.
     @test SLICES == 2
-    # Loaded by path, the registry takes its dependencies from the test
-    # environment, which must therefore declare each of them.
-    deps(dir) = keys(Base.parsed_toml(joinpath(dir, "Project.toml"))["deps"])
-    tests = joinpath(@__DIR__, "..")
-    needed = setdiff(deps(joinpath(tests, "ADFixtures")), ["ComposableRecurrences"])
-    @test needed ⊆ deps(tests)
     @test ADFixtures.COVER ⊆ setdiff(scenarios, ADFixtures.UNREACHED)
     @test allunique(ADFixtures.COVER)
     # A call says which kinds of piece it exercises.
@@ -68,17 +66,17 @@ end
     @test ["Depletion", "Floor", "PerStratum", "Recurrence"] ⊆ ADFixtures.pieces(c.op)
 end
 
-@testitem "Registry (slice 1 of 2): the rule against ForwardDiff, a resumed run, and JLArrays against the host" setup = [RegistryChecks] begin
+@testitem "Registry (slice 1 of 2): the rule against ForwardDiff, a resumed run, and JLArrays against the host" setup = [Registry, RegistryChecks] begin
     test_registry_slice(1)
 end
-@testitem "Registry (slice 2 of 2): the rule against ForwardDiff, a resumed run, and JLArrays against the host" setup = [RegistryChecks] begin
+@testitem "Registry (slice 2 of 2): the rule against ForwardDiff, a resumed run, and JLArrays against the host" setup = [Registry, RegistryChecks] begin
     test_registry_slice(2)
 end
 
 # A device sparse matrix in CSC form is stored in CSR form, as a coupling
 # and as a route's coupling, so the scenarios with a sparse matrix give the
 # host's values and cotangents from either form.
-@testitem "Registry on JLArrays: a sparse matrix moved in CSC form" setup = [RegistryChecks] begin
+@testitem "Registry on JLArrays: a sparse matrix moved in CSC form" setup = [Registry, RegistryChecks] begin
     using SparseArrays: SparseMatrixCSC
     names = [
         "Recurrence sparse coupling", "Recurrence trace through a sparse coupling",

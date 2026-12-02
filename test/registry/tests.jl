@@ -1,7 +1,7 @@
 # The checks the registry's calls are put through, and what each call is
 # expected to do on a device. Included by the unit tests (JLArrays) and the
-# device jobs (`test/device/registry.jl`). Needs `rule.jl` and `device.jl`.
-using ADFixtures: ADFixtures
+# device jobs (`test/device/registry.jl`). Needs `rule.jl`, `device.jl` and
+# the registry bound to `ADFixtures`.
 using Test
 
 # The scenario a call belongs to.
