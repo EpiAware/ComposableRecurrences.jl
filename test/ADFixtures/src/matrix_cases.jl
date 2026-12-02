@@ -91,6 +91,64 @@ function renewal_depletion(wrap, z::Size)
     return f, _flat(_gi(L), fill(log(10.0), L), [0.05 + 0.05 * _noise(t, 3) for t in 1:T])
 end
 
+# A run a step at a time, as a filter or an online forecast makes it:
+# independent strata with a pool each, the first step from the history and
+# each later one a call resumed from the state the one before returned.
+# The gain is one series over time, read at absolute time.
+_step_history(S, L) = [5.0 + _noise(k, l) for k in 1:S, l in 1:L]
+function resumed_steps(wrap, z::Size)
+    (; T, L, S) = z
+    W = _weights(S, T)
+    pop = CR.PerStratum(fill(1.0e5, S))
+    h = _step_history(S, L)
+    f = function (θ)
+        g, logR = _unpack(θ, (L,), (T,))
+        r = wrap(Recurrence(g; modifiers = (depletion(pop),)))
+        gain = exp.(logR)
+        y, state = returning_state(r, gain; history = h, stop = 1)
+        total = sum(view(W, :, 1) .* log.(vec(y)))
+        for t in 2:T
+            y, state = returning_state(r, gain; state, stop = t)
+            total += sum(view(W, :, t) .* log.(vec(y)))
+        end
+        return total
+    end
+    return f, _flat(_gi(L), [0.05 * _noise(t, 2) for t in 1:T])
+end
+# The same steps by hand in one buffer, time × strata, with nothing copied
+# between steps.
+function resumed_steps_hand(z::Size)
+    (; T, L, S) = z
+    W = _weights(S, T)
+    N = 1.0e5
+    h = _step_history(S, L)
+    f = function (θ)
+        g, logR = _unpack(θ, (L,), (T,))
+        V = eltype(θ)
+        B = Matrix{V}(undef, L + T, S)
+        pool = fill(V(N), S)
+        total = zero(V)
+        @inbounds for k in 1:S, l in 1:L
+            B[l, k] = h[k, l]
+        end
+        @inbounds for t in 1:T
+            R = exp(logR[t])
+            for k in 1:S
+                p = zero(V)
+                for l in 1:L
+                    p += g[l] * B[L + t - l, k]
+                end
+                y = -pool[k] * expm1(-R * p / N)
+                pool[k] -= y
+                B[L + t, k] = y
+                total += W[k, t] * log(y)
+            end
+        end
+        return total
+    end
+    return f, _flat(_gi(L), [0.05 * _noise(t, 2) for t in 1:T])
+end
+
 # Strata with dense mixing and floored depletion (the 5-strata bar at S = 5,
 # the zones at S = 50).
 function strata_mixing(wrap, z::Size)
@@ -1174,6 +1232,20 @@ end
 
 # Baseline arms without the package, by case name: `arm => builder(z)`.
 const BASELINES = Dict{String, Vector{Pair{String, Function}}}()
+
+# A run a step at a time, in a tier of its own at the strata counts of a
+# particle filter, with the same steps by hand as its baseline.
+push!(
+    CASES, Case(
+        "resumed_steps", "a pool per stratum, one resumed call a step",
+        resumed_steps, [1, 100, 1000, 10000], false
+    )
+)
+TIERS["stepwise"] = (
+    cases = ["resumed_steps"], sizes = [(T = 20, L = 14)],
+    strata = [1, 100, 1000, 10000],
+)
+BASELINES["resumed_steps"] = ["loop" => resumed_steps_hand]
 
 """
 A pointwise modifier with its hand-written `pullback!` hidden, so the rule
