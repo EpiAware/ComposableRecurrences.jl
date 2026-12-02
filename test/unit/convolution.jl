@@ -30,11 +30,9 @@ end
     x = [1.0, Inf, 2.0, 3.0]
     ref = [sum(k[1:min(t, 3)] .* x[t:-1:max(t - 2, 1)]) for t in 1:4]
     @test isnan(ref[3])
-    for method in (ComposableRecurrences.Auto(), ComposableRecurrences.Direct())
-        y = Convolution(k; method)(x)
-        @test isequal(y, ref)
-        @test isnan(y[3])
-    end
+    y = Convolution(k)(x)
+    @test isequal(y, ref)
+    @test isnan(y[3])
 end
 
 @testitem "Convolution: history" setup = [Reference] begin

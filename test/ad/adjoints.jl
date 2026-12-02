@@ -92,7 +92,7 @@
         "Recurrence trace of a protected pool",
         "Recurrence coupling from change points",
         "Recurrence parameters from change points",
-        "Convolution long kernel by the automatic method",
+        "Convolution long kernel by the transform",
         "Kernel weights of a survival against a delay and calendar hazard",
         "Recurrence per-stratum modifier without a pullback",
         "Recurrence Redistribute, Transform(+) and Transform(clamp)",

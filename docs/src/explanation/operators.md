@@ -51,8 +51,8 @@ delay([10.0, 20.0, 30.0])
 
 The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, step, method)`](@ref Convolution).
 `lags` and `width` apply when the kernel is a [delay distribution](@ref explanation-delays).
-The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct) sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
-By default a convolution takes the transform for a kernel of at least 300 lags over at least 1000 steps.
+The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
+The transform is worth asking for with a long kernel, of hundreds of lags, over a long series.
 
 An operator, modifier or shape wrapper displays in the REPL as one line with its size and parts, such as `Convolution(7 lags)` for `delay`.
 `repr` and `string` keep the constructor form.

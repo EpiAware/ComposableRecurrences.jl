@@ -3,10 +3,10 @@
 # tests include it on its own to run checks across the scenarios; the
 # `ADFixtures` module includes it and adds the AD layer (`ad_layer.jl`).
 
-# Loaded so the default `Auto()` method can take the transform.
+# Loaded so the scenarios that ask for `FFTMethod()` can take the transform.
 import FFTW
 using ComposableRecurrences
-using ComposableRecurrences: Derived, Recent
+using ComposableRecurrences: Derived, Recent, FFTMethod
 using ComposableRecurrences: ComposableRecurrences, NoAdjoint
 using Distributions: NegativeBinomial, Poisson
 using LinearAlgebra: Diagonal, I, mul!
@@ -1185,33 +1185,30 @@ function _piecewise_parameter(w, θ)
     return sum(WS .* log.(y))
 end
 
-# A long delay on a long series, with history: the default `Auto()`
-# method takes the transform under a native rule. Its `NoAdjoint` twin
-# takes the method a traced call gets, which depends on the backend and
-# the Julia version: the direct method, or the transform through its own
-# Enzyme rules on Julia 1.11.
+# A long delay on a long series, with history, by the transform: it runs
+# under a native rule. Its `NoAdjoint` twin takes the method a traced call
+# gets, which depends on the backend.
 const LA, TA = 300, 1000
 const WA = [cos(0.1 * t) for t in 1:TA]
-function _conv_auto(w, θ)
+function _conv_fft(w, θ)
     g, x, h = _unpack(θ, (LA,), (TA,), (5,))
-    return sum(WA .* w(Convolution(g))(x; history = h))
+    return sum(WA .* w(Convolution(g; method = FFTMethod()))(x; history = h))
 end
 
 # The same delay on a series spanning 22 orders of magnitude, under a log:
-# the default method takes the direct sums the transform cannot give to a
-# relative 1e-10.
+# the transform takes directly the sums it cannot give to a relative 1e-10.
 const XW = 10.0 .^ range(-22, 0; length = TA)
-function _conv_auto_wide(w, θ)
+function _conv_fft_wide(w, θ)
     g, x = _unpack(θ, (LA,), (TA,))
-    return sum(WA .* log.(w(Convolution(g))(x)))
+    return sum(WA .* log.(w(Convolution(g; method = FFTMethod()))(x)))
 end
 
 # The same delay on an epidemic curve: a few early outputs are taken
 # directly, one by one, and the rest by the transform.
 const XE = [10 * exp(0.01 * t) * (1 + 0.2 * sin(t / 7)) for t in 1:TA]
-function _conv_auto_epidemic(w, θ)
+function _conv_fft_epidemic(w, θ)
     g, x = _unpack(θ, (LA,), (TA,))
-    return sum(WA .* w(Convolution(g))(x))
+    return sum(WA .* w(Convolution(g; method = FFTMethod()))(x))
 end
 
 # Two routes: a dense coupling with a short kernel, and a sparse coupling
@@ -2301,18 +2298,18 @@ const _SCENARIOS = [
         () -> _flat([0.3, 0.1], [0.1, 0.2, 0.3], [0.4, 0.2, 0.1], zeros(S, L), LOGR),
     ),
     (
-        "Convolution long kernel by the automatic method", _conv_auto,
+        "Convolution long kernel by the transform", _conv_fft,
         () -> _flat(
             [exp(-0.05 * l) / 20 for l in 1:LA], [1.0 + 0.5 * sin(t) for t in 1:TA],
             ones(5),
         ),
     ),
     (
-        "Convolution wide-range series by the automatic method", _conv_auto_wide,
+        "Convolution wide-range series by the transform", _conv_fft_wide,
         () -> _flat([exp(-0.05 * l) / 20 for l in 1:LA], XW),
     ),
     (
-        "Convolution epidemic curve by the automatic method", _conv_auto_epidemic,
+        "Convolution epidemic curve by the transform", _conv_fft_epidemic,
         () -> _flat([exp(-0.05 * l) / 20 for l in 1:LA], XE),
     ),
 ]
@@ -2805,9 +2802,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution of a series that ends before the outputs" => (:_summed_inputs,),
     "Convolution of a short series with gain, add and history" =>
         (:_summed_inputs,),
-    "Convolution long kernel by the automatic method" => (:Auto,),
-    "Convolution wide-range series by the automatic method" => (:Auto,),
-    "Convolution epidemic curve by the automatic method" => (:Auto,),
+    "Convolution long kernel by the transform" => (:FFTMethod,),
+    "Convolution wide-range series by the transform" => (:FFTMethod,),
+    "Convolution epidemic curve by the transform" => (:FFTMethod,),
     "Recurrence seeded on a growth path" => (:exponential_history,),
     # Coefficients from change points came with `_Piecewise`.
     "Recurrence kernel from change points" => (:_Piecewise,),

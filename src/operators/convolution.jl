@@ -1,12 +1,11 @@
-# == Methods: Direct, FFTMethod and Auto ==
+# == Methods: Direct and FFTMethod ==
 
 @doc raw"""
 The method a [`Convolution`](@ref) uses to compute its lag sum
 ```math
 \sum_{l=0}^{L-1} k_{i,l}\, x_{t-l,i}.
 ```
-The methods are [`ComposableRecurrences.Auto`](@ref) (the default),
-[`ComposableRecurrences.Direct`](@ref) and
+The methods are [`ComposableRecurrences.Direct`](@ref) (the default) and
 [`ComposableRecurrences.FFTMethod`](@ref).
 
 # Examples
@@ -27,7 +26,7 @@ The lag sum of a [`Convolution`](@ref) taken term by term,
 \sum_{l=0}^{L-1} k_{i,l}(t)\, x_{t-l,i},
 ```
 at ``O(T L)`` cost for ``T`` outputs and ``L`` lags.
-It takes every kernel and number type.
+It is the default method, and takes every kernel and number type.
 
 # Examples
 ```jldoctest
@@ -59,9 +58,9 @@ Lags from ``n`` on reach no input and are dropped first.
 A block of the whole series is one transform.
 For a series much longer than the kernel the cost is ``O(n \log L)``
 rather than ``O(T L)``.
-It is faster than the direct method from about 300 lags and 1000 outputs,
-the sizes from which [`ComposableRecurrences.Auto`](@ref) takes it; time
-both on the sizes of a model before choosing it.
+It runs only when asked for with `method = FFTMethod()`.
+It is faster than the direct method from about 300 lags and 1000 outputs;
+time both on the sizes of a model before choosing it.
 The reverse pass uses the same transforms.
 
 It runs once the weak dependency of the
@@ -107,48 +106,6 @@ true
 ```
 """
 struct FFTMethod <: ConvolutionMethod end
-
-@doc raw"""
-The default method of a [`Convolution`](@ref).
-A call with a fixed kernel (a vector or [`PerStratum`](@ref)) of ``L`` lags,
-``T`` outputs and `Float64` arrays on the CPU, once the weak dependency of
-the [FFT extension](@ref extension-fftw) is loaded, takes
-```math
-\begin{cases}
-\texttt{FFTMethod()} & L \ge 300 \text{ and } T \ge 1000, \\
-\texttt{Direct()} & \text{otherwise}.
-\end{cases}
-```
-Any other call takes [`ComposableRecurrences.Direct`](@ref).
-From these sizes the transform is faster than the direct method on typical
-series, forward and in reverse mode: by 1.02 to 1.14 times at 300 lags and
-1000 outputs, and 1.5 to 2.1 times at 500 lags and 2000 outputs.
-Below them the direct method is faster, up to 2 times.
-So most models take the direct method, and `Float32` models never take the
-transform.
-The kernel, eltype, arrays and loaded packages are resolved by dispatch,
-and the sizes by two integer comparisons per call.
-
-Its accuracy, and its cost on a series spanning many orders of magnitude,
-are those of [`ComposableRecurrences.FFTMethod`](@ref).
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-k, x = [0.5, 0.5], [1.0, 2.0, 4.0]
-Convolution(k)(x) == Convolution(k; method = ComposableRecurrences.Direct())(x)
-
-# output
-
-true
-```
-"""
-struct Auto <: ConvolutionMethod end
-
-# The sizes from which `Auto()` takes the transform.
-const _AUTO_MIN_LAGS = 300
-const _AUTO_MIN_TIMES = 1000
-_auto_fft(L, T) = L >= _AUTO_MIN_LAGS && T >= _AUTO_MIN_TIMES
 
 # == Convolution: type and construction ==
 
@@ -212,8 +169,7 @@ The output has the layout of `x` and length `stop - start + 1`.
 
 # Keyword Arguments
 - `method`: how the lag sum is computed,
-  [`ComposableRecurrences.Auto`](@ref) (the default),
-  [`ComposableRecurrences.Direct`](@ref) or
+  [`ComposableRecurrences.Direct`](@ref) (the default) or
   [`ComposableRecurrences.FFTMethod`](@ref).
 - `lags`: for a kernel of delays, the number of lags from lag 0; for an
   array of weights, the range of lags they sit on, such as
@@ -245,7 +201,7 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     function Convolution(
-            kernel::K; method = Auto(), lags = nothing, width = 1
+            kernel::K; method = Direct(), lags = nothing, width = 1
         ) where {K}
         lags isa AbstractUnitRange &&
             return Convolution(_on_lags(kernel, lags); method)
@@ -262,7 +218,7 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
         )
         _is_method(method) || throw(
             ArgumentError(
-                "method must be Auto(), Direct() or FFTMethod(); " *
+                "method must be Direct() or FFTMethod(); " *
                     "got $(repr(method))"
             )
         )
@@ -393,7 +349,7 @@ end
 function _run_forward(c::Convolution, x, gain, add, history, start, stop)
     kernel = c.kernel
     Tp, S, m, stop = _check_conv(kernel, x, gain, add, history, start, stop)
-    fft = _fft_path(_method(c), kernel, Tp, x, stop - start + 1)
+    fft = _fft_path(_method(c), kernel, Tp, x)
     if !fft && _in_layout(Tp, kernel, x, history, start)
         Y, xr, r = _layout_sums(Tp, kernel, x, stop)
         # Unscaled, the output is `Y` itself: the reverse pass reads `Y`
@@ -413,7 +369,7 @@ end
 function _primal(c::Convolution, x, gain, add, history, start, stop)
     kernel = c.kernel
     Tp, S, m, stop = _check_conv(kernel, x, gain, add, history, start, stop)
-    if _fft_path(_method(c), kernel, Tp, x, stop - start + 1)
+    if _fft_path(_method(c), kernel, Tp, x)
         Y = first(_fft_buffers(Tp, kernel, x, history, m, S, start, stop, gain, add))
         return _finish_owned(Y, x, gain, add, start)
     end
@@ -737,12 +693,7 @@ function _fft_buffers(
     return Y, X, o
 end
 
-# Never for `Direct()`. `Auto()` is direct unless the FFT extension adds a
-# method for the kernel, eltype and arrays; without it `FFTMethod()` is
-# refused.
-function _fft_path(method, kernel, ::Type{Tp}, x, T) where {Tp}
-    return !(method isa Auto) && _fft_path(method, kernel, Tp, x)
-end
+# Never for `Direct()`. Without the FFT extension `FFTMethod()` is refused.
 _fft_path(::Direct, kernel, ::Type, x) = false
 _fft_path(::FFTMethod, kernel, ::Type, x) = _no_fftw()
 function _no_fftw()
@@ -1074,7 +1025,7 @@ end
 # A fixed or dense time-varying kernel convolves and pulls back on a device,
 # so a call on device arrays takes the rule (see `_device_gate`).
 const _DeviceReadyConvolution = Convolution{
-    <:_DeviceKernel, <:Union{Direct, Auto},
+    <:_DeviceKernel, Direct,
 }
 _device_ready(::_DeviceReadyConvolution) = true
 
