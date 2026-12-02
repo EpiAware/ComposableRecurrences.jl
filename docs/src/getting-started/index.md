@@ -12,12 +12,20 @@ The [home page](../index.md) states one model built from both and lists the rela
 3. [Time units](@ref time-units) covers data, parameters and delays in units other than the step of the model.
 4. The [tutorials](@ref tutorials) each build one model, and the [FAQ](@ref infectious-disease-models) lists model features with the page that builds each.
 
+## [Tutorials](@id tutorials)
+
+Each tutorial builds one model, states its equations before its code and can be read alone after [Three towns, step by step](@ref tutorial-three-towns).
+
+- Transmission: a renewal process with depletion and a reporting delay ([Renewal then delay](@ref tutorial-renewal-delay)), [imported cases](@ref tutorial-imports), [the reproduction number from a run](@ref tutorial-reproduction-number), [latent processes driving the reproduction number](@ref tutorial-latent-rt) and [branching processes](@ref tutorial-branching).
+- Populations and places: [vaccination](@ref tutorial-vaccination) as flows between pools, and [spatial models](@ref tutorial-spatial-strata) of places that mix.
+- Delays and reporting: [the reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward), [clinical outcomes](@ref tutorial-clinical-outcomes), [time-varying delays and kernels](@ref tutorial-time-varying-kernels), [occupancy and capacity](@ref tutorial-occupancy) and [nowcasting](@ref tutorial-nowcasting).
+- Forecasting and fitting: [forecasting](@ref tutorial-forecasting) by continuing a run, and [conjugate estimation of the reproduction number](@ref tutorial-conjugate-rt).
+
 ## Other sections
 
-- [Reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward) computes three quantities that look forward from an infection day.
 - [Operators](@ref explanation-operators), [Shapes and couplings](@ref explanation-shapes-couplings) and [Modifiers](@ref explanation-modifiers) give the equations behind each concept.
-- [Adjoints and backends](@ref adjoints-backends) covers gradients, threads and GPU arrays.
-- The [performance summary](@ref performance-summary) gives timings against hand-written loops and gradients.
+- [Gradient rules, AD backends, executors and GPU arrays](@ref adjoints-backends) gives the code each AD backend, executor and array type runs.
+- [Performance](@ref performance-summary) gives timings against hand-written loops and gradients.
 - [Writing new types](@ref extending) shows how to write a modifier, a coupling or a depletion form.
 - The [Public API](@ref public-api) holds every docstring.
 

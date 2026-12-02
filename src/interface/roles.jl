@@ -360,8 +360,8 @@ tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as
 `θ`.
 `y` is the map's value there, from the forward pass.
 `grads` holds no cotangents for this role.
-The operators look for the method with `Float64` arguments, so it should
-accept any `Real` arguments.
+The operators look for the method at the types of the arguments they pass,
+so it should accept any `Real` arguments.
 Without one the partials come from a local forward-mode derivative.
 The package's rules for `min` and `max` give the first argument the
 cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention,
