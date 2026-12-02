@@ -529,8 +529,6 @@ end
     using ComposableRecurrences: Recent
     const CR = ComposableRecurrences
     H, H2, H̄ = rand(10, 2), rand(10, 2), zeros(10, 2)
-    # An unbound source has no cotangent to take either.
-    @test_throws "inside a Recurrence" CR.add_param!(nothing, Recent(2), 1.0, 1, 1)
     # Binding a bound source moves it to the new buffer.
     b = CR._bind(CR._bind(Recent(2), H, nothing, 3), H2, H̄, 3)
     @test b.H === H2

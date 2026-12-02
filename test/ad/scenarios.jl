@@ -127,6 +127,13 @@ end
     end
 end
 
+# The default test suite runs its registry checks on the scenarios of
+# `ADFixtures.COVER`. A scenario added with a kind of piece no scenario there
+# holds fails here until the cover names one that does.
+@testitem "The registry's covering scenarios hold every kind of piece" tags = [:ad, :forwarddiff] begin
+    using ADFixtures
+    @test isempty(ADFixtures.uncovered_pieces())
+end
 # Add latent (or other) scenario groups as the package needs, e.g.:
 # @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
 #     test_working_backend("ForwardDiff"; category = :latent)

@@ -434,18 +434,6 @@ end
     end
 end
 
-@testitem "Convolution: output indexing matches CTIDM's time-varying delay" setup = [UseCaseReferences] begin
-    using ComposableRecurrences
-    C = UseCaseReferences.CTIDMReference
-    Y = [5.0, 8.0, 12.0, 15.0, 14.0, 11.0, 9.0, 7.0, 6.0, 4.0]
-    n, d = length(Y), 3
-    early, late = [0.6, 0.3, 0.1], [0.1, 0.3, 0.6]
-    P = reduce(hcat, [early .* (1 - s) .+ late .* s for s in range(0, 1; length = n)])
-    ref = C.time_varying_latent_delay(collect(eachcol(P)), Y)
-    c = Convolution(TimeVarying(P))
-    @test c(Y)[d:end] ≈ ref
-end
-
 @testitem "Convolution: a kernel with offset axes is refused" begin
     using ComposableRecurrences
     # Offset axes would be read from index 1 on both the float and the

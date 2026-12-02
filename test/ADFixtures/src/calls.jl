@@ -133,6 +133,61 @@ function pieces(op)
     _walk_pieces!(out, op)
     return sort!(collect(out))
 end
+pieces(c::NamedTuple{(:name, :op, :args, :single)}) = pieces((c.op, c.args))
+
+# The scenarios whose calls, between them, hold every kind of piece any
+# call of the registry holds (see `uncovered_pieces`): the set a check runs
+# across where the whole registry would take too long, such as in the
+# default test suite, which compiles each call afresh.
+const COVER = [
+    "Recurrence gain per stratum and add read per group (Gather)",
+    "Recurrence scalar modifier field, mixed eltypes",
+    "Recurrence array-field and scalar-field modifiers",
+    "Recurrence discharges split between two pools (Split flow)",
+    "Recurrence gain and add as parameters over a transpose",
+    "Recurrence grouped totals with imports and a spill (Allocate)",
+    "Recurrence Redistribute of a movement read from recent outputs",
+    "Recurrence per-stratum kernel, Diagonal coupling",
+    "Recurrence pairwise kernel",
+    "Recurrence returning its state",
+    "Convolution ragged kernel of views into the parameters",
+    "Convolution lag contributions",
+    "Convolution lag contributions by input time",
+    "Convolution transpose of normalised increments of a table",
+    "Recurrence capacity, beds with overflow",
+    "Recurrence capacity, weekly budget with a queue",
+    "Recurrence trace of pointwise modifiers",
+    "Recurrence default traces of user modifiers",
+    "Recurrence user traces on groups and over the whole step",
+    "Recurrence effective reproduction number from its pressure",
+    "Recurrence routes in a buffer deeper than the kernels",
+    "Convolution kernel from a held hazard given by change points",
+    "Kernel weights of a survival against a delay and calendar hazard",
+    "Window sums of each series, either way round",
+    "Recurrence pointwise modifier with an Init without a pullback",
+    "Recurrence blockwise modifier without a pullback",
+    "Recurrence modifier with a vector field read by time",
+    "Recurrence user coupling holding a matrix",
+    "Recurrence whole-step modifier holding a vector",
+    "Recurrence whole-step modifier reading a vector by time",
+    "Recurrence checked at the call",
+    "Recurrence whole-step modifier branching at a tie (occupancy)",
+    "Recurrence whole-step modifier declared linear",
+]
+
+"""
+    uncovered_pieces()
+
+The kinds of piece (see `pieces`) that some call of the registry holds and
+no call of the scenarios in `COVER` does; empty while `COVER` covers the
+registry.
+A scenario added with a new kind of piece shows here until it, or another
+scenario with that piece, joins `COVER`.
+"""
+function uncovered_pieces()
+    of(cs) = reduce(union!, map(pieces, cs); init = Set{String}())
+    return sort!(collect(setdiff(of(calls()), of(calls(; names = COVER)))))
+end
 function _walk_pieces!(out, @nospecialize x)
     T = typeof(x)
     _piece_names(T, out)
