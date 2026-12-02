@@ -3659,21 +3659,23 @@ function exclusion_reason(name, backend)
         return "broken on this backend in the registry"
     name in get(backend_skip_scenarios(), backend, Set{String}()) &&
         return "skipped on this backend in the registry"
-    name in get(backend_direct_crash_scenarios(), backend, Set{String}()) &&
-        return "its direct call crashes this backend's compiler"
+    name in get(direct_compile_failures(), backend, Set{String}()) &&
+        return "this backend does not compile its direct call"
     return nothing
 end
 
 @doc raw"""
-    backend_direct_crash_scenarios()
+    direct_compile_failures()
 
-Per-backend scenario names the benchmarks cannot time: compiling the
-scenario's function called directly, Enzyme stops Julia with a
-segmentation fault inside LLVM, which no `try` catches.
-Reached through one dynamic call, as the tests reach it, each compiles and
-gives the reference gradient, so the tests run them.
+Per-backend scenario names the benchmarks cannot time, because Enzyme
+does not compile the scenario's function called directly.
+On the tuple of series and its twin it stops Julia with a segmentation
+fault inside LLVM, which no `try` catches; on the bed capacity twin its
+compilation does not finish within three quarters of an hour.
+Reached through one dynamic call, as the tests reach them, the three
+compile, so the tests run them.
 """
-function backend_direct_crash_scenarios()
+function direct_compile_failures()
     tuple = "Convolution of one series per stratum as a tuple"
     return Dict(
         "Enzyme reverse" => Set(

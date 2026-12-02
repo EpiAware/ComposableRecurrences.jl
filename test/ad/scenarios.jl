@@ -241,7 +241,7 @@ end
     lists = (
         ADFixtures.backend_broken_scenarios(),
         ADFixtures.backend_plain_scenarios(),
-        ADFixtures.backend_direct_crash_scenarios(),
+        ADFixtures.direct_compile_failures(),
     )
     for list in lists
         for (backend, entries) in list
