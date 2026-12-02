@@ -55,8 +55,8 @@ nothing #hide
 
 K = [1.2 0.4; 0.3 0.6]
 first_case = [1.0; 0.0;;]
-generations = Recurrence([1.0]; coupling = K)
-by_generation = generations(1.0; history = first_case, stop = 30)
+branching = Recurrence([1.0]; coupling = K)
+by_generation = branching(1.0; history = first_case, stop = 30)
 growth = norm(by_generation[:, end]) / norm(by_generation[:, end - 1])
 radius = maximum(abs, eigvals(K))
 round.((growth, radius); digits = 4)
@@ -231,11 +231,11 @@ function extinction(θ, n)
     return Recurrence([1.0]; modifiers = (m,))(; history = [0.0], stop = n)
 end
 
-generations = 30
+n_generations = 30
 by_dispersion = stack(
     DataFrame(
-        "generation" => 1:generations,
-        ("κ = $κ" => extinction((; R = 1.5, κ), generations)
+        "generation" => 1:n_generations,
+        ("κ = $κ" => extinction((; R = 1.5, κ), n_generations)
             for κ in [0.1, 0.5, 1.0, 10.0])...
     ),
     Not(:generation); variable_name = :dispersion
@@ -250,7 +250,7 @@ draw(
 # By generation 30 the probability of extinction is 0.93 with ``\kappa = 0.1`` and 0.46 with ``\kappa = 10``.
 # ForwardDiff gives the derivative of ``q_{30}`` with respect to ``\kappa`` from the same function:
 
-q30(κ) = last(extinction((; R = 1.5, κ), generations))
+q30(κ) = last(extinction((; R = 1.5, κ), n_generations))
 dq30_dκ = ForwardDiff.derivative(q30, 0.5)
 round(dq30_dκ; digits = 2)
 

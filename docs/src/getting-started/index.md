@@ -17,7 +17,7 @@ The [home page](../index.md) states one model built from both and lists the rela
 - [Reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward) computes three quantities that look forward from an infection day.
 - [Operators](@ref explanation-operators), [Shapes and couplings](@ref explanation-shapes-couplings) and [Modifiers](@ref explanation-modifiers) give the equations behind each concept.
 - [Adjoints and backends](@ref adjoints-backends) covers gradients, threads and GPU arrays.
-- The [performance summary](@ref performance-summary) gives timings against hand-written loops and gradients.
+- [Performance](@ref performance-summary) gives timings against hand-written loops and gradients.
 - [Writing new types](@ref extending) shows how to write a modifier, a coupling or a depletion form.
 - The [Public API](@ref public-api) holds every docstring.
 

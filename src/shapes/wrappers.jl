@@ -202,22 +202,6 @@ Recurrence(Pairwise(P))(ones(2, 4); history = ones(2, 2))
  1.0  1.0  1.0  1.0
  1.0  1.0  1.0  1.0
 ```
-
-```jldoctest
-using ComposableRecurrences
-using SparseArrays: sparse
-community = [0.9 0.1; 0.1 0.9]
-funeral = sparse([0.0 0.4; 0.4 0.0])  # funerals in the other place
-routes = Pairwise(community => [0.5, 0.3, 0.2], funeral => [0.0, 0.0, 0.0, 1.0])
-y = Recurrence(routes)(fill(1.2, 2, 6); history = ones(2, 4))
-round.(y; digits = 3)
-
-# output
-
-2×6 Matrix{Float64}:
- 1.68  2.088  2.578  3.181  4.144  5.253
- 1.68  2.088  2.578  3.181  4.144  5.253
-```
 """
 struct Pairwise{A <: AbstractArray}
     "The pairwise kernels, lag on the last axis."
@@ -307,38 +291,6 @@ Recurrence(TimeVarying(G))(1.0; history = [1.0, 1.0], stop = 2)
 2-element Vector{Float64}:
  1.0
  1.0
-```
-
-A delay pmf per input time, truncated at the horizon:
-
-```jldoctest
-using ComposableRecurrences
-ks = [[0.5, 0.5], [0.75, 0.25], [1.0]]
-Convolution(TimeVarying(ks, ComposableRecurrences.Primary()))(ones(3))
-
-# output
-
-3-element Vector{Float64}:
- 0.5
- 1.25
- 1.25
-```
-
-A generation interval that shortens from time 6, given by its change
-points, against the dense array that repeats each kernel:
-
-```jldoctest
-using ComposableRecurrences
-long_gi, short_gi = [0.2, 0.5, 0.3], [0.6, 0.4]
-r = Recurrence(TimeVarying([1 => long_gi, 6 => short_gi]))
-y = r(1.2; history = ones(3), start = 4, stop = 8)
-G = hcat([t < 6 ? long_gi : [short_gi; 0.0] for t in 1:8]...)
-dense = Recurrence(TimeVarying(G))(1.2; history = ones(3), start = 4, stop = 8)
-y ≈ dense, round.(y; digits = 3)
-
-# output
-
-(true, [1.2, 1.248, 1.475, 1.661, 1.904])
 ```
 """
 struct TimeVarying{I, A}

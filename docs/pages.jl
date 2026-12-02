@@ -72,7 +72,7 @@ pages = [
         "AD comparison" =>
             "benchmarks/ad-comparison.md",
     ],
-    "Performance summary" => "performance/summary.md",
+    "Performance" => "performance/index.md",
     "Fitting" => [
         "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
     ],
