@@ -466,13 +466,12 @@ Each route is timed through `backend` on host arrays.
 The first two are also timed as the rule's forward and reverse pass alone,
 on host arrays and on each device.
 
-Three checks run before any time is taken, and a failed one throws.
-Each `step_pullback` passes the `step` component of
-[`ComposableRecurrences.PieceInterface`](@ref) at the first outputs and the
-starting state.
-[`ComposableRecurrences.test_adjoint`](@ref) passes where `backend` has a
-method.
-The gradients of the routes agree at `rtol`.
+Before any time is taken, each `step_pullback` must pass the `step`
+component of [`ComposableRecurrences.PieceInterface`](@ref) at the first
+outputs and the starting state.
+The rule must pass [`ComposableRecurrences.test_adjoint`](@ref) where
+`backend` has a method, and the gradients of the routes must agree at
+`rtol`; a failed check throws.
 
 The method is defined when `ADTypes` and `DifferentiationInterface` are
 loaded.
@@ -487,7 +486,9 @@ loaded.
 - `devices`: a NamedTuple of functions, each moving an operator or an
   array to a device, named as the rows are labelled.
 - `seconds`: the time spent on each row, whose fastest call is reported.
-- `rtol`: the relative tolerance of the gradient comparison.
+- `rtol`: the relative tolerance of the gradient comparison, by default
+  the square root of the machine epsilon of the number type of `x`:
+  `1.5e-8` for `Float64` and `3.5e-4` for `Float32`.
 - `io`: where the table is printed, or `nothing`.
 
 # Returns

@@ -83,8 +83,14 @@ where ``t_0`` is the call's first time, its `start`, ``h_i`` is the whole
 history of stratum ``i``, a vector, and ``\theta_{t_0,i}`` the modifier's
 parameters read at the stratum and that time.
 A blockwise modifier gets the tuple of its group's ``n_v`` histories and
-returns the tuple of its ``n_s`` state entries.
-Without a method the state starts at zero.
+returns the tuple of its ``n_s`` state entries, or one number for all of
+them.
+A modifier that keeps state has no default: a call is an `ArgumentError`
+without this method, and `init(::M, θ, history) = 0` starts the state at
+zero.
+A modifier that keeps none declares
+[`ComposableRecurrences.isstateless`](@ref).
+The method takes `θ` and `history` untyped.
 The reverse pass differentiates `init` in `θ` and the history with
 forward-mode passes.
 
@@ -175,8 +181,8 @@ init(::_NoModifier, θ, history) = false
 forward!(::_NoModifier, ::Init, s, history) = nothing
 pullback!(grads, ::_NoModifier, ::Init, s, history) = nothing
 
-# Whether `m` is a pure step, starts its own state, has its own step
-# pullback and records a trace of its own: read from the method tables, so
+# Whether `m` is a pure step, has an `init`, has its own step pullback and
+# has a `trace`: read from the method tables, so
 # each folds at compile time and a new method invalidates it. A method
 # counts when its arguments after the modifier are untyped. The lookup is
 # the builtin, which also folds inside a device kernel's compiler, where

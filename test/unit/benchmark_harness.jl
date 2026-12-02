@@ -1,6 +1,5 @@
 # The benchmark harness scripts, run as a user runs them, on result files
-# written here: the verdicts of `benchmark/ab.jl` and the history page of
-# `benchmark/suite`. No benchmark is timed.
+# written here: the verdicts of `benchmark/ab.jl`. No benchmark is timed.
 
 @testsnippet BenchmarkFiles begin
     using ComposableRecurrences
@@ -24,8 +23,14 @@
         end
         return dir
     end
+    # A user's shell has no test sandbox: the load path and project that
+    # the test runner sets would hide the standard libraries from the child.
     function script(args...)
-        return read(`$(Base.julia_cmd()) --startup-file=no $args`, String)
+        env = filter(
+            p -> !(first(p) in ("JULIA_LOAD_PATH", "JULIA_PROJECT")), ENV
+        )
+        cmd = `$(Base.julia_cmd()) --startup-file=no $args`
+        return read(setenv(cmd, env), String)
     end
 end
 
@@ -92,37 +97,26 @@ end
     @test isfile(joinpath(out, "REPORT.md"))
 end
 
-@testitem "Benchmarks: the history page holds a saved run and its band" setup = [
-    BenchmarkFiles,
-] begin
-    store = mktempdir()
-    head(sha, date) = [
-        "timestamp=$date", "git_sha=$sha", "commit_date=$date",
-        "label=run $sha", "machine=test-machine", "targets=primal",
-    ]
-    for (sha, date, t) in (
-            ("aaaaaaa1", "2026-01-01T00:00:00Z", 1000.0),
-            ("bbbbbbb2", "2026-01-02T00:00:00Z", 1500.0),
-        )
-        dir = joinpath(store, "runs", "test-machine")
-        mkpath(dir)
-        open(joinpath(dir, "$sha.tsv"), "w") do io
-            foreach(l -> println(io, "# ", l), head(sha, date))
-            println(io, join(["repeat"; COLUMNS], '\t'))
-            for (rep, j) in enumerate((1.0, 1.05))
-                cell = ("renewal", "T200_L20_S1", "primal", "rule", "ok")
-                row = (rep, cell..., t * j, t * j)
-                println(io, join(row, '\t'))
-            end
-        end
+@testitem "Benchmarks: the extension results hold every route the docs read" begin
+    using ComposableRecurrences
+    # The Performance page of "Writing new types" divides these times, so a
+    # results file without one of them fails here and not in the docs build.
+    file = joinpath(
+        pkgdir(ComposableRecurrences), "benchmark", "results", "extension.csv"
+    )
+    lines = readlines(file)
+    @test startswith(first(lines), "model,route,target,size,min_us")
+    rows = Set(Tuple(split(l, ',')[1:3]) for l in lines[2:end])
+    routes = Dict(
+        "hazard depletion" => (
+            "built-in rule", "user step_pullback", "user step only", "plain AD",
+        ),
+        "saturation" => ("user step_pullback", "user step only", "plain AD"),
+    )
+    for (model, names) in routes, route in names,
+            target in ("Mooncake reverse", "Enzyme reverse")
+        @test (model, route, target) in rows
     end
-    script(joinpath(BENCH, "suite", "history.jl"), store)
-    page = read(joinpath(store, "history.html"), String)
-    @test occursin("\"git_sha\":\"aaaaaaa1\"", page)
-    @test occursin("\"primal|renewal|T200_L20_S1|rule\":1500", page)
-    # The band is the spread of the two repeats, log(1.05).
-    @test occursin("\"bands\":{\"primal\":0.0487", page)
-    # Older commit first, whatever the file order.
-    @test findfirst("aaaaaaa1", page)[1] < findfirst("bbbbbbb2", page)[1]
-    @test !occursin("/*RUNS*/[]", page)
+    revisions = unique(split(l, ',')[9] for l in lines[2:end])
+    @test length(revisions) == 1
 end

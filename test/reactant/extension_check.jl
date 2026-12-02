@@ -198,3 +198,60 @@ end
     @test kernels(31) == 0
     @test kernels(32) > 0
 end
+
+# A user's pure step traces as written when it has no branch on a value:
+# the smoothing step of the developer docs, and a cap spelled with `ifelse`
+# and with `min`. The same cap written with a branch is refused, as a
+# traced comparison is not a `Bool`. The parameters keep `min` away from a
+# tie, where its one-sided derivative is the other one.
+struct UserSmooth{A}
+    a::A
+end
+ComposableRecurrences.init(::UserSmooth, θ, history) = last(history)
+function ComposableRecurrences.step(::UserSmooth, θ, v, s)
+    s′ = θ.a * s + (1 - θ.a) * v
+    return s′, s′
+end
+struct CapBranch{C}
+    c::C
+end
+struct CapIfelse{C}
+    c::C
+end
+struct CapMin{C}
+    c::C
+end
+const _Cap = Union{CapBranch, CapIfelse, CapMin}
+ComposableRecurrences.isstateless(::_Cap) = true
+function ComposableRecurrences.step(::CapBranch, θ, v, s)
+    return (v > θ.c ? θ.c : v, nothing)
+end
+function ComposableRecurrences.step(::CapIfelse, θ, v, s)
+    return (ifelse(v > θ.c, θ.c, v), nothing)
+end
+ComposableRecurrences.step(::CapMin, θ, v, s) = (min(v, θ.c), nothing)
+@testset "Reactant traces a user's pure step without a branch" begin
+    w = collect(range(0.5, 2.0; length = 6))
+    function loss(M)
+        return function (θ)
+            m = M(Reactant.@allowscalar(θ[1]))
+            r = Recurrence([0.5, 0.5]; modifiers = (m,))
+            return sum(w .* r(θ[2:end]; history = [1.0, 2.0]))
+        end
+    end
+    θ = [0.9, 1.2, 1.1, 1.3, 1.05, 0.9, 0.95]
+    x = Reactant.to_rarray(θ)
+    @testset "$M" for M in (UserSmooth, CapIfelse, CapMin)
+        f = loss(M)
+        grad(z) = Enzyme.gradient(Enzyme.Reverse, f, z)[1]
+        @test (Reactant.@compile f(x))(x) ≈ f(θ)
+        # A central difference, as the runner loads no other AD package.
+        fd = map(eachindex(θ)) do i
+            e = 1.0e-6 * (eachindex(θ) .== i)
+            (f(θ .+ e) - f(θ .- e)) / 2.0e-6
+        end
+        @test Array((Reactant.@compile grad(x))(x)) ≈ fd rtol = 1.0e-6
+    end
+    f = loss(CapBranch)
+    @test_throws TypeError Reactant.@compile f(x)
+end

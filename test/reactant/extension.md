@@ -40,6 +40,16 @@ Each method below was found by tracing the cases in this folder one failure at a
    A `TimeVarying(PerStratum(...))` parameter, and one given by change points with per-stratum values, is read at its linear index instead, as the kernel weights from change points are.
    The registry's grouped-totals (`Allocate`) scenarios cover the dense parameter, `rec_cp_strata_const` the change points held as host constants, and "Recurrence parameters from change points" traced ones.
 
+10. The solves of `growth` (`_iterate_until`, `_fixed`, `_inverse`, `_growth`).
+    `growth` finds its root with loops that stop on a comparison of values.
+    The package writes each loop once, as `_iterate_until(step, done, x, n, args...)`, whose step and stopping rule choose with `ifelse`.
+    For traced values it is one `@trace while`, a `stablehlo.while` whose condition is traced.
+    `step` and `done` are functions of `x` and `args` alone, so every traced value the loop reads is one of its variables and an operand of the `while`.
+    The root is marked with `ignore_derivatives`, so Enzyme differentiates only the Newton step taken from it, which carries the implicit derivative.
+    A traced Jacobian is inverted without the check that its entries are finite.
+
+A kernel's weights held as a table, and an array coefficient of a computed kernel, are checked through `_real_entries`, which the extension sets to `true` for a traced array, so they need no method of their own.
+
 Steps whose arm depends on the time or a value pick it with `ifelse` rather than `if`, since `if` refuses a traced `Bool`.
 This lives in the package for the draw of a `Depletion` with several pools (`_draw_pools`, `src/depletion/pool.jl`).
 The soft minimum of `Truncate(κ)` (`_soft_min`) keeps its early returns in the package, which plain Julia and ForwardDiff run faster, and the extension adds a branch-free method for traced values.

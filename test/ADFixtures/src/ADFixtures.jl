@@ -375,6 +375,33 @@ function _scalar_field_mixed(w, θ)
     return sum(WS .* log.(y))
 end
 
+"""
+Smoothing of the value, with a saturation a flag switches on and an integer
+scale: fields that are not floats beside fields that are.
+"""
+struct MixedFields{A, K}
+    a::A
+    flag::Bool
+    n::Int
+    κ::K
+end
+if PURE_STEP
+    ComposableRecurrences.init(::MixedFields, θ, history) = last(history)
+    function ComposableRecurrences.step(m::MixedFields, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        y = m.flag ? s′ * θ.κ / (θ.κ + s′) : s′
+        return m.n * y, s′
+    end
+end
+@pointwise MixedFields
+function _mixed_fields(w, θ)
+    a, κ, logR = θ[1], θ[2], _unpack(view(θ, 3:length(θ)), (S, T))[1]
+    m = MixedFields(a, true, 2, κ)
+    r = Recurrence(G0; coupling = K0, modifiers = (m,))
+    y = w(r)(exp.(logR); history = fill(5.0, S, L))
+    return sum(WS .* log.(y))
+end
+
 # A scalar modifier field next to a modifier with an array field, under the
 # default coupling: the operator holds both floats and arrays.
 function _array_and_scalar_fields(w, θ)
@@ -1243,6 +1270,7 @@ end
 @pointwise DeepBuffer
 if PURE_STEP
     ComposableRecurrences.step(::DeepBuffer, θ, v, s) = (v, s)
+    ComposableRecurrences.init(::DeepBuffer, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             ::DeepBuffer, ::ComposableRecurrences.Step, v, s, t
@@ -1374,6 +1402,7 @@ if PURE_TRACE
         s′ = θ.a * s + (1 - θ.a) * v
         return s′, s′
     end
+    ComposableRecurrences.init(::TracedSmooth, θ, history) = 0
     ComposableRecurrences.ntrace(::TracedSmooth, S) = 2S
     function ComposableRecurrences.trace(::TracedSmooth, θ, v, s, v′, s′)
         return s′, v - s′
@@ -1458,6 +1487,7 @@ if PURE_TRACE
     function CR.step(::GatherDecay, θ, v, s)
         return v, θ.a * s + v
     end
+    CR.init(::GatherDecay, θ, history) = 0
     function CR.step_pullback(::GatherDecay, θ, v, s, v̄′, s̄′)
         return v̄′ + s̄′, θ.a * s̄′, (; a = s̄′ * s)
     end
@@ -1467,6 +1497,7 @@ if PURE_TRACE
             function CR.step(::$P, θ, v, s)
                 return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
             end
+            CR.init(::$P, θ, history) = 0
             function CR.step_pullback(::$P, θ, v, s, v̄′, s̄′)
                 v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2] + s̄′[2])
                 s̄ = (v̄′[2] + s̄′[1], s̄′[2])
@@ -1474,6 +1505,9 @@ if PURE_TRACE
             end
         end
     end
+    # The state after the step, as a trace.
+    CR.trace(::GatherDecay, θ, v, s, v′, s′) = (s′,)
+    CR.trace(::GatherPairs, θ, v, s, v′, s′) = s′
     CR.ntrace(::TracedPairs, S) = S ÷ 2
     CR.trace(::TracedPairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
 end
@@ -1583,6 +1617,7 @@ if PURE_STEP
                 total, n = s[1] + v[1], s[2] + 1
                 return (v[1] + θ.a * total / n,), (total, n)
             end
+            CR.init(::$M, θ, history) = 0
         end
     end
     function CR.step_pullback(::AddMeanHand, θ, v, s, v̄, s̄)
@@ -1618,7 +1653,7 @@ elseif IN_PLACE && isdefined(ComposableRecurrences, :blocks)
     end
 end
 
-# The default traces of a pointwise and a grouped user modifier, before a
+# The state traces of a pointwise and a grouped user modifier, before a
 # depletion.
 function _trace_user_default(w, θ)
     logh, logR, a = _unpack(θ, (S4, L), (S4, T), (2,))
@@ -1826,6 +1861,10 @@ const _SCENARIOS = [
     (
         "Recurrence modifier chosen at run time", _chosen_at_run_time,
         () -> _flat(fill(log(5.0), S, L), LOGR),
+    ),
+    (
+        "Recurrence modifier with Bool and Int fields beside floats",
+        _mixed_fields, () -> _flat([0.4, 30.0], 0.3 .+ LOGR),
     ),
     (
         "Recurrence scalar modifier field, mixed eltypes", _scalar_field_mixed,
@@ -2844,6 +2883,7 @@ if PURE_STEP
     function ComposableRecurrences.step(::StrataCap, θ, v, s)
         return θ.β * v * θ.κ / (θ.κ + v), s
     end
+    ComposableRecurrences.init(::StrataCap, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::StrataCap, ::ComposableRecurrences.Step, v, s, t
@@ -2922,6 +2962,7 @@ end
 @pointwise ByTime
 if PURE_STEP
     ComposableRecurrences.step(::ByTime, θ, v, s) = (θ.a * v, s)
+    ComposableRecurrences.init(::ByTime, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::ByTime, ::ComposableRecurrences.Step, v, s, t
@@ -3333,6 +3374,8 @@ end
 # entry per step came together.
 _REQUIRES["Recurrence user coupling without a pullback"] = (:_local_pressure!,)
 _REQUIRES["Recurrence user coupling across 30 strata"] = (:_local_pressure!,)
+_REQUIRES["Recurrence modifier with Bool and Int fields beside floats"] =
+    (:step_pullback,)
 _REQUIRES["Recurrence pointwise modifier with an Init without a pullback"] =
     (:_init_strata_back!,)
 _REQUIRES["Recurrence per-stratum modifier without a pullback"] = (:_EntryParam,)
@@ -3565,7 +3608,11 @@ The names of every backend `backends` can list, Reactant included whether
 or not it is loaded, as a `Set{String}`: the keys the per-backend scenario
 lists may use.
 """
-backend_names() = union(Set(b.name for b in backends()), Set(["Reactant"]))
+function backend_names()
+    return union(
+        Set(b.name for b in backends()), Set(["Reactant", "Reactant forward"])
+    )
+end
 
 function _enzyme(mode)
     return AutoEnzyme(;
@@ -3582,46 +3629,61 @@ Per-backend broken scenario names (`Dict{String, Set{String}}`): the
 scenarios expected to fail on a backend, by backend name.
 
 `Reactant` lists the scenarios that do not run under Reactant, forward or
-reverse; `test/reactant/` reads it. `Enzyme reverse` lists the scenario
-whose modifier is chosen at run time, and its twin, which fail there with an
-upstream bug.
+reverse, and `Reactant forward` those whose traced call does not compile
+while its gradient does; `test/reactant/` reads both. `Enzyme reverse` lists
+the scenario whose modifier is chosen at run time, and its twin, which fail
+there with an upstream bug, and, when Julia 1.13 runs with code coverage, the
+twin of the two draws with a share flow between them, which fails with
+another.
 """
 function backend_broken_scenarios()
+    # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it is
+    # put in a tuple passed to another call, an upstream bug.
+    enzyme = [
+        "Recurrence modifier chosen at run time",
+        "NoAdjoint Recurrence modifier chosen at run time",
+    ]
+    # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
+    # out of a constant, and Enzyme's type analysis rejects the one-byte
+    # read of the share's flag beside the constant's floats, an upstream
+    # bug. Plain AD of the operator compiles that copy; the rule's path
+    # does not.
+    twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
+    _coverage() && VERSION >= v"1.13" && push!(enzyme, twin)
     return Dict(
         "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
-        # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it
-        # is put in a tuple passed to another call, an upstream bug.
-        "Enzyme reverse" => Set(
-            [
-                "Recurrence modifier chosen at run time",
-                "NoAdjoint Recurrence modifier chosen at run time",
-            ]
-        ),
+        "Reactant forward" => Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD))),
+        "Enzyme reverse" => Set(enzyme),
     )
 end
+# Whether this process runs with code coverage, read at each call: a
+# precompiled constant would hold the flag of the process that compiled it.
+_coverage() = Base.JLOptions().code_coverage != 0
 
-# The scenarios that do not compile, or compile to wrong values, under
-# Reactant, forward and reverse, by cause (see test/reactant/RESULTS.md).
-# `test/reactant/` runs the scenarios without their twins, so only the
-# scenario names are listed.
+# The scenarios that do not compile under Reactant, forward and reverse, by
+# cause (see test/reactant/RESULTS.md). Each fails before any code of the
+# package runs, or in the scenario's own code. `test/reactant/` runs the
+# scenarios without their twins, so only the scenario names are listed.
 const REACTANT_BROKEN = Dict(
     # The modifier is a user's, written with `if` on its values, which a
-    # traced comparison cannot drive; written with `ifelse` it would trace.
+    # traced comparison cannot drive; written with `ifelse` it traces.
     "a user modifier branches with `if` on a traced value" => [
         "Recurrence whole-step modifier branching at a tie (occupancy)",
         "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
     ],
-    "sparse coupling from traced values" => [
+    # `SparseMatrixCSC` holds its nonzeros as a `Vector`, which `collect` of
+    # a traced array is not. With the nonzeros as a vector of traced numbers
+    # the coupling traces (the case `rec_sparse` of test/reactant/cases.jl).
+    "SparseMatrixCSC from a traced array of nonzeros" => [
         "Recurrence sparse coupling",
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
         "Recurrence trace through a sparse coupling",
         "Recurrence sparse user coupling declared linear",
     ],
-    # A traced value cannot be broadcast into a `Pair`, and change points
-    # given one by one stack their values into a plain vector of traced
-    # numbers, which a computed kernel does not read.
-    "change points from traced values" => [
+    # A traced array cannot be broadcast into a `Pair`. Change points written
+    # one by one trace (the case `rec_cp_traced`).
+    "`Pair.(starts, values)` over a traced array" => [
         "Convolution kernel from a held hazard given by change points",
         "Recurrence kernel shortened by a survival on change points",
     ],
@@ -3632,17 +3694,15 @@ const REACTANT_BROKEN = Dict(
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
     ],
-    # A kernel's weights held as a table are read as real numbers, which a
-    # traced number is not.
-    "a table of a kernel's weights from traced values" => [
+)
+
+# The scenarios whose traced call does not compile under Reactant while its
+# gradient compiles and is right, by cause.
+const REACTANT_BROKEN_FORWARD = Dict(
+    # Reactant's optimisation passes turn the program into one that does not
+    # verify: a product of an 11 × 3 and a 9 × 3 array.
+    "an optimisation pass of Reactant gives an invalid program" => [
         "Convolution transpose of normalised increments of a table",
-        "Convolution increments of a table per stratum",
-    ],
-    # The Newton solve of `growth` stops on a comparison of values, which a
-    # trace cannot drive.
-    "a Newton solve on traced values" => [
-        "Growth rate from a reproduction number",
-        "Growth rate and profile of strata that mix",
     ],
 )
 

@@ -589,6 +589,9 @@ end
     acc = _span_dot(g, H, t, 1, L - 1, a)
     return @inbounds muladd(g[L], _newest(y, t + L - 1, a), acc)
 end
+# A carried run's window; a number type may keep it behind a call (see the
+# dual-number method).
+@inline _carried_dot(w, H, r, L, k, y) = _window_dot(w, H, r, L, k, y)
 @inline _newest(H::AbstractMatrix, r, a) = @inbounds H[r, a]
 @inline _newest(y, r, a) = y
 # The gain, coefficient and `newest` scale `y` together, so a step waits on
@@ -1355,26 +1358,64 @@ end
 _all_pointwise(::Tuple{}) = true
 _all_pointwise(ms::Tuple) = _strata_loop(first(ms)) && _all_pointwise(Base.tail(ms))
 
-# Modifiers the series step runs stratum by stratum: pointwise ones, and a
-# blockwise one whose groups are single strata (`_group_series`). The latter
-# only on host arrays and with no trace written or read per stratum, as its
-# trace and device steps run on the whole vectors, and for one stratum: with
-# more, the vector step over all of them is as fast or faster.
-_all_series(::Tuple{}, rec, H) = true
+# Group `g` of `G`: the `n` strata `g, G + g, …` that a blockwise modifier
+# with `n` values per group steps together.
+struct _Group{n}
+    g::Int
+    G::Int
+end
+@inline function _strata(u::_Group{n}) where {n}
+    return ntuple(i -> (i - 1) * u.G + u.g, Val(n))
+end
+
+# The values per group of the first blockwise modifier, as a `Val`, or
+# `nothing` when every modifier steps stratum by stratum.
+_series_values(::Tuple{}) = nothing
+function _series_values(ms::Tuple)
+    b = _blocks(first(ms))
+    return b === nothing ? _series_values(Base.tail(ms)) : _values(b)
+end
+_values(::Val{B}) where {B} = Val(first(B))
+
+# What the series step runs at index `k` of `S` strata: stratum `k`, or
+# group `k` of a blockwise modifier.
+@inline _unit(ms, S, k) = _unit(_series_values(ms), S, k)
+@inline _unit(::Nothing, S, k) = k
+@inline _unit(::Val{n}, S, g) where {n} = _Group{n}(g, S ÷ n)
+_nunits(ms, S) = _nunits(_series_values(ms), S)
+_nunits(::Nothing, S) = S
+_nunits(::Val{n}, S) where {n} = S ÷ n
+
+# Modifiers the series step runs unit by unit: pointwise ones stratum by
+# stratum, and blockwise ones group by group through their group steps,
+# when their groups hold the same number of values. A traced run writes and
+# reads its trace on the whole vectors, so it takes the vector step.
 function _all_series(ms::Tuple, rec, H)
-    return _series_ok(first(ms), _first(rec), H) &&
-        _all_series(Base.tail(ms), _tail(rec), H)
+    return _each_series(ms, rec, H, _series_values(ms))
 end
-function _series_ok(m, R, H)
-    return _strata_loop(m) ||
-        (_group_series(m) && _plain_record(R) && !_on_gpu(H) && size(H, 2) == 1)
+_each_series(::Tuple{}, rec, H, n) = true
+function _each_series(ms::Tuple, rec, H, n)
+    return _series_ok(first(ms), _first(rec), H, n) &&
+        _each_series(Base.tail(ms), _tail(rec), H, n)
 end
-# A blockwise modifier with one value per group that the series step may run
-# through its group step; a modifier type opts in, as its group step and
-# pullback must be the whole of its step.
-_group_series(m) = false
-_one_value(::Val{B}) where {B} = B[1] == 1
-_one_value(::Nothing) = false
+function _series_ok(m, R, H, n = _values(_blocks(m)))
+    _strata_loop(m) && return true
+    return _plain_record(R) && _values(_blocks(m)) === n &&
+        _group_series(n, H)
+end
+_values(::Nothing) = nothing
+# Whether the series step runs groups of `n` values over the buffer `H`. On
+# a host array, one group: with more, the vector step over all of them is as
+# fast or faster. On a device, any number: there each step of the vector
+# step is several kernel launches, and the series step is one launch for
+# the whole run.
+_group_series(::Nothing, H) = false
+_group_series(::Val{n}, H) where {n} = _on_gpu(H) || _one_group(Val(n), H)
+_one_group(::Val{n}, H) where {n} = _host_buffer(H) && size(H, 2) == n
+# A buffer in host memory: time × strata, or strata × time read transposed.
+_host_buffer(H) = false
+_host_buffer(::Array) = true
+_host_buffer(::Transpose{<:Any, <:Array}) = true
 _plain_record(::Nothing) = true
 _plain_record(::NamedTuple{(:V, :S, :A)}) = true
 _plain_record(R) = false
@@ -1393,46 +1434,59 @@ end
 @inline function _series_stage!(::Val{true}, m, s, R, v, τ, t, k)
     sk = s[k]
     R === nothing || _record!(R, v, sk, t, k)
-    v′, s′ = _series_step(m, v, sk, τ, k)
+    v′, s′ = _step(m, v, sk, τ, k)
     s[k] = s′
     R === nothing || _trace_step!(R, m, v, sk, v′, s′, τ, t, k)
     return v′
 end
-# The step is inlined into the series loop; a value type may keep it behind
-# a call (see the dual-number method).
-@inline _series_step(m, v, s, τ, k) = _step(m, v, s, τ, k)
-# Group `k` of a modifier with one value per group is stratum `k`, so its
-# state entries are gathered and stepped as the vector step's group body does.
-@inline function _series_stage!(::Val{false}, m, s, R, v, τ, t, k)
-    ns, G = _group_entries(m, s)
-    sk = _gather(s, Val(ns), G, k)
-    R === nothing || _record_group!(R, v, sk, t, k, G)
-    (v′,), s′ = @inline _block_step(m, (v,), sk, τ, k)
-    _scatter!(s, s′, G, k)
+# A blockwise modifier steps a group: its state entries are gathered and
+# stepped as the vector step's group body does.
+@inline function _series_stage!(
+        ::Val{false}, m, s, R, v::Tuple, τ, t, u::_Group
+    )
+    ns = Val(_state_entries(_blocks(m)))
+    su = _gather(s, ns, u.G, u.g)
+    R === nothing || _record_group!(R, v, su, t, u)
+    v′, s′ = @inline _block_step(m, v, su, τ, u.g)
+    _scatter!(s, s′, u.G, u.g)
     return v′
 end
-# The state entries per group and the number of groups.
-function _group_entries(m, s)
-    ns = _state_entries(_blocks(m))
-    return ns, length(s) ÷ ns
+# A pointwise modifier steps each stratum of a group.
+@inline function _series_stage!(
+        ::Val{true}, m, s, R, v::Tuple, τ, t, u::_Group{n}
+    ) where {n}
+    ks = _strata(u)
+    return ntuple(Val(n)) do i
+        @inline
+        return _series_stage!(Val(true), m, s, R, v[i], τ, t, ks[i])
+    end
+end
+# One series, as the carried run steps it, is one group of one value.
+@inline function _series_stage!(::Val{false}, m, s, R, v, τ, t, k::Integer)
+    u = _Group{1}(k, 1)
+    return only(_series_stage!(Val(false), m, s, R, (v,), τ, t, u))
 end
 _state_entries(::Val{B}) where {B} = B[2]
 function _state_entries(::Nothing)
     throw(ArgumentError("a modifier without blocks has no group state entries"))
 end
-function _record_group!(R, v, s, t, k, G)
-    R.V[k, t] = v
-    _record_group_state!(R.S, s, t, k, G)
+function _record_group!(R, v, s, t, u::_Group)
+    _scatter_column!(R.V, t, v, u.G, u.g)
+    _record_group_state!(R.S, s, t, u)
     return nothing
 end
-function _record_group_state!(R::AbstractMatrix, s, t, k, G)
-    _scatter!(view(R, :, t), s, G, k)
+function _record_group_state!(R::AbstractMatrix, s, t, u::_Group)
+    _scatter_column!(R, t, s, u.G, u.g)
     return nothing
 end
-_record_group_state!(R::AbstractVector, s, t, k, G) = nothing
-# Group `k`'s recorded state entering step `t`.
-_group_state_at(R::AbstractMatrix, n, G, k, t) = _gather(view(R, :, t), n, G, k)
-_group_state_at(R::AbstractVector, n, G, k, t) = _gather(R, n, G, k)
+_record_group_state!(R::AbstractVector, s, t, u::_Group) = nothing
+# The recorded state of group `u` entering step `t`.
+function _group_state_at(R::AbstractMatrix, n::Val, u::_Group, t)
+    return _gather_column(R, t, n, u.G, u.g)
+end
+function _group_state_at(R::AbstractVector, n::Val, u::_Group, t)
+    return _gather(R, n, u.G, u.g)
+end
 _tail(::Nothing) = nothing
 _tail(rec::Tuple) = Base.tail(rec)
 function _record!(rec, v, s, t, k)
@@ -1637,7 +1691,7 @@ function _carried_run!(
     w = _stratum_weights(g, k)
     for t in steps
         τ = τ0 + t - 1
-        pk = _window_dot(w, H, t + D - L, L, k, y)
+        pk = _carried_dot(w, H, t + D - L, L, k, y)
         xk = _coef(coupling, k) * pk
         _record_pressure!(pr, pk, xk, t, k)
         x = @inbounds _core(coupling, gain, add, k, τ, pk, xk)
@@ -1677,8 +1731,8 @@ end
     τ = τ0 + t - 1
     for k in ks
         _step_body!(
-            k, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec, t, τ,
-            L, D
+            _unit(ms, size(H, 2), k), H, pr, gain, add, coupling, kernel, p, q,
+            ms, states, rec, t, τ, L, D
         )
     end
     return nothing
@@ -1690,6 +1744,23 @@ end
     )
     x = _value!(pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, k)
     H[D + t, k] = _thread(ms, states, rec, x, τ, t, k)
+    return nothing
+end
+# Group `u` at step `t`: each of its strata's values, through the modifiers
+# together, to the buffer.
+@inline function _step_body!(
+        u::_Group{n}, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec,
+        t, τ, L, D
+    ) where {n}
+    ks = _strata(u)
+    x = ntuple(Val(n)) do i
+        @inline
+        return _value!(
+            pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, ks[i]
+        )
+    end
+    y = _thread(ms, states, rec, x, τ, t, u)
+    _scatter_row!(H, D + t, y, u.G, u.g)
     return nothing
 end
 
@@ -1771,20 +1842,26 @@ end
 # which reads each stratum's window contiguously, is the faster layout.
 const _STRATA_MAJOR_LAGS = 3
 
-# The recurrences the strata-major run takes: a fixed kernel, a pointwise
-# coupling and no modifiers.
+# The recurrences the strata-major run takes: a fixed kernel and a pointwise
+# coupling, with no modifiers, or with modifiers the series step runs that
+# read no outputs.
 const _StrataMajorCoupling = Union{
     UniformScaling, Diagonal{<:Real, <:Vector},
 }
-const _StrataMajorOp = Recurrence{
-    <:Vector{<:Real}, <:_StrataMajorCoupling, Tuple{},
-}
+const _StrataMajorOp = Recurrence{<:Vector{<:Real}, <:_StrataMajorCoupling}
 function _strata_major(::Type{Tp}, ex, r, gain, add, h, s0, L, S) where {Tp}
     # One stratum runs as a chained run, which rounds differently.
     return Tp <: _IEEEFloat && ex isa Serial && r isa _StrataMajorOp &&
         _on_host(gain) && _on_host(add) && h isa AbstractMatrix &&
         _on_host(h) && s0 === nothing && S >= 2 &&
-        1 <= L <= _STRATA_MAJOR_LAGS
+        1 <= L <= _STRATA_MAJOR_LAGS && _strata_major_steps(Tp, r, S)
+end
+_strata_major_steps(::Type, r::Recurrence{<:Any, <:Any, Tuple{}}, S) = true
+function _strata_major_steps(::Type{Tp}, r, S) where {Tp}
+    _reads_outputs(r.modifiers) && return false
+    # The series step's choice, on a buffer of this layout with no rows.
+    H = transpose(Matrix{Tp}(undef, S, 0))
+    return _independent(r.coupling, r.kernel, r.modifiers, nothing, H)
 end
 
 # Whether `x` is nothing, a number or an array of numbers in host memory: an
@@ -1806,8 +1883,13 @@ end
 function _strata_major_run(
         ::Type{Tp}, r, gain, add, h, τ0, L, D, S, T
     ) where {Tp}
-    g = _oldest_first(r.kernel)
-    C = r.coupling
+    Hs = _strata_major_buffer(Tp, h, D, T, S)
+    _strata_major_steps!(Hs, r, r.modifiers, gain, add, h, τ0, L, D, S, T)
+    return reshape(deleteat!(vec(Hs), 1:(D * S)), S, T)
+end
+# The buffer as strata × time: the last `D` columns of the history, right
+# aligned after zeros, then the run's `T` columns, unset.
+function _strata_major_buffer(::Type{Tp}, h, D, T, S) where {Tp}
     Hs = Matrix{Tp}(undef, S, D + T)
     m = size(h, 2)
     n = min(m, D)
@@ -1817,6 +1899,11 @@ function _strata_major_run(
     @inbounds for i in 1:n, k in 1:S
         Hs[k, D - n + i] = h[k, m - n + i]
     end
+    return Hs
+end
+function _strata_major_steps!(Hs, r, ::Tuple{}, gain, add, h, τ0, L, D, S, T)
+    g = _oldest_first(r.kernel)
+    C = r.coupling
     Ht = transpose(Hs)
     for t in 1:T
         τ = τ0 + t - 1
@@ -1825,7 +1912,19 @@ function _strata_major_run(
             Hs[k, D + t] = _core(C, gain, add, k, τ, pk, nothing)
         end
     end
-    return reshape(deleteat!(vec(Hs), 1:(D * S)), S, T)
+    return nothing
+end
+# With modifiers, the series step on the buffer read as time × strata.
+function _strata_major_steps!(Hs, r, ms::Tuple, gain, add, h, τ0, L, D, S, T)
+    Tp = eltype(Hs)
+    H = transpose(Hs)
+    kernel = _run_kernel(Tp, r.kernel, h, S)
+    states = map(m -> _init_state(Tp, m, h, S, τ0), ms)
+    _series_body!(
+        1:_nunits(ms, S), Serial(), H, nothing, gain, add, r.coupling, kernel,
+        nothing, nothing, ms, states, nothing, τ0, L, D, T
+    )
+    return nothing
 end
 
 function _run(
@@ -1859,7 +1958,8 @@ function _run(
         # A stratum on its own reads only its kernel convolution, so the run
         # needs no pressure vectors.
         _blocks!(
-            _series_body!, ex, H, S, _work(_RunLoop(), H, T * work),
+            _series_body!, ex, H, _nunits(modifiers, S),
+            _work(_RunLoop(), H, T * work),
             ex, H, pr, gain, add, coupling, kernel, nothing, nothing, modifiers,
             states, rec, τ0, L, D, T
         )
@@ -1940,7 +2040,9 @@ round.(vcat(h, Recurrence(g)(fill(1.2, 6); history = h)); digits = 3)
  8.395
 ```
 """
-exponential_history(I0::Real, r::Real, L::Integer) = I0 .* exp.(r .* _steps_to_last(L))
+function exponential_history(I0::Number, r::Number, L::Integer)
+    return I0 .* exp.(r .* _steps_to_last(L))
+end
 function exponential_history(I0::AbstractVector, r, L::Integer)
     return I0 .* exp.(r .* transpose(_steps_to_last(L)))
 end

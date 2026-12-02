@@ -1,53 +1,83 @@
 # [Performance and trimming](@id extending-performance)
 
-A new type can be made fast, specialised and trimmed, building on [Writing new types](@ref extending).
+The speed of a new type depends on its methods allocating nothing and on its field types being concrete.
+The sections below give those requirements, the measured cost of a modifier's gradient by route, the check for trimmed executables and the way to specialise a method for one type.
 
 ```@setup extending-performance
 using ComposableRecurrences
-const CR = ComposableRecurrences
+snippets = joinpath(pkgdir(ComposableRecurrences), "docs", "src", "developer")
+include(joinpath(snippets, "snippets", "setup.jl"))
+include(snippet("routes.jl"))
+const BENCH = joinpath(pkgdir(CR), "benchmark")
 ```
 
 ## [Fast methods](@id extending-fast)
 
-- Keep `step` free of allocations and of writes, so it stays a pure function of its arguments.
-- Keep the `forward!` and `pullback!` of a coupling or whole-step modifier free of allocations: loop with `eachindex` over the arrays you index, write in place, and add `@inbounds` only to such loops.
-- Use concrete field types through type parameters, so every call is type stable.
+- A `step` allocates nothing and writes nothing, so that it is a pure function of its arguments.
+- A `forward!` or `pullback!` of a coupling or whole-step modifier allocates nothing: it loops with `eachindex` over the arrays it indexes, writes in place, and uses `@inbounds` only in such loops.
+- Field types are concrete through type parameters, so that every call is type stable.
 
-The [benchmark matrix](@ref testing) times the gradient of a renewal with a stateless pointwise modifier, the saturation ``v \kappa / (\kappa + v)`` in `benchmark/docs_modifier.jl`, under Mooncake and Enzyme in reverse mode.
-It times plain AD of the whole operator, the rule with `step` only, and the rule with the `step_pullback`.
+## [The cost of a gradient by route](@id extending-routes)
 
-```@example extending-performance
-using Markdown # hide
-results = joinpath(pkgdir(ComposableRecurrences), "benchmark", "results", "docs.csv") # hide
-rows = isfile(results) ? split.(readlines(results)[2:end], ',') : [] # hide
-custom = filter(r -> r[1] == "custom modifier" && r[5] == "ok", rows) # hide
-time_of(m, sz, tg) = parse(Float64, only(r[6] for r in custom if (r[3], r[2], r[4]) == (m, sz, tg))) # hide
-cases = unique((r[2], r[4]) for r in custom) # hide
-pct(a, b) = extrema(round(Int, 100 * time_of(b, c...) / time_of(a, c...)) for c in cases) # hide
-if isempty(cases) # hide
-    md"The benchmark results are not available in this build." # hide
-else # hide
-    (lo, hi), (plo, phi) = pct("plain AD", "forward only"), pct("forward only", "with pullback!") # hide
-    ratio(tg) = round(Int, 100 * time_of("forward only", "T200_L20_S1", tg) / time_of("plain AD", "T200_L20_S1", tg)) # hide
-    Markdown.parse( # hide
-        "With `step` only, the gradient takes $lo% to $hi% of the time of plain AD. " * # hide
-            "At `T` 200 and `L` 20 that is $(ratio("Mooncake reverse"))% on Mooncake " * # hide
-            "and $(ratio("Enzyme reverse"))% on Enzyme. " * # hide
-            "The `step_pullback` then takes it to $plo% to $phi% of the time with `step` only. " * # hide
-            "These are median times at revision `$(first(custom)[12])`." # hide
-    ) # hide
-end # hide
+A route is the way the gradient of an operator with a user's modifier is computed.
+There are three.
+
+- Plain AD: the backend differentiates the code of the whole operator, which [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) selects.
+- `step` only: the operator's rule runs, and differentiates `step` with its [local derivative](@ref adjoint-local-step), one forward-mode pass per stratum and time.
+- `step_pullback`: the rule runs, and calls the modifier's [`step_pullback`](@ref ComposableRecurrences.step_pullback) in place of the local derivative.
+
+The example is a user's copy of the built-in hazard depletion, a step with state that calls `exp` and `expm1`,
+
+```math
+y_t = s_{t-1} \big(1 - e^{-v_t / N}\big), \qquad s_t = s_{t-1} \, e^{-v_t / N},
 ```
 
-The [local derivative](@ref adjoint-local-step) evaluates `step` once per stratum and time with dual numbers, so its cost follows the cost of `step`.
-For a map as cheap as the saturation there is little for a `step_pullback` to save.
-Write `step` first, and add a `step_pullback` when timing shows it matters.
+where ``v_t`` is the value asked for, ``y_t`` the value drawn and ``s_t`` the pool, with population ``N``.
+The same computation is a `Depletion(N)` with its default `Hazard` form, which has a rule of its own in the package, so the user's routes are compared with it.
+
+```@example extending-performance
+show_code(joinpath(BENCH, "docs_draw.jl")) # hide
+```
+
+The model is a seeded renewal with this depletion, the case `renewal_depletion` of the [benchmark matrix](@ref testing) and its two copies `user_depletion` and `user_depletion_pullback`.
+The table gives the minimum time of one call in microseconds: the forward run, and the gradient with respect to the kernel, the seed and the gain on each backend.
+The hand loop is the same model written as one loop without the package, differentiated by plain AD, and the hand rule is a hand-written Mooncake rule for that loop.
+
+```@example extending-performance
+routes_table("hazard depletion") # hide
+```
+
+```@example extending-performance
+routes_summary() # hide
+```
+
+```@example extending-performance
+routes_reading() # hide
+```
+
+The local derivative of a step costs one evaluation of the step on dual numbers, so a `step_pullback` saves time only where its closed form costs less than that evaluation.
+The ForwardDiff column has no rule: forward-mode differentiation runs the same code by every route.
+
+The second example is a step of a few operations.
+The saturation ``v \kappa / (\kappa + v)`` in `benchmark/docs_modifier.jl` keeps no state and calls no special function.
+
+```@example extending-performance
+routes_table("saturation") # hide
+```
+
+```@example extending-performance
+saturation_summary() # hide
+```
+
+A `step_pullback` is therefore added only where a benchmark shows a gain, or where the local derivative fails ([A form at an empty pool](@ref extending-form-empty)).
+[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) times the routes of a user's own model in one call.
+The cases above are in the tier the benchmark workflow times on each change, so a change in the cost of any route is reported there.
 
 ## [Trimmed executables](@id trimming)
 
 On Julia 1.12 and later, `juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach.
 The build fails on any call the compiler cannot resolve from the argument types.
-A build can pass and still fail when run, for example on a call the runtime makes, so the app is run as well as built.
+A build can pass and the executable still fail, for example on a call the runtime makes, so the check runs the app as well as building it.
 
 The app in `test/trim` checks the forward path of each operator, a depletion with flows, a derived parameter and a [`Threaded`](@ref ComposableRecurrences.Threaded) loop.
 The Trim workflow builds and runs it when `src` or the app changes.

@@ -141,8 +141,12 @@ end
     g1 = ReferenceAD.gradient(z -> sum(run(unbounded(z[1:T], z[end]))), θ)
     g2 = ReferenceAD.gradient(z -> sum(run(derived(z[1:T], z[end]))), θ)
     @test g1 ≈ g2
-    # The choice is in the type and a flow holds no flag, so a model built
-    # per draw with the choice written in the code infers.
+    # The choice is a value, not part of the type, so a model built per
+    # draw infers, also when the choice is made at run time.
     @test (@inferred unbounded(a, 0.1)) isa CR.Depletion
-    @test sizeof(CR.Share(; bounded = false)) == sizeof(CR.Share()) == 0
+    @test typeof(CR.Share(; bounded = false)) == typeof(CR.Share())
+    flag = Ref(false)
+    @test (@inferred CR.Share(; bounded = flag[])) isa CR.Share
+    flow(bounded) = CR.Flow(:u => 0, 0.1; form = CR.Share(; bounded))
+    @test typeof(flow(false)) == typeof(flow(true))
 end

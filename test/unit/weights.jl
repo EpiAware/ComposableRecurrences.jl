@@ -267,6 +267,10 @@ end
     @test_throws "kernel coefficient" Derived(*, p, "a")
     @test_throws "kernel coefficient" Derived(*, p, TimeVarying(ones(2, 5)))
     @test_throws "computed kernel reads" CR.Survival(Recent(7))
+    # A coefficient's entries are real numbers.
+    @test_throws "computed kernel reads" CR.Survival(complex.(p))
+    @test_throws "computed kernel reads" CR.Survival(TimeVarying(complex.(h)))
+    @test_throws "kernel coefficient" Derived(*, p, complex.(p))
     k7 = TimeVarying(Derived(*, [0.5, 0.5], Recent(7)), CR.Primary())
     @test_throws "computed kernel reads" Convolution(k7)
     # A coefficient with a lag axis of its own is not one a kernel reads.
@@ -537,6 +541,10 @@ end
     @test kw(2.0 * pmf) ≈ 2 .* kw(pmf)
     @test startswith(CR._formula(pmf), "Normalised(Increments(1 - Survival(")
     @test_throws "lag map takes a computed kernel" CR.Increments(p)
+    # A table's entries are real numbers.
+    @test_throws "lag map takes a computed kernel" CR.Increments(
+        TimeVarying(complex.(ones(2, 3)), CR.Primary())
+    )
     # The operators against the dense kernel of the same weights, with the
     # input held at its last value past its end in the transpose.
     for (x, input) in ((pmf, A), (CR.Normalised(CR.Increments(stratified)), AS))
