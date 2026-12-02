@@ -362,6 +362,7 @@ write_results(results_file("RESULTS", "md"), results, elapsed)
     @testset "the registry's Reactant lists name its scenarios" begin
         @test REGISTRY_BROKEN ⊆ Set(SCENARIO_NAMES)
         @test REGISTRY_BROKEN_FORWARD ⊆ Set(SCENARIO_NAMES)
+        @test REGISTRY_BROKEN_REVERSE ⊆ Set(SCENARIO_NAMES)
         @test REGISTRY_SKIP ⊆ Set(SCENARIO_NAMES)
     end
 

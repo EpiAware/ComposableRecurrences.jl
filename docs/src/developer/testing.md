@@ -192,7 +192,8 @@ The Reactant support matrix in `test/reactant/` runs weekly and on `main`, and f
 It runs every AD registry scenario, forward and reverse, and the hand-written cases in `cases.jl`.
 Those cover what the registry cannot: a resumed call, a joined traced history, a call across 1,000 strata and the growth of compile time with the number of steps.
 They also hold a user's pure step, and change points and a sparse coupling built from traced values.
-A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause, and one whose traced call alone does not compile under `Reactant forward`.
+A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause.
+One whose traced call alone does not compile is listed under `Reactant forward`, and one whose gradient alone is wrong or does not compile under `Reactant reverse`.
 On pull requests that change `src/` or `ext/`, a smoke run checks a few cases and scenarios against the same file.
 After a change, rerun it on Julia 1.12 from the repository root:
 

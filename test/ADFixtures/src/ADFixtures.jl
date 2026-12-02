@@ -3654,7 +3654,8 @@ lists may use.
 """
 function backend_names()
     return union(
-        Set(b.name for b in backends()), Set(["Reactant", "Reactant forward"])
+        Set(b.name for b in backends()),
+        Set(["Reactant", "Reactant forward", "Reactant reverse"])
     )
 end
 
@@ -3673,8 +3674,9 @@ Per-backend broken scenario names (`Dict{String, Set{String}}`): the
 scenarios expected to fail on a backend, by backend name.
 
 `Reactant` lists the scenarios that do not run under Reactant, forward or
-reverse, and `Reactant forward` those whose traced call does not compile
-while its gradient does; `test/reactant/` reads both. `Enzyme reverse` lists
+reverse, `Reactant forward` those whose traced call does not compile while
+its gradient does, and `Reactant reverse` those whose traced call is right
+while its gradient is not; `test/reactant/` reads all three. `Enzyme reverse` lists
 the scenario whose modifier is chosen at run time, and its twin, which fail
 there with an upstream bug, and, when Julia 1.13 runs with code coverage, the
 twin of the two draws with a share flow between them, which fails with
@@ -3697,6 +3699,7 @@ function backend_broken_scenarios()
     return Dict(
         "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
         "Reactant forward" => Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD))),
+        "Reactant reverse" => Set(reduce(vcat, values(REACTANT_BROKEN_REVERSE))),
         "Enzyme reverse" => Set(enzyme),
     )
 end
@@ -3747,6 +3750,23 @@ const REACTANT_BROKEN_FORWARD = Dict(
     # verify: a product of an 11 × 3 and a 9 × 3 array.
     "an optimisation pass of Reactant gives an invalid program" => [
         "Convolution transpose of normalised increments of a table",
+    ],
+)
+
+# The scenarios whose traced call compiles and is right under Reactant while
+# its gradient is wrong or does not compile, by cause. Each is a recurrence
+# with a capacity, and each gradient is right with ReactantCore 0.1.26.
+const REACTANT_BROKEN_REVERSE = Dict(
+    # The gradient compiles and runs, and its values are wrong.
+    "the gradient is wrong, with no error" => [
+        "Recurrence capacity, dropped overflow after a truncated draw",
+    ],
+    # Reactant's optimisation passes turn the gradient's program into one
+    # that does not verify: a product of arrays of two shapes.
+    "an optimisation pass gives an invalid program for the gradient" => [
+        "Recurrence capacity, beds with overflow",
+        "Recurrence capacity, weekly budget with a queue",
+        "Recurrence trace of a weekly budget with a queue",
     ],
 )
 
