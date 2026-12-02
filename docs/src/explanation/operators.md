@@ -180,6 +180,43 @@ whole ≈ vcat(fit, forecast)
 The pool in the `State` carries the depletion over, so the forecast starts from the pool the fit left.
 A modifier parameter read from past outputs, [`Recent`](@ref ComposableRecurrences.Recent), deepens the window past ``L``, and the `State` keeps the deeper window.
 
+A run in chunks, each resumed from the state the one before returned, is the single run.
+For a run ``Y_{t_0:t_1}(h)`` from the history ``h`` over the times ``t_0`` to ``t_1``, and cuts ``t_0 \le a < b < t_1``,
+
+```math
+Y_{t_0:t_1}(h) = \big[\, Y_{t_0:a}(h),\ Y_{a+1:b}(\mathrm{state}_a),\ Y_{b+1:t_1}(\mathrm{state}_b) \,\big],
+```
+
+where ``\mathrm{state}_a`` is the state the chunk ending at ``a`` returns and the brackets join along time.
+This holds for the outputs, the pressure, the traces, the last state and their gradients, on host and device arrays.
+Each chunk reads its inputs at [absolute times](@ref explanation-time-base), so it takes the inputs of the single run and its own `stop`.
+An input for one chunk alone, such as the noise of one step, is a number or a `PerStratum` parameter.
+A call with `stop = start - 1` runs no step and returns the state it starts from, the first state of a stepwise loop.
+
+Between chunks, [`select(state, strata)`](@ref ComposableRecurrences.select) returns the state whose stratum ``i`` is stratum ``r_i`` = `strata[i]` of the one given:
+
+```math
+y'_{t,i} = y_{t,r_i}, \qquad s'_{i} = s_{r_i},
+```
+
+where ``y_t`` are the last outputs the state holds and ``s`` each modifier's state.
+A stratum may be dropped, repeated or moved.
+The strata of a [group](@ref ComposableRecurrences.blocks) share one state, so they are selected together, value by value.
+With `each = n`, `strata` names blocks of ``n`` consecutive strata.
+`vcat(state, more...)` joins states at the same time along the strata, so a selection can read from several.
+
+```@example operators
+using ComposableRecurrences: select
+pool = Depletion(PerStratum([50.0, 80.0, 60.0]))
+r = Recurrence(k; modifiers = (pool,))
+R = fill(1.6, 3, 20)
+first_part = r(R; history = ones(3, 3), stop = 12, record = Resume())
+kept = [3, 1]
+r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
+rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
+rest ≈ r(R; state = first_part.state)[kept, :]
+```
+
 ## [Seeding](@id explanation-seeding)
 
 A recurrence needs values before its first step, in one of two places.
