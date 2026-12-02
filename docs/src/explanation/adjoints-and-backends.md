@@ -111,7 +111,6 @@ The [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/m
 The scenarios that do not run are listed in the registry under the `Reactant` backend, grouped by cause.
 Most are components built from traced values, such as sparse couplings and delay distributions, or user modifiers that branch with `if` on traced values.
 A model that does not run under Reactant runs as it is on the other backends, so Enzyme reverse is the fallback for its gradient.
-With ReactantCore 0.1.27 or 0.1.28 the Reactant gradient of a model with a capacity is wrong with no error, so [hold ReactantCore at 0.1.26](@ref extension-reactant).
 
 ## [Which rules are kept](@id rule-policy)
 
