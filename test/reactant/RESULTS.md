@@ -127,8 +127,8 @@ Total run time 34.8 min, timeout 600 s a case.
 | Convolution lag contributions of a kernel from a calendar hazard | works (4.7 s / 105.8 µs) | works (3.2 s / 68.7 µs) |
 | Recurrence kernel shortened by a survival | works (3.6 s / 8.9 µs) | works (2.0 s / 45.7 µs) |
 | Window sums of each series, either way round | works (2.5 s / 13.5 µs) | works (1.1 s / 11.3 µs) |
-| Growth rate from a reproduction number | works (6.3 s / 11.3 µs) | works (1.9 s / 12.0 µs) |
-| Growth rate and profile of strata that mix | works (42.1 s / 314.9 µs) | works (8.0 s / 365.2 µs) |
+| Growth rate from a reproduction number | works (43.3 s / 13.1 µs) | works (3.1 s / 11.0 µs) |
+| Growth rate and profile of strata that mix | works (34.8 s / 217.5 µs) | works (4.8 s / 298.8 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 21.1 µs) | works (1.2 s / 12.8 µs) |
 | Recurrence user coupling without a pullback | works (2.2 s / 10.7 µs) | works (1.2 s / 10.6 µs) |
 | Recurrence per-stratum modifier without a pullback | works (2.7 s / 12.6 µs) | works (1.3 s / 13.2 µs) |
@@ -397,10 +397,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence kernel shortened by a survival | reverse | cpu | 12 | works | 2.0e-14 | 2.0 | 45.7 | 79.5 |  |  |
 | registry | Window sums of each series, either way round | forward | cpu | 12 | works | 2.1e-16 | 2.5 | 13.5 | 0.9 |  |  |
 | registry | Window sums of each series, either way round | reverse | cpu | 12 | works | 2.9e-16 | 1.1 | 11.3 | 21.1 |  |  |
-| registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 6.3 | 11.3 | 0.3 |  |  |
-| registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 1.9 | 12.0 | 2.4 |  |  |
-| registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 42.1 | 314.9 | 17.3 |  |  |
-| registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 8.0 | 365.2 | 61.1 |  |  |
+| registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 43.3 | 13.1 | 0.2 |  |  |
+| registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 3.1 | 11.0 | 1.9 |  |  |
+| registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 34.8 | 217.5 | 10.0 |  |  |
+| registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 4.8 | 298.8 | 58.2 |  |  |
 | registry | Window sums over gapped and overlapping windows | forward | cpu | 12 | works | 2.0e-16 | 1.3 | 21.1 | 0.8 |  |  |
 | registry | Window sums over gapped and overlapping windows | reverse | cpu | 12 | works | 3.1e-16 | 1.2 | 12.8 | 15.6 |  |  |
 | registry | Recurrence user coupling without a pullback | forward | cpu | 12 | works | 1.2e-15 | 2.2 | 10.7 | 2.8 |  |  |

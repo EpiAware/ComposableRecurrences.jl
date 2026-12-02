@@ -129,7 +129,11 @@ struct _DerivedArg end
     )
 end
 _check_param(n::_DerivedArg, x::TimeVarying{Primary}) = _param_error(n, x)
-_check_argument(x::_Coefficient) = _check_coefficient(x)
+function _check_argument(x::_Coefficient)
+    x isa _ArrayCoefficient && !_real_entries(_array(x)) &&
+        _param_error(_DerivedArg(), x)
+    return _check_coefficient(x)
+end
 _check_argument(x) = (_check_param(_DerivedArg(), x); nothing)
 
 # Every argument of a computed kernel is a coefficient it reads.

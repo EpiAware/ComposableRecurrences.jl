@@ -473,7 +473,10 @@ function _eigen_jacobian(
     )
     M = _primal_matrix(lin, gain, at, ρ, L, S)
     Dv = _fixed(_lagged(lin, gain, at, v, ρ, L))
-    J = [M - I -Dv; ones(eltype(M), 1, S) 0]
+    # Joined with `hcat` and `vcat`: Julia 1.11 does not infer the bracket
+    # form.
+    T = eltype(M)
+    J = vcat(hcat(M - I, -Dv), hcat(ones(T, 1, S), zeros(T, 1, 1)))
     return ρ, v, _inverse(J)
 end
 

@@ -270,6 +270,7 @@ end
     # A coefficient's entries are real numbers.
     @test_throws "computed kernel reads" CR.Survival(complex.(p))
     @test_throws "computed kernel reads" CR.Survival(TimeVarying(complex.(h)))
+    @test_throws "kernel coefficient" Derived(*, p, complex.(p))
     k7 = TimeVarying(Derived(*, [0.5, 0.5], Recent(7)), CR.Primary())
     @test_throws "computed kernel reads" Convolution(k7)
     # A coefficient with a lag axis of its own is not one a kernel reads.
