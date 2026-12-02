@@ -6,6 +6,7 @@
 # Included by `test/cuda/runtests.jl` and `test/opencl/runtests.jl`; not
 # part of `Pkg.test`.
 using ADFixtures: ADFixtures
+const REGISTRY = ADFixtures
 using Test
 using ComposableRecurrences
 include(joinpath(@__DIR__, "..", "registry", "rule.jl"))

@@ -1,13 +1,13 @@
 # The checks the registry's calls are put through, and what each call is
 # expected to do on a device. Included by the unit tests (JLArrays) and the
 # device jobs (`test/device/registry.jl`). Needs `rule.jl`, `device.jl` and
-# the registry bound to `ADFixtures`.
+# `REGISTRY`, the registry module the includer read the scenarios from.
 using Test
 
 # The scenario a call belongs to.
 scenario(name) = first(split(name, " (call "))
 # The scenarios that take plain AD by design, on every backend.
-const PLAIN = ADFixtures.backend_plain_scenarios()["Enzyme reverse"]
+const PLAIN = REGISTRY.backend_plain_scenarios()["Enzyme reverse"]
 
 # These run forward on a device and take plain AD there: their reverse
 # pass reads on the host.
@@ -72,7 +72,7 @@ function test_rule(c)
     rule = takes_rule(c.op, c.args)
     @test rule == !(scenario(c.name) in PLAIN)
     rule || return nothing
-    rtol = c.single ? ADFixtures.FLOAT32_RTOL : ADFixtures.RULE_RTOL
+    rtol = c.single ? REGISTRY.FLOAT32_RTOL : REGISTRY.RULE_RTOL
     @test pullback_matches(c.op, c.args...; rtol)
     return nothing
 end
@@ -97,7 +97,7 @@ function test_device(to, c)
         @test_throws HOST_FIXTURES[c.name] device_run(to, c.op, c.args)
         return nothing
     end
-    rtol = c.single ? ADFixtures.FLOAT32_RTOL : ADFixtures.RULE_RTOL
+    rtol = c.single ? REGISTRY.FLOAT32_RTOL : REGISTRY.RULE_RTOL
     run = device_run(to, c.op, c.args; rtol)
     @test run.values
     @test run.arrays

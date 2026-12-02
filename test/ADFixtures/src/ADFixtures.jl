@@ -26,6 +26,8 @@ export scenarios, backends, broken_scenario_names,
 # The scenarios, their calls and the lists, which need none of the AD
 # packages above.
 include("registry.jl")
+# The scenarios as gradient problems, and the backends.
+include("ad_layer.jl")
 
 # The benchmark matrix cases at realistic sizes (see benchmark/matrix.jl).
 include("matrix_cases.jl")

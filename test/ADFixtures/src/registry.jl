@@ -1,10 +1,7 @@
 # The scenario registry: the scenarios, the calls they make and the lists
 # that say how each backend takes them. It needs no AD package, so the unit
 # tests include it on its own to run checks across the scenarios; the
-# `ADFixtures` module includes it and adds the AD layer. The functions that
-# build DifferentiationInterface scenarios or name AD backends (`scenarios`,
-# `backends` and those that call them) need that layer and are for
-# `ADFixtures` only.
+# `ADFixtures` module includes it and adds the AD layer (`ad_layer.jl`).
 
 # Loaded so the default `Auto()` method can take the transform.
 import FFTW
@@ -138,16 +135,6 @@ end
 function resumed(op, args...; kwargs...)
     out = op(args...; kwargs...)
     return out isa Tuple ? first(out) : out
-end
-
-# ForwardDiff reference gradient, cached by scenario name so a `NoAdjoint`
-# twin reuses its scenario's.
-const _REFERENCES = Dict{String, Any}()
-function _reference(f, θ, name)
-    ref = get!(_REFERENCES, chopprefix(name, "NoAdjoint ")) do
-        DifferentiationInterface.gradient(f, AutoForwardDiff(), θ)
-    end
-    return copy(ref)
 end
 
 """
@@ -3496,59 +3483,6 @@ const _CATEGORIES = (:marginal, :rules)
 const _PRECISIONS = (:all, :double, :single)
 
 """
-    scenarios(;
-        with_reference = false, category = :marginal, precision = :all,
-        backend = nothing, slice = nothing
-    )
-
-The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
-`res1` carries a ForwardDiff reference when `with_reference = true`.
-The category `:marginal` holds every scenario and its `NoAdjoint` twin,
-which the benchmarks time and the reverse-mode backends with a rule test.
-The category `:rules` holds every scenario without its twin, for the
-backends where the twin takes the same path as its scenario.
-`precision = :single` keeps the scenarios with single-precision parameters
-and `:double` the others, so each set is checked at its own tolerance (see
-`gradient_rtol`).
-With `backend` set to a backend's name, a scenario that takes plain AD on
-that backend by design (see `backend_plain_scenarios`) keeps no twin there,
-since the twin would take the same plain path as its scenario.
-Scenarios the loaded ComposableRecurrences cannot run are left out (see
-`unsupported_scenarios`).
-`slice` keeps one slice of the selection (see `take_slice`).
-"""
-function scenarios(;
-        with_reference::Bool = false, category::Symbol = :marginal,
-        precision::Symbol = :all, backend::Union{Nothing, String} = nothing,
-        slice::Union{Nothing, Tuple{Int, Int}} = nothing
-    )
-    category in _CATEGORIES || throw(
-        ArgumentError(
-            "unknown category $(repr(category)); choose one of $(join(_CATEGORIES, ", "))"
-        )
-    )
-    precision in _PRECISIONS || throw(
-        ArgumentError(
-            "unknown precision $(repr(precision)); choose one of $(join(_PRECISIONS, ", "))"
-        )
-    )
-    plain = isnothing(backend) ? Set{String}() :
-        get(backend_plain_scenarios(), backend, Set{String}())
-    twins = filter(_TWINS) do (name, _, _, single)
-        base = chopprefix(name, "NoAdjoint ")
-        twin = base != name
-        (category === :marginal || !twin) && !(twin && base in plain) &&
-            (precision === :all || single == (precision === :single))
-    end
-    return map(take_slice(twins, slice)) do (name, f, θ0, _)
-        θ = θ0()
-        DIT.Scenario{:gradient, :out}(
-            f, θ; name, res1 = with_reference ? _reference(f, θ, name) : nothing
-        )
-    end
-end
-
-"""
     take_slice(xs, slice)
 
 Every `n`th entry of `xs` from the `k`th, for `slice = (k, n)`; all of `xs`
@@ -3583,70 +3517,6 @@ function slice_items(file, call)
         push!(get!(out, m[1], Int[]), parse(Int, m[2]))
     end
     return Dict(k => sort(v) for (k, v) in out)
-end
-
-"""
-    backends()
-
-The AD backends to test, as `(; name, backend)` named tuples.
-
-The Enzyme backends mark the function `Const`.
-The matrix-case losses are closures over constant data (weights,
-populations, kernels), which Enzyme cannot always prove read-only.
-Without the annotation, Enzyme reverse on Julia 1.13 throws an
-`EnzymeMutabilityException` on them.
-
-`Reactant` (Enzyme reverse mode compiled by Reactant) is listed only when
-Reactant is loaded, as it is in `test/reactant/`.
-DifferentiationInterface has no Reactant extension, so `test/reactant/`
-compiles each scenario itself rather than through its `backend`; the AD
-jobs and the benchmark suite do not load Reactant and so never see it.
-"""
-function backends()
-    list = [
-        (name = "ForwardDiff", backend = AutoForwardDiff()),
-        (name = "ReverseDiff (tape)", backend = AutoReverseDiff(compile = false)),
-        (name = "ReverseDiff (compiled)", backend = AutoReverseDiff(compile = true)),
-        (name = "Enzyme forward", backend = _enzyme(Enzyme.Forward)),
-        (name = "Enzyme reverse", backend = _enzyme(Enzyme.Reverse)),
-        (name = "Mooncake reverse", backend = AutoMooncake(config = nothing)),
-        (name = "Mooncake forward", backend = AutoMooncakeForward()),
-    ]
-    if reactant_loaded()
-        push!(
-            list, (
-                name = "Reactant",
-                backend = AutoReactant(; mode = AutoEnzyme(; mode = Enzyme.Reverse)),
-            )
-        )
-    end
-    return list
-end
-
-"Whether Reactant, and with it the package's Reactant extension, is loaded."
-function reactant_loaded()
-    ext = :ComposableRecurrencesReactantExt
-    return Base.get_extension(ComposableRecurrences, ext) !== nothing
-end
-
-"""
-    backend_names()
-
-The names of every backend `backends` can list, Reactant included whether
-or not it is loaded, as a `Set{String}`: the keys the per-backend scenario
-lists may use.
-"""
-function backend_names()
-    return union(
-        Set(b.name for b in backends()), Set(["Reactant", "Reactant forward"])
-    )
-end
-
-function _enzyme(mode)
-    return AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(mode),
-        function_annotation = Enzyme.Const
-    )
 end
 
 "Scenario names broken on every backend."
@@ -3739,16 +3609,6 @@ Per-backend skipped scenario names (`Dict{String, Set{String}}`): the
 scenarios too unstable to run at all on a backend, by backend name.
 """
 backend_skip_scenarios() = Dict{String, Set{String}}()
-
-@doc raw"""
-    benchmarked_backends()
-
-The backends `benchmark/benchmarks.jl` times: every backend but ReverseDiff,
-which the AD tests run and the benchmark suite does not.
-"""
-function benchmarked_backends()
-    return filter(e -> !startswith(e.name, "ReverseDiff"), backends())
-end
 
 @doc raw"""
     exclusion_reason(name, backend)
