@@ -947,7 +947,7 @@ function _load_input!(X::Array, x::AbstractMatrix, m, stop, lo = 1)
     f = max(lo, 1)
     stop = min(stop, _extent(x))
     f > stop && return X
-    # Explicit axes, not `:`: a `Colon` index breaks trimmed builds (#527).
+    # Explicit axes, not `:`: a `Colon` index breaks trimmed builds.
     checkbounds(X, (m + f):(m + stop), axes(X, 2))
     checkbounds(x, axes(X, 2), f:stop)
     @inbounds for t in f:stop, k in axes(X, 2)

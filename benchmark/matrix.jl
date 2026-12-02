@@ -7,7 +7,8 @@
 #   julia --project=benchmark benchmark/matrix.jl [options]
 #
 # Options:
-#   --tier=ci|realistic|large|lag1   size tier (default realistic)
+#   --tier=NAME                 size tier, a key of `MatrixCases.TIERS`
+#                               (default realistic)
 #   --targets=a,b               targets (default: primal and the gradients)
 #   --cases=a,b                 cases (default: every case in the tier)
 #   --out=DIR                   result directory (default matrix-results)
@@ -82,8 +83,8 @@ const REACTANT_PROJECT = normpath(joinpath(@__DIR__, "..", "test", "reactant"))
 # listed: every target runs under `Threaded()` with `--executor=threaded`.
 const PENDING_TARGETS = [
     ("KA CPU primal", "a `--executor=device` option for `Device`"),
-    ("CUDA primal", "GPU array path (#14)"),
-    ("CUDA gradient", "GPU array path and rules (#14)"),
+    ("CUDA primal", "GPU array path"),
+    ("CUDA gradient", "GPU array path and rules"),
     ("Reactant GPU primal", "a GPU runner"),
     ("Reactant GPU gradient", "a GPU runner"),
 ]
