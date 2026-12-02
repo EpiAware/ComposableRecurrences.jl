@@ -49,7 +49,9 @@ if SUITE == "cases"
     using .ReactantCases
 elseif SUITE == "registry"
     using ADFixtures: ADFixtures
-    const SCENARIOS = ADFixtures.scenarios(; category = :rules)
+    const SCENARIOS = ADFixtures.scenarios(;
+        category = :rules, dynamic = true
+    )
 end
 
 function problem(suite, name)

@@ -16,7 +16,7 @@ end
 """
     scenarios(;
         with_reference = false, category = :marginal, precision = :all,
-        backend = nothing, slice = nothing
+        backend = nothing, slice = nothing, dynamic = false
     )
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
@@ -34,11 +34,16 @@ since the twin would take the same plain path as its scenario.
 Scenarios the loaded ComposableRecurrences cannot run are left out (see
 `unsupported_scenarios`).
 `slice` keeps one slice of the selection (see `take_slice`).
+Each scenario's function is called with its type known, which is what a
+benchmark times.
+`dynamic = true` reaches it through one dynamic call instead, for the tests
+(see `Dynamic`).
 """
 function scenarios(;
         with_reference::Bool = false, category::Symbol = :marginal,
         precision::Symbol = :all, backend::Union{Nothing, String} = nothing,
-        slice::Union{Nothing, Tuple{Int, Int}} = nothing
+        slice::Union{Nothing, Tuple{Int, Int}} = nothing,
+        dynamic::Bool = false
     )
     category in _CATEGORIES || throw(
         ArgumentError(
@@ -58,7 +63,8 @@ function scenarios(;
         (category === :marginal || !twin) && !(twin && base in plain) &&
             (precision === :all || single == (precision === :single))
     end
-    return map(take_slice(twins, slice)) do (name, f, θ0, _)
+    return map(take_slice(twins, slice)) do (name, direct, θ0, _)
+        f = dynamic ? Dynamic(direct) : direct
         θ = θ0()
         DIT.Scenario{:gradient, :out}(
             f, θ; name, res1 = with_reference ? _reference(f, θ, name) : nothing

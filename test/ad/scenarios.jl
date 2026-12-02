@@ -96,7 +96,9 @@ end
 # central differences, so a wrong reference cannot pass every backend. Each
 # entry is checked to the differences' precision.
 @testitem "ForwardDiff reference against central differences" tags = [:ad, :forwarddiff] setup = [ADHelpers, GradientChecks] begin
-    scens = ADFixtures.scenarios(; with_reference = true, category = :rules)
+    scens = ADFixtures.scenarios(;
+        with_reference = true, category = :rules, dynamic = true
+    )
     @testset "$(s.name)" for s in scens
         @test isempty(differing_entries(s.f, s.x, s.res1; rtol = 1.0e-5))
     end
@@ -107,7 +109,10 @@ end
 # `contributions` method there.
 @testitem "Without a rule: the NoAdjoint wrapper's own calls" tags = [:ad, :forwarddiff, :reversediff, :reversediff_compiled, :enzyme, :enzyme_forward, :mooncake, :mooncake_forward] setup = [ADHelpers, GradientChecks, JobBackends] begin
     twins = ("NoAdjoint Recurrence renewal", "NoAdjoint Convolution lag contributions")
-    scens = filter(s -> s.name in twins, ADFixtures.scenarios(; with_reference = true))
+    scens = filter(
+        s -> s.name in twins,
+        ADFixtures.scenarios(; with_reference = true, dynamic = true)
+    )
     @test length(scens) == length(twins)
     names = job_backends(
         :forwarddiff => "ForwardDiff",
@@ -124,6 +129,48 @@ end
     )
     @testset "$(s.name) on $(nameof(typeof(b))), entry by entry" for s in scens, b in backends
         @test all(g -> entrywise(g, s.res1; rtol), gradients(s, b))
+    end
+end
+
+# A benchmark times a scenario's own function. Reached through the tests'
+# dynamic call, a backend pays a run-time lookup of a microsecond or more,
+# so the timing code refuses such a function and the registry hands one
+# out only when asked.
+@testitem "Benchmarks call each scenario and matrix case directly" tags = [:ad, :forwarddiff] begin
+    using ADFixtures
+    using ADFixtures: MatrixCases, has_barrier, direct_call
+    direct = ADFixtures.scenarios()
+    dynamic = ADFixtures.scenarios(; dynamic = true)
+    @test [s.name for s in direct] == [s.name for s in dynamic]
+    @test !any(s -> has_barrier(s.f), direct)
+    @test all(s -> has_barrier(s.f), dynamic)
+    # A direct call is inferred, so no dynamic call hides at its top, and
+    # the dynamic one is the same function behind the barrier. Two scenarios
+    # are not inferred by design: one chooses its modifier's type at run
+    # time, and one reads its outputs by name from a record.
+    uninferred = [
+        prefix * name for prefix in ("", "NoAdjoint ") for name in (
+                "Recurrence modifier chosen at run time",
+                "Recurrence pressure and a named trace read from one record",
+            )
+    ]
+    inferred(s) = isconcretetype(Base.promote_op(s.f, typeof(s.x)))
+    @test sort!([s.name for s in direct if !inferred(s)]) == sort!(uninferred)
+    @test all(d -> Base.promote_op(d.f, typeof(d.x)) === Any, dynamic)
+    @test all(((s, d),) -> d.f.f === s.f, zip(direct, dynamic))
+    @test all(s -> direct_call(s.f) === s.f, direct)
+    barrier = first(dynamic).f
+    @test_throws ArgumentError direct_call(barrier)
+    # A function that holds one reaches it too.
+    @test_throws ArgumentError direct_call(abs ∘ barrier)
+    @test_throws ArgumentError direct_call(Base.Fix1(map, barrier))
+    @test_throws ArgumentError direct_call(Base.Fix1(map, (abs, barrier)))
+    @test_throws ArgumentError direct_call(Base.Fix2(map, (; f = barrier)))
+    for c in MatrixCases.CASES, z in MatrixCases.sizes(c, "ci")
+        for arm in MatrixCases.arms(c)
+            MatrixCases.available(c, arm) || continue
+            @test !has_barrier(first(MatrixCases.build(c, z, arm)))
+        end
     end
 end
 
@@ -191,8 +238,13 @@ end
     # A list may name a backend these jobs do not load, as Reactant.
     backends = ADFixtures.backend_names()
     @test Set(ADFixtures.broken_scenario_names()) ⊆ names
-    for lists in (ADFixtures.backend_broken_scenarios(), ADFixtures.backend_plain_scenarios())
-        for (backend, entries) in lists
+    lists = (
+        ADFixtures.backend_broken_scenarios(),
+        ADFixtures.backend_plain_scenarios(),
+        ADFixtures.direct_compile_failures(),
+    )
+    for list in lists
+        for (backend, entries) in list
             @test backend in backends
             @test entries ⊆ names
         end
