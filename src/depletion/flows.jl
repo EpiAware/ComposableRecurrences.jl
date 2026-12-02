@@ -35,10 +35,13 @@ CR.Flow(1 => 0, 1.5; form = CR.Share(; bounded = false)).form
 (ComposableRecurrences.Share(), ComposableRecurrences.Share(bounded = false))
 ```
 """
-struct Share{B} end
-Share(; bounded::Bool = true) = Share{bounded}()
-function Base.show(io::IO, ::Share{B}) where {B}
-    print(io, Share, B ? "()" : "(bounded = false)")
+struct Share
+    "Whether a flow checks that its share lies between 0 and 1."
+    bounded::Bool
+end
+Share(; bounded::Bool = true) = Share(bounded)
+function Base.show(io::IO, s::Share)
+    print(io, Share, s.bounded ? "()" : "(bounded = false)")
     return nothing
 end
 
@@ -229,7 +232,7 @@ struct Flow{D, F <: _FlowForm, E, P, G, N}
 end
 
 _bounded(form) = false
-_bounded(::Share{B}) where {B} = B
+_bounded(form::Share) = form.bounded
 
 # Literal ends, as in `Flow(:S => :V, r)`, reach the type by constant
 # propagation, so a `Depletion` of such flows infers.
@@ -468,7 +471,7 @@ const _CountLike = Union{_Count, _SplitFlow}
 # The hazard rate and share of a flow, zero for another form.
 _rate(f::Flow{<:Any, _FlowHazard}, g, t) = param(f.demand, g, t)
 _rate(f::Flow, g, t) = false
-_share(f::Flow{<:Any, <:Share}, g, t) = param(f.demand, g, t)
+_share(f::Flow{<:Any, Share}, g, t) = param(f.demand, g, t)
 _share(f::Flow, g, t) = false
 
 # Sum `h(f, g, t)` over the flows out of pool `i`.
@@ -956,7 +959,7 @@ function _amount_rate_back!(
     add_param!(cotangent(f̄, :demand), f.demand, r̄, g, t)
     return nothing
 end
-function _amount_rate_back!(f::Flow{<:Any, <:Share}, f̄, q, x, L, H, B, ȳ, g, t)
+function _amount_rate_back!(f::Flow{<:Any, Share}, f̄, q, x, L, H, B, ȳ, g, t)
     i = _from(f)
     add_param!(cotangent(f̄, :demand), f.demand, x[i] * (q - ȳ[i]), g, t)
     return nothing
@@ -1127,7 +1130,7 @@ function _rate_bar(x, E, gH, H, B, āto, ȳ)
     return x * (gH * āto + _leave_slope(H, E, gH) * B - E * ȳ)
 end
 _rate_bar(x, E, w::_Moved, H, B, āto, ȳ) = x * E * (āto - ȳ)
-function _rate_back!(f::Flow{<:Any, <:Share}, f̄, x, L, H, B, ȳ, ā, g, t)
+function _rate_back!(f::Flow{<:Any, Share}, f̄, x, L, H, B, ȳ, ā, g, t)
     i = _from(f)
     āto = _to(f) > 0 ? ā[_to(f)] : zero(eltype(ā))
     add_param!(cotangent(f̄, :demand), f.demand, x[i] * (āto - ȳ[i]), g, t)
