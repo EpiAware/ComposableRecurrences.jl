@@ -86,6 +86,7 @@ const MATHS_FIRST_PAGES = (
     "docs/src/getting-started/tutorials/forecasting.jl",
     "docs/src/getting-started/tutorials/imported-cases.jl",
     "docs/src/getting-started/tutorials/latent-processes.jl",
+    "docs/src/getting-started/tutorials/nowcasting.jl",
     "docs/src/getting-started/tutorials/occupancy.jl",
     "docs/src/getting-started/tutorials/renewal-then-delay.jl",
     "docs/src/getting-started/tutorials/reproduction-number.jl",
