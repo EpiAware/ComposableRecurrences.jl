@@ -59,8 +59,7 @@ The reverse pass, for the cotangent ``\bar u`` of a value read, is
 ```
 
 with the partial derivatives in closed form for `+`, `-`, `*` and `/` in a
-kernel, and otherwise from one local forward-mode derivative of `f`, which
-needs the dual-number extension loaded.
+kernel, and otherwise from one local forward-mode derivative of `f`.
 Values captured inside `f` (a closure, or a callable struct with float
 fields) are not arguments: an operator with such a map is differentiated by
 the AD backend instead, so they keep their gradients.

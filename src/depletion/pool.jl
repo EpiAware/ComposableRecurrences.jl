@@ -1069,7 +1069,7 @@ function _add_weights!(w̄s, ws::Tuple, vals, g, t)
 end
 
 # A `Depletion` uses its own pullback when each draw's form is a pure step
-# the rule takes, or has a `pullback!` (see `_form_pullback`).
+# the rule takes (see `_form_adjoint`).
 uses_adjoint(m::Depletion, ::Step) = _forms_adjoint(m.pieces)
 _forms_adjoint(::Tuple{}) = true
 function _forms_adjoint(ps::Tuple)
