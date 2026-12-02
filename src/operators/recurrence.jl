@@ -253,6 +253,8 @@ The buffer depth is the number of kernel weights, or the furthest any
 part reads back if that is more.
 `history` holds the last ``D`` outputs, `states` each modifier's state and
 `t` the time of the next step, ``t_1 + 1``.
+`widths` holds each modifier's number of values per group, the strata
+[`ComposableRecurrences.select`](@ref) keeps together.
 A call with `state` continues exactly as one call over both ranges would
 ([History and state](@ref explanation-history-state)).
 
