@@ -37,6 +37,8 @@ import pattern and a spill.
 # Arguments
 - `groups`: a vector of index ranges or vectors, one per group,
   partitioning the strata; a group may be empty, as `Int[]` or `3:2`.
+  They are stored flat, in the fields `strata` (each group's strata in
+  turn) and `offsets` (where each group starts).
 - `total`: each group's total.
 
 # Keyword Arguments
