@@ -1081,7 +1081,6 @@ end
 # Routes add their couplings.
 _kernel_adjoint(kernel) = true
 _no_adjoint_kernel(kernel) = ()
-_kernel_couplings(kernel) = ()
 
 # `:pullback` (a pure step, or its own `pullback!`), `:linear` (declared
 # linear) or `:none`, which includes a `Derived` map with float fields.

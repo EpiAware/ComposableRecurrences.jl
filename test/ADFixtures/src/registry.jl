@@ -3396,11 +3396,9 @@ _REQUIRES["Recurrence pointwise modifier with an Init without a pullback"] =
     (:_init_strata_back!,)
 _REQUIRES["Recurrence per-stratum modifier without a pullback"] = (:_EntryParam,)
 _REQUIRES["Recurrence blockwise modifier without a pullback"] = (:_block_local_back,)
-# The rule took routes whose couplings have no pullback once they came with
-# a local derivative.
-let name = "Recurrence routes with a user coupling without a pullback"
-    _REQUIRES[name] = (:_Routes, :_kernel_couplings)
-end
+# Routes whose couplings have no pullback take the rule wherever routes exist.
+_REQUIRES["Recurrence routes with a user coupling without a pullback"] =
+    (:_Routes,)
 let name = "Recurrence modifier without a pullback, parameter from change points"
     _REQUIRES[name] = (:_Piecewise,)
 end
