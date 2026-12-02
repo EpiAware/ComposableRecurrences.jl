@@ -550,6 +550,20 @@ end
         ones(2, 5); history = ones(2, 2)
     )
     @test_throws "lives on a device" Convolution(g)(ones(5))
+    # A call on host arrays alone passes the check, and so does a type
+    # that holds itself or a field of abstract type.
+    host = Recurrence([0.5, 0.5]; modifiers = (Depletion(50.0),))
+    @test host(ones(2, 5); history = ones(2, 2)) isa Matrix{Float64}
+    ext = Base.get_extension(
+        ComposableRecurrences, :ComposableRecurrencesGPUArraysExt
+    )
+    mutable struct Node
+        next::Node
+        x::Any
+        Node() = new()
+    end
+    @test !ext._device_type(Tuple{Node, Vector{Float64}})
+    @test ext._device_type(Tuple{Node, typeof(g)})
     ks = [[0.5, 0.5], [1.0], [0.25, 0.75]]
     @test_throws ArgumentError Convolution(TimeVarying(ks, Primary()))(JLArray(ones(3)))
     @test_throws ArgumentError Recurrence(TimeVarying(ks))(
