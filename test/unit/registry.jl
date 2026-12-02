@@ -11,6 +11,10 @@
 # device jobs do (`test/device/registry.jl`).
 
 @testsnippet RegistryChecks begin
+    # The registry is a package of its own beside the tests, shared with the
+    # AD jobs and the benchmarks, and is found by its path.
+    fixtures = joinpath(@__DIR__, "..", "ADFixtures")
+    fixtures in LOAD_PATH || push!(LOAD_PATH, fixtures)
     using ADFixtures: ADFixtures
     using ComposableRecurrences
     using JLArrays: JLArrays, JLArray, JLSparseMatrixCSC, JLSparseMatrixCSR
