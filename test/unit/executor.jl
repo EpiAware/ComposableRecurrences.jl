@@ -62,7 +62,7 @@ end
         p = zeros(Tp, S)
         CR.each!(window_dot!, CR.Serial(), S, S * L, p, g, H, 2, L)
         pd, gd, Hd = JLArray(zeros(Tp, S)), JLArray(g), JLArray(H)
-        ex = CR.Device(KernelAbstractions.get_backend(pd))
+        ex = CR.Parallel(KernelAbstractions.get_backend(pd))
         CR.each!(window_dot!, ex, S, S * L, pd, gd, Hd, 2, L)
         @test Array(pd) == p
         # A strata-first buffer seen through a time-first permuted view.
@@ -71,21 +71,21 @@ end
         CR.each!(window_dot!, ex, S, S * L, pd, gd, Hp, 2, L)
         @test Array(pd) == p
     end
-    @test CR.each!(window_dot!, CR.Device(nothing), 0, 0) === nothing
+    @test CR.each!(window_dot!, CR.Parallel(nothing), 0, 0) === nothing
 end
 
 @testitem "Device: arrays on a device select it" tags = [:threads] begin
     using ComposableRecurrences, JLArrays, KernelAbstractions
     const CR = ComposableRecurrences
     x = JLArray(rand(3))
-    @test CR._resolve(CR.Serial(), x) == CR.Device(KernelAbstractions.get_backend(x))
+    @test CR._resolve(CR.Serial(), x) == CR.Parallel(KernelAbstractions.get_backend(x))
     @test CR._resolve(CR.Serial(), rand(3)) === CR.Serial()
     ex = CR.Threaded()
-    @test CR._resolve(ex, x) == CR.Device(KernelAbstractions.get_backend(x))
+    @test CR._resolve(ex, x) == CR.Parallel(KernelAbstractions.get_backend(x))
     @test CR._resolve(ex, rand(3)) === ex
 end
 
-@testitem "Parallel: its fields, Device as the same type, and loops below min_work" setup = [ExecutorBodies] begin
+@testitem "Parallel: its fields and loops below min_work" setup = [ExecutorBodies] begin
     using ComposableRecurrences, JLArrays, KernelAbstractions
     using Base.ScopedValues: with
     const CR = ComposableRecurrences
@@ -95,12 +95,6 @@ end
     @test ex.min_work == 0
     @test CR.Parallel(b; min_work = 10).min_work == 10
     @test_throws ArgumentError CR.Parallel(b; min_work = -1)
-    # `Device` is the type itself, so code that dispatches on it still runs.
-    @test CR.Device(b) isa CR.Parallel
-    @test CR.Device{typeof(b)} === CR.Parallel{typeof(b)}
-    on_device(::CR.Device) = true
-    on_device(::Any) = false
-    @test on_device(ex)
 
     # A body that pushes to a host vector cannot run as a kernel, so it runs
     # in order on the calling task below `min_work`.
@@ -404,7 +398,7 @@ end
     end
     # The device executor set explicitly, through the dynamic loop path.
     Rd, seedd = JLArray(R), JLArray(seed)
-    ex = CR.Device(KernelAbstractions.get_backend(Rd))
+    ex = CR.Parallel(KernelAbstractions.get_backend(Rd))
     rd = Recurrence(gd)
     @test Array(with(() -> rd(Rd; history = seedd), CR.EXECUTOR => ex)) ≈
         Recurrence(g)(R; history = seed)

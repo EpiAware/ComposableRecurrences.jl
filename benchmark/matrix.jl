@@ -81,7 +81,7 @@ const REACTANT_PROJECT = normpath(joinpath(@__DIR__, "..", "test", "reactant"))
 # Targets not run yet, with what they wait for. CPU threaded runs are not
 # listed: every target runs under `Threaded()` with `--executor=threaded`.
 const PENDING_TARGETS = [
-    ("KA CPU primal", "a `--executor=device` option for `Device`"),
+    ("KA CPU primal", "a `--executor=device` option for `Parallel`"),
     ("CUDA primal", "GPU array path (#14)"),
     ("CUDA gradient", "GPU array path and rules (#14)"),
     ("Reactant GPU primal", "a GPU runner"),

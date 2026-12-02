@@ -318,7 +318,7 @@
 4.3	4	Pairwise routes: modifiers, add, resume and Float32
 2.6	8	Pairwise routes: the rule needs each route coupling's adjoint
 2.7	6	Pairwise: a delay distribution per pair
-0.7	13	Parallel: its fields, Device as the same type, and loops below min_work
+0.7	13	Parallel: its fields and loops below min_work
 4.1	18	Parity: a user copy of the hazard depletion runs as the built-in
 3.0	8	Parity: the rule gives the user copy the built-in's cotangents
 9.3	4	Parity: the user copy runs on a device array as the built-in

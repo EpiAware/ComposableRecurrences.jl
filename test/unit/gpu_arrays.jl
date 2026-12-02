@@ -402,11 +402,11 @@ end
 # A run in Float32 stays in Float32: every array is Float32 and each scalar
 # parameter is built in Float32, so a Float64 inside the package would
 # promote the output. Every case runs once on the host and once on the
-# device, there under an explicit `Device` executor whose launches are
+# device, there under an explicit `Parallel` executor whose launches are
 # recorded, so the one device run checks the values, the element type and
 # the kernel arguments. The registry items run the device in Float64
 # (`test/unit/registry.jl`). The default executor, which a device array
-# resolves to the same `Device`, runs three representative cases: an
+# resolves to the same `Parallel`, runs three representative cases: an
 # operator with a dense coupling, a convolution with strata, and a chain of
 # modifiers.
 @testitem "Every GPU case in Float32 returns Float32 on the host and on JLArrays, there with plain kernel arguments" tags = [:threads] setup = [GPUCases] begin
@@ -454,9 +454,9 @@ end
                 @test y isa Array{Float32}
                 @test y ≈ reference rtol = 1.0e-4
             end
-            @testset "Device executor, plain kernel arguments" begin
+            @testset "Parallel executor, plain kernel arguments" begin
                 b = Recording(jl, Any[])
-                y = with(CR.EXECUTOR => CR.Device(b)) do
+                y = with(CR.EXECUTOR => CR.Parallel(b)) do
                     GPUCases.at(f, device, Float32)
                 end
                 @test y isa JLArray{Float32}
@@ -795,7 +795,7 @@ end
     for (name, k) in kernels
         @testset "$name" begin
             empty!(launches)
-            y = with(CR.EXECUTOR => CR.Device(RecordingBackend())) do
+            y = with(CR.EXECUTOR => CR.Parallel(RecordingBackend())) do
                 CR.Convolution(adapt(JLArray, k))(JLArray(x))
             end
             @test S * T in launches
