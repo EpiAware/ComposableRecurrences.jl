@@ -115,12 +115,20 @@ grads.piece.b.x
 
 ## [Closed-form derivatives of maps](@id extending-map-derivatives)
 
-The map of a [`Derived`](@ref ComposableRecurrences.Derived) parameter or a [`Transform`](@ref ComposableRecurrences.Transform) is differentiated one entry at a time, by a local forward-mode derivative that evaluates the map on dual numbers.
-`identity`, `+`, `-`, `*`, `/`, `exp`, `log`, `min` and `max` have closed-form derivatives already, and [LogExpFunctions](@ref extension-log-exp-functions) adds `logistic`, `log1pexp` and `logit`.
+The map of a [`Derived`](@ref ComposableRecurrences.Derived) parameter or a [`Transform`](@ref ComposableRecurrences.Transform) is differentiated one entry at a time.
+Each entry takes a local forward-mode derivative, which evaluates the map on dual numbers.
+The functions `identity`, `+`, `-`, `*`, `/`, `exp`, `log`, `min` and `max` have closed-form derivatives already, and [LogExpFunctions](@ref extension-log-exp-functions) adds `logistic`, `log1pexp` and `logit`.
 A modifier whose map has a closed-form derivative of its own is written as a pure [`step`](@ref ComposableRecurrences.step) with a [`step_pullback`](@ref ComposableRecurrences.step_pullback), in place of a `Transform`.
 
-The example scales each value by a logistic share, ``v' = h v`` with ``h = \operatorname{logistic}(a)``.
-Its partial derivatives are ``\partial v' / \partial v = h`` and ``\partial v' / \partial a = v h (1 - h)``:
+The example scales each value by a logistic share,
+
+```math
+v' = h v, \qquad h = \operatorname{logistic}(a), \qquad
+\frac{\partial v'}{\partial v} = h, \qquad
+\frac{\partial v'}{\partial a} = v h (1 - h),
+```
+
+where ``v`` is the value of a stratum, ``v'`` the value passed on and ``a`` the parameter.
 
 ```@example extending-parameters
 struct LogisticScale{A}
