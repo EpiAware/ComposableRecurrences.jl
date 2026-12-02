@@ -85,8 +85,9 @@ A call's `record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resu
 The call then returns `y` and a field for each marker, always in the order `state`, `pressure`, `trace`.
 The field `pressure` is the pressure of each step, shaped like `y`.
 The field `trace` holds one matrix per modifier that records something, with a column per step.
+A modifier whose state never changes records nothing and is left out.
 Pass the modifiers as a named tuple, as `modifiers = (; pool, imports)`, and `trace` is keyed by those names, as `trace.pool`.
-A part the call does not ask for is not built, and the return type follows from the types of the arguments.
+A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
 
 ```@example operators
 pool = Depletion(100.0)
@@ -135,6 +136,7 @@ An operator returns its outputs and what `record` asks for, and any other interm
 
 Every time-indexed input is read at absolute time ``t``, counted from 1.
 This holds for `gain`, `add`, a convolution's `x` and every [`TimeVarying`](@ref) kernel, coupling or parameter.
+Every time-indexed input must cover `stop`.
 `start` and `stop` choose which times are computed, not how the inputs are read.
 A run over a window of longer time-varying inputs therefore needs no slicing: the inputs are passed whole with `start` and `stop` set.
 A call from `start = 4` reads `gain[4]` at its first step, and the output has `stop - start + 1` entries.
@@ -156,7 +158,10 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 ## [History and state](@id explanation-history-state)
 
 The `history` holds the values before `start`, oldest first.
-The recursion reads only the last ``L`` of them, and zeros stand for any that are missing.
+The recursion reads the last ``D`` of them, with ``D`` at least ``L`` and at least the [`depth`](@ref ComposableRecurrences.depth) of each part, and zeros stand for any that are missing.
+Without a history the run starts from zeros.
+Their strata are those of a strata × time input, or else those of one group of the first modifier whose groups hold more than one value.
+A `Depletion` whose flows move between named pools is such a modifier.
 For a single stratum a number is one value before `start`, so `history = 1.0` is `history = [1.0]`.
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
 
@@ -203,7 +208,8 @@ The two placements give the same run whenever the inputs over the seed times are
 
 A recurrence returns the run alone, from `start` to `stop`.
 With `include_history = true` it returns the seed followed by the run, which is the whole series a later operator should see.
-Each trace then has zero columns over the seed, so it shares the output's times.
+The pressure and each trace then have zero columns over the seed, so they share the output's times, and the returned state is unchanged.
+It needs `history`, not `state`.
 A view passed as the history is differentiable on every backend.
 
 ```@example operators
