@@ -1,6 +1,10 @@
 # == Linear steps ==
 
 # The step keeps no state, so its state stays at the default zeros.
+@doc raw"""
+Return the matrix `A` of the step `v′ = A v` of a modifier `m` declared
+linear, over `S` strata, by stepping each unit vector.
+"""
 function _step_matrix(m, S::Integer)
     nstate(m, S) == S || throw(
         ArgumentError(

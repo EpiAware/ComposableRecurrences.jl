@@ -123,15 +123,19 @@ const _TracedImports = Allocate{
     <:Any, <:_AllocateImports{<:Any, <:Any, <:Any, true},
 }
 
-# An `Allocate` rebuilt from its fields, for the local derivatives and the
-# adjoint tests.
+@doc raw"""
+Return an `Allocate` rebuilt from its fields, for the local derivatives
+and the adjoint tests.
+"""
 function _allocate_flat(strata, offsets, total, imports)
     return Allocate(_Flat(), strata, offsets, total, imports)
 end
 ConstructionBase.constructorof(::Type{<:Allocate}) = _allocate_flat
 
-# A parameter read per group: checked as a parameter, against the number of
-# groups, and not read from the outputs.
+@doc raw"""
+Check a parameter `x` read per group: as a parameter, against the `P`
+groups, and not read from the outputs.
+"""
 function _check_group_param(name, x, P)
     _check_param(name, x)
     _reads_outputs(x) && throw(
@@ -144,6 +148,11 @@ function _check_group_param(name, x, P)
     return nothing
 end
 
+@doc raw"""
+Return the checked imports of an `Allocate` over `P` groups from its
+`imports`, `spill` and `trace_imports` keywords, or `nothing` without
+imports.
+"""
 function _imports(::Nothing, spill, P, traced)
     _traced(traced) && throw(
         ArgumentError("trace_imports needs imports, got imports = nothing")
@@ -175,6 +184,9 @@ function _imports(imports, spill, P, traced)
 end
 # The choice is a `Val`, so the type follows from the type of the keyword
 # and not its value, which an AD backend need not propagate.
+@doc raw"""
+Return whether the `trace_imports` keyword asks for the imports in the trace.
+"""
 _traced(::Val{W}) where {W} = W::Bool
 @noinline function _traced(x)
     throw(
@@ -184,7 +196,10 @@ _traced(::Val{W}) where {W} = W::Bool
     )
 end
 
-# The pattern is a coupling of the strata at the step's time.
+@doc raw"""
+Check that the import pattern `P` is a coupling of the strata at the step's
+time: an `S × S` matrix or a `TimeVarying` of an `S × S × T` array.
+"""
 function _check_pattern(P)
     P isa Union{AbstractMatrix, TimeVarying} || throw(
         ArgumentError(
@@ -225,10 +240,17 @@ end
 # == Groups, state and traits ==
 
 _ngroups(m::Allocate) = length(m.offsets) - 1
+@doc raw"""
+Return the strata of group `p`.
+"""
 _group(m::Allocate, p) = view(m.strata, (m.offsets[p] + 1):m.offsets[p + 1])
 
-# The groups, checked and stored flat. Only integers, so the extensions mark
-# it as carrying no derivative and AD does not trace it.
+# Only integers, so the extensions mark it as carrying no derivative and AD
+# does not trace it.
+@doc raw"""
+Return the `groups`, checked, stored flat as their strata and the offsets
+at which each group starts.
+"""
 function _flat_groups(groups)
     _check_groups(groups)
     strata = Int[k for zs in groups for k in zs]
@@ -236,8 +258,11 @@ function _flat_groups(groups)
     return strata, offsets
 end
 
-# The groups are disjoint vectors of positive indices, some possibly empty;
-# that they cover every stratum is checked once the strata are known.
+@doc raw"""
+Check that the groups are disjoint vectors of positive indices, some
+possibly empty; that they cover every stratum is checked once the strata
+are known.
+"""
 function _check_groups(groups)
     isempty(groups) && throw(
         ArgumentError(
@@ -270,6 +295,9 @@ function _check_groups(groups)
     return nothing
 end
 
+@doc raw"""
+Check that the groups of `m` partition the `S` strata, and return `S`.
+"""
 function _check_partition(m::Allocate, S)
     n = length(m.strata)
     top = maximum(m.strata; init = 0)
@@ -314,9 +342,12 @@ function forward!(
     )
     return nothing
 end
-# Group `p`'s imports, `a (h_k / max(Σh, ε) + (1 - r) u_k / max(Σu, ε))`
-# with `a = T φ` and `r = Σh / max(Σh, ε)`: the pattern's term of the step,
-# and the share of `a` the step gave the spilled values below the floor.
+@doc raw"""
+Write group `p`'s imports into `imp`,
+`a (h_k / max(Σh, ε) + (1 - r) u_k / max(Σu, ε))` with `a = T φ` and
+`r = Σh / max(Σh, ε)`: the pattern's term of the step, and the share of `a`
+the step gave the spilled values below the floor.
+"""
 function _imports_trace_body!(p, imp, u, h, strata, offsets, total, fraction, t)
     ε = eps(eltype(imp))
     zs = view(strata, (offsets[p] + 1):offsets[p + 1])
@@ -393,10 +424,16 @@ function _check_modifier_strata(m::Allocate, S)
     _check_imports(m.imports, _check_partition(m, S))
     return nothing
 end
+@doc raw"""
+Return the number of state rows per stratum: two with a spill, else one.
+"""
 function _nslots(m::Allocate)
     m.imports === nothing && return 1
     return m.imports.spill === nothing ? 1 : 2
 end
+@doc raw"""
+Check the pattern and the spill of the imports against `S` strata.
+"""
 _check_imports(::Nothing, S) = nothing
 function _check_imports(im::_AllocateImports, S)
     _check_coupling(im.pattern, S)
@@ -418,6 +455,9 @@ function forward!(m::Allocate{<:Any, Nothing}, ::Step, v, s, t)
     return nothing
 end
 
+@doc raw"""
+Scale group `p`'s values in `v` so they sum to its total at time `t`.
+"""
 function _allocate_body!(p, v, strata, offsets, total, t)
     ε = eps(eltype(v))
     zs = view(strata, (offsets[p] + 1):offsets[p + 1])
@@ -446,6 +486,10 @@ function pullback!(grads, m::Allocate{<:Any, Nothing}, ::Step, v, s, t)
     _reduce!(accs)
     return nothing
 end
+@doc raw"""
+Run the pullback of the step without imports for the groups `ps`, into
+`v̄` and the total's cotangent in `acc`.
+"""
 function _allocate_back!(ps, acc, v̄, v, strata, offsets, total, t)
     T̄ = cotangent(_unown(acc), :total)
     ε = eps(eltype(v))
@@ -488,14 +532,20 @@ function forward!(m::Allocate{<:Any, <:_AllocateImports}, ::Step, v, s, t)
     return nothing
 end
 
-# The spilled values `u = M v`, the spill's product written to `u` rather
-# than to `v`.
+@doc raw"""
+Return the spilled values `u = M v`, the spill's product written to `u`
+rather than to `v`, or `v` without a spill.
+"""
 _spill!(::Nothing, u, v, t) = v
 function _spill!(r::Redistribute, u, v, t)
     forward!(r.M, Pressure(), u, v, t)
     return u
 end
 
+@doc raw"""
+Set group `p`'s values in `v` to its total shared between the spilled
+values `u` and the pattern `h`.
+"""
 function _import_body!(p, v, u, h, strata, offsets, total, fraction, t)
     ε = eps(eltype(v))
     zs = view(strata, (offsets[p] + 1):offsets[p + 1])
@@ -513,9 +563,12 @@ function _import_body!(p, v, u, h, strata, offsets, total, fraction, t)
     return nothing
 end
 
-# The weights of `u` and `h` in a group's output. A pattern summing to less
-# than the floor places the share `φ r` of the total, with `r = sh / ε`, and
-# the rest goes by `u`; the weights have no branch on the values.
+# The weights have no branch on the values.
+@doc raw"""
+Return the weights of `u` and `h` in a group's output: a pattern summing to
+less than the floor places the share `φ r` of the total, with `r = sh / ε`,
+and the rest goes by `u`.
+"""
 function _import_weights(T, φ, su, sh, ε)
     mh = max(sh, ε)
     return T * (1 - φ * sh / mh) / max(su, ε), T * φ / mh
@@ -535,13 +588,19 @@ function pullback!(
     return _imports_pullback!(_host_imports_back!, grads, m, v, s, t)
 end
 
-# The device entry point, called from the GPUArrays extension's `pullback!`
-# method on device arrays, so the host method names no device code.
+# Called from the GPUArrays extension's `pullback!` method on device arrays,
+# so the host method names no device code.
+@doc raw"""
+Run the pullback of a step with imports on device arrays.
+"""
 function _device_imports_pullback!(grads, m, v, s, t)
     return _imports_pullback!(_device_imports_back!, grads, m, v, s, t)
 end
 
-# The step's pullback, with `groups_back!` the pass over the groups.
+@doc raw"""
+Run the pullback of a step with imports, with `groups_back!` the pass over
+the groups.
+"""
 function _imports_pullback!(groups_back!::F, grads, m, v, s, t) where {F}
     (; pattern, spill) = m.imports
     v̄, s̄ = grads.v, grads.s
@@ -559,6 +618,9 @@ function _imports_pullback!(groups_back!::F, grads, m, v, s, t) where {F}
     return nothing
 end
 
+@doc raw"""
+Run the pass over the groups of the pullback with imports on the host.
+"""
 function _host_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
     (; total, imports) = m
     for p in 1:_ngroups(m)
@@ -568,8 +630,10 @@ function _host_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
     return nothing
 end
 
-# Group `p`'s pullback over its strata `zs`, which no other group writes,
-# with the floor `ε` of the state's element type.
+@doc raw"""
+Run group `p`'s pullback over its strata `zs`, which no other group
+writes, with the floor `ε` of the state's element type.
+"""
 @inline function _import_back!(
         T̄, φ̄, total, fraction, v̄, h̄, u, h, zs, p, t, ε
     )
@@ -601,9 +665,12 @@ end
     end
     return nothing
 end
-# On a device each group's pullback is one index of a kernel. Groups that
-# share the total's or the fraction's cotangent, such as a scalar's, add
-# into stacked copies of it; a per-group one is written by its group alone.
+@doc raw"""
+Run the pass over the groups of the pullback with imports on a device, each
+group's pullback one index of a kernel: groups that share the total's or the
+fraction's cotangent, such as a scalar's, add into stacked copies of it, and
+a per-group one is written by its group alone.
+"""
 function _device_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
     G = _ngroups(m)
     strata, offsets = _like(v̄, m.strata), _like(v̄, m.offsets)
@@ -619,6 +686,9 @@ function _device_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
     _reduce!(accs)
     return nothing
 end
+@doc raw"""
+Run `_import_back!` for the groups `ps`, into the accumulators `acc`.
+"""
 function _imports_back_blocks!(
         ps, acc, total, fraction, v̄, h̄, u, h, strata, offsets, t, ε
     )
@@ -630,8 +700,10 @@ function _imports_back_blocks!(
     return nothing
 end
 
-# A step's `u` and `h`: read from the state after the step when the reverse
-# pass recorded it, else computed again from its input `v`.
+@doc raw"""
+Return a step's `u` and `h`: read from the state after the step when the
+reverse pass recorded it, else computed again from its input `v`.
+"""
 function _spilled_and_pattern(::Nothing, spill, pattern, v, t)
     S = length(v)
     buf = similar(v, 2S)
@@ -646,22 +718,29 @@ function _spilled_and_pattern(after, spill, pattern, v, t)
     return u, view(after, (length(after) - S + 1):length(after))
 end
 
-# The kept state after the step in a trace pullback's `grads`, or `nothing`
-# when its path keeps none: settled from the field names, so it folds
-# however the call is inferred.
+@doc raw"""
+Return the kept state after the step in a trace pullback's `grads`, or
+`nothing` when its path keeps none: settled from the field names, so it
+folds however the call is inferred.
+"""
 _kept_after(g::NamedTuple{N}) where {N} = _kept_after(Val(:after in N), g)
 _kept_after(::Val{true}, g) = g.after
 _kept_after(::Val{false}, g) = nothing
 
-# The field `name` of `x`, or `nothing` when it has none: settled from the
-# type, so the branch compiles away.
+@doc raw"""
+Return the field `name` of `x`, or `nothing` when it has none: settled
+from the type, so the branch compiles away.
+"""
 @inline function _field(x, name)
     return hasfield(typeof(x), name) ? getfield(x, name) : nothing
 end
 
-# The pattern's pullback: its cotangent `h̄` to the input's, `v̄ += Pᵀ h̄`,
-# and to the pattern. With a column `hb` of the per-pass buffer, the
-# pattern's cotangent is left to `_finish_pass!`, one product for every step.
+@doc raw"""
+Run the pattern's pullback: its cotangent `h̄` to the input's,
+`v̄ += Pᵀ h̄`, and to the pattern; with a column `hb` of the per-pass buffer,
+the pattern's cotangent is left to `_finish_pass!`, one product for every
+step.
+"""
 function _pattern_back!(P, P̄, h̄, v̄, v, t, ::Nothing)
     pullback!((; piece = P̄, q = h̄, p = v̄), P, Pressure(), h̄, v, t)
     return nothing
@@ -691,16 +770,28 @@ function _pass_buffer(
     hb === nothing && vc === nothing && return nothing
     return (; hb, vc)
 end
+@doc raw"""
+Return whether the pullback of a pattern `P` with mirror `P̄` is batched
+over the pass: both dense matrices.
+"""
 _batches(P, P̄) = false
 _batches(P::Matrix, P̄) = _array_mirror(P̄) isa Matrix
 # A spill on device arrays is checked as a `Redistribute` is.
 function _device_moves(m::Allocate{<:Any, <:_AllocateImports})
     return _device_moves(m.imports.spill)
 end
+@doc raw"""
+Return whether the pullback of the spill's movement matrix, with the
+spill's mirror `r̄`, is batched over the pass.
+"""
 _batches_spill(spill, r̄) = false
 _batches_spill(r::Redistribute, r̄) = _batches(r.M, cotangent(r̄, :M))
 # Every step's pullback writes its column before `_finish_pass!` reads
 # any, so the buffer starts unset.
+@doc raw"""
+Return a buffer with a column for each of the `T` steps, after checking
+that the mirror `P̄` of `P` is dense.
+"""
 function _batch_columns(H, ::Type{Tp}, P, P̄, S, T) where {Tp}
     _check_dense(_array_mirror(P̄), P)
     return similar(H, Tp, S, T)
@@ -724,6 +815,10 @@ function _finish_pass!(
     return nothing
 end
 
+@doc raw"""
+Send the spilled values' cotangent back through the spill's product, when
+there is a spill.
+"""
 _spill_back!(::Nothing, r̄, v̄, s̄, v, t, vc, pass) = nothing
 # The spilled values' state cotangent joins theirs, then they go back
 # through the spill's product: `v̄ = Mᵀ ū` and `M̄ += ū vᵀ`.

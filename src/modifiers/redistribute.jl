@@ -83,6 +83,10 @@ function ConstructionBase.constructorof(::Type{<:Redistribute{L}}) where {L}
     return Redistribute{L}
 end
 
+@doc raw"""
+Check that the movement `M` is a square matrix, or a `TimeVarying` of an
+`S × S × T` array.
+"""
 function _check_movement_shape(M::AbstractMatrix)
     size(M, 1) == size(M, 2) || throw(
         DimensionMismatch("M is $(size(M)), expected a square matrix")
@@ -106,6 +110,10 @@ function _check_movement_shape(M)
 end
 
 # The docstring of `Redistribute` gives the maths.
+@doc raw"""
+Return the movement of kernel `K` and intensity `ε`: a matrix for one
+intensity or one per origin, and otherwise a `TimeVarying` `_Movement`.
+"""
 function _kernel_movement(K::AbstractMatrix, ε::Union{Real, AbstractVector})
     return _movement(K, _origins(ε))
 end
@@ -131,8 +139,15 @@ function _kernel_movement(K, ε)
         )
     )
 end
+@doc raw"""
+Return the intensity `ε` as one value, or as a row with one per origin.
+"""
 _origins(ε::Real) = ε
 _origins(ε::AbstractVector) = permutedims(ε)
+@doc raw"""
+Return the movement matrix `I ∘ (1 − o ∘ E) + K ∘ E` of kernel `K` and
+intensities `E`, with `o` the column sums of `K`.
+"""
 function _movement(K, E)
     size(K, 1) == size(K, 2) || throw(
         DimensionMismatch("K is $(size(K)), expected a square matrix")
@@ -140,8 +155,12 @@ function _movement(K, E)
     o = sum(K; dims = 1)
     return (axes(K, 1) .== permutedims(axes(K, 2))) .* (1 .- o .* E) .+ K .* E
 end
-# Returned for one intensity when `Ē` is `nothing`. A row of one entry is
-# broadcast over every origin, so it gathers every origin's cotangent.
+@doc raw"""
+Add the pullback of `_movement` for the cotangent `M̄` into `K̄` and `Ē`, and
+return the cotangent of one intensity when `Ē` is `nothing`; a row of one
+entry is broadcast over every origin, so it gathers every origin's
+cotangent.
+"""
 function _movement_back!(K̄, Ē, M̄, K, E)
     e = zero(eltype(M̄))
     for q in axes(K, 2)
@@ -159,8 +178,14 @@ function _movement_back!(K̄, Ē, M̄, K, E)
     end
     return e
 end
+@doc raw"""
+Return origin `q`'s intensity in `E`.
+"""
 _origin_at(E::Real, q) = E
 _origin_at(E::AbstractMatrix, q) = E[1, _origin_column(E, q)]
+@doc raw"""
+Return the column of the row `E` that holds origin `q`'s intensity.
+"""
 _origin_column(E, q) = size(E, 2) == 1 ? 1 : q
 
 # Columns sum to one by construction. A struct, not an array, so the rules
@@ -174,8 +199,11 @@ struct _Movement{KT <: AbstractMatrix, ET}
         return new{KT, ET}(K, E)
     end
 end
-# The intensity is an origins × time matrix, or a parameter read at each
-# origin and time (its strata are checked where the run's are known).
+@doc raw"""
+Check that kernel `K` is square and that an intensity matrix `E` is
+origins × time; a parameter intensity's strata are checked where the run's
+are known.
+"""
 @noinline function _check_movement_sizes(K, E::AbstractMatrix)
     size(K, 1) == size(K, 2) == size(E, 1) || throw(
         DimensionMismatch(
@@ -190,17 +218,33 @@ end
     )
     return nothing
 end
+@doc raw"""
+Return the intensity `E` of origin `q` at time `t`.
+"""
 _intensity(E::AbstractMatrix, q, t) = E[q, t]
 _intensity(E, q, t) = param(E, q, t)
+@doc raw"""
+Add `x` into the intensity's mirror `Ē` at origin `q` and time `t`.
+"""
 _add_intensity!(Ē, E::AbstractMatrix, x, q, t) = add_cotangent!(Ē, x, q, t)
 _add_intensity!(Ē, E, x, q, t) = add_param!(Ē, E, x, q, t)
+@doc raw"""
+Check that an intensity matrix `E` has a column for time `t`.
+"""
 _check_time(E::AbstractMatrix, t) = checkbounds(E, :, t)
 _check_time(E, t) = nothing
+@doc raw"""
+Return the number of times an intensity matrix `E` covers, or 1 for a
+parameter.
+"""
 _ntimes(E::AbstractMatrix) = size(E, 2)
 _ntimes(E) = 1
 Base.size(m::_Movement) = (size(m.K, 1), size(m.K, 2), _ntimes(m.E))
 Base.size(m::_Movement, d::Integer) = size(m)[d]
 Base.ndims(::_Movement) = 3
+@doc raw"""
+Return the sum of column `b` of `K`.
+"""
 function _colsum(K, b)
     o = zero(eltype(K))
     for a in axes(K, 1)
@@ -226,9 +270,12 @@ end
 _check_leaf(name, ::TimeVarying{Secondary, <:_Movement}, ::Nothing) = nothing
 _check_coupling_shape(::TimeVarying{Secondary, <:_Movement}) = nothing
 _check_columns(::_Movement, leak) = nothing
-# With one stratum a movement of a kernel and an intensity is the identity
-# whatever their values (`1 − ε o + K ε` with `o = K`), so nothing moves and
-# neither has a gradient: the step passes the value on with no arrivals.
+@doc raw"""
+Return whether movement `M` moves nothing: with one stratum a movement of a
+kernel and an intensity is the identity whatever their values
+(`1 − ε o + K ε` with `o = K`), so neither has a gradient and the step
+passes the value on with no arrivals.
+"""
 _stays(M) = false
 _stays(M::TimeVarying{<:Any, <:_Movement}) = size(M.x.K, 1) == 1
 
@@ -278,8 +325,10 @@ function pullback!(
     return nothing
 end
 
-# Entry `(a, b)` at `t` of the mirror of a movement's array: through `K`,
-# `E` and, on the diagonal, the column sum of `K`.
+@doc raw"""
+Add `x` into entry `(a, b)` at `t` of the mirror `X̄` of a movement's array:
+through `K`, `E` and, on the diagonal, the column sum of `K`.
+"""
 _add_movement_entry!(::Nothing, X::_Movement, x, a, b, t) = nothing
 function _add_movement_entry!(X̄, X::_Movement, x, a, b, t)
     e = _intensity(X.E, b, t)
@@ -329,14 +378,20 @@ function forward!(
     return nothing
 end
 
-# On a device a thread per destination sums its arrivals into `s`, then a
-# second kernel updates `v`, as every arrival reads the old `v`.
+@doc raw"""
+Step the movement on a device: a thread per destination sums its arrivals
+into `s`, then a second kernel updates `v`, as every arrival reads the old
+`v`.
+"""
 function _device_movement_step!(K, E::AbstractMatrix, v, s, t)
     S = length(v)
     _each!(_movement_arrivals!, Serial(), v, S, typemax(Int), s, K, E, v, t)
     _each!(_movement_keep!, Serial(), v, S, typemax(Int), v, s, K, E, t)
     return nothing
 end
+@doc raw"""
+Write into `s[a]` what destination `a` receives from the other origins.
+"""
 function _movement_arrivals!(a, s, K, E, v, t)
     acc = zero(eltype(s))
     @inbounds for b in axes(K, 2)
@@ -346,6 +401,10 @@ function _movement_arrivals!(a, s, K, E, v, t)
     @inbounds s[a] = acc
     return nothing
 end
+@doc raw"""
+Set `v[a]` to the share of `v[a]` that destination `a` keeps plus its
+arrivals `s[a]`.
+"""
 function _movement_keep!(a, v, s, K, E, t)
     e = _intensity(E, a, t)
     @inbounds v[a] = (1 - e * _colsum(K, a)) * v[a] + K[a, a] * (e * v[a]) +
@@ -363,6 +422,9 @@ function _device_movement_step!(K, E, v, s, t)
     _each!(_movement_keep!, Serial(), v, S, typemax(Int), v, s, K, e)
     return nothing
 end
+@doc raw"""
+Write origin `b`'s intensity at time `t` into `e[b]`.
+"""
 function _movement_intensity!(b, e, E, t)
     @inbounds e[b] = _intensity(E, b, t)
     return nothing
@@ -391,19 +453,27 @@ function _check_modifier_strata(m::Redistribute{L}, S) where {L}
     _check_intensity_strata(m.M, S)
     return nothing
 end
+@doc raw"""
+Check the parameter intensity of a movement `M` against `S` strata.
+"""
 _check_intensity_strata(M, S) = nothing
 function _check_intensity_strata(M::TimeVarying{<:Any, <:_Movement}, S)
     E = M.x.E
     E isa AbstractMatrix || _check_param_strata(:ε, E, S)
     return nothing
 end
-# A step on device arrays reads the moves' entries in kernels, which a
-# sparse matrix cannot give. Checked with the other inputs, before a fresh or
-# a resumed run.
+# Checked with the other inputs, before a fresh or a resumed run.
+@doc raw"""
+Check, when the history `h` is on a device, that no modifier's moves are a
+sparse matrix, as a step there reads the moves' entries in kernels.
+"""
 function _check_device_moves(h, modifiers)
     _on_gpu(h) && foreach(_device_moves, modifiers)
     return nothing
 end
+@doc raw"""
+Throw for a sparse matrix among the moves of `x`, which a device cannot read.
+"""
 _device_moves(x) = nothing
 _device_moves(m::Redistribute) = _device_moves(m.M)
 function _device_moves(M::TimeVarying{<:Any, <:_Movement})
@@ -412,6 +482,9 @@ function _device_moves(M::TimeVarying{<:Any, <:_Movement})
     return nothing
 end
 _device_moves(M::AbstractSparseMatrix) = _device_moves_error(M)
+@doc raw"""
+Throw the error for a sparse matrix `M` of moves on a device.
+"""
 @noinline function _device_moves_error(M)
     throw(
         ArgumentError(
@@ -420,8 +493,14 @@ _device_moves(M::AbstractSparseMatrix) = _device_moves_error(M)
         )
     )
 end
+@doc raw"""
+Return the array of the movement `M`, unwrapping a `TimeVarying`.
+"""
 _movement_array(M::AbstractMatrix) = M
 _movement_array(M::TimeVarying) = M.x
+@doc raw"""
+Check that every column of `A` sums to one, or to at most one when `leak`.
+"""
 function _check_columns(A, leak)
     tol = sqrt(eps(float(_primal_type(eltype(A)))))
     lo, hi = _column_sum_range(A)
@@ -429,6 +508,10 @@ function _check_columns(A, leak)
     ok || _columns_error(leak, lo, hi)
     return nothing
 end
+@doc raw"""
+Throw the error for column sums ranging over `(lo, hi)`, which should be
+one, or at most one when `leak`.
+"""
 @noinline function _columns_error(leak, lo, hi)
     hint = leak ? "" : " (or pass leak = true for columns that lose a share)"
     throw(
@@ -438,9 +521,11 @@ end
         )
     )
 end
-# The smallest and largest column sums over every column (and time), but
-# for any NaN sum, which passes (see `_meets`): one pass over a host
-# array, a reduction elsewhere. Where every sum is NaN the range is one.
+@doc raw"""
+Return the smallest and largest column sums over every column (and time),
+but for any NaN sum, which passes (see `_meets`): one pass over a host
+array, a reduction elsewhere; where every sum is NaN the range is one.
+"""
 _column_sum_range(A) = _range_but_nan(sum(A; dims = 1))
 # A `Diagonal`'s column sums are its diagonal, read without indexing it.
 _column_sum_range(A::Diagonal) = _range_but_nan(A.diag)
@@ -456,13 +541,23 @@ function _column_sum_range(A::Array)
     return _nan_free_range(lo, hi)
 end
 # The closures capture values, not a type, so a device kernel takes them.
+@doc raw"""
+Return the smallest and largest entries of `s` but for any NaN, or
+`(1, 1)` when every entry is NaN.
+"""
 function _range_but_nan(s)
     inf = float(eltype(s))(Inf)
     lo = mapreduce(x -> _unless_nan(x, inf), min, s)
     hi = mapreduce(x -> _unless_nan(x, -inf), max, s)
     return _nan_free_range(lo, hi)
 end
+@doc raw"""
+Return `x` as the type of `y`, or `y` when `x` is NaN.
+"""
 _unless_nan(x, y) = isnan(x) ? y : oftype(y, x)
+@doc raw"""
+Return `(lo, hi)`, or a range of one when no entry set them.
+"""
 _nan_free_range(lo, hi) = lo > hi ? (one(lo), one(hi)) : (lo, hi)
 
 # The product `s = M v`, then each stratum keeps its own share and the
@@ -474,12 +569,19 @@ function forward!(m::Redistribute, ::Step, v, s, t)
     _each!(_redistribute_body!, Serial(), v, S, S, v, s, m.M, t)
     return nothing
 end
+@doc raw"""
+Set `v[p]` to entry `p` of `s = M v`, and `s[p]` to that less stratum
+`p`'s own share: its arrivals from the others.
+"""
 function _redistribute_body!(p, v, s, M, t)
     kept = _diag_at(M, p, t) * v[p]
     v[p] = s[p]
     s[p] -= kept
     return nothing
 end
+@doc raw"""
+Return the diagonal entry `(p, p)` of `M` at time `t`.
+"""
 _diag_at(M::AbstractMatrix, p, t) = M[p, p]
 _diag_at(M::TimeVarying, p, t) = M.x[p, p, t]
 
@@ -500,8 +602,11 @@ function pullback!(grads, m::Redistribute, ::Step, v, s, t)
     fill!(s̄, zero(eltype(s̄)))
     return nothing
 end
-# On a device a thread per stratum takes the diagonal's share, then the
-# coupling's products run as on a device coupling.
+@doc raw"""
+Run the pullback of a `Redistribute` step on a device: a thread per
+stratum takes the diagonal's share, then the coupling's products run as on
+a device coupling.
+"""
 function _device_redistribute_back!(M̄, M, v̄, s̄, v, t)
     _each!(
         _redistribute_back_body!, Serial(), v, length(v), typemax(Int),
@@ -511,6 +616,10 @@ function _device_redistribute_back!(M̄, M, v̄, s̄, v, t)
     fill!(s̄, zero(eltype(s̄)))
     return nothing
 end
+@doc raw"""
+Take stratum `p`'s share of the step's pullback through the diagonal of
+`M` into `s̄`, `v̄` and `M̄`.
+"""
 function _redistribute_back_body!(p, M̄, M, v̄, s̄, v, t)
     @inbounds s̄p = s̄[p]
     @inbounds s̄[p] = v̄[p] + s̄p
@@ -518,6 +627,9 @@ function _redistribute_back_body!(p, M̄, M, v̄, s̄, v, t)
     _add_diag!(M̄, M, -s̄p * v[p], p, t)
     return nothing
 end
+@doc raw"""
+Add `x` into the mirror `M̄` at the diagonal entry `(p, p)` at time `t`.
+"""
 _add_diag!(M̄, M::AbstractMatrix, x, p, t) = _add_entry!(M̄, M, x, p, p)
 function _add_diag!(M̄, M::TimeVarying, x, p, t)
     return add_cotangent!(cotangent(M̄, :x), x, p, p, t)
@@ -578,10 +690,13 @@ function pullback!(
     return nothing
 end
 
-# Per origin `b`, one thread writes column `b` of `K̄`, `Ē[b, t]` and
-# `v̄[b]`. Every thread reads `s̄`, so the swap runs first as its own kernel.
 # The body is the host loop's second branch: with `d` zero it gives the
 # first branch, so the device needs no `iszero(d)` check.
+@doc raw"""
+Run the fused pullback of a movement step on a device: per origin `b`, one
+thread writes column `b` of `K̄`, `Ē[b, t]` and `v̄[b]`; every thread reads
+`s̄`, so the swap runs first as its own kernel.
+"""
 function _device_movement_back!(K̄, Ē, K, E, v̄, s̄, v, t)
     S = length(v)
     _each!(_movement_swap!, Serial(), v, S, typemax(Int), v̄, s̄)
@@ -589,6 +704,9 @@ function _device_movement_back!(K̄, Ē, K, E, v̄, s̄, v, t)
     fill!(s̄, zero(eltype(s̄)))
     return nothing
 end
+@doc raw"""
+Run `_movement_back_body!` for each of the `S` origins on a device.
+"""
 function _movement_back_origins!(K̄, Ē, K, E::AbstractMatrix, v̄, s̄, v, t, S)
     _each!(
         _movement_back_body!, Serial(), v, S, typemax(Int),
@@ -607,6 +725,9 @@ function _movement_back_origins!(K̄, Ē, K, E, v̄, s̄, v, t, S)
     _reduce!(accs)
     return nothing
 end
+@doc raw"""
+Run `_movement_back_body!` for the origins `bs`, into the accumulators `acc`.
+"""
 function _movement_back_blocks!(bs, acc, K, E, v̄, s̄, v, t)
     (; K̄, Ē) = _unown(acc)
     for b in bs
@@ -614,12 +735,20 @@ function _movement_back_blocks!(bs, acc, K, E, v̄, s̄, v, t)
     end
     return nothing
 end
+@doc raw"""
+Set `s̄[p]` to `v̄[p] + s̄[p]` and `v̄[p]` to the old `s̄[p]`, which `v̄`
+holds until its column is done.
+"""
 function _movement_swap!(p, v̄, s̄)
     @inbounds d = s̄[p]
     @inbounds s̄[p] = v̄[p] + d
     @inbounds v̄[p] = d
     return nothing
 end
+@doc raw"""
+Add origin `b`'s part of the fused movement pullback into `K̄`, `Ē` and
+`v̄[b]`.
+"""
 function _movement_back_body!(b, K̄, Ē, K, E, v̄, s̄, v, t)
     e = _intensity(E, b, t)
     @inbounds w, d = e * v[b], v̄[b]

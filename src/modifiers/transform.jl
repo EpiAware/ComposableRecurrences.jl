@@ -74,8 +74,15 @@ end
 end
 # `Adapt` constructs it from its fields.
 ConstructionBase.constructorof(::Type{<:Transform}) = _transform
+@doc raw"""
+Return the `Transform` of the map `f` with the parameters `θ` as they are.
+"""
 _transform(f, θ) = Transform{typeof(f), typeof(θ)}(f, θ)
 
+@doc raw"""
+Check the parameters `θ` of a `Transform`: none, one, or a tuple or named
+tuple of them.
+"""
 _check_theta(::Nothing) = nothing
 function _check_theta(θ::Union{Tuple, NamedTuple})
     foreach(x -> _check_param(:θ, x), θ)
@@ -88,7 +95,10 @@ _check_theta(θ) = (_check_param(:θ, θ); nothing)
 # A pure step, so pointwise; a map that holds floats keeps them out of the
 # local derivative's reach, so the rule does not take it (`_step_rule`).
 isstateless(::Transform) = true
-# Float arguments shaped as the map's, to ask whether it has a local rule.
+@doc raw"""
+Return float arguments shaped as the map's, to ask whether it has a local
+rule.
+"""
 _probe(::Nothing) = (0.0,)
 _probe(θ::Union{Tuple, NamedTuple}) = (0.0, map(_ -> 0.0, θ))
 _probe(θ) = (0.0, 0.0)
@@ -96,6 +106,9 @@ _probe(θ) = (0.0, 0.0)
 
 # == Step ==
 
+@doc raw"""
+Return the map `f` applied to `v` and the parameters `θ`, if any.
+"""
 _call(f, v, ::Nothing) = f(v)
 _call(f, v, θ) = f(v, θ)
 _call(::typeof(clamp), v, θ::Tuple{Any, Any}) = clamp(v, θ...)
@@ -110,6 +123,10 @@ _call(::typeof(clamp), v, θ::Tuple{Any, Any}) = clamp(v, θ...)
     ∂v, ∂θ = _derivative(m.f, v, θ.θ)
     return v̄ * ∂v, s̄, _theta_grads(∂θ, v̄)
 end
+@doc raw"""
+Return the parameters' cotangents, `v̄` times the partials `∂θ`, as a
+named tuple.
+"""
 @inline _theta_grads(::Nothing, v̄) = (;)
 @inline _theta_grads(∂θ::Real, v̄) = (; θ = v̄ * ∂θ)
 @inline function _theta_grads(∂θ::Union{Tuple, NamedTuple}, v̄)
@@ -118,22 +135,33 @@ end
 
 # == Local derivative ==
 
-# `(∂f/∂v, ∂f/∂θ)`: from the map's local rule, or else the local
-# forward-mode derivative, one dual per scalar of `(v, θ)`.
+@doc raw"""
+Return `(∂f/∂v, ∂f/∂θ)`: from the map's local rule, or else the local
+forward-mode derivative, one dual per scalar of `(v, θ)`.
+"""
 @inline _derivative(::typeof(clamp), v, θ) = _forward_derivative(clamp, v, θ)
 @inline function _derivative(f, v, θ)
     xs = _map_args(v, θ)
     _has_local(f, xs) || return _forward_derivative(f, v, θ)
     return _rule_derivative(f, _call(f, v, θ), xs, θ)
 end
+@doc raw"""
+Return `(∂f/∂v, ∂f/∂θ)` from the map's local rule at the arguments `xs`,
+given its value `y` there.
+"""
 @inline function _rule_derivative(f, y, xs, θ)
     ∂ = _local_partials(f, y, xs)
     return θ === nothing ? (only(∂), nothing) : ∂
 end
+@doc raw"""
+Return the map's arguments, `v` and the parameters `θ` if any, as a tuple.
+"""
 _map_args(v, ::Nothing) = (v,)
 _map_args(v, θ) = (v, θ)
-# Whether a modifier's step pullback reads its output, `grads.out`: a
-# `Transform` whose map has a local rule.
+@doc raw"""
+Return whether a modifier's step pullback reads its output, `grads.out`:
+a `Transform` whose map has a local rule.
+"""
 _wants_output(m) = false
 _wants_output(m::Transform) = _has_local(m.f, _probe(m.θ))
 # `clamp` takes its bounds as two arguments, and has no local rule.
@@ -148,12 +176,18 @@ Base.@propagate_inbounds function _pure_pullback(
     return grads.v * ∂v, grads.s
 end
 
-# The value of `f(xs...)` with its partial derivatives in each of its
-# scalar arguments, from one evaluation.
+@doc raw"""
+Return the value of `f(xs...)` with its partial derivatives in each of its
+scalar arguments, from one evaluation.
+"""
 function _forward_value_and_derivative(f, xs::Tuple{Real, Vararg{Real}})
     y = f(_transform_seeds(promote(xs...))...)
     return _transform_value(y), _transform_partials(y, Val(length(xs)))
 end
+@doc raw"""
+Return the partial derivatives of `f` at `xs`, or at `v` and `θ` as
+`(∂f/∂v, ∂f/∂θ)`, from one forward-mode evaluation.
+"""
 function _forward_derivative(f, xs::Tuple{Real, Vararg{Real}})
     return last(_forward_value_and_derivative(f, xs))
 end
@@ -168,6 +202,9 @@ function _forward_derivative(f, v::Real, θ::Union{Tuple, NamedTuple})
     return first(∂), _restructure(θ, Base.tail(∂))
 end
 
+@doc raw"""
+Return `x` in the structure of `θ`: a tuple, or a named tuple with its keys.
+"""
 _restructure(::Tuple, x) = x
 _restructure(::NamedTuple{K}, x) where {K} = NamedTuple{K}(x)
 
