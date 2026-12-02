@@ -235,24 +235,24 @@ round(masses[1]; digits = 3), round(sum(masses[2:end]); digits = 3)
 
 A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), so it keeps the masses on lags 1 to 14, 0.957 of the delay, and drops the 0.022 on lag 0.
 A convolution keeps lag 0, so `Convolution(d; lags = 4)` has 4 kernel entries and `Recurrence(d; lags = 4)` has 3.
-The keyword `step` is the width of one lag in the delay's unit, 1 by default.
-A model with a weekly [time unit](@ref time-units) and delays in days takes `step = 7`.
+The keyword `width` is the width of one lag in the delay's unit, 1 by default.
+A model with a weekly [time unit](@ref time-units) and delays in days takes `width = 7`.
 
 Discrete distributions have masses with [Distributions.jl](@ref extension-distributions) loaded, and continuous ones with [CensoredDistributions.jl](@ref extension-censored-distributions).
 Any other type works as a delay when it has a [`delay_masses`](@ref ComposableRecurrences.delay_masses) method, which gives its masses on lags `0` to `lags - 1`.
-Here is a delay type with masses ``p (1 - p)^l`` on whole units, and the masses of `step` units summed for a lag:
+Here is a delay type with masses ``p (1 - p)^l`` on whole units, and the masses of `width` units summed for a lag:
 
 ```jldoctest
 using ComposableRecurrences
 struct GeometricDelay
     p::Float64
 end
-function ComposableRecurrences.delay_masses(d::GeometricDelay, lags; step = 1)
-    q = (1 - d.p)^step
+function ComposableRecurrences.delay_masses(d::GeometricDelay, lags; width = 1)
+    q = (1 - d.p)^width
     return map(l -> (1 - q) * q^l, 0:(lags - 1))
 end
 Convolution(GeometricDelay(0.5); lags = 3).kernel,
-Recurrence(GeometricDelay(0.5); lags = 3, step = 2).kernel
+Recurrence(GeometricDelay(0.5); lags = 3, width = 2).kernel
 
 # output
 
@@ -277,7 +277,8 @@ where ``y_{t,j}`` is the value of stratum ``j`` at time ``t`` and ``k_{j,l}`` it
 ``K_{ij}`` is the coupling's weight of stratum ``j`` in stratum ``i``, and ``\gamma_{t,i}`` and ``a_{t,i}`` the gain and `add` of stratum ``i``.
 
 A coupling is square: a recurrence's outputs are its own later inputs, so they have the same strata.
-A map of a series from ``S`` strata to ``S'``, such as towns summed to a region or one series shared out to several, is a matrix product `W * X` with `W` an ``S' \times S`` matrix, before or after an operator.
+A map of a series from ``S`` strata to ``S'`` is a matrix product `W * X`, with `W` an ``S' \times S`` matrix, before or after an operator.
+Towns summed to a region, or one series shared out to several, are such maps.
 A delay per mapped stratum is then `Convolution(PerStratum(P))(W * X)`.
 
 This order sets what a per-stratum coefficient means.

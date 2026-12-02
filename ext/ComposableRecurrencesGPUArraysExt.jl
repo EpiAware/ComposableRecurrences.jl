@@ -324,6 +324,7 @@ function CR._stored_coupling(C::AbstractGPUSparseMatrix)
     )
     return csr_type(T)(C)
 end
+CR._route_coupling(C::AbstractGPUSparseMatrix) = CR._stored_coupling(C)
 function CR.forward!(
         C::AbstractGPUSparseMatrixCSR, ::Pressure, q::AnyGPUArray, p, t
     )

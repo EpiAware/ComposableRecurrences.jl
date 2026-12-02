@@ -89,8 +89,8 @@ end
     @test routes(R; history = h) ≈ Recurrence(Pairwise(A))(R; history = h)
     # In a buffer deeper than the longest route, with the state it returns.
     struct Deep end
-    ComposableRecurrences.blocks(::Deep) = (1, 1)
-    ComposableRecurrences.forward!(::Deep, ::ComposableRecurrences.Step, v, s, t) = nothing
+    ComposableRecurrences.step(::Deep, θ, v, s) = (v, s)
+    ComposableRecurrences.init(::Deep, θ, history) = 0
     ComposableRecurrences.depth(::Deep) = 2L
     hd = rand(rng, S, 2L)
     deep = Recurrence(Pairwise(K1 => g1, K2 => g2); modifiers = (Deep(),))
@@ -146,7 +146,7 @@ end
     for (K, g) in zip(routes.couplings, routes.kernels), l in eachindex(g)
         A[:, :, l] .+= Matrix(K) .* g[l]
     end
-    pop = FlooredDepletion([50.0, 60.0, 70.0])
+    pop = FlooredDepletion(PerStratum([50.0, 60.0, 70.0]))
     r = Recurrence(routes; modifiers = (pop,))
     ref = Recurrence(Pairwise(A); modifiers = (pop,))
     h = rand(rng, S, 4)

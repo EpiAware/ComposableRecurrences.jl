@@ -39,6 +39,9 @@ const IN_PLACE = isdefined(ComposableRecurrences, :forward!)
 # Whether a pointwise or blockwise modifier is written as a pure step,
 # `step(m, θ, v, s)`, which the rule differentiates locally.
 const PURE_STEP = isdefined(ComposableRecurrences, :step_pullback)
+# Whether such a modifier records its own trace as a pure function,
+# `trace(m, θ, v, s, v′, s′)`, rather than with `forward!` on views.
+const PURE_TRACE = isdefined(ComposableRecurrences, :trace)
 
 # A `Depletion` with a form and a starting pool, spelled as the loaded release
 # takes it: as a draw and flows since `Depletion` took its pieces, with the
@@ -166,19 +169,29 @@ end
 """
 CTIDM's floored susceptible depletion as a pointwise modifier: the value is
 scaled by `max(s / pop, 1e-6)` and removed from the pool `s`, which starts at
-`pop`.
+`pop`. With the pure step `pop` is a parameter, such as `PerStratum(pops)`;
+otherwise it is a vector over the strata.
 """
 struct FlooredDepletion{P}
     pop::P
 end
-@in_place function ComposableRecurrences.forward!(
-        m::FlooredDepletion, ::ComposableRecurrences.Init, s, history
-    )
-    s .= m.pop
-    return nothing
-end
 @pointwise FlooredDepletion
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.init(::FlooredDepletion, θ, history) = θ.pop
+    function ComposableRecurrences.step(::FlooredDepletion, θ, v, s)
+        v′ = max(s / θ.pop, 1.0e-6) * v
+        return v′, s - v′
+    end
+else
+    @in_place function ComposableRecurrences.forward!(
+            m::FlooredDepletion, ::ComposableRecurrences.Init, s, history
+        )
+        s .= m.pop
+        return nothing
+    end
+end
+if PURE_STEP
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::FlooredDepletion, ::ComposableRecurrences.Step, v, s, t
         )
@@ -358,6 +371,33 @@ const G0F = Float32.(G0)
 function _scalar_field_mixed(w, θ)
     N, logR = θ[1], _unpack(view(θ, 2:length(θ)), (S, T))[1]
     r = Recurrence(G0F; coupling = K0, modifiers = (ScalarDepletion(N),))
+    y = w(r)(exp.(logR); history = fill(5.0, S, L))
+    return sum(WS .* log.(y))
+end
+
+"""
+Smoothing of the value, with a saturation a flag switches on and an integer
+scale: fields that are not floats beside fields that are.
+"""
+struct MixedFields{A, K}
+    a::A
+    flag::Bool
+    n::Int
+    κ::K
+end
+if PURE_STEP
+    ComposableRecurrences.init(::MixedFields, θ, history) = last(history)
+    function ComposableRecurrences.step(m::MixedFields, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        y = m.flag ? s′ * θ.κ / (θ.κ + s′) : s′
+        return m.n * y, s′
+    end
+end
+@pointwise MixedFields
+function _mixed_fields(w, θ)
+    a, κ, logR = θ[1], θ[2], _unpack(view(θ, 3:length(θ)), (S, T))[1]
+    m = MixedFields(a, true, 2, κ)
+    r = Recurrence(G0; coupling = K0, modifiers = (m,))
     y = w(r)(exp.(logR); history = fill(5.0, S, L))
     return sum(WS .* log.(y))
 end
@@ -1230,6 +1270,7 @@ end
 @pointwise DeepBuffer
 if PURE_STEP
     ComposableRecurrences.step(::DeepBuffer, θ, v, s) = (v, s)
+    ComposableRecurrences.init(::DeepBuffer, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             ::DeepBuffer, ::ComposableRecurrences.Step, v, s, t
@@ -1347,12 +1388,26 @@ function _trace_pool(w, θ)
 end
 
 # Pointwise traces: a depletion's pool, drawn value and overflow, and a
-# user modifier's own trace, written in place with its own pullback.
+# user modifier's own trace: a pure `trace`, or written in place with its
+# own pullback.
 "A pointwise smoothing at rate `a`, whose trace is its smoothed value and what it leaves of the value."
 struct TracedSmooth{A}
     a::A
 end
-if isdefined(ComposableRecurrences, :_trace_series)
+# Whether a user modifier records a trace of its own.
+const MODIFIER_TRACES = PURE_TRACE ||
+    isdefined(ComposableRecurrences, :_trace_series)
+if PURE_TRACE
+    function ComposableRecurrences.step(::TracedSmooth, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return s′, s′
+    end
+    ComposableRecurrences.init(::TracedSmooth, θ, history) = 0
+    ComposableRecurrences.ntrace(::TracedSmooth, S) = 2S
+    function ComposableRecurrences.trace(::TracedSmooth, θ, v, s, v′, s′)
+        return s′, v - s′
+    end
+elseif MODIFIER_TRACES
     @pointwise TracedSmooth
     if PURE_STEP
         function ComposableRecurrences.step(::TracedSmooth, θ, v, s)
@@ -1407,7 +1462,7 @@ const S4 = 4
 const WS4 = [cos(0.7 * a * t) for a in 1:S4, t in 1:T]
 const LOGR4 = [0.1 * sin(a + t) for a in 1:S4, t in 1:T]
 const POP4 = [60.0, 90.0, 70.0, 80.0]
-const USER_TRACES = isdefined(ComposableRecurrences, :_trace_series) &&
+const USER_TRACES = MODIFIER_TRACES &&
     isdefined(ComposableRecurrences, :blocks)
 
 "A pointwise decay at rate `a`, whose state gathers what passes it."
@@ -1426,7 +1481,37 @@ end
 struct TracedMean{B}
     b::B
 end
-if USER_TRACES
+if PURE_TRACE
+    # Each step has its own `step_pullback`; the traces' pullbacks are the
+    # package's.
+    function CR.step(::GatherDecay, θ, v, s)
+        return v, θ.a * s + v
+    end
+    CR.init(::GatherDecay, θ, history) = 0
+    function CR.step_pullback(::GatherDecay, θ, v, s, v̄′, s̄′)
+        return v̄′ + s̄′, θ.a * s̄′, (; a = s̄′ * s)
+    end
+    for P in (GatherPairs, TracedPairs)
+        @eval begin
+            CR.blocks(::$P) = (2, 2)
+            function CR.step(::$P, θ, v, s)
+                return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
+            end
+            CR.init(::$P, θ, history) = 0
+            function CR.step_pullback(::$P, θ, v, s, v̄′, s̄′)
+                v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2] + s̄′[2])
+                s̄ = (v̄′[2] + s̄′[1], s̄′[2])
+                return v̄, s̄, (; a = v̄′[1] * v[1])
+            end
+        end
+    end
+    # The state after the step, as a trace.
+    CR.trace(::GatherDecay, θ, v, s, v′, s′) = (s′,)
+    CR.trace(::GatherPairs, θ, v, s, v′, s′) = s′
+    CR.ntrace(::TracedPairs, S) = S ÷ 2
+    CR.trace(::TracedPairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
+end
+if USER_TRACES && !PURE_TRACE
     CR.blocks(::GatherDecay) = (1, 1)
     CR.uses_adjoint(::GatherDecay, ::CR.Step) = true
     CR.forward!(::GatherDecay, ::CR.Init, s, history) = (fill!(s, 0); nothing)
@@ -1482,6 +1567,8 @@ if USER_TRACES
         grads.v′[2][] += r̄
         return nothing
     end
+end
+if USER_TRACES
     function CR.forward!(m::TracedMean, ::CR.Step, v, s, t)
         μ = sum(v) / length(v)
         v .= (1 - m.b) .* v .+ m.b * μ
@@ -1530,6 +1617,7 @@ if PURE_STEP
                 total, n = s[1] + v[1], s[2] + 1
                 return (v[1] + θ.a * total / n,), (total, n)
             end
+            CR.init(::$M, θ, history) = 0
         end
     end
     function CR.step_pullback(::AddMeanHand, θ, v, s, v̄, s̄)
@@ -1565,7 +1653,44 @@ elseif IN_PLACE && isdefined(ComposableRecurrences, :blocks)
     end
 end
 
-# The default traces of a pointwise and a grouped user modifier, before a
+"A user's copy of the hazard depletion of a pool that starts at `pool`."
+struct HazardCopy{T, P}
+    N::T
+    pool::P
+end
+if PURE_TRACE
+    # The step, its starting pool, its pullback and the built-in's trace:
+    # the pool, the value drawn and what the draw leaves.
+    CR.init(::HazardCopy, θ, history) = θ.pool
+    function CR.step(::HazardCopy, θ, v, s)
+        em = expm1(-v / θ.N)
+        return -s * em, s * (em + 1)
+    end
+    function CR.step_pullback(::HazardCopy, θ, v, s, v̄′, s̄′)
+        x = v / θ.N
+        em = expm1(-x)
+        x̄ = s * (em + 1) * (v̄′ - s̄′)
+        s̄ = s̄′ * (em + 1) - v̄′ * em
+        return x̄ / θ.N, s̄, (; N = -x̄ * x / θ.N)
+    end
+    CR.ntrace(::HazardCopy, S) = 3S
+    CR.trace(::HazardCopy, θ, v, s, v′, s′) = (s′, v′, v - v′)
+end
+
+# A user's copy of the hazard depletion, with its pullback and its trace,
+# and the populations as parameters: what the built-in gives, through the
+# public route alone.
+function _hazard_copy(w, θ)
+    logh, logR, logN = _unpack(θ, (S4, L), (S4, T), (S4,))
+    seed, N = exp.(logh), exp.(logN)
+    pool = N .- vec(sum(seed; dims = 2))
+    m = HazardCopy(PerStratum(N), PerStratum(pool))
+    r = Recurrence(G0; modifiers = (m,))
+    y, tr = returning_trace(w(r), exp.(logR); history = seed)
+    return sum(WS4 .* log.(y)) + sum([WS4; WS4; WS4] .* only(tr.modifiers))
+end
+
+# The state traces of a pointwise and a grouped user modifier, before a
 # depletion.
 function _trace_user_default(w, θ)
     logh, logR, a = _unpack(θ, (S4, L), (S4, T), (2,))
@@ -1773,6 +1898,10 @@ const _SCENARIOS = [
     (
         "Recurrence modifier chosen at run time", _chosen_at_run_time,
         () -> _flat(fill(log(5.0), S, L), LOGR),
+    ),
+    (
+        "Recurrence modifier with Bool and Int fields beside floats",
+        _mixed_fields, () -> _flat([0.4, 30.0], 0.3 .+ LOGR),
     ),
     (
         "Recurrence scalar modifier field, mixed eltypes", _scalar_field_mixed,
@@ -2088,6 +2217,10 @@ const _SCENARIOS = [
         () -> _flat(zeros(S4, L), 0.3 .+ LOGR4, [0.6, 0.8]),
     ),
     (
+        "Recurrence user copy of the hazard depletion", _hazard_copy,
+        () -> _flat(zeros(S4, L), 0.3 .+ LOGR4, log.(POP4)),
+    ),
+    (
         "Recurrence user traces on groups and over the whole step",
         _trace_user_written, () -> _flat(zeros(S4, L), 0.3 .+ LOGR4, [0.8, 0.3]),
     ),
@@ -2223,7 +2356,7 @@ end
 # The same delay on lags two units wide: each lag sums two whole units.
 function _delay_distribution_step(w, θ)
     logλ, w0, ϵ = _unpack(θ, (1,), (L,), (T,))
-    c = Convolution(Poisson(exp(only(logλ))); lags = L + 1, step = 2)
+    c = Convolution(Poisson(exp(only(logλ))); lags = L + 1, width = 2)
     return sum(W1 .* w(c)(ϵ; history = w0))
 end
 
@@ -2330,6 +2463,17 @@ function _computed_table(w, θ)
     return sum(WT[1, :, :] .* K)
 end
 
+# The terms of that hazard's delay mass by input time, up to the last time:
+# the hazard of the calendar time is given up to it and no further.
+function _computed_terms(w, θ)
+    a, g, X = _unpack(θ, (L,), (T,), (S, T - 2))
+    η = Derived(_reported_hazard, a, TimeVarying(g))
+    pmf = ComposableRecurrences.Increments(1 - _Survival(η))
+    c = w(Convolution(TimeVarying(pmf, CR_P)))
+    Y = ComposableRecurrences.contributions(c, X; stop = T, indexing = CR_P)
+    return sum(WTI .* Y)
+end
+
 # A generation interval that a cohort's survival shortens, in a recurrence.
 function _computed_recurrence(w, θ)
     g, z, logh, logR = _unpack(θ, (L,), (T,), (S, L), (S, T))
@@ -2377,6 +2521,13 @@ push!(
         "Kernel weights of a survival against a delay and calendar hazard",
         _computed_table,
         () -> _flat(-1 .+ 0.2 .* (1:L), 0.3 .* sin.(1:(T + L - 1))),
+    ),
+    (
+        "Convolution lag contributions of a kernel from a calendar hazard",
+        _computed_terms,
+        () -> _flat(
+            -1 .+ 0.2 .* (1:L), 0.3 .* sin.(1:T), 1 .+ LOGR[:, 1:(T - 2)]
+        ),
     ),
     (
         "Recurrence kernel shortened by a survival", _computed_recurrence,
@@ -2560,15 +2711,29 @@ const _PROBES = Dict{Symbol, Function}(
     :number_history => () -> _accepts(
         () -> Recurrence([0.5])(ones(2); history = 1.0)
     ),
+    # The terms of a kernel computed from coefficients.
+    :computed_terms => () -> _accepts(
+        () -> ComposableRecurrences.contributions(
+            Convolution(
+                TimeVarying(
+                    1 - ComposableRecurrences.Survival([0.5, 0.5]),
+                    ComposableRecurrences.Primary()
+                )
+            ), ones(2)
+        )
+    ),
     # A lag map over a kernel's weights held as a table.
     :table_lag_map => () -> _accepts(
         () -> ComposableRecurrences.Increments(
             TimeVarying(ones(2, 2), ComposableRecurrences.Primary())
         )
     ),
+    # A user modifier's own trace, as a pure `trace` or written in place.
+    :modifier_traces => () -> MODIFIER_TRACES,
+    :pure_trace => () -> PURE_TRACE,
     # Delays on lags of a width other than one unit.
-    :delay_step => () -> _accepts(
-        () -> Convolution(Poisson(1.0); lags = 2, step = 2)
+    :delay_width => () -> _accepts(
+        () -> Convolution(Poisson(1.0); lags = 2, width = 2)
     ),
 )
 
@@ -2617,14 +2782,16 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence trace of the importation (Redistribute)" => (:Trace,),
     "Recurrence trace through a sparse coupling" => (:Trace,),
     "Recurrence trace of a protected pool" => (:Trace, :depletion_pools),
-    # A trace written in place, with `forward!`.
-    "Recurrence trace of pointwise modifiers" => (:_trace_series,),
+    # A user modifier's own trace.
+    "Recurrence trace of pointwise modifiers" => (:modifier_traces,),
     # User modifiers' traces on groups and over the whole step, with their
     # own pullbacks, as `blocks` declares the groups.
     "Recurrence default traces of user modifiers" =>
-        (:_trace_series, :blocks, :depletion_pools),
+        (:modifier_traces, :blocks, :depletion_pools),
     "Recurrence user traces on groups and over the whole step" =>
-        (:_trace_series, :blocks),
+        (:modifier_traces, :blocks),
+    # A user's step with its own `trace`, a pure function.
+    "Recurrence user copy of the hazard depletion" => (:pure_trace,),
     "Recurrence trace of a ward's flows" => (:Trace, :depletion_pools),
     "Recurrence trace of a weekly budget with a queue" => (:Trace, :pool_fill),
     "Recurrence capacity, dropped overflow after a truncated draw" => (:pool_fill,),
@@ -2687,6 +2854,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution of one series per stratum as a tuple" => (:_StackRows,),
     "Kernel weights of a survival against a delay and calendar hazard" =>
         (:Survival, :_KernelWeights),
+    "Convolution lag contributions of a kernel from a calendar hazard" =>
+        (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),
@@ -2758,6 +2927,7 @@ if PURE_STEP
     function ComposableRecurrences.step(::StrataCap, θ, v, s)
         return θ.β * v * θ.κ / (θ.κ + v), s
     end
+    ComposableRecurrences.init(::StrataCap, θ, history) = 0
 elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::StrataCap, ::ComposableRecurrences.Step, v, s, t
@@ -2826,12 +2996,18 @@ end
 # A modifier that indexes a vector field by time and a coupling that holds
 # a matrix, neither with a `pullback!`: the local derivative seeds the
 # entries a step reads, or every entry of the coupling's arrays.
-"A scale `a[t]` on the new value, read by time."
+"""
+A scale `a[t]` on the new value, read by time: a `TimeVarying` parameter
+with the pure step, a vector indexed by the step otherwise.
+"""
 struct ByTime{A}
     a::A
 end
 @pointwise ByTime
-if IN_PLACE
+if PURE_STEP
+    ComposableRecurrences.step(::ByTime, θ, v, s) = (θ.a * v, s)
+    ComposableRecurrences.init(::ByTime, θ, history) = 0
+elseif IN_PLACE
     function ComposableRecurrences.forward!(
             m::ByTime, ::ComposableRecurrences.Step, v, s, t
         )
@@ -2862,7 +3038,8 @@ end
 
 function _modifier_by_time(w, θ)
     logh, logR, a = _unpack(θ, (S, L), (S, T), (T,))
-    r = Recurrence(G0; coupling = K0, modifiers = (ByTime(a),))
+    m = ByTime(PURE_STEP ? TimeVarying(a) : a)
+    r = Recurrence(G0; coupling = K0, modifiers = (m,))
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
@@ -3241,6 +3418,8 @@ end
 # entry per step came together.
 _REQUIRES["Recurrence user coupling without a pullback"] = (:_local_pressure!,)
 _REQUIRES["Recurrence user coupling across 30 strata"] = (:_local_pressure!,)
+_REQUIRES["Recurrence modifier with Bool and Int fields beside floats"] =
+    (:step_pullback,)
 _REQUIRES["Recurrence pointwise modifier with an Init without a pullback"] =
     (:_init_strata_back!,)
 _REQUIRES["Recurrence per-stratum modifier without a pullback"] = (:_EntryParam,)
@@ -3284,7 +3463,7 @@ _REQUIRES[
 ] = (:delay_masses,)
 _REQUIRES["Convolution chain of two delays as masses"] = (:chained_delays,)
 _REQUIRES["Convolution Poisson delay distribution on a step of two units"] =
-    (:delay_masses, :delay_step)
+    (:delay_masses, :delay_width)
 
 _REQUIRES["Convolution transpose of a Primary kernel with a tail"] =
     (:_TransposedConvolution,)
@@ -3473,7 +3652,11 @@ The names of every backend `backends` can list, Reactant included whether
 or not it is loaded, as a `Set{String}`: the keys the per-backend scenario
 lists may use.
 """
-backend_names() = union(Set(b.name for b in backends()), Set(["Reactant"]))
+function backend_names()
+    return union(
+        Set(b.name for b in backends()), Set(["Reactant", "Reactant forward"])
+    )
+end
 
 function _enzyme(mode)
     return AutoEnzyme(;
@@ -3490,46 +3673,61 @@ Per-backend broken scenario names (`Dict{String, Set{String}}`): the
 scenarios expected to fail on a backend, by backend name.
 
 `Reactant` lists the scenarios that do not run under Reactant, forward or
-reverse; `test/reactant/` reads it. `Enzyme reverse` lists the scenario
-whose modifier is chosen at run time, and its twin, which fail there with an
-upstream bug.
+reverse, and `Reactant forward` those whose traced call does not compile
+while its gradient does; `test/reactant/` reads both. `Enzyme reverse` lists
+the scenario whose modifier is chosen at run time, and its twin, which fail
+there with an upstream bug, and, when Julia 1.13 runs with code coverage, the
+twin of the two draws with a share flow between them, which fails with
+another.
 """
 function backend_broken_scenarios()
+    # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it is
+    # put in a tuple passed to another call, an upstream bug.
+    enzyme = [
+        "Recurrence modifier chosen at run time",
+        "NoAdjoint Recurrence modifier chosen at run time",
+    ]
+    # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
+    # out of a constant, and Enzyme's type analysis rejects the one-byte
+    # read of the share's flag beside the constant's floats, an upstream
+    # bug. Plain AD of the operator compiles that copy; the rule's path
+    # does not.
+    twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
+    _coverage() && VERSION >= v"1.13" && push!(enzyme, twin)
     return Dict(
         "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
-        # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it
-        # is put in a tuple passed to another call, an upstream bug.
-        "Enzyme reverse" => Set(
-            [
-                "Recurrence modifier chosen at run time",
-                "NoAdjoint Recurrence modifier chosen at run time",
-            ]
-        ),
+        "Reactant forward" => Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD))),
+        "Enzyme reverse" => Set(enzyme),
     )
 end
+# Whether this process runs with code coverage, read at each call: a
+# precompiled constant would hold the flag of the process that compiled it.
+_coverage() = Base.JLOptions().code_coverage != 0
 
-# The scenarios that do not compile, or compile to wrong values, under
-# Reactant, forward and reverse, by cause (see test/reactant/RESULTS.md).
-# `test/reactant/` runs the scenarios without their twins, so only the
-# scenario names are listed.
+# The scenarios that do not compile under Reactant, forward and reverse, by
+# cause (see test/reactant/RESULTS.md). Each fails before any code of the
+# package runs, or in the scenario's own code. `test/reactant/` runs the
+# scenarios without their twins, so only the scenario names are listed.
 const REACTANT_BROKEN = Dict(
     # The modifier is a user's, written with `if` on its values, which a
-    # traced comparison cannot drive; written with `ifelse` it would trace.
+    # traced comparison cannot drive; written with `ifelse` it traces.
     "a user modifier branches with `if` on a traced value" => [
         "Recurrence whole-step modifier branching at a tie (occupancy)",
         "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
     ],
-    "sparse coupling from traced values" => [
+    # `SparseMatrixCSC` holds its nonzeros as a `Vector`, which `collect` of
+    # a traced array is not. With the nonzeros as a vector of traced numbers
+    # the coupling traces (the case `rec_sparse` of test/reactant/cases.jl).
+    "SparseMatrixCSC from a traced array of nonzeros" => [
         "Recurrence sparse coupling",
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
         "Recurrence trace through a sparse coupling",
         "Recurrence sparse user coupling declared linear",
     ],
-    # A traced value cannot be broadcast into a `Pair`, and change points
-    # given one by one stack their values into a plain vector of traced
-    # numbers, which a computed kernel does not read.
-    "change points from traced values" => [
+    # A traced array cannot be broadcast into a `Pair`. Change points written
+    # one by one trace (the case `rec_cp_traced`).
+    "`Pair.(starts, values)` over a traced array" => [
         "Convolution kernel from a held hazard given by change points",
         "Recurrence kernel shortened by a survival on change points",
     ],
@@ -3540,17 +3738,15 @@ const REACTANT_BROKEN = Dict(
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
     ],
-    # A kernel's weights held as a table are read as real numbers, which a
-    # traced number is not.
-    "a table of a kernel's weights from traced values" => [
+)
+
+# The scenarios whose traced call does not compile under Reactant while its
+# gradient compiles and is right, by cause.
+const REACTANT_BROKEN_FORWARD = Dict(
+    # Reactant's optimisation passes turn the program into one that does not
+    # verify: a product of an 11 × 3 and a 9 × 3 array.
+    "an optimisation pass of Reactant gives an invalid program" => [
         "Convolution transpose of normalised increments of a table",
-        "Convolution increments of a table per stratum",
-    ],
-    # The Newton solve of `growth` stops on a comparison of values, which a
-    # trace cannot drive.
-    "a Newton solve on traced values" => [
-        "Growth rate from a reproduction number",
-        "Growth rate and profile of strata that mix",
     ],
 )
 
@@ -3610,7 +3806,6 @@ function backend_plain_scenarios()
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
                 "Recurrence user coupling holding a matrix",
-                "Recurrence modifier with a vector field read by time",
                 "Recurrence whole-step modifier without a pullback",
                 "Recurrence whole-step modifier holding a vector",
                 "Recurrence whole-step modifier reading a vector by time",
@@ -3631,6 +3826,9 @@ function backend_plain_scenarios()
         "Mooncake reverse" => Set([occupancy, growth, mixed]),
     )
 end
+
+# The scenarios as operator calls, for checks that run across the registry.
+include("calls.jl")
 
 # The benchmark matrix cases at realistic sizes (see benchmark/matrix.jl).
 include("matrix_cases.jl")

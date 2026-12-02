@@ -111,4 +111,17 @@ end
         ("local derivative", "rule passes"),
     ]
     @test all(r -> r.time_ns > 0, device)
+    # A parameter held as an array moves to the device on both routes, the
+    # one with the `step_pullback` hidden too, and single precision is
+    # compared at its own tolerance.
+    Adapt.adapt_structure(to, m::Smooth) = Smooth(adapt(to, m.a))
+    m = Smooth(PerStratum(Float32[0.3, 0.6]))
+    r = Recurrence(Float32[0.5, 0.5]; modifiers = (m,))
+    x = Float32[1.1 1.2 1.3 1.2; 0.9 1.0 1.1 1.0]
+    rows = CR.gradient_routes(
+        BACKEND, r, x; history = ones(Float32, 2, 2), devices,
+        seconds = 0.01, io = nothing
+    )
+    device = filter(r -> r.array == "JLArray", rows)
+    @test [r.route for r in device] == ["step_pullback", "local derivative"]
 end

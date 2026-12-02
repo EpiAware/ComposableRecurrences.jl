@@ -38,85 +38,112 @@ round.(y; digits = 3)
 struct Run end
 
 @doc raw"""
-The role of one step of a modifier, or of a depletion form inside its
-[`ComposableRecurrences.Depletion`](@ref).
+The role of one step of a whole-step modifier, in
+`forward!(m, Step(), v, s, t)` and `pullback!(grads, m, Step(), v, s, t)`.
 
-A modifier ``M`` maps the step's values and its own state at absolute time
-``t`` to new ones,
+At absolute time ``t`` the modifier ``M`` maps the values and its state to
+new ones,
 
 ```math
-(v', s') = M(v, s, t), \qquad v, v', s, s' \in \mathbb{R}^S,
+(v', s') = M(v, s, t), \qquad v, v' \in \mathbb{R}^S,
 ```
 
-where ``v`` holds one value per [stratum](@ref PerStratum), ``s`` is the
-modifier's state after the previous step and ``s'`` its state after this
-one.
-A pointwise modifier acts on each stratum ``i`` separately,
-``(v'_i, s'_i) = M_i(v_i, s_i, t)``, and is written as a pure
-[`ComposableRecurrences.step`](@ref), from which the operator derives this
-role.
+where ``v`` holds one value per [stratum](@ref PerStratum), ``S`` is the
+number of strata, ``s`` is the state after the previous step and ``s'`` the
+state after this one.
+`forward!` overwrites `v` and `s` with ``v'`` and ``s'``.
+`pullback!` overwrites the cotangents of ``v'`` and ``s'`` in `grads.v` and
+`grads.s` with those of ``v`` and ``s``, and adds those of the modifier's
+parameters into `grads.piece`.
+A modifier with a [`ComposableRecurrences.step`](@ref) method has no method
+for this role.
 
-  - `forward!(m, Step(), v, s, t)` updates the step's values `v` and the
-    modifier's state `s` in place (one entry per stratum, or one per pool
-    for a [`ComposableRecurrences.Depletion`](@ref) with several) and
-    returns `nothing`.
-    A modifier whose step reads every stratum at once defines this method.
-  - `forward!(form, Step(), v, s, N)` draws `v` from pool `s` in place
-    for a built-in depletion form, with `v` and `s` vectors and `N` a
-    number.
+# Arguments
+- `v`: the values, one per stratum.
+- `s`: the state, of [`ComposableRecurrences.nstate`](@ref) entries.
+- `t`: the absolute time.
+- `grads`: `(; piece, v, s)`, for `pullback!`.
 
-A step writes its outputs and returns `nothing`; one that returns anything
-else is an error.
-The matching [`ComposableRecurrences.pullback!`](@ref) takes `grads` first
-and then the same arguments, as `pullback!(grads, m, Step(), v, s, t)`.
-A modifier with `forward!` and no `pullback!` takes plain automatic
-differentiation of the whole operator.
+Each method takes these arguments untyped and returns `nothing`.
+[Steps across strata](@ref extending-roles) shows a modifier written with
+this role.
 
 # Examples
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-v, s = [2.0], [80.0]
-CR.forward!(CR.Hazard(), CR.Step(), v, s, 100.0)
-round.(v; digits = 3), round.(s; digits = 3)
+v, s = [2.0, 3.0], [0.0, 0.0]
+CR.forward!(CR.Redistribute([0.9 0.2; 0.1 0.8]), CR.Step(), v, s, 1)
+round.(v; digits = 2), round.(s; digits = 2)
 
 # output
 
-([1.584], [78.416])
+([2.4, 2.6], [0.6, 0.2])
 ```
 """
 struct Step end
 
 @doc raw"""
-The role of a modifier's initial state: `forward!(m, Init(), s, history)`
-writes the state `s` (one entry per stratum, or one per pool for a
-[`ComposableRecurrences.Depletion`](@ref) with several, allocated
-by the operator at its buffer eltype) from the full history, and returns
-`nothing`.
+The role of the starting state of a whole-step modifier, in
+`forward!(m, Init(), s, history)` and
+`pullback!(grads, m, Init(), s, history)`.
 
-It sets the state before the first step of the call at ``t_0``,
+It sets the state before the first step of a call that starts at time
+``t_0``,
 
 ```math
 s_{t_0 - 1} = I_M(h), \qquad h = (y_{t_0 - m}, \dots, y_{t_0 - 1}),
 ```
 
-where ``h`` is the whole history of length ``m``, not only the last ``L``
-values the recursion reads, and ``I_M`` is the modifier's own map.
-The default is ``s_{t_0 - 1} = 0``.
+where ``I_M`` is the modifier's map, ``y`` the output and ``h`` the whole
+history, of length ``m``.
+`forward!` writes the state into `s`; without a method the state is zero.
+`pullback!` reads the cotangent of the state in `grads.s`, adds that of the
+history into `grads.history` and those of the modifier's parameters into
+`grads.piece`.
+A modifier with a [`ComposableRecurrences.step`](@ref) method starts its
+state with [`ComposableRecurrences.init`](@ref) and has no method for this
+role.
+
+# Arguments
+- `s`: the state, of [`ComposableRecurrences.nstate`](@ref) entries.
+- `history`: the history, a vector for one stratum or a matrix of strata by
+  time.
+- `grads`: `(; piece, s, history)`, for `pullback!`.
+
+Each method takes these arguments untyped and returns `nothing`.
+[Steps across strata](@ref extending-roles) gives the roles side by side.
 
 # Examples
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-s = zeros(2)
-CR.forward!(CR.Depletion(PerStratum([100.0, 50.0])), CR.Init(), s, ones(2, 3))
-s
+struct Carried end
+function CR.forward!(::Carried, ::CR.Init, s, history)
+    s .= sum(history)
+    return nothing
+end
+function CR.forward!(::Carried, ::CR.Step, v, s, t)
+    v .+= s
+    return nothing
+end
+function CR.pullback!(grads, ::Carried, ::CR.Step, v, s, t)
+    grads.s .+= grads.v
+    return nothing
+end
+function CR.pullback!(grads, ::Carried, ::CR.Init, s, history)
+    grads.history === nothing || (grads.history .+= sum(grads.s))
+    return nothing
+end
+r = Recurrence([1.0]; modifiers = (Carried(),))
+r(1.0; history = [1.0, 2.0], stop = 3)
 
 # output
 
-2-element Vector{Float64}:
- 100.0
-  50.0
+3-element Vector{Float64}:
+  5.0
+  8.0
+ 11.0
 ```
 """
 struct Init end
@@ -226,8 +253,8 @@ for a modifier, [`ComposableRecurrences.Pressure`](@ref)
 for a coupling and [`ComposableRecurrences.Trace`](@ref) for a modifier's
 record.
 A modifier that acts on each stratum, or each group of strata, separately
-defines [`ComposableRecurrences.step`](@ref) instead, and the operator
-derives its `Step()` and `Init()`.
+defines [`ComposableRecurrences.step`](@ref) instead, and has no method
+here.
 
 # Arguments
 - `x`: the coupling, modifier or depletion form.
@@ -468,6 +495,43 @@ CR.ispointwise(CR.Transform(clamp, 0.0, 1.0)), CR.ispointwise(nothing)
 ```
 """
 ispointwise(m) = blocks(m) === (1, 1)
+
+@doc raw"""
+Return whether `m` can go in the `modifiers` of a [`Recurrence`](@ref).
+
+It is `true` for the built-in modifiers, for a type with a
+[`ComposableRecurrences.step`](@ref) method and for a whole-step type with a
+[`ComposableRecurrences.forward!`](@ref) method for
+[`ComposableRecurrences.Step`](@ref),
+
+```math
+\operatorname{ismodifier}(m) =
+    \big[\, m \text{ has a step } (v, s) \mapsto (v', s') \,\big],
+```
+
+and `false` for anything else, a depletion form among them, which is a draw
+inside a [`ComposableRecurrences.Depletion`](@ref).
+It follows from the type of `m`, so it costs nothing per call, and a caller
+can accept a user's own modifier without listing types.
+
+# Arguments
+- `m`: any object.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Halve end
+CR.isstateless(::Halve) = true
+CR.step(::Halve, θ, v, s) = (v / 2, s)
+CR.ismodifier(Halve()), CR.ismodifier(CR.Depletion(9.0)), CR.ismodifier(0.5)
+
+# output
+
+(true, true, false)
+```
+"""
+ismodifier(m) = _canonical(m) || _has_whole_step(m)
 
 @doc raw"""
 Return the group shape of modifier `m`: `(nv, ns)`, its values and state
@@ -826,62 +890,88 @@ function _check_blocks(::Val{B}) where {B}
     return B[1]
 end
 
-# == Default steps ==
+# == Steps by scope ==
 
-# A modifier's shape checks against `S` strata, run once per call by its
-# `Init` and on a resumed state.
+# A modifier's shape checks against `S` strata, run once per call before its
+# starting state and on a resumed state.
 _check_modifier_strata(m, S) = nothing
 
-# Defaults: a zero initial state, and a vector step that loops the
-# per-stratum or per-group step.
-function forward!(m, ::Init, s, history)
-    _starts_state(m) && return _init_states!(_blocks(m), m, s, history)
+# Whether a whole-step modifier has `forward!` and `pullback!` methods for a
+# role, read from the method tables, so each folds at compile time and a new
+# method invalidates it. A method counts when its arguments after the role
+# are untyped.
+function _has_whole_step(m)
+    sig = Tuple{typeof(forward!), typeof(m), Step, Any, Any, Any}
+    return Core._hasmethod(sig)
+end
+function _has_whole_pullback(m)
+    sig = Tuple{typeof(pullback!), Any, typeof(m), Step, Any, Any, Any}
+    return Core._hasmethod(sig)
+end
+function _has_whole_init(m)
+    return Core._hasmethod(Tuple{typeof(forward!), typeof(m), Init, Any, Any})
+end
+function _has_whole_init_pullback(m)
+    sig = Tuple{typeof(pullback!), Any, typeof(m), Init, Any, Any}
+    return Core._hasmethod(sig)
+end
+
+# A modifier's starting state before the first step, at absolute time `t0`:
+# a pure step's `init`, or a whole-step modifier's `forward!` for `Init()`
+# and zero without one.
+function _init!(m, s, history, t0)
+    _canonical(m) && return _pure_init!(m, s, history, t0)
+    _has_whole_init(m) || return _zero!(s)
+    _written(m, forward!(m, Init(), s, history))
+    return nothing
+end
+function _pure_init!(m, s, history, t0)
+    _keeps_state(m) || return _zero!(s)
+    _has_init(m) || _no_method(m, :init)
+    return _init_states!(_blocks(m), m, s, history, t0)
+end
+function _zero!(s)
     fill!(s, zero(eltype(s)))
     return nothing
 end
-# Whether a pure step sets its own starting state.
-_starts_state(m) = _canonical(m) && _has_init(m) && !isstateless(m)
+# Whether a pure step keeps a state, which its `init` starts.
+_keeps_state(m) = _canonical(m) && !isstateless(m) && _has_entries(_blocks(m))
+_has_entries(::Nothing) = true
+_has_entries(::Val{B}) where {B} = B[2] > 0
 
-forward!(m, ::Step, v, s, t) = _vector_step!(_blocks(m), m, v, s, t)
+# A step that keeps state has no default `init` or `trace`: a method the
+# call cannot see, a typed one among them, is an error. Each entry gives
+# the arguments after the modifier and the method that restores the default.
+const _STATE_METHODS = (
+    init = ("θ, history", "0 starts the state at zero"),
+    trace = ("θ, v, s, v′, s′", "(s′,) records the state after the step"),
+)
+@noinline function _no_method(m, f::Symbol)
+    name = nameof(typeof(m))
+    args, default = _STATE_METHODS[f]
+    call = "$f(::$name, $args)"
+    throw(
+        ArgumentError(
+            "$name keeps state and has no $call: write it with $args " *
+                "untyped ($call = $default), or declare " *
+                "isstateless(::$name) = true if the step keeps no state"
+        )
+    )
+end
 
-# A pointwise modifier's step on stratum `k`, as new scalars: on one-entry
-# views of local slots, kept in registers when fully inlined.
+# A pointwise modifier's step on stratum `k`, as new scalars: its pure
+# `step` on its parameters read there. A built-in whose parameters are not
+# its fields has its own method.
 Base.@propagate_inbounds function _step(m, v, s, t, k)
-    _canonical(m) && return _pure_step(m, _theta(m, k, t), v, s)
-    return _view_step(m, v, s, t, k)
+    _canonical(m) || _no_step(m)
+    return _pure_step(m, _theta(m, k, t), v, s)
 end
-@inline function _view_step(m, v, s, t, k)
-    vr, sr = _slot(m, v), _slot(m, s)
-    _written(m, @inline forward!(m, Step(), _At(vr, k), _At(sr, k), t))
-    return vr[], sr[]
-end
-# The same for its `pullback!`: the cotangents of the step's inputs from
-# those of its outputs, `grads.v` and `grads.s`.
-@inline function _step_back(grads, m, v, s, t, k)
-    T = promote_type(
-        typeof(grads.v), typeof(grads.s), typeof(v), typeof(s), param_eltype(m),
-    )
-    v̄r, s̄r = Base.RefValue{T}(grads.v), Base.RefValue{T}(grads.s)
-    g = _at_output(grads, (; piece = grads.piece, v = _At(v̄r, k), s = _At(s̄r, k)), k)
-    _written(
-        m, @inline pullback!(g, m, Step(), _At(Ref(v), k), _At(Ref(s), k), t)
-    )
-    return v̄r[], s̄r[]
-end
-# A pointwise modifier's scalar step pullback: the pure step's, or its own
-# `pullback!` on one-entry views.
+# Its pullback: the cotangents of the step's inputs from those of its
+# outputs, `grads.v` and `grads.s`.
 Base.@propagate_inbounds function _step_pullback(grads, m, v, s, t, k)
-    _canonical(m) && return _pure_pullback(grads, m, v, s, t, k)
-    return _step_back(grads, m, v, s, t, k)
+    _canonical(m) || _no_step(m)
+    return _pure_pullback(grads, m, v, s, t, k)
 end
-# The step's output, where the reverse pass gives it, at stratum `k`.
-_at_output(grads, g, k) = g
-function _at_output(grads::NamedTuple{(:piece, :v, :s, :out)}, g, k)
-    return merge(g, (; out = _At(Ref(grads.out), k)))
-end
-# A slot for a scalar the step may write a value of the modifier's float type
-# into, such as a dual number from a parameter.
-@inline _slot(m, x) = Base.RefValue{promote_type(typeof(x), param_eltype(m))}(x)
 
 # A step writes its outputs in place and returns `nothing`; a returned
 # value is an error, not a silent no-op.
@@ -896,6 +986,39 @@ end
     )
 end
 
+# A modifier without a step the operator can call. A method that types its
+# arguments after the modifier or the role does not count, so that is said.
+@noinline function _no_step(m)
+    T = typeof(m)
+    name = nameof(T)
+    _typed_method(step, Tuple{T, Any, Any, Any}) && throw(
+        ArgumentError(
+            "step(::$name, θ, v, s) types its arguments after the " *
+                "modifier; write θ, v and s untyped"
+        )
+    )
+    _typed_method(forward!, Tuple{T, Step, Any, Any, Any}) && throw(
+        ArgumentError(
+            "forward!(::$name, ::Step, v, s, t) types its arguments after " *
+                "the role; write v, s and t untyped"
+        )
+    )
+    blocks(m) === nothing || throw(
+        ArgumentError(
+            "$name has blocks $(blocks(m)) and no step(m, θ, v, s)"
+        )
+    )
+    throw(
+        ArgumentError(
+            "$name has neither step(m, θ, v, s) nor " *
+                "forward!(m, Step(), v, s, t)"
+        )
+    )
+end
+# Whether `f` has a method that could apply to the call signature `sig`
+# and none that applies to all of it.
+_typed_method(f, sig) = !hasmethod(f, sig) && !isempty(methods(f, sig))
+
 # The group `g` entries of `x`, compartment by compartment, as a tuple, and
 # their write-back. Generated as straight-line indexing, which AD backends
 # differentiate more cheaply than a closure or a recursion over the tuple.
@@ -906,115 +1029,85 @@ end
     body = (:(x[$(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
     return Expr(:block, body..., :(return x))
 end
-
-# A built-in's kernel, or the modifier's `forward!` on tuples of one-entry
-# views of local slots.
-Base.@propagate_inbounds function _block_step(m, v::Tuple, s::Tuple, t, g)
-    _canonical(m) && return _pure_step(m, _theta(m, g, t), v, s)
-    return _view_block_step(m, v, s, t, g)
+# The same along column `t` of a strata × time matrix, and along row `r` of
+# a time × strata one, indexed in place: a view would not reach a device
+# kernel's arrays on every backend.
+@generated function _gather_column(x, t, ::Val{n}, G, g) where {n}
+    return Expr(:tuple, (:(x[$(i - 1) * G + g, t]) for i in 1:n)...)
 end
-@inline function _view_block_step(m, v::Tuple, s::Tuple, t, g)
-    vr, sr = map(x -> _slot(m, x), v), map(x -> _slot(m, x), s)
-    at = r -> _At(r, g)
-    _written(m, @inline forward!(m, Step(), map(at, vr), map(at, sr), t, g))
-    return map(getindex, vr), map(getindex, sr)
+@generated function _scatter_column!(x, t, xs::Tuple, G, g)
+    body = (:(x[$(i - 1) * G + g, t] = xs[$i]) for i in 1:fieldcount(xs))
+    return Expr(:block, body..., :(return x))
+end
+@generated function _gather_row(x, r, ::Val{n}, G, g) where {n}
+    return Expr(:tuple, (:(x[r, $(i - 1) * G + g]) for i in 1:n)...)
+end
+@generated function _scatter_row!(x, r, xs::Tuple, G, g)
+    body = (:(x[r, $(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
+    return Expr(:block, body..., :(return x))
+end
+
+# A blockwise modifier's step on group `g`, on the tuples of its values and
+# state entries, and its pullback. A built-in whose parameters are not its
+# fields has its own methods.
+Base.@propagate_inbounds function _block_step(m, v::Tuple, s::Tuple, t, g)
+    _canonical(m) || _no_step(m)
+    return _pure_step(m, _theta(m, g, t), v, s)
 end
 Base.@propagate_inbounds function _block_back(
         grads, m, v::Tuple, s::Tuple, t, g
     )
-    _canonical(m) && return _pure_pullback(grads, m, v, s, t, g)
-    return _view_block_back(grads, m, v, s, t, g)
-end
-@inline function _view_block_back(grads, m, v::Tuple, s::Tuple, t, g)
-    T = promote_type(
-        map(typeof, (grads.v..., grads.s..., v..., s...))..., param_eltype(m),
-    )
-    v̄r, s̄r = map(Base.RefValue{T}, grads.v), map(Base.RefValue{T}, grads.s)
-    at = r -> _At(r, g)
-    gg = (; piece = grads.piece, v = map(at, v̄r), s = map(at, s̄r))
-    vv, sv = map(at ∘ Ref, v), map(at ∘ Ref, s)
-    _written(m, @inline pullback!(gg, m, Step(), vv, sv, t, g))
-    return map(getindex, v̄r), map(getindex, s̄r)
+    _canonical(m) || _no_step(m)
+    return _pure_pullback(grads, m, v, s, t, g)
 end
 
-# The group step and its pullback are inlined at their calls: across a call
-# boundary, plain reverse AD of the returned tuples was markedly slower, and
-# the rule's reverse pass slightly slower.
+# A modifier's step on the whole vectors: per stratum, per group, or a
+# whole-step modifier's own `forward!`. The strata and group loops run where
+# the executor puts them, on a device too. The group step and its pullback
+# are inlined at their calls: across a call boundary, plain reverse AD of
+# the returned tuples was markedly slower, and the rule's reverse pass
+# slightly slower.
+_stage!(m, v, s, t) = _stage!(Val(_strata_loop(m)), m, v, s, t)
+function _stage!(::Val{true}, m, v, s, t)
+    n = length(eachindex(v, s))
+    _each!(_pointwise_body!, Serial(), v, n, n, v, s, m, t)
+    return nothing
+end
+_stage!(::Val{false}, m, v, s, t) = _vector_step!(_blocks(m), m, v, s, t)
+function _pointwise_body!(k, v, s, m, t)
+    v[k], s[k] = _step(m, v[k], s[k], t, k)
+    return nothing
+end
 function _vector_step!(::Val{B}, m, v, s, t) where {B}
     G = _ngroups(Val(B), length(v))
     _each!(_group_body!, Serial(), v, G, G, v, s, m, t, Val(B), G)
     return nothing
 end
-
-# Group `g`'s step, on one-entry views of its entries of `v` and `s`.
 function _group_body!(g, v, s, m, t, ::Val{B}, G) where {B}
     nv, ns = B
-    if _canonical(m)
-        vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
-        v′, s′ = @inline _block_step(m, vg, sg, t, g)
-        _scatter!(v, v′, G, g)
-        _scatter!(s, s′, G, g)
-        return nothing
-    end
-    vg, sg = _entries(v, Val(nv), G, g), _entries(s, Val(ns), G, g)
-    _written(m, @inline forward!(m, Step(), vg, sg, t, g))
+    vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
+    v′, s′ = @inline _block_step(m, vg, sg, t, g)
+    _scatter!(v, v′, G, g)
+    _scatter!(s, s′, G, g)
     return nothing
 end
-
-# The group `g` entries of `x`, compartment by compartment, as one-entry
-# views of `x` itself with the axis `g:g`: immutable, so a step that is not
-# inlined, such as one over more than 32 entries, puts nothing on the heap.
-@generated function _entries(x, ::Val{n}, G, g) where {n}
-    return Expr(:tuple, (:(_At(_Shifted(x, $(i - 1) * G), g)) for i in 1:n)...)
-end
-# The entries of one-entry views, and their write-back, as straight-line
-# code: past 32 entries `map` and `foreach` on a tuple do not unroll.
-@generated function _held(v::Tuple)
-    return Expr(:tuple, (:(v[$i][]) for i in 1:fieldcount(v))...)
-end
-@generated function _hold!(v::Tuple, x::Tuple)
-    body = (:(v[$i][] = x[$i]) for i in 1:fieldcount(v))
-    return Expr(:block, body..., :(return nothing))
-end
-
 function _vector_step!(::Nothing, m, v, s, t)
-    if _canonical(m)
-        n = length(eachindex(v, s))
-        _each!(_pointwise_body!, Serial(), v, n, n, v, s, m, t)
-        return nothing
-    end
-    blocks(m) === (1, 1) && throw(
-        ArgumentError(
-            "$(typeof(m)) has blocks (1, 1), so it is pointwise and " *
-                "needs step(m, θ, v, s) or forward!(m, Step(), v, s, t)"
-        )
-    )
-    throw(
-        ArgumentError(
-            "$(typeof(m)) has neither step(m, θ, v, s) nor " *
-                "forward!(m, Step(), v, s, t)"
-        )
-    )
-end
-
-function _pointwise_body!(k, v, s, m, t)
-    v[k], s[k] = _step(m, v[k], s[k], t, k)
+    _has_whole_step(m) || _no_step(m)
+    _written(m, forward!(m, Step(), v, s, t))
     return nothing
 end
 
-# The modifier's own, or per stratum or group for a pointwise or blockwise one
-# without; not a `pullback!` method, which would count as every modifier's
-# own. On device arrays a pointwise modifier reverses per stratum.
+# The step's pullback on the whole vectors, by the same scopes. Strata or
+# groups that share a parameter add into stacked copies of its cotangent,
+# which `_reduce!` sums.
 function _vector_pullback!(grads, m, v, s, t)
-    _has_vector_pullback(m) && !(_on_gpu(v) && _strata_loop(m)) &&
-        return pullback!(grads, m, Step(), v, s, t)
+    _strata_loop(m) && return _strata_pullback!(grads, m, v, s, t)
     return _split_pullback!(_blocks(m), grads, m, v, s, t)
 end
 function _split_pullback!(::Nothing, grads, m, v, s, t)
-    _strata_loop(m) && return _strata_pullback!(grads, m, v, s, t)
-    return pullback!(grads, m, Step(), v, s, t)
+    _written(m, pullback!(grads, m, Step(), v, s, t))
+    return nothing
 end
-# Groups that share a parameter add into stacked copies of its cotangent.
 function _split_pullback!(::Val{B}, grads, m, v, s, t) where {B}
     G = _ngroups(Val(B), length(v))
     accs = _accumulators(Serial(), v, G, G, _param_slots(grads.piece, m))
@@ -1028,23 +1121,17 @@ function _group_back!(gs, acc, v̄, s̄, m, v, s, t, ::Val{B}, G) where {B}
     nv, ns = B
     m̄ = _unown(acc)
     for g in gs
-        gg = (;
-            piece = m̄, v = _entries(v̄, Val(nv), G, g),
-            s = _entries(s̄, Val(ns), G, g),
+        gl = (;
+            piece = m̄, v = _gather(v̄, Val(nv), G, g),
+            s = _gather(s̄, Val(ns), G, g),
         )
-        vg, sg = _entries(v, Val(nv), G, g), _entries(s, Val(ns), G, g)
-        if _canonical(m)
-            gl = (; piece = m̄, v = _held(gg.v), s = _held(gg.s))
-            v̄g, s̄g = _block_back(gl, m, _held(vg), _held(sg), t, g)
-            _hold!(gg.v, v̄g)
-            _hold!(gg.s, s̄g)
-        else
-            _written(m, @inline pullback!(gg, m, Step(), vg, sg, t, g))
-        end
+        vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
+        v̄g, s̄g = @inline _block_back(gl, m, vg, sg, t, g)
+        _scatter!(v̄, v̄g, G, g)
+        _scatter!(s̄, s̄g, G, g)
     end
     return nothing
 end
-# A cotangent the strata share is copied per block and summed by `_reduce!`.
 function _strata_pullback!(grads, m, v, s, t)
     v̄, s̄ = grads.v, grads.s
     n = length(eachindex(v, s, v̄, s̄))
@@ -1075,14 +1162,4 @@ _stages!(::Tuple{}, ::Tuple{}, v, t) = nothing
 function _stages!(ms::Tuple, states::Tuple, v, t)
     _stage!(first(ms), v, first(states), t)
     return _stages!(Base.tail(ms), Base.tail(states), v, t)
-end
-
-# A pointwise modifier runs per stratum, so the strata loop runs where the
-# executor puts it, on a device too; any other on the whole vectors.
-_stage!(m, v, s, t) = _stage!(Val(_strata_loop(m)), m, v, s, t)
-_stage!(::Val{false}, m, v, s, t) = forward!(m, Step(), v, s, t)
-function _stage!(::Val{true}, m, v, s, t)
-    n = length(eachindex(v, s))
-    _each!(_pointwise_body!, Serial(), v, n, n, v, s, m, t)
-    return nothing
 end

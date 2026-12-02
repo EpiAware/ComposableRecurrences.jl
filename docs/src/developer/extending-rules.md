@@ -1,31 +1,65 @@
 # [Rules for every type](@id extending-rules)
 
-Every `forward!` and `pullback!` keeps these rules, whichever page of [Writing new types](@ref extending) it follows.
+These requirements apply to every [`step`](@ref ComposableRecurrences.step), [`init`](@ref ComposableRecurrences.init), [`step_pullback`](@ref ComposableRecurrences.step_pullback) and [`trace`](@ref ComposableRecurrences.trace) method, and to every `forward!` and `pullback!` of a coupling or of a modifier written with [the roles](@ref extending-roles).
+
+## [Untyped arguments](@id extending-untyped)
+
+Every argument after the modifier is untyped in `step`, `init`, `step_pullback` and `trace`.
+The package calls each method on floats, on dual numbers and on device values.
+It decides from the type of the modifier alone whether a method exists, so a method that types an argument is not seen.
+
+| Method with a typed argument | Effect |
+|---|---|
+| `step` | an `ArgumentError` at the call |
+| `init`, for a modifier that keeps state | an `ArgumentError` at the call |
+| `trace`, for a modifier that keeps state | an `ArgumentError` at a call with `record = Trace()` |
+| `step_pullback` | not called: the forward-mode pass is used, with the same gradient |
+
+A typed `step_pullback` therefore costs speed and not correctness.
+[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) times the gradient by each route a model can take, and so shows a `step_pullback` that is not used.
+The `:step` check of [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) fails a typed method of any of the four.
+
+In `forward!` and `pullback!`, `grads` and the arguments after the role are untyped, so that the rule finds the method.
+A typed `forward!` for `Step()` is an `ArgumentError` at the call.
+A typed `forward!` for `Init()` or `Trace()` is not called, and the modifier starts from zero or records its state; the `:step` check fails it.
 
 ## [Number types](@id extending-number-types)
 
-`forward!` must be generic in the element type of its arguments.
-A dual number, a `Float32` or a tracked value can arrive in `v`, `s` or a field.
-So do not annotate `Float64` or build `0.0`; use `zero(v)`, `oftype` and fields with type parameters.
+Each method is generic in the number type of its arguments.
+A dual number or a `Float32` can arrive in `v`, `s`, `θ` or a field.
+A method therefore does not annotate `Float64` or construct `0.0`; it uses `zero(v)`, `oftype` and fields with type parameters.
+
+## [Pure steps](@id extending-pointwise-rules)
+
+A pure step is called at every stratum, or group, and time, in every loop of the package.
+
+- It allocates nothing and writes nothing, and returns the new value and state.
+  The `:step` check asks that its result type is inferred from its arguments.
+- It reads its parameters from `θ`, not from the modifier's fields, as the gradient is taken in `θ`.
+  The `:step` check fails a step whose result changes with the modifier's fields when `θ` is held.
+- It has no time argument.
+  A field read at each time is a parameter, such as [`TimeVarying`](@ref), so that it reaches `θ` read at the time.
+- `init` reads only its parameters in `θ`, at the call's first time, its `start`, and the stratum's history.
+- A step that keeps state has an `init`, and one that keeps none declares [`isstateless`](@ref ComposableRecurrences.isstateless).
+
+## [Traced values](@id extending-traced)
+
+Under [Reactant](@ref extension-reactant) a [`step`](@ref ComposableRecurrences.step) runs once, on values that are not yet known, and what it does is recorded as the compiled program.
+So a step must not choose with `if`, `&&`, `||` or a ternary on `v`, `s` or an entry of `θ`.
+Write the choice as `ifelse`, `min`, `max` or `clamp`: such a step traces with no method for Reactant and is as fast on every other backend.
 
 ## [Arguments of a pullback](@id extending-pullback-arguments)
 
+In `step_pullback`, `v` and `s` are the values `step` was given, so the values before the step.
+It returns the cotangents of `v` and `s`, and a named tuple of the cotangents of the parameters, named as in `θ`; a parameter it leaves out gets no cotangent.
+A pure step needs no `step_pullback`, as the rule takes its [local derivative](@ref adjoint-local-step).
+
 In `pullback!`, `v`, `s`, `p` and `history` are the values `forward!` was given, so the values before the step.
-Read them, but do not write to them.
-Leave `grads` and the arguments after the role in `pullback!` untyped, so that the rule finds the method.
-A modifier written as a pure [`step`](@ref ComposableRecurrences.step) needs no `pullback!`, as the rule takes its [local derivative](@ref adjoint-local-step).
-
-## [Pointwise steps](@id extending-pointwise-rules)
-
-A pointwise modifier sets [`blocks`](@ref ComposableRecurrences.blocks) to `(1, 1)`, and writes entry `k` of `v` and `s` from entry `k` only, for each `k` in `eachindex(v)`.
-
-- Loop over `eachindex(v)` and read parameters with [`param`](@ref ComposableRecurrences.param), rather than broadcast; the `:pointwise` check of `PieceInterface` reports a broadcast.
-- Its `Init` writes `s[k]` from the parameters read at stratum `k` and time 1 and from row `k` of the history only.
-  Without an `Init` `pullback!`, its derivative is then taken stratum by stratum, and the `:pointwise` check tests it.
-- Such a step runs under [`Parallel`](@ref ComposableRecurrences.Parallel) when it reads and writes only `eachindex(v)` entries, and allocates nothing.
+A pullback reads them and does not write to them.
 
 ## [Threads](@id extending-threads)
 
 Under [`Threaded`](@ref ComposableRecurrences.Threaded) the steps of different strata can run at once.
-So a step writes only its own stratum's slots, and never to the type's fields.
+A pure step writes nothing, so it runs there as it is.
+A `forward!` or `pullback!` writes only its own arguments, and never to the type's fields.
 A mirror with an entry that is not a float array or a `Ref` of a number runs the reverse loop on one task; [Executors](@ref executors) says how the others are split.

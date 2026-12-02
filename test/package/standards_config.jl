@@ -32,7 +32,6 @@ const MAX_CODE_CHARS = 80
 const PENDING_SENTENCE_LENGTH = ()
 const PENDING_CODE_LENGTH = (
     "README.md",
-    "docs/src/developer/extending-performance.md",
     "docs/src/developer/testing.md",
     "docs/src/explanation/adjoints-and-backends.md",
     "docs/src/getting-started/three-towns.md",
@@ -119,6 +118,8 @@ const MATHS_FIRST_CALLS = (
 const MATHS_FIRST_REUSE = (
     # Runs the smoothing modifier through the operator to check its rule.
     "docs/src/developer/extending.md" => "Checking a new type",
+    # Runs the same modifier on a device array.
+    "docs/src/developer/extending.md" => "On a device array",
 )
 # Sections still giving prose before their code, as `page => heading`,
 # marked broken until they gain a ```math block.
@@ -153,7 +154,7 @@ const ONE_HOME = (
         ("The two placements give the same run",),
     ),
     "extending-roles" => (
-        "docs/src/developer/extending-api.md",
+        "docs/src/developer/extending-steps.md",
         ("is the second argument of `forward!` and the third of `pullback!`",),
     ),
     "explanation-step" => (
@@ -174,7 +175,7 @@ const ONE_HOME = (
     ),
     "explanation-delays" => (
         "docs/src/explanation/shapes-and-couplings.md",
-        ("masses of `step` units summed",),
+        ("masses of `width` units summed",),
     ),
     "explanation-depletion-forms" => (
         "docs/src/explanation/modifiers.md",

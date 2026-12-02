@@ -325,6 +325,11 @@ _check_rows(name, x, n, what) = nothing
 _check_rows(name, x::TimeVarying, n, what) = _check_rows(name, x.x, n, what)
 _check_rows(name, x::_Piecewise, n, what) = _check_rows(name, x.x, n, what)
 _check_rows(name, x::PerStratum, n, what) = _check_nrows(name, x.x, n, what)
+# A tuple of parameters, entry by entry.
+function _check_rows(name, x::Union{Tuple, NamedTuple}, n, what)
+    _tuple_foreach(a -> _check_rows(name, a, n, what), values(x))
+    return nothing
+end
 
 # Check a strata × time slot against `S` strata.
 _check_strata(name, x, S) = nothing
@@ -370,6 +375,16 @@ end
 @generated function _tuple_foreach(f, xs::Tuple{Vararg{Any, N}}) where {N}
     N isa Int || return :(foreach(f, xs))
     return Expr(:block, (:(f(xs[$i])) for i in 1:N)..., :(return nothing))
+end
+
+# `f` over the entries of several tuples of one length at once, as a walk
+# down the tuples, so each call is compiled for its entries' types. `foreach`
+# over several iterators is not specialised on them where it is not
+# inlined, and then calls `f` dynamically for each entry.
+@inline _tuples_foreach(f::F, ts::Vararg{Tuple{}, M}) where {F, M} = nothing
+@inline function _tuples_foreach(f::F, ts::Vararg{Tuple, M}) where {F, M}
+    f(map(first, ts)...)
+    return _tuples_foreach(f, map(Base.tail, ts)...)
 end
 
 # `op(acc, x, k)` folded over the entries of `xs` in order, unrolled.
@@ -455,92 +470,6 @@ function _forward_back_loop(fwd, back, s, b, xs)
         b = back(b, xs[k], kept[k], k)
     end
     return b
-end
-
-# == One-entry views ==
-
-# `x` read and written `o` entries on: a group's compartment of a strata
-# vector, at the group's own index, for a one-entry view of it.
-struct _Shifted{T, A <: AbstractVector{T}} <: AbstractVector{T}
-    x::A
-    o::Int
-end
-@inline Base.size(a::_Shifted) = (length(a.x) - a.o,)
-@inline Base.getindex(a::_Shifted, i::Int) = @inbounds a.x[i + a.o]
-@inline function Base.setindex!(a::_Shifted, y, i::Int)
-    @inbounds a.x[i + a.o] = y
-    return a
-end
-
-# Axes `k:k` let a step written over `eachindex(v)` touch only entry `k`; the
-# identity axis keeps Base's linear indices `k` too.
-struct _At{T, A} <: AbstractVector{T}
-    parent::A
-    k::Int
-end
-@inline function _At(a::Union{AbstractVector, Base.RefValue}, k::Integer)
-    return _At{eltype(a), typeof(a)}(a, Int(k))
-end
-@inline Base.size(::_At) = (1,)
-@inline Base.axes(a::_At) = (Base.IdentityUnitRange(a.k:a.k),)
-Base.IndexStyle(::Type{<:_At}) = IndexLinear()
-@inline _ix(a::_At{T, <:AbstractVector}) where {T} = (a.k,)
-@inline _ix(a::_At{T, <:Base.RefValue}) where {T} = ()
-@inline function Base.getindex(a::_At, i::Int)
-    @boundscheck i == a.k || _out_of_view()
-    return @inbounds a.parent[_ix(a)...]
-end
-@inline function Base.setindex!(a::_At, x, i::Int)
-    @boundscheck i == a.k || _out_of_view()
-    @inbounds a.parent[_ix(a)...] = x
-    return a
-end
-# An index other than the view's own, such as from a step looping over
-# `1:length(v)`. The message is fixed, as a step can run in a GPU kernel,
-# which cannot build a string.
-@noinline function _out_of_view()
-    throw(
-        ArgumentError(
-            "an index is outside a pointwise step's view of one stratum: " *
-                "loop over eachindex(v), not 1:length(v)"
-        )
-    )
-end
-# `eachindex(v, s)` over two views of one stratum: Base's generic axis match
-# costs plain reverse-mode AD more to compile.
-@inline function Base.eachindex(a::_At, b::_At)
-    a.k == b.k || _view_mismatch()
-    return a.k:a.k
-end
-# Over more views too: Base's mismatch error builds a string, which a GPU
-# kernel cannot. Pairwise, as a closure over the views would put their
-# slots on the heap in a host step.
-@inline function Base.eachindex(a::_At, b::_At, c::_At, d::_At...)
-    eachindex(a, b)
-    return eachindex(a, c, d...)
-end
-@noinline function _view_mismatch()
-    throw(DimensionMismatch("one-entry views of different strata"))
-end
-# The one entry without its index, as `v[]`, for a step that holds it alone.
-@inline Base.getindex(a::_At) = @inbounds a[a.k]
-@inline Base.setindex!(a::_At, x) = (@inbounds a[a.k] = x; a)
-# A broadcast over a one-entry view, such as `2 .* v` in a step, allocates
-# another one-entry view over a `Ref`, as does a copy or a map.
-struct _AtStyle <: Broadcast.AbstractArrayStyle{1} end
-_AtStyle(::Val) = _AtStyle()
-Base.BroadcastStyle(::Type{<:_At}) = _AtStyle()
-function Base.similar(bc::Broadcast.Broadcasted{_AtStyle}, ::Type{T}) where {T}
-    return _At(Ref{T}(), first(only(axes(bc))))
-end
-function Base.similar(
-        ::_At, ::Type{T}, ax::Tuple{Base.IdentityUnitRange}
-    ) where {T}
-    r = only(ax)
-    length(r) == 1 || throw(
-        DimensionMismatch("a one-entry view has one entry, not $(length(r))")
-    )
-    return _At(Ref{T}(), first(r))
 end
 
 # The times `start:stop` of a call that reads a series forward: from time 1,

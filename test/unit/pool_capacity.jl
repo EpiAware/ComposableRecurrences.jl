@@ -280,12 +280,6 @@ end
             @test draw(κ, f, d) ≈ x
         end
     end
-    @test draw(0.01, 1.0, 2.0) ≈ 1.0
-    # Smooth through the tie: the derivative in `d` is continuous at d = f.
-    lo = CR._soft_min_back(0.2, 3.0 - 1.0e-9, 3.0, 1.0)
-    hi = CR._soft_min_back(0.2, 3.0 + 1.0e-9, 3.0, 1.0)
-    @test lo[1] ≈ hi[1] atol = 1.0e-6
-    @test lo[3] ≈ hi[3] atol = 1.0e-6
 end
 
 @testitem "Depletion capacity: pullback against a local Jacobian" setup = [ModifierChecks, CapacityChecks] begin
@@ -428,8 +422,6 @@ end
         -1 => 1, 0.1
     )
     @test_throws "two different pools, got 0 => 0" CR.Flow(0 => 0, 0.1)
-    @test_throws "in [0, 1), got 1.5" CR.Truncate(1.5)
-    @test_throws "a number or nothing, got :soft" CR.Truncate(:soft)
     m = fill_into(:O; overflow = :stratum)
     @test_throws "multiple of 2 strata, got 3" Recurrence([0.5]; modifiers = (m,))(
         ones(3, 3); history = ones(3, 1)

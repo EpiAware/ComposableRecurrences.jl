@@ -10,6 +10,7 @@
         w::Int
     end
     CR.step(::Deep, θ, v, s) = (v, s)
+    CR.init(::Deep, θ, history) = 0
     CR.depth(m::Deep) = m.w
 
     # The same, as a vector step, so the step collects every stratum.
@@ -126,8 +127,8 @@ end
 @testitem "depth: an invalid depth names the value" setup = [DeepBuffer] begin
     using ComposableRecurrences
     struct BadDepth end
-    CR.blocks(::BadDepth) = (1, 1)
-    CR.forward!(::BadDepth, ::CR.Step, v, s, t) = nothing
+    CR.step(::BadDepth, θ, v, s) = (v, s)
+    CR.init(::BadDepth, θ, history) = 0
     CR.depth(::BadDepth) = -2
     r = Recurrence([0.5, 0.5]; modifiers = (BadDepth(),))
     err = try

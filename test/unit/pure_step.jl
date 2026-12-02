@@ -121,7 +121,7 @@ end
     sat = (k, t, v, s) -> (v * κ.x[k] / (κ.x[k] + v), s)
     @test r(R; history = h) ≈ naive(g, R, h, zeros(S), sat)
     v, s = [1.0, 2.0, 3.0], [9.0, 9.0, 9.0]
-    CR.forward!(Saturate(κ), CR.Step(), v, s, 1)
+    CR._stage!(Saturate(κ), v, s, 1)
     @test s == [9.0, 9.0, 9.0]
     @test v ≈ [5 / 6, 12 / 8, 21 / 10]
     # The step allocates nothing and its result type is inferred.
@@ -154,7 +154,11 @@ end
         TimeVarying(PerStratum(A)), 2 * CR.Derived(sqrt, PerStratum(A[:, 2] .^ 2)),
     )
     # Independent strata take the series loop, coupled ones the step loop.
-    for a in params, M in (Smooth, SmoothHand), coupling in (I, K)
+    # Each parameter with each modifier, each parameter with each loop and
+    # each modifier with each loop, in ten calls: every one compiles afresh.
+    steps, couplings = (Smooth, SmoothHand), (I, K)
+    for (i, a) in enumerate(params), (j, M) in enumerate(steps)
+        coupling = couplings[mod1(i + j, length(couplings))]
         op = Recurrence(g; coupling, modifiers = (M(a),))
         @test CR.uses_adjoint(op, CR.Run())
         @test pullback_matches(op, recargs(R, nothing, h)...)
@@ -186,7 +190,7 @@ end
         back(h̄) = begin
             ā = zeros(2)
             grads = (; piece = (; a = (; x = ā)), s = s̄, history = h̄)
-            CR.pullback!(grads, m, CR.Init(), zeros(2), h)
+            CR._init_back!(grads, m, zeros(2), h, 1)
             ā
         end
         @test back(nothing) == back(zero(h))
@@ -217,12 +221,14 @@ end
         a::A
     end
     CR.step(::WrongBack, θ, v, s) = (θ.a * v, s)
+    CR.init(::WrongBack, θ, history) = 0
     CR.step_pullback(::WrongBack, θ, v, s, v̄′, s̄′) = (v̄′, s̄′, (; a = v * v̄′))
     @test !step_ok(WrongBack(0.3), ([2.0], [1.0], 1))
     struct NoParamBack{A}
         a::A
     end
     CR.step(::NoParamBack, θ, v, s) = (θ.a * v, s)
+    CR.init(::NoParamBack, θ, history) = 0
     CR.step_pullback(::NoParamBack, θ, v, s, v̄′, s̄′) = (θ.a * v̄′, s̄′, (;))
     @test !step_ok(NoParamBack(0.3), ([2.0], [1.0], 1))
     # A step that reads a float parameter from the modifier instead of `θ`
@@ -231,6 +237,7 @@ end
         a::A
     end
     CR.step(m::ReadsField, θ, v, s) = (m.a * v, s)
+    CR.init(::ReadsField, θ, history) = 0
     @test !step_ok(ReadsField(0.3), ([2.0], [1.0], 1))
     struct ReadsFieldForm{P}
         p::P
@@ -247,10 +254,12 @@ end
         end
     end
     CR.step(::Share, θ, v, s) = (θ.a * v, s)
+    CR.init(::Share, θ, history) = 0
     @test step_ok(Share(0.9), ([2.0], [1.0], 1))
     # A step whose result type depends on a value does not infer.
     struct Unstable end
     CR.step(::Unstable, θ, v, s) = v > 1 ? (v, s) : (1, s)
+    CR.init(::Unstable, θ, history) = 0
     @test !step_ok(Unstable(), ([2.0], [1.0], 1))
 end
 
@@ -294,6 +303,7 @@ end
         a::A
     end
     CR.step(::Damp, θ, v, s) = (v / (1 + θ.a * s), s + v)
+    CR.init(::Damp, θ, history) = 0
     m = Damp(0.5f0)
     g = (; piece = (; a = Ref(0.0f0)), v = 1.0f0, s = 0.5f0)
     @test (@inferred CR._step(m, 1.0f0, 2.0f0, 1, 1)) isa NTuple{2, Float32}
@@ -358,8 +368,9 @@ end
     y, cache = CR._run_forward(op, args...)
     grads = (; piece = nothing, y = one.(y), args = map(_ -> nothing, args))
     @test_throws "Whole has no pullback!" CR._run_pullback!(grads, op, cache)
-    # A starting state set by `forward!` with no `pullback!` beside it takes
-    # plain AD too, and its pullback called directly says what is missing.
+    # A whole-step modifier whose starting state is set by `forward!` with
+    # no `pullback!` beside it takes plain AD too, and the operator says
+    # what is missing.
     struct StartsAt{A}
         a::A
     end
@@ -369,13 +380,199 @@ end
         grads.s .+= grads.v
         return nothing
     end
-    op = Recurrence([0.5]; modifiers = (StartsAt(0.1),))
-    args = (CR._run_args(op, ones(3), [1.0], nothing, nothing, 1)..., nothing)
-    @test CR._fit(op, args...) === :none
-    grads = (; piece = (; a = Ref(0.0)), s = [1.0], history = nothing)
-    @test_throws "has no pullback! for Init" CR.pullback!(
-        grads, StartsAt(0.1), CR.Init(), [0.1], [1.0]
+    @test !CR.uses_adjoint(StartsAt(0.1), CR.Step())
+    empty!(CR._PLAIN_NOTED)
+    why = r"StartsAt has a forward! for Init\(\) and no pullback! for it"
+    op = @test_logs (:info, why) Recurrence([0.5]; modifiers = (StartsAt(0.1),))
+    @test !CR.uses_adjoint(op, CR.Run())
+    @test op(1.0; history = [1.0], stop = 2) ≈ [0.6, 0.4]
+end
+
+@testitem "Pure step: a typed step is an error at the call" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # A typed method is not found for the untyped call, so the call says
+    # what to change rather than running without the step.
+    struct TypedHalve end
+    CR.isstateless(::TypedHalve) = true
+    CR.step(::TypedHalve, θ, v::Real, s) = (v / 2, nothing)
+    r = Recurrence([0.5]; modifiers = (TypedHalve(),))
+    @test_throws ArgumentError r(1.0; history = [1.0], stop = 2)
+    @test_throws "types its arguments after the modifier" r(
+        1.0; history = [1.0], stop = 2
     )
+end
+
+@testitem "Pure step: a state needs an init the call can see" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    run(m) = Recurrence([0.5]; modifiers = (m,))(1.0; history = [4.0], stop = 2)
+    step(θ, v, s) = (v + s, θ.a * s)
+    # Without an `init` the call stops: the state has no default.
+    struct NoStart{A}
+        a::A
+    end
+    CR.step(::NoStart, θ, v, s) = step(θ, v, s)
+    @test_throws ArgumentError run(NoStart(0.5))
+    why = "NoStart keeps state and has no init(::NoStart, θ, history)"
+    @test_throws why run(NoStart(0.5))
+    # A typed `init` is not seen by the call, so it stops too, where it
+    # would otherwise start from a state the method did not set.
+    struct TypedStart{A}
+        a::A
+    end
+    CR.step(::TypedStart, θ, v, s) = step(θ, v, s)
+    CR.init(::TypedStart, θ::NamedTuple, history) = last(history)
+    @test_throws "write it with θ, history untyped" run(TypedStart(0.5))
+    struct TypedHistory{A}
+        a::A
+    end
+    CR.step(::TypedHistory, θ, v, s) = step(θ, v, s)
+    CR.init(::TypedHistory, θ, history::Vector{Float64}) = last(history)
+    @test_throws "TypedHistory keeps state and has no init" run(
+        TypedHistory(0.5)
+    )
+    # The same step with an untyped `init`, and with a declared zero start.
+    struct Starts{A}
+        a::A
+    end
+    CR.step(::Starts, θ, v, s) = step(θ, v, s)
+    CR.init(::Starts, θ, history) = last(history)
+    @test run(Starts(0.5)) == [6.0, 5.0]
+    struct ZeroStart{A}
+        a::A
+    end
+    CR.step(::ZeroStart, θ, v, s) = step(θ, v, s)
+    CR.init(::ZeroStart, θ, history) = 0
+    @test run(ZeroStart(0.5)) == [2.0, 1.0]
+    # A step that keeps no state says so and needs no `init`; a blockwise
+    # one with no state entries keeps none either.
+    struct Stateless{A}
+        a::A
+    end
+    CR.isstateless(::Stateless) = true
+    CR.step(::Stateless, θ, v, s) = (θ.a * v, nothing)
+    @test run(Stateless(0.5)) == [1.0, 0.25]
+    struct Swapped end
+    CR.blocks(::Swapped) = (2, 0)
+    CR.step(::Swapped, θ, v, s) = ((v[2], v[1]), ())
+    r = Recurrence([1.0]; modifiers = (Swapped(),))
+    @test r(1.0; history = [1.0; 2.0;;], stop = 1) == [2.0; 1.0;;]
+end
+
+@testitem "Pure step: a trace needs a trace the call can see" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    function traced(m)
+        r = Recurrence([0.5]; modifiers = (m,))
+        run = r(1.0; history = [4.0], stop = 2, record = CR.Trace())
+        return only(run.trace)
+    end
+    step(v, s) = (v + s, s / 2)
+    struct NoTrace end
+    CR.init(::NoTrace, θ, history) = last(history)
+    CR.step(::NoTrace, θ, v, s) = step(v, s)
+    # The run itself needs no `trace`.
+    r = Recurrence([0.5]; modifiers = (NoTrace(),))
+    @test r(1.0; history = [4.0], stop = 2) == [6.0, 5.0]
+    @test_throws ArgumentError traced(NoTrace())
+    why = "NoTrace keeps state and has no trace(::NoTrace, θ, v, s, v′, s′)"
+    @test_throws why traced(NoTrace())
+    # A typed `trace` is not seen, so it is an error and not a record of
+    # something else.
+    struct TypedTrace end
+    CR.init(::TypedTrace, θ, history) = last(history)
+    CR.step(::TypedTrace, θ, v, s) = step(v, s)
+    CR.trace(::TypedTrace, θ::NamedTuple, v, s, v′, s′) = (v - s′,)
+    @test_throws "write it with θ, v, s, v′, s′ untyped" traced(TypedTrace())
+    # The state after the step, declared.
+    struct StateTrace end
+    CR.init(::StateTrace, θ, history) = last(history)
+    CR.step(::StateTrace, θ, v, s) = step(v, s)
+    CR.trace(::StateTrace, θ, v, s, v′, s′) = (s′,)
+    @test traced(StateTrace()) == [2.0 1.0]
+end
+
+@testitem "The step check fails a typed whole-step Init or Trace" begin
+    using ComposableRecurrences, Interfaces
+    CR = ComposableRecurrences
+    step_ok(m) = Interfaces.test(
+        CR.PieceInterface{(:step,)}, typeof(m),
+        [
+            Interfaces.Arguments(;
+                piece = m, role = CR.Step(), args = ([1.0, 2.0], zeros(2), 1)
+            ),
+        ];
+        show = false
+    )
+    # A typed `forward!` for `Init()` or `Trace()` is not called, and the
+    # default takes its place without an error, so the check fails it.
+    struct TypedInit end
+    CR.forward!(::TypedInit, ::CR.Step, v, s, t) = nothing
+    CR.forward!(::TypedInit, ::CR.Init, s::Vector, history) = (s .= 1; nothing)
+    struct TypedRecord end
+    CR.forward!(::TypedRecord, ::CR.Step, v, s, t) = nothing
+    function CR.forward!(::TypedRecord, ::CR.Trace, r::Vector, v, s, v′, s′, t)
+        return nothing
+    end
+    struct Untyped end
+    CR.forward!(::Untyped, ::CR.Step, v, s, t) = nothing
+    CR.forward!(::Untyped, ::CR.Init, s, history) = (s .= 1; nothing)
+    @test !step_ok(TypedInit())
+    @test !step_ok(TypedRecord())
+    @test step_ok(Untyped())
+end
+
+@testitem "Pure step: a constant init has no derivative" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # A starting state that is not a dual number of the pass is constant in
+    # the parameters and the history, so the passes over them stop.
+    G = typeof(ForwardDiff.Tag(CR._StepTag(), Float64))
+    d = ForwardDiff.Dual{G}(1.0, 1.0)
+    @test CR._has_partials(d, G)
+    @test CR._has_partials((0, d), G)
+    @test !CR._has_partials(0, G)
+    @test !CR._has_partials((0.0, false), G)
+    @test !CR._has_partials(ForwardDiff.Dual{Nothing}(1.0, 1.0), G)
+    struct FromZero end
+    CR.init(::FromZero, θ, history) = 0
+    CR.step(::FromZero, θ, v, s) = (v + s, s + v)
+    struct FromLast end
+    CR.init(::FromLast, θ, history) = last(history)
+    CR.step(::FromLast, θ, v, s) = (v + s, s + v)
+    function history_cotangent(m)
+        grads = (; piece = nothing, s = [1.0, 2.0], history = zeros(2, 3))
+        CR._init_back!(grads, m, zeros(2), ones(2, 3), 1)
+        return grads.history
+    end
+    @test history_cotangent(FromZero()) == zeros(2, 3)
+    @test history_cotangent(FromLast()) == [0.0 0.0 1.0; 0.0 0.0 2.0]
+    # A history longer than one pass seeds: an `init` that reads only its
+    # last entry keeps that entry's cotangent, found in the last pass.
+    function long_cotangent(m)
+        grads = (; piece = nothing, s = [1.0, 2.0], history = zeros(2, 30))
+        CR._init_back!(grads, m, zeros(2), ones(2, 30), 1)
+        return grads.history
+    end
+    @test long_cotangent(FromZero()) == zeros(2, 30)
+    @test long_cotangent(FromLast()) == [zeros(2, 29) [1.0, 2.0]]
+end
+
+@testitem "Pure step: init reads its parameters at the call's start" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # The state starts at the parameter, and each step adds it to the value
+    # and keeps it, so the output shows the time `init` read.
+    struct StartAt{A}
+        a::A
+    end
+    CR.init(::StartAt, θ, history) = θ.a
+    CR.step(::StartAt, θ, v, s) = (v + s, s)
+    a = TimeVarying([10.0, 20.0, 30.0, 40.0])
+    r = Recurrence([0.0]; modifiers = (StartAt(a),))
+    @test r(1.0; history = [1.0], stop = 2) == [10.0, 10.0]
+    @test r(1.0; history = [1.0], start = 3, stop = 4) == [30.0, 30.0]
 end
 
 @testitem "Pure step: a depletion form" setup = [AdjointCheck] begin
@@ -417,6 +614,7 @@ end
         s′ = θ.a * s + (1 - θ.a) * v
         return v + s′, s′
     end
+    CR.init(::Lag, θ, history) = 0
     struct Pair2{A}
         a::A
     end
@@ -425,6 +623,7 @@ end
         x = θ.a * v[1] + 0.1 * s[1]
         return (v[1] - x, v[2] + x), (x,)
     end
+    CR.init(::Pair2, θ, history) = 0
     Adapt.adapt_structure(to, m::Lag) = Lag(adapt(to, m.a))
     Adapt.adapt_structure(to, m::Pair2) = Pair2(adapt(to, m.a))
     T, L, S = 12, 3, 4

@@ -66,6 +66,7 @@ struct _DevShrink{A}
     a::A
 end
 CR.step(::_DevShrink, θ, v, s) = (v / (1 + θ.a * v), s)
+CR.init(::_DevShrink, θ, history) = 0
 # One that starts its state from its own `init`, read from the history.
 struct _DevStart{A}
     N::A
@@ -74,8 +75,8 @@ CR.init(::_DevStart, θ, history) = θ.N * (1 + 0.1 * last(history))
 CR.step(::_DevStart, θ, v, s) = (min(v, s), s - min(v, s))
 
 # A user modifier on pairs of strata with a scalar parameter, whose step
-# reverses one pair per kernel index through its `pullback!`, or through its
-# local derivative without one.
+# reverses one pair per kernel index through its `step_pullback`, or through
+# its local derivative without one.
 struct _DevPairs{A}
     a::A
 end
@@ -83,25 +84,17 @@ struct _DevPairsLocal{A}
     a::A
 end
 CR.blocks(::Union{_DevPairs, _DevPairsLocal}) = (2, 2)
-function CR.forward!(m::_DevPairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
-    v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-    v[1][], v[2][] = v1 * m.a, v2 + 0.1 * s1
-    s[1][], s[2][] = 0.5 * s1 + v1, 0.5 * s2 + v2
-    return nothing
-end
-# The same step as a pure step.
-function CR.step(::_DevPairsLocal, θ, v, s)
+function CR.step(::Union{_DevPairs, _DevPairsLocal}, θ, v, s)
     return (v[1] * θ.a, v[2] + 0.1 * s[1]),
         (0.5 * s[1] + v[1], 0.5 * s[2] + v[2])
 end
-CR.uses_adjoint(::_DevPairs, ::CR.Step) = true
-function CR.pullback!(grads, m::_DevPairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
-    v̄1, v̄2 = grads.v[1][], grads.v[2][]
-    s̄1, s̄2 = grads.s[1][], grads.s[2][]
-    CR.add_cotangent!(CR.cotangent(grads.piece, :a), v̄1 * v[1][])
-    grads.v[1][], grads.v[2][] = v̄1 * m.a + s̄1, v̄2 + s̄2
-    grads.s[1][], grads.s[2][] = 0.1 * v̄2 + 0.5 * s̄1, 0.5 * s̄2
-    return nothing
+CR.init(::Union{_DevPairs, _DevPairsLocal}, θ, history) = 0
+function CR.step_pullback(::_DevPairs, θ, v, s, v̄′, s̄′)
+    v̄1, v̄2 = v̄′
+    s̄1, s̄2 = s̄′
+    v̄ = (v̄1 * θ.a + s̄1, v̄2 + s̄2)
+    s̄ = (0.1 * v̄2 + 0.5 * s̄1, 0.5 * s̄2)
+    return v̄, s̄, (; a = v̄1 * v[1])
 end
 
 # The rule cases, each an operator and its rule arguments on the host, for

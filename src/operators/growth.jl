@@ -4,10 +4,12 @@
 # A step from the history `h[i, l] = v[i] exp(ρ (l - L))` returns
 # `exp(ρ) M(ρ) v`, with `M(ρ)` the gain, coupling and kernel discounted at
 # rate `ρ`, so the recurrence's own step gives `M(ρ) v` for every kernel and
-# coupling form. `_growth_root` finds the root as primal values, which
-# automatic differentiation does not trace. One Newton step from the root in
-# the callers' number types then carries the implicit-function derivative, as
-# Newton's map has zero slope at its root.
+# coupling form. `_growth_root` finds the root and returns it with no
+# derivative (`_fixed`). One Newton step from the root in the callers' number
+# types then carries the implicit-function derivative, as Newton's map has
+# zero slope at its root. Each solve is a loop of `_iterate_until`, whose
+# step and stopping rule choose with `ifelse` and never branch on a value, so
+# the same code runs on numbers whose values are not known when it is traced.
 
 @doc raw"""
 Return `(; rate, profile)`: the rate per step ``\rho`` and the profile
@@ -44,7 +46,8 @@ r = Recurrence([0.2, 0.5, 0.3]; coupling = [0.9 0.1; 0.3 0.7])
 (; rate, profile) = CR.growth(r, PerStratum([1.8, 0.9]))
 h = CR.exponential_history(10 .* profile, rate, 3)
 y = r(PerStratum([1.8, 0.9]); history = h, stop = 2)
-round(rate; digits = 4), round.(profile; digits = 3), y[:, 2] ≈ exp(rate) .* y[:, 1]
+grows = y[:, 2] ≈ exp(rate) .* y[:, 1]
+round(rate; digits = 4), round.(profile; digits = 3), grows
 
 # output
 
@@ -53,9 +56,14 @@ round(rate; digits = 4), round.(profile; digits = 3), y[:, 2] ≈ exp(rate) .* y
 """
 function growth(r::Recurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r)
+    return _growth(_growth_float(lin, gain), lin, gain, Int(at))
+end
+# The number type is an argument so a type of traced numbers can add a method.
+_growth(::Type, lin, gain, at) = _growth_solve(lin, gain, at)
+function _growth_solve(lin, gain, at)
     mixes, stratified = _mixes(lin), _stratified(lin, gain)
-    root = _growth_root(mixes, stratified, lin, gain, Int(at))
-    return _growth_step(mixes, stratified, lin, gain, Int(at), root)
+    root = _growth_root(mixes, stratified, lin, gain, at)
+    return _growth_step(mixes, stratified, lin, gain, at, root)
 end
 
 @doc raw"""
@@ -154,7 +162,7 @@ _history_lags(L) = collect(L:-1:1)
 
 # `M(ρ) v` and `-M'(ρ) v` from two steps at time `at`: one from the history
 # `v exp(ρ (l - L))` and one from that history times its lags.
-function _discounted(lin, gain, at, v::Real, ρ, L)
+function _discounted(lin, gain, at, v::Number, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp(-ρ)
     m = e * only(lin(gain; history = h, start = at, stop = at))
@@ -202,53 +210,86 @@ end
 
 # A rate exists only for positive, finite values. Anything else gives NaN,
 # not an error, so a sampler rejects the draw.
-_solvable(m) = all(x -> (p = _primal_value(x); p > 0 && isfinite(p)), m)
+_solvable(x::Number) = (p = _primal_value(x); (p > 0) & isfinite(p))
+_solvable(m) = all(_solvable, m)
 _nan_like(x::Number) = oftype(float(_primal_value(x)), NaN)
 _nan_like(x::AbstractArray) = map(_nan_like, x)
 
+# The value of `x` with no derivative.
+_fixed(x::Number) = _primal_value(x)
+_fixed(x::AbstractArray) = map(_primal_value, x)
+
 const _GROWTH_STEPS = 100
 const _POWER_STEPS = 60
+
+# Apply `x ← step(x, args...)` until `done(x, args...)`, at most `n` times,
+# and return `x` and whether it was done. `x` is a tuple whose types `step`
+# keeps. `step` and `done` are functions of their arguments alone, not
+# closures, which reverse-mode AD differentiates more slowly.
+function _iterate_until(
+        step::F, done::D, x::Tuple, n::Integer, args::Vararg{Any, N}
+    ) where {F, D, N}
+    for _ in 1:n
+        x = step(x, args...)
+        done(x, args...) && return x, true
+    end
+    return x, false
+end
+
 # Newton converges quadratically and a Newton step follows the root, so
 # the root is found to the square root of the float's precision.
-_growth_tol(ρ) = sqrt(eps(typeof(float(_primal_value(first(ρ))))))
-function _settled(Δ, ρ)
-    tol = _growth_tol(ρ)
-    return all(zip(Δ, ρ)) do (δ, x)
-        scale = max(1, abs(_primal_value(x)))
-        return !(abs(_primal_value(δ)) > tol * scale)
-    end
+_growth_tol(ρ) = sqrt(eps(float(_primal_type(eltype(ρ)))))
+function _settled(Δ::Number, ρ::Number)
+    a = abs(_primal_value(ρ))
+    return !(abs(_primal_value(Δ)) > _growth_tol(ρ) * max(one(a), a))
 end
+_settled(Δ, ρ) = mapreduce(_settled, &, Δ, ρ)
+# A Newton iterate `(ρ, Δ)` has settled.
+_settled((ρ, Δ)::Tuple, args...) = _settled(Δ, ρ)
+
+# The Newton step on `log m(ρ)` from `m` and `d = -m'(ρ)`: NaN where `m` has
+# no logarithm, which ends the solve as a settled step does.
+function _newton_step(m::Real, d::Real)
+    _solvable(m) || return oftype(m / d, NaN)
+    return _log_step(m, d)
+end
+_log_step(m, d) = log(m) * m / d
+# The Newton iterate `(ρ + Δ, Δ)` from `ρ`, for one series or per stratum.
+function _newton_iterate(ρ::Number, m, d)
+    Δ = _newton_step(m, d)
+    return ρ + Δ, Δ
+end
+function _newton_iterate(ρ, m, d)
+    Δ = _newton_step.(m, d)
+    return ρ .+ Δ, Δ
+end
+
+# The root with no derivative, or NaN when the solve did not settle.
+_root(ρ::Number, found) = ifelse(found, _fixed(ρ), _nan_like(ρ))
+_root(ρ, found) = ifelse.(found, _fixed(ρ), _nan_like(zero(eltype(ρ))))
+
 # == Strata that do not mix ==
+
+# The profile of strata that do not mix: one for a series, one per stratum.
+_unit(::Val{false}, lin, gain) = one(_growth_float(lin, gain))
+function _unit(::Val{true}, lin, gain)
+    return ones(_growth_float(lin, gain), _growth_strata(lin, gain))
+end
 
 # Newton on `log m(ρ)`, convex and falling in `ρ`, so after the first step
 # the iterates rise to the root.
-function _growth_root(::Val{false}, ::Val{false}, lin, gain, at)
+function _growth_root(::Val{false}, stratified, lin, gain, at)
     L = _nlags(lin.kernel)
-    v = one(_growth_float(lin, gain))
-    ρ = _growth_start(lin, gain, at, v, L)
-    for _ in 1:_GROWTH_STEPS
-        m, d = _discounted(lin, gain, at, v, ρ, L)
-        _solvable(m) || break
-        Δ = log(m) * m / d
-        ρ += Δ
-        _settled(Δ, ρ) && return _primal_value(ρ)
-    end
-    return _nan_like(ρ)
+    v = _unit(stratified, lin, gain)
+    ρ0 = _growth_start(lin, gain, at, v, L)
+    (ρ, _), found = _iterate_until(
+        _rate_step, _settled, (ρ0, ρ0), _GROWTH_STEPS, lin, gain, at, v, L
+    )
+    return _root(ρ, found)
 end
-function _growth_root(::Val{false}, ::Val{true}, lin, gain, at)
-    L = _nlags(lin.kernel)
-    S = _growth_strata(lin, gain)
-    v = ones(_growth_float(lin, gain), S)
-    ρ = zero(v)
-    for _ in 1:_GROWTH_STEPS
-        m, d = _discounted(lin, gain, at, v, ρ, L)
-        ok = _solvable.(m)
-        safe = ifelse.(ok, m, one.(m))
-        Δ = ifelse.(ok, log.(safe) .* safe ./ d, _nan_like.(m))
-        ρ = ρ .+ Δ
-        _settled(Δ, ρ) && return map(_primal_value, ρ)
-    end
-    return _nan_like(ρ)
+function _rate_step(x, lin, gain, at, v, L)
+    m, d = _discounted(lin, gain, at, v, first(x), L)
+    return _newton_iterate(first(x), m, d)
 end
 
 # The Newton step from the root `ρ`, which carries the derivative.
@@ -361,27 +402,30 @@ end
 # The largest eigenvalue of a non-negative matrix whose strata all reach
 # each other, with its right and left vectors, each summing to one. `M + I`
 # has the same vectors and converges when `M` cycles; squaring it doubles
-# the power each step, so close eigenvalues cost a few more products.
+# the power each step, so close eigenvalues cost a few more products. The
+# iterate is `(B, v, c)`: a power of `M + I` over the sum of its entries,
+# its row sums and how far they moved from the power before. A matrix with
+# no positive, finite sum gives NaN, as does one whose vector does not
+# settle.
 function _dominant(M, tol = _growth_tol(M))
-    S = size(M, 1)
-    B = M + I
-    v = fill(one(eltype(M)) / S, S)
-    for _ in 1:_POWER_STEPS
-        s = sum(B)
-        _solvable(s) || break
-        B = B ./ s
-        w = vec(sum(B; dims = 2))
-        moved = _largest_change(w, v)
-        v = w
-        if !(moved > tol)
-            u = vec(sum(B; dims = 1))
-            return sum(M * v), v, u ./ sum(u)
-        end
-        B = B * B
-    end
-    # No vectors: a value that is not positive and finite.
-    nan = v .* _nan_like(first(v))
-    return first(nan), nan, nan
+    (B, v, _), found = _iterate_until(
+        _power_step, _power_settled, _scaled_power(M + I), _POWER_STEPS, tol
+    )
+    u = vec(sum(B; dims = 1))
+    keep = ifelse(found, one(tol), oftype(tol, NaN))
+    return keep * sum(M * v), keep .* v, keep .* u ./ sum(u)
+end
+_power_step(x, tol) = _scaled_power(first(x) * first(x), x[2])
+_power_settled(x, tol) = !(last(x) > tol)
+# `B` over the sum of its entries, its row sums and their largest change
+# from `v`, the row sums of a uniform matrix when left out.
+_scaled_power(B) = _scaled_power(B, _uniform(_growth_tol(B), size(B, 1)))
+_uniform(tol, S) = fill(inv(oftype(tol, S)), S)
+function _scaled_power(B, v)
+    s = sum(B)
+    P = B ./ ifelse(_solvable(s), s, oftype(s, NaN))
+    w = vec(sum(P; dims = 2))
+    return P, w, _largest_change(w, v)
 end
 function _largest_change(w, v)
     c = zero(float(_primal_value(first(v))))
@@ -398,29 +442,28 @@ end
 function _growth_root(::Val{true}, stratified, lin, gain, at)
     L = _nlags(lin.kernel)
     S = _growth_strata(lin, gain)
-    ρ = zero(_growth_float(lin, gain))
-    for _ in 1:_GROWTH_STEPS
-        M = _discounted_matrix(lin, gain, at, ρ, L, S)
-        λ, v, u = _dominant(M)
-        _solvable(λ) || break
-        Dv = _lagged(lin, gain, at, v, ρ, L)
-        Δ = log(λ) * λ * dot(u, v) / dot(u, Dv)
-        ρ += Δ
-        _settled(Δ, ρ) || continue
-        # One Newton step on `F` takes the pair from the square root of the
-        # precision to the precision, and the Jacobian is read there.
-        ρ0, v0, Jinv = _eigen_jacobian(lin, gain, at, _primal_value(ρ), L, S)
-        F = vcat(_primal_matrix(lin, gain, at, ρ0, L, S) * v0 .- v0, 0)
-        Δz = Jinv * F
-        ρ1, v1 = ρ0 - Δz[S + 1], v0 .- view(Δz, 1:S)
-        return ρ1, v1, last(_eigen_jacobian(lin, gain, at, ρ1, L, S, v1))
-    end
-    nan = _nan_like(ρ)
-    return nan, fill(nan, S), fill(nan, S + 1, S + 1)
+    ρ0 = zero(_growth_float(lin, gain))
+    (ρ, _), found = _iterate_until(
+        _eigen_step, _settled, (ρ0, ρ0), _GROWTH_STEPS, lin, gain, at, L, S
+    )
+    # One Newton step on `F` takes the pair from the square root of the
+    # precision to the precision, and the Jacobian is read there.
+    ρ0, v0, Jinv = _eigen_jacobian(lin, gain, at, _root(ρ, found), L, S)
+    M0 = _primal_matrix(lin, gain, at, ρ0, L, S)
+    Δz = _newton_pair(Jinv, M0 * v0 .- v0)
+    ρ1, v1 = ρ0 - Δz[S + 1], v0 .- view(Δz, 1:S)
+    return ρ1, v1, last(_eigen_jacobian(lin, gain, at, ρ1, L, S, v1))
+end
+
+function _eigen_step(x, lin, gain, at, L, S)
+    M = _discounted_matrix(lin, gain, at, first(x), L, S)
+    λ, v, u = _dominant(M)
+    Dv = _lagged(lin, gain, at, v, first(x), L)
+    return _newton_iterate(first(x), λ, dot(u, Dv) / dot(u, v))
 end
 
 function _primal_matrix(lin, gain, at, ρ, L, S)
-    return map(_primal_value, _discounted_matrix(lin, gain, at, ρ, L, S))
+    return _fixed(_discounted_matrix(lin, gain, at, ρ, L, S))
 end
 # The profile at `ρ`, unless given, and the inverse Jacobian of `F` there.
 function _eigen_jacobian(
@@ -428,10 +471,17 @@ function _eigen_jacobian(
         v = _dominant(_primal_matrix(lin, gain, at, ρ, L, S))[2]
     )
     M = _primal_matrix(lin, gain, at, ρ, L, S)
-    Dv = map(_primal_value, _lagged(lin, gain, at, v, ρ, L))
-    J = [M - I -Dv; ones(eltype(M), 1, S) 0]
+    Dv = _fixed(_lagged(lin, gain, at, v, ρ, L))
+    # Joined with `hcat` and `vcat`: Julia 1.11 does not infer the bracket
+    # form.
+    T = eltype(M)
+    J = vcat(hcat(M - I, -Dv), hcat(ones(T, 1, S), zeros(T, 1, 1)))
     return ρ, v, _inverse(J)
 end
+
+# The Newton step `J⁻¹ F` on `F = (r, 0)`: the profile sums to one, so the
+# last entry of `F` is zero and the last column of `J⁻¹` is not read.
+_newton_pair(Jinv, r) = view(Jinv, :, eachindex(r)) * r
 
 # A matrix that is not finite gives NaN, where a factorisation would throw.
 _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
@@ -441,7 +491,7 @@ _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
 function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     S = length(v)
     Mv = _applied(lin, gain, at, v, ρ, _nlags(lin.kernel))
-    Δ = Jinv * vcat(Mv .- v, zero(eltype(Mv)))
+    Δ = _newton_pair(Jinv, Mv .- v)
     return (; rate = ρ - Δ[S + 1], profile = v .- view(Δ, 1:S))
 end
 

@@ -231,7 +231,7 @@ The output has the layout of `x` and length `stop - start + 1`.
 - `lags`: for a kernel of delays, the number of lags from lag 0; for an
   array of weights, the range of lags they sit on, such as
   `1:length(g)`, in place of the default `0:(L - 1)`.
-- `step`: for a kernel of delays only, the width of a lag in the delays'
+- `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
 # Examples
@@ -258,13 +258,13 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     function Convolution(
-            kernel::K; method = Auto(), lags = nothing, step = 1
+            kernel::K; method = Auto(), lags = nothing, width = 1
         ) where {K}
         lags isa AbstractUnitRange &&
             return Convolution(_on_lags(kernel, lags); method)
         lags === nothing ||
-            return Convolution(_delay_kernel(kernel, lags, 0, step); method)
-        _check_no_step(step)
+            return Convolution(_delay_kernel(kernel, lags, 0, width); method)
+        _check_no_step(width)
         _check_no_delays(kernel)
         kernel isa Union{_PairwiseKernel, _Routes} && throw(
             ArgumentError(
@@ -290,7 +290,12 @@ end
 # read it as any other kernel.
 function _on_lags(g::AbstractVector{<:Real}, lags)
     _check_lag_range(lags, length(g))
-    return vcat(zeros(eltype(g), first(lags)), g)
+    n = first(lags)
+    # Not `vcat`: with a kernel that is a view, a reverse-mode backend does
+    # not compile it.
+    k = fill!(similar(g, n + length(g)), false)
+    copyto!(k, n + 1, g, firstindex(g), length(g))
+    return k
 end
 function _on_lags(g::PerStratum{<:AbstractMatrix}, lags)
     _check_lag_range(lags, size(g.x, 2))
@@ -1398,7 +1403,8 @@ with ``n`` the length of `x`, and a term whose output time ``s + l`` is
 after `stop` is zero.
 `stop = n + L - 1` gives every term of the inputs from `start`.
 
-A kernel computed from coefficients is an `ArgumentError`.
+A kernel computed from coefficients needs them only up to `stop`, which
+is the length of `x` when left out; terms that land later are zero.
 
 # Arguments
 - `c`: the convolution, or its [`ComposableRecurrences.NoAdjoint`](@ref).
@@ -1420,11 +1426,11 @@ c = Convolution([0.5, 0.3, 0.2])
 x = [1.0, 2.0, 4.0, 8.0]
 by_output = CR.contributions(c, x)
 by_input = CR.contributions(c, x; indexing = CR.Primary())
-vec(sum(by_output; dims = 1)) ≈ c(x), by_output, by_input
+vec(sum(by_output; dims = 1)) ≈ c(x), by_output[:, 4], by_input[:, 4]
 
 # output
 
-(true, [0.5 1.0 2.0 4.0; 0.0 0.3 0.6 1.2; 0.0 0.0 0.2 0.4], [0.5 1.0 2.0 4.0; 0.3 0.6 1.2 0.0; 0.2 0.4 0.0 0.0])
+(true, [4.0, 1.2, 0.4], [4.0, 0.0, 0.0])
 ```
 """
 contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)

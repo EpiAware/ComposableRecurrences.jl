@@ -20,7 +20,6 @@ _nmodifiers(w::_WithState) = _nmodifiers(w.r)
 uses_adjoint(w::_WithTrace, ::Run) = uses_adjoint(w.op, Run())
 _type_adjoint(w::_WithTrace) = _type_adjoint(w.op)
 _device_ready(w::_WithTrace) = _device_ready(w.op)
-_fit(w::_WithTrace, args...) = _fit(w.op, args...)
 
 function _run_forward(w::_WithTrace, gain, add, h, s0, τ0, stop)
     y, cache = _run_forward(w.op, gain, add, h, s0, τ0, stop, Val(:traced))
@@ -91,18 +90,13 @@ _sink_traces(rec::Tuple) = map(R -> R.out, rec)
 _record!(::Union{_TraceSink, _NoTrace}, v, s, t, k) = nothing
 @inline _trace_step!(::_NoTrace, m, v, s, v′, s′, τ, t, k) = nothing
 _stage_rec!(::_NoTrace, m, v, s, τ, t) = _stage!(m, v, s, τ)
-# Stratum `k`'s trace of a pointwise modifier at step `t`, on one-entry
-# views as `_step` runs the step; inlined so the slots stay off the heap.
+# Stratum `k`'s trace of a pointwise modifier at step `t`, into its rows of
+# the step's column.
 @inline function _trace_step!(R::_TraceSink, m, v, s, v′, s′, τ, t, k)
     R.on || return nothing
-    at = x -> _At(x, k)
-    r = map(at, _trace_series(view(R.out, :, t), Val(ntrace(m, 1)), R.S))
-    foreach(x -> x[] = zero(eltype(x)), r)
-    _written(
-        m, @inline forward!(
-            m, Trace(), r, at(Ref(v)), at(Ref(s)), at(Ref(v′)), at(Ref(s′)), τ
-        )
-    )
+    r = @inline _unit_trace(m, v, s, v′, s′, τ, k)
+    vals = _trace_values(m, r, Val(ntrace(m, 1)))
+    _scatter!(view(R.out, :, t), vals, R.S, k)
     return nothing
 end
 # A pointwise modifier's step runs and writes its trace stratum by stratum,
@@ -233,35 +227,27 @@ end
 function _trace_out(::Val{true}, R, m, m̄, v̄, s̄, v, s, τ, t, k)
     return v̄, s̄, nothing, nothing
 end
-# On one-entry views of stratum `k`; inlined so the slots stay off the heap.
+# At stratum `k`, from its entries of the trace's cotangent.
 @inline function _trace_out(::Val{false}, R, m, m̄, v̄, s̄, v, s, τ, t, k)
     z = zero(v̄)
     R.live || return v̄ + z, s̄ + z, z, z
     S = length(R.V̄)
-    r̄ = _trace_series(view(R.T̄, :, t), Val(ntrace(m, 1)), S)
-    a, b, c, d = Ref(z), Ref(z), Ref(z), Ref(z)
-    at = x -> _At(x, k)
-    grads = (;
-        piece = m̄, trace = map(at, r̄), v = at(a), s = at(b), v′ = at(c),
-        s′ = at(d),
-    )
-    _written(
-        m, @inline pullback!(grads, m, Trace(), at(Ref(v)), at(Ref(s)), τ)
-    )
-    return v̄ + c[], s̄ + d[], a[], b[]
+    r̄ = _gather(view(R.T̄, :, t), Val(ntrace(m, 1)), S, k)
+    a, b, c, d = @inline _unit_trace_back(m̄, m, r̄, v, s, τ, k)
+    return v̄ + c, s̄ + d, z + a, z + b
 end
 _trace_in(::Nothing, x̄) = x̄
 _trace_in(a, x̄) = x̄ + a
 
 # The same for a vector-level step, with the inputs' share in the record's
-# buffers. A trace that is the state after the step (`_trace_is_state`, true
-# only for the default `Trace()` methods) is added into `s̄` alone.
+# buffers. A trace that is the state after the step (`_trace_is_state`) is
+# added into `s̄` alone.
 _trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t) = nothing
-_trace_is_state(m) = false
+_trace_is_state(m) = _whole_step(m) && !_has_whole_trace(m)
 function _trace_out!(R::_TracedRecord, m, m̄, v̄, s̄, v, s, τ, t)
     (isstateless(m) || !R.live) && return nothing
     _trace_is_state(m) && return _add_trace_column!(s̄, R.T̄, t)
-    _trace_back!(_blocks(m), R, m, m̄, v̄, s̄, view(R.T̄, :, t), v, s, τ)
+    _trace_back!(R, m, m̄, v̄, s̄, view(R.T̄, :, t), v, s, τ)
     return nothing
 end
 # An `Allocate` with imports records its state, then the imports. While a
@@ -279,7 +265,7 @@ function _trace_out!(
         R.S̄ .= zero(eltype(R.S̄))
         return nothing
     end
-    _trace_back!(_blocks(m), R, m, m̄, v̄, s̄, col, v, s, τ, _column(R.A, t))
+    _trace_back!(R, m, m̄, v̄, s̄, col, v, s, τ, _column(R.A, t))
     return nothing
 end
 _trace_in!(R, m, v̄, s̄) = nothing
@@ -304,53 +290,23 @@ function _add_trace_column!(s̄, T̄, t)
     return nothing
 end
 
-# `after` is the state after the step where the run kept it
-# (`_keeps_after`), so the pullback need not compute it again.
-function _trace_back!(::Nothing, R, m, m̄, v̄, s̄, r̄, v, s, τ, after = nothing)
+# The trace's pullback at one step: a whole-step modifier's own `pullback!`,
+# or each stratum's or group's, which writes only its own entries of the
+# cotangents. Those that share a parameter add into stacked copies of its
+# cotangent, as their step pullbacks do. `after` is the state after the step
+# where the run kept it (`_keeps_after`), so a whole-step pullback need not
+# compute it again.
+function _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, τ, after = nothing)
     R.V̄ .= zero(eltype(R.V̄))
     R.S̄ .= zero(eltype(R.S̄))
-    _on_gpu(v) && _strata_loop(m) &&
-        return _device_trace_back!(nothing, R, m, m̄, v̄, s̄, r̄, v, s, τ)
-    r = _strata_loop(m) ? _trace_series(r̄, Val(ntrace(m, 1)), length(v)) : r̄
-    grads = (; piece = m̄, trace = r, v = R.V̄, s = R.S̄, v′ = v̄, s′ = s̄, after)
-    _written(m, pullback!(grads, m, Trace(), v, s, τ))
-    return nothing
-end
-function _trace_back!(::Val{B}, R, m, m̄, v̄, s̄, r̄, v, s, τ, after) where {B}
-    return _trace_back!(Val(B), R, m, m̄, v̄, s̄, r̄, v, s, τ)
-end
-function _trace_back!(::Val{B}, R, m, m̄, v̄, s̄, r̄, v, s, τ) where {B}
-    G = _ngroups(Val(B), length(v))
-    R.V̄ .= zero(eltype(R.V̄))
-    R.S̄ .= zero(eltype(R.S̄))
-    _on_gpu(v) && return _device_trace_back!(Val(B), R, m, m̄, v̄, s̄, r̄, v, s, τ)
-    for g in 1:G
-        _group_trace_back!(m, Val(B), R, m̄, v̄, s̄, r̄, v, s, τ, G, g)
+    if _whole_step(m)
+        grads = (;
+            piece = m̄, trace = r̄, v = R.V̄, s = R.S̄, v′ = v̄, s′ = s̄, after,
+        )
+        _written(m, pullback!(grads, m, Trace(), v, s, τ))
+        return nothing
     end
-    return nothing
-end
-# Group `g`'s trace pullback on one-entry views; a built-in may take the
-# gathered values instead.
-function _group_trace_back!(
-        m, ::Val{B}, R, m̄, v̄, s̄, r̄, v, s, τ, G, g
-    ) where {B}
-    nv, ns = B
-    V, Σ = Val(nv), Val(ns)
-    grads = (;
-        piece = m̄, trace = _group_views(r̄, Val(ntrace(m, nv)), G, g),
-        v = _group_views(R.V̄, V, G, g), s = _group_views(R.S̄, Σ, G, g),
-        v′ = _group_views(v̄, V, G, g), s′ = _group_views(s̄, Σ, G, g),
-    )
-    vg, sg = _group_views(v, V, G, g), _group_views(s, Σ, G, g)
-    _written(m, pullback!(grads, m, Trace(), vg, sg, τ, g))
-    return nothing
-end
-
-# On a device each stratum's, or group's, trace pullback is one index of a
-# kernel, on gathered values in local slots, and writes only its own entries
-# of the cotangents. Groups that share a parameter add into stacked copies of
-# its cotangent, as their step pullbacks do.
-function _device_trace_back!(B, R, m, m̄, v̄, s̄, r̄, v, s, τ)
+    B = _blocks(m)
     G = _trace_groups(B, length(v))
     accs = _accumulators(Serial(), v, G, G, _param_slots(m̄, m))
     R̄ = (; V̄ = R.V̄, S̄ = R.S̄)
@@ -362,55 +318,26 @@ function _device_trace_back!(B, R, m, m̄, v̄, s̄, r̄, v, s, τ)
 end
 function _trace_back_blocks!(gs, acc, R̄, v̄, s̄, r̄, v, s, τ, m, B, G)
     m̄ = _unown(acc)
+    nv, ns = _trace_shape(B)
+    V, Σ = Val(nv), Val(ns)
     for g in gs
-        _slot_trace_back!(m, B, R̄, m̄, v̄, s̄, r̄, v, s, τ, G, g)
+        r̄g = _gather(r̄, Val(ntrace(m, nv)), G, g)
+        a, b, c, d = @inline _unit_trace_back(
+            m̄, m, r̄g, _unit_of(B, v, V, G, g), _unit_of(B, s, Σ, G, g), τ, g
+        )
+        _add_unit!(B, R̄.V̄, a, V, G, g)
+        _add_unit!(B, R̄.S̄, b, Σ, G, g)
+        _add_unit!(B, v̄, c, V, G, g)
+        _add_unit!(B, s̄, d, Σ, G, g)
     end
     return nothing
 end
-# A group's trace pullback on one-entry views of local slots, added into the
-# group's entries; a built-in may take the gathered values instead.
-@inline function _slot_trace_back!(m, B, R̄, m̄, v̄, s̄, r̄, v, s, τ, G, g)
-    nv, ns = _trace_shape(B)
-    V, Σ = Val(nv), Val(ns)
-    z = zero(eltype(v̄))
-    at = x -> _At(x, g)
-    zeros_of(n) = ntuple(_ -> Ref(z), n)
-    a, b, c, d = zeros_of(V), zeros_of(Σ), zeros_of(V), zeros_of(Σ)
-    slots(x, n) = _group_slots(Ref, x, n, G, g)
-    grads = (;
-        piece = m̄, trace = slots(r̄, Val(ntrace(m, nv))),
-        v = _slot_args(B, map(at, a)), s = _slot_args(B, map(at, b)),
-        v′ = _slot_args(B, map(at, c)), s′ = _slot_args(B, map(at, d)),
-    )
-    args = (_slot_args(B, slots(v, V)), _slot_args(B, slots(s, Σ)))
-    _written(m, @inline _slot_pullback!(B, grads, m, args, τ, g))
-    _add_group!(R̄.V̄, a, G, g)
-    _add_group!(R̄.S̄, b, G, g)
-    _add_group!(v̄, c, G, g)
-    _add_group!(s̄, d, G, g)
+# Add a stratum's cotangent, or a group's tuple of them, into its entries.
+Base.@propagate_inbounds function _add_unit!(::Nothing, x, a, n, G, g)
+    x[g] += a
     return nothing
 end
-# A blockwise `Depletion` reverses its trace through one-entry views of the
-# arrays themselves, as its host loop does: each group writes only its own
-# entries, so it needs no local slots. Two pools, two draws on one pool and
-# a queue take this path in the device tests.
-@inline function _slot_trace_back!(
-        m::Depletion, ::Val{B}, R̄, m̄, v̄, s̄, r̄, v, s, τ, G, g
-    ) where {B}
-    return _group_trace_back!(m, Val(B), R̄, m̄, v̄, s̄, r̄, v, s, τ, G, g)
-end
-# A pointwise modifier's step takes one view per argument and no group; a
-# blockwise one takes a tuple per argument and its group.
-_slot_args(::Nothing, x) = only(x)
-_slot_args(::Val, x) = x
-@inline function _slot_pullback!(::Nothing, grads, m, args, τ, g)
-    return @inline pullback!(grads, m, Trace(), args..., τ)
-end
-@inline function _slot_pullback!(::Val, grads, m, args, τ, g)
-    return @inline pullback!(grads, m, Trace(), args..., τ, g)
-end
-@inline function _add_group!(x, slots, G, g)
-    n = Val(length(slots))
-    _scatter!(x, map(+, _gather(x, n, G, g), map(getindex, slots)), G, g)
+Base.@propagate_inbounds function _add_unit!(::Val, x, a::Tuple, n, G, g)
+    _scatter!(x, map(+, _gather(x, n, G, g), a), G, g)
     return nothing
 end

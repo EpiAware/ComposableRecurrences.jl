@@ -48,7 +48,6 @@ end
         a::A
         scale::S
     end
-    CR.blocks(::Gain) = (1, 1)
     function CR.forward!(m::Gain, ::CR.Step, v, s, t)
         for k in eachindex(v)
             v[k] = m.a * v[k]
@@ -75,37 +74,39 @@ end
         args = ([1.0, 2.0], [0.0, 0.0], 1), pullback = false
     )
     @test check(Gain, skipped)
-    # A depletion form whose `α` cotangent is missing.
+    # A depletion form, and the same form whose `α` cotangent is missing.
     struct Share{A}
         α::A
-        adds_α::Bool
     end
-    function CR.forward!(f::Share, ::CR.Step, v, s, N)
-        for k in eachindex(v, s)
-            y = v[k] * (s[k] / N)^f.α
-            v[k], s[k] = y, s[k] - y
-        end
-        return nothing
+    struct ShareNoα{A}
+        α::A
     end
-    function CR.pullback!(grads, f::Share, ::CR.Step, v, s, N)
-        α = f.α
-        for k in eachindex(v, s)
-            ȳ, s̄′ = grads.v[k], grads.s[k]
-            r = s[k] / N
-            p = r^α
-            ḡ = ȳ - s̄′
-            grads.v[k] = ḡ * p
-            grads.s[k] = s̄′ + ḡ * v[k] * α * r^(α - 1) / N
-            grads.N[k] -= ḡ * v[k] * α * p / N
-            f.adds_α && CR.add_cotangent!(CR.cotangent(grads.piece, :α), ḡ * v[k] * p * log(r))
-        end
-        return nothing
+    function CR.step(::Union{Share, ShareNoα}, θ, v, s)
+        y = v * (s / θ.N)^θ.α
+        return y, s - y
     end
-    share(B) = Interfaces.Arguments(;
-        piece = Share(1.5, B), role = CR.Step(), args = ([2.0], [60.0], 80.0)
+    function share_back(θ, v, s, ȳ, s̄′)
+        α, N = θ.α, θ.N
+        r = s / N
+        p = r^α
+        ḡ = ȳ - s̄′
+        v̄ = ḡ * p
+        s̄ = s̄′ + ḡ * v * α * r^(α - 1) / N
+        return v̄, s̄, ḡ * v * p * log(r), -ḡ * v * α * p / N
+    end
+    function CR.step_pullback(::Share, θ, v, s, ȳ, s̄′)
+        v̄, s̄, ᾱ, N̄ = share_back(θ, v, s, ȳ, s̄′)
+        return v̄, s̄, (; α = ᾱ, N = N̄)
+    end
+    function CR.step_pullback(::ShareNoα, θ, v, s, ȳ, s̄′)
+        v̄, s̄, _, N̄ = share_back(θ, v, s, ȳ, s̄′)
+        return v̄, s̄, (; N = N̄)
+    end
+    share(f) = Interfaces.Arguments(;
+        piece = f, role = CR.Step(), args = ([2.0], [60.0], 80.0)
     )
-    @test check(Share, share(true))
-    @test !check(Share, share(false))
+    @test check(Share, share(Share(1.5)))
+    @test !check(ShareNoα, share(ShareNoα(1.5)))
     # A coupling whose pullback forgets the transpose.
     struct Mix{M}
         M::M
@@ -129,17 +130,20 @@ end
 @testitem "Interfaces: user pieces" setup = [TestModifiers] begin
     using ComposableRecurrences, Interfaces
     CR = ComposableRecurrences
+    pop = PerStratum([10.0, 20.0])
     objs = (
         Interfaces.Arguments(;
-            piece = FlooredDepletion([10.0, 20.0]), role = CR.Init(),
+            piece = FlooredDepletion(pop), role = CR.Init(),
             args = (zeros(2), ones(2, 3))
         ),
         Interfaces.Arguments(;
-            piece = FlooredDepletion([10.0, 20.0]), role = CR.Step(),
+            piece = FlooredDepletion(pop), role = CR.Step(),
             args = ([1.0, 2.0], [10.0, 20.0], 1)
         ),
     )
-    @test Interfaces.test(CR.PieceInterface{(:pointwise,)}, FlooredDepletion, objs; show = false)
+    @test Interfaces.test(
+        CR.PieceInterface, FlooredDepletion, objs; show = false
+    )
     objs = (
         Interfaces.Arguments(;
             piece = Scale(2.0), role = CR.Step(), args = ([1.0, 2.0], [0.0, 0.0], 1)
@@ -167,7 +171,6 @@ end
     using ComposableRecurrences, Interfaces
     CR = ComposableRecurrences
     struct Halving end
-    CR.blocks(::Halving) = (1, 1)
     function CR.forward!(::Halving, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             v[k], s[k] = v[k] / 2, s[k]
@@ -191,7 +194,6 @@ end
     CR.uses_adjoint(::Halving, ::CR.Step) = true
     @test Interfaces.test(CR.PieceInterface, Halving, (obj,); show = false)
     struct Third end
-    CR.blocks(::Third) = (1, 1)
     function CR.forward!(::Third, ::CR.Step, v, s, t)
         for k in eachindex(v, s)
             v[k], s[k] = v[k] / 3, s[k]
@@ -214,7 +216,6 @@ end
     CR = ComposableRecurrences
     # A step that returns its new value and state instead of writing them.
     struct Returning end
-    CR.blocks(::Returning) = (1, 1)
     CR.forward!(::Returning, ::CR.Step, v, s, t) = (2 * first(v), first(s))
     r = Recurrence([0.5, 0.5]; modifiers = (Returning(),))
     @test_throws ArgumentError r(ones(4); history = ones(2))
@@ -231,33 +232,36 @@ end
 @testitem "Interfaces: a trace writes in place and keeps its inputs" begin
     using ComposableRecurrences, Interfaces
     CR = ComposableRecurrences
-    # A pointwise trace: a tuple of one series per value, by stratum.
+    # A pointwise trace: one value per stratum, written into the step's
+    # column.
     struct Gap end
-    CR.blocks(::Gap) = (1, 1)
+    CR.step(::Gap, θ, v, s) = (0.75 * v, s)
+    CR.init(::Gap, θ, history) = 0
     CR.ntrace(::Gap, S) = S
-    function CR.forward!(::Gap, ::CR.Trace, r, v, s, v′, s′, t)
-        gap = only(r)
-        for k in eachindex(v)
-            gap[k] = v[k] - v′[k]
-        end
-        return nothing
-    end
-    pointwise = ((zeros(2),), [2.0, 3.0], [0.0, 0.0], [1.5, 2.0], [0.0, 0.0], 1)
+    CR.trace(::Gap, θ, v, s, v′, s′) = (v - v′,)
+    pointwise = (zeros(2), [2.0, 3.0], [0.0, 0.0], [1.5, 2.25], [0.0, 0.0], 1)
     obj = Interfaces.Arguments(; piece = Gap(), role = CR.Trace(), args = pointwise)
     @test Interfaces.test(CR.PieceInterface, Gap, (obj,); show = false)
-    # A blockwise group's trace, on one-entry values read as `x[]`.
+    r = zeros(2)
+    CR._trace!(r, Gap(), pointwise[2:end]...)
+    @test r == [0.5, 0.75]
+    # A blockwise trace: one value per group of two strata.
     struct GroupGap end
-    CR.blocks(::GroupGap) = (1, 1)
-    function CR.forward!(
-            ::GroupGap, ::CR.Trace, r::Tuple, v::Tuple, s::Tuple, v′::Tuple,
-            s′::Tuple, t, g
-        )
-        r[1][] = v[1][] - v′[1][]
-        return nothing
-    end
-    group = ((Ref(0.0),), (Ref(2.0),), (Ref(0.0),), (Ref(1.5),), (Ref(0.0),), 1, 1)
+    CR.blocks(::GroupGap) = (2, 1)
+    CR.step(::GroupGap, θ, v, s) = ((v[1] / 2, v[2]), s)
+    CR.init(::GroupGap, θ, history) = 0
+    CR.ntrace(::GroupGap, S) = S ÷ 2
+    CR.trace(::GroupGap, θ, v, s, v′, s′) = (v[1] - v′[1],)
+    # Group 1 is entries 1 and 3, group 2 entries 2 and 4.
+    group = (
+        zeros(2), [2.0, 3.0, 1.0, 4.0], [0.0, 0.0], [1.0, 1.5, 1.0, 4.0],
+        [0.0, 0.0], 1,
+    )
     obj = Interfaces.Arguments(; piece = GroupGap(), role = CR.Trace(), args = group)
     @test Interfaces.test(CR.PieceInterface, GroupGap, (obj,); show = false)
+    r = zeros(2)
+    CR._trace!(r, GroupGap(), group[2:end]...)
+    @test r == [1.0, 1.5]
     # A trace that returns its record instead of writing it fails.
     struct ReturnedGap end
     CR.forward!(::ReturnedGap, ::CR.Trace, r, v, s, v′, s′, t) = v .- v′
@@ -273,109 +277,37 @@ end
     end
     obj = Interfaces.Arguments(; piece = WritingGap(), role = CR.Trace(), args = whole)
     @test !Interfaces.test(CR.PieceInterface, WritingGap, (obj,); show = false)
-    # The default trace, the state after the step, passes.
+    # A trace that is the state after the step passes, and the trace is
+    # empty for a modifier whose state never changes.
+    struct Total end
+    CR.step(::Total, θ, v, s) = (v, s + v)
+    CR.init(::Total, θ, history) = 0
+    CR.trace(::Total, θ, v, s, v′, s′) = (s′,)
     obj = Interfaces.Arguments(;
-        piece = CR.Transform(clamp, 0.0, 1.0), role = CR.Trace(), args = whole
+        piece = Total(), role = CR.Trace(), args = whole
+    )
+    @test Interfaces.test(CR.PieceInterface, Total, (obj,); show = false)
+    obj = Interfaces.Arguments(;
+        piece = CR.Transform(clamp, 0.0, 1.0), role = CR.Trace(),
+        args = (zeros(0), whole[2:end]...)
     )
     @test Interfaces.test(CR.PieceInterface, CR.Transform, (obj,); show = false)
 end
 
-@testitem "Interfaces: a pointwise step may broadcast" begin
-    using ComposableRecurrences, Interfaces
-    CR = ComposableRecurrences
-    # The same step written with an out-of-place broadcast and with a loop.
-    struct Broadcasting{A}
-        a::A
-    end
-    struct Looping{A}
-        a::A
-    end
-    CR.blocks(::Union{Broadcasting, Looping}) = (1, 1)
-    function CR.forward!(m::Broadcasting, ::CR.Step, v, s, t)
-        w = m.a .* v
-        s .+= w
-        v .= w
-        return nothing
-    end
-    function CR.forward!(m::Looping, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] *= m.a
-            s[k] += v[k]
-        end
-        return nothing
-    end
-    R, h = fill(1.1, 2, 6), [1.0 2.0; 3.0 1.0]
-    run(m) = Recurrence([0.5, 0.5]; modifiers = (m,))(R; history = h)
-    @test run(Broadcasting(0.9)) == run(Looping(0.9))
-    obj = Interfaces.Arguments(;
-        piece = Broadcasting(0.9), role = CR.Step(), args = ([2.0, 1.0], [0.0, 1.0], 1)
-    )
-    @test Interfaces.test(CR.PieceInterface{(:pointwise,)}, Broadcasting, (obj,); show = false)
-end
-
-@testitem "Interfaces: one-entry views under bounds checks" begin
-    # Base reads a view through its linear indices, which must be the
-    # stratum's own; a run with bounds checks on catches any that are not.
-    script = """
-    using ComposableRecurrences
-    const CR = ComposableRecurrences
-    a, b = CR._At([1.0, 2.0, 3.0], 2), CR._At(Ref(0.0), 2)
-    copyto!(b, a)
-    c = b[2]
-    b .= 2 .* a
-    fill!(a, 4.0)
-    struct Broadcasting end
-    CR.blocks(::Broadcasting) = (1, 1)
-    function CR.forward!(::Broadcasting, ::CR.Step, v, s, t)
-        w = 0.5 .* v
-        s .+= w
-        v .= w
-        return nothing
-    end
-    struct Looping end
-    CR.blocks(::Looping) = (1, 1)
-    function CR.forward!(::Looping, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] *= 0.5
-            s[k] += v[k]
-        end
-        return nothing
-    end
-    run(m) = Recurrence([0.5, 0.5]; modifiers = (m,))(ones(3, 4); history = ones(3, 2))
-    print(c, " ", b[2], " ", sum(a), " ", a.parent, " ", run(Broadcasting()) == run(Looping()))
-    """
-    cmd = `$(Base.julia_cmd()) --startup-file=no --check-bounds=yes --project=$(Base.active_project()) -e $script`
-    @test readchomp(cmd) == "2.0 4.0 4.0 [1.0, 4.0, 3.0] true"
-end
-
-@testitem "Interfaces: eachindex of two one-entry views" begin
-    const CR = ComposableRecurrences
-    a, b = CR._At([1.0, 2.0, 3.0], 2), CR._At(Ref(0.0), 2)
-    @test eachindex(a, b) == 2:2
-    @test collect(eachindex(a, b)) == collect(eachindex(a))
-    @test_throws DimensionMismatch eachindex(a, CR._At(Ref(0.0), 3))
-    # Over three, as a trace's step loops.
-    @test eachindex(a, b, CR._At(Ref(1.0), 2)) == 2:2
-    @test_throws DimensionMismatch eachindex(a, b, CR._At(Ref(0.0), 3))
-end
-
-@testitem "Interfaces: a group's one-entry views of the strata vectors" begin
+@testitem "Interfaces: a group's entries of the strata vectors" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
     # Group `g` of `G` reads and writes entry `(i - 1) G + g` of each
-    # compartment `i`, at its own index `g`.
+    # compartment `i`.
     x = collect(1.0:12.0)
-    a = CR._At(CR._Shifted(x, 8), 2)
-    @test a[2] == 10.0
-    a[2] = -1.0
-    @test x[10] == -1.0
-    x = collect(1.0:12.0)
-    vs = CR._entries(x, Val(3), 4, 2)
-    @test map(getindex, vs) == CR._gather(x, Val(3), 4, 2) == (2.0, 6.0, 10.0)
-    @test all(v -> eachindex(v) == 2:2, vs)
-    # A blockwise Depletion's step on those views gives what its step on
-    # the gathered values gives: without a draw, with a queue, with an
-    # overflow into a stratum, and with flows after a weighted draw.
+    @test CR._gather(x, Val(3), 4, 2) == (2.0, 6.0, 10.0)
+    CR._scatter!(x, (-1.0, -2.0, -3.0), 4, 2)
+    @test x[[2, 6, 10]] == [-1.0, -2.0, -3.0]
+    @test x[[1, 3, 4, 5]] == [1.0, 3.0, 4.0, 5.0]
+    # A blockwise Depletion's step on the whole vectors gives what its group
+    # step gives on each group's gathered values: without a draw, with a
+    # queue, with an overflow into a stratum, and with flows after a
+    # weighted draw.
     deps = (
         CR.Depletion(
             CR.Flow(:A => :B, 0.1), CR.Flow(:B => 0, 2.0; form = CR.Truncate());
@@ -393,30 +325,15 @@ end
         nv, ns = CR.blocks(m)
         v = [1.0 + 0.5 * k for k in 1:(nv * G)]
         s = [3.0 + k for k in 1:(ns * G)]
-        @test CR._groups_ok(Val((nv, ns)), m, (v, s, 1))
+        v′, s′ = copy(v), copy(s)
+        CR._stage!(m, v′, s′, 1)
+        for g in 1:G
+            vg, sg = CR._gather(v, Val(nv), G, g), CR._gather(s, Val(ns), G, g)
+            out = CR._block_step(m, vg, sg, 1, g)
+            @test out[1] == CR._gather(v′, Val(nv), G, g)
+            @test out[2] == CR._gather(s′, Val(ns), G, g)
+        end
     end
-end
-
-@testitem "Interfaces: a pointwise step that broadcasts a per-stratum field fails" begin
-    using ComposableRecurrences, Interfaces
-    CR = ComposableRecurrences
-    # A field with one entry per stratum, broadcast against the values: it
-    # cannot run on one stratum's view, so the check fails and the call
-    # throws, rather than either reading the wrong entries.
-    struct Weights{W}
-        w::W
-    end
-    CR.blocks(::Weights) = (1, 1)
-    function CR.forward!(m::Weights, ::CR.Step, v, s, t)
-        v .*= m.w
-        return nothing
-    end
-    obj = Interfaces.Arguments(;
-        piece = Weights([0.5, 2.0]), role = CR.Step(), args = ([1.0, 1.0], [0.0, 0.0], 1)
-    )
-    @test !Interfaces.test(CR.PieceInterface{(:pointwise,)}, Weights, (obj,); show = false)
-    r = Recurrence([0.5, 0.5]; modifiers = (Weights([0.5, 2.0]),))
-    @test_throws DimensionMismatch r(ones(2, 3); history = ones(2, 2))
 end
 
 @testitem "Interfaces: state length" begin
@@ -436,14 +353,9 @@ end
     @test Interfaces.test(CR.PieceInterface{(:nstate,)}, CR.Depletion, objs; show = false)
     # A pointwise modifier that claims more than one entry per stratum fails.
     struct DoubleState end
-    CR.blocks(::DoubleState) = (1, 1)
     CR.nstate(::DoubleState, S) = 2S
-    function CR.forward!(m::DoubleState, ::CR.Step, v, s, t)
-        for k in eachindex(v)
-            v[k], s[k] = v[k], s[k]
-        end
-        return nothing
-    end
+    CR.step(::DoubleState, θ, v, s) = (v, s)
+    CR.init(::DoubleState, θ, history) = 0
     obj = Interfaces.Arguments(;
         piece = DoubleState(), role = CR.Step(), args = ([1.0, 2.0], zeros(4), 1)
     )
@@ -511,21 +423,21 @@ end
     @test CR.NoAdjoint(c)(R) == c(R)
 end
 
-@testitem "Interfaces: the built-ins' steps behind forward!" begin
+@testitem "Interfaces: the built-ins' steps on the whole vectors" begin
     using ComposableRecurrences, LinearAlgebra
     CR = ComposableRecurrences
-    # The built-in pointwise modifiers and forms implement forward! and
-    # pullback! as a user's pieces do, and the operators reach them through
-    # the same step on one stratum's view.
+    # The built-in pointwise modifiers and forms run their step on one
+    # stratum when the operators step the whole vectors, as a user's pure
+    # step does.
     pool = CR.Depletion(
         100.0, CR.Hazard(), CR.Flow(0 => 1, 2.0; form = CR.Truncate()); pools = (:S,)
     )
     for m in (CR.Depletion(PerStratum([100.0, 80.0])), pool)
         v, s = [2.0, 3.0], [70.0, 60.0]
-        CR.forward!(m, CR.Step(), v, s, 1)
+        CR._stage!(m, v, s, 1)
         @test (v[2], s[2]) == CR._step(m, 3.0, 60.0, 1, 2)
         g = (; piece = nothing, v = [1.0, 1.0], s = [0.5, 0.5])
-        CR.pullback!(g, m, CR.Step(), [2.0, 3.0], [70.0, 60.0], 1)
+        CR._vector_pullback!(g, m, [2.0, 3.0], [70.0, 60.0], 1)
         @test (g.v[2], g.s[2]) == CR._step_pullback(
             (; piece = nothing, v = 1.0, s = 0.5), m, 3.0, 60.0, 1, 2
         )
@@ -537,22 +449,21 @@ end
     @test CR._step_pullback(grads, CR.Transform(clamp, 0.0, 1.0), 2.0, 0.0, 1, 1) == (0.0, 0.0)
     @test grads.piece.θ[2][] == 1.0
     @test grads.piece.θ[1][] == 0.0
-    # A form's public in-place step and pullback match its kernels; the
-    # exponent's cotangent, summed over the entries, goes to the form's
-    # mirror.
+    # A form's draw is its pure step with the population as `θ.N` beside
+    # its own fields; the cotangents of its parameters, summed over the
+    # entries, go to the form's mirror.
     for form in (CR.Hazard(1.0), CR.Floor(1.0), CR.Truncate(), CR.Truncate(0.1))
-        v, s = [2.0, 3.0], [80.0, 1.5]
-        CR.forward!(form, CR.Step(), v, s, 100.0)
-        @test (v[2], s[2]) == CR._draw(form, 3.0, 1.5, 100.0)
-        ᾱ = (; α = Ref(0.0))
-        g = (; piece = ᾱ, v = [1.0, 1.0], s = [0.5, 0.5], N = zeros(2))
-        CR.pullback!(g, form, CR.Step(), [2.0, 3.0], [80.0, 1.5], 100.0)
-        ᾱ1, ᾱ2 = (; α = Ref(0.0)), (; α = Ref(0.0))
-        CR._form_pullback((; piece = ᾱ1, v = 1.0, s = 0.5), form, 2.0, 80.0, 100.0)
-        v̄, s̄, N̄ = CR._form_pullback(
-            (; piece = ᾱ2, v = 1.0, s = 0.5), form, 3.0, 1.5, 100.0
-        )
-        @test (g.v[2], g.s[2], g.N[2], ᾱ.α[]) == (v̄, s̄, N̄, ᾱ1.α[] + ᾱ2.α[])
+        names = fieldnames(typeof(form))
+        fields = map(n -> getfield(form, n), names)
+        θ = NamedTuple{(names..., :N)}((fields..., 100.0))
+        @test CR._draw(form, 3.0, 1.5, 100.0) == CR.step(form, θ, 3.0, 1.5)
+        m̄, m̄1, m̄2 = (CR._zero_mirror(form) for _ in 1:3)
+        for (v, s, m̄k) in ((2.0, 80.0, m̄1), (3.0, 1.5, m̄2)), x̄ in (m̄, m̄k)
+            ḡ = (; piece = x̄, v = 1.0, s = 0.5)
+            CR._form_pullback(ḡ, form, v, s, 100.0)
+        end
+        @test CR._mirror_params(m̄, form) ≈
+            CR._mirror_params(m̄1, form) + CR._mirror_params(m̄2, form)
     end
     # A diagonal coupling scales each stratum's pressure.
     q = zeros(2)
@@ -560,112 +471,50 @@ end
     @test q == [1.0, 6.0]
 end
 
-@testitem "Interfaces: the generic steps on a user type's views" begin
+@testitem "Interfaces: the generic steps on a user type's pure step" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
     # A pointwise modifier, a blockwise one and a depletion form, each with
-    # an in-place step and pullback, run through the generic kernels.
+    # a pure step and its own pullback, run through the generic kernels.
     struct Halve end
-    CR.blocks(::Halve) = (1, 1)
-    function CR.forward!(::Halve, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k], s[k] = v[k] / 2, s[k] + v[k] / 2
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, ::Halve, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            grads.v[k] = (grads.v[k] + grads.s[k]) / 2
-        end
-        return nothing
-    end
+    CR.step(::Halve, θ, v, s) = (v / 2, s + v / 2)
+    CR.step_pullback(::Halve, θ, v, s, v̄′, s̄′) = ((v̄′ + s̄′) / 2, s̄′, (;))
     @test CR.uses_adjoint(Halve(), CR.Step())
     @test CR._step(Halve(), 2.0, 1.0, 1, 3) == (1.0, 2.0)
     pointwise = (; piece = nothing, v = 1.0, s = 1.0)
     @test CR._step_pullback(pointwise, Halve(), 2.0, 1.0, 1, 3) == (1.0, 1.0)
     struct Swap end
     CR.blocks(::Swap) = (2, 0)
-    function CR.forward!(::Swap, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v[1][], v[2][] = v[2][], v[1][]
-        return nothing
-    end
-    function CR.pullback!(grads, ::Swap, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        grads.v[1][], grads.v[2][] = grads.v[2][], grads.v[1][]
-        return nothing
-    end
+    CR.step(::Swap, θ, v, s) = ((v[2], v[1]), ())
+    CR.step_pullback(::Swap, θ, v, s, v̄′, s̄′) = ((v̄′[2], v̄′[1]), (), (;))
     @test CR._block_step(Swap(), (1.0, 2.0), (), 1, 2) == ((2.0, 1.0), ())
     blockwise = (; piece = nothing, v = (3.0, 4.0), s = ())
     @test CR._block_back(blockwise, Swap(), (1.0, 2.0), (), 1, 2) == ((4.0, 3.0), ())
     struct Half end
-    function CR.forward!(::Half, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            v[i], s[i] = v[i] / 2, s[i] - v[i] / 2
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, ::Half, ::CR.Step, v, s, N)
-        for i in eachindex(v, s)
-            grads.v[i] = (grads.v[i] - grads.s[i]) / 2
-        end
-        return nothing
-    end
+    CR.step(::Half, θ, v, s) = (v / 2, s - v / 2)
+    CR.step_pullback(::Half, θ, v, s, v̄′, s̄′) = ((v̄′ - s̄′) / 2, s̄′, (;))
     @test CR._draw(Half(), 2.0, 5.0, 100.0) == (1.0, 4.0)
     form = (; piece = nothing, v = 1.0, s = 0.5)
     @test CR._form_pullback(form, Half(), 2.0, 5.0, 100.0) == (0.25, 0.5, 0.0)
-    # Copies, maps and broadcasts of a one-entry view are views of the same
-    # entry.
-    a = CR._At(Ref(2.0), 3)
-    @test copy(a)[3] == 2.0
-    @test map(x -> 3x, a)[3] == 6.0
-    @test (2 .* a)[3] == 4.0
-    err = try
-        a[1]
-    catch e
-        e
-    end
-    @test err isa ArgumentError
-    @test occursin("eachindex(v)", err.msg)
 end
 
-@testitem "Interfaces: a pointwise step that loops over 1:length(v) says why it fails" begin
+@testitem "Interfaces: a modifier with no step says what it needs" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
-    # A step on one stratum's view sees the index `k`, not `1`, so a loop
-    # over `1:length(v)` reaches outside it for every stratum but the first.
-    struct OneBased end
-    CR.blocks(::OneBased) = (1, 1)
-    function CR.forward!(::OneBased, ::CR.Step, v, s, t)
-        for i in 1:length(v)
-            v[i] *= 2
-        end
-        return nothing
-    end
-    r = Recurrence([0.5, 0.5]; modifiers = (OneBased(),))
-    err = try
-        r(ones(2, 3); history = ones(2, 2))
-    catch e
-        e
-    end
-    @test err isa ArgumentError
-    @test occursin("eachindex(v)", err.msg)
-end
-
-@testitem "Interfaces: a modifier with no step says it needs forward!" begin
-    using ComposableRecurrences
-    CR = ComposableRecurrences
-    # A type made a modifier without a `forward!` for `Step()`, and not
-    # blockwise, has no step to run.
+    # A type made a modifier without a `step` or a `forward!` for `Step()`
+    # has no step to run.
     struct NoStep end
-    @test_throws "has neither step(m, θ, v, s) nor forward!(m, Step(), v, s, t)" CR.forward!(
-        NoStep(), CR.Step(), [1.0, 2.0], [0.0, 0.0], 1
-    )
+    r = Recurrence([0.5, 0.5]; modifiers = (NoStep(),))
+    msg = "has neither step(m, θ, v, s) nor forward!(m, Step(), v, s, t)"
+    @test_throws msg r(ones(2, 3); history = ones(2, 2))
 end
 
 @testitem "Interfaces: the stateless component checks the declaration" begin
     using ComposableRecurrences, Interfaces
     CR = ComposableRecurrences
+    # Whole-step modifiers: one keeps its state, one declared stateless
+    # moves it.
     struct Halve end
-    CR.blocks(::Halve) = (1, 1)
     CR.isstateless(::Halve) = true
     function CR.forward!(::Halve, ::CR.Step, v, s, t)
         v ./= 2
@@ -673,7 +522,6 @@ end
     end
     # Declared stateless, but its step moves the state.
     struct Drift end
-    CR.blocks(::Drift) = (1, 1)
     CR.isstateless(::Drift) = true
     function CR.forward!(::Drift, ::CR.Step, v, s, t)
         s .+= 1

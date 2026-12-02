@@ -5,7 +5,7 @@
 # expectations live in the AD registry, whose environment this suite does
 # not load; the Reactant workflow checks those rows against it.
 
-@testitem "Reactant: committed results match expected.jl" begin
+@testitem "Reactant: committed results match expected.jl" tags = [:quality] begin
     using ComposableRecurrences
     dir = joinpath(pkgdir(ComposableRecurrences), "test", "reactant")
     mod = Module(:ReactantExpected)
@@ -51,7 +51,7 @@
     @test count("| works |", md) == nworks
 end
 
-@testitem "Reactant: compare.jl gates on changed cells" begin
+@testitem "Reactant: compare.jl gates on changed cells" tags = [:quality] begin
     using ComposableRecurrences
     dir = joinpath(pkgdir(ComposableRecurrences), "test", "reactant")
     mod = Module(:ReactantCompare)

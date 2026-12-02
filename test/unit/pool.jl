@@ -38,6 +38,28 @@
     function seeds(v, s)
         return (; v̄ = [0.3 + 0.4k for k in eachindex(v)], s̄ = [-0.4 + 0.3k for k in eachindex(s)])
     end
+
+    # Whether the step's pullback on the whole vectors matches the
+    # transposed Jacobian of the step in `[v; s; θ]`, with `θ` every float
+    # parameter of `m`.
+    function step_matches(m, v, s, t; v̄, s̄)
+        nv, ns = length(v), length(s)
+        function stage(x)
+            a, b = x[1:nv], x[(nv + 1):(nv + ns)]
+            CR._stage!(CR._rebuild(m, x[(nv + ns + 1):end]), a, b, t)
+            return [a; b]
+        end
+        x0 = [v; s; CR._params(m)]
+        tag = ForwardDiff.Tag(CR._run_forward, eltype(x0))
+        chunk = ForwardDiff.Chunk{min(8, length(x0))}()
+        cfg = ForwardDiff.JacobianConfig(stage, x0, chunk, tag)
+        J = ForwardDiff.jacobian(stage, x0, cfg, Val(false))
+        m̄ = CR._zero_mirror(m)
+        gv, gs = copy(v̄), copy(s̄)
+        grads = (; piece = m̄, v = gv, s = gs)
+        CR._vector_pullback!(grads, m, copy(v), copy(s), t)
+        return [gv; gs; CR._mirror_params(m̄, m)] ≈ transpose(J) * [v̄; s̄]
+    end
 end
 
 @testitem "Depletion: no removals and no protected pool is the base" begin
@@ -248,7 +270,7 @@ end
         pools = (S = PerStratum([90.0, 45.0]), V = PerStratum([3.0, 4.0]))
     )
     s = zeros(4)
-    CR.forward!(d, CR.Init(), s, ones(2, 2))
+    CR._init!(d, s, ones(2, 2), 1)
     @test s == [90.0, 45.0, 3.0, 4.0]
     m̄ = (;
         pools = (S = (; x = zeros(2)), V = (; x = zeros(2))),
@@ -261,12 +283,13 @@ end
         ),
     )
     grads = (; piece = m̄, s = [1.0, 2.0, 3.0, 4.0], history = zeros(2, 2))
-    CR.pullback!(grads, d, CR.Init(), s, ones(2, 2))
+    CR._init_back!(grads, d, s, ones(2, 2), 1)
     @test m̄.pools.S.x == [1.0, 2.0]
     @test m̄.pools.V.x == [3.0, 4.0]
-    # The first pool's default start is the population at time 1.
+    # The first pool's default start is the population at the call's first
+    # time.
     d = CR.Depletion(PerStratum([100.0, 50.0]); pools = (:S, :V))
-    CR.forward!(d, CR.Init(), s, ones(2, 2))
+    CR._init!(d, s, ones(2, 2), 1)
     @test s == [100.0, 50.0, 0.0, 0.0]
     m̄ = (;
         pools = nothing,
@@ -277,8 +300,17 @@ end
             ),
         ),
     )
-    CR.pullback!((; grads..., piece = m̄), d, CR.Init(), s, ones(2, 2))
+    CR._init_back!((; grads..., piece = m̄), d, s, ones(2, 2), 1)
     @test m̄.pieces[1].N.x == [1.0, 2.0]
+    # A population over time is read at the call's first time.
+    N = TimeVarying(PerStratum([100.0 90.0 80.0; 50.0 45.0 40.0]))
+    d = CR.Depletion(N; pools = (:S, :V))
+    CR._init!(d, s, ones(2, 2), 2)
+    @test s == [90.0, 45.0, 0.0, 0.0]
+    r = Recurrence([0.5]; modifiers = (d,))
+    rec = CR.Resume()
+    _, st = r(0.0; history = ones(2, 1), start = 3, stop = 3, record = rec)
+    @test st.states[1] == [80.0, 40.0, 0.0, 0.0]
 end
 
 @testitem "Depletion: a single-precision model stays in single precision" begin
@@ -553,21 +585,15 @@ end
     @test CR.uses_adjoint(ward, CR.Step())
 end
 
-@testitem "Depletion: pieces are modifiers" setup = [ReferenceAD, ModifierChecks] begin
-    using ComposableRecurrences, ForwardDiff
-    CR = ComposableRecurrences
-    (; mirror, flat) = ModifierChecks
-    refs(x) = map(Ref, Tuple(x))
-    vals(r) = collect(map(x -> x[], r))
-    # Each model with one group's values and state, and the amounts its runs
-    # of flows move from the pools they act on.
+@testitem "Depletion: a group's step, pullback and trace" setup = [ReferenceAD, AdjointCheck, DepletionChecks] begin
+    using ComposableRecurrences
     models = (
         # One pool: a draw, then a count out.
         (
             CR.Depletion(
                 100.0, CR.Hazard(1.3), CR.Flow(:S => 0, 2.0; form = CR.Truncate())
             ),
-            [3.0], [80.0], x -> [min(2.0, x[1])],
+            [3.0], [80.0],
         ),
         # Two pools with flows after the draw.
         (
@@ -577,7 +603,6 @@ end
                 pools = (:S, :V)
             ),
             [3.0], [60.0, 20.0],
-            x -> [min(4.0, x[1] + x[2] * -expm1(-0.1)), x[2] * -expm1(-0.1)],
         ),
         # Beds: a share leaves, then the draw fills them, the rest to the
         # overflow stratum.
@@ -586,7 +611,7 @@ end
                 10.0, CR.Flow(:O => 0, 0.1; form = CR.Share()),
                 CR.Truncate(0.1; into = :O, overflow = :stratum); pools = (:O,)
             ),
-            [4.0, 1.0], [7.0], x -> [0.1 * x[1]],
+            [4.0, 1.0], [7.0],
         ),
         # Beds whose turned-away demand queues for the next step.
         (
@@ -594,7 +619,7 @@ end
                 10.0, CR.Flow(:O => 0, 0.2; form = CR.Share()),
                 CR.Truncate(; into = :O, overflow = :queue); pools = (:O,)
             ),
-            [4.0], [7.0, 1.5], x -> [0.2 * x[1]],
+            [4.0], [7.0, 1.5],
         ),
         # A budget: a grant, then a draw whose remainder queues.
         (
@@ -602,82 +627,46 @@ end
                 CR.Flow(0 => :B, 2.0; form = CR.Truncate()),
                 CR.Truncate(; overflow = :queue); pools = (:B,)
             ),
-            [3.0], [1.0, 0.5], x -> [2.0],
+            [3.0], [1.0, 0.5],
         ),
         # Two draws on one pool.
-        (CR.Depletion(100.0, CR.Hazard(), CR.Floor(1.2)), [5.0], [70.0], nothing),
+        (CR.Depletion(100.0, CR.Hazard(), CR.Floor(1.2)), [5.0], [70.0]),
         # A flow between two draws, the second from the second pool.
         (
             CR.Depletion(
                 100.0, CR.Hazard(; weights = (S = 1, V = 0.5)), CR.Flow(:S => :V, 0.2),
                 CR.Truncate(; weights = (V = 1,), overflow = :stratum); pools = (:S, :V)
             ),
-            [4.0, 0.5], [60.0, 10.0], x -> [x[1] * -expm1(-0.2)],
+            [4.0, 0.5], [60.0, 10.0],
         ),
     )
     t = 1
-    for (m, v, s, amounts) in models
+    for (m, v, s) in models
         nv = length(v)
-        # The pieces' group steps folded over one group's views give the
-        # Depletion's group step.
-        vm, sm = refs(v), refs(s)
-        CR.forward!(m, CR.Step(), vm, sm, t, 1)
-        ins = Tuple{Vector{Float64}, Vector{Float64}}[]
-        vp, sp = refs(v), refs(s)
-        for p in m.pieces
-            push!(ins, (vals(vp), vals(sp)))
-            CR.forward!(p, CR.Step(), vp, sp, t, 1)
-        end
-        @test vals(vp) == vals(vm)
-        @test vals(sp) == vals(sm)
-        # Each piece's group pullback against forward mode on its step.
+        # The group step on the tuples of the group's values and state is
+        # the step on the whole vectors of one group.
+        v′, s′ = CR._block_step(m, Tuple(v), Tuple(s), t, 1)
+        vm, sm = copy(v), copy(s)
+        CR._stage!(m, vm, sm, t)
+        @test collect(v′) ≈ vm
+        @test collect(s′) ≈ sm
+        # Its pullback against forward mode on its step, parameters
+        # included.
         v̄0 = [0.7 - 1.1 * (i - 1) for i in 1:nv]
         s̄0 = [-0.3 + 0.7 * (i - 1) for i in eachindex(s)]
-        function step(p, x)
-            vr, sr = refs(x[1:nv]), refs(x[(nv + 1):end])
-            CR.forward!(p, CR.Step(), vr, sr, t, 1)
-            return [vals(vr); vals(sr)]
-        end
-        for (p, (vin, sin)) in zip(m.pieces, ins)
-            J = ReferenceAD.jacobian(x -> step(p, x), [vin; sin])
-            grads = (; piece = mirror(p), v = refs(v̄0), s = refs(s̄0))
-            CR.pullback!(grads, p, CR.Step(), refs(vin), refs(sin), t, 1)
-            @test [vals(grads.v); vals(grads.s)] ≈ transpose(J) * [v̄0; s̄0]
-        end
-        # The pieces' pullbacks, last first, give the Depletion's, parameters
-        # included.
-        m̄ = mirror(m)
-        gm = (; piece = m̄, v = refs(v̄0), s = refs(s̄0))
-        CR.pullback!(gm, m, CR.Step(), refs(v), refs(s), t, 1)
-        p̄s = map(mirror, m.pieces)
-        gv, gs = v̄0, s̄0
-        for j in reverse(eachindex(ins))
-            vin, sin = ins[j]
-            gp = (; piece = p̄s[j], v = refs(gv), s = refs(gs))
-            CR.pullback!(gp, m.pieces[j], CR.Step(), refs(vin), refs(sin), t, 1)
-            gv, gs = vals(gp.v), vals(gp.s)
-        end
-        @test [gv; gs] ≈ [vals(gm.v); vals(gm.s)]
-        @test flat(p̄s) ≈ flat(m̄.pieces)
-        # A draw records the value it passes on and what it leaves of the
-        # value it takes; a run of flows the amount each moves.
-        outs = [ins[2:end]; [(vals(vp), vals(sp))]]
-        for (p, (vin, sin), (vout, sout)) in zip(m.pieces, ins, outs)
-            if p isa Tuple
-                r = refs(zeros(length(p)))
-                CR.forward!(
-                    p, CR.Trace(), r, refs(vin), refs(sin), refs(vout), refs(sout), t, 1
-                )
-                @test vals(r) ≈ amounts(sin)
-            else
-                r = refs(zeros(2))
-                CR.forward!(
-                    p, CR.Trace(), r, refs(vin), refs(sin), refs(vout), refs(sout), t, 1
-                )
-                Q = p.overflow isa CR._Queue ? last(sin) : 0.0
-                @test vals(r) ≈ [first(vout), first(vin) + Q - first(vout)]
-            end
-        end
+        @test DepletionChecks.step_matches(m, v, s, t; v̄ = v̄0, s̄ = s̄0)
+        # The trace records the pools after the step, the value passed on
+        # and what the draws leave of the value and the queue.
+        n = CR._npools(m)
+        Q = CR._queue_of(m) isa CR._Queue ? last(s) : 0.0
+        col = zeros(CR.ntrace(m, nv))
+        CR._trace!(col, m, v, s, vm, sm, t)
+        @test col ≈ [sm[1:n]; vm[1]; v[1] + Q - vm[1]]
+        # The trace's pullback through a run, against forward mode.
+        r = Recurrence([0.4, 0.3]; modifiers = (m,))
+        R = [1.2 + 0.1 * (k + j) for k in 1:nv, j in 1:5]
+        h = [1.0 + 0.2 * (k + j) for k in 1:nv, j in 1:2]
+        @test pullback_matches(CR._WithTrace(r), recargs(R, nothing, h)...)
     end
 end
 
@@ -777,78 +766,44 @@ end
 end
 
 @testitem "Depletion: parts on vectors, their traces' pullbacks and their checks" setup = [
-    ReferenceAD, ModifierChecks,
+    ReferenceAD, AdjointCheck, DepletionChecks,
 ] begin
-    using ComposableRecurrences, ForwardDiff
-    CR = ComposableRecurrences
-    (; mirror) = ModifierChecks
-    refs(x) = map(Ref, Tuple(x))
-    vals(r) = collect(map(x -> x[], r))
+    using ComposableRecurrences
     t = 2
-    # A part's vector step on one value and one pool per stratum is its
-    # group step on each stratum, and its pullback matches forward mode.
+    # A Depletion's step on one value and one pool per stratum is its group
+    # step on each stratum, and its pullback matches forward mode, for each
+    # kind of part after a draw.
     d = CR.Depletion(100.0, CR.Hazard(1.2), CR.Floor(), CR.Truncate(; into = :S))
-    # Each part as the `Depletion` holds it, its pools named by position.
-    parts = (
-        CR.Flow(1 => 0, 0.2),
-        (CR.Flow(1 => 0, 0.2), CR.Flow(1 => 0, 1.0; form = CR.Truncate())),
-        d.pieces[2], d.pieces[3],
+    models = (
+        CR.Depletion(100.0, CR.Hazard(1.2), CR.Flow(1 => 0, 0.2)),
+        CR.Depletion(
+            100.0, CR.Hazard(1.2), CR.Flow(1 => 0, 0.2),
+            CR.Flow(1 => 0, 1.0; form = CR.Truncate())
+        ),
+        CR.Depletion(100.0, CR.Floor()),
+        CR.Depletion(100.0, CR.Truncate(; into = :S)),
+        d,
     )
     v, s = [2.0, 3.0], [40.0, 7.0]
-    for p in parts
+    for m in models
         v′, s′ = copy(v), copy(s)
-        CR.forward!(p, CR.Step(), v′, s′, t)
+        CR._stage!(m, v′, s′, t)
         for k in eachindex(v)
-            vk, sk = refs([v[k]]), refs([s[k]])
-            CR.forward!(p, CR.Step(), vk, sk, t, k)
-            @test (only(vals(vk)), only(vals(sk))) == (v′[k], s′[k])
+            vk, sk = CR._block_step(m, (v[k],), (s[k],), t, k)
+            @test (only(vk), only(sk)) == (v′[k], s′[k])
         end
-        function step(x)
-            a, b = x[1:2], x[3:4]
-            CR.forward!(p, CR.Step(), a, b, t)
-            return [a; b]
-        end
-        J = ReferenceAD.jacobian(step, [v; s])
         v̄, s̄ = [0.4, -1.1], [0.3, 0.8]
-        grads = (; piece = mirror(p), v = copy(v̄), s = copy(s̄))
-        CR.pullback!(grads, p, CR.Step(), copy(v), copy(s), t)
-        @test [grads.v; grads.s] ≈ transpose(J) * [v̄; s̄]
+        @test DepletionChecks.step_matches(m, v, s, t; v̄, s̄)
     end
-    # The pullback of each part's trace against forward mode on the trace.
+    # The pullback of the trace of a Depletion with a queue, through a run,
+    # against forward mode.
     q = CR.Depletion(
         CR.Flow(0 => :B, 2.0; form = CR.Truncate()), CR.Flow(:B => 0, 0.1),
         CR.Truncate(; overflow = :queue); pools = (:B,)
     )
-    for p in q.pieces
-        local v, s, n = [3.0], [1.0, 0.5], 2
-        function trace(x)
-            vin, sin = refs(x[1:1]), refs(x[2:3])
-            vout, sout = refs(x[1:1]), refs(x[2:3])
-            CR.forward!(p, CR.Step(), vout, sout, t, 1)
-            r = refs(zeros(eltype(x), n))
-            CR.forward!(p, CR.Trace(), r, vin, sin, vout, sout, t, 1)
-            return vals(r)
-        end
-        x = [v; s]
-        J = ReferenceAD.jacobian(trace, x)
-        r̄ = [0.6, -0.9][1:n]
-        grads = (;
-            piece = mirror(p), trace = refs(r̄), v = refs(zeros(1)), s = refs(zeros(2)),
-            v′ = refs(zeros(1)), s′ = refs(zeros(2)),
-        )
-        CR.pullback!(grads, p, CR.Trace(), refs(v), refs(s), t, 1)
-        # The trace reads the step's inputs and its outputs; the pullback
-        # gives each, so their sum through the step is the trace's.
-        function step(x)
-            vr, sr = refs(x[1:1]), refs(x[2:3])
-            CR.forward!(p, CR.Step(), vr, sr, t, 1)
-            return [vals(vr); vals(sr)]
-        end
-        Js = ReferenceAD.jacobian(step, x)
-        ins = [vals(grads.v); vals(grads.s)]
-        total = ins + transpose(Js) * [vals(grads.v′); vals(grads.s′)]
-        @test total ≈ transpose(J) * r̄
-    end
+    r = Recurrence([0.4, 0.3]; modifiers = (q,))
+    R, h = [1.2 + 0.1 * j for _ in 1:1, j in 1:5], [1.0 2.0]
+    @test pullback_matches(CR._WithTrace(r), recargs(R, nothing, h)...)
     # The recursion that groups runs of flows for static analysis gives the
     # generated grouping.
     f1, f2 = CR.Flow(1 => 0, 0.1), CR.Flow(1 => 0, 0.2)

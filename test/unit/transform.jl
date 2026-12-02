@@ -312,7 +312,9 @@ end
     m = CR.Transform((v, θ) -> θ.a * v^2, (; a = 2.0))
     @test CR._step_pullback(grads, m, 0.3, 0.0, 1, 1) == (1.2, 0.0)
     # Init has no parameters to pull back.
-    @test CR.pullback!(grads, m, CR.Init(), zeros(2), ones(2, 1)) === nothing
+    gi = (; piece = nothing, s = ones(2), history = zeros(2, 1))
+    @test CR._init_back!(gi, m, zeros(2), ones(2, 1), 1) === nothing
+    @test gi.history == zeros(2, 1)
 end
 
 @testitem "Transform: local derivative helpers called directly" begin

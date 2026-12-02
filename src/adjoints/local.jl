@@ -27,39 +27,14 @@ _step_rule(m) = _canonical(m) && _rule_fields(m)
     return :(NamedTuple{$names}(($(vals...), N)))
 end
 
-# A draw from pool `s` of population `N`: the form's pure step, or its
-# `forward!` on one-entry views of local slots.
+# A draw from pool `s` of population `N`: the form's pure step.
 @inline function _draw(form, v, s, N)
-    _canonical(form) && return @inline step(form, _form_theta(form, N), v, s)
-    return _view_draw(form, v, s, N)
+    return @inline step(form, _form_theta(form, N), v, s)
 end
-@inline function _view_draw(form, v, s, N)
-    T = promote_type(typeof(v), typeof(s), typeof(N), param_eltype(form))
-    vr, sr = Base.RefValue{T}(v), Base.RefValue{T}(s)
-    _written(form, @inline forward!(form, Step(), _At(vr, 1), _At(sr, 1), N))
-    return vr[], sr[]
-end
-# A form's own `pullback!` runs on one-entry views of local slots, with
-# `grads.N` the view it adds into and `grads.piece` the form's mirror.
-@inline function _draw_back(grads, form, v, s, N)
-    T = promote_type(
-        typeof(grads.v), typeof(grads.s), typeof(v), typeof(s), typeof(N),
-        param_eltype(form)
-    )
-    v̄r, s̄r = Base.RefValue{T}(grads.v), Base.RefValue{T}(grads.s)
-    N̄r = Base.RefValue{T}(zero(T))
-    g = (;
-        piece = grads.piece, v = _At(v̄r, 1), s = _At(s̄r, 1), N = _At(N̄r, 1),
-    )
-    vv, sv = _At(Ref(v), 1), _At(Ref(s), 1)
-    _written(form, @inline pullback!(g, form, Step(), vv, sv, N))
-    return v̄r[], s̄r[], N̄r[]
-end
-_form_adjoint(form) = uses_adjoint(form, Step())
+_form_adjoint(form) = _step_rule(form)
 # The cotangents `(v̄, s̄, N̄)` of a draw, with the form's own parameters'
 # added into its mirror `grads.piece`.
 @inline function _form_pullback(grads, form, v, s, N)
-    _canonical(form) || return _draw_back(grads, form, v, s, N)
     θ = _form_theta(form, N)
     v̄, s̄, θ̄ = _pure_back(form, θ, v, s, grads.v, grads.s, Val(true))
     _add_theta!(grads.piece, form, θ̄, 1, 1)
@@ -80,29 +55,25 @@ _pressure_buffers(C̄, C, Tp) = nothing
 
 # == Init pullback ==
 
-# The default starting state is zero and has no cotangent. A pure step's
-# `init` is differentiated stratum by stratum in its parameters and the
-# stratum's history; a zero cotangent is skipped, as the derivative in the
-# whole history costs more than the rest of the pass.
-function pullback!(grads, m, ::Init, s, history)
-    _starts_state(m) || return _no_init_pullback(m, s, history)
+# A whole-step modifier's default starting state is zero and has no cotangent.
+# A pure step's `init` is differentiated stratum by stratum in its parameters,
+# read at the call's first time `t0`, and the stratum's history; a zero
+# cotangent is skipped, as the derivative in the whole history costs more than
+# the rest of the pass. A whole-step modifier's `forward!` for `Init()`
+# reverses through its own `pullback!`.
+function _init_back!(grads, m, s, history, t0)
+    _canonical(m) && return _pure_init_back!(grads, m, history, t0)
+    _has_whole_init(m) || return nothing
+    _written(m, pullback!(grads, m, Init(), s, history))
+    return nothing
+end
+function _pure_init_back!(grads, m, history, t0)
+    _keeps_state(m) || return nothing
     m̄, s̄, h̄ = grads.piece, grads.s, grads.history
     all(iszero, s̄) && return nothing
     m̄ === nothing && h̄ === nothing && return nothing
-    _init_back!(_blocks(m), m̄, h̄, m, s̄, history)
+    _init_units_back!(_blocks(m), m̄, h̄, m, s̄, history, t0)
     return nothing
-end
-# A `forward!` for `Init` without a `pullback!` is not differentiated here:
-# a call with one takes plain AD (`_inits_fit`).
-function _no_init_pullback(m, s, history)
-    _default_init(m, s, history) && return nothing
-    throw(
-        ArgumentError(
-            "$(nameof(typeof(m))) sets its initial state with forward! but " *
-                "has no pullback! for Init; add one, or write the state " *
-                "as init(m, θ, history)"
-        )
-    )
 end
 
 # The width of an `init` pass: its inputs are the parameters and the whole
@@ -125,34 +96,38 @@ end
 # The strata, or groups, reverse as a step's do: in order on the host and as
 # one kernel on device arrays, where those that share a parameter add into
 # stacked copies of its cotangent. Each writes its own history rows.
-function _init_back!(::Nothing, m̄, h̄, m, s̄, history)
+function _init_units_back!(::Nothing, m̄, h̄, m, s̄, history, t0)
     S = length(s̄)
     accs = _accumulators(Serial(), s̄, S, S, _param_slots(m̄, m))
-    _reduce_blocks!(_init_strata_back_block!, accs, S, h̄, m, s̄, history, S)
+    _reduce_blocks!(
+        _init_strata_back_block!, accs, S, h̄, m, s̄, history, S, t0
+    )
     _reduce!(accs)
     return nothing
 end
-function _init_strata_back_block!(ks, acc, h̄, m, s̄, history, S)
+function _init_strata_back_block!(ks, acc, h̄, m, s̄, history, S, t0)
     m̄ = _unown(acc)
     for k in ks
         iszero(s̄[k]) && continue
         rows = (_history_row(history, k),)
-        _init_unit_back!(m̄, h̄, m, s̄[k], rows, (k,), k, S)
+        _init_unit_back!(m̄, h̄, m, s̄[k], rows, (k,), k, S, t0)
     end
     return nothing
 end
-function _init_back!(::Val{B}, m̄, h̄, m, s̄, history) where {B}
+function _init_units_back!(::Val{B}, m̄, h̄, m, s̄, history, t0) where {B}
     nv, ns = B
     ns == 0 && return nothing
     G = length(s̄) ÷ ns
     accs = _accumulators(Serial(), s̄, G, G, _param_slots(m̄, m))
     _reduce_blocks!(
-        _init_groups_back_block!, accs, G, h̄, m, s̄, history, Val(B), G
+        _init_groups_back_block!, accs, G, h̄, m, s̄, history, Val(B), G, t0
     )
     _reduce!(accs)
     return nothing
 end
-function _init_groups_back_block!(gs, acc, h̄, m, s̄, history, ::Val{B}, G) where {B}
+function _init_groups_back_block!(
+        gs, acc, h̄, m, s̄, history, ::Val{B}, G, t0
+    ) where {B}
     nv, ns = B
     m̄ = _unown(acc)
     for g in gs
@@ -160,29 +135,39 @@ function _init_groups_back_block!(gs, acc, h̄, m, s̄, history, ::Val{B}, G) wh
         all(iszero, s̄g) && continue
         rows = _history_rows(history, Val(nv), G, g)
         at = ntuple(i -> (i - 1) * G + g, Val(nv))
-        _init_unit_back!(m̄, h̄, m, s̄g, rows, at, g, nv * G)
+        _init_unit_back!(m̄, h̄, m, s̄g, rows, at, g, nv * G, t0)
     end
     return nothing
 end
 # One stratum's or group's `init`: `rows` are its histories, the rows `at`
 # of the `S` rows of the history, and `s̄` the cotangent of what it returns.
-function _init_unit_back!(m̄, h̄, m, s̄, rows::Tuple, at, k, S)
-    θ = _theta(m, k, 1)
+# The parameters are seeded first, with the history held, and then the
+# history, with the parameters held. Each part stops at a pass whose result
+# carries no derivative: an `init` that does not read the history, or that
+# returns a constant, then costs no pass over it.
+function _init_unit_back!(m̄, h̄, m, s̄, rows::Tuple, at, k, S, t0)
+    θ = _theta(m, k, t0)
     xs = m̄ === nothing ? () : promote(_flat(θ)...)
     L = h̄ === nothing ? 0 : length(first(rows))
     T = float(promote_type(map(typeof, xs)..., eltype(first(rows))))
     G = typeof(ForwardDiff.Tag(_StepTag(), T))
     D = Dual{G, T, _INIT_CHUNK}
-    Q, n = length(xs), length(xs) + length(rows) * L
     ḡ = map(_ -> zero(T) * zero(_cotangent_type(s̄)), xs)
-    for o in 0:_INIT_CHUNK:(n - 1)
-        ḡ = _init_pass!(ḡ, h̄, m, s̄, θ, xs, rows, at, S, L, o, D)
+    for o in 0:_INIT_CHUNK:(length(xs) - 1)
+        ḡ, live = _init_pass!(ḡ, nothing, m, s̄, θ, xs, rows, at, S, 0, o, D)
+        live || break
     end
-    Q == 0 || _add_theta!(m̄, m, first(_shaped(θ, ḡ)), k, 1)
+    isempty(xs) || _add_theta!(m̄, m, first(_shaped(θ, ḡ)), k, t0)
+    for o in 0:_INIT_CHUNK:(length(rows) * L - 1)
+        _, live = _init_pass!((), h̄, m, s̄, θ, (), rows, at, S, L, o, D)
+        live || break
+    end
     return nothing
 end
-# One pass seeding inputs `o + 1` to `o + _INIT_CHUNK`: the parameters
-# first, then each history row in turn.
+# One pass seeding inputs `o + 1` to `o + _INIT_CHUNK` of the parameters
+# `xs` followed by each history row in turn; the history is seeded only
+# with a cotangent `h̄` to add into. It returns the parameters' cotangents
+# and whether the result carries a derivative.
 function _init_pass!(
         ḡ, h̄, m, s̄, θ, xs::NTuple{Q, Any}, rows::Tuple, at, S, L, o,
         ::Type{D}
@@ -191,14 +176,15 @@ function _init_pass!(
     θd = Q == 0 ? θ : first(_unflat(θ, xd))
     hd = _seeded_rows(h̄, D, rows, Q - o, L)
     y = _init_value(m, init(m, θd, _only_row(m, hd)))
+    _has_partials(y, G) || return ḡ, false
     ḡ′ = _init_grads(ḡ, y, s̄, o, Val(W), G)
-    h̄ === nothing && return ḡ′
+    h̄ === nothing && return ḡ′, true
     for (i, r) in enumerate(at), c in 1:L
         j = Q + (i - 1) * L + c - o
         (1 <= j <= W) || continue
         h̄[r + (c - 1) * S] += _contract(y, s̄, j, G)
     end
-    return ḡ′
+    return ḡ′, true
 end
 # The parameters' cotangents `ḡ` with those of a pass seeding leaves `o + 1`
 # to `o + W` added.
@@ -221,62 +207,6 @@ _only_row(m, rows) = _blocks(m) === nothing ? only(rows) : rows
 _init_value(m, y) = _init_value(_blocks(m), y)
 _init_value(::Nothing, y) = y
 _init_value(::Val{B}, y) where {B} = _init_entries(y, Val(B[2]))
-
-# Whether every modifier that sets its initial state with `forward!` has a
-# `pullback!` for it, read from the method tables per call. A pure step's
-# `init` needs none.
-_inits_fit(::Tuple{}) = true
-function _inits_fit(ms::Tuple)
-    return _init_fits(first(ms)) && _inits_fit(Base.tail(ms))
-end
-_init_fits(m) = _canonical(m) || !_init_unpaired(m)
-# The built-in modifiers pair theirs, so a call does not look them up.
-_init_fits(::Union{Depletion, Allocate, Redistribute, _LinearStep}) = true
-
-# Whether `m` sets its own initial state with `forward!` but has no
-# `pullback!` for `Init`. Read from the methods that could apply to its
-# type, so a method typed on `m`'s type or a supertype of it counts, and
-# cached per type with its world age, so a method defined later is seen.
-const _INIT_UNPAIRED = Dict{Type, Tuple{UInt, Bool}}()
-function _init_unpaired(m)
-    T = typeof(m)
-    world = Base.get_world_counter()
-    hit = @lock _DEFAULT_INIT_LOCK get(_INIT_UNPAIRED, T, nothing)
-    hit !== nothing && first(hit) == world && return last(hit)
-    own_init = _own_method(Tuple{typeof(forward!), T, Init, Any, Any}, 1)
-    own_back = _own_method(Tuple{typeof(pullback!), Any, T, Init, Any, Any}, 2)
-    d = own_init && !own_back
-    @lock _DEFAULT_INIT_LOCK _INIT_UNPAIRED[T] = (world, d)
-    return d
-end
-# Whether a method that could apply to the call signature `sig` types its
-# argument `j`, so it is not the generic fallback. The method table is read
-# directly, with each result's type asserted, so a trimmed build resolves it.
-function _own_method(sig, j)
-    ms = Base._methods_by_ftype(sig, -1, Base.get_world_counter())
-    ms isa Vector || return false
-    for x in ms
-        m = (x::Core.MethodMatch).method
-        t = Base.unwrap_unionall(m.sig)::DataType
-        t.parameters[j + 1] === Any || return true
-    end
-    return false
-end
-
-# Cached per signature with its world age, so a method defined later is still
-# seen; a lookup on every reverse pass cost more than a short run's gradient
-# on Julia 1.13.
-const _DEFAULT_INIT = Dict{Type, Tuple{UInt, Bool}}()
-const _DEFAULT_INIT_LOCK = ReentrantLock()
-function _default_init(m, s, history)
-    sig = Tuple{typeof(m), Init, typeof(s), typeof(history)}
-    world = Base.get_world_counter()
-    hit = @lock _DEFAULT_INIT_LOCK get(_DEFAULT_INIT, sig, nothing)
-    hit !== nothing && first(hit) == world && return last(hit)
-    d = which(forward!, sig) === which(forward!, Tuple{Any, Init, Any, Any})
-    @lock _DEFAULT_INIT_LOCK _DEFAULT_INIT[sig] = (world, d)
-    return d
-end
 
 # == Dual numbers in the operators' loops ==
 
@@ -313,6 +243,17 @@ end
 # as on hardware floats: each step then waits on one dual multiply-add.
 function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:Dual})
     return _Chained(g)
+end
+
+# A carried run's kernel sum on dual numbers stays behind a call, so it is
+# vectorised on its own. Compiled into the loop with the steps that read
+# it, the vectoriser packs the sum's partials in the order the next step's
+# arithmetic takes them, not the order they lie in memory, and each lag is
+# then read through gathers and shuffles in place of consecutive loads. With
+# a hazard draw after the sum, a forward-mode gradient at 200 steps and 20
+# lags took about half as long again with the sum inlined.
+@noinline function _carried_dot(w, H::AbstractMatrix{<:Dual}, r, L, k, y)
+    return _window_dot(w, H, r, L, k, y)
 end
 
 # Dual numbers branch on their value, as plain floats do. `e^{-x}` and
@@ -440,7 +381,12 @@ struct _LocalRoute{M}
 end
 @inline step(w::_LocalRoute, θ, v, s) = @inline step(w.m, θ, v, s)
 @inline init(w::_LocalRoute, θ, h) = @inline init(w.m, θ, h)
-_starts_state(w::_LocalRoute) = _starts_state(w.m)
+@inline function trace(w::_LocalRoute, θ, v, s, v′, s′)
+    return @inline trace(w.m, θ, v, s, v′, s′)
+end
+_has_init(w::_LocalRoute) = _has_init(w.m)
+_has_trace(w::_LocalRoute) = _has_trace(w.m)
+_no_method(w::_LocalRoute, f::Symbol) = _no_method(w.m, f)
 isstateless(w::_LocalRoute) = isstateless(w.m)
 blocks(w::_LocalRoute) = blocks(w.m)
 _step_rule(w::_LocalRoute) = _step_rule(w.m)

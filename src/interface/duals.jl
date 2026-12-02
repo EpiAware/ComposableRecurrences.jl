@@ -115,6 +115,13 @@ end
     return _contract(first(y), first(ȳ), j, G) +
         _contract(Base.tail(y), Base.tail(ȳ), j, G)
 end
+# Whether a leaf of the output `y` is a dual number of the pass: an output
+# without one is constant in every input.
+@inline _has_partials(y::Dual{G}, ::Type{G}) where {G} = true
+@inline _has_partials(y, ::Type{G}) where {G} = false
+@inline function _has_partials(y::Tuple, ::Type{G}) where {G}
+    return any(x -> _has_partials(x, G), y)
+end
 
 # The cotangent of `x`, shaped as `x`, of the pure function `f` at `x` for
 # the cotangent `ȳ` of its output, which is shaped as the output. `x` and

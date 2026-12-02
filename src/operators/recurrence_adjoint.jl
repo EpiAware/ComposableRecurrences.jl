@@ -114,9 +114,10 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
     work = S * _kwork(kernel, S, L)
     if _independent(coupling, kernel, modifiers, rec, H)
         acc = (; ādd, ḡain, C̄, ḡ = kslots, m̄s)
-        accs = _accumulators(ex, H, S, _work(_RunLoop(), H, T * work), acc)
+        U = _nunits(modifiers, S)
+        accs = _accumulators(ex, H, U, _work(_RunLoop(), H, T * work), acc)
         _reduce_blocks!(
-            _series_back!, accs, S,
+            _series_back!, accs, U,
             H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, modifiers, H, τ0, L,
             D, T
         )
@@ -133,17 +134,20 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
             accs, H̄, kbuf, s̄s, rec, bufs, pr, gain, coupling, kernel, modifiers,
             H, τ0, L, D, S, T
         )
-        foreach(modifiers, m̄s, rec, bufs) do m, m̄, R, b
-            _finish_pass!(m̄, m, R, b, τ0)
-        end
+        _tuples_foreach(
+            (m, m̄, R, b) -> _finish_pass!(m̄, m, R, b, τ0),
+            Tuple(modifiers), Tuple(m̄s), Tuple(rec), Tuple(bufs)
+        )
     end
     _reduce!(accs)
     _kernel_finish!(ḡ, kbuf)
     # An `Init` that reads the outputs adds into the history rows of `H̄`,
     # so the history is scattered after it.
     if s0 === nothing
-        foreach(modifiers, m̄s, s̄s, init) do m, m̄, s̄, s
-            pullback!((; piece = m̄, s = s̄, history = h̄), m, Init(), s, h)
+        _tuples_foreach(
+            Tuple(modifiers), Tuple(m̄s), Tuple(s̄s), Tuple(init)
+        ) do m, m̄, s̄, s
+            _init_back!((; piece = m̄, s = s̄, history = h̄), m, s, h, τ0)
         end
     elseif s̄0 !== nothing
         foreach((a, b) -> a === nothing || (a .+= b), s̄0, s̄s)
@@ -184,15 +188,9 @@ function _device_modifiers(ms::Tuple)
 end
 # A pure step takes the rule on a device with any parameters, as its step
 # and pullback, and those of its `init`, read them inside the kernel. A
-# modifier with `forward!` and `pullback!` takes the rule
-# when it runs per stratum or on fixed groups with scalar parameters.
-# Groups reverse one per kernel index unless the modifier has a `pullback!`
-# for the whole step, which would index the device arrays from the host.
-function _device_modifier(m)
-    _step_rule(m) && return true
-    return (_strata_loop(m) || _device_groups(m)) && _scalar_params(m)
-end
-_device_groups(m) = _blocks(m) isa Val && !_has_vector_pullback(m)
+# whole-step modifier's `forward!` and `pullback!` would index the device
+# arrays from the host, so only the built-in ones below take it.
+_device_modifier(m) = _step_rule(m)
 _device_modifier(m::Transform) = _strata_loop(m)
 # Built-in group steps reverse in blocks, as their forward steps run.
 _device_modifier(m::Union{Depletion, Allocate{<:Any, Nothing}}) = true
@@ -327,14 +325,44 @@ function _series_back!(
         for t in reverse(_run_steps(ts, T))
             τ = τ0 + t - 1
             for k in ks
-                v̄k = _thread_back(
-                    ms, acc.m̄s, rec, s̄s, @inbounds(H̄[D + t, k]), τ, t, k,
-                    @inbounds(H[D + t, k])
+                _unit_back!(
+                    _unit(ms, size(H, 2), k), acc, kb, g, s̄s, rec, pr, gain,
+                    coupling, ms, H, H̄, t, τ, L, D
                 )
-                p̄k = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
-                _kernel_back_at!(kb, acc.ḡ, g, p̄k, H, H̄, t + D - L, τ, L, k)
             end
         end
+    end
+    return nothing
+end
+
+# Stratum `k`'s step back: through the modifiers, the core and the kernel.
+@inline function _unit_back!(
+        k::Integer, acc, kb, g, s̄s, rec, pr, gain, coupling, ms, H, H̄, t, τ, L,
+        D
+    )
+    v̄k = _thread_back(
+        ms, acc.m̄s, rec, s̄s, @inbounds(H̄[D + t, k]), τ, t, k,
+        @inbounds(H[D + t, k])
+    )
+    p̄k = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
+    _kernel_back_at!(kb, acc.ḡ, g, p̄k, H, H̄, t + D - L, τ, L, k)
+    return nothing
+end
+# Group `u`'s: its strata go back through the modifiers together, then each
+# through the core and the kernel.
+@inline function _unit_back!(
+        u::_Group{n}, acc, kb, g, s̄s, rec, pr, gain, coupling, ms, H, H̄, t,
+        τ, L, D
+    ) where {n}
+    ks = _strata(u)
+    ȳ = _gather_row(H̄, D + t, Val(n), u.G, u.g)
+    y = _gather_row(H, D + t, Val(n), u.G, u.g)
+    v̄ = _thread_back(ms, acc.m̄s, rec, s̄s, ȳ, τ, t, u, y)
+    ntuple(Val(n)) do i
+        @inline
+        p̄ = _core_back!(acc, v̄[i], pr, gain, coupling, t, τ, ks[i])
+        _kernel_back_at!(kb, acc.ḡ, g, p̄, H, H̄, t + D - L, τ, L, ks[i])
+        return nothing
     end
     return nothing
 end
@@ -423,16 +451,41 @@ function _series_stage_back!(::Val{true}, m, m̄, rec, s̄, v̄, τ, t, k, y)
     s̄[k] = _trace_in(b, s̄k)
     return _trace_in(a, v̄)
 end
-# A modifier with one value per group, as `_group_back!` reverses group `k`;
-# the series step takes it only with plain records, so no trace to add.
-function _series_stage_back!(::Val{false}, m, m̄, rec, s̄, v̄, τ, t, k, y)
+# A blockwise modifier's group, as `_group_back!` reverses it; the series
+# step takes it only with plain records, so no trace to add.
+function _series_stage_back!(
+        ::Val{false}, m, m̄, rec, s̄, v̄::Tuple, τ, t, u::_Group{n}, y
+    ) where {n}
     R = first(rec)
-    ns, G = _group_entries(m, s̄)
-    sk = _group_state_at(R.S, Val(ns), G, k, t)
-    gg = (; piece = m̄, v = (v̄,), s = _gather(s̄, Val(ns), G, k))
-    (v̄k,), s̄k = @inline _block_back(gg, m, (R.V[k, t],), sk, τ, k)
-    _scatter!(s̄, s̄k, G, k)
-    return v̄k
+    ns = Val(_state_entries(_blocks(m)))
+    su = _group_state_at(R.S, ns, u, t)
+    gg = (; piece = m̄, v = v̄, s = _gather(s̄, ns, u.G, u.g))
+    v = _gather_column(R.V, t, Val(n), u.G, u.g)
+    v̄u, s̄u = @inline _block_back(gg, m, v, su, τ, u.g)
+    _scatter!(s̄, s̄u, u.G, u.g)
+    return v̄u
+end
+# A pointwise modifier's pullback at each stratum of a group.
+function _series_stage_back!(
+        ::Val{true}, m, m̄, rec, s̄, v̄::Tuple, τ, t, u::_Group{n}, y
+    ) where {n}
+    ks = _strata(u)
+    return ntuple(Val(n)) do i
+        @inline
+        return _series_stage_back!(
+            Val(true), m, m̄, rec, s̄, v̄[i], τ, t, ks[i], y[i]
+        )
+    end
+end
+# One series, as the carried run reverses it, is one group of one value.
+function _series_stage_back!(
+        ::Val{false}, m, m̄, rec, s̄, v̄, τ, t, k::Integer, y
+    )
+    return only(
+        _series_stage_back!(
+            Val(false), m, m̄, rec, s̄, (v̄,), τ, t, _Group{1}(k, 1), (y,)
+        )
+    )
 end
 
 # == One step back: values, gain, add and core ==

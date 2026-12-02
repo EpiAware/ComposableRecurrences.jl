@@ -49,7 +49,7 @@ delay([10.0, 20.0, 30.0])
 ```
 
 The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, step, method)`](@ref Convolution).
-`lags` and `step` apply when the kernel is a [delay distribution](@ref explanation-delays).
+`lags` and `width` apply when the kernel is a [delay distribution](@ref explanation-delays).
 The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct) sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
 By default a convolution takes the transform for a kernel of at least 300 lags over at least 1000 steps.
 
@@ -213,7 +213,8 @@ A recurrence needs values before its first step, in one of two places.
   The inputs then cover the seed times too, which a [`Primary`](@ref ComposableRecurrences.Primary) kernel needs, since only times from 1 have a column.
 
 [`exponential_history`](@ref ComposableRecurrences.exponential_history) builds a seed that grows at a fixed rate, as at the start of an epidemic.
-[`growth`](@ref ComposableRecurrences.growth) gives the rate at which a recurrence grows under a gain and, for strata that mix, the profile over strata to scale the seed by.
+The rate at which a recurrence grows under a gain comes from [`growth`](@ref ComposableRecurrences.growth).
+For strata that mix it also returns the profile over strata to scale the seed by.
 A seed drawn from a finite pool should leave the pool smaller; the `pools` keyword of [`Depletion`](@ref ComposableRecurrences.Depletion) does this.
 
 ```@example operators

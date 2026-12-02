@@ -3,7 +3,7 @@
 module ComposableRecurrencesDifferentiationInterfaceExt
 
 using ADTypes: AbstractADType
-using ComposableRecurrences: ComposableRecurrences as CR, Init, NoAdjoint,
+using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint,
     PieceInterface, Recurrence, Run, Step
 import DifferentiationInterface as DI
 using Interfaces: Interfaces
@@ -74,7 +74,7 @@ function _check_steps(r, y, history)
     for m in r.modifiers
         CR._has_written_pullback(m) || continue
         s = zeros(eltype(v), CR.nstate(m, S))
-        CR.forward!(m, Init(), s, H)
+        CR._init!(m, s, H, 1)
         args = (v, s, 1)
         obj = Interfaces.Arguments(; piece = m, role = Step(), args)
         ok = Interfaces.test(
@@ -164,9 +164,13 @@ function _rule_rows(array, move, routes, x, history, w, seconds, rtol)
     end
 end
 
+# The tolerance follows the precision of the input: `1.5e-8` in double
+# precision and `3.5e-4` in single, where a fixed `1e-8` cannot hold.
+_rtol(x) = sqrt(eps(float(real(eltype(x)))))
+
 function CR.gradient_routes(
         backend::AbstractADType, r::Recurrence, x; history,
-        devices = (;), seconds = 0.2, rtol = 1.0e-8, io = stdout
+        devices = (;), seconds = 0.2, rtol = _rtol(x), io = stdout
     )
     y = r(x; history)
     w = _weights(y)

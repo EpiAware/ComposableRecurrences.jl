@@ -8,6 +8,21 @@ using LinearAlgebra: Diagonal, UniformScaling
 using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatrix,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
 
+# With these versions of ReactantCore the reverse gradient of a recurrence
+# with a capacity is wrong, with no error, or does not compile; with 0.1.26
+# it is right.
+const _WRONG_GRADIENTS = (v"0.1.27", v"0.1.28")
+function _warn_wrong_gradients(v)
+    v in _WRONG_GRADIENTS || return nothing
+    @warn "ReactantCore $v is loaded: with it Reactant gives a wrong " *
+        "gradient, with no error, or fails to compile, for a recurrence " *
+        "with a capacity (a Truncate with an overflow). ReactantCore " *
+        "0.1.26 is right: " *
+        "Pkg.add(name = \"ReactantCore\", version = \"0.1.26\")."
+    return nothing
+end
+__init__() = _warn_wrong_gradients(pkgversion(Reactant.ReactantCore))
+
 # A traced call compiles as one program: the time loop compiles to a
 # single loop whose body is the step, so the program does not grow with the
 # number of steps. A loop over at least `min_strata` strata runs as the
@@ -200,8 +215,10 @@ ComposableRecurrences.param_eltype(x::TracedRNumber) = typeof(x)
 ComposableRecurrences._check_param(name, x::TracedRNumber) = x
 ComposableRecurrences._check_exponent(α::TracedRNumber) = α
 ComposableRecurrences._check_softness(::TracedRNumber) = nothing
-# Read and made float as a `Real` parameter is.
+# Read and made float as a `Real` parameter is, and a parameter when a field
+# of a modifier written as a pure step.
 ComposableRecurrences.param(x::TracedRNumber, k, t) = x
+ComposableRecurrences._isparam_type(::Type{<:TracedRNumber}) = true
 ComposableRecurrences._float_param(x::TracedRNumber) = float(x)
 # A traced number first is a pool's population, as a `Real` is.
 @inline function ComposableRecurrences.Depletion(N::TracedRNumber, pieces...)
@@ -454,6 +471,47 @@ function _traced_soft_min(κ, a, b)
     return ifelse(smooth, lo * (1 + r^inv(κ))^(-κ), lo)
 end
 
+# The solves of `growth` on traced values. Their loops stop on a traced
+# condition, so each is one traced loop; the root is marked as carrying no
+# derivative, so reverse mode differentiates only the Newton step after it.
+const _TracedValue = Union{TracedRNumber, AnyTracedRArray}
+ComposableRecurrences._fixed(x::_TracedValue) = Reactant.ignore_derivatives(x)
+function ComposableRecurrences._iterate_until(
+        step::F, done::D, x::Tuple{_TracedValue, Vararg}, n::Integer,
+        args::Vararg{Any, N}
+    ) where {F, D, N}
+    x = step(x, args...)
+    found = done(x, args...)
+    # The loop carries `x`, `found`, the count and the traced values in
+    # `args`. The integers in `args`, such as the number of lags, stay
+    # constants, so the count is traced by hand.
+    i = Reactant.promote_to(TracedRNumber{Int}, 1)
+    @trace track_numbers = false while !found & (i < n)
+        x = step(x, args...)
+        found = done(x, args...)
+        i += 1
+    end
+    return x, found
+end
+# The Newton step on a traced value chooses with `ifelse`, as a traced
+# comparison cannot leave the function early. The arm not taken sees one,
+# so its logarithm is defined.
+function ComposableRecurrences._newton_step(m::TracedRNumber, d::Number)
+    CR = ComposableRecurrences
+    ok = CR._solvable(m)
+    Δ = CR._log_step(ifelse(ok, m, one(m)), d)
+    return ifelse(ok, Δ, oftype(Δ, NaN))
+end
+# A traced matrix's values are not known while tracing, so it is inverted
+# as it is: one that is not finite gives values that are not finite.
+ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
+# The solves read single entries of traced arrays.
+function ComposableRecurrences._growth(
+        ::Type{T}, lin, gain, at
+    ) where {T <: TracedRNumber}
+    return @allowscalar ComposableRecurrences._growth_solve(lin, gain, at)
+end
+
 # The step and convolution loops read and write one entry at a time, so a
 # traced run allows scalar indexing. The traced executor runs it: the
 # threads and devices of the other executors are the compiled program's
@@ -497,16 +555,8 @@ function ComposableRecurrences._convolve!(
     return ComposableRecurrences._convolve_dense!(ex, Y, c, X, m, start)
 end
 
-# The coefficients a computed kernel reads may be traced: a traced array's
-# eltype is a traced number, which is not a `Real`, so the package's check
-# on the coefficient's shape does not match it.
-const _TracedCoefficient = Union{
-    TracedRNumber, AnyTracedRVector,
-    PerStratum{<:Union{AnyTracedRVector, AnyTracedRMatrix}},
-    TimeVarying{<:Any, <:Union{AnyTracedRVector, PerStratum{<:AnyTracedRMatrix}}},
-}
-ComposableRecurrences._check_coefficient(::_TracedCoefficient) = nothing
-ComposableRecurrences._check_argument(::_TracedCoefficient) = nothing
+# A traced number is a coefficient of a computed kernel, as a `Real` is.
+ComposableRecurrences._check_coefficient(::TracedRNumber) = nothing
 
 # Arithmetic between a traced number or vector and a `Derived` or a
 # `Survival` lowers to `Derived`, as the package's operands do; a
@@ -578,7 +628,7 @@ _lag_weights(g::PerStratum, ks) = permutedims(_traced(g.x)[ks, :])
 
 # A parameter of the step at time `τ` for strata `ks`, as `_at` reads it
 # for one stratum.
-_strata_at(x::Real, τ, ks) = x
+_strata_at(x::Number, τ, ks) = x
 _strata_at(::Nothing, τ, ks) = false
 _strata_at(x::AbstractVector, τ, ks) = _traced(x)[τ]
 function _strata_at(x::AbstractMatrix, τ, ks)
@@ -591,7 +641,7 @@ const _ParamInput = Union{
 }
 _strata_at(x::_ParamInput, τ, ks) = _rows_at(x, τ, ks)
 # The same at any rows, as a `Gather` reads its source.
-_rows_at(x::Real, τ, rows) = x
+_rows_at(x::Number, τ, rows) = x
 _rows_at(x::AbstractVector, τ, rows) = _traced(x)[τ]
 _rows_at(x::AbstractMatrix, τ, rows::AbstractUnitRange) = _strata_at(x, τ, rows)
 function _rows_at(x::AbstractMatrix, τ, rows)
@@ -601,6 +651,11 @@ end
 _rows_at(x::PerStratum, τ, rows) = _traced(x.x)[rows]
 _rows_at(x::TimeVarying{<:Any, <:AbstractVector}, τ, rows) = _rows_at(x.x, τ, rows)
 _rows_at(x::TimeVarying{<:Any, <:PerStratum}, τ, rows) = _rows_at(x.x.x, τ, rows)
+# Values given by change points are read at the segment of the step.
+function _rows_at(x::TimeVarying{<:Any, <:_Piecewise}, τ, rows)
+    CR = ComposableRecurrences
+    return _rows_at(CR._values(x), CR._segment(x.x, τ), rows)
+end
 function _rows_at(x::ComposableRecurrences.Derived, τ, rows)
     return x.f.(map(a -> _rows_at(a, τ, rows), x.args)...)
 end

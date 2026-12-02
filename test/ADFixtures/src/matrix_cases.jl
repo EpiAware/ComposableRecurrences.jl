@@ -1301,16 +1301,57 @@ if isfile(DOCS_MODIFIER) && PURE_STEP
     push!(
         CASES,
         Case(
-            "custom_modifier", "renewal with a user modifier, forward only",
+            "custom_modifier", "renewal with a user modifier, step only",
             _custom_modifier(Saturation), [1], false,
         ),
         Case(
             "custom_modifier_pullback",
-            "renewal with a user modifier and its pullback!",
+            "renewal with a user modifier and its step_pullback",
             _custom_modifier(SaturationPullback), [1], false,
         ),
     )
-    append!(TIERS["docs"].cases, ["custom_modifier", "custom_modifier_pullback"])
+    # The model of `renewal_depletion` with the depletion written by the
+    # user as a pure step, so the built-in rule and the user's routes time
+    # the same computation.
+    function _user_depletion(M)
+        return function (wrap, z::Size)
+            _, θ = renewal_depletion(wrap, z)
+            (; T, L) = z
+            W = _weights(T)
+            N = 1.0e5
+            f = function (θ)
+                g, logh, logR = _unpack(θ, (L,), (L,), (T,))
+                seed = exp.(logh)
+                d = M(N, max(N - sum(seed), zero(eltype(θ))))
+                r = Recurrence(g; modifiers = (d,))
+                y = wrap(r)(exp.(logR); history = seed)
+                return sum(W .* log.(y))
+            end
+            return f, θ
+        end
+    end
+    push!(
+        CASES,
+        Case(
+            "user_depletion", "seeded renewal, a user's hazard step",
+            _user_depletion(Draw), [1], false,
+        ),
+        Case(
+            "user_depletion_pullback",
+            "seeded renewal, a user's hazard step and its step_pullback",
+            _user_depletion(DrawPullback), [1], false,
+        ),
+    )
+    # The cases the Performance page of "Writing new types" reports, and the
+    # same cases in the tier CI times, so a change in any route shows there.
+    const EXTENSION_CASES = [
+        "renewal_depletion", "user_depletion", "user_depletion_pullback",
+        "custom_modifier", "custom_modifier_pullback",
+    ]
+    TIERS["extension"] = (
+        cases = EXTENSION_CASES, sizes = [(T = 200, L = 20)], strata = [1],
+    )
+    append!(TIERS["ci"].cases, setdiff(EXTENSION_CASES, TIERS["ci"].cases))
 end
 
 # The BVDOutbreakSize renewal, patch and delay kernels at that backend's
@@ -2083,7 +2124,9 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         1:T, (T + 1):(2T), (2T + 1):(3T), (3T + 1):(4T), (4T + 1):(5T),
         (5T + 1):(5T + 1), (5T + 2):(6T + 1),
     )
-    _occ_inputs(θ, T) = map(r -> θ[r], _occ_blocks(T))
+    # A copy of each block of `θ`, with a Mooncake rule of its own.
+    _split_blocks(θ, blocks) = map(r -> θ[r], blocks)
+    _occ_inputs(θ, T) = _split_blocks(θ, _occ_blocks(T))
     _occ_score(W, ys...) = sum(k -> dot(view(W, k, :), ys[k]), 1:length(ys))
     # The kernel case's loss, with the weights `W` one row per output.
     function _occ_kernel_loss(run, wrap, W, T)
@@ -2096,15 +2139,18 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         end
     end
     Mooncake.@is_primitive(
-        Mooncake.MinimalCtx, Tuple{typeof(_occ_inputs), Vector{Float64}, Int}
+        Mooncake.MinimalCtx,
+        Tuple{
+            typeof(_split_blocks), Vector{Float64},
+            Tuple{Vararg{UnitRange{Int}}},
+        }
     )
     function Mooncake.rrule!!(
-            ::Mooncake.CoDual{typeof(_occ_inputs)},
-            θ::Mooncake.CoDual{Vector{Float64}}, T::Mooncake.CoDual{Int}
+            ::Mooncake.CoDual{typeof(_split_blocks)},
+            θ::Mooncake.CoDual{Vector{Float64}}, bs::Mooncake.CoDual
         )
-        θ̄, n = Mooncake.tangent(θ), Mooncake.primal(T)
-        blocks = _occ_blocks(n)
-        out = Mooncake.zero_fcodual(_occ_inputs(Mooncake.primal(θ), n))
+        θ̄, blocks = Mooncake.tangent(θ), Mooncake.primal(bs)
+        out = Mooncake.zero_fcodual(_split_blocks(Mooncake.primal(θ), blocks))
         ȳ = Mooncake.tangent(out)
         function occ_inputs_pullback!!(::Mooncake.NoRData)
             for (r, ḡ) in zip(blocks, ȳ)
@@ -2214,6 +2260,98 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         )(identity, z),
     ]
     push!(TIERS["realistic"].cases, "bvd_occupancy_kernel")
+    # The kernels alone are timed on every change, as the model's loss hides
+    # them behind its own broadcasts.
+    push!(TIERS["ci"].cases, "bvd_occupancy_kernel")
+    REQUIRES["bvd_occupancy_kernel"] = (:Split, :step_pullback)
+
+    # The BVDOutbreakSize in-care census on the package: a read-out of four
+    # series with one lagged term, as a pure step over one group of four
+    # strata that keeps one state entry. It has no `step_pullback`, so the
+    # rule takes its derivative with one dual pass per day. The series are
+    # the step's parameters, each read at its day, so no input matrix is
+    # gathered. The backend's arm is its loop and its Mooncake rule
+    # (`incare_census`). The loss copies its inputs out of `θ` with a rule
+    # and weights the outputs with `dot`, so the arms time the kernels.
+    struct _Census{K, D, B, X, O}
+        κ::K
+        demand::D
+        bvd::B
+        raw::X
+        offset::O
+    end
+    CR.blocks(::_Census) = (4, 1)
+    CR.init(::_Census, θ, history) = 0
+    function CR.step(::_Census, θ, v, s)
+        z = zero(θ.raw)
+        confirmed = clamp(θ.raw, z, θ.bvd)
+        total = θ.demand + θ.offset
+        unconfirmed = max(θ.demand - confirmed, z)
+        return (confirmed, max(total - confirmed, z), θ.κ * only(s), total),
+            (unconfirmed,)
+    end
+    function _bvd_census_rule(wrap, demand, O_bvd, raw, κ, offset)
+        census = _Census(
+            κ, TimeVarying(demand), TimeVarying(O_bvd), TimeVarying(raw),
+            TimeVarying(offset)
+        )
+        r = Recurrence(; modifiers = (census,))
+        return wrap(r)(; stop = length(demand))
+    end
+    function _bvd_census_hand(kernel)
+        return function (wrap, demand, O_bvd, raw, κ, offset)
+            y = kernel(demand, O_bvd, raw, κ, offset)
+            return (y.confirmed, y.suspect, y.abscond, y.total)
+        end
+    end
+    _census_loop(args...) = BVDRef._incare_census(Val(false), args...)
+    _census_blocks(T) = (
+        1:T, (T + 1):(2T), (2T + 1):(3T), (3T + 1):(3T + 1),
+        (3T + 2):(4T + 1),
+    )
+    # The weighted sum of a census, from the package's series × days output
+    # or the backend's four series.
+    _census_score(W, rows, Y::AbstractMatrix) = dot(W, Y)
+    _census_score(W, rows, y::Tuple) = sum(map(dot, rows, y))
+    # The demand above the true-case stock, and a raw confirmed stock that
+    # crosses both of its bounds, so each side of each clamp is taken.
+    function _bvd_census(run)
+        return function (wrap, z::Size)
+            (; T) = z
+            W = [_noise(t, k + 51) for k in 1:4, t in 1:T]
+            rows = ntuple(k -> W[k, :], 4)
+            blocks = _census_blocks(T)
+            f = function (θ)
+                demand, O_bvd, raw, κ, offset = _split_blocks(θ, blocks)
+                y = run(wrap, demand, O_bvd, raw, κ[1], offset)
+                return _census_score(W, rows, y)
+            end
+            θ = _flat(
+                [30 + 5 * _noise(t, 55) for t in 1:T],
+                [15 + 3 * _noise(t, 56) for t in 1:T],
+                [10 + 12 * _noise(t, 57) for t in 1:T], [0.02],
+                [2 * _noise(t, 58) for t in 1:T]
+            )
+            return f, θ
+        end
+    end
+    push!(
+        CASES,
+        Case(
+            "bvd_census",
+            "BVD in-care census: a read-out of four series as a pure step",
+            _bvd_census(_bvd_census_rule), [1], false,
+        ),
+    )
+    BASELINES["bvd_census"] = [
+        "loop" => z -> _bvd_census(_bvd_census_hand(_census_loop))(identity, z),
+        "handrule" => z -> _bvd_census(
+            _bvd_census_hand(BVDRef.incare_census)
+        )(identity, z),
+    ]
+    REQUIRES["bvd_census"] = (:step_pullback,)
+    push!(TIERS["realistic"].cases, "bvd_census")
+    push!(TIERS["ci"].cases, "bvd_census")
 
     # BVD's abscond-thinned discharge flows and two-clock confirmed stock,
     # each as the port spells it at epiforecasts/BVDOutbreakSize#1152
@@ -2789,7 +2927,10 @@ end
 # A pointwise modifier that indexes a vector field by time and a coupling
 # that holds a matrix, neither with a `pullback!`: the local derivative
 # seeds the entries a step reads, or every entry of the coupling's arrays.
-"A seasonal scale `a[t]` on the new value."
+"""
+A seasonal scale `a[t]` on the new value: a `TimeVarying` parameter with
+the pure step, a vector indexed by the step otherwise.
+"""
 struct Seasonal{A}
     a::A
 end
@@ -2799,7 +2940,10 @@ struct MatrixPressure{M}
 end
 if supports(:_read_pullback)
     @pointwise Seasonal
-    if IN_PLACE
+    if PURE_STEP
+        CR.step(::Seasonal, θ, v, s) = (θ.a * v, s)
+        CR.init(::Seasonal, θ, history) = 0
+    elseif IN_PLACE
         function CR.forward!(m::Seasonal, ::CR.Step, v, s, t)
             for k in eachindex(v, s)
                 v[k] = m.a[t] * v[k]
@@ -2819,7 +2963,8 @@ if supports(:_read_pullback)
         W = _weights(S, T)
         f = function (θ)
             g, logh, logR, a = _unpack(θ, (L,), (S, L), (S, T), (T,))
-            r = Recurrence(g; modifiers = (Seasonal(a),))
+            m = Seasonal(PURE_STEP ? TimeVarying(a) : a)
+            r = Recurrence(g; modifiers = (m,))
             y = wrap(r)(exp.(logR); history = exp.(logh))
             return sum(W .* log.(y))
         end

@@ -194,14 +194,6 @@ end
     return :($(calls...); nothing)
 end
 
-# `foreach` unrolls the pairs so each keeps its concrete type: in a `for` loop
-# a pair is a `Union`, which an AD backend on Julia 1.11 cannot type.
-function _zero_state!(s, params::Pair...)
-    foreach(p -> _check_param_strata(first(p), last(p), length(s)), params)
-    fill!(s, zero(eltype(s)))
-    return nothing
-end
-
 # == Hazard ==
 
 @doc raw"""
@@ -243,13 +235,12 @@ exponent.
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-v, s = [2.0], [80.0]
-CR.forward!(CR.Hazard(), CR.Step(), v, s, 100.0)
-round.(v; digits = 3), round.(s; digits = 3)
+v′, s′ = CR.step(CR.Hazard(), (; α = nothing, N = 100.0), 2.0, 80.0)
+round(v′; digits = 3), round(s′; digits = 3)
 
 # output
 
-([1.584], [78.416])
+(1.584, 78.416)
 ```
 """
 struct Hazard{A, W, I, O}
@@ -323,13 +314,11 @@ The pool can go negative, and then the floor applies.
 ```jldoctest
 using ComposableRecurrences
 CR = ComposableRecurrences
-v, s = [2.0], [80.0]
-CR.forward!(CR.Floor(), CR.Step(), v, s, 100.0)
-v, s
+CR.step(CR.Floor(), (; α = nothing, N = 100.0), 2.0, 80.0)
 
 # output
 
-([1.6], [78.4])
+(1.6, 78.4)
 ```
 """
 struct Floor{A, W, I, O}
@@ -440,9 +429,8 @@ end
 # The population: any parameter, read at each step's stratum and time.
 _population(N) = _float_param(_check_param(:N, _as_param(N)))
 
-# A form is a pure step whose parameters hold the population as `θ.N`, or a
-# type with an in-place Step on one-entry views, for a scalar `N` of any
-# real type or of one float type.
+# A form is a pure step whose parameters hold the population as `θ.N`
+# beside its own fields.
 function _check_form(form::F) where {F}
     _is_form(F) || throw(
         ArgumentError(
@@ -455,17 +443,7 @@ function _check_form(form::F) where {F}
 end
 _is_form(x) = _is_form(typeof(x))
 function _is_form(::Type{F}) where {F}
-    Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any}) && return true
-    return _form_step_for(F, Real) || _form_step_for(F, Float64) ||
-        _form_step_for(F, Float32)
-end
-# A modifier's step takes the same arguments, with the time in place of
-# `N`, so the default vector step, which takes any type, is not a form's.
-function _form_step_for(::Type{F}, ::Type{T}) where {F, T}
-    V = _At{T, Base.RefValue{T}}
-    sig = Tuple{F, Step, V, V, T}
-    hasmethod(forward!, sig) || return false
-    return Base.unwrap_unionall(which(forward!, sig).sig).parameters[2] !== Any
+    return Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any})
 end
 
 # The starting pool is per stratum, not over time.
@@ -956,16 +934,8 @@ function _movement_keep!(a, v, s, K, e::AbstractVector)
     return nothing
 end
 
-# Its trace is its arrivals, the state after each step (the default).
-_trace_is_state(::Redistribute) = true
-
-# The matrix is checked against the strata, and its columns, once, here
-# and on a resumed state, not on every step.
-function forward!(m::Redistribute, ::Init, s, history)
-    _check_modifier_strata(m, length(s))
-    fill!(s, zero(eltype(s)))
-    return nothing
-end
+# The matrix is checked against the strata, and its columns, once per call,
+# not on every step.
 function _check_modifier_strata(m::Redistribute{L}, S) where {L}
     _check_coupling(m.M, S)
     _check_columns(_movement_array(m.M), L)
@@ -1045,7 +1015,6 @@ function _range_but_nan(s)
 end
 _unless_nan(x, y) = isnan(x) ? y : oftype(y, x)
 _nan_free_range(lo, hi) = lo > hi ? (one(lo), one(hi)) : (lo, hi)
-pullback!(grads, ::Redistribute, ::Init, s, history) = nothing
 
 # The product `s = M v`, then each stratum keeps its own share and the
 # arrivals are what the others sent.
@@ -1249,7 +1218,7 @@ function _step_matrix(m, S::Integer)
     s = zeros(T, S)
     for b in 1:S
         A[b, b] = one(T)
-        forward!(m, Step(), view(A, :, b), s, 1)
+        _vector_step!(nothing, m, view(A, :, b), s, 1)
     end
     return A
 end

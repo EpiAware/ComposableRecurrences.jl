@@ -1,12 +1,11 @@
 # [Testing and benchmarking](@id testing)
 
-These tools check a new modifier, coupling or depletion form, and time the package.
-
-A new type's [`forward!`](@ref ComposableRecurrences.forward!) is [checked](@ref extending-checks) against [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), and its [`pullback!`](@ref ComposableRecurrences.pullback!) against ForwardDiff and plain AD.
+A new modifier, coupling or depletion form is [checked](@ref extending-checks) against [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), and its gradient against ForwardDiff and against plain automatic differentiation (AD) of the operator's code.
+The benchmark matrix times every operator on each backend, and `benchmark/ab.jl` compares two revisions.
 
 ## [Comparing with plain automatic differentiation](@id compare-plain-ad)
 
-[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) gives the plain automatic differentiation route to compare with.
+[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) wraps an operator so that a backend differentiates its code and does not take its rule.
 
 ```@example testing
 using ComposableRecurrences
@@ -22,7 +21,7 @@ R = fill(1.4, 60)
 )
 ```
 
-Time a rule on a reverse-mode backend, as forward-mode [backends](@ref adjoint-backends) never take it.
+A rule is timed on a reverse-mode backend, as forward-mode [backends](@ref adjoint-backends) do not take it.
 
 ## [Rule timings](@id rule-timings)
 
@@ -75,6 +74,20 @@ The table gives the fastest of two or three alternating runs with the local deri
 Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
 The form `Hazard` keeps its `step_pullback` for the empty pool.
 With an exponent above one, the dual numbers multiply the zero pool by an infinite slope there, and its product form stays finite.
+
+## Comparing two revisions
+
+`benchmark/ab.jl` times a base revision and a candidate revision on one machine, each in a fresh process, one process at a time.
+A round runs the base, the candidate and the base again, in an order that rotates by round.
+The two base runs time the same code, so their ratio measures the noise of the run, and a benchmark is reported as faster or slower only outside it.
+
+```bash
+julia benchmark/ab.jl --base=origin/main --cand=HEAD --rounds=3 \
+    --targets=primal,ForwardDiff
+```
+
+The report is written to `ab-results/REPORT.md`.
+A change made for speed is kept only with such a comparison, and with a stated cause for the difference.
 
 ## The benchmark matrix
 
@@ -142,14 +155,15 @@ Run one backend with `TAG=mooncake_reverse task test-ad-backend`.
 Each backend job compiles every scenario and test item it runs, so a check in the AD jobs costs minutes on each backend.
 Put each check at the cheapest level that runs its code path.
 
-- The maths of a `pullback!` goes in `test/unit`, against a ForwardDiff Jacobian on small inputs.
-  For a modifier step, depletion form or coupling, declare the `pullback` component of [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) and test it with `Interfaces.test(PieceInterface{(:pullback,)}, T, objs)`.
+- The maths of a `step_pullback` or `pullback!` goes in `test/unit`, against a ForwardDiff Jacobian on small inputs.
+  For a pure step, declare the `step` component of [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), which compares a `step_pullback` with the forward-mode pass.
+  For a modifier step, depletion form or coupling, declare the `pullback` component of `PieceInterface` and test it with `Interfaces.test(PieceInterface{(:pullback,)}, T, objs)`.
   For a whole call, use `pullback_matches` (`test/unit/adjoints.jl`).
   These need no AD backend.
 - A new rule path, such as a new operator, a new kind of field or a new wrapper of the call, gets one small scenario in `_SCENARIOS`.
   Every backend job runs it through its rule against ForwardDiff.
 - Every scenario has a `NoAdjoint` twin, which Mooncake reverse and Enzyme reverse run: there the twin is the only check that the backend differentiates a built-in's own forward code.
-  ForwardDiff, ReverseDiff and the forward modes take the same plain path for a scenario and its twin, so they run the scenarios alone (`category = :rules`).
+  ForwardDiff and the forward modes take the same plain path for a scenario and its twin, so they run the scenarios alone (`category = :rules`).
   A new method of a call on `NoAdjoint` itself needs a check on each of these backends, in the item "Without a rule: the NoAdjoint wrapper's own calls".
   The benchmarks time every twin.
 - `test_adjoint` checks one registry operator of each kind of field and wrapper, listed in `ADJOINT_SCENARIOS` in `test/ad/adjoints.jl`.
@@ -177,7 +191,8 @@ To run one of these locally, use `julia +1.11 --project=test/ad test/ad/runtests
 The Reactant support matrix in `test/reactant/` runs weekly and on `main`, and fails when a cell's status differs from the committed `results.tsv`.
 It runs every AD registry scenario, forward and reverse, and the hand-written cases in `cases.jl`.
 Those cover what the registry cannot: a resumed call, a joined traced history, a call across 1,000 strata and the growth of compile time with the number of steps.
-A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause.
+They also hold a user's pure step, and change points and a sparse coupling built from traced values.
+A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause, and one whose traced call alone does not compile under `Reactant forward`.
 On pull requests that change `src/` or `ext/`, a smoke run checks a few cases and scenarios against the same file.
 After a change, rerun it on Julia 1.12 from the repository root:
 
@@ -187,6 +202,7 @@ julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
 ```
 
 Then commit `results.tsv` and `RESULTS.md`, and update `expected.jl` or the registry's Reactant lists.
+The environment holds Reactant and ReactantCore to the versions the results were recorded with, as a later release of either can change a cell.
 `REACTANT_BACKENDS` picks the backends that run, and `REACTANT_RESULTS` only names the results files.
 A run on another backend, such as a GPU, sets both: `REACTANT_BACKENDS=gpu` runs it, and `REACTANT_RESULTS=gpu` writes `results-gpu.tsv` and `RESULTS-gpu.md`, so it leaves the CPU results the weekly job compares against unchanged.
 The main tests check that the hand-written cases' rows agree with `expected.jl`, which lists CPU cells only; the Reactant workflow checks the registry rows against the registry.

@@ -93,71 +93,41 @@ end
     end
 end
 
-@testitem "Trace, Mooncake reverse: user traces written in place, for each kind of step" tags = [:ad, :mooncake, :mooncake_reverse] begin
+@testitem "Trace, Mooncake reverse: user traces for each kind of step" tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ComposableRecurrences, ForwardDiff, Mooncake
     using DifferentiationInterface: gradient, AutoMooncake
     CR = ComposableRecurrences
-    # Pointwise: the smoothed value and what it leaves of the value, as
-    # a tuple of series over the strata.
+    # Pointwise: the smoothed value and what it leaves of the value, rows
+    # of the strata one after the other.
     struct Smoothing{A}
         a::A
     end
-    CR.blocks(::Smoothing) = (1, 1)
-    function CR.forward!(m::Smoothing, ::CR.Step, v, s, t)
-        for k in eachindex(v, s)
-            s[k] = m.a * s[k] + (1 - m.a) * v[k]
-            v[k] = s[k]
-        end
-        return nothing
+    function CR.step(::Smoothing, θ, v, s)
+        s′ = θ.a * s + (1 - θ.a) * v
+        return s′, s′
     end
+    CR.init(::Smoothing, θ, history) = 0
     CR.ntrace(::Smoothing, S) = 2S
-    function CR.forward!(m::Smoothing, ::CR.Trace, r, v, s, v′, s′, t)
-        smoothed, left = r
-        for k in eachindex(v)
-            smoothed[k], left[k] = s′[k], v[k] - s′[k]
-        end
-        return nothing
-    end
-    function CR.pullback!(grads, m::Smoothing, ::CR.Trace, v, s, t)
-        s̄′, r̄ = grads.trace
-        for k in eachindex(v)
-            grads.v[k] += r̄[k]
-            grads.s′[k] += s̄′[k] - r̄[k]
-        end
-        return nothing
-    end
-    # Blockwise: two values and two state entries per group; its trace is
-    # the group's total after the step.
+    CR.trace(::Smoothing, θ, v, s, v′, s′) = (s′, v - s′)
+    # Blockwise: two values and two state entries per group, with its own
+    # pullback; its trace is the group's total after the step.
     struct Pairs{A}
         a::A
     end
     CR.blocks(::Pairs) = (2, 2)
-    function CR.forward!(m::Pairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v1, v2, s1, s2 = v[1][], v[2][], s[1][], s[2][]
-        v[1][], v[2][] = v1 * m.a, v2 + s1
-        s[1][], s[2][] = s1 + v1, s2 + v2
-        return nothing
+    function CR.step(::Pairs, θ, v, s)
+        return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
     end
-    function CR.pullback!(grads, m::Pairs, ::CR.Step, v::Tuple, s::Tuple, t, g)
-        v̄1, v̄2 = grads.v[1][], grads.v[2][]
-        s̄1, s̄2 = grads.s[1][], grads.s[2][]
-        CR.add_cotangent!(CR.cotangent(grads.piece, :a), v̄1 * v[1][])
-        grads.v[1][], grads.v[2][] = v̄1 * m.a + s̄1, v̄2 + s̄2
-        grads.s[1][], grads.s[2][] = v̄2 + s̄1, s̄2
-        return nothing
+    CR.init(::Pairs, θ, history) = 0
+    function CR.step_pullback(::Pairs, θ, v, s, v̄′, s̄′)
+        v̄ = (v̄′[1] * θ.a + s̄′[1], v̄′[2] + s̄′[2])
+        s̄ = (v̄′[2] + s̄′[1], s̄′[2])
+        return v̄, s̄, (; a = v̄′[1] * v[1])
     end
     CR.ntrace(::Pairs, S) = S ÷ 2
-    function CR.forward!(m::Pairs, ::CR.Trace, r::Tuple, v::Tuple, s::Tuple, v′::Tuple, s′::Tuple, t, g)
-        only(r)[] = v′[1][] + v′[2][]
-        return nothing
-    end
-    function CR.pullback!(grads, m::Pairs, ::CR.Trace, v::Tuple, s::Tuple, t, g)
-        r̄ = only(grads.trace)[]
-        grads.v′[1][] += r̄
-        grads.v′[2][] += r̄
-        return nothing
-    end
-    # Whole step: each value mixed with the mean, its trace the mean.
+    CR.trace(::Pairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
+    # Whole step: each value mixed with the mean, its trace the mean,
+    # written in place.
     struct Mean{B}
         b::B
     end
@@ -209,9 +179,9 @@ end
     n = CR._PULLBACK_CALLS[]
     @test gradient(f, AutoMooncake(), θ) ≈ ForwardDiff.gradient(f, θ)
     @test CR._PULLBACK_CALLS[] > n
-    # A trace that returns its values rather than writing them is an error.
+    # A whole-step trace that returns its values rather than writing them
+    # is an error.
     struct Returns end
-    CR.blocks(::Returns) = (1, 1)
     CR.forward!(::Returns, ::CR.Step, v, s, t) = nothing
     CR.nstate(::Returns, S) = S
     CR.forward!(::Returns, ::CR.Trace, r, v, s, v′, s′, t) = (s′,)

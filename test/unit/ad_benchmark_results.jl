@@ -4,7 +4,7 @@
 # whose minimum it reports, and a `memory` number. The layout is checked
 # here rather than first seen on a broken page.
 
-@testitem "AD benchmarks: the published file merges backends in the page's layout" begin
+@testitem "AD benchmarks: the published file merges backends in the page's layout" tags = [:quality] begin
     using BenchmarkTools, ComposableRecurrences
     script = joinpath(pkgdir(ComposableRecurrences), "benchmark", "ad_latest.jl")
     mod = Module(:ADLatest)

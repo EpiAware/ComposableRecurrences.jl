@@ -22,7 +22,7 @@ s_{t_0 - 1, i} = s_{0,i}, \qquad
 
 where ``v_{t,i}`` is the value entering the modifier, ``v'_{t,i}`` the value
 it passes on, ``s_{0,i}`` the starting pool, ``N_{t,i}`` the population at
-time ``t``, ``F`` the draw's form, `forward!(form, Step(), v, s, N)`, and
+time ``t``, ``F`` the draw's form, its `step(form, θ, v, s)`, and
 ``\Phi_t`` the flows, such as a count ``r_t`` out of the pool,
 ``s^{*} - \min\big(r_t, \max(s^{*}, 0)\big)``.
 The hazard fraction divides by `N` whatever the pool starts at.
@@ -60,8 +60,8 @@ another act together, then each count flow in the order given; a count
 flow from `0` brings its demand in from outside.
 
 A draw is a form, `Hazard()`, `Floor()`, `Truncate()`, `Truncate(κ)`
-or a [new type](@ref extending-form) with a `forward!(form, Step(), v, s, N)`
-method, which draws from the first pool alone.
+or a [new type](@ref extending-form) with a `step(form, θ, v, s)` method,
+which draws from the first pool alone.
 A built-in form given `weights`, `into` or `overflow`, such as
 `Hazard(; weights = (S = 1, V = σ))` or `Truncate(; into = :O)`, is a draw
 with them.
@@ -103,13 +103,8 @@ A `Depletion` holds the fields `pools` (each pool's starting value,
 `nothing` for its default) and `pieces`: the draws, each with `N` and its
 pools named by position, and the flows given one after another as one
 tuple.
-Each part is a modifier on the pools it shares with the others: its group
-step `forward!(piece, Step(), v, s, t, g)` takes the group's values and
-its pools, then the queue, as tuples of one-entry views, with
-`pullback!` and [`ComposableRecurrences.Trace`](@ref) alike, and the
-`Depletion` runs them in order.
-A draw's trace is the value it passes on and what it leaves, and a run of
-flows' the amount each moves.
+Each part acts on the pools it shares with the others, and the `Depletion`
+runs them in order on each group's values, pools and queue.
 
 # Arguments
 - `N`: the population a draw reads, or the capacity a draw fills up to,
@@ -508,9 +503,7 @@ _flow_run(run, rest::Tuple) = _flow_run_next(run, first(rest), Base.tail(rest))
 _flow_run_next(run, f::Flow, rest) = _flow_run((run..., f), rest)
 _flow_run_next(run, p, rest) = (run, p, _runs_any(rest)...)
 
-@implements PieceInterface{
-    (:pointwise, :blocks, :nstate, :pullback),
-} Depletion [
+@implements PieceInterface{(:nstate, :pullback)} Depletion [
     Arguments(;
         piece = Depletion(
             PerStratum([100.0, 50.0]); pools = (S = PerStratum([97.0, 46.0]),)
@@ -646,9 +639,8 @@ end
 # per stratum; any other runs the group kernel, as a per-stratum loop through
 # the group step is slower. `blocks` always gives positive integers.
 _blocks(m::_Pointwise) = nothing
+ismodifier(::Depletion) = true
 _blocks(m::Depletion) = Val(blocks(m))
-# One value per group runs in the series step.
-_group_series(m::Depletion) = _one_value(_blocks(m))
 
 # The groups of `S` strata.
 _pool_groups(m::Depletion, S) = _pool_groups(_blocks(m), S)
@@ -687,41 +679,41 @@ function _first_from(ps::Tuple, j)
     return first(ps) isa _DrawFrom ? j : _first_from(Base.tail(ps), j + 1)
 end
 
-# By default the first draw's `N` at time 1 for the pool it takes from first,
-# else zero.
-_initial(x, m, i, k) = param(x, k, 1)
-function _initial(::Nothing, m, i, k)
+# By default the first draw's `N` at the call's first time `t0` for the pool
+# it takes from first, else zero.
+_initial(x, m, i, k, t0) = param(x, k, t0)
+function _initial(::Nothing, m, i, k, t0)
     j = _first_from(m.pieces)
     j == 0 && return false
     d = m.pieces[j]
-    N = d.N === nothing ? false : param(d.N, k, 1)
+    N = d.N === nothing ? false : param(d.N, k, t0)
     return ifelse(i == d.first, N, zero(N))
 end
-function _add_initial!(m̄, x, x̄s, m, i, x̄, k)
-    return add_param!(x̄s, x, x̄, k, 1)
+function _add_initial!(m̄, x, x̄s, m, i, x̄, k, t0)
+    return add_param!(x̄s, x, x̄, k, t0)
 end
-function _add_initial!(m̄, ::Nothing, x̄s, m, i, x̄, k)
+function _add_initial!(m̄, ::Nothing, x̄s, m, i, x̄, k, t0)
     j = _first_from(m.pieces)
     j == 0 && return nothing
     d = m.pieces[j]
     i == d.first || return nothing
     d̄ = _nth(cotangent(m̄, :pieces), j)
-    return _add_pop!(cotangent(d̄, :N), d.N, x̄, k, 1)
+    return _add_pop!(cotangent(d̄, :N), d.N, x̄, k, t0)
 end
 _nth(::Nothing, j) = nothing
 _nth(x̄::Tuple, j) = x̄[j]
 
 # Mapped over the pools so each reads its own starting value.
 _places(xs::Tuple) = ntuple(identity, Val(length(xs)))
-function _initials(m::Depletion, k)
+function _initials(m::Depletion, k, t0)
     xs = values(m.pools)
-    return map((x, i) -> _initial(x, m, i, k), xs, _places(xs))
+    return map((x, i) -> _initial(x, m, i, k, t0), xs, _places(xs))
 end
-function _add_initials!(m̄, m::Depletion, s̄, G, k)
+function _add_initials!(m̄, m::Depletion, s̄, G, k, t0)
     xs = values(m.pools)
     x̄s = _pool_mirrors(cotangent(m̄, :pools), xs)
     map(xs, x̄s, _places(xs)) do x, x̄s, i
-        return _add_initial!(m̄, x, x̄s, m, i, s̄[(i - 1) * G + k], k)
+        return _add_initial!(m̄, x, x̄s, m, i, s̄[(i - 1) * G + k], k, t0)
     end
     return nothing
 end
@@ -735,21 +727,17 @@ _nvalues(::Val{B}) where {B} = B[1]
 # The state entries of each group: the pools, then the queue.
 _nentries(m::Depletion) = _npools(m) + (_queue_of(m) isa _Queue)
 
-function forward!(m::Depletion, ::Init, s, history)
+# The pools start at their values and the queue empty; without a draw the
+# pools are the values, and the state holds nothing before the first step.
+function _init!(m::Depletion, s, history, t0)
     G = length(s) ÷ _nentries(m)
-    _check_modifier_strata(m, _nvalues(_blocks(m)) * G)
-    _each!(_initial_body!, Serial(), s, G, length(s), s, m, G)
+    _each!(_initial_body!, Serial(), s, G, length(s), s, m, G, t0)
     return nothing
 end
-function forward!(m::_Drawless, ::Init, s, history)
-    G = length(s) ÷ _nentries(m)
-    _check_modifier_strata(m, _nvalues(_blocks(m)) * G)
-    fill!(s, zero(eltype(s)))
-    return nothing
-end
+_init!(m::_Drawless, s, history, t0) = _zero!(s)
 
-function _initial_body!(k, s, m, G)
-    x = _initials(m, k)
+function _initial_body!(k, s, m, G, t0)
+    x = _initials(m, k, t0)
     _scatter!(s, _with_queue(_queue_of(m), x, false), G, k)
     return nothing
 end
@@ -757,20 +745,20 @@ end
 # The groups run as the forward pass's do: in order on the host, and as one
 # kernel on device arrays, where groups that share a pool's value add into
 # stacked copies of its cotangent.
-function pullback!(grads, m::Depletion, ::Init, s, history)
+function _init_back!(grads, m::Depletion, s, history, t0)
     G = length(s) ÷ _nentries(m)
     accs = _accumulators(Serial(), s, G, length(s), grads.piece)
-    _reduce_blocks!(_initials_back!, accs, G, m, grads.s, G)
+    _reduce_blocks!(_initials_back!, accs, G, m, grads.s, G, t0)
     _reduce!(accs)
     return nothing
 end
-function _initials_back!(ks, m̄, m, s̄, G)
+function _initials_back!(ks, m̄, m, s̄, G, t0)
     for k in ks
-        _add_initials!(m̄, m, s̄, G, k)
+        _add_initials!(m̄, m, s̄, G, k, t0)
     end
     return nothing
 end
-pullback!(grads, m::_Drawless, ::Init, s, history) = nothing
+_init_back!(grads, m::_Drawless, s, history, t0) = nothing
 # Its flows act on the values alone, so the reverse pass needs no record of
 # its state.
 _reads_state(::_Drawless) = false
@@ -779,75 +767,61 @@ _reads_state(::_Drawless) = false
 _draw_mirror(m̄) = _head(cotangent(m̄, :pieces))
 _run_mirror(m̄) = _head(_tail(cotangent(m̄, :pieces)))
 
-# One pool drawn from once: the form's draw from each stratum's pool.
-# Inlined, as the per-stratum loop's views would otherwise be passed
-# through a call and allocated.
-@inline function forward!(m::_Depleting, ::Step, v, s, t)
-    return forward!(only(m.pieces), Step(), v, s, t)
+# One pool drawn from once: the form's draw from the stratum's pool.
+@inline function _step(m::_Depleting, v, s, t, k)
+    d = only(m.pieces)
+    return _draw(d.form, v, s, _pop(d.N, k, t))
 end
-@inline function pullback!(grads, m::_Depleting, ::Step, v, s, t)
-    g = (; piece = _draw_mirror(grads.piece), v = grads.v, s = grads.s)
-    return pullback!(g, only(m.pieces), Step(), v, s, t)
+@inline function _step_pullback(grads, m::_Depleting, v, s, t, k)
+    d, d̄ = only(m.pieces), _draw_mirror(grads.piece)
+    g = (; piece = cotangent(d̄, :form), v = grads.v, s = grads.s)
+    v̄, s̄, N̄ = _form_pullback(g, d.form, v, s, _pop(d.N, k, t))
+    _add_pop!(cotangent(d̄, :N), d.N, N̄, k, t)
+    return v̄, s̄
 end
 
 # One pool drawn from, then flows on the pool.
-function forward!(m::_Flowing, ::Step, v, s, t)
+@inline function _step(m::_Flowing, v, s, t, k)
     d, fs = m.pieces
-    for k in eachindex(v, s)
-        y, s′ = _draw(d.form, v[k], s[k], _pop(d.N, k, t))
-        (s″,) = _flow_only(fs, (s′,), k, t)
-        v[k], s[k] = y, s″
-    end
-    return nothing
+    y, s′ = _draw(d.form, v, s, _pop(d.N, k, t))
+    return y, only(_flow_only(fs, (s′,), k, t))
 end
-
-function pullback!(grads, m::_Flowing, ::Step, v, s, t)
-    m̄, v̄, s̄ = grads.piece, grads.v, grads.s
+@inline function _step_pullback(grads, m::_Flowing, v, s, t, k)
     d, fs = m.pieces
-    d̄ = _draw_mirror(m̄)
-    f̄ = cotangent(d̄, :form)
-    f̄s = _run_mirror(m̄)
-    for k in eachindex(v, s)
-        N = _pop(d.N, k, t)
-        _, s′ = _draw(d.form, v[k], s[k], N)
-        s̄′ = only(
-            _flows_pullback(fs, f̄s, (s′,), (s̄[k],), (zero(s̄[k]),), k, t)
+    d̄ = _draw_mirror(grads.piece)
+    N = _pop(d.N, k, t)
+    _, s′ = _draw(d.form, v, s, N)
+    s̄′ = only(
+        _flows_pullback(
+            fs, _run_mirror(grads.piece), (s′,), (grads.s,),
+            (zero(grads.s),), k, t
         )
-        v̄[k], s̄[k], N̄ = _form_pullback(
-            (; piece = f̄, v = v̄[k], s = s̄′), d.form, v[k], s[k], N
-        )
-        _add_pop!(cotangent(d̄, :N), d.N, N̄, k, t)
-    end
-    return nothing
+    )
+    g = (; piece = cotangent(d̄, :form), v = grads.v, s = s̄′)
+    v̄, s̄, N̄ = _form_pullback(g, d.form, v, s, N)
+    _add_pop!(cotangent(d̄, :N), d.N, N̄, k, t)
+    return v̄, s̄
 end
 
 # == The group step ==
 
-# A group's step and its pullback, on tuples of one-entry views of the
-# group's values and state. They and the parts' steps are marked `@inline`,
-# as a call-site inline reaches only the first method, and inner calls slow
-# the reverse pass.
+# A group's step and its pullback, on the tuples of the group's values and
+# state. They and the parts' steps are marked `@inline`, as a call-site
+# inline reaches only the first method, and inner calls slow the reverse
+# pass.
 
 # Without a draw: the flows on the group's values.
-@inline function forward!(m::_Drawless, ::Step, v::Tuple, s::Tuple, t, g)
-    v′, s′ = _flow_group(only(m.pieces), _held(v), g, t)
-    _hold!(v, v′)
-    _hold!(s, s′)
-    return nothing
+@inline function _block_step(m::_Drawless, v::Tuple, s::Tuple, t, g)
+    return _flow_group(only(m.pieces), v, g, t)
 end
 
 # The parts fold over `(a, b, x, Q)`, with `nothing` for an overflow it lacks.
-# The parts' modifier-role steps reshape views into this tuple and call the
-# same `_piece_step`, which is faster than folding on views.
-@inline function forward!(m::Depletion, ::Step, v::Tuple, s::Tuple, t, g)
+@inline function _block_step(m::Depletion, v::Tuple, s::Tuple, t, g)
     q, st = _queue_of(m), _stratum_of(m)
-    x, Q = _pools_queue(q, _held(s), Val(_npools(m)))
-    vs = _held(v)
-    c = (first(vs), _second(st, vs), x, Q)
+    x, Q = _pools_queue(q, s, Val(_npools(m)))
+    c = (first(v), _second(st, v), x, Q)
     a, b, x′, Q′ = _pieces_step(m.pieces, c, t, g)
-    _hold!(v, _out_values(st, a, b))
-    _hold!(s, _with_queue(q, x′, Q′))
-    return nothing
+    return _out_values(st, a, b), _with_queue(q, x′, Q′)
 end
 
 # The pools and the queue in a group's state, `nothing` without a queue,
@@ -942,14 +916,8 @@ end
     return y, x′
 end
 
-@inline function pullback!(
-        grads, m::Depletion, ::Step, v::Tuple, s::Tuple, t, g
-    )
-    gg = (; piece = grads.piece, v = _held(grads.v), s = _held(grads.s))
-    v̄, s̄ = _group_pullback(gg, m, _held(v), _held(s), t, g)
-    _hold!(grads.v, v̄)
-    _hold!(grads.s, s̄)
-    return nothing
+@inline function _block_back(grads, m::Depletion, v::Tuple, s::Tuple, t, g)
+    return _group_pullback(grads, m, v, s, t, g)
 end
 @inline function _group_pullback(grads, m::_Drawless, v, s, t, g)
     x̄ = _flows_pullback(
@@ -1104,161 +1072,6 @@ function _add_weights!(w̄s, ws::Tuple, vals, g, t)
     return _add_weights!(_tail(w̄s), Base.tail(ws), Base.tail(vals), g, t)
 end
 
-# == The parts as modifiers ==
-
-# Each part's group step takes tuples of one-entry views, the pools with the
-# queue last; a part on one pool takes vectors of one value and one pool per
-# stratum. The `Depletion` folds the same steps over the group's scalars.
-const _Piece = Union{_Drawing, Flow, _Flows}
-
-# A lone flow is a run of one.
-_as_run(p) = p
-_as_run(f::Flow) = (f,)
-_as_run_mirror(p, p̄) = p̄
-_as_run_mirror(::Flow, ::Nothing) = nothing
-_as_run_mirror(::Flow, f̄) = (f̄,)
-
-function forward!(p::_Piece, ::Step, v::Tuple, s::Tuple, t, g)
-    v′, s′ = _piece_group(_as_run(p), _held(v), _held(s), t, g)
-    _hold!(v, v′)
-    _hold!(s, s′)
-    return nothing
-end
-function pullback!(grads, p::_Piece, ::Step, v::Tuple, s::Tuple, t, g)
-    v̄, s̄ = _piece_group_back(
-        _as_run(p), _as_run_mirror(p, grads.piece), _held(grads.v),
-        _held(grads.s), _held(v), _held(s), t, g
-    )
-    _hold!(grads.v, v̄)
-    _hold!(grads.s, s̄)
-    return nothing
-end
-
-# One value and one pool per stratum.
-function forward!(p::_Piece, ::Step, v, s, t)
-    for k in eachindex(v, s)
-        (v[k],), (s[k],) = _piece_group(_as_run(p), (v[k],), (s[k],), t, k)
-    end
-    return nothing
-end
-function pullback!(grads, p::_Piece, ::Step, v, s, t)
-    q, v̄, s̄ = _as_run_mirror(p, grads.piece), grads.v, grads.s
-    for k in eachindex(v, s)
-        (v̄[k],), (s̄[k],) = _piece_group_back(
-            _as_run(p), q, (v̄[k],), (s̄[k],), (v[k],), (s[k],), t, k
-        )
-    end
-    return nothing
-end
-
-# A draw from one pool with nothing left over, the step of one-pool
-# `Depletion`s, on each stratum's scalars.
-@inline function forward!(p::_PointDraw, ::Step, v, s, t)
-    for k in eachindex(v, s)
-        v[k], s[k] = _draw(p.form, v[k], s[k], _pop(p.N, k, t))
-    end
-    return nothing
-end
-@inline function pullback!(grads, p::_PointDraw, ::Step, v, s, t)
-    p̄, v̄, s̄ = grads.piece, grads.v, grads.s
-    f̄ = cotangent(p̄, :form)
-    for k in eachindex(v, s)
-        v̄[k], s̄[k], N̄ = _form_pullback(
-            (; piece = f̄, v = v̄[k], s = s̄[k]), p.form, v[k], s[k],
-            _pop(p.N, k, t)
-        )
-        _add_pop!(cotangent(p̄, :N), p.N, N̄, k, t)
-    end
-    return nothing
-end
-
-# A run of flows moves the pools; any entry after them, such as a queue,
-# is a pool no flow names, which they keep exactly.
-_piece_group(fs::_Flows, v, s, t, g) = v, _flow_only(fs, s, g, t)
-function _piece_group_back(fs::_Flows, f̄s, v̄, s̄, v, s, t, g)
-    z = map(_ -> zero(first(s̄)), s)
-    return v̄, _flows_pullback(fs, f̄s, s, s̄, z, g, t)
-end
-
-# A draw reads the group's first value and its own pools and queue; any
-# other entry passes through.
-function _piece_group(p::_Drawing, v, s, t, g)
-    x, rest = _pools_rest(p, s)
-    c = (first(v), _second_of(v), x, _own_queue(p.overflow, rest))
-    a, b, x′, Q′ = _piece_step(p, c, t, g)
-    return _values_of(v, a, b), (x′..., _rest_after(p.overflow, rest, Q′)...)
-end
-function _piece_group_back(p::_Drawing, p̄, v̄, s̄, v, s, t, g)
-    x, rest = _pools_rest(p, s)
-    x̄, r̄est = _pools_rest(p, s̄)
-    c = (first(v), _second_of(v), x, _own_queue(p.overflow, rest))
-    c̄ = (first(v̄), _second_of(v̄), x̄, _own_queue(p.overflow, r̄est))
-    ā, b̄, x̄0, Q̄ = _piece_back(p, p̄, c, nothing, c̄, t, g)
-    rest = _rest_after(p.overflow, r̄est, Q̄)
-    return _values_of(v̄, ā, b̄), (x̄0..., rest...)
-end
-
-# A draw's pools and the entries after them: a draw from the pools weighs
-# each, and a draw into one takes every entry but its own queue.
-_pools_rest(p::_DrawFrom, s::Tuple) = _split_at(s, Val(length(p.weights)))
-_pools_rest(p::_DrawInto, s::Tuple) = _pools_rest(p.overflow, s)
-_pools_rest(o, s::Tuple) = s, ()
-_pools_rest(::_Queue, s::Tuple) = Base.front(s), (last(s),)
-function _split_at(s::Tuple, ::Val{n}) where {n}
-    return ntuple(i -> s[i], Val(n)), ntuple(i -> s[n + i], Val(length(s) - n))
-end
-_own_queue(o, rest) = nothing
-_own_queue(::_Queue, rest) = only(rest)
-_rest_after(o, rest, Q) = rest
-_rest_after(::_Queue, rest, Q) = (Q,)
-_second_of(v::Tuple{Any}) = nothing
-_second_of(v::Tuple{Any, Any}) = v[2]
-_values_of(v::Tuple{Any}, a, b) = (a,)
-_values_of(v::Tuple{Any, Any}, a, b) = (a, b)
-
-# Each part's trace: a draw records the value it passes on and what it
-# leaves of the value it takes, and a run of flows the amount each moves.
-function forward!(
-        p::_Piece, ::Trace, r::Tuple, v::Tuple, s::Tuple, v′::Tuple,
-        s′::Tuple, t, g
-    )
-    vals = _piece_trace(
-        _as_run(p), _view_entries(v), _view_entries(s), _view_entries(v′), t, g
-    )
-    foreach((x, y) -> x[] = y, r, vals)
-    return nothing
-end
-function pullback!(grads, p::_Piece, ::Trace, v::Tuple, s::Tuple, t, g)
-    a, b, c = _piece_trace_back(
-        _as_run(p), _as_run_mirror(p, grads.piece), _view_entries(grads.trace),
-        _view_entries(v), _view_entries(s), t, g
-    )
-    foreach((x̄, y) -> x̄[] += y, grads.v, a)
-    foreach((x̄, y) -> x̄[] += y, grads.s, b)
-    foreach((x̄, y) -> x̄[] += y, grads.v′, c)
-    return nothing
-end
-_piece_trace(fs::_Flows, v, s, v′, t, g) = _amounts(fs, s, g, t)
-function _piece_trace(p::_Drawing, v, s, v′, t, g)
-    _, rest = _pools_rest(p, s)
-    y = first(v′)
-    return (y, _demand(p.overflow, first(v), _own_queue(p.overflow, rest)) - y)
-end
-function _piece_trace_back(fs::_Flows, f̄s, r̄, v, s, t, g)
-    s̄ = _amounts_pullback(fs, f̄s, r̄, s, g, t)
-    z = zero(eltype(s̄))
-    return map(_ -> z, v), s̄, map(_ -> z, v)
-end
-function _piece_trace_back(p::_Drawing, p̄, r̄, v, s, t, g)
-    ȳ, ū = r̄
-    z = zero(ū)
-    x, rest = _pools_rest(p, s)
-    v̄ = ntuple(i -> i == 1 ? ū : z, Val(length(v)))
-    v̄′ = ntuple(i -> i == 1 ? ȳ - ū : z, Val(length(v)))
-    r̄est = _rest_after(p.overflow, map(_ -> z, rest), ū)
-    return v̄, (map(_ -> z, x)..., r̄est...), v̄′
-end
-
 # A `Depletion` uses its own pullback when each draw's form is a pure step
 # the rule takes, or has a `pullback!` (see `_form_pullback`).
 uses_adjoint(m::Depletion, ::Step) = _forms_adjoint(m.pieces)
@@ -1294,63 +1107,25 @@ function trace_rows(m::_Drawless, S)
     return NamedTuple{names}(map(_ -> G, names))
 end
 
-function forward!(m::_Pointwise, ::Trace, r, v, s, v′, s′, t)
-    pools, drawn, left = r
-    for k in eachindex(v, v′, s′)
-        pools[k], drawn[k], left[k] = s′[k], v′[k], v[k] - v′[k]
-    end
-    return nothing
+# A stratum's or group's trace and its pullback, on scalars or on the tuples
+# of the group's values and state, as its step runs.
+Base.@propagate_inbounds function _unit_trace(
+        m::Depletion, v, s, v′, s′, t, g
+    )
+    return _pool_trace(m, v, s, v′, s′, t, g)
 end
-function pullback!(grads, m::_Pointwise, ::Trace, v, s, t)
+Base.@propagate_inbounds function _unit_trace_back(
+        m̄, m::Depletion, r̄, v, s, t, g
+    )
+    return _pool_trace_back((; piece = m̄, trace = r̄), m, v, s, t, g)
+end
+# One pool drawn from once: the pool after the step, the value passed on
+# and what the draw leaves of the value.
+_pool_trace(m::_Pointwise, v, s, v′, s′, t, k) = (s′, v′, v - v′)
+function _pool_trace_back(grads, m::_Pointwise, v, s, t, k)
     p̄, ȳ, ū = grads.trace
-    for k in eachindex(v)
-        grads.v[k] += ū[k]
-        grads.v′[k] += ȳ[k] - ū[k]
-        grads.s′[k] += p̄[k]
-    end
-    return nothing
+    return ū, zero(ū), ȳ - ū, p̄
 end
-
-function forward!(
-        m::Depletion, ::Trace, r::Tuple, v::Tuple, s::Tuple, v′::Tuple,
-        s′::Tuple, t, g
-    )
-    vals = _pool_trace(
-        m, _view_entries(v), _view_entries(s), _view_entries(v′),
-        _view_entries(s′), t, g
-    )
-    foreach((x, y) -> x[] = y, r, vals)
-    return nothing
-end
-# A pool's group trace and its pullback on the gathered values, without
-# views, as its step runs.
-@inline function _group_trace!(
-        m::Depletion, ::Val{B}, col, v, s, v′, s′, t, G, g
-    ) where {B}
-    nv, ns = B
-    r = _pool_trace(
-        m, _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g),
-        _gather(v′, Val(nv), G, g), _gather(s′, Val(ns), G, g), t, g
-    )
-    _scatter!(col, r, G, g)
-    return nothing
-end
-@inline function _group_trace_back!(
-        m::Depletion, ::Val{B}, R, m̄, v̄, s̄, r̄, v, s, τ, G, g
-    ) where {B}
-    nv, ns = B
-    inner = (; piece = m̄, trace = _gather(r̄, Val(ntrace(m, nv)), G, g))
-    a, b, c, d = _pool_trace_back(
-        inner, m, _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g), τ, g
-    )
-    _scatter!(v̄, map(+, _gather(v̄, Val(nv), G, g), c), G, g)
-    _scatter!(s̄, map(+, _gather(s̄, Val(ns), G, g), d), G, g)
-    _scatter!(R.V̄, map(+, _gather(R.V̄, Val(nv), G, g), a), G, g)
-    _scatter!(R.S̄, map(+, _gather(R.S̄, Val(ns), G, g), b), G, g)
-    return nothing
-end
-# The entries of a group's one-entry views.
-_view_entries(xs::Tuple) = map(x -> x[], xs)
 function _pool_trace(m::_Drawless, v, s, v′, s′, t, g)
     return _amounts(only(m.pieces), v, g, t)
 end
@@ -1363,17 +1138,6 @@ function _pool_trace(m, v, s, v′, s′, t, g)
     return (x..., y, _demand(q, first(v), Q) - y)
 end
 
-function pullback!(grads, m::Depletion, ::Trace, v::Tuple, s::Tuple, t, g)
-    inner = (; piece = grads.piece, trace = _view_entries(grads.trace))
-    a, b, c, d = _pool_trace_back(
-        inner, m, _view_entries(v), _view_entries(s), t, g
-    )
-    foreach((x̄, y) -> x̄[] += y, grads.v, a)
-    foreach((x̄, y) -> x̄[] += y, grads.s, b)
-    foreach((x̄, y) -> x̄[] += y, grads.v′, c)
-    foreach((x̄, y) -> x̄[] += y, grads.s′, d)
-    return nothing
-end
 function _pool_trace_back(grads, m::_Drawless, v, s, t, g)
     return _amounts_back(grads, m, v, s, t, g)
 end

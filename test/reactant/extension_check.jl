@@ -21,6 +21,16 @@ const KA_EXT = Base.get_extension(
     @test isempty(Test.detect_ambiguities(ComposableRecurrences, KA_EXT))
 end
 
+# The extension warns beside the versions of ReactantCore that give a wrong
+# gradient, and only beside those.
+@testset "Reactant extension warns of a wrong gradient" begin
+    warns = (:warn, r"wrong gradient")
+    @test_logs warns EXT._warn_wrong_gradients(v"0.1.27")
+    @test_logs warns EXT._warn_wrong_gradients(v"0.1.28")
+    @test_logs EXT._warn_wrong_gradients(v"0.1.26")
+    @test_logs EXT._warn_wrong_gradients(nothing)
+end
+
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
 # process, as the one above has loaded KernelAbstractions. The loop over 4
 # strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would
@@ -121,6 +131,20 @@ end
 
 # A vector of traced masses is a link in a chain of delays, alone or with
 # real masses, so a chain of them turns into masses at `lags`.
+# A traced `growth` gives the host's rate where there is a root and NaN
+# where there is none, and compiles without a warning.
+@testset "Reactant growth with and without a root" begin
+    rate(g, R) = ComposableRecurrences.growth(Recurrence(g), R).rate
+    g = [0.2, 0.5, 0.3]
+    x, gain = Reactant.to_rarray(g), Reactant.ConcreteRNumber
+    f = @test_logs min_level = Base.CoreLogging.Warn begin
+        Reactant.@compile rate(x, gain(1.5))
+    end
+    @test Float64(f(x, gain(1.5))) ≈ rate(g, 1.5)
+    @test isnan(Float64(f(x, gain(-1.0))))
+    @test isnan(Float64(f(x, gain(0.0))))
+end
+
 @testset "Reactant traced masses in a chain of delays" begin
     CR = ComposableRecurrences
     Tr = Reactant.TracedRArray{Float64, 1}
@@ -197,4 +221,61 @@ end
     # The default threshold, 32.
     @test kernels(31) == 0
     @test kernels(32) > 0
+end
+
+# A user's pure step traces as written when it has no branch on a value:
+# the smoothing step of the developer docs, and a cap spelled with `ifelse`
+# and with `min`. The same cap written with a branch is refused, as a
+# traced comparison is not a `Bool`. The parameters keep `min` away from a
+# tie, where its one-sided derivative is the other one.
+struct UserSmooth{A}
+    a::A
+end
+ComposableRecurrences.init(::UserSmooth, θ, history) = last(history)
+function ComposableRecurrences.step(::UserSmooth, θ, v, s)
+    s′ = θ.a * s + (1 - θ.a) * v
+    return s′, s′
+end
+struct CapBranch{C}
+    c::C
+end
+struct CapIfelse{C}
+    c::C
+end
+struct CapMin{C}
+    c::C
+end
+const _Cap = Union{CapBranch, CapIfelse, CapMin}
+ComposableRecurrences.isstateless(::_Cap) = true
+function ComposableRecurrences.step(::CapBranch, θ, v, s)
+    return (v > θ.c ? θ.c : v, nothing)
+end
+function ComposableRecurrences.step(::CapIfelse, θ, v, s)
+    return (ifelse(v > θ.c, θ.c, v), nothing)
+end
+ComposableRecurrences.step(::CapMin, θ, v, s) = (min(v, θ.c), nothing)
+@testset "Reactant traces a user's pure step without a branch" begin
+    w = collect(range(0.5, 2.0; length = 6))
+    function loss(M)
+        return function (θ)
+            m = M(Reactant.@allowscalar(θ[1]))
+            r = Recurrence([0.5, 0.5]; modifiers = (m,))
+            return sum(w .* r(θ[2:end]; history = [1.0, 2.0]))
+        end
+    end
+    θ = [0.9, 1.2, 1.1, 1.3, 1.05, 0.9, 0.95]
+    x = Reactant.to_rarray(θ)
+    @testset "$M" for M in (UserSmooth, CapIfelse, CapMin)
+        f = loss(M)
+        grad(z) = Enzyme.gradient(Enzyme.Reverse, f, z)[1]
+        @test (Reactant.@compile f(x))(x) ≈ f(θ)
+        # A central difference, as the runner loads no other AD package.
+        fd = map(eachindex(θ)) do i
+            e = 1.0e-6 * (eachindex(θ) .== i)
+            (f(θ .+ e) - f(θ .- e)) / 2.0e-6
+        end
+        @test Array((Reactant.@compile grad(x))(x)) ≈ fd rtol = 1.0e-6
+    end
+    f = loss(CapBranch)
+    @test_throws TypeError Reactant.@compile f(x)
 end

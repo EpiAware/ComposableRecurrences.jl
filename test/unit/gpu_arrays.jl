@@ -326,6 +326,15 @@
                 Primary()
             )
         )(d(RS)),
+        "contributions by input time, kernel from a hazard and a survival" =>
+            (d, F = Float64) -> contributions(
+            Convolution(
+                TimeVarying(
+                    d(g0) * (F(1) - Survival(TimeVarying(d(HZ1)); from = 1)),
+                    Primary()
+                )
+            ), d(RS); indexing = Primary()
+        ),
         "Recurrence, kernel shortened by a survival per stratum" =>
             d -> Recurrence(
             TimeVarying(
@@ -392,37 +401,23 @@ end
 
 # A run in Float32 stays in Float32: every array is Float32 and each scalar
 # parameter is built in Float32, so a Float64 inside the package would
-# promote the output.
-@testitem "Every GPU case run in Float32 returns Float32, on the host and on JLArrays" setup = [GPUCases] begin
-    using JLArrays
-    JLArrays.allowscalar(false)
-    host(x) = Float32.(x)
-    device(x) = JLArray(Float32.(x))
-    for (where, d, A) in (("host", host, Array{Float32}), ("JLArrays", device, JLArray{Float32}))
-        @testset "$where" begin
-            for (name, f) in GPUCases.CASES
-                @testset "$name" begin
-                    y = GPUCases.at(f, d, Float32)
-                    @test y isa A
-                    @test Array(y) ≈ f(identity) rtol = 1.0e-4
-                end
-            end
-        end
-    end
-end
-
-# Every case runs once on the device under an explicit `Device` executor
-# whose launches are recorded, so the same run checks the result and the
-# kernel arguments. The default executor, which a device array resolves to
-# the same `Device`, runs three representative cases: an operator with a
-# dense coupling, a convolution with strata, and a chain of modifiers.
-@testitem "JLArrays: every case runs forward on the device with plain kernel arguments, and by default" tags = [:threads] setup = [GPUCases] begin
+# promote the output. Every case runs once on the host and once on the
+# device, there under an explicit `Device` executor whose launches are
+# recorded, so the one device run checks the values, the element type and
+# the kernel arguments. The registry items run the device in Float64
+# (`test/unit/registry.jl`). The default executor, which a device array
+# resolves to the same `Device`, runs three representative cases: an
+# operator with a dense coupling, a convolution with strata, and a chain of
+# modifiers.
+@testitem "Every GPU case in Float32 returns Float32 on the host and on JLArrays, there with plain kernel arguments" tags = [:threads] setup = [GPUCases] begin
     using Adapt: adapt
     using ComposableRecurrences: ComposableRecurrences as CR
     using Base.ScopedValues: with
     using JLArrays, KernelAbstractions
     JLArrays.allowscalar(false)
     KAExt = Base.get_extension(CR, :ComposableRecurrencesKernelAbstractionsExt)
+    host(x) = Float32.(x)
+    device(x) = JLArray(Float32.(x))
     # A backend that compiles kernels takes plain data only: bits types, or
     # immutable structs whose concretely typed fields are plain, with the
     # backend's device arrays as leaves. JLArrays run kernels as Julia code
@@ -451,15 +446,21 @@ end
     # arrays' own backend whatever executor is set, so its launches need not
     # be recorded.
     on_arrays_backend = ("Convolution transpose, Primary kernel with a tail",)
-    @testset "Device executor, plain kernel arguments" begin
-        for (name, f) in GPUCases.CASES
-            @testset "$name" begin
+    for (name, f) in GPUCases.CASES
+        @testset "$name" begin
+            reference = f(identity)
+            @testset "host" begin
+                y = GPUCases.at(f, host, Float32)
+                @test y isa Array{Float32}
+                @test y ≈ reference rtol = 1.0e-4
+            end
+            @testset "Device executor, plain kernel arguments" begin
                 b = Recording(jl, Any[])
                 y = with(CR.EXECUTOR => CR.Device(b)) do
-                    f(JLArray)
+                    GPUCases.at(f, device, Float32)
                 end
-                @test y isa JLArray
-                @test Array(y) ≈ f(identity)
+                @test y isa JLArray{Float32}
+                @test Array(y) ≈ reference rtol = 1.0e-4
                 name in on_arrays_backend || @test !isempty(b.args)
                 @test all(a -> plain(launched(a)), b.args)
             end
@@ -473,30 +474,14 @@ end
                 "Modifiers in a chain with a dense coupling",
             )
             @testset "$name" begin
-                y = cases[name](JLArray)
-                @test y isa JLArray
-                @test Array(y) ≈ cases[name](identity)
+                y = GPUCases.at(cases[name], device, Float32)
+                @test y isa JLArray{Float32}
+                @test Array(y) ≈ cases[name](identity) rtol = 1.0e-4
             end
         end
     end
     # The call's executor is not plain data, so it must not reach a kernel.
     @test !plain(launched((CR._current(),)))
-end
-
-@testitem "JLArrays: a run resumed from a device state matches the CPU" setup = [GPUCases] begin
-    using JLArrays
-    JLArrays.allowscalar(false)
-    y1, state, y2 = GPUCases.resumed(JLArray)
-    c1, cstate, c2 = GPUCases.resumed(identity)
-    @test y1 isa JLArray
-    @test y2 isa JLArray
-    @test state.history isa JLArray
-    @test all(s -> s isa JLArray, state.states)
-    @test Array(y1) ≈ c1
-    @test Array(y2) ≈ c2
-    @test Array(state.history) ≈ cstate.history
-    @test all(map((s, c) -> Array(s) ≈ c, state.states, cstate.states))
-    @test state.t == cstate.t
 end
 
 @testitem "KernelAbstractions alone adapts wrappers and modifiers" begin
@@ -719,8 +704,8 @@ end
     struct DeepPass
         w::Int
     end
-    CR.blocks(::DeepPass) = (1, 1)
-    CR.forward!(::DeepPass, ::CR.Step, v, s, t) = nothing
+    CR.step(::DeepPass, θ, v, s) = (v, s)
+    CR.init(::DeepPass, θ, history) = 0
     CR.depth(m::DeepPass) = m.w
     S, L, T, D = 3, 3, 9, 7
     g, K = [0.5, 0.3, 0.2], [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]
