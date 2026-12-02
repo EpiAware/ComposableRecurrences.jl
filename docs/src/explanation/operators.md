@@ -232,6 +232,9 @@ Pass the seed as history when the reports should cover the run only, and join it
 The buffer eltype promotes [`ComposableRecurrences.param_eltype`](@ref) of every input and field.
 So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
 With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
+
+A call takes one of several loops, chosen from its kernel, coupling, modifiers and number of strata, and they add the same terms in different orders.
+A stratum computed alone and the same stratum computed among others therefore agree to rounding, a relative difference of about ``10^{-15}`` in `Float64`, and not bit for bit.
 So a signed or `Bool` running total has the eltype `cumsum` gives.
 Otherwise it is the float type.
 A user coupling whose pressure is not an integer needs a float input.
