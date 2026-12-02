@@ -667,9 +667,11 @@ end
         @test size(c.H) == (major ? (2, L + 5) : (L + 5, 2))
         Ȳ, c2 = @inferred CR._shared_shadow(r, Y, c)
         @test Ȳ == zeros(2, 5)
-        @test size(c2.H̄) == (2, L + 5)
+        # Only the shared layout holds the history columns.
+        o = major ? L : 0
+        @test size(c2.H̄) == (2, o + 5)
         Ȳ .= reshape(1:10, 2, 5)
-        @test c2.H̄[:, (L + 1):end] == Ȳ
+        @test c2.H̄[:, (o + 1):end] == Ȳ
         H = CR._cache_buffer(c2)
         H̄ = CR._seeded(c2, H, Ȳ, c.D)
         @test (parent(H̄) === c2.H̄) == major

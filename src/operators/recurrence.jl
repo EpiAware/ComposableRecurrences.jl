@@ -1484,7 +1484,6 @@ end
 # A modifier whose state never changes keeps only its starting state; one
 # that asks with `_keeps_after` also keeps its states after each step. Every
 # step writes its column of each record, so they start unset.
-const _Records = NamedTuple{(:V, :S, :A)}
 function _records(h, ::Type{Tp}, m, s, S, T, TV = T) where {Tp}
     A = _keeps_after(m) ? _unset(h, Tp, length(s), T) : nothing
     return (; V = _unset(h, Tp, S, TV), S = _state_record(h, Tp, m, s, T), A)
@@ -1622,8 +1621,8 @@ _output_layout(q, h) = q
 
 # == Step loops ==
 
-# Time outermost: interleaving strata overlaps their waits on their own last
-# values; stratum outermost measured slower despite contiguous columns.
+# Time outermost, so the strata overlap their waits on their own last
+# values.
 function _series_body!(
         ks, ex, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec, τ0, L,
         D, T
@@ -1679,8 +1678,7 @@ function _carries(
 end
 # Whether the buffer `H` holds one unit: one stratum, or on hardware floats
 # one group of a blockwise modifier. Other numbers, such as dual numbers,
-# step a group through the series step: a group of them carried in
-# registers measured slower under forward-mode AD.
+# step a group through the series step.
 function _one_unit(ms, H)
     size(H, 2) == 1 && return true
     return eltype(H) <: _IEEEFloat && _nunits(ms, size(H, 2)) == 1
@@ -1737,7 +1735,9 @@ function _run_records(
 end
 # Whether the first modifier's records hold no values, for a run with steps.
 _valueless(rec) = false
-_valueless(rec::Tuple{_Records, Vararg}) = size(first(rec).V, 2) == 0
+function _valueless(rec::Tuple{NamedTuple{(:V, :S, :A)}, Vararg})
+    return size(first(rec).V, 2) == 0
+end
 # A modifier's records with its values given, `x` at the step in hand, or
 # `nothing` in the forward run, which records only its state.
 struct _Given{R, X}
@@ -2072,6 +2072,7 @@ function _major_buffers(::Type{Tp}, h, D, T, S, ::Val{true}) where {Tp}
 end
 # The time × strata buffer with the history loaded and, with `share` for
 # one series on a host array, the output as its rows after the history.
+# Any other buffer is copied out, so this method ignores `share`.
 function _minor_buffers(h, ::Type{Tp}, D, T, S, share) where {Tp}
     return _history_buffer(h, Tp, D, T, S), nothing
 end

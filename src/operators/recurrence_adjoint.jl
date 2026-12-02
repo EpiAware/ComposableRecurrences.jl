@@ -1126,15 +1126,17 @@ function _shared_shadow(y::Vector{E}, c, H::Matrix{E}, D) where {E <: _IEEEFloat
 end
 # A strata output's cotangent is the columns after the history of a
 # strata × time array, which a run that read its buffer in that layout takes
-# as the buffer's cotangent; any other run copies it out (`_seeded`).
+# as the buffer's cotangent. Any other run copies it out (`_seeded`), so its
+# array has no history columns.
 function _shared_shadow(
         y::Matrix{E}, c, H::Matrix{E}, D
     ) where {E <: _IEEEFloat}
     S, T = size(y)
-    m = Memory{E}(undef, S * (D + T))
+    o = c.major ? D : 0
+    m = Memory{E}(undef, S * (o + T))
     fill!(m, zero(E))
-    H̄ = Base.wrap(Array, m, (S, D + T))
-    ȳ = _memory_tail(m, D * S, (S, T))
+    H̄ = Base.wrap(Array, m, (S, o + T))
+    ȳ = _memory_tail(m, o * S, (S, T))
     return ȳ, merge(c, (; H̄, ȳ))
 end
 
