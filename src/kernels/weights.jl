@@ -911,14 +911,18 @@ _weights_cotangent(x̄, K) = zero(K)
 
 # == Arithmetic ==
 
-# Arithmetic with a `Survival` on either side lowers to `Derived`, for the
-# four operations a kernel has closed-form partials for.
-for op in (:+, :-, :*, :/)
+# Arithmetic with a `Survival` or a lag map on either side lowers to
+# `Derived`, for the four operations a kernel has closed-form partials for;
+# the other side is any parameter, operand or computed kernel.
+for op in (:+, :-, :*, :/), K in (:Survival, :LagMap)
     @eval begin
-        Base.$op(a::Survival, b::Union{_Operand, _Computed}) =
-            Derived($op, a, b)
-        Base.$op(a::Union{_Operand, Derived}, b::Survival) = Derived($op, a, b)
-        Base.$op(a::LagMap, b::Union{_Operand, _Computed}) = Derived($op, a, b)
-        Base.$op(a::Union{_Operand, Derived}, b::LagMap) = Derived($op, a, b)
+        function Base.$op(
+                a::$K, b::Union{_Operand, _Computed, AbstractParameter}
+            )
+            return Derived($op, a, b)
+        end
+        function Base.$op(a::Union{_Operand, AbstractParameter}, b::$K)
+            return Derived($op, a, b)
+        end
     end
 end

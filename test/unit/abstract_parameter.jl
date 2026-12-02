@@ -47,6 +47,10 @@ end
         run(TimeVarying(0.5 .* dense(knots, T).x .+ 0.1))
     @test run(-knots) ≈ run(TimeVarying(-dense(knots, T).x))
     @test run(knots * knots) ≈ run(TimeVarying(dense(knots, T).x .^ 2))
+    # And with a computed kernel on the other side.
+    h = [0.2, 0.3]
+    @test knots * CR.Survival(h) isa CR.Derived
+    @test CR.Increments(CR.Survival(h)) - knots isa CR.Derived
 end
 
 @testitem "AbstractParameter: a user's parameter takes its gradient" setup = [KnotParameter] begin
