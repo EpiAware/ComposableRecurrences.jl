@@ -54,6 +54,77 @@
     end
 end
 
+@testitem "Enzyme reverse in its default mode takes each rule" tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+    import ComposableRecurrences as CR
+
+    struct Scale{A}
+        a::A
+    end
+    CR.isstateless(::Scale) = true
+    CR.step(::Scale, θ, v, s) = (θ.a * v, nothing)
+
+    # The loss holds its constant arrays as captured locals, as a model
+    # holds its data: an operator built from them inside the loss, with a
+    # constant or an active coupling, population or parameter.
+    cases = let S = 3, T = 12, g = [0.2, 0.3, 0.5],
+            K = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7],
+            R = [1.0 + 0.1 * sin(i + t) for i in 1:S, t in 1:T],
+            h = [1.0 + 0.1 * i + 0.05 * l for i in 1:S, l in 1:3],
+            N = fill(1000.0, S)
+        gain(θ) = reshape(θ, S, T)
+        pool(N) = (CR.Depletion(PerStratum(N)),)
+        [
+            (
+                "constant coupling",
+                θ -> sum(Recurrence(g; coupling = K)(gain(θ); history = h)),
+                vec(R),
+            ),
+            (
+                "active coupling",
+                θ -> sum(
+                    Recurrence(g; coupling = reshape(θ, S, S))(R; history = h)
+                ),
+                vec(K),
+            ),
+            (
+                "constant population",
+                θ -> sum(
+                    Recurrence(g; modifiers = pool(N))(gain(θ); history = h)
+                ),
+                vec(R),
+            ),
+            (
+                "active population",
+                θ -> sum(Recurrence(g; modifiers = pool(θ))(R; history = h)),
+                N,
+            ),
+            (
+                "a pure step's parameter",
+                θ -> sum(
+                    Recurrence(g; modifiers = (Scale(θ[1]),))(R; history = h)
+                ),
+                [0.9],
+            ),
+            (
+                "a constant pure step",
+                θ -> sum(
+                    Recurrence(g; modifiers = (Scale(0.9),))(
+                        gain(θ); history = h
+                    )
+                ),
+                vec(R),
+            ),
+        ]
+    end
+    @testset "$name" for (name, f, θ) in cases
+        g = only(Enzyme.gradient(Enzyme.Reverse, Const(f), copy(θ)))
+        @test g ≈ ForwardDiff.gradient(f, θ)
+    end
+end
+
 @testitem "Enzyme mirror modes" tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, Enzyme
     ext = Base.get_extension(ComposableRecurrences, :ComposableRecurrencesEnzymeExt)
