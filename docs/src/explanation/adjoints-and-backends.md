@@ -99,8 +99,8 @@ The local derivative and plain AD can pick different sides, as for `abs` at zero
 | [Reactant](@ref extension-reactant) (Enzyme reverse inside its `@compile`) | never | always, on the traced program |
 
 Forward-mode backends run the same forward code with the rule or plain AD, so a rule only changes the cost of reverse mode.
-The targets are ForwardDiff, Mooncake and Enzyme.
-The AD tests also run ReverseDiff, which is not a target, so it appears in the README's coverage badges.
+The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and the AD tests run each of them.
+ReverseDiff differentiates the plain code on tracked values, as a tape or a compiled tape.
 
 Reactant traces a call into one compiled program and Enzyme differentiates that program, so the package's rules never run under it.
 DifferentiationInterface has no Reactant extension, so Reactant is not one of the AD jobs.
