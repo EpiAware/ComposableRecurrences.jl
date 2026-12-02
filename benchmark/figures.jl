@@ -10,10 +10,16 @@
 # `devices.svg`.
 # `OUT_DIR` defaults to `docs/src/assets/benchmarks`.
 #
+# The Performance page of the docs includes this file and calls
+# `examples_figure` on `results/docs.csv` and `tracked_figure` on the
+# results the benchmark history workflow deploys, so the docs build draws
+# those two from the data and times nothing.
+#
 # Each figure is one measure on one axis, a ratio or a time on a log scale,
 # with the cases down the side.
 
 using CairoMakie
+using JSON: JSON
 
 # ---- style ----------------------------------------------------------------
 
@@ -202,6 +208,211 @@ function arms_figure(rows, arms; xlabel, targets = TARGET_ORDER)
             halign = :left
         )
     end
+    return fig
+end
+
+# ---- documented examples ----------------------------------------------------
+
+@doc raw"""
+    read_csv(file)
+
+The rows of a comma-separated file with a header line, as NamedTuples of
+strings.
+"""
+function read_csv(file)
+    lines = readlines(file)
+    names = Tuple(Symbol.(split(first(lines), ',')))
+    return [NamedTuple{names}(Tuple(split(l, ','))) for l in lines[2:end]]
+end
+
+@doc raw"The method name of the package in `results/docs.csv`."
+const PACKAGE = "ComposableRecurrences"
+
+@doc raw"""
+The targets of `examples_figure`, as `target => panel title`.
+"""
+const EXAMPLE_TARGETS = [
+    "primal" => "Forward run", "ForwardDiff" => "ForwardDiff",
+    "Mooncake reverse" => "Mooncake reverse",
+    "Enzyme reverse" => "Enzyme reverse",
+]
+
+# The name of an example on a figure: the three-town model is the block
+# that also holds its other hand-written versions.
+_example(block) = block == "naive vs package" ? "three towns" : String(block)
+
+# The rows of each example at its largest size, in the order of the file.
+function _examples(rows)
+    blocks = unique(r.block for r in rows)
+    return map(blocks) do block
+        mine = filter(r -> r.block == block && r.status == "ok", rows)
+        size = last(mine).size
+        _example(block) => filter(r -> r.size == size, mine)
+    end
+end
+
+# The method of an example that `reference` names: for `"hand loop"`, the
+# example's hand loop or its first variant.
+function _reference(rows, reference)
+    methods = unique(r.method for r in rows)
+    reference in methods && return reference
+    reference == "hand loop" || return nothing
+    i = findfirst(startswith("hand loop"), methods)
+    return i === nothing ? nothing : methods[i]
+end
+
+# The minimum time of `method` on `target` in an example's rows, or
+# `nothing` without one.
+function _min_us(rows, method, target)
+    i = findfirst(r -> r.method == method && r.target == target, rows)
+    return i === nothing ? nothing : _f(rows[i].min_us)
+end
+
+@doc raw"""
+    example_ratios(rows, reference; targets)
+
+The package's minimum time over that of `reference` for each example of
+`rows` and each of `targets`, as `(; example, target, ratio)`.
+`reference` is a method name of `results/docs.csv`: `"hand loop"`,
+`"plain AD"` or `"hand rules"`.
+An example without the reference, or a target on which either method has
+no time, has no entry.
+"""
+function example_ratios(rows, reference; targets = first.(EXAMPLE_TARGETS))
+    out = @NamedTuple{example::String, target::String, ratio::Float64}[]
+    for (block, mine) in _examples(rows)
+        ref = _reference(mine, reference)
+        ref === nothing && continue
+        for target in targets
+            package = _min_us(mine, PACKAGE, target)
+            other = _min_us(mine, ref, target)
+            (package === nothing || other === nothing) && continue
+            push!(
+                out, (;
+                    example = String(block), target = String(target),
+                    ratio = package / other,
+                )
+            )
+        end
+    end
+    return out
+end
+
+@doc raw"""
+    examples_figure(rows, reference; targets, xlabel)
+
+The package's minimum time over that of `reference` for each example of
+`rows`, a panel a target: left of one the package is faster.
+"""
+function examples_figure(
+        rows, reference; targets = first.(EXAMPLE_TARGETS),
+        xlabel = "package time / $reference time"
+    )
+    ratios = example_ratios(rows, reference; targets)
+    examples = unique(r.example for r in ratios)
+    n = length(examples)
+    ys = Dict(e => n - i + 1 for (i, e) in enumerate(examples))
+    limits = _limits([r.ratio for r in ratios])
+    titles = Dict(EXAMPLE_TARGETS)
+    panels = filter(t -> any(r -> r.target == t, ratios), targets)
+    ncol = min(2, length(panels))
+    height = 110 + 19 * n * cld(length(panels), ncol)
+    fig = Figure(; size = (760, height))
+    for (i, target) in enumerate(panels)
+        row, col = fldmod1(i, ncol)
+        ax = _ratio_axis(
+            fig[row, col], titles[target], examples, limits; xlabel,
+            labels = col == 1
+        )
+        vlines!(ax, 1; color = AXIS, linewidth = 1)
+        mine = filter(r -> r.target == target, ratios)
+        scatter!(
+            ax, [r.ratio for r in mine], [ys[r.example] for r in mine];
+            color = [r.ratio <= 1 ? FASTER : SLOWER for r in mine],
+            markersize = 10, strokecolor = :white, strokewidth = 1.5
+        )
+    end
+    marks = [
+        MarkerElement(; color = c, marker = :circle, markersize = 10)
+            for c in (FASTER, SLOWER)
+    ]
+    Legend(
+        fig[0, 1:ncol], marks, ["package faster", "package slower"];
+        orientation = :horizontal, halign = :left
+    )
+    return fig
+end
+
+@doc raw"""
+    provenance(rows)
+
+The revision, Julia version and processor that the rows of
+`results/docs.csv` record, as one sentence.
+"""
+function provenance(rows)
+    field(name) = join(unique(getproperty(r, name) for r in rows), ", ")
+    return string(
+        "Timed at revision `", field(:revision), "` on Julia ", field(:julia),
+        ", each process on one thread; processor: ", field(:cpu), "."
+    )
+end
+
+# ---- the tracked suite ------------------------------------------------------
+
+@doc raw"""
+    tracked_times(file)
+
+The minimum time in microseconds of each benchmark of the `"Evaluation"`
+and `"AD gradients"` groups of a BenchmarkTools results file, as
+`(; case, target, min_us)` with `target` `"primal"` for an evaluation.
+"""
+function tracked_times(file)
+    groups = JSON.parsefile(file)["data"]
+    least(b) = minimum(b["times"]) / 1.0e3
+    label(case) = replace(case, r"^Matrix " => "", "_" => " ")
+    out = @NamedTuple{case::String, target::String, min_us::Float64}[]
+    for (case, b) in get(groups, "Evaluation", Dict("data" => Dict()))["data"]
+        push!(out, (; case = label(case), target = "primal", min_us = least(b)))
+    end
+    gradients = get(groups, "AD gradients", Dict("data" => Dict()))["data"]
+    for (case, backends) in gradients, (target, b) in backends["data"]
+        push!(out, (; case = label(case), target, min_us = least(b)))
+    end
+    return sort!(out; by = r -> (r.case, r.target))
+end
+
+@doc raw"""
+    tracked_figure(times)
+
+The gradient time over the forward run's time for each case of
+`tracked_times`, a colour a backend.
+"""
+function tracked_figure(times)
+    primal = Dict(r.case => r.min_us for r in times if r.target == "primal")
+    rows = filter(r -> r.target != "primal" && haskey(primal, r.case), times)
+    cases = unique(r.case for r in rows)
+    n = length(cases)
+    ys = Dict(c => n - i + 1 for (i, c) in enumerate(cases))
+    targets = filter(t -> any(r -> r.target == t, rows), TARGET_ORDER)
+    ratio(r) = r.min_us / primal[r.case]
+    lo, hi = min(1, 0.8 * minimum(ratio, rows)), 2 * maximum(ratio, rows)
+    decades = filter(<=(hi), 10.0 .^ (0:5))
+    fig = Figure(; size = (760, 110 + 19 * n))
+    ax = Axis(
+        fig[1, 1]; xlabel = "gradient time / forward run time",
+        xscale = log10, limits = ((lo, hi), (0.3, n + 0.7)),
+        xticks = (decades, string.(round.(Int, decades))),
+        yticks = (1:n, reverse(cases)), yticksvisible = false,
+    )
+    for (k, target) in enumerate(targets)
+        mine = filter(r -> r.target == target, rows)
+        scatter!(
+            ax, ratio.(mine), [ys[r.case] for r in mine]; color = SERIES[k],
+            markersize = 10, strokecolor = :white, strokewidth = 1.5,
+            label = target
+        )
+    end
+    Legend(fig[0, 1], ax; orientation = :horizontal, halign = :left)
     return fig
 end
 
