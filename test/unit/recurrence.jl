@@ -1053,6 +1053,34 @@ end
     end
 end
 
+@testitem "Recurrence: a run on wide dual numbers resumes from its buffer's columns" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    wide(x) = map(
+        v -> ForwardDiff.Dual{Nothing}(v, ntuple(j -> j / (1 + v), 12)...), x
+    )
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:8]
+    h = [1.0 + 0.2 * k * t for k in 1:3, t in 1:2]
+    runs = (
+        Recurrence([0.4, 0.6]; coupling = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]),
+        Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(50.0),)),
+    )
+    for r in runs, stop in (1, 3, 7)
+        whole = r(wide(R); history = wide(h))
+        a = r(wide(R); history = wide(h), stop, record = CR.Resume())
+        # The buffer is strata × time, so the state's history is columns of
+        # it, with no copy, and the state does not keep a long buffer.
+        @test a.state.history isa SubArray
+        @test size(parent(a.state.history), 2) <= 2 * 2 + CR._SLACK
+        joined = hcat(a.y, r(wide(R); state = a.state))
+        @test ForwardDiff.value.(joined) ≈ ForwardDiff.value.(whole)
+        @test ForwardDiff.partials.(joined, 12) ≈ ForwardDiff.partials.(whole, 12)
+        picked = CR.select(a.state, [3, 1])
+        @test ForwardDiff.value.(picked.history) ==
+            ForwardDiff.value.(a.state.history)[[3, 1], :]
+    end
+end
+
 @testitem "Recurrence: wide strata outputs from either wide path match the copy" begin
     using ComposableRecurrences, ForwardDiff, LinearAlgebra
     CR = ComposableRecurrences

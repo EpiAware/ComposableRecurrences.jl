@@ -370,7 +370,7 @@ State(history, states, t, widths) = State(history, states, t, widths, false)
 # read in the public layout with no copy. A call that resumes from it loads
 # each stratum's rows in order.
 const _BufferRows{T} = SubArray{
-    T, 2, Matrix{T}, Tuple{UnitRange{Int}, Base.Slice{Base.OneTo{Int}}}, false,
+    T, 2, Matrix{T}, Tuple{UnitRange{Int}, Base.OneTo{Int}}, false,
 }
 const _RowsMatrix{T} = Transpose{T, _BufferRows{T}}
 const _RowsVector{T} = SubArray{T, 1, Vector{T}, Tuple{UnitRange{Int}}, true}
@@ -392,12 +392,15 @@ _room(h, n) = 0
 _room(::_HostHistory, n) = n
 
 # Rows `rows` of buffer `H` as a history in the layout of `h`.
-_window(H::Matrix, rows, h::AbstractMatrix) = transpose(view(H, rows, :))
+function _window(H::Matrix, rows, h::AbstractMatrix)
+    return transpose(view(H, rows, axes(H, 2)))
+end
 _window(H::Matrix, rows, h::AbstractVector) = view(vec(H), rows)
 # The buffer under an own history and the row of its last time.
 _buffer_under(h::_RowsMatrix) = (parent(parent(h)), last(parent(h).indices[1]))
 function _buffer_under(h::_RowsVector)
-    return reshape(parent(h), :, 1), last(only(h.indices))
+    B = parent(h)
+    return reshape(B, length(B), 1), last(only(h.indices))
 end
 
 @doc raw"""
@@ -878,6 +881,22 @@ function _copy_rows!(H::Matrix, oh, to, B::Matrix, ob, from, n)
     return H
 end
 
+# A buffer held strata × time and read through `transpose`, as a run on
+# wide dual numbers holds it, loads a history column by column.
+function _load_history!(H::Transpose{<:Any, <:Matrix}, h::AbstractMatrix, D)
+    P = parent(H)
+    m = size(h, 2)
+    n = min(m, D)
+    checkbounds(h, axes(P, 1), (m - n + 1):m)
+    checkbounds(P, axes(P, 1), (D - n + 1):D)
+    for i in 1:n
+        @inbounds @simd for k in axes(P, 1)
+            P[k, D - n + i] = h[k, m - n + i]
+        end
+    end
+    return H
+end
+
 # The buffer rows `rows`, back in the public layout of history `h`.
 _public(H, rows, h::AbstractVector) = H[rows, 1]
 _public(H, rows, h::AbstractMatrix) = permutedims(H[rows, :])
@@ -891,6 +910,15 @@ function _public(H::Array, rows::AbstractUnitRange, h::AbstractMatrix)
         Y[k, j] = H[o + j, k]
     end
     return Y
+end
+
+# The rows of a buffer held strata × time are columns of its parent.
+function _public(
+        H::Transpose{<:Any, <:Matrix}, rows::AbstractUnitRange,
+        h::AbstractMatrix
+    )
+    P = parent(H)
+    return P[axes(P, 1), rows]
 end
 
 # Nothing writes the buffer after the run, so the output takes over its memory
@@ -1420,15 +1448,24 @@ function _state(r, Y, H, states, h, τ0, rows, own = false)
 end
 # Each modifier's values per group: the strata of a group share its state.
 _widths(ms::Tuple) = map(m -> _nvalues(_blocks(m)), ms)
+const _SLACK = 8
 # A copy in the layout of `h`, or on a host buffer the rows themselves.
 _state_history(H, rows, h) = _public(H, rows, h)
 function _state_history(H::Matrix, rows, h)
     B, kept = _trimmed(H, rows)
     return _window(B, kept, h)
 end
+# A buffer held strata × time is in the public layout already.
+function _state_history(
+        H::Transpose{<:Any, <:Matrix}, rows, h::AbstractMatrix
+    )
+    P = parent(H)
+    D = length(rows)
+    size(P, 2) <= 2 * D + _SLACK && return view(P, axes(P, 1), rows)
+    return view(P[axes(P, 1), rows], axes(P, 1), 1:D)
+end
 # The buffer of a long run is not kept alive by the state: past twice its
 # history and `_SLACK` rows, the last rows move to a buffer of their own.
-const _SLACK = 8
 function _trimmed(H::Matrix, rows)
     D = length(rows)
     size(H, 1) <= 2 * D + _SLACK && return H, rows
