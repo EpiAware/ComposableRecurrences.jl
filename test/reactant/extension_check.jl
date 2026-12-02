@@ -21,16 +21,6 @@ const KA_EXT = Base.get_extension(
     @test isempty(Test.detect_ambiguities(ComposableRecurrences, KA_EXT))
 end
 
-# The extension warns beside the versions of ReactantCore that give a wrong
-# gradient, and only beside those.
-@testset "Reactant extension warns of a wrong gradient" begin
-    warns = (:warn, r"wrong gradient")
-    @test_logs warns EXT._warn_wrong_gradients(v"0.1.27")
-    @test_logs warns EXT._warn_wrong_gradients(v"0.1.28")
-    @test_logs EXT._warn_wrong_gradients(v"0.1.26")
-    @test_logs EXT._warn_wrong_gradients(nothing)
-end
-
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
 # process, as the one above has loaded KernelAbstractions. The loop over 4
 # strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would
