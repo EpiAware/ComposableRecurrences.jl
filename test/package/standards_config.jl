@@ -36,7 +36,6 @@ const PENDING_CODE_LENGTH = (
     "docs/src/getting-started/three-towns.md",
     "docs/src/getting-started/time-units.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
-    "docs/src/performance/summary.md",
     "docstring Direct",
     "docstring FFTMethod",
 )
@@ -89,6 +88,7 @@ const MATHS_FIRST_PAGES = (
     "docs/src/getting-started/tutorials/forecasting.jl",
     "docs/src/getting-started/tutorials/imported-cases.jl",
     "docs/src/getting-started/tutorials/latent-processes.jl",
+    "docs/src/getting-started/tutorials/nowcasting.jl",
     "docs/src/getting-started/tutorials/occupancy.jl",
     "docs/src/getting-started/tutorials/renewal-then-delay.jl",
     "docs/src/getting-started/tutorials/reproduction-number.jl",

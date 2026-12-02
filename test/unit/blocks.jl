@@ -392,7 +392,7 @@ end
     y = r(R; history = h)
     y1, st = r(R[:, 1:3]; history = h, record = CR.Resume())
     @test hcat(y1, r(R; state = st)) ≈ y
-    bad = CR.State(st.history, (zeros(3),), st.t)
+    bad = CR.State(st.history, (zeros(3),), st.t, st.widths)
     @test_throws "expected nstate" r(R; state = bad)
     # Blockwise, pointwise and vector modifiers together: the pullback
     # matches ForwardDiff. The AD workflow checks that the Mooncake rule
