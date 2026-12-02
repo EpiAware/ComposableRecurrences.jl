@@ -59,8 +59,6 @@ plain_figure # hide
 plain_text # hide
 ```
 
-An example with no mark on Enzyme reverse is one where Enzyme does not return a gradient of the loop without the rule.
-
 ## Against hand-written rules
 
 ```@example performance
