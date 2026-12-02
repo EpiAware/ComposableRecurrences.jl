@@ -15,6 +15,9 @@ function _invoke(
     return _row_route(route, _SplitRows{length(x)}())(Y)
 end
 # Under `NoAdjoint` the backend differentiates the copies too.
+@doc raw"""
+Return `op`, wrapped in `NoAdjoint` when `route` is one.
+"""
 _row_route(route, op) = op
 _row_route(::NoAdjoint, op) = NoAdjoint(op)
 
@@ -26,6 +29,10 @@ struct _StackRows <: AbstractOperator end
 uses_adjoint(::_StackRows, ::Run) = true
 _run_forward(op::_StackRows, xs::Tuple) = _stack_rows(xs), nothing
 _primal(op::_StackRows, xs::Tuple) = _stack_rows(xs)
+@doc raw"""
+Return the series of the tuple `xs`, checked to share one length, stacked
+as the rows of a strata × time matrix.
+"""
 function _stack_rows(xs::Tuple)
     n = length(first(xs))
     all(x -> length(x) == n, xs) || throw(
@@ -58,6 +65,9 @@ struct _SplitRows{S} <: AbstractOperator end
 uses_adjoint(::_SplitRows, ::Run) = true
 _run_forward(op::_SplitRows, Y::AbstractMatrix) = _split_rows(op, Y), nothing
 _primal(op::_SplitRows, Y::AbstractMatrix) = _split_rows(op, Y)
+@doc raw"""
+Return the rows of `Y` as a tuple of `S` vectors.
+"""
 function _split_rows(::_SplitRows{S}, Y) where {S}
     return ntuple(k -> Y[k, :], Val(S))
 end
