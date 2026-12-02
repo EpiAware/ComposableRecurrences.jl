@@ -7,8 +7,11 @@
 # A coupling held as a strata × strata × time array, read at time `t`.
 const _TVCoupling = TimeVarying{Secondary, <:AbstractArray{<:Any, 3}}
 
-# A dense or time-varying coupling's rows and columns against the pressures,
-# and against the pressures' cotangent `p̄` in a reverse pass.
+@doc raw"""
+Throw a `DimensionMismatch` unless a dense or time-varying coupling's rows and
+columns match the pressures, and the pressures' cotangent `p̄` in a reverse
+pass.
+"""
 function _check_pressure(C, q, p, p̄ = p)
     axes(C, 1) == axes(q, 1) && axes(C, 2) == axes(p, 1) == axes(p̄, 1) &&
         return nothing
@@ -17,7 +20,9 @@ function _check_pressure(C, q, p, p̄ = p)
     throw(DimensionMismatch("coupling is $(size(C)), pressures are $n$cot"))
 end
 
-# The reverse pass of `q = C[:, :, idx...] * p` for any mirror `C̄`.
+@doc raw"""
+Add the reverse pass of `q = C[:, :, idx...] * p` into `p̄` and any mirror `C̄`.
+"""
 function _coupling_back!(p̄, C̄, C, q̄, p, idx...)
     for b in axes(C, 2)
         acc = zero(eltype(p̄))
@@ -30,8 +35,11 @@ function _coupling_back!(p̄, C̄, C, q̄, p, idx...)
     return nothing
 end
 
-# The same for a dense matrix and a dense or absent mirror, whose sizes the
-# caller has checked, so the loop runs without bounds checks and vectorises.
+@doc raw"""
+The same as `_coupling_back!` for a dense matrix and a dense or absent mirror,
+whose sizes the caller has checked, so the loop runs without bounds checks and
+vectorises.
+"""
 function _dense_coupling_back!(p̄, C̄, C, q̄, p)
     @inbounds for b in axes(C, 2)
         acc = zero(eltype(p̄))
@@ -45,7 +53,9 @@ function _dense_coupling_back!(p̄, C̄, C, q̄, p)
     return nothing
 end
 
-# A coupling's size against `S` strata.
+@doc raw"""
+Throw a `DimensionMismatch` unless a coupling's size matches `S` strata.
+"""
 _check_coupling(C, S) = nothing
 function _check_coupling(C::AbstractMatrix, S)
     size(C) == (S, S) || throw(
@@ -60,8 +70,10 @@ function _check_coupling(C::TimeVarying, S)
     return nothing
 end
 
-# Which shapes the coupling slot takes. Lags belong to the kernel, so a
-# `Pairwise` is not a coupling.
+@doc raw"""
+Throw an `ArgumentError` for a shape the coupling slot does not take, such as a
+`Pairwise`, whose lags belong to the kernel.
+"""
 _check_coupling_shape(C) = nothing
 _check_coupling_shape(::_TVCoupling) = nothing
 function _check_coupling_shape(C::TimeVarying)
@@ -74,9 +86,12 @@ function _check_coupling_shape(C::TimeVarying)
 end
 _check_coupling_shape(C::Pairwise) = _kernel_as_coupling_error(C, "Pairwise(A)")
 
-# The matrix of a coupling declared linear (`islinear`) over `S` strata, a
-# column per basis vector. The basis vectors are never overwritten, as one
-# backend's sparse product reads its input in the reverse pass.
+# The basis vectors are never overwritten, as one backend's sparse product reads
+# its input in the reverse pass.
+@doc raw"""
+The matrix of a coupling declared linear (`islinear`) over `S` strata, a column
+per basis vector.
+"""
 function _coupling_matrix(C, S::Integer)
     T = float(param_eltype(C))
     A = zeros(T, S, S)
@@ -182,10 +197,16 @@ end
 
 # Floats: column by column, the order a column-major matrix is stored in.
 # A loop blocked by columns costs more under plain reverse-mode AD.
+@doc raw"""
+Write the coupling `C` times the pressures `p` into `q`.
+"""
 _mix!(q::AbstractVector{<:AbstractFloat}, C, p) = _mix_floats!(q, C, p)
 # Alone BLAS wins from 12 strata, but a whole run with a dense coupling
 # measured 1.08× the loop's time at 16 strata and 0.76× at 24.
 const _BLAS_MIX = 24
+@doc raw"""
+Whether a float coupling has enough strata to mix by `mul!`.
+"""
 _blas_mix(C) = size(C, 1) >= _BLAS_MIX
 function _mix!(
         q::StridedVector{T}, C::StridedMatrix{T}, p::StridedVector{T}
@@ -196,6 +217,9 @@ function _mix!(
 end
 # The first column assigns and the rest accumulate, so `q` is not zeroed first:
 # a library fill costs more than the loop at a few strata.
+@doc raw"""
+Write `C * p` into `q` for floats, column by column.
+"""
 function _mix_floats!(q, C, p)
     bs = axes(C, 2)
     isempty(bs) && return (fill!(q, zero(eltype(q))); nothing)
@@ -251,14 +275,19 @@ function pullback!(grads, C::AbstractMatrix, ::Pressure, q, p, t)
     end
     return nothing
 end
-# On a device the two sums of `_coupling_back!` are products, one kernel
-# each, since its loops index the arrays one entry at a time.
+@doc raw"""
+The reverse pass of `_coupling_back!` on a device, as two products, one kernel
+each, since its loops index the arrays one entry at a time.
+"""
 function _device_coupling_back!(p̄, C̄, C, q̄, p)
     _check_pressure(C, q̄, p)
     mul!(p̄, transpose(C), q̄, true, true)
     _add_outer!(_array_mirror(C̄), q̄, p)
     return nothing
 end
+@doc raw"""
+Add the outer product of `q̄` and `p` into the mirror `C̄`, if there is one.
+"""
 _add_outer!(::Union{Nothing, NamedTuple{()}}, q̄, p) = nothing
 _add_outer!(C̄::AbstractMatrix, q̄, p) = mul!(C̄, q̄, transpose(p), true, true)
 
@@ -322,8 +351,10 @@ function pullback!(
     return nothing
 end
 
-# On a device, step `t`'s slice reverses as a dense coupling does, as two
-# products.
+@doc raw"""
+The reverse pass of a time-varying coupling's slice at step `t` on a device,
+as two products, as for a dense coupling.
+"""
 function _device_tv_coupling_back!(grads, C, p, t)
     X = C.x
     X̄ = _array_mirror(cotangent(grads.piece, :x))
