@@ -5,7 +5,7 @@
 module ComposableRecurrencesMooncakeExt
 
 using ADTypes: AutoMooncake
-using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
+using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_flow_parts, _check_form, _check_given, _check_nonnegative,
     _checked_call, _growth_root,
     _check_parts, _check_pieces, _check_secondary, _check_unit,
@@ -377,7 +377,7 @@ _scan_rdata(::NoRData) = (NoRData(), NoRData())
 _scan_rdata(op̄) = (op̄.data.kernel, op̄.data.coupling)
 
 function ComposableRecurrences.test_adjoint(
-        ::AutoMooncake, op, ::Run, args...; rng = Xoshiro(1), kwargs...
+        ::AutoMooncake, op, args...; rng = Xoshiro(1), kwargs...
     )
     return Mooncake.TestUtils.test_rule(
         rng, _ad, op, args...; is_primitive = true, perf_flag = :none,

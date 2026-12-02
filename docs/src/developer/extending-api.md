@@ -83,9 +83,8 @@ The names below check a rule and say which route a call takes.
 
 | Name | What it does | Returns |
 |:--|:--|:--|
-| [`ComposableRecurrences.uses_adjoint(m, role)`](@ref ComposableRecurrences.uses_adjoint) | whether the rule calls `m`'s `pullback!` for `role` | `Bool` |
-| [`ComposableRecurrences.Run()`](@ref ComposableRecurrences.Run) | the role of an operator's whole call | a type with no fields |
-| [`ComposableRecurrences.test_adjoint(backend, op, ComposableRecurrences.Run(), args...)`](@ref ComposableRecurrences.test_adjoint) | runs the rule tester of an automatic differentiation package on an operator's rule | a test result |
+| [`ComposableRecurrences.gradient_routes(backend, r, x; history)`](@ref ComposableRecurrences.gradient_routes) | times the gradient by each route a recurrence can take, after checking that the routes agree | a vector of rows |
+| [`ComposableRecurrences.test_adjoint(backend, op, args...)`](@ref ComposableRecurrences.test_adjoint) | runs the rule tester of an automatic differentiation package on an operator's rule at its positional arguments | a test result |
 
-For an operator, pass `Run()` as the role to `uses_adjoint`, `PieceInterface` and `test_adjoint`.
+`gradient_routes` needs ADTypes and DifferentiationInterface loaded.
 `test_adjoint` needs Mooncake, or Enzyme with EnzymeTestUtils, loaded.

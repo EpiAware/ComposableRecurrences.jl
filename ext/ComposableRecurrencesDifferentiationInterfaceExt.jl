@@ -4,7 +4,7 @@ module ComposableRecurrencesDifferentiationInterfaceExt
 
 using ADTypes: AbstractADType
 using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint,
-    PieceInterface, Recurrence, Run, Step
+    PieceInterface, Recurrence, Step
 import DifferentiationInterface as DI
 using Interfaces: Interfaces
 using LinearAlgebra: dot, norm
@@ -120,9 +120,9 @@ _gap(a, b) = length(a) == length(b) ? _inf(a .- b) : "its length"
 
 # The backend's own rule tester, where it has a method.
 function _test_adjoint(backend, r, x, history)
-    sig = Tuple{typeof(backend), Any, Run, Vararg}
+    sig = Tuple{typeof(backend), Any, Vararg}
     hasmethod(CR.test_adjoint, sig) || return nothing
-    CR.test_adjoint(backend, r, Run(), _rule_args(r, x, history)...)
+    CR.test_adjoint(backend, r, _rule_args(r, x, history)...)
     return nothing
 end
 
