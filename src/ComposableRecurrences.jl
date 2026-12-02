@@ -142,15 +142,10 @@ include("adjoints/executor.jl")
 # The operator supertype, `NoAdjoint` and the routing to the native rules.
 include("adjoints/adjoints.jl")
 
-# modifiers: the built-in modifiers.
-# The built-in modifiers and the exponent depletion forms.
-include("modifiers/builtin.jl")
-# Rescaling groups of strata to totals given from outside.
-include("modifiers/allocate.jl")
-# A pointwise map with parameters.
-include("modifiers/transform.jl")
-
-# parameters: computed, recent-output and change-point parameters.
+# parameters: how a modifier reads a parameter, and computed, recent-output
+# and change-point parameters.
+# `param` and `add_param!`: a parameter's value at a stratum and time.
+include("parameters/param.jl")
 # Parameters computed from other parameters.
 include("parameters/derived.jl")
 # Parameters read from the recurrence's own recent outputs.
@@ -160,9 +155,19 @@ include("parameters/piecewise.jl")
 # A parameter read at another row, such as a value given per group.
 include("parameters/gather.jl")
 
+# modifiers: the built-in modifiers other than `Depletion`.
+# Moving a share of each stratum's value to the others.
+include("modifiers/redistribute.jl")
+# A whole-step modifier declared linear, run as a matrix.
+include("modifiers/linear.jl")
+# Rescaling groups of strata to totals given from outside.
+include("modifiers/allocate.jl")
+# A pointwise map with parameters.
+include("modifiers/transform.jl")
+
 # depletion: `Depletion` forms, flows and pools.
-# Depletion forms that draw up to what the pool holds.
-include("depletion/truncate.jl")
+# Depletion forms: `Hazard`, `Floor` and `Truncate`.
+include("depletion/forms.jl")
 # Flows between the pools of a `Depletion`.
 include("depletion/flows.jl")
 # `Depletion`: pools drawn from by a depletion form and moved by flows.
