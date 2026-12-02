@@ -1166,6 +1166,7 @@ end
         a::A
     end
     CR.step(::Scale, θ, v, s) = (v * θ.a, s)
+    CR.init(::Scale, θ, history) = 0
     # Two values per group, one group per pair of strata.
     struct PairScale{A}
         a::A

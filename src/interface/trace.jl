@@ -4,39 +4,44 @@
 # does not ask for one runs as before.
 
 @doc raw"""
-The role of a modifier's trace: what a call with `record = Trace()` records
-for it at each step.
+The role of a modifier's trace: the series a call with `record = Trace()`
+records for it at each step.
 
 At absolute time ``t`` the modifier maps its values and state
 ``(v_t, s_{t-1})`` to ``(v'_t, s_t)``, and its trace is
 
 ```math
-r_t = R_M\big(v_t,\ s_{t-1},\ v'_t,\ s_t\big),
+r_t = R_M\big(v_t,\ s_{t-1},\ v'_t,\ s_t\big), \qquad
+r_t \in \mathbb{R}^{n_r},
 ```
 
-with ``R_M`` the modifier's own map: by default its state after the step,
-``r_t = s_t``, and a modifier whose state never changes, such as
-[`ComposableRecurrences.Transform`](@ref), records nothing.
-A [`ComposableRecurrences.Depletion`](@ref) with a draw records its pools after
-the step, the value it passes on ``y_t`` and the overflow
-``d_t + Q_{t-1} - y_t``, what its draws leave of the demand ``d_t`` and
-the queue ``Q_{t-1}`` (zero without one), with rows for each pool, then
-the values passed on, then the overflows, each over the strata or groups;
-without a draw it records the amount each flow moves, a row per flow over
-the groups, by name when every flow is named.
+where ``R_M`` is the modifier's map and ``n_r`` its
+[`ComposableRecurrences.ntrace`](@ref).
+A modifier with a [`ComposableRecurrences.step`](@ref) method defines
+``R_M`` with [`ComposableRecurrences.trace`](@ref).
+A whole-step modifier defines it with
+`forward!(m, Trace(), r, v, s, v′, s′, t)`, which writes ``r_t`` into `r`,
+and reverses it with `pullback!(grads, m, Trace(), v, s, t)`; without a
+method it records its state, ``r_t = s_t``.
+A modifier declared [`ComposableRecurrences.isstateless`](@ref) records
+nothing.
+A [`ComposableRecurrences.Depletion`](@ref) with a draw records, each over
+the strata or groups, its pools after the step, the value it passes on
+``y_t`` and the overflow ``d_t + Q_{t-1} - y_t``, where ``d_t`` is the
+demand and ``Q_{t-1}`` the queue (zero without one); without a draw it
+records the amount each flow moves, one row per flow and group.
 [`ComposableRecurrences.Redistribute`](@ref) records its arrivals, its
 state.
-A pointwise or blockwise modifier records a trace of its own with a
-[`ComposableRecurrences.trace`](@ref) method, a pure function of one
-stratum's, or one group's, values and state before and after the step.
-A whole-step modifier ([`ComposableRecurrences.blocks`](@ref) `nothing`)
-records one with `forward!(m, Trace(), r, v, s, v′, s′, t)`, writing the
-step's column `r` of [`ComposableRecurrences.ntrace`](@ref) rows.
-Its pullback, `pullback!(grads, m, Trace(), v, s, t)`, is given
-`grads = (; piece, trace, v, s, v′, s′)`: `trace` holds the cotangent of
-`r`, and the pullback adds the cotangents of the step's inputs and outputs
-into `v`, `s`, `v′` and `s′` and those of the modifier's parameters into
-`piece`.
+
+# Arguments
+- `r`: the step's column of the trace, of `ntrace(m, S)` entries.
+- `v`, `s`: the values and state before the step.
+- `v′`, `s′`: the values and state after it.
+- `t`: the absolute time.
+- `grads`: `(; piece, trace, v, s, v′, s′)`, for `pullback!`, which reads
+  the cotangent of `r` in `trace` and adds into the others.
+
+[Traces](@ref extending-trace) shows a modifier with a trace of its own.
 
 # Examples
 ```jldoctest
@@ -67,9 +72,9 @@ blockwise modifier with ``G`` groups,
 n_r = r S \quad \text{or} \quad n_r = r G;
 ```
 
-the default is the modifier's [`ComposableRecurrences.nstate`](@ref), its
-state after each step, or none for a modifier whose state never changes
-([`ComposableRecurrences.isstateless`](@ref)).
+the default is the modifier's [`ComposableRecurrences.nstate`](@ref), the
+rows of a trace that records its state, or none for a modifier declared
+[`ComposableRecurrences.isstateless`](@ref).
 
 # Arguments
 - `m`: the modifier.
@@ -151,9 +156,11 @@ a tuple of ``n`` numbers, with
 [`ComposableRecurrences.ntrace`](@ref) `(m, S)` declared as ``n S``.
 A blockwise modifier gets the tuples of its group's values and state
 entries, and `ntrace(m, S)` is ``n`` per group.
-Without a method the modifier records its state after the step.
+A modifier that keeps state has no default trace: a call with
+`record = Trace()` is an `ArgumentError` without this method, and
+`trace(::M, θ, v, s, v′, s′) = (s′,)` records the state after the step.
 The method takes its arguments after the modifier untyped, allocates
-nothing and writes nothing, as `step` does.
+nothing and writes nothing.
 The reverse pass differentiates it with one forward-mode pass over
 `(v, s, v′, s′, θ)`.
 
@@ -195,37 +202,24 @@ trace(::_NoModifier, θ, v, s, v′, s′) = ()
 # == The trace of one stratum or group ==
 
 # The values a pointwise modifier records at stratum `k`, or a blockwise one
-# at group `k`, as a tuple: its `trace`, or its state after the step. A
-# built-in whose parameters are not its fields has its own methods.
+# at group `k`, as a tuple: its `trace`. A built-in whose parameters are not
+# its fields has its own methods.
 Base.@propagate_inbounds function _unit_trace(m, v, s, v′, s′, t, k)
-    _has_trace(m) || return _state_trace(s′)
+    _has_trace(m) || _no_method(m, :trace)
     return @inline trace(m, _theta(m, k, t), v, s, v′, s′)
 end
-@inline _state_trace(s′::Tuple) = s′
-@inline _state_trace(s′) = (s′,)
 
 # The cotangents `(v̄, s̄, v̄′, s̄′)` the trace's cotangent `r̄`, a tuple, adds
 # to those of the step's inputs and outputs, with the parameters' added
 # into the mirror `m̄`. The step runs again for its outputs.
 Base.@propagate_inbounds function _unit_trace_back(m̄, m, r̄, v, s, t, k)
-    _has_trace(m) || return _state_trace_back(r̄, v, s)
+    _has_trace(m) || _no_method(m, :trace)
     θ = _theta(m, k, t)
     v′, s′ = @inline step(m, θ, v, s)
     v̄, s̄, v̄′, s̄′, θ̄ = _trace_grads(m, θ, v, s, v′, s′, r̄, _active(m̄, m))
     _add_theta!(m̄, m, θ̄, k, t)
     return v̄, s̄, v̄′, s̄′
 end
-# The state's own cotangent is the trace's; a group's is the tuple, and a
-# stratum's its one entry.
-@inline function _state_trace_back(r̄::Tuple, v, s)
-    z = zero(first(r̄))
-    return _zeros_like(v, z), _zeros_like(s, z), _zeros_like(v, z),
-        _shaped_like(s, r̄)
-end
-@inline _zeros_like(x::Tuple, z) = map(_ -> z, x)
-@inline _zeros_like(x, z) = z
-@inline _shaped_like(s::Tuple, r̄) = r̄
-@inline _shaped_like(s, r̄) = only(r̄)
 @inline function _trace_grads(m, θ, v, s, v′, s′, r̄, ::Val{true})
     f = @inline z -> @inline trace(m, z[5], z[1], z[2], z[3], z[4])
     return _dual_back(f, (v, s, v′, s′, θ), r̄)

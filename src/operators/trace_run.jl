@@ -243,10 +243,7 @@ _trace_in(a, x̄) = x̄ + a
 # buffers. A trace that is the state after the step (`_trace_is_state`) is
 # added into `s̄` alone.
 _trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t) = nothing
-function _trace_is_state(m)
-    _whole_step(m) && return !_has_whole_trace(m)
-    return _canonical(m) && !_has_trace(m)
-end
+_trace_is_state(m) = _whole_step(m) && !_has_whole_trace(m)
 function _trace_out!(R::_TracedRecord, m, m̄, v̄, s̄, v, s, τ, t)
     (isstateless(m) || !R.live) && return nothing
     _trace_is_state(m) && return _add_trace_column!(s̄, R.T̄, t)

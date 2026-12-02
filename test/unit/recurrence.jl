@@ -454,6 +454,7 @@ end
         b::T
     end
     CR.step(::Scale, θ, v, s) = (v * θ.b, s)
+    CR.init(::Scale, θ, history) = 0
     R, h = fill(1.1, 2, 6), ones(2, 2)
     for (good, bad, name) in (
             (

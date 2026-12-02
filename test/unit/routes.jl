@@ -90,6 +90,7 @@ end
     # In a buffer deeper than the longest route, with the state it returns.
     struct Deep end
     ComposableRecurrences.step(::Deep, θ, v, s) = (v, s)
+    ComposableRecurrences.init(::Deep, θ, history) = 0
     ComposableRecurrences.depth(::Deep) = 2L
     hd = rand(rng, S, 2L)
     deep = Recurrence(Pairwise(K1 => g1, K2 => g2); modifiers = (Deep(),))

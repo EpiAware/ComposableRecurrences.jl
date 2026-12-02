@@ -1301,16 +1301,57 @@ if isfile(DOCS_MODIFIER) && PURE_STEP
     push!(
         CASES,
         Case(
-            "custom_modifier", "renewal with a user modifier, forward only",
+            "custom_modifier", "renewal with a user modifier, step only",
             _custom_modifier(Saturation), [1], false,
         ),
         Case(
             "custom_modifier_pullback",
-            "renewal with a user modifier and its pullback!",
+            "renewal with a user modifier and its step_pullback",
             _custom_modifier(SaturationPullback), [1], false,
         ),
     )
-    append!(TIERS["docs"].cases, ["custom_modifier", "custom_modifier_pullback"])
+    # The model of `renewal_depletion` with the depletion written by the
+    # user as a pure step, so the built-in rule and the user's routes time
+    # the same computation.
+    function _user_depletion(M)
+        return function (wrap, z::Size)
+            _, θ = renewal_depletion(wrap, z)
+            (; T, L) = z
+            W = _weights(T)
+            N = 1.0e5
+            f = function (θ)
+                g, logh, logR = _unpack(θ, (L,), (L,), (T,))
+                seed = exp.(logh)
+                d = M(N, max(N - sum(seed), zero(eltype(θ))))
+                r = Recurrence(g; modifiers = (d,))
+                y = wrap(r)(exp.(logR); history = seed)
+                return sum(W .* log.(y))
+            end
+            return f, θ
+        end
+    end
+    push!(
+        CASES,
+        Case(
+            "user_depletion", "seeded renewal, a user's hazard step",
+            _user_depletion(Draw), [1], false,
+        ),
+        Case(
+            "user_depletion_pullback",
+            "seeded renewal, a user's hazard step and its step_pullback",
+            _user_depletion(DrawPullback), [1], false,
+        ),
+    )
+    # The cases the Performance page of "Writing new types" reports, and the
+    # same cases in the tier CI times, so a change in any route shows there.
+    const EXTENSION_CASES = [
+        "renewal_depletion", "user_depletion", "user_depletion_pullback",
+        "custom_modifier", "custom_modifier_pullback",
+    ]
+    TIERS["extension"] = (
+        cases = EXTENSION_CASES, sizes = [(T = 200, L = 20)], strata = [1],
+    )
+    append!(TIERS["ci"].cases, setdiff(EXTENSION_CASES, TIERS["ci"].cases))
 end
 
 # The BVDOutbreakSize renewal, patch and delay kernels at that backend's
@@ -2240,6 +2281,7 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         offset::O
     end
     CR.blocks(::_Census) = (4, 1)
+    CR.init(::_Census, θ, history) = 0
     function CR.step(::_Census, θ, v, s)
         z = zero(θ.raw)
         confirmed = clamp(θ.raw, z, θ.bvd)
@@ -2900,6 +2942,7 @@ if supports(:_read_pullback)
     @pointwise Seasonal
     if PURE_STEP
         CR.step(::Seasonal, θ, v, s) = (θ.a * v, s)
+        CR.init(::Seasonal, θ, history) = 0
     elseif IN_PLACE
         function CR.forward!(m::Seasonal, ::CR.Step, v, s, t)
             for k in eachindex(v, s)

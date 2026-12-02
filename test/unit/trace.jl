@@ -393,6 +393,7 @@ end
         s′ = θ.a * s + (1 - θ.a) * v
         return s′, s′
     end
+    CR.init(::Smoothing, θ, history) = 0
     CR.ntrace(::Smoothing, S) = 2S
     CR.trace(::Smoothing, θ, v, s, v′, s′) = (s′, v - s′)
     # Blockwise: two values and two state entries per group; its trace is
@@ -404,6 +405,7 @@ end
     function CR.step(::Pairs, θ, v, s)
         return (v[1] * θ.a, v[2] + s[1]), (s[1] + v[1], s[2] + v[2])
     end
+    CR.init(::Pairs, θ, history) = 0
     CR.ntrace(::Pairs, S) = S ÷ 2
     CR.trace(::Pairs, θ, v, s, v′, s′) = (v′[1] + v′[2],)
     # Whole step: each value mixed with the mean, its trace the mean.

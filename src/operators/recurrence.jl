@@ -589,6 +589,9 @@ end
     acc = _span_dot(g, H, t, 1, L - 1, a)
     return @inbounds muladd(g[L], _newest(y, t + L - 1, a), acc)
 end
+# A carried run's window; a number type may keep it behind a call (see the
+# dual-number method).
+@inline _carried_dot(w, H, r, L, k, y) = _window_dot(w, H, r, L, k, y)
 @inline _newest(H::AbstractMatrix, r, a) = @inbounds H[r, a]
 @inline _newest(y, r, a) = y
 # The gain, coefficient and `newest` scale `y` together, so a step waits on
@@ -1408,7 +1411,11 @@ _values(::Nothing) = nothing
 # the whole run.
 _group_series(::Nothing, H) = false
 _group_series(::Val{n}, H) where {n} = _on_gpu(H) || _one_group(Val(n), H)
-_one_group(::Val{n}, H) where {n} = H isa Array && size(H, 2) == n
+_one_group(::Val{n}, H) where {n} = _host_buffer(H) && size(H, 2) == n
+# A buffer in host memory: time × strata, or strata × time read transposed.
+_host_buffer(H) = false
+_host_buffer(::Array) = true
+_host_buffer(::Transpose{<:Any, <:Array}) = true
 _plain_record(::Nothing) = true
 _plain_record(::NamedTuple{(:V, :S, :A)}) = true
 _plain_record(R) = false
@@ -1427,14 +1434,11 @@ end
 @inline function _series_stage!(::Val{true}, m, s, R, v, τ, t, k)
     sk = s[k]
     R === nothing || _record!(R, v, sk, t, k)
-    v′, s′ = _series_step(m, v, sk, τ, k)
+    v′, s′ = _step(m, v, sk, τ, k)
     s[k] = s′
     R === nothing || _trace_step!(R, m, v, sk, v′, s′, τ, t, k)
     return v′
 end
-# The step is inlined into the series loop; a value type may keep it behind
-# a call (see the dual-number method).
-@inline _series_step(m, v, s, τ, k) = _step(m, v, s, τ, k)
 # A blockwise modifier steps a group: its state entries are gathered and
 # stepped as the vector step's group body does.
 @inline function _series_stage!(
@@ -1687,7 +1691,7 @@ function _carried_run!(
     w = _stratum_weights(g, k)
     for t in steps
         τ = τ0 + t - 1
-        pk = _window_dot(w, H, t + D - L, L, k, y)
+        pk = _carried_dot(w, H, t + D - L, L, k, y)
         xk = _coef(coupling, k) * pk
         _record_pressure!(pr, pk, xk, t, k)
         x = @inbounds _core(coupling, gain, add, k, τ, pk, xk)
@@ -1838,20 +1842,26 @@ end
 # which reads each stratum's window contiguously, is the faster layout.
 const _STRATA_MAJOR_LAGS = 3
 
-# The recurrences the strata-major run takes: a fixed kernel, a pointwise
-# coupling and no modifiers.
+# The recurrences the strata-major run takes: a fixed kernel and a pointwise
+# coupling, with no modifiers, or with modifiers the series step runs that
+# read no outputs.
 const _StrataMajorCoupling = Union{
     UniformScaling, Diagonal{<:Real, <:Vector},
 }
-const _StrataMajorOp = Recurrence{
-    <:Vector{<:Real}, <:_StrataMajorCoupling, Tuple{},
-}
+const _StrataMajorOp = Recurrence{<:Vector{<:Real}, <:_StrataMajorCoupling}
 function _strata_major(::Type{Tp}, ex, r, gain, add, h, s0, L, S) where {Tp}
     # One stratum runs as a chained run, which rounds differently.
     return Tp <: _IEEEFloat && ex isa Serial && r isa _StrataMajorOp &&
         _on_host(gain) && _on_host(add) && h isa AbstractMatrix &&
         _on_host(h) && s0 === nothing && S >= 2 &&
-        1 <= L <= _STRATA_MAJOR_LAGS
+        1 <= L <= _STRATA_MAJOR_LAGS && _strata_major_steps(Tp, r, S)
+end
+_strata_major_steps(::Type, r::Recurrence{<:Any, <:Any, Tuple{}}, S) = true
+function _strata_major_steps(::Type{Tp}, r, S) where {Tp}
+    _reads_outputs(r.modifiers) && return false
+    # The series step's choice, on a buffer of this layout with no rows.
+    H = transpose(Matrix{Tp}(undef, S, 0))
+    return _independent(r.coupling, r.kernel, r.modifiers, nothing, H)
 end
 
 # Whether `x` is nothing, a number or an array of numbers in host memory: an
@@ -1873,8 +1883,13 @@ end
 function _strata_major_run(
         ::Type{Tp}, r, gain, add, h, τ0, L, D, S, T
     ) where {Tp}
-    g = _oldest_first(r.kernel)
-    C = r.coupling
+    Hs = _strata_major_buffer(Tp, h, D, T, S)
+    _strata_major_steps!(Hs, r, r.modifiers, gain, add, h, τ0, L, D, S, T)
+    return reshape(deleteat!(vec(Hs), 1:(D * S)), S, T)
+end
+# The buffer as strata × time: the last `D` columns of the history, right
+# aligned after zeros, then the run's `T` columns, unset.
+function _strata_major_buffer(::Type{Tp}, h, D, T, S) where {Tp}
     Hs = Matrix{Tp}(undef, S, D + T)
     m = size(h, 2)
     n = min(m, D)
@@ -1884,6 +1899,11 @@ function _strata_major_run(
     @inbounds for i in 1:n, k in 1:S
         Hs[k, D - n + i] = h[k, m - n + i]
     end
+    return Hs
+end
+function _strata_major_steps!(Hs, r, ::Tuple{}, gain, add, h, τ0, L, D, S, T)
+    g = _oldest_first(r.kernel)
+    C = r.coupling
     Ht = transpose(Hs)
     for t in 1:T
         τ = τ0 + t - 1
@@ -1892,7 +1912,19 @@ function _strata_major_run(
             Hs[k, D + t] = _core(C, gain, add, k, τ, pk, nothing)
         end
     end
-    return reshape(deleteat!(vec(Hs), 1:(D * S)), S, T)
+    return nothing
+end
+# With modifiers, the series step on the buffer read as time × strata.
+function _strata_major_steps!(Hs, r, ms::Tuple, gain, add, h, τ0, L, D, S, T)
+    Tp = eltype(Hs)
+    H = transpose(Hs)
+    kernel = _run_kernel(Tp, r.kernel, h, S)
+    states = map(m -> _init_state(Tp, m, h, S, τ0), ms)
+    _series_body!(
+        1:_nunits(ms, S), Serial(), H, nothing, gain, add, r.coupling, kernel,
+        nothing, nothing, ms, states, nothing, τ0, L, D, T
+    )
+    return nothing
 end
 
 function _run(

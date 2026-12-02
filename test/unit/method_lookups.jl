@@ -10,6 +10,7 @@
         a::A
     end
     CR.step(::Pure, θ, v, s) = (θ.a * v, s)
+    CR.init(::Pure, θ, history) = 0
     struct Whole end
     CR.forward!(::Whole, ::CR.Step, v, s, t) = nothing
     struct Bare end
@@ -45,24 +46,24 @@ end
     struct Late{A}
         a::A
     end
-    CR.step(::Late, θ, v, s) = (θ.a * v, s + v)
+    CR.step(::Late, θ, v, s) = (θ.a * v + s, s)
     starts(m) = CR._has_init(m) ? 1 : 2.0
     r = Recurrence([0.5, 0.5]; modifiers = (Late(0.5),))
-    run(r) = r(1.0; history = ones(2), stop = 2, record = CR.Trace())
+    run(r) = r(1.0; history = ones(2), stop = 2)
     @test !CR._has_init(Late(0.5))
     @test starts(Late(0.5)) === 2.0
-    @test only(run(r).trace)[1] == 1.0
+    @test_throws "Late keeps state and has no init" run(r)
     @eval CR.init(::Late, θ, history) = 10 * last(history)
     @test Base.invokelatest(CR._has_init, Late(0.5))
     @test Base.invokelatest(starts, Late(0.5)) === 1
-    @test only(Base.invokelatest(run, r).trace)[1] == 11.0
+    @test Base.invokelatest(run, r)[1] == 10.5
 end
 
-@testitem "A blockwise step's default trace reverses with one state entry" begin
+@testitem "A blockwise step's state trace reverses with one state entry" begin
     using ComposableRecurrences, ForwardDiff
     const CR = ComposableRecurrences
-    # Two values and one state entry per group, and no `trace` method, so
-    # the trace is the state after the step.
+    # Two values and one state entry per group, and a trace that is the
+    # state after the step.
     struct Moved{A}
         a::A
     end
@@ -71,6 +72,8 @@ end
         x = θ.a * v[1]
         return (v[1] - x, v[2] + x), (s[1] + x,)
     end
+    CR.init(::Moved, θ, history) = 0
+    CR.trace(::Moved, θ, v, s, v′, s′) = s′
     m = Moved(0.3)
     r̄ = (0.7,)
     v̄, s̄, v̄′, s̄′ = CR._unit_trace_back(
@@ -85,6 +88,8 @@ end
         a::A
     end
     CR.step(::Kept, θ, v, s) = (θ.a * v, s + v)
+    CR.init(::Kept, θ, history) = 0
+    CR.trace(::Kept, θ, v, s, v′, s′) = (s′,)
     @test CR._unit_trace_back(nothing, Kept(0.3), r̄, 1.0, 0.5, 1, 1) ==
         (0.0, 0.0, 0.0, 0.7)
     # Through a call: the gradient of a loss on the trace.
@@ -148,6 +153,7 @@ end
         flag::B
     end
     CR.step(::Flagged, θ, v, s) = (θ.α * v, s)
+    CR.init(::Flagged, θ, history) = 0
     m = Flagged(1.5, Val(true))
     @test isconcretetype(Base.promote_op(CR._zero_mirror, typeof(m)))
     @test (@inferred CR._zero_mirror(m)) isa NamedTuple

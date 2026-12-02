@@ -63,6 +63,7 @@ end
 ComposableRecurrences.blocks(::Lower) = (1, 1)
 if isdefined(ComposableRecurrences, :step_pullback)
     ComposableRecurrences.step(::Lower, θ, v, s) = (max(v, θ.lo), s)
+    ComposableRecurrences.init(::Lower, θ, history) = 0
 else
     function ComposableRecurrences.forward!(m::Lower, ::Step, v, s, t)
         for k in eachindex(v, s)
@@ -170,6 +171,7 @@ end
 struct Carry{C}
     cap::C
 end
+ComposableRecurrences.init(::Carry, θ, history) = 0
 function ComposableRecurrences.step(::Carry, θ, v, s)
     x = v + s
     over = x > θ.cap

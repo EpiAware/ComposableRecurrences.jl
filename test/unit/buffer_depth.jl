@@ -10,6 +10,7 @@
         w::Int
     end
     CR.step(::Deep, θ, v, s) = (v, s)
+    CR.init(::Deep, θ, history) = 0
     CR.depth(m::Deep) = m.w
 
     # The same, as a vector step, so the step collects every stratum.
@@ -127,6 +128,7 @@ end
     using ComposableRecurrences
     struct BadDepth end
     CR.step(::BadDepth, θ, v, s) = (v, s)
+    CR.init(::BadDepth, θ, history) = 0
     CR.depth(::BadDepth) = -2
     r = Recurrence([0.5, 0.5]; modifiers = (BadDepth(),))
     err = try
