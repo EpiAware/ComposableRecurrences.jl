@@ -79,6 +79,7 @@ The user's copy of the hazard depletion, with its `step_pullback`, a `trace` and
 The model has per-stratum populations and starting pools, a kernel of 20 lags and 200 steps, on 5 strata where the row does not say.
 The column `Agree` says whether the two give the same output, trace or gradient to a relative `1e-8`.
 The times are the fastest call in microseconds, the ratio is the user copy's time over the built-in's, and the band is the largest ratio between the built-in's own two times in a round.
+A ratio is told apart from one when it lies outside its band and outside 0.9 to 1.1.
 
 ```@example extending-performance
 parity_table() # hide
@@ -87,6 +88,9 @@ parity_table() # hide
 ```@example extending-performance
 parity_summary() # hide
 ```
+
+A gradient through the trace costs a user's step more than the built-in, by the ratio in the table.
+The reverse pass evaluates a user's `step` once more at each stratum and time, for the outputs that `trace` takes, where the built-in's trace has a closed-form derivative that does not need them.
 
 The tests in `test/unit/parity.jl` hold the agreement, and the cases `renewal_depletion` and `user_depletion_pullback` of the benchmark matrix hold the times.
 JLArrays runs each kernel on the CPU, so the two device rows compare the kernels' overhead and not times on a GPU.

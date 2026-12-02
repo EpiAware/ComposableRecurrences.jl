@@ -133,11 +133,13 @@ function parity_table()
     end
     return Markdown.parse(String(take!(io)))
 end
-# The rows whose ratio lies outside the band, as the built-in's own two
-# times in a round differ by up to the band.
+# The rows whose ratio is told apart from one: outside the band, the
+# largest ratio of the built-in's own two times in a round, and outside
+# `0.9` to `1.1`, as on the routes above.
 function parity_outside()
     return filter(parity_rows()) do r
-        ratio, band = parse(Float64, r.ratio), parse(Float64, r.band)
+        ratio = parse(Float64, r.ratio)
+        band = max(parse(Float64, r.band), 1.1)
         !(1 / band <= ratio <= band)
     end
 end
@@ -147,9 +149,9 @@ function parity_summary()
     out = parity_outside()
     label(x) = "$(replace(x.dimension, ";" => ",")) ($(x.ratio))"
     names = join(map(label, out), "; ")
-    outside = isempty(out) ? "No ratio lies outside its band." :
-        "$(length(out)) of $(length(rows)) ratios lie outside their band: " *
-        "$names."
+    outside = isempty(out) ? "No ratio is told apart from one." :
+        "$(length(out)) of $(length(rows)) ratios are told apart from " *
+        "one: $names."
     return Markdown.parse(
         "The times are from one run of `benchmark/parity.jl` at revision " *
             "`$(r.revision)`, Julia $(r.julia), with $(r.threads) threads " *
