@@ -297,7 +297,7 @@ const PACKAGE_SECTIONS = Pair{String, Any}[
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" =>
+        "Gradient rules, AD backends, executors and GPU arrays" =>
             "explanation/adjoints-and-backends.md",
     ],
     "References" => "references.md",

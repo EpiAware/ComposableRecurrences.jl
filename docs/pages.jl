@@ -81,7 +81,7 @@ pages = [
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" => "explanation/adjoints-and-backends.md",
+        "Gradient rules, AD backends, executors and GPU arrays" => "explanation/adjoints-and-backends.md",
     ],
     "References" => "references.md",
     "Development" => [
