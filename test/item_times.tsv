@@ -231,7 +231,7 @@
 1.9	69	Derived: arithmetic lowers to Derived
 2.9	16	Derived: construction and checks
 4.4	4	Derived: values against a naive loop
-0.1	4	Device: arrays on a device select it
+0.1	4	Parallel: arrays on a device select it
 1.3	14	Discrete delays: a width sums whole lags
 1.0	2	Discrete delays: gradients reach the parameters on a width
 1.2	2	Dual ties: a recurrence's gradient follows the plain branch
@@ -318,7 +318,7 @@
 4.3	4	Pairwise routes: modifiers, add, resume and Float32
 2.6	8	Pairwise routes: the rule needs each route coupling's adjoint
 2.7	6	Pairwise: a delay distribution per pair
-0.7	13	Parallel: its fields, Device as the same type, and loops below min_work
+0.7	13	Parallel: its fields and loops below min_work
 4.1	18	Parity: a user copy of the hazard depletion runs as the built-in
 3.0	8	Parity: the rule gives the user copy the built-in's cotangents
 9.3	4	Parity: the user copy runs on a device array as the built-in
@@ -605,7 +605,7 @@
 1.9	4	depth: the state holds the deeper buffer and resumes
 17.0	12	depth: the threaded reverse pass reads the deeper buffer
 0.1	4	depth: the walk skips mutable and undefined fields
-1.2	5	each!: Device runs a body as a kernel on JLArrays
+1.2	5	each!: Parallel runs a body as a kernel on JLArrays
 0.2	12	each!: chunks cover every index once
 0.1	1	each!: serial allocates nothing
 0.2	3	each!: serial runs every index in order

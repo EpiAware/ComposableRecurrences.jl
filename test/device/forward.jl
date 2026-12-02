@@ -5,7 +5,7 @@
 # of a device array. Included by `test/cuda/runtests.jl` and
 # `test/opencl/runtests.jl`; not part of `Pkg.test`.
 #
-# Each case runs with the default executor, an explicit Device executor and
+# Each case runs with the default executor, an explicit Parallel executor and
 # dual numbers, and is checked against the same call on the host.
 using ForwardDiff, Test
 using ComposableRecurrences: ComposableRecurrences as CR
@@ -31,8 +31,8 @@ function device_forward_tests(
     dual(x) = A(ForwardDiff.Dual{Nothing}.(x, 1.0))
     runs = (
         "default executor" => f -> f(A),
-        "explicit Device executor" => f -> with(
-            () -> f(A), CR.EXECUTOR => CR.Device(backend)
+        "explicit Parallel executor" => f -> with(
+            () -> f(A), CR.EXECUTOR => CR.Parallel(backend)
         ),
         "dual numbers" => f -> f(dual),
     )

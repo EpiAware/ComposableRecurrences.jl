@@ -271,8 +271,8 @@ The seed is passed as history when the reports cover the run only, and joined in
 
 ## [Output number type](@id explanation-eltype)
 
-The buffer eltype promotes [`ComposableRecurrences.param_eltype`](@ref) of every input and field.
-`Float32` inputs give a `Float32` output, and dual numbers pass through any slot.
+The output's number type is the promotion of the number types of every input and field.
+So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
 With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
 A signed or `Bool` running total then has the eltype that `cumsum` gives.
 Otherwise it is the float type.

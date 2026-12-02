@@ -15,8 +15,9 @@ the map is ``f(v_i)``.
 `Transform(+, b)` adds, `Transform(*, γ)` scales and
 `Transform(clamp, lo, hi)` bounds; [Order](@ref explanation-modifier-order)
 says where each goes.
-The reverse pass takes the map's [local rule](@ref extending-local-rules)
-when it has one, else a local forward-mode derivative of `f`.
+The reverse pass takes the map's
+[closed-form derivative](@ref extending-map-derivatives) when it has one,
+else a local forward-mode derivative of `f`.
 Values captured by `f` are not in ``\theta``, so the AD backend
 differentiates the [`Recurrence`](@ref) holding such a map.
 

@@ -403,8 +403,8 @@ _array_mirror(C̄::NamedTuple{(:x,)}) = C̄.x
 # == Testing ==
 
 @doc raw"""
-Test the rule of `piece` in `role` on the primal arguments
-`args` with the AD `backend`'s own rule tester.
+Test the rule of the operator `op` on its positional arguments `args`
+with the AD `backend`'s own rule tester.
 
 The tester checks the pullback against finite differences of the forward
 map ``o = f(u)``: for random directions ``\dot u`` and cotangents
@@ -419,16 +419,13 @@ map ``o = f(u)``: for random directions ``\dot u`` and cotangents
 with ``J \dot u`` from finite differences and ``J^{\top} \bar o`` from the
 pullback.
 
-For an operator, `role` is [`ComposableRecurrences.Run`](@ref) and `args`
-are its positional arguments.
 Methods come from package extensions: `AutoMooncake` with `Mooncake` loaded
 (`Mooncake.TestUtils.test_rule`) and `AutoEnzyme` with `EnzymeTestUtils`
 loaded (`test_reverse`, with the operator active and constant).
 
 # Arguments
 - `backend`: an `AutoMooncake` or `AutoEnzyme` from ADTypes.
-- `piece`: the operator.
-- `role`: `Run()`.
+- `op`: the operator.
 - `args`: the positional arguments.
 
 # Examples
