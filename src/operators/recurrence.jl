@@ -1306,7 +1306,9 @@ function _state(r, Y, H, states, h, τ0)
     return State(history, states, τ0 + T, _widths(r.modifiers))
 end
 # Each modifier's values per group: the strata of a group share its state.
-_widths(ms::Tuple) = map(m -> _nvalues(_blocks(m)), ms)
+_widths(ms::Tuple) = map(m -> _width(_blocks(m)), ms)
+_width(::Nothing) = 1
+_width(::Val{B}) where {B} = first(B)
 function _state_history(Y, h, ::Type{Tp}, D, T) where {Tp}
     T >= D && return copy(selectdim(Y, ndims(Y), (T - D + 1):T))
     # The buffer's history rows after the first `T`, as `_load_history!`
