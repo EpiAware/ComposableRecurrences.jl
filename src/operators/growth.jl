@@ -479,7 +479,7 @@ function _eigen_jacobian(
     view(J, 1:S, 1:S) .= M - I
     view(J, 1:S, S + 1) .= .-Dv
     view(J, S + 1, 1:S) .= one(T)
-    view(J, S + 1, S + 1:S + 1) .= zero(T)
+    view(J, S + 1, (S + 1):(S + 1)) .= zero(T)
     return ρ, v, _inverse(J)
 end
 
