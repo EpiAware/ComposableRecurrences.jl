@@ -103,7 +103,7 @@ export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Allocate, Transform, Hazard, Floor, Truncate,
     Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
-    Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
+    blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
     Parallel, EXECUTOR, param, add_param!, Direct, FFTMethod,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,

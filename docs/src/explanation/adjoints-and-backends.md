@@ -75,7 +75,7 @@ Wrap an array in [`PerStratum`](@ref) or [`TimeVarying`](@ref) to make it a para
 The dual numbers compare by value only, as plain floats do.
 So at a tie, such as `x > 0 ? y / x : zero(x)` at `x = 0`, the derivative is that of the branch the step takes.
 A backend's own rule for a function with a kink can pick the other side, as for `abs` at zero and, on Mooncake, `clamp` at a bound.
-The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose map has no [local rule](@ref extending-local-rules).
+The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose map has no [closed-form derivative](@ref extending-map-derivatives).
 
 ## [Backends](@id adjoint-backends)
 

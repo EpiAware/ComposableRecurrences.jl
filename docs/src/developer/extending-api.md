@@ -37,7 +37,6 @@ The type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) me
 | [`Init()`](@ref ComposableRecurrences.Init) | a whole-step modifier's starting state | [The roles](@ref extending-roles) |
 | [`Trace()`](@ref ComposableRecurrences.Trace) | a whole-step modifier's record | [The roles](@ref extending-roles) |
 | [`Pressure()`](@ref ComposableRecurrences.Pressure) | a coupling's mixing, `forward!(C, Pressure(), q, p, t)`, and `pullback!(grads, C, Pressure(), nothing, p, t)` | [Couplings](@ref extending-coupling) |
-| [`Local()`](@ref ComposableRecurrences.Local) | a map's own derivative rule | [Local rules for maps](@ref extending-local-rules) |
 
 `Pressure()` and `Trace()` are also markers a call's `record` takes, for the pressure of each step and the modifiers' records, beside [`Resume()`](@ref ComposableRecurrences.Resume) for the [`State`](@ref ComposableRecurrences.State) to resume from.
 
