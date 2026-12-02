@@ -107,8 +107,14 @@ end
 
 # `Σ ȳ ∂y/∂x_j` over the leaves of the output `y`, paired with those of its
 # cotangent `ȳ`. A leaf that is not a dual number of the pass is constant.
-@inline _contract(y::Dual{G}, ȳ, j, ::Type{G}) where {G} =
-    ȳ * @inbounds(ForwardDiff.partials(y, j))
+# A partial that is zero adds nothing, whatever its cotangent: the output
+# does not depend on that input, as a pullback written by hand would have
+# it. The compiler then drops the terms of partials it knows to be zero,
+# which it cannot do for a product with a cotangent that may be `NaN`.
+@inline function _contract(y::Dual{G}, ȳ, j, ::Type{G}) where {G}
+    p = @inbounds ForwardDiff.partials(y, j)
+    return ifelse(iszero(p), zero(ȳ * p), ȳ * p)
+end
 @inline _contract(y, ȳ, j, ::Type{G}) where {G} = false
 @inline _contract(::Tuple{}, ȳ, j, ::Type{G}) where {G} = false
 @inline function _contract(y::Tuple, ȳ, j, ::Type{G}) where {G}
