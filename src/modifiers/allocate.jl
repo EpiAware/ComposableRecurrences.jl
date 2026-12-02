@@ -1,15 +1,8 @@
 # == Allocate ==
 
 @doc raw"""
-A modifier that rescales each group of [strata](@ref PerStratum) to a
-total fixed outside the model: the strata of a group keep their shares of
-the group's value and the group takes its total.
-With `imports`, a fraction of each total is shared instead by an import
-pattern that reads the values before an optional within-group spill.
-
-At absolute time ``t``, with ``v_i`` stratum ``i``'s value after the
-earlier modifiers, ``G_p`` the strata of group ``p`` and ``T_{t,p}`` its
-total,
+A modifier that rescales each group of [strata](@ref PerStratum) to a total
+given from outside the model, each stratum keeping its share of its group:
 
 ```math
 \begin{aligned}
@@ -18,11 +11,12 @@ v'_i &= T_{t,p}\, \frac{v_i}{\sigma_p}, \quad i \in G_p,
 \end{aligned}
 ```
 
-with ``\epsilon`` the machine epsilon of the buffer eltype, so the group
-sums of ``v'`` equal the totals wherever ``\sigma_p > \epsilon``.
-With `imports = (fraction, pattern)` and `spill`, the shares come from the
-spilled values ``u = M_t v`` and a fraction ``\phi_{t,p}`` of the total from
-the import pattern ``h = P_t v``, read before the spill:
+where ``v_i`` is stratum ``i``'s value after the earlier modifiers, ``G_p``
+the strata of group ``p``, ``T_{t,p}`` its total at time ``t`` and
+``\epsilon`` the machine epsilon of the buffer eltype.
+With `imports = (fraction, pattern)` a fraction ``\phi_{t,p}`` of each total
+is placed by the import pattern ``h = P_t v`` and the rest by the spilled
+values ``u = M_t v`` (``u = v`` without `spill`):
 
 ```math
 \begin{aligned}
@@ -30,72 +24,19 @@ the import pattern ``h = P_t v``, read before the spill:
 \sigma^h_p = \max\Big(\sum_{j \in G_p} h_j,\ \epsilon\Big), \qquad
 r_p = \frac{1}{\sigma^h_p} \sum_{j \in G_p} h_j, \\
 v'_i &= T_{t,p} \Big((1 - \phi_{t,p} r_p) \frac{u_i}{\sigma^u_p}
-    + \phi_{t,p} \frac{h_i}{\sigma^h_p}\Big), \quad i \in G_p,
+    + \phi_{t,p} \frac{h_i}{\sigma^h_p}\Big), \quad i \in G_p.
 \end{aligned}
 ```
 
-where ``M_t`` is the movement matrix of a
-[`ComposableRecurrences.Redistribute`](@ref) (the identity without `spill`)
-and ``P_t`` a
-[coupling](@ref explanation-coupling).
-``r_p`` is one once the pattern sum reaches ``\epsilon``.
-Below that, the pattern places the share ``\phi_{t,p} r_p`` of the total, so
-the split changes continuously, and a group whose pattern sums to zero
-takes all of its total by ``u``.
-The group sums of ``v'`` still equal the totals.
-Use `spill` only when the pattern must read the values from before the
-spill; otherwise place the `Redistribute` before `Allocate` in the modifier
-tuple.
-It is meant for non-negative values: a group sum at or below zero is
-floored to ``\epsilon``.
-The groups partition the strata; a stratum in no group is an
-`ArgumentError`.
-A group may be empty, given as `Int[]` or a range such as `3:2` (an untyped
-`[]` holds `Any` and is rejected): it holds no strata, so its total and
-import fraction are not used and their gradients are zero.
-The groups are stored flat, in the fields `strata` (each group's strata in
-turn) and `offsets` (where each group starts), so the rule sees
-only integer arrays and the parameters.
 `total` and `fraction` are [parameters](@ref ComposableRecurrences.param)
-over groups, not strata: `PerStratum` holds one value per group, and a
-bare matrix is read as groups × time.
-It reads every stratum of a group, so it is not pointwise, and its groups
-differ in size and are set by the value, so it is not blockwise
-([`ComposableRecurrences.blocks`](@ref) is `nothing`).
-It has no state without `imports`; with them the state holds ``h``, after
-``u`` when there is a spill.
-It composes with the other modifiers in tuple order:
-`(Allocate(groups, total), Transform(+, b))` adds `b` after the split.
-Its reverse pass, with ``\bar v'`` the output cotangent and
-``a_p = \sum_{j \in G_p} \bar v'_j v_j / \sigma_p``, is
-
-```math
-\bar T_{t,p} \mathrel{+}= a_p, \qquad
-\bar v_i = \frac{T_{t,p}}{\sigma_p} (\bar v'_i - a_p), \quad i \in G_p,
-```
-
-and on the floor (``\sigma_p = \epsilon``) the ``a_p`` term drops.
-With `imports`, ``a^u_p`` and ``a^h_p`` are the same sums over ``u`` and
-``h``, and
-
-```math
-\begin{aligned}
-\bar T_{t,p} &\mathrel{+}= (1 - \phi_{t,p} r_p)\, a^u_p
-    + \phi_{t,p}\, a^h_p, \qquad
-\bar\phi_{t,p} \mathrel{+}= T_{t,p} (a^h_p - r_p a^u_p), \\
-\bar u_i &= \frac{T_{t,p} (1 - \phi_{t,p} r_p)}{\sigma^u_p}
-    (\bar v'_i - a^u_p), \qquad
-\bar h_i = \frac{T_{t,p}\, \phi_{t,p}}{\sigma^h_p} (\bar v'_i - a^h_p),
-\end{aligned}
-```
-
-where ``a^h_p`` is replaced by ``a^u_p`` in ``\bar h_i`` while the pattern
-sum is below ``\epsilon``, then
-``\bar v = M_t^\top \bar u + P_t^\top \bar h``, two transposed products.
+over groups, not strata: `PerStratum` holds one value per group, and a bare
+matrix is read as groups × time.
+[Allocate with imports](@ref explanation-allocate-imports) works through an
+import pattern and a spill.
 
 # Arguments
 - `groups`: a vector of index ranges or vectors, one per group,
-  partitioning the strata.
+  partitioning the strata; a group may be empty, as `Int[]` or `3:2`.
 - `total`: each group's total.
 
 # Keyword Arguments
@@ -111,10 +52,6 @@ sum is below ``\epsilon``, then
   term placed, after the state, with its rows named `pattern` and
   `imports`, after `spilled` with `spill` (see
   [`ComposableRecurrences.trace_rows`](@ref)); it needs `imports`.
-  Without it the trace is the state after each step, which costs less to
-  record.
-  It is a `Val`, not a `Bool`, so the choice is part of the type even when
-  the model is built inside a gradient.
 
 # Examples
 ```jldoctest
@@ -132,9 +69,6 @@ r(fill(1.2, 3, 4); history = ones(3, 2))
  5.0  6.0  7.5  9.0
  2.0  3.0  3.0  4.0
 ```
-
-[Allocate with imports](@ref explanation-allocate-imports) adds an import
-pattern and a spill.
 """
 struct Allocate{T, I}
     "The strata of every group, group by group."
