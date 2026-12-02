@@ -1,0 +1,18 @@
+same seed, CR step == hand step: 7.673861546209082e-13
+form	mean	se	sd	log mean exp
+LLPF + CR step, resampled every step	-227.102	0.026	0.366	-227.036
+LLPF + hand step (ESS < P/2)	-227.138	0.028	0.394	-227.062
+a: LLPF + CR step (ESS < P/2)	-227.138	0.028	0.394	-227.062
+b: batched, systematic every step	-227.140	0.029	0.411	-227.058
+c: #928 filter, multinomial every step	-227.119	0.030	0.419	-227.033
+batched ForwardDiff failed: MethodError: no method matching Float64(::ForwardDiff.Dual{ForwardDiff.Tag{typeof(fb), Float64}, Float64, 1})
+The type `Float64` exists, but no method is defined for this combination of argument types when trying to construct it.
+
+Closest candidates are:
+  (::Type{T})(::Real, !Matched::RoundingMode)
+LLPF ForwardDiff failed: MethodError: no method matching Float64(::ForwardDiff.Dual{ForwardDiff.Tag{typeof(fa), Float64}, Float64, 1})
+The type `Float64` exists, but no method is defined for this combination of argument types when trying to construct it.
+
+Closest candidates are:
+  (::Type{T})(::Real, !Matched::RoundingMode)
+JLArray batched: -227.0352246106485 host with the same noise: -227.0352246106485

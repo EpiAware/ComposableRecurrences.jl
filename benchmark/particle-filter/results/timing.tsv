@@ -1,0 +1,16 @@
+form	P	ms_per_pass	band
+a: LLPF + CR step	100	1.226	1.12
+LLPF + hand step	100	0.297	1.06
+b: batched, advance!	100	0.455	1.14
+batched, resumed call	100	0.518	1.06
+c: #928 filter	100	0.526	1.21
+a: LLPF + CR step	1000	10.958	1.27
+LLPF + hand step	1000	2.503	1.26
+b: batched, advance!	1000	3.362	1.29
+batched, resumed call	1000	3.573	1.28
+c: #928 filter	1000	4.281	1.31
+a: LLPF + CR step	10000	142.127	1.10
+LLPF + hand step	10000	25.198	1.27
+b: batched, advance!	10000	37.427	1.07
+batched, resumed call	10000	38.203	1.27
+c: #928 filter	10000	73.899	1.11
