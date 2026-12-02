@@ -3,14 +3,14 @@
 # history with a batch axis, a run resumed from a selected state, and a
 # state advanced in place and passed through its flat vector.
 
-@testitem "Batches, shared parameters and a selected state match ForwardDiff" tags = [:ad, :forwarddiff, :mooncake, :mooncake_reverse, :mooncake_forward, :enzyme, :enzyme_reverse, :enzyme_forward] setup = [JobBackends] begin
+@testitem "Batches, shared parameters and a selected state match ForwardDiff" tags = [:ad, :forwarddiff, :reversediff, :reversediff_compiled, :mooncake, :mooncake_reverse, :mooncake_forward, :enzyme, :enzyme_reverse, :enzyme_forward] setup = [JobBackends] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR
     using ComposableRecurrences: Batched, Depletion, Gather, Resume, select
     using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake,
-        AutoMooncakeForward
+        AutoMooncakeForward, AutoReverseDiff
     using DifferentiationInterface: gradient
-    import Enzyme, ForwardDiff, Mooncake
+    import Enzyme, ForwardDiff, Mooncake, ReverseDiff
     S, B, L, T, A = 2, 3, 3, 8, 4
     # Each batch reads its own kernel and reproduction number, and each
     # stratum of a batch its own population.
@@ -45,7 +45,12 @@
     θ = vcat(
         vec([g[l] * (1 + 0.1 * b) for b in 1:B, l in 1:L]),
         vec([0.8 0.2; 0.3 0.7]), [1.2, 1.5, 0.9],
-        vec([1.0 + 0.1 * s + 0.05 * l + 0.2 * b for s in 1:S, l in 1:L, b in 1:B])
+        vec(
+            [
+                1.0 + 0.1 * s + 0.05 * l + 0.2 * b
+                    for s in 1:S, l in 1:L, b in 1:B
+            ]
+        )
     )
     ref = gradient(loss, AutoForwardDiff(), θ)
     @test all(!iszero, ref)
@@ -56,20 +61,22 @@
             function_annotation = Enzyme.Const
         ),
     )
-    # A reverse mode takes the rule of each of the two calls.
+    # A reverse mode with a rule takes it for each of the two calls.
     for backend in reverse_modes
         n0 = CR._PULLBACK_CALLS[]
         @test gradient(loss, backend, θ) ≈ ref
         @test CR._PULLBACK_CALLS[] >= n0 + 2
     end
-    forward_modes = job_backends(
+    others = job_backends(
+        :reversediff => AutoReverseDiff(),
+        :reversediff_compiled => AutoReverseDiff(; compile = true),
         :mooncake_forward => AutoMooncakeForward(; config = nothing),
         :enzyme_forward => AutoEnzyme(;
             mode = Enzyme.set_runtime_activity(Enzyme.Forward),
             function_annotation = Enzyme.Const
         ),
     )
-    for backend in forward_modes
+    for backend in others
         @test gradient(loss, backend, θ) ≈ ref
     end
 end

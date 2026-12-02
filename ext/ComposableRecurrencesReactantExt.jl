@@ -8,21 +8,6 @@ using LinearAlgebra: Diagonal, UniformScaling
 using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatrix,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
 
-# With these versions of ReactantCore the reverse gradient of a recurrence
-# with a capacity is wrong, with no error, or does not compile; with 0.1.26
-# it is right.
-const _WRONG_GRADIENTS = (v"0.1.27", v"0.1.28")
-function _warn_wrong_gradients(v)
-    v in _WRONG_GRADIENTS || return nothing
-    @warn "ReactantCore $v is loaded: with it Reactant gives a wrong " *
-        "gradient, with no error, or fails to compile, for a recurrence " *
-        "with a capacity (a Truncate with an overflow). ReactantCore " *
-        "0.1.26 is right: " *
-        "Pkg.add(name = \"ReactantCore\", version = \"0.1.26\")."
-    return nothing
-end
-__init__() = _warn_wrong_gradients(pkgversion(Reactant.ReactantCore))
-
 # A traced call compiles as one program: the time loop compiles to a
 # single loop whose body is the step, so the program does not grow with the
 # number of steps. A loop over at least `min_strata` strata runs as the
@@ -702,7 +687,7 @@ end
 # step's pressures as one broadcast and sum, rather than one multiply-add
 # per pair of strata written out. Its gradient runs as fast as a matrix
 # product's or faster; the product's took about 15% longer at 256 strata
-# on the CPU (#750).
+# on the CPU.
 function ComposableRecurrences._mix!(q::AnyTracedRVector, C, p)
     length(q) < Traced().min_strata && return invoke(
         ComposableRecurrences._mix!, Tuple{Any, Any, Any}, q, C, p

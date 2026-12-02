@@ -15,13 +15,14 @@ using BenchmarkTools
     merge_groups!(dst, src)
 
 Copy every entry of the `BenchmarkGroup` `src` into `dst`, descending into
-nested groups, and return `dst`. An entry already in `dst` is an error, as
+nested groups, and return `dst`. A group new to `dst` keeps its tags, which
+say how it was timed. An entry already in `dst` is an error, as
 the per-backend runs share no entry.
 """
 function merge_groups!(dst::BenchmarkGroup, src::BenchmarkGroup)
     for (key, value) in src
         if value isa BenchmarkGroup
-            haskey(dst, key) || (dst[key] = BenchmarkGroup())
+            haskey(dst, key) || (dst[key] = BenchmarkGroup(copy(value.tags)))
             merge_groups!(dst[key], value)
         else
             haskey(dst, key) && error("two runs hold the entry $(repr(key))")

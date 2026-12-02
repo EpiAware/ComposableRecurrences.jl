@@ -29,22 +29,31 @@ pages = [
     # docs_config.jl.
     "Getting started" => [
         "Overview" => "getting-started/index.md",
+        "FAQ" => "getting-started/faq.md",
         "Three towns, step by step" => "getting-started/three-towns.md",
-        "Reporting triangle, case reproduction number and descendants" => "getting-started/three-towns-forward.md",
         "Time units" => "getting-started/time-units.md",
-        "Infectious disease models" => "domain-guides/infectious-disease-models.md",
-        "Renewal then delay" => "getting-started/tutorials/renewal-then-delay.md",
-        "Vaccination" => "getting-started/tutorials/vaccination.md",
-        "Imported cases" => "getting-started/tutorials/imported-cases.md",
-        "Clinical outcomes" => "getting-started/tutorials/clinical-outcomes.md",
-        "Forecasting" => "getting-started/tutorials/forecasting.md",
-        "A particle filter and SMC² for a renewal model" => "getting-started/tutorials/particle-filter.md",
-        "Reproduction number from a run" => "getting-started/tutorials/reproduction-number.md",
-        "Latent processes driving the reproduction number" => "getting-started/tutorials/latent-processes.md",
-        "Spatial models" => "getting-started/tutorials/spatial-strata.md",
-        "Time-varying delays and kernels" => "getting-started/tutorials/time-varying-delays.md",
-        "Occupancy and capacity" => "getting-started/tutorials/occupancy.md",
-        "Branching processes" => "getting-started/tutorials/transform.md",
+        "Transmission" => [
+            "Renewal then delay" => "getting-started/tutorials/renewal-then-delay.md",
+            "Imported cases" => "getting-started/tutorials/imported-cases.md",
+            "Reproduction number from a run" => "getting-started/tutorials/reproduction-number.md",
+            "Latent processes driving the reproduction number" => "getting-started/tutorials/latent-processes.md",
+            "Branching processes" => "getting-started/tutorials/transform.md",
+        ],
+        "Populations and places" => [
+            "Vaccination" => "getting-started/tutorials/vaccination.md",
+            "Spatial models" => "getting-started/tutorials/spatial-strata.md",
+        ],
+        "Delays and reporting" => [
+            "Reporting triangle, case reproduction number and descendants" => "getting-started/tutorials/three-towns-forward.md",
+            "Clinical outcomes" => "getting-started/tutorials/clinical-outcomes.md",
+            "Time-varying delays and kernels" => "getting-started/tutorials/time-varying-delays.md",
+            "Occupancy and capacity" => "getting-started/tutorials/occupancy.md",
+            "Nowcasting" => "getting-started/tutorials/nowcasting.md",
+        ],
+        "Forecasting and fitting" => [
+            "Forecasting" => "getting-started/tutorials/forecasting.md",
+            "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
+        ],
     ],
     "API reference" => [
         "Public API" => "lib/public.md",
@@ -70,14 +79,15 @@ pages = [
         "AD comparison" =>
             "benchmarks/ad-comparison.md",
     ],
-    "Performance summary" => "performance/summary.md",
+    "Performance" => "performance/index.md",
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" => "explanation/adjoints-and-backends.md",
+        "Gradient rules, AD backends, executors and GPU arrays" => "explanation/adjoints-and-backends.md",
     ],
+    "References" => "references.md",
     "Development" => [
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",

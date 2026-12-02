@@ -2,35 +2,24 @@
 
 @doc raw"""
 Return the [`ComposableRecurrences.State`](@ref), or the parameter, whose
-stratum ``i`` is stratum `strata[i]` of the one given.
-
-For a state after a call that ended at time ``t_1``, with
-``r_i`` = `strata[i]`,
+stratum ``i`` is stratum ``r_i`` = `strata[i]` of the one given:
 
 ```math
-y'_{t,i} = y_{t,r_i}, \qquad s'^{(n)}_{t_1,i} = s^{(n)}_{t_1,r_i},
-\qquad i = 1, \dots, S',
+y'_{t,i} = y_{t,r_i}, \qquad s'^{(n)}_{i} = s^{(n)}_{r_i},
 ```
 
-where ``y_t`` are the last outputs the state holds, ``s^{(n)}_{t_1}`` the
-state of the ``n``-th modifier and ``S'`` the length of `strata`.
-A stratum may be left out, repeated or moved.
-The strata of a [group](@ref ComposableRecurrences.blocks) that share
-state are selected together, or the call throws an `ArgumentError`.
-With `each = n` an index names the block of strata ``(b - 1) n + 1`` to
-``b n``.
-A parameter is returned as a [`ComposableRecurrences.Gather`](@ref) at the
-selected rows.
-`vcat(state, more...)` joins states at the same time along the strata.
+where ``y_t`` are the last outputs the state holds and ``s^{(n)}`` the
+state of its ``n``-th modifier.
 
 # Arguments
 - `state`: a [`ComposableRecurrences.State`](@ref) with strata, or a
-  parameter with a row per stratum.
-- `strata`: the stratum each selected stratum is read from, a vector of
-  indices, or with `each` the block each selected block is read from.
+  parameter with a row per stratum, returned as a
+  [`ComposableRecurrences.Gather`](@ref).
+- `strata`: the stratum each selected stratum is read from.
 
 # Keyword Arguments
-- `each`: the number of consecutive strata in a block; `1` by default.
+- `each`: the number of consecutive strata `strata` names as one block;
+  `1` by default.
 
 # Examples
 ```jldoctest
@@ -90,7 +79,7 @@ function _selected(picks, n, S)
     S === nothing || rem(S, n) == 0 || throw(
         ArgumentError("blocks of each = $n strata do not divide $S strata")
     )
-    strata = n == 1 ? picks : vec((picks' .- 1) .* n .+ (1:n))
+    strata = vec((picks' .- 1) .* n .+ (1:n))
     _check_selected(strata, S)
     return strata
 end
@@ -123,8 +112,7 @@ end
 # and a group `nv` strata, so the groups selected are read off the strata.
 function _select_state(s::AbstractVector, nv, strata, S)
     G = S ÷ nv
-    n, extra = divrem(length(s), max(G, 1))
-    extra == 0 || _ragged_state(length(s), S)
+    n = _entries(length(s), G)
     groups = _selected_groups(strata, nv, G)
     n == 1 && return s[groups]
     return s[vec(groups .+ G .* (0:(n - 1))')]
@@ -146,19 +134,17 @@ end
 @noinline function _split_group(nv)
     throw(
         ArgumentError(
-            "the selection splits a group: a modifier here holds $nv values " *
-                "per group, which share its state, so with G′ groups " *
-                "selected strata[(i - 1) * G′ + g] is value i of one group " *
-                "for i = 1 to $nv"
+            "the selection splits a group: each group of a modifier " *
+                "holds $nv strata, which share one state and are selected " *
+                "together, value by value"
         )
     )
 end
-@noinline function _ragged_state(n, S)
+@noinline function _ragged_state(n, G)
     throw(
         ArgumentError(
-            "a modifier's state has $n entries, which is not a whole " *
-                "number per stratum or group of $S strata, so select cannot " *
-                "read it along the strata"
+            "a modifier's state has $n entries, not a whole number for " *
+                "each of its $G groups of strata"
         )
     )
 end
@@ -210,15 +196,20 @@ function _join_states(as::Tuple, bs::Tuple, widths::Tuple, Sa, Sb, w)
     )
     return (s, rest...)
 end
-# Each of the `n` entries per group holds `w ÷ nv` parts of the groups.
+# The `n` entries per group of each state, split into the `w` parts of
+# the strata, joined part by part.
 function _join_state(a::AbstractVector, b::AbstractVector, nv, Sa, Sb, w)
-    Ga = Sa ÷ nv
-    Ga == 0 && return vcat(a, b)
-    n, extra = divrem(length(a), Ga)
-    extra == 0 || _ragged_state(length(a), Sa)
+    n = _entries(length(a) + length(b), (Sa + Sb) ÷ nv)
+    length(a) == n * (Sa ÷ nv) || _ragged_state(length(a), Sa ÷ nv)
     parts = n * (w ÷ nv)
-    parts == 0 && return vcat(a, b)
-    return vec(vcat(reshape(a, :, parts), reshape(b, :, parts)))
+    A, B = reshape(a, Sa ÷ w, parts), reshape(b, Sb ÷ w, parts)
+    return vec(vcat(A, B))
+end
+# The entries per group of a state of length `len` over `G` groups.
+function _entries(len, G)
+    n, extra = divrem(len, max(G, 1))
+    extra == 0 || _ragged_state(len, G)
+    return n
 end
 @noinline function _unlike_states(a, b)
     throw(

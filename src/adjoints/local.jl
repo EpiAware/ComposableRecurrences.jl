@@ -364,12 +364,6 @@ function _mirror_params!(θ̄, x̄, x)
     return θ̄
 end
 
-# == Hooks of the device extension ==
-
-# A parameter's entry at `at = (k, t)`, which the device extension reads
-# from the host for a device array.
-_entry(x, at::Tuple) = param(x, at...)
-
 # == The local route of a step with a `step_pullback` ==
 
 # A pure step with its `step_pullback` hidden: the wrapper has none, so the

@@ -1,11 +1,11 @@
 module ComposableRecurrencesGPUArraysExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate, Pairwise,
-    Parallel, PerStratum, Pressure, Secondary, Serial, Step, Threaded, TimeVarying,
+    Parallel, Pressure, Secondary, Serial, Step, Threaded, TimeVarying,
     _AllocateImports, _FixedKernel, _OldestFirstPairwise, _Ragged, _Piecewise,
     _PIECEWISE_DEVICE, cotangent
 using GPUArrays: AbstractGPUArray, AbstractGPUSparseMatrix,
-    AbstractGPUSparseMatrixCSR, AnyGPUArray, csr_type, @allowscalar
+    AbstractGPUSparseMatrixCSR, AnyGPUArray, csr_type
 using KernelAbstractions: get_backend
 using LinearAlgebra: Diagonal, mul!
 using SparseArrays: SparseMatrixCSC
@@ -24,16 +24,6 @@ CR._on_gpu(::AnyGPUArray) = true
 # Transpose a view of the rows, so they are copied once.
 function CR._public(H::AnyGPUArray, rows, h::AbstractMatrix)
     return permutedims(view(H, rows, :))
-end
-
-# The construction and call checks rebuild a part from its parameters at
-# stratum 1 and time 1, once: on a device that is one read from the host.
-const _DeviceParam = Union{
-    PerStratum{<:AnyGPUArray}, TimeVarying{<:Any, <:AnyGPUArray{<:Any, 1}},
-    TimeVarying{<:Any, <:PerStratum{<:AnyGPUArray}},
-}
-function CR._entry(x::_DeviceParam, at::Tuple)
-    return @allowscalar CR.param(x, at...)
 end
 
 # == pressure on device arrays ==
@@ -196,6 +186,30 @@ function CR._check_device(::AnyGPUArray, parts)
     )
     return nothing
 end
+
+# The opposite mix: host `Array` inputs with a float array on a device among
+# the kernel, coupling, modifiers and other inputs. Whether a part holds one
+# is read from its type, so the check costs nothing at run time. A device
+# array behind a field of abstract type is not seen.
+function CR._check_device(::Array, parts)
+    _device_leaf(parts) && throw(
+        ArgumentError(
+            "the inputs are host arrays but a kernel, coupling, modifier " *
+                "parameter, gain, add input or state lives on a device; " *
+                "move the inputs to that device"
+        )
+    )
+    return nothing
+end
+# `seen` holds the types being walked, so a type that holds itself ends.
+_device_type(::Type{<:AbstractGPUArray{<:Integer}}, seen = ()) = false
+_device_type(::Type{<:AbstractGPUArray}, seen = ()) = true
+function _device_type(::Type{T}, seen = ()) where {T}
+    isconcretetype(T) && isstructtype(T) && !(T in seen) || return false
+    return any(F -> _device_type(F, (seen..., T)), fieldtypes(T))
+end
+# After its helper: a generator sees only the methods defined before it.
+@generated _device_leaf(parts) = _device_type(parts)
 
 _host_leaf(::Array) = true
 _host_leaf(::Array{<:Integer}) = false

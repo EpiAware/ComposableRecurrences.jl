@@ -39,18 +39,20 @@ The table gives the rule time over the `NoAdjoint` time, from benchmark matrix c
 | `Redistribute` | 0.07 | 0.35 | keep |
 | `Depletion` without a draw | 0.43 | 0.43 | keep |
 | `Depletion` with two pools and waning | 0.40 | 0.32 | keep |
-| `Allocate` | 0.78¹ | 0.78¹ | keep |
+| `Allocate` | 0.32¹ | 0.23¹ | keep |
 | `Allocate` with `imports` and `spill`, 64 strata | 0.05 | 0.11 | keep |
 | `Depletion` filled up to a capacity, flows before the draw | 0.26 | 0.32 | keep |
 | `Transform` | 0.18 | 0.43 | keep |
 | `Primary()` kernel | 0.51 | 0.66 | keep |
-| `Pairwise` kernel | 0.68¹ | 0.61¹ | keep |
+| `Pairwise` kernel | 0.20¹ | 0.18¹ | keep |
 | `Pairwise` routes, dense and sparse, 50 strata | 0.11 | 0.45 | keep |
-| `Diagonal` coupling | 0.84¹ | 0.98¹ | keep |
-| sparse coupling | 0.75¹ | 0.28¹ | keep |
-| `TimeVarying` kernel and coupling | 0.71¹ | 0.85¹ | keep |
+| `Diagonal` coupling | 0.34¹ | 0.48¹ | keep |
+| sparse coupling | 0.29¹ | 0.12¹ | keep |
+| `TimeVarying` kernel and coupling | 0.29¹ | 0.44¹ | keep |
 | `Convolution` | 0.48 | 0.64 | keep |
 | a sparse route coupling under plain AD | plain AD | 0.48 to 0.57⁶ | keep on Enzyme |
+
+¹ The scenario's function and its `NoAdjoint` twin's, each called directly.
 
 ³ A local timing, not a matrix case: 5 strata, a dense coupling, `T` 200 and `L` 20.
 
@@ -148,6 +150,10 @@ A scenario is a name, a scalar loss of a flat parameter vector and its starting 
 ("Recurrence renewal", _renewal, () -> _flat(G0, zeros(L), LOGR[1, :]))
 ```
 
+`ADFixtures.scenarios()` gives each scenario's function as written, which is what the benchmarks time.
+`ADFixtures.scenarios(; dynamic = true)` gives it behind one dynamic call, which the gradient tests use so that Enzyme compiles a scenario once for every call a test makes.
+A backend pays a run-time lookup at that call, of a microsecond or more, so no benchmark takes it: `ADFixtures.direct_call` stops a timing run that does.
+
 Run one backend with `TAG=mooncake_reverse task test-ad-backend`.
 
 ### [Where a new gradient test goes](@id gradient-test-placement)
@@ -192,7 +198,8 @@ The Reactant support matrix in `test/reactant/` runs weekly and on `main`, and f
 It runs every AD registry scenario, forward and reverse, and the hand-written cases in `cases.jl`.
 Those cover what the registry cannot: a resumed call, a joined traced history, a call across 1,000 strata and the growth of compile time with the number of steps.
 They also hold a user's pure step, and change points and a sparse coupling built from traced values.
-A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause, and one whose traced call alone does not compile under `Reactant forward`.
+A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause.
+One whose traced call alone does not compile is listed under `Reactant forward`, and one whose gradient alone is wrong or does not compile under `Reactant reverse`.
 On pull requests that change `src/` or `ext/`, a smoke run checks a few cases and scenarios against the same file.
 After a change, rerun it on Julia 1.12 from the repository root:
 
@@ -202,7 +209,7 @@ julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
 ```
 
 Then commit `results.tsv` and `RESULTS.md`, and update `expected.jl` or the registry's Reactant lists.
-The environment holds Reactant and ReactantCore to the versions the results were recorded with, as a later release of either can change a cell.
+The environment resolves the current releases of Reactant, and `RESULTS.md` names the versions its results were recorded with.
 `REACTANT_BACKENDS` picks the backends that run, and `REACTANT_RESULTS` only names the results files.
 A run on another backend, such as a GPU, sets both: `REACTANT_BACKENDS=gpu` runs it, and `REACTANT_RESULTS=gpu` writes `results-gpu.tsv` and `RESULTS-gpu.md`, so it leaves the CPU results the weekly job compares against unchanged.
 The main tests check that the hand-written cases' rows agree with `expected.jl`, which lists CPU cells only; the Reactant workflow checks the registry rows against the registry.

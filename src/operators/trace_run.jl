@@ -11,7 +11,7 @@ struct _WithTrace{O <: AbstractOperator, P} <: AbstractOperator
     op::O
     sel::P
 end
-# The whole trace, as `forward` records it.
+# The whole trace, with every part selected.
 _WithTrace(op) = _WithTrace(op, _all_parts(Val(_nmodifiers(op))))
 _nmodifiers(r::Recurrence) = length(r.modifiers)
 _nmodifiers(w::_WithState) = _nmodifiers(w.r)
