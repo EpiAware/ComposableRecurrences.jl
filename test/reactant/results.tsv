@@ -266,6 +266,8 @@ error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence sparse user coupling declared linear	reverse	registry	cpu	12	0.0
 works	2.4e-15	2.6	11.7	2.9				Recurrence whole-step modifier declared linear	forward	registry	cpu	12	0.0
 works	5.0e-15	1.5	11.8	35.0				Recurrence whole-step modifier declared linear	reverse	registry	cpu	12	0.0
+works	4.0e-16	55.5	38.9	3.3				Recurrence user copy of the hazard depletion	forward	registry	cpu	12	0.0
+works	8.2e-15	4.1	84.2	93.8				Recurrence user copy of the hazard depletion	reverse	registry	cpu	12	0.0
 works	0.0e+00	8.8	4.0	0.1				control	forward	cases	cpu	20	0.0
 works	0.0e+00	5.0	4.2	0.6				control	reverse	cases	cpu	20	0.0
 works	2.0e-16	20.3	10.4	0.2				rec_single	forward	cases	cpu	20	0.0
