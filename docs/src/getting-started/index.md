@@ -41,6 +41,7 @@ No extension is needed to build or run a model.
 | `KernelAbstractions` and a GPU array package | Calls on GPU arrays | [GPUArrays](@ref extension-gpuarrays) |
 | `Reactant` | Compiled calls on traced arrays | [Reactant](@ref extension-reactant) |
 | `Reactant`, `KernelAbstractions` | Traced loops over strata as one kernel | [Reactant kernels](@ref extension-reactant-kernel-abstractions) |
+| `ReverseDiff` | The values of tracked numbers where the package holds a quantity fixed | [ReverseDiff](@ref extension-reverse-diff) |
 
 ## Getting help
 
