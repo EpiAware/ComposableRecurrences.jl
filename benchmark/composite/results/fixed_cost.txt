@@ -1,30 +1,35 @@
-Julia 1.13.4, 1 thread, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 5 rounds of 0.3 s; revision 6baa31e
+Julia 1.13.4, 1 thread, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 5 rounds of 0.3 s; revision 564410a
 
 ## Forward runs: separate calls, fused on the package's loops, hand loops
 
-| 2 operators, 1 series, T = 20 | separate 0.241 μs | fused 0.209 μs (×0.87) | hand 0.459 μs (×1.91) | joined 0.254 μs (×1.05) | band 1.57 |
-| 4 operators, 1 series, T = 20 | separate 0.317 μs | fused 0.343 μs (×1.08) | hand 0.595 μs (×1.88) | band 1.46 |
-| 2 operators, 1 series, T = 60 | separate 0.460 μs | fused 0.429 μs (×0.93) | hand 1.35 μs (×2.93) | joined 0.511 μs (×1.11) | band 1.05 |
-| 4 operators, 1 series, T = 60 | separate 0.551 μs | fused 0.598 μs (×1.09) | hand 1.68 μs (×3.05) | band 1.03 |
-| 2 operators, 1 series, T = 1000 | separate 6.19 μs | fused 5.64 μs (×0.91) | hand 22.31 μs (×3.60) | joined 6.34 μs (×1.02) | band 1.03 |
-| 4 operators, 1 series, T = 1000 | separate 6.69 μs | fused 7.22 μs (×1.08) | hand 27.48 μs (×4.11) | band 1.04 |
-| 2 operators, 5 strata, T = 20 | separate 1.18 μs | fused 1.00 μs (×0.85) | hand 1.13 μs (×0.96) | joined 0.895 μs (×0.76) | band 1.56 |
-| 4 operators, 5 strata, T = 20 | separate 1.03 μs | fused 1.59 μs (×1.54) | hand 1.62 μs (×1.57) | band 1.02 |
-| 2 operators, 5 strata, T = 60 | separate 3.46 μs | fused 2.81 μs (×0.81) | hand 3.41 μs (×0.99) | joined 2.63 μs (×0.76) | band 1.02 |
-| 4 operators, 5 strata, T = 60 | separate 2.93 μs | fused 3.90 μs (×1.33) | hand 5.06 μs (×1.73) | band 1.38 |
-| 2 operators, 5 strata, T = 1000 | separate 42.10 μs | fused 34.82 μs (×0.83) | hand 53.36 μs (×1.27) | joined 34.92 μs (×0.83) | band 1.33 |
-| 4 operators, 5 strata, T = 1000 | separate 40.45 μs | fused 43.28 μs (×1.07) | hand 79.27 μs (×1.96) | band 1.03 |
-| 2 operators, 50 strata, T = 200 | separate 69.55 μs | fused 58.75 μs (×0.84) | hand 105 μs (×1.52) | joined 60.71 μs (×0.87) | band 1.02 |
-| 4 operators, 50 strata, T = 200 | separate 72.45 μs | fused 77.76 μs (×1.07) | hand 143 μs (×1.97) | band 1.30 |
-| 2 operators, 1000 strata, T = 200 | separate 1927 μs | fused 1545 μs (×0.80) | hand 2148 μs (×1.11) | joined 1689 μs (×0.88) | band 1.13 |
-| 4 operators, 1000 strata, T = 200 | separate 1735 μs | fused 2073 μs (×1.20) | hand 2944 μs (×1.70) | band 1.68 |
+| 2 operators, 1 series, T = 20 | separate 0.241 μs | fused 0.209 μs (×0.87) | hand 0.460 μs (×1.91) | joined 0.248 μs (×1.03) | band 1.02 |
+| 4 operators, 1 series, T = 20 | separate 0.319 μs | fused 0.346 μs (×1.08) | hand 0.590 μs (×1.85) | band 1.43 |
+| 2 operators, 1 series, T = 60 | separate 0.479 μs | fused 0.428 μs (×0.89) | hand 1.35 μs (×2.81) | joined 0.512 μs (×1.07) | band 1.55 |
+| 4 operators, 1 series, T = 60 | separate 0.567 μs | fused 0.604 μs (×1.06) | hand 1.68 μs (×2.96) | band 1.01 |
+| 2 operators, 1 series, T = 1000 | separate 6.20 μs | fused 5.67 μs (×0.91) | hand 22.29 μs (×3.59) | joined 6.27 μs (×1.01) | band 1.02 |
+| 4 operators, 1 series, T = 1000 | separate 6.67 μs | fused 7.14 μs (×1.07) | hand 27.45 μs (×4.12) | band 1.02 |
+| 2 operators, 5 strata, T = 20 | separate 1.22 μs | fused 1.00 μs (×0.82) | hand 1.11 μs (×0.91) | joined 0.931 μs (×0.76) | band 1.02 |
+| 4 operators, 5 strata, T = 20 | separate 1.03 μs | fused 1.61 μs (×1.57) | hand 1.63 μs (×1.58) | band 1.02 |
+| 2 operators, 5 strata, T = 60 | separate 3.47 μs | fused 2.82 μs (×0.81) | hand 3.38 μs (×0.97) | joined 2.62 μs (×0.76) | band 1.44 |
+| 4 operators, 5 strata, T = 60 | separate 2.97 μs | fused 3.81 μs (×1.28) | hand 5.18 μs (×1.75) | band 1.02 |
+| 2 operators, 5 strata, T = 1000 | separate 41.94 μs | fused 34.48 μs (×0.82) | hand 53.38 μs (×1.27) | joined 33.86 μs (×0.81) | band 1.03 |
+| 4 operators, 5 strata, T = 1000 | separate 40.32 μs | fused 43.54 μs (×1.08) | hand 79.10 μs (×1.96) | band 1.04 |
+| 2 operators, 50 strata, T = 200 | separate 69.86 μs | fused 58.51 μs (×0.84) | hand 103 μs (×1.48) | joined 59.77 μs (×0.86) | band 1.28 |
+| 4 operators, 50 strata, T = 200 | separate 70.80 μs | fused 79.01 μs (×1.12) | hand 141 μs (×2.00) | band 1.02 |
+| 2 operators, 1000 strata, T = 200 | separate 2040 μs | fused 1495 μs (×0.73) | hand 2101 μs (×1.03) | joined 1701 μs (×0.83) | band 1.31 |
+| 4 operators, 1000 strata, T = 200 | separate 1709 μs | fused 2038 μs (×1.19) | hand 2905 μs (×1.70) | band 1.09 |
 
 ## Parts of a call, 1 series, T = 20
 
-| renewal call | call 0.133 μs | checks 0.0000 μs (×0.00) | hand loop 0.335 μs (×2.52) | band 1.02 |
-| delay call with a history | call 0.107 μs | checks 0.0000 μs (×0.00) | hand loop 0.161 μs (×1.51) | band 1.59 |
-| delay call, no history | call 0.077 μs | checks 0.0000 μs (×0.00) | hand loop 0.120 μs (×1.57) | band 1.02 |
-| delay call with a gain | call 0.082 μs | hand loop 0.123 μs (×1.51) | band 1.35 |
+| renewal call | call 0.132 μs | checks 0.0000 μs (×0.00) | hand loop 0.335 μs (×2.53) | band 1.54 |
+| delay call with a history | call 0.107 μs | checks 0.0000 μs (×0.00) | hand loop 0.161 μs (×1.51) | band 1.03 |
+| delay call, no history | call 0.076 μs | checks 0.0000 μs (×0.00) | hand loop 0.122 μs (×1.60) | band 1.00 |
+| delay call with a gain | call 0.082 μs | hand loop 0.123 μs (×1.51) | band 1.00 |
+
+## Calls of one step
+
+| one step, 1 series | renewal 0.057 μs | delay with a history 0.060 μs (×1.06) | delay, no history 0.029 μs (×0.52) | an empty vector 0.0000 μs (×0.00) | band 1.23 |
+| one step, 5 strata | renewal 0.127 μs | delay with a history 0.177 μs (×1.39) | delay, no history 0.031 μs (×0.24) | band 1.48 |
 
 allocations (bytes): separate2 / fused2 / hand2, separate4 / fused4 / hand4
 (20,): 880 / 592 / 496, 1136 / 1072 / 944

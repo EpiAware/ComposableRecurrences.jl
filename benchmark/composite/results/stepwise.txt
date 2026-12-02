@@ -10,3 +10,10 @@ Julia 1.13.4, 1 thread, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 5 rounds 
 
 | step | two states 6.68 μs | one state 6.29 μs (×0.94) | hand 2.44 μs (×0.37) | hand's reset alone 0.065 μs (×0.01) | band 1.19 |
 | parts of the step | resumed one-step call 2.65 μs | the same, padded kernel 2.93 μs (×1.11) | delay call 2.64 μs (×1.00) | window update 0.426 μs (×0.16) | select the state 0.410 μs (×0.15) | select the window 0.441 μs (×0.17) | band 1.08 |
+| parts of the resumed call | call 2.60 μs | state into the buffer 0.799 μs (×0.31) | state out of the buffer 0.308 μs (×0.12) | checks 0.011 μs (×0.00) | ten steps in one call 15.95 μs (×6.13) | band 1.24 |
+
+## One filter step, 10000 particles
+
+| step | two states 838 μs | one state 794 μs (×0.95) | hand 274 μs (×0.33) | hand's reset alone 21.14 μs (×0.03) | band 1.07 |
+| parts of the step | resumed one-step call 303 μs | the same, padded kernel 368 μs (×1.22) | delay call 345 μs (×1.14) | window update 35.46 μs (×0.12) | select the state 40.72 μs (×0.13) | select the window 44.61 μs (×0.15) | band 1.11 |
+| parts of the resumed call | call 304 μs | state into the buffer 122 μs (×0.40) | state out of the buffer 37.44 μs (×0.12) | checks 0.016 μs (×0.00) | ten steps in one call 1775 μs (×5.84) | band 1.38 |

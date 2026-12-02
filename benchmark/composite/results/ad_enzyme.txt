@@ -1,0 +1,24 @@
+Julia 1.13.4, 1 thread, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 5 rounds of 0.3 s; revision 564410a
+
+## enzyme
+
+reverse passes of the package run: separate 2, one rule 2, hand 0
+| 2 operators, 1 series, T = 20 | separate 0.791 μs | one rule 1.78 μs (×2.25) | hand loops, plain AD 1.17 μs (×1.48) | passes called directly 1.02 μs (×1.29) | band 1.42 |
+reverse passes of the package run: separate 4, one rule 4, hand 0
+| 4 operators, 1 series, T = 20 | separate 2.46 μs | one rule 2.16 μs (×0.88) | hand loops, plain AD 5.67 μs (×2.30) | passes called directly 1.42 μs (×0.58) | band 1.44 |
+reverse passes of the package run: separate 2, one rule 2, hand 0
+| 2 operators, 1 series, T = 60 | separate 1.65 μs | one rule 2.67 μs (×1.62) | hand loops, plain AD 3.55 μs (×2.15) | passes called directly 1.82 μs (×1.10) | band 1.25 |
+reverse passes of the package run: separate 4, one rule 4, hand 0
+| 4 operators, 1 series, T = 60 | separate 3.19 μs | one rule 3.42 μs (×1.07) | hand loops, plain AD 19.63 μs (×6.14) | passes called directly 2.49 μs (×0.78) | band 1.14 |
+reverse passes of the package run: separate 2, one rule 2, hand 0
+| 2 operators, 1 series, T = 1000 | separate 20.47 μs | one rule 24.50 μs (×1.20) | hand loops, plain AD 62.70 μs (×3.06) | passes called directly 22.62 μs (×1.11) | band 1.13 |
+reverse passes of the package run: separate 4, one rule 4, hand 0
+| 4 operators, 1 series, T = 1000 | separate 25.99 μs | one rule 26.65 μs (×1.03) | hand loops, plain AD 407 μs (×15.67) | passes called directly 23.48 μs (×0.90) | band 1.13 |
+reverse passes of the package run: separate 2, one rule 2, hand 0
+| 2 operators, 5 strata, T = 60 | separate 11.45 μs | one rule 12.53 μs (×1.09) | hand loops, plain AD 18.07 μs (×1.58) | passes called directly 10.88 μs (×0.95) | band 1.45 |
+reverse passes of the package run: separate 4, one rule 4, hand 0
+| 4 operators, 5 strata, T = 60 | separate 13.10 μs | one rule 12.16 μs (×0.93) | hand loops, plain AD 68.05 μs (×5.19) | passes called directly 9.31 μs (×0.71) | band 1.04 |
+reverse passes of the package run: separate 2, one rule 2, hand 0
+| 2 operators, 50 strata, T = 200 | separate 248 μs | one rule 269 μs (×1.09) | hand loops, plain AD 2330 μs (×9.40) | passes called directly 252 μs (×1.02) | band 1.67 |
+reverse passes of the package run: separate 4, one rule 4, hand 0
+| 4 operators, 50 strata, T = 200 | separate 214 μs | one rule 201 μs (×0.94) | hand loops, plain AD 5477 μs (×25.62) | passes called directly 188 μs (×0.88) | band 1.74 |

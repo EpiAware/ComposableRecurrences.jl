@@ -1,0 +1,28 @@
+Julia 1.13.4, 1 thread, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 5 rounds of 0.3 s; revision 564410a
+
+## Whole runs on a JLArray: launches
+
+| 2 operators, 5 strata, T = 20 | separate: 2 own, 11 in all | fused: 2 own, 8 in all | joined: 2 own, 12 in all |
+| 4 operators, 5 strata, T = 20 | separate: 4 own, 22 in all | fused: 4 own, 14 in all |
+| the renewal alone, 5 strata, T = 20 | call: 1 own, 5 in all |
+| 2 operators, 5 strata, T = 200 | separate: 2 own, 11 in all | fused: 2 own, 8 in all | joined: 2 own, 12 in all |
+| 4 operators, 5 strata, T = 200 | separate: 4 own, 22 in all | fused: 4 own, 14 in all |
+| the renewal alone, 5 strata, T = 200 | call: 1 own, 5 in all |
+| 2 operators, 50 strata, T = 200 | separate: 2 own, 11 in all | fused: 2 own, 8 in all | joined: 2 own, 12 in all |
+| 4 operators, 50 strata, T = 200 | separate: 4 own, 22 in all | fused: 4 own, 14 in all |
+| the renewal alone, 50 strata, T = 200 | call: 1 own, 5 in all |
+
+## Chunks on a JLArray: launches per chunk
+
+| 100 strata, 1 steps | two states: 2 own, 14 in all | one state: 2 own, 14 in all |
+|   of which the resumed call alone: 1 own, 8 in all |
+| 100 strata, 10 steps | two states: 2 own, 11 in all | one state: 2 own, 11 in all |
+|   of which the resumed call alone: 1 own, 5 in all |
+| 10000 strata, 1 steps | two states: 2 own, 14 in all | one state: 2 own, 14 in all |
+|   of which the resumed call alone: 1 own, 8 in all |
+| 10000 strata, 10 steps | two states: 2 own, 11 in all | one state: 2 own, 11 in all |
+|   of which the resumed call alone: 1 own, 5 in all |
+
+## Times on a JLArray (kernels run on the CPU)
+
+| 2 operators, 50 strata, T = 200 | separate 13609 μs | fused 12665 μs (×0.93) | joined 14717 μs (×1.08) | band 1.63 |
