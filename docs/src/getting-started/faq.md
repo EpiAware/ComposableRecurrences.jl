@@ -33,8 +33,9 @@ The [API overview](@ref api-overview) defines the terms used.
 | Reporting delay | [`Convolution`](@ref) | [Three towns, step by step](@ref overview-build) |
 | Chain of clinical transitions, each with a probability | one `Convolution` per transition, with a gain | [Clinical outcomes](@ref tutorial-clinical-outcomes) |
 | Delay that changes over time, by report day or infection day | [`TimeVarying`](@ref), [`Primary`](@ref ComposableRecurrences.Primary) | [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) |
-| Delay from a hazard with an effect of the reporting day | [`Survival`](@ref ComposableRecurrences.Survival), [`Increments`](@ref ComposableRecurrences.Increments) | [Reporting triangle](@ref forward-table) |
+| Delay from a hazard with an effect of the reporting day | [`Survival`](@ref ComposableRecurrences.Survival), [`Increments`](@ref ComposableRecurrences.Increments) | [Nowcasting](@ref nowcasting-hazard) |
 | Reports by infection day and delay, cut at the present day | [`contributions`](@ref ComposableRecurrences.contributions) | [Reporting triangle](@ref forward-table) |
+| Eventual counts of recent days from the reports made so far | the transpose of a `Convolution` | [Nowcasting](@ref nowcasting-known-delay) |
 
 ### [Places and groups](@id domain-places)
 

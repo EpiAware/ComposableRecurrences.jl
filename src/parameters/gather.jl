@@ -4,20 +4,20 @@
     Gather(p, rows)
 
 A parameter read, for stratum ``k``, from row ``r_k`` = `rows[k]` of the
-parameter `p`, so a value given per group is read by each stratum of its
-group:
+parameter `p`, so strata share the rows they read:
 
 ```math
 u_{t,k} = p_{t, r_k},
 ```
 
-with ``p_{t,r}`` read by [`ComposableRecurrences.param`](@ref).
-Strata that share a row add their cotangents into it.
-`p` is a parameter with a row axis, such as `PerStratum(v)`,
-`TimeVarying(PerStratum(P))` or a `Derived` of them; rows past the end of a
-`Derived` are found when read.
-A `Gather` is a modifier parameter, an argument of a `Derived`, a
-[`Recurrence`](@ref)'s `gain` or `add`, or a `Depletion`'s population.
+with ``p_{t,r}`` read by [`ComposableRecurrences.param`](@ref)
+([Parameters shared across strata](@ref explanation-shared-parameters)).
+
+# Arguments
+- `p`: a parameter with a row axis, such as `PerStratum(v)`,
+  `TimeVarying(PerStratum(P))`, a `Derived` of them, or a per-stratum
+  kernel.
+- `rows`: the row of `p` each stratum reads, a vector of indices.
 
 # Examples
 ```jldoctest
