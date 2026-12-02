@@ -78,7 +78,7 @@ It also requires that the step's result type is inferred and that the step reads
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by plain automatic differentiation and not by its [rule](@ref adjoints-backends).
 Its gradient is the reference for the rule's gradient, and the ratio of the two times is the gain from the rule.
 
-The names below are internal and may change without notice.
+The names below check a rule and say which route a call takes.
 
 | Name | What it does | Returns |
 |:--|:--|:--|
