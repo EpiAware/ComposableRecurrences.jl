@@ -172,6 +172,8 @@ const COVER = [
     "Recurrence checked at the call",
     "Recurrence whole-step modifier branching at a tie (occupancy)",
     "Recurrence whole-step modifier declared linear",
+    "Recurrence modifier with Bool and Int fields beside floats",
+    "Recurrence user copy of the hazard depletion",
 ]
 
 """
