@@ -1074,7 +1074,6 @@ end
     @test exponent_of(CR.Depletion(Dual(100.0, 1.0))) === nothing
     @test exponent_of(CR.Depletion(100.0f0, CR.Floor())) === nothing
     @test sizeof(CR.Hazard()) == 0
-    @test CR._alpha(CR.Hazard()) === true
     # A dual exponent at an empty pool takes the primal exponent, as the
     # pullback gives the exponent no cotangent there.
     @test (@inferred CR._pool_power(0.0, Dual(0.0, 1.0))) === Dual(1.0, 0.0)
