@@ -31,21 +31,27 @@ pages = [
         "Overview" => "getting-started/index.md",
         "FAQ" => "getting-started/faq.md",
         "Three towns, step by step" => "getting-started/three-towns.md",
-        "Reporting triangle, case reproduction number and descendants" => "getting-started/three-towns-forward.md",
         "Time units" => "getting-started/time-units.md",
-        "Tutorials" => [
-            "Overview" => "getting-started/tutorial-index.md",
+        "Transmission" => [
             "Renewal then delay" => "getting-started/tutorials/renewal-then-delay.md",
             "Imported cases" => "getting-started/tutorials/imported-cases.md",
-            "Forecasting" => "getting-started/tutorials/forecasting.md",
             "Reproduction number from a run" => "getting-started/tutorials/reproduction-number.md",
             "Latent processes driving the reproduction number" => "getting-started/tutorials/latent-processes.md",
+            "Branching processes" => "getting-started/tutorials/transform.md",
+        ],
+        "Populations and places" => [
             "Vaccination" => "getting-started/tutorials/vaccination.md",
             "Spatial models" => "getting-started/tutorials/spatial-strata.md",
-            "Branching processes" => "getting-started/tutorials/transform.md",
+        ],
+        "Delays and reporting" => [
+            "Reporting triangle, case reproduction number and descendants" => "getting-started/tutorials/three-towns-forward.md",
             "Clinical outcomes" => "getting-started/tutorials/clinical-outcomes.md",
             "Time-varying delays and kernels" => "getting-started/tutorials/time-varying-delays.md",
             "Occupancy and capacity" => "getting-started/tutorials/occupancy.md",
+        ],
+        "Forecasting and fitting" => [
+            "Forecasting" => "getting-started/tutorials/forecasting.md",
+            "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
         ],
     ],
     "API reference" => [
@@ -72,17 +78,15 @@ pages = [
         "AD comparison" =>
             "benchmarks/ad-comparison.md",
     ],
-    "Performance summary" => "performance/summary.md",
-    "Fitting" => [
-        "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
-    ],
+    "Performance" => "performance/index.md",
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" => "explanation/adjoints-and-backends.md",
+        "Gradient rules, AD backends, executors and GPU arrays" => "explanation/adjoints-and-backends.md",
     ],
+    "References" => "references.md",
     "Development" => [
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",

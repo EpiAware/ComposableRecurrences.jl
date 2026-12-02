@@ -1,9 +1,14 @@
-# # [Branching processes](@id tutorial-branching)
+# # [Expected cases and the probability of extinction of a branching process](@id tutorial-branching)
 #
 # ## Introduction
 #
-# A branching process follows the offspring of each case, and its expectations, such as the mean cases by type or the probability of extinction, are recurrences.
-# The operators compute these expectations; they do not simulate chains.
+# A branching process follows the offspring of each case.
+# Its expectations are recurrences, and this tutorial computes four of them without simulating chains:
+#
+# - the mean cases of each type by generation, and the reproduction number as a spectral radius;
+# - the reproduction number under isolation, with a delay to isolation that is shared or set by type;
+# - the mean cases under contact tracing, with traced and untraced cases as two types;
+# - the probability of extinction by generation, with its derivative.
 
 # ## Packages used
 
@@ -15,12 +20,27 @@ using LinearAlgebra
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
+## Lines of the named series against `x`, one colour a series, on a log
+## scale, leaving out values that are not positive.
+function plot_mean_cases(x, series::Pair...; xlabel, legend = "")
+    table = stack(
+        DataFrame(xlabel => collect(x), series...), Not(xlabel);
+        variable_name = :series
+    )
+    table = table[table.value .> 0, :]
+    layers = data(table) * mapping(xlabel, :value, color = :series => legend) *
+        visual(Lines, linewidth = 2)
+    return draw(
+        layers; axis = (ylabel = "Mean cases (log scale)", yscale = log10)
+    )
+end
+
 gi = [0.1, 0.3, 0.3, 0.2, 0.1]
 nothing #hide
 
 # ## A multi-type process
 #
-# With a unit kernel each step is one generation:
+# With a kernel of one weight of 1 on lag 1, each step of a [`Recurrence`](@ref) is one generation:
 #
 # ```math
 # I_n = K \, I_{n-1},
@@ -29,26 +49,25 @@ nothing #hide
 # where ``I_n`` holds the mean cases of each type in generation ``n``.
 # The coupling ``K`` is the mean offspring matrix.
 # Its entry ``K_{ij}`` is the mean number of type ``i`` cases that one type ``j`` case causes.
-# The kernel is ``k_1 = 1`` and the gain is ``\gamma_n = 1``.
-# Growth per generation converges to the spectral radius of ``K``, the reproduction number.
+# The gain is 1.
+# The growth per generation tends to the spectral radius of ``K``, which is the reproduction number.
+# The history is one case of type 1 in generation 0.
 
 K = [1.2 0.4; 0.3 0.6]
-by_generation = Recurrence([1.0]; coupling = K)(1.0; history = [1.0; 0.0;;], stop = 30)
+first_case = [1.0; 0.0;;]
+branching = Recurrence([1.0]; coupling = K)
+by_generation = branching(1.0; history = first_case, stop = 30)
 growth = norm(by_generation[:, end]) / norm(by_generation[:, end - 1])
 radius = maximum(abs, eigvals(K))
+round.((growth, radius); digits = 4)
 
-@chain DataFrame(
-    "generation" => 0:30, "Type 1" => [1.0; by_generation[1, :]], "Type 2" => [0.0; by_generation[2, :]]
-) begin
-    stack(Not(:generation); variable_name = :type, value_name = :cases)
-    @subset(:cases .> 0)
-    data(_) * mapping(:generation, :cases, color = :type) * visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Generation", ylabel = "Mean cases (log scale)", yscale = log10))
-end
-
-# After a few generations both types grow at the same rate, in a fixed ratio.
-# By generation 30 the growth per generation is 1.3583, the spectral radius of ``K`` to four decimal places.
+# In generation 30 the growth per generation equals the spectral radius of ``K``, 1.3583, to four decimal places.
 # The ratio of type 1 to type 2 cases is then 2.53.
+
+plot_mean_cases(
+    0:30, "Type 1" => [1.0; by_generation[1, :]],
+    "Type 2" => [0.0; by_generation[2, :]]; xlabel = "Generation"
+)
 
 # ## [Isolation as a thinned kernel](@id tutorial-isolation-thinning)
 #
@@ -64,32 +83,43 @@ end
 # The probability that a case is isolated by lag ``l`` is ``F_{D,l}``, `F_D` in the code.
 # The thinned kernel ``g_l (1 - p \, b \, F_{D,l})`` is `gi_isolated`.
 # Here ``p = 0.8``, ``b = 0.9`` and ``R = 1.6``.
-# This assumes the generation interval is independent of the time to isolation.
+# The model assumes that the generation interval is independent of the time to isolation.
+
+## The generation interval `gi` thinned by isolating a share `p` of cases,
+## which blocks a share `b` of transmission after isolation, where `F` is
+## the probability of isolation by each lag.
+thinned(gi, p, b, F) = gi .* (1 .- p * b .* F)
 
 p, b = 0.8, 0.9
 F_D = [0.1, 0.4, 0.7, 0.9, 1.0]
-gi_isolated = gi .* (1 .- p * b .* F_D)
+gi_isolated = thinned(gi, p, b, F_D)
 R0 = 1.6
 R_iso = R0 * sum(gi_isolated)
 
-@chain DataFrame("lag" => eachindex(gi), "No isolation" => gi, "Isolation" => gi_isolated) begin
-    stack(Not(:lag); variable_name = :kernel, value_name = :weight)
-    data(_) * mapping(:lag, :weight, color = :kernel, dodge = :kernel) * visual(BarPlot)
-    draw(_; axis = (xlabel = "Lag (days)", ylabel = "Generation interval weight"))
-end
+kernels = stack(
+    DataFrame(
+        "lag" => eachindex(gi), "No isolation" => gi,
+        "Isolation" => gi_isolated
+    ),
+    Not(:lag); variable_name = :kernel
+)
+draw(
+    data(kernels) *
+        mapping(:lag, :value, color = :kernel => "", dodge = :kernel) *
+        visual(BarPlot);
+    axis = (xlabel = "Lag (days)", ylabel = "Generation interval weight")
+)
 
-# Isolation thins the later lags most.
-# It brings the reproduction number from 1.6 to 0.886, below one.
-# The mean offspring with and without isolation match seeded branching-process simulations from [EpiBranch.jl](https://github.com/epiforecasts/EpiBranch.jl); the [isolation use case](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/usecases/expectation.jl) checks them.
+# The reproduction number falls from 1.6 to 0.886.
+# The weight on lag 5 falls by 72% and that on lag 1 by 7%.
+# The mean offspring with and without isolation agree with branching-process simulations from [EpiBranch.jl](https://github.com/epiforecasts/EpiBranch.jl), which the [isolation use case](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/usecases/expectation.jl) of the tests checks.
 #
 # ## Isolation delay by type
 #
-# The delay to isolation can depend on a case's state.
-# Once a household's first case is found, later cases in it are found sooner.
-# In expectation each infector type gets its own thinned kernel, a [`PerStratum`](@ref) kernel.
-# Type 1 is a household's first case and type 2 a later case.
-# The next-generation matrix scales each column of the coupling by its type's kernel sum.
-# Its spectral radius is the reproduction number:
+# In this model the delay to isolation depends on the type of the case.
+# Type 1 is the first case of a household and type 2 a later case, which is isolated sooner.
+# Each infector type has its own thinned kernel, the rows of a [`PerStratum`](@ref) kernel.
+# The next-generation matrix scales each column of the coupling by the sum of the kernel of its type, and its spectral radius is the reproduction number:
 #
 # ```math
 # I_{t,i} = \gamma_t \sum_{j} K_{ij} \sum_{l} k_{j,l} \, I_{t-l,j}, \qquad
@@ -102,30 +132,27 @@ end
 # The next-generation matrix ``\mathcal{K}`` is `ngm_house`.
 
 F_fast = [0.3, 0.7, 0.9, 1.0, 1.0]
-W_house = permutedims([gi_isolated gi .* (1 .- p * b .* F_fast)])
+W_house = permutedims([gi_isolated thinned(gi, p, b, F_fast)])
 K_house = [0.6 0.3; 0.6 0.5]
+seed = [10.0; 0.0;;]
 house_model = Recurrence(PerStratum(W_house); coupling = K_house)
-house = house_model(R0; history = [10.0; 0.0;;], stop = 60)
+house = house_model(R0; history = seed, stop = 60)
 ngm_house = R0 * K_house * Diagonal(vec(sum(W_house; dims = 2)))
 R_house = maximum(abs, eigvals(ngm_house))
 
-@chain DataFrame(
-    "day" => 1:60, "First case" => house[1, :], "Later case" => house[2, :]
-) begin
-    stack(Not(:day); variable_name = :type, value_name = :cases)
-    data(_) * mapping(:day, :cases, color = :type) * visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Mean cases (log scale)", yscale = log10))
-end
+plot_mean_cases(
+    1:60, "First case" => house[1, :], "Later case" => house[2, :];
+    xlabel = "Day"
+)
 
 # The reproduction number, the spectral radius of ``\mathcal{K}``, is 0.773.
-# From 10 seed cases the mean number of cases of both types falls towards zero, to 0.014 in total on day 60.
+# From 10 cases of type 1 on the day before day 1, the mean number of cases of both types is 0.014 in total on day 60.
 #
 # ## Contact tracing as two types
 #
 # Traced and untraced cases are two types.
-# A share ``\psi`` of each case's contacts is traced, and traced cases use the thinned kernel.
-# A [`Pairwise`](@ref) kernel gives each pair of types its interval.
-# Rows are the infectee type and columns the infector type:
+# A share ``\psi`` of the contacts of each case is traced, and traced cases transmit by the thinned kernel.
+# A [`Pairwise`](@ref) kernel holds the interval of each pair of types, with a row for each infectee type and a column for each infector type:
 #
 # ```math
 # A_{1j,l} = (1 - \psi) \, g^{(j)}_l, \qquad A_{2j,l} = \psi \, g^{(j)}_l, \qquad
@@ -136,39 +163,42 @@ end
 # The kernel ``A_{ij,l}`` is the `Pairwise` weight on lag ``l`` from infector type ``j`` to infectee type ``i``.
 # The full kernel ``g^{(1)}`` is `gi` and the thinned one ``g^{(2)}`` is `gi_isolated`.
 # The gain is ``\gamma_t = 1.6``.
-# This is an approximation: tracing correlates an infector's and infectee's isolation times.
+# The model is an approximation, as tracing correlates the isolation times of an infector and an infectee, which two types do not represent.
 
-function traced_outbreak(ψ)
-    A_trace = zeros(2, 2, length(gi))
-    for (col, g) in enumerate([gi, gi_isolated])
-        A_trace[1, col, :] = (1 - ψ) .* g
-        A_trace[2, col, :] = ψ .* g
+## Mean cases by day, summed over types, when a share `ψ` of contacts is
+## traced: untraced cases transmit by `g_untraced` and traced cases by
+## `g_traced`.
+function traced_cases(ψ, g_untraced, g_traced, R, seed; stop)
+    A = zeros(2, 2, length(g_untraced))
+    for (infector, g) in enumerate([g_untraced, g_traced])
+        A[1, infector, :] = (1 - ψ) .* g
+        A[2, infector, :] = ψ .* g
     end
-    return Recurrence(Pairwise(A_trace))(R0; history = [10.0; 0.0;;], stop = 60)
-end
-@chain [0.0, 0.5, 0.9] begin
-    map(ψ -> DataFrame(day = 1:60, ψ = string(ψ), cases = vec(sum(traced_outbreak(ψ); dims = 1))), _)
-    reduce(vcat, _)
-    data(_) * mapping(:day, :cases, color = :ψ => "Traced share") * visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Cases (log scale)", yscale = log10))
+    cases = Recurrence(Pairwise(A))(R; history = seed, stop)
+    return vec(sum(cases; dims = 1))
 end
 
-# On day 60 there are 90 252 cases with no tracing, 590 with half traced and 2.3 with 90% traced.
-# With 90% traced the outbreak declines.
+traced = [
+    string(ψ) => traced_cases(ψ, gi, gi_isolated, R0, seed; stop = 60)
+        for ψ in [0.0, 0.5, 0.9]
+]
+plot_mean_cases(1:60, traced...; xlabel = "Day", legend = "Traced share")
+
+# On day 60 the mean number of cases is 90 252 with no tracing, 590 with half of contacts traced and 2.3 with 90% traced.
 
 # ## Extinction by generation
 #
-# A branching process from one case dies out by generation ``n`` with probability ``q_n``.
-# Offspring are negative binomial (Lloyd-Smith et al. 2005), with mean ``R`` and dispersion ``\kappa``:
+# A branching process that starts from one case is extinct by generation ``n`` with probability ``q_n``.
+# With a negative binomial offspring distribution of mean ``R`` and dispersion ``\kappa`` [LloydSmith2005](@cite),
 #
 # ```math
 # q_n = G(q_{n-1}), \qquad q_0 = 0, \qquad
 # G(s) = \left(1 + \frac{R}{\kappa} (1 - s)\right)^{-\kappa}.
 # ```
 #
-# Here ``G`` is the offspring probability generating function.
-# The recurrence has the unit kernel `[1.0]` and no gain, so the value entering the modifiers is ``q_{n-1}``.
-# Its one modifier ``M_1`` is a [`Transform`](@ref ComposableRecurrences.Transform) that applies ``G`` with parameters ``\theta = (R, \kappa)``.
+# where ``G`` is the probability generating function of the offspring distribution.
+# The recurrence has the kernel `[1.0]` and no gain, so the value that enters the modifiers is ``q_{n-1}``.
+# Its one modifier is a [`Transform`](@ref ComposableRecurrences.Transform) that applies ``G`` with parameters ``\theta = (R, \kappa)``.
 # Here ``R = 1.5``, and the history is ``q_0 = 0``.
 #
 # ``G`` is written as a callable struct, so it can carry its partial derivatives in ``s`` and in ``\theta`` as a local rule: a [`pullback!`](@ref ComposableRecurrences.pullback!) method in the [`Local`](@ref ComposableRecurrences.Local) role.
@@ -180,10 +210,8 @@ end
 # \frac{\partial G}{\partial \kappa} = G \left(\frac{R (1 - s)}{\kappa u} - \log u\right).
 # ```
 #
-# A gradient's reverse pass uses these.
-# Without them it would evaluate ``G`` on dual numbers at every step, which costs more than the closed form.
-# Each partial derivative contains ``G`` itself, so the rule takes the step's output ``y = G(s)`` as an argument.
-# The reverse pass passes the value from the forward pass instead of recomputing the power.
+# The reverse pass of a gradient evaluates these closed forms in place of ``G`` on dual numbers.
+# Each partial derivative contains ``G``, so the rule takes the output ``y = G(s)`` of the step as an argument, and the reverse pass passes the value from the forward pass.
 
 struct OffspringPGF end
 (::OffspringPGF)(s, θ) = (1 + θ.R / θ.κ * (1 - s))^(-θ.κ)
@@ -195,46 +223,57 @@ function ComposableRecurrences.pullback!(
     ∂κ = y * (θ.R * (1 - s) / (θ.κ * u) - log(u))
     return θ.R * y / u, (; R = ∂R, κ = ∂κ)
 end
+
+## The probability of extinction by each of generations 1 to `n`, for
+## offspring parameters `θ = (; R, κ)`.
 function extinction(θ, n)
     m = Transform(OffspringPGF(), θ)
     return Recurrence([1.0]; modifiers = (m,))(; history = [0.0], stop = n)
 end
 
-generations = 30
-@chain [0.1, 0.5, 1.0, 10.0] begin
-    map(_) do κ
-        q = extinction((; R = 1.5, κ), generations)
-        DataFrame(generation = 1:generations, κ = "κ = $κ", q = q)
-    end
-    reduce(vcat, _)
-    data(_) * mapping(:generation, :q, color = :κ) * visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Generation", ylabel = "Probability of extinction"))
-end
+n_generations = 30
+by_dispersion = stack(
+    DataFrame(
+        "generation" => 1:n_generations,
+        (
+            "κ = $κ" => extinction((; R = 1.5, κ), n_generations)
+                for κ in [0.1, 0.5, 1.0, 10.0]
+        )...
+    ),
+    Not(:generation); variable_name = :dispersion
+)
+draw(
+    data(by_dispersion) *
+        mapping(:generation, :value, color = :dispersion => "") *
+        visual(Lines, linewidth = 2);
+    axis = (xlabel = "Generation", ylabel = "Probability of extinction")
+)
 
-# Smaller ``\kappa`` concentrates offspring in fewer cases, so chains die out more often.
 # By generation 30 the probability of extinction is 0.93 with ``\kappa = 0.1`` and 0.46 with ``\kappa = 10``.
+# ForwardDiff gives the derivative of ``q_{30}`` with respect to ``\kappa`` from the same function:
 
-# The derivative of ``q_{30}`` with respect to ``\kappa`` comes from the same call, with ForwardDiff:
+q30(κ) = last(extinction((; R = 1.5, κ), n_generations))
+dq30_dκ = ForwardDiff.derivative(q30, 0.5)
+round(dq30_dκ; digits = 2)
 
-dq30_dκ = ForwardDiff.derivative(κ -> last(extinction((; R = 1.5, κ), generations)), 0.5)
-nothing #hide
-
-# At ``\kappa = 0.5`` it is -0.28, so a larger dispersion parameter lowers the probability of extinction.
+# The derivative at ``\kappa = 0.5`` is negative: the probability of extinction falls as ``\kappa`` rises.
 
 # ## Performance
 #
-# Each bar times extinction by generation for five mixing types with a 20-lag generation interval over 200 steps, against a preallocated hand-written loop.
+# The timed model is extinction by generation for five types that mix, with a generation interval of 20 lags, over 200 steps.
+# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
 include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
 performance_plot("transform")
 
 # ## References
 #
-# - Lloyd-Smith, Schreiber, Kopp and Getz (2005), "Superspreading and the
-#   effect of individual variation on disease emergence", Nature 438, 355-359,
-#   [10.1038/nature04153](https://doi.org/10.1038/nature04153)
-
+# ```@bibliography
+# Pages = ["transform.md"]
+# Canonical = false
+# ```
+#
 # ## Learning more
 #
-# - [API overview](@ref api-overview): a map of every operator, coupling and modifier.
-# - [Public API](@ref public-api): every public name with its docstring.
+# - [Local rules for maps](@ref extending-local-rules) describes the `Local` role that the rule of `OffspringPGF` uses.
+# - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) models isolation that starts on a set day.
