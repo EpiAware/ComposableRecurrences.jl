@@ -35,6 +35,25 @@
     @test sprint(show, x) isa String
 end
 
+@testitem "Gather: a kernel launch moves a Derived over it without reading its rows" begin
+    using ComposableRecurrences, KernelAbstractions, Adapt
+    using ComposableRecurrences: Derived, Gather
+    # An array as a kernel launch hands it on, which the host cannot read,
+    # as a `CuDeviceArray`.
+    struct NoHostRead{T, N} <: AbstractArray{T, N}
+        x::Array{T, N}
+    end
+    Base.size(a::NoHostRead) = size(a.x)
+    Base.getindex(::NoHostRead, ::Int...) = error("read on the host")
+    struct ToKernel end
+    Adapt.adapt_storage(::ToKernel, x::Array) = NoHostRead(x)
+    rows = [1, 2, 2]
+    a = Derived(*, PerStratum([0.5, 0.6, 0.7]), Gather(PerStratum([2.0, 3.0]), rows))
+    b = adapt(ToKernel(), a)
+    @test b isa Derived
+    @test b.args[2].rows isa NoHostRead && b.args[2].rows.x == rows
+end
+
 @testitem "Gather: checks" begin
     using ComposableRecurrences
     using ComposableRecurrences: Gather
