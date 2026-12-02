@@ -665,3 +665,21 @@ end
         @test agree(p̄1, p̄0)
     end
 end
+
+@testitem "Pure step: a zero partial adds nothing to a cotangent" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # Each output reads one input, so each input's cotangent is that of its
+    # own output, whatever the other's: a `NaN` or `Inf` cotangent does not
+    # reach an input its output does not read.
+    f(z) = (2 * z[1], 3 * z[2])
+    @test CR._dual_back(f, (1.0, 1.0), (NaN, 1.0)) === (NaN, 3.0)
+    @test CR._dual_back(f, (1.0, 1.0), (1.0, Inf)) === (2.0, Inf)
+    # A partial that is zero at the point, not by structure, adds nothing
+    # either.
+    g(z) = (z[1] * z[2],)
+    @test CR._dual_back(g, (0.0, 2.0), (Inf,)) === (Inf, 0.0)
+    # A `NaN` partial still shows.
+    h(z) = (NaN * z[1], z[2])
+    @test isnan(first(CR._dual_back(h, (1.0, 1.0), (1.0, 1.0))))
+end
