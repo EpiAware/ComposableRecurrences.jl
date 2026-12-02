@@ -761,9 +761,13 @@ function _split_back(b, w::NTuple{n}, y::NTuple{n}, m̄) where {n}
         j -> ȳ0[j] - ifelse(_uncovered(c[j], y[j]), ū[j], zero(ū[j])), Val(n)
     )
     if _primal_value(W) > 0
-        b̄ = sum(ntuple(j -> c̄[j] * w[j], Val(n))) / W
-        W̄ = -sum(ntuple(j -> c̄[j] * c[j], Val(n))) / W
-        w̄ = ntuple(j -> w̄q[j] + c̄[j] * b / W + W̄, Val(n))
+        # One reciprocal, of the pools alone, so that no cotangent waits on
+        # a division: each step's cotangents wait on the step before.
+        r = inv(W)
+        q = b * r
+        b̄ = sum(ntuple(j -> c̄[j] * w[j], Val(n))) * r
+        W̄ = -sum(ntuple(j -> c̄[j] * c[j], Val(n))) * r
+        w̄ = ntuple(j -> w̄q[j] + c̄[j] * q + W̄, Val(n))
     else
         b̄ = first(c̄)
         w̄ = w̄q

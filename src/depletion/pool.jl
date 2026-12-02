@@ -641,8 +641,6 @@ end
 _blocks(m::_Pointwise) = nothing
 ismodifier(::Depletion) = true
 _blocks(m::Depletion) = Val(blocks(m))
-# One value per group runs in the series step.
-_group_series(m::Depletion) = _one_value(_blocks(m))
 
 # The groups of `S` strata.
 _pool_groups(m::Depletion, S) = _pool_groups(_blocks(m), S)

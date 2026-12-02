@@ -756,4 +756,65 @@ function zone_share_renewal_with_state(
     )
 end
 
+# The in-care census, at commit ce75445b.
+# src/models/observations.jl L2091-L2096 and L2102-L2152
+function incare_census(
+        demand::AbstractVector, O_bvd::AbstractVector,
+        O_conf_raw::AbstractVector, κ::Real, offset::AbstractVector
+    )
+    return _incare_census(Val(false), demand, O_bvd, O_conf_raw, κ, offset)
+end
+
+## Branch flags of the census, one bit per `clamp`/`max` side. `clamp`
+## returns its argument on a tie with either bound, and `max` passes a tie to
+## its second argument, the zero floor.
+const _CEN_CONF_X = 0x01
+const _CEN_CONF_HI = 0x02
+const _CEN_UNCONF = 0x04
+const _CEN_SUSP = 0x08
+
+## The forward pass of `incare_census`. With `Val(true)` it also returns the
+## un-offset suspect stock and the branch flags for each day, which the
+## Mooncake rule in `src/mooncake_rules.jl` reads.
+function _incare_census(
+        ::Val{record}, demand, O_bvd, O_conf_raw, κ, offset
+    ) where {record}
+    n = length(demand)
+    T = promote_type(
+        eltype(demand), eltype(O_bvd), eltype(O_conf_raw), typeof(κ),
+        eltype(offset)
+    )
+    confirmed = Vector{T}(undef, n)
+    suspect = Vector{T}(undef, n)
+    abscond = Vector{T}(undef, n)
+    total = Vector{T}(undef, n)
+    unconf = record ? Vector{T}(undef, n) : nothing
+    flags = record ? Vector{UInt8}(undef, n) : nothing
+    z = zero(T)
+    susp_prev = z
+    @inbounds for t in 1:n
+        x = O_conf_raw[t]
+        hi = O_bvd[t]
+        c = clamp(x, z, hi)
+        x_u = demand[t] - c
+        u = max(x_u, z)
+        tot = demand[t] + offset[t]
+        x_s = tot - c
+        confirmed[t] = c
+        suspect[t] = max(x_s, z)
+        abscond[t] = t == 1 ? z : κ * susp_prev
+        total[t] = tot
+        if record
+            f = x > hi ? _CEN_CONF_HI : (x < z ? 0x00 : _CEN_CONF_X)
+            x_u > z && (f |= _CEN_UNCONF)
+            x_s > z && (f |= _CEN_SUSP)
+            unconf[t] = u
+            flags[t] = f
+        end
+        susp_prev = u
+    end
+    y = (; confirmed, suspect, abscond, total)
+    return record ? (y, unconf, flags) : y
+end
+
 end
