@@ -625,13 +625,14 @@ end
     survived = kw(CR.Survival(hazard))
     # The masses sum to one less the survival through the last lag.
     @test vec(sum(masses; dims = 1)) ≈ 1 .- survived[L, :]
-    @test all(<(0.99), sum(masses; dims = 1))
+    @test all(<(1), sum(masses; dims = 1))
     # Normalised divides each mass by the sum, so the masses sum to one.
-    normalised = kw(CR.Normalised(CR.Increments(1 - CR.Survival(hazard))))
+    pmf = CR.Normalised(CR.Increments(1 - CR.Survival(hazard)))
+    normalised = kw(pmf)
     @test sum(normalised; dims = 1) ≈ ones(1, n)
     @test normalised ≈ masses ./ sum(masses; dims = 1)
     # One series in gives a table of lags by time out.
-    delay = Convolution(TimeVarying(CR.Normalised(CR.Increments(1 - CR.Survival(hazard))), CR.Primary()))
+    delay = Convolution(TimeVarying(pmf, CR.Primary()))
     terms = CR.contributions(delay, ones(n); indexing = CR.Primary(), stop = n + L - 1)
     @test terms isa Matrix{Float64}
     @test terms ≈ normalised

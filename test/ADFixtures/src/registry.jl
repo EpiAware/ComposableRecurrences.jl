@@ -678,15 +678,13 @@ function _triangle_by_input(w, θ)
     return sum(WTI .* Y)
 end
 
-# An observed table cut at a report day (`table_cut`): the entries of a
-# table by input time that arrive by the day, as the terms of
-# `triangle_by_input` are, for strata and for one series. It calls the
-# table's own method, which takes no route.
+# An observed table cut at a report day (`table_cut`), for strata and for
+# one series. The table's method takes no operator, so `w` is not used.
 function _table_cut(w, θ)
     K = exp.(reshape(θ, S, L, T))
     Y = ComposableRecurrences.contributions(K; stop = T - 2)
     Y1 = ComposableRecurrences.contributions(K[1, :, :]; stop = T - 2)
-    return sum(WTI .* Y) + sum(WTI[1, :, :] .* Y1 .^ 2)
+    return sum(WTI .* Y) + sum(WTI[1, :, :] .* Y1)
 end
 
 # A recurrence run backwards in time (`reverse`) from its outputs after the
