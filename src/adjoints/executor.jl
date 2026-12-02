@@ -344,8 +344,17 @@ const EXECUTOR = ScopedValue{Executor}(Serial())
 
 The fewest strata at which a loop of a traced call runs as one kernel.
 
-A traced call runs each step's loop over `S` strata as one kernel when `S`
-is at least this, so its program does not grow with the strata.
+A traced call runs each step's loop over ``S`` strata as
+
+```math
+\begin{cases}
+\text{one kernel}, & S \ge S_{\min}, \\
+S \text{ blocks written out}, & S < S_{\min},
+\end{cases}
+```
+
+where ``S_{\min}`` is this setting.
+As one kernel its program does not grow with the strata.
 A shorter loop is written out, one block a stratum.
 Its program grows with `S`, but on the CPU its forward pass runs faster
 than a kernel launch each step.
