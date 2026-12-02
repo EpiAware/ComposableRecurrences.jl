@@ -321,6 +321,12 @@ end
         st = r(R; history = h, record = CR.Resume()).state
         stc = rc(R; history = h, record = CR.Resume()).state
         @test all(map(≈, st.states, stc.states))
+        # A plain call of one group fills a strata × time buffer that becomes
+        # the output; the rule's forward run keeps a time × strata one. The
+        # two agree exactly.
+        @test r(R; history = h) == first(CR._run_forward(r, recargs(R, nothing, h)...))
+        @test CR._strata_major(Float64, CR.Serial(), r, R, nothing, h, nothing, 3, S) ==
+            (G == 1)
         @test pullback_matches(r, recargs(R, nothing, h)...)
         @test pullback_matches(r, recargs(R, 0.2, h; start = 3)...)
         with(CR.EXECUTOR => CR.Threaded(; min_work = 0, ntasks = 2)) do
