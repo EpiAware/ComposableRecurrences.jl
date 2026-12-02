@@ -6,7 +6,7 @@ comparison table of the particle filtering page's pull request.
 Run each from this folder, one at a time, on one thread:
 
 ```sh
-julia --project=. -e 'using Pkg; Pkg.develop(path = "../.."); Pkg.instantiate()'
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. -t1 timing.jl                # one filter pass, three forms
 K=200 julia --project=. -t1 agreement.jl       # log likelihood over seeds,
                                                # ForwardDiff, JLArrays
