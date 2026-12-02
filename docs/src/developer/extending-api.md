@@ -15,6 +15,7 @@ A modifier that acts on each stratum, or each group of strata, is defined by up 
 
 A modifier keeps state unless it is declared [`isstateless`](@ref ComposableRecurrences.isstateless) or its [`blocks`](@ref ComposableRecurrences.blocks) has no state entries.
 A call that needs a missing `init` or `trace` is an `ArgumentError`.
+[`ismodifier(m)`](@ref ComposableRecurrences.ismodifier) is `true` for a built-in modifier and for any type with a `step`, so code that takes modifiers accepts a new type without listing types.
 
 The parameters `θ` are a named tuple of the modifier's fields, each parameter read at the stratum, or group, and time.
 The method `init` gets `θ` read at the call's first time, its `start`, and the stratum's history as a vector.
