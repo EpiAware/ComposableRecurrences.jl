@@ -177,6 +177,46 @@ end
     end
 end
 
+# The census case's `handrule` arm is the backend's own Mooncake rule, and
+# its package arm a pure step the rule differentiates with a dual pass. The
+# raw confirmed stock crosses both bounds of its clamp without meeting
+# either, so every arm takes the same side each day.
+@testitem "The census case's arms agree on each side of the clamp" tags = [:ad, :mooncake_forward, :handrules] begin
+    using ADFixtures: MatrixCases as MC
+    using ADTypes: AutoMooncake
+    import DifferentiationInterface as DI
+    import ForwardDiff, Mooncake
+
+    R = MC.BVDRef
+    V = Vector{Float64}
+    sig = Tuple{typeof(R.incare_census), V, V, V, Float64, V}
+    @test Mooncake.is_primitive(
+        Mooncake.DefaultCtx, Mooncake.ReverseMode, sig, Base.get_world_counter()
+    )
+    backend = AutoMooncake(; config = nothing)
+    c = only(x for x in MC.CASES if x.name == "bvd_census")
+    for T in (200, 400)
+        z = MC.Size(; T, L = 1)
+        loop, θ = MC.build(c, z, "loop")
+        demand, O_bvd, raw, κ, offset = MC._split_blocks(θ, MC._census_blocks(T))
+        _, _, flags = R._incare_census(
+            Val(true), demand, O_bvd, raw, κ[1], offset
+        )
+        sides = R._CEN_CONF_X | R._CEN_CONF_HI
+        @test any(f -> f & sides == R._CEN_CONF_X, flags)
+        @test any(f -> f & sides == R._CEN_CONF_HI, flags)
+        @test any(f -> f & sides == 0x00, flags)
+        ref = ForwardDiff.gradient(loop, θ)
+        for arm in ("rule", "NoAdjoint", "handrule")
+            f, θarm = MC.build(c, z, arm)
+            @test θarm == θ
+            @test f(θ) ≈ loop(θ)
+            prep = DI.prepare_gradient(f, backend, copy(θ))
+            @test DI.gradient(f, prep, backend, θ) ≈ ref rtol = 1.0e-8
+        end
+    end
+end
+
 @testitem "The window-weights and window-reports cases' arms agree at the backend's sizes" tags = [:ad, :mooncake_forward, :handrules] begin
     using ADFixtures: MatrixCases as MC
     using ADTypes: AutoMooncake
