@@ -268,7 +268,7 @@ round(dq30_dκ; digits = 2)
 # The timed model is extinction by generation for five types that mix, with a generation interval of 20 lags, over 200 steps.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("transform")
 
 # ## References
