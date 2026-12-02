@@ -23,8 +23,14 @@
         end
         return dir
     end
+    # A user's shell has no test sandbox: the load path and project that
+    # the test runner sets would hide the standard libraries from the child.
     function script(args...)
-        return read(`$(Base.julia_cmd()) --startup-file=no $args`, String)
+        env = filter(
+            p -> !(first(p) in ("JULIA_LOAD_PATH", "JULIA_PROJECT")), ENV
+        )
+        cmd = `$(Base.julia_cmd()) --startup-file=no $args`
+        return read(setenv(cmd, env), String)
     end
 end
 
