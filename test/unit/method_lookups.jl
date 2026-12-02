@@ -76,8 +76,9 @@ end
     CR.trace(::Moved, θ, v, s, v′, s′) = s′
     m = Moved(0.3)
     r̄ = (0.7,)
+    v, s = (1.0, 2.0), (0.5,)
     v̄, s̄, v̄′, s̄′ = CR._unit_trace_back(
-        nothing, m, r̄, (1.0, 2.0), (0.5,), 1, 1
+        nothing, m, r̄, v, s, CR.step(m, (; a = 0.3), v, s)..., 1, 1
     )
     @test v̄ == (0.0, 0.0)
     @test s̄ == (0.0,)
@@ -90,7 +91,7 @@ end
     CR.step(::Kept, θ, v, s) = (θ.a * v, s + v)
     CR.init(::Kept, θ, history) = 0
     CR.trace(::Kept, θ, v, s, v′, s′) = (s′,)
-    @test CR._unit_trace_back(nothing, Kept(0.3), r̄, 1.0, 0.5, 1, 1) ==
+    @test CR._unit_trace_back(nothing, Kept(0.3), r̄, 1.0, 0.5, 0.3, 1.5, 1, 1) ==
         (0.0, 0.0, 0.0, 0.7)
     # Through a call: the gradient of a loss on the trace.
     function loss(a)

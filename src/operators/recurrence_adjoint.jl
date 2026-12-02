@@ -47,7 +47,8 @@ function pullback!(grads, w::_WithTrace, ::Run, c)
     inner = (; piece = cotangent(grads.piece, :op), y = ȳ, args = grads.args)
     quiet = _zero_trace(Q̄)
     _zero_trace(T̄s) && quiet && return pullback!(inner, w.op, Run(), c)
-    rec = _zero_trace(T̄s) ? c.rec : _traced_records(c.rec, T̄s, c.S)
+    rec = _zero_trace(T̄s) ? c.rec :
+        _traced_records(c.rec, T̄s, c.states, c.S)
     pr = quiet ? c.pr : merge(c.pr, (; Q̄ = _strata_rows(Q̄)))
     return pullback!(inner, w.op, Run(), _with_fields(c, (; rec, pr)))
 end
@@ -457,7 +458,9 @@ end
 function _series_stage_back!(::Val{true}, m, m̄, rec, s̄, v̄, τ, t, k, y)
     R = first(rec)
     vk, sk = R.V[k, t], _state_at(R.S, k, t)
-    v̄, s̄k, a, b = _trace_out(R, m, m̄, v̄, s̄[k], vk, sk, τ, t, k)
+    v̄, s̄k, a, b = _trace_out(
+        R, m, m̄, v̄, s̄[k], vk, sk, τ, t, k, Base.tail(rec), y
+    )
     g = _with_output(
         Val(_wants_output(m)), (; piece = m̄, v = v̄, s = s̄k), Base.tail(rec), y,
         t, k
@@ -747,7 +750,7 @@ function _stages_back!(ms::Tuple, m̄s, rec, s̄s, bufs, v̄, τ, t, y)
     )
     R, m, m̄, s̄ = first(rec), first(ms), first(m̄s), first(s̄s)
     v, s = view(R.V, :, t), _states_at(R.S, t)
-    _trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t)
+    _trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t, Base.tail(rec), y)
     g = _with_output(
         Val(_wants_output(m)), _step_grads(m̄, v̄, s̄, R.A, first(bufs), t),
         Base.tail(rec), y, t, :
