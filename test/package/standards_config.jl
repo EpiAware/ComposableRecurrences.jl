@@ -33,7 +33,6 @@ const PENDING_SENTENCE_LENGTH = ()
 const PENDING_CODE_LENGTH = (
     "README.md",
     "docs/src/developer/testing.md",
-    "docs/src/explanation/adjoints-and-backends.md",
     "docs/src/getting-started/three-towns.md",
     "docs/src/getting-started/time-units.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
