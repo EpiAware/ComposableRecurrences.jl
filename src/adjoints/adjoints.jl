@@ -52,8 +52,11 @@ struct NoAdjoint{O}
     op::O
 end
 
-# `route` is the operator itself or its `NoAdjoint`; an operator with a
-# keyword call adds an `_invoke` method that builds the positional arguments.
+@doc raw"""
+Call the operator `op` on `args` by `route`, which is `op` itself or its
+`NoAdjoint`; an operator with a keyword call adds a method that builds the
+positional arguments.
+"""
 _invoke(op::AbstractOperator, route, args...) = adjoint_call(route, args...)
 # Inlined so that a backend that differentiates the call builds no shadow of
 # the keywords.
@@ -67,12 +70,17 @@ function forward(n::NoAdjoint, ::Run, args...; kwargs...)
     return forward(n.op, Run(), args...; kwargs...)
 end
 
-# `op` with the routing of `route`: wrapped in `NoAdjoint` if `route` is.
+@doc raw"""
+Return `op` with the routing of `route`: wrapped in `NoAdjoint` if `route` is.
+"""
 _reroute(route, op) = op
 _reroute(::NoAdjoint, op) = NoAdjoint(op)
 
 # Counts the analytic reverse passes, so tests can prove one ran.
 const _PULLBACK_CALLS = Threads.Atomic{Int}(0)
+@doc raw"""
+Count one analytic reverse pass in `_PULLBACK_CALLS`.
+"""
 _count_pullback() = (Threads.atomic_add!(_PULLBACK_CALLS, 1); nothing)
 
 # == Whether a part has its own adjoint ==
@@ -129,8 +137,11 @@ true
 """
 uses_adjoint(piece, role) = _has_pullback(piece, role)
 
-# A `pullback!` method with untyped cotangents and arguments fits every call.
 # `Core._hasmethod` folds at compile time, and a new method invalidates it.
+@doc raw"""
+Return whether `piece` has a rule in `role`: a `pullback!` method with
+untyped cotangents and arguments, which fits every call.
+"""
 _has_pullback(piece, role) = false
 function _has_pullback(x, ::Run)
     return Core._hasmethod(Tuple{typeof(pullback!), Any, typeof(x), Run, Any})
@@ -160,6 +171,10 @@ function adjoint_call(n::NoAdjoint, args::Vararg{Any, N}) where {N}
     _hooked(n, args...) && _plain_hook(n, args...)
     return _plain(n.op, args...)
 end
+@doc raw"""
+Return the route of the call of `op` on `args`: `Val(:rule)`, `Val(:dense)`
+for the rule on dense copies of lazy arrays, or `Val(:plain)`.
+"""
 function _route_val(op, args::Vararg{Any, N}) where {N}
     _type_adjoint(op) || return Val(:plain)
     (_gate(op, args...) || _device_gate(op, args...)) && return Val(:rule)
@@ -168,17 +183,28 @@ end
 
 # The GPUArrays extension says which arrays live on a device
 # (`_on_gpu`). Each part folds from the types, so the route stays a constant.
+@doc raw"""
+Return whether the call of `op` on `args` takes the device rule: `op` runs
+its reverse pass on a device, an argument lives on one, and its floats are
+IEEE floats.
+"""
 function _device_gate(op, args...)
     return _device_ready(op) && _any_on_gpu(args...) &&
         param_eltype((op, args)) <: _IEEEFloat
 end
+@doc raw"""
+Return whether any of the arguments lives on a GPU.
+"""
 _any_on_gpu() = false
 _any_on_gpu(x, rest...) = _on_gpu(x) || _any_on_gpu(rest...)
-# Whether `x` lives on a GPU; the GPUArrays extension says so for its
-# arrays.
+@doc raw"""
+Return whether `x` lives on a GPU; an extension adds methods for its arrays.
+"""
 _on_gpu(x) = false
-# Whether operator `op`'s reverse pass runs on a device; each operator file
-# says so for the operators it can.
+@doc raw"""
+Return whether operator `op`'s reverse pass runs on a device; each operator
+file adds methods for the operators it can.
+"""
 _device_ready(op) = false
 # A ragged kernel is one flat vector and its column offsets on a device, so
 # it takes the device rule as a dense kernel does. Change-point kernels are
@@ -187,7 +213,14 @@ const _DeviceKernel = Union{
     AbstractVector, PerStratum,
     TimeVarying{<:Any, <:Union{AbstractMatrix, PerStratum, _Ragged}},
 }
+@doc raw"""
+Return whether operator `op` uses its adjoint in `Run()`.
+"""
 _type_adjoint(op) = uses_adjoint(op, Run())
+@doc raw"""
+Call `op` on `args` by the route in the `Val`: plain AD, the rule, or the
+rule on dense copies of lazy arrays.
+"""
 _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(op, args...)
 _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
 # The rule reads a range or a lazy wrapper as the `Array` of its values. The
@@ -196,10 +229,20 @@ function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
     return _ad(_dense(op, args...)...)
 end
 
-# An operator with a keyword `forward` adds methods for its positional form.
+@doc raw"""
+Return the `forward` of `op` in `Run()` on positional `args`; an operator
+with a keyword `forward` adds a method for its positional form.
+"""
 _run_forward(op, args...) = forward(op, Run(), args...)
+@doc raw"""
+Run the `pullback!` of `op` in `Run()` from `cache` into `grads`; an operator
+with a keyword `forward` adds a method for its positional form.
+"""
 _run_pullback!(grads, op, cache) = pullback!(grads, op, Run(), cache)
 
+@doc raw"""
+Return the output of `op` on `args`, without its cache.
+"""
 _primal(op, args...) = first(_run_forward(op, args...))
 
 # == Leaves for the rule ==
@@ -212,8 +255,10 @@ function (::_ADLeaves{X})(leaves::Vararg{Any, N}) where {X, N}
     return _primal(_rebuild_leaves(X, leaves)...)
 end
 
-# The field paths to the leaves of a value of type `T`: floats, arrays, other
-# data without float fields, mutable structs and abstractly typed fields.
+@doc raw"""
+Return the field paths to the leaves of a value of type `T`: floats, arrays,
+other data without float fields, mutable structs and abstractly typed fields.
+"""
 function _leaf_paths(::Type{T}) where {T}
     _is_leaf(T) && return ((),)
     fieldcount(T) == 0 && return ()
@@ -223,6 +268,9 @@ function _leaf_paths(::Type{T}) where {T}
     end
     return Tuple(paths)
 end
+@doc raw"""
+Return whether type `T` is a leaf that `_leaf_paths` stops at.
+"""
 function _is_leaf(T)
     T <: Union{
         Base.IEEEFloat, AbstractArray, Integer, Symbol, AbstractString, Char,
@@ -231,11 +279,18 @@ function _is_leaf(T)
     return !isconcretetype(T) || ismutabletype(T) ||
         (fieldcount(T) == 0 && !Base.issingletontype(T))
 end
+@doc raw"""
+Return the expression that reads the field path `p` from the expression `x`.
+"""
 function _path_expr(x, p)
     isempty(p) && return x
     return _path_expr(:(getfield($x, $(first(p)))), Base.tail(p))
 end
 # After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return the output of `op` on `args` by the rule primitive, which takes each
+leaf of the operator and arguments as its own argument.
+"""
 @generated function _ad(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     roots = (:op, (:(args[$i]) for i in 1:N)...)
@@ -243,8 +298,10 @@ end
     return :(_ADLeaves{$X}()($(leaves...)))
 end
 
-# The value of type `X` with the given leaves, built field by field without
-# calling constructors.
+@doc raw"""
+Return the value of type `X` with the given leaves, built field by field
+without calling constructors.
+"""
 @generated function _rebuild_leaves(::Type{X}, leaves::Tuple) where {X}
     k = Ref(0)
     function build(T)
@@ -258,12 +315,22 @@ end
 end
 # == Plain AD ==
 
+@doc raw"""
+Return the output of `op` on `args` by the forward loop, for the backend to
+differentiate.
+"""
 _plain(op, args...) = _primal(op, args...)
-# A no-op that a backend with a rule replaces in reverse mode, to say why
-# the call takes plain AD (`_note_stopped`). Calls holding a number type no
-# backend with a rule runs (a dual number, say) skip it, as the call boxes
-# its arguments.
+# Calls holding a number type no backend with a rule runs (a dual number,
+# say) skip it, as the call boxes its arguments.
+@doc raw"""
+Do nothing: a backend with a rule replaces this in reverse mode, to say why
+the call takes plain AD (`_note_stopped`).
+"""
 @noinline _plain_hook(op, args...) = (Base.donotdelete(op, args...); nothing)
+@doc raw"""
+Return the plain output of `op` on `args`, first calling `_plain_hook` when
+a backend with a rule may run them.
+"""
 function _hooked_plain(op, args::Vararg{Any, N}) where {N}
     _hooked(op, args...) && _plain_hook(op, args...)
     return _plain(op, args...)
@@ -275,6 +342,10 @@ end
 # fold the recursion, and an unfolded gate costs a dynamic dispatch per call
 # under `Mooncake`.
 const _IEEEFloat = Union{Float16, Float32, Float64}
+@doc raw"""
+Return whether the rule takes a value of type `T`: a concrete type whose
+floats are all IEEE floats, held in arrays and wrappers the rule reads.
+"""
 function _ok(::Type{T}) where {T}
     T <: _IEEEFloat && return true
     T <: Union{Integer, Nothing, Symbol} && return true
@@ -293,11 +364,16 @@ function _ok(::Type{T}) where {T}
     return true
 end
 # After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return whether the rule takes every argument, by `_ok` on its type.
+"""
 @generated _gate(xs...) = all(_ok, xs)
 
-# Whether a backend with a rule may run a value of type `T`: it holds no
-# real number of a concrete type other than an IEEE float or an integer. A
-# real number of abstract type may be either, so it passes.
+@doc raw"""
+Return whether a backend with a rule may run a value of type `T`: it holds no
+real number of a concrete type other than an IEEE float or an integer, and a
+real number of abstract type, which may be either, passes.
+"""
 function _numbers_ok(::Type{T}) where {T}
     T <: Union{_IEEEFloat, Integer} && return true
     T <: Real && return !isconcretetype(T)
@@ -305,6 +381,10 @@ function _numbers_ok(::Type{T}) where {T}
     isconcretetype(T) && isstructtype(T) || return true
     return all(_numbers_ok, fieldtypes(T))
 end
+@doc raw"""
+Return whether a backend with a rule may run every argument, by `_numbers_ok`
+on its type.
+"""
 @generated _hooked(xs...) = all(_numbers_ok, xs)
 
 # == Lazy host arrays ==
@@ -316,6 +396,10 @@ const _LazyWrapper = Union{
     SubArray, Base.ReshapedArray, Transpose, Adjoint, PermutedDimsArray,
     Symmetric, Hermitian,
 }
+@doc raw"""
+Return whether type `T` is a lazy host array: a range, or a wrapper of an
+`Array` or of a lazy host array.
+"""
 function _lazy(::Type{T}) where {T}
     T <: AbstractRange && return true
     T <: _LazyWrapper || return false
@@ -323,9 +407,11 @@ function _lazy(::Type{T}) where {T}
     return P <: Array || _lazy(P)
 end
 
-# The type of `T` with each lazy host array as an `Array`, or `T` when it
-# holds none or cannot be rebuilt with them: a mutable struct, or a struct
-# whose field types do not follow from its type parameters.
+@doc raw"""
+Return the type of `T` with each lazy host array as an `Array`, or `T` when
+it holds none or cannot be rebuilt with them: a mutable struct, or a struct
+whose field types do not follow from its type parameters.
+"""
 function _dense_type(::Type{T}) where {T}
     (T isa DataType && !_ok(T)) || return T
     if T <: AbstractArray
@@ -344,18 +430,34 @@ function _dense_type(::Type{T}) where {T}
         all(i -> fieldtype(D, i) === _dense_type(fieldtype(T, i)), 1:fieldcount(T))
     return same ? D : T
 end
+@doc raw"""
+Return the type parameter `p` with each lazy host array it holds as an
+`Array`.
+"""
 _dense_parameter(p) = p isa Type ? _dense_type(p) : p
 # After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return whether the arguments hold a lazy host array and the rule takes them
+once each is an `Array`.
+"""
 @generated function _dense_gate(xs...)
     X = Tuple{xs...}
     D = _dense_type(X)
     return D !== X && all(_ok, fieldtypes(D))
 end
 
+@doc raw"""
+Return the lazy array `x` copied to an `Array`, a `Diagonal` kept as one.
+"""
 _dense_leaf(x::AbstractArray) = collect(x)
 _dense_leaf(x::Diagonal) = Diagonal(_dense_leaf(x.diag))
+@doc raw"""
+Return the type at the field path `p` in type `T`.
+"""
 _path_type(T, p) = isempty(p) ? T : _path_type(fieldtype(T, first(p)), Base.tail(p))
-# The operator and arguments with each lazy leaf copied to an `Array`.
+@doc raw"""
+Return the operator and arguments with each lazy leaf copied to an `Array`.
+"""
 @generated function _dense(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     roots = (:op, (:(args[$i]) for i in 1:N)...)
@@ -374,6 +476,10 @@ end
 const _PLAIN_NOTED = Set{String}()
 const _PLAIN_SEEN = Base.IdSet{Any}()
 const _PLAIN_LOCK = ReentrantLock()
+@doc raw"""
+Log, once per message, that the gradients of `what` use plain AD, for the
+reasons `whys`.
+"""
 function _note_plain(whys::Union{Tuple, AbstractVector}, what = "Recurrence")
     isempty(whys) && return nothing
     msg = string(
@@ -384,12 +490,18 @@ function _note_plain(whys::Union{Tuple, AbstractVector}, what = "Recurrence")
     new && @info msg
     return nothing
 end
+@doc raw"""
+Add `x` to `seen` and return whether it was not there before.
+"""
 _first_time!(seen, x) = x in seen ? false : (push!(seen, x); true)
 
-# A backend with a rule calls this from its `_plain_hook` in reverse mode, so
-# the reason is logged only when a rule was there to take. One lookup per
-# call after the first of a signature, whose type is kept for the session,
-# as its compiled methods are.
+# One lookup per call after the first of a signature, whose type is kept for
+# the session, as its compiled methods are.
+@doc raw"""
+Log, once per signature, why the call of `op` on `args` takes plain AD; a
+backend with a rule calls this from its `_plain_hook` in reverse mode, so
+the reason is logged only when a rule was there to take.
+"""
 function _note_stopped(op, args::Vararg{Any, N}) where {N}
     X = Tuple{Core.Typeof(op), map(Core.Typeof, args)...}
     new = @lock _PLAIN_LOCK _first_time!(_PLAIN_SEEN, X)
@@ -399,6 +511,9 @@ end
 # The user asked for plain AD.
 _note_stopped(::NoAdjoint, args::Vararg{Any, N}) where {N} = nothing
 
+@doc raw"""
+Return the reasons the call of `op` on `args` takes plain AD.
+"""
 function _stopped_whys(op, args...)
     _type_adjoint(op) || return _plain_whys(op)
     _any_on_gpu(args...) && !_device_ready(op) && return _device_whys(op)
@@ -407,14 +522,26 @@ function _stopped_whys(op, args...)
     foreach(i -> _stopped!(out, typeof(args[i]), "argument $i"), eachindex(args))
     return out
 end
-# The operator each reason names, and why its types keep it from the rule;
-# each operator file says so for its operators.
+@doc raw"""
+Return the name of the operator `op` that each reason names; each operator
+file adds methods for its operators.
+"""
 _plain_what(op) = nameof(typeof(op))
+@doc raw"""
+Return why the types of `op` keep it from the rule; each operator file adds
+methods for its operators.
+"""
 _plain_whys(op) = ("$(_plain_what(op)) has no pullback! for Run()",)
+@doc raw"""
+Return why `op` takes no rule on device arrays; each operator file adds
+methods for its operators.
+"""
 _device_whys(op) = ("$(_plain_what(op)) has no rule on device arrays",)
 
-# The parts of a value of type `T` the gate stops at, each as its field path
-# and why.
+@doc raw"""
+Push to `out` the parts of a value of type `T` the gate stops at, each as its
+field path from `label` and why.
+"""
 function _stopped!(out, ::Type{T}, label) where {T}
     # A lazy array the rule would copy is not what stops the call.
     _ok(_dense_type(T)) && return out
@@ -426,6 +553,9 @@ function _stopped!(out, ::Type{T}, label) where {T}
     end
     return out
 end
+@doc raw"""
+Return why the gate stops at a value of type `T`.
+"""
 function _stopped_why(::Type{T}) where {T}
     isconcretetype(T) || return "of type $T, which is not concrete"
     T <: AbstractArray || return "a $T, not an IEEE float"
@@ -515,8 +645,10 @@ Base.@propagate_inbounds function add_cotangent!(x̄::NamedTuple{(:x,)}, v, idx.
     return add_cotangent!(x̄.x, v, idx...)
 end
 
-# Add `v` to entry `(p, q)` of the mirror `K̄` of matrix `K`. A sparse or
-# `Diagonal` matrix keeps its structure: an entry outside it gets nothing.
+@doc raw"""
+Add `v` to entry `(p, q)` of the mirror `K̄` of matrix `K`; a sparse or
+`Diagonal` matrix keeps its structure, so an entry outside it gets nothing.
+"""
 _add_entry!(K̄, K, v, p, q) = add_cotangent!(K̄, v, p, q)
 function _add_entry!(K̄, K::SparseMatrixCSC, v, p, q)
     nz̄ = cotangent(K̄, :nzval)
@@ -535,12 +667,19 @@ end
 # A dense matrix's mirror that its pullback's loop can index without bounds
 # checks once `_check_dense` has passed.
 const _DenseMirror = Union{Matrix, Nothing, NamedTuple{()}}
+@doc raw"""
+Throw a `DimensionMismatch` when the dense mirror `C̄` and the matrix `C`
+differ in size.
+"""
 function _check_dense(C̄, C)
     C̄ isa Matrix && size(C̄) != size(C) && throw(
         DimensionMismatch("mirror is $(size(C̄)), matrix is $(size(C))")
     )
     return nothing
 end
+@doc raw"""
+Return the array of the mirror `C̄`, unwrapping a `(; x)` mirror.
+"""
 _array_mirror(C̄) = C̄
 _array_mirror(C̄::NamedTuple{(:x,)}) = C̄.x
 

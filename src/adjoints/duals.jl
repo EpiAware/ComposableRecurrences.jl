@@ -17,6 +17,10 @@ struct _TransformTag end
 # at `x = 0` would read `x` as positive and divide zero by zero, where the
 # step does not. Their dual numbers compare by value only, as plain floats
 # do, so each local derivative is that of the branch the step takes.
+@doc raw"""
+Return the Jacobian of `f` at `x` that the pullback check of `PieceInterface`
+compares with.
+"""
 function _check_jacobian end
 const _LocalTag = ForwardDiff.Tag{
     <:Union{_StepTag, _TransformTag, typeof(_check_jacobian)},
@@ -41,8 +45,11 @@ for f in (:<, :<=, :isless, :(==), :isequal)
         end
     end
 end
-# Dual numbers of two tags: the outer one by its value when it is a local
-# derivative's, else as `ForwardDiff` compares it with a plain number.
+@doc raw"""
+Compare dual numbers `x` and `y` of two tags by `f`: the outer one by its
+value when it is a local derivative's, else as it compares with a plain
+number.
+"""
 function _compare(f, x::Dual{Tx}, y::Dual{Ty}) where {Tx, Ty}
     if ForwardDiff.:≺(Ty, Tx)
         Tx <: _LocalTag && return f(value(x), y)
@@ -58,14 +65,19 @@ end
 # `Bool`s and anything that is not a number pass through as they are.
 const _Seeded = Union{AbstractFloat, Dual}
 
-# The seeded leaves of a nested tuple or NamedTuple, in order.
+@doc raw"""
+Return the seeded leaves of a nested tuple or NamedTuple, in order.
+"""
 @inline _flat(x::_Seeded) = (x,)
 @inline _flat(x) = ()
 @inline _flat(::Tuple{}) = ()
 @inline _flat(x::Tuple) = (_flat(first(x))..., _flat(Base.tail(x))...)
 @inline _flat(x::NamedTuple) = _flat(values(x))
 
-# `x` with its seeded leaves taken in order from `vs`, and the rest of `vs`.
+@doc raw"""
+Return `x` with its seeded leaves taken in order from `vs`, and the rest of
+`vs`.
+"""
 @inline _unflat(x::_Seeded, vs) = (first(vs), Base.tail(vs))
 @inline _unflat(x, vs) = (x, vs)
 @inline _unflat(::Tuple{}, vs) = ((), vs)
@@ -79,8 +91,11 @@ end
     return NamedTuple{K}(y), r
 end
 
-# The cotangents `gs` shaped as `x`: a seeded leaf takes the next one, any
-# other number a `false`, which adds nothing, and anything else `nothing`.
+@doc raw"""
+Return the cotangents `gs` shaped as `x`, and the rest of `gs`: a seeded leaf
+takes the next one, any other number a `false`, which adds nothing, and
+anything else `nothing`.
+"""
 @inline _shaped(x::_Seeded, gs) = (first(gs), Base.tail(gs))
 @inline _shaped(x::Real, gs) = (false, gs)
 @inline _shaped(x, gs) = (nothing, gs)
@@ -100,13 +115,19 @@ end
 # The widest pass: more leaves than this take further passes of this width.
 const _DUAL_CHUNK = 24
 
-# Partials with a one at `i`, all zero for `i` outside `1:W`.
+@doc raw"""
+Return partials of width `W` with a one at `i`, all zero for `i` outside
+`1:W`.
+"""
 @inline function _unit(::Type{T}, i, ::Val{W}) where {T, W}
     return ForwardDiff.Partials(ntuple(j -> T(j == i), Val(W)))
 end
 
-# `Σ ȳ ∂y/∂x_j` over the leaves of the output `y`, paired with those of its
-# cotangent `ȳ`. A leaf that is not a dual number of the pass is constant.
+@doc raw"""
+Return `Σ ȳ ∂y/∂x_j` over the leaves of the output `y`, paired with those of
+its cotangent `ȳ`, where a leaf that is not a dual number of the pass `G` is
+constant.
+"""
 @inline _contract(y::Dual{G}, ȳ, j, ::Type{G}) where {G} =
     ȳ * @inbounds(ForwardDiff.partials(y, j))
 @inline _contract(y, ȳ, j, ::Type{G}) where {G} = false
@@ -115,22 +136,31 @@ end
     return _contract(first(y), first(ȳ), j, G) +
         _contract(Base.tail(y), Base.tail(ȳ), j, G)
 end
-# Whether a leaf of the output `y` is a dual number of the pass: an output
-# without one is constant in every input.
+@doc raw"""
+Return whether a leaf of the output `y` is a dual number of the pass `G`: an
+output without one is constant in every input.
+"""
 @inline _has_partials(y::Dual{G}, ::Type{G}) where {G} = true
 @inline _has_partials(y, ::Type{G}) where {G} = false
 @inline function _has_partials(y::Tuple, ::Type{G}) where {G}
     return any(x -> _has_partials(x, G), y)
 end
 
-# The cotangent of `x`, shaped as `x`, of the pure function `f` at `x` for
-# the cotangent `ȳ` of its output, which is shaped as the output. `x` and
-# `f(x)` are nested tuples of scalars; the float leaves of `x` are seeded in
-# one pass, or in passes of `_DUAL_CHUNK` when there are more.
+# The float leaves of `x` are seeded in one pass, or in passes of
+# `_DUAL_CHUNK` when there are more.
+@doc raw"""
+Return the cotangent of `x`, shaped as `x`, of the pure function `f` at `x`
+for the cotangent `ȳ` of its output, where `x` and `f(x)` are nested tuples
+of scalars and `ȳ` is shaped as the output.
+"""
 @inline function _dual_back(f::F, x, ȳ) where {F}
     xs = promote(_flat(x)...)
     return first(_shaped(x, _dual_grads(f, x, ȳ, xs)))
 end
+@doc raw"""
+Return the cotangents of the float leaves `xs` of `x`, from passes of at most
+`_DUAL_CHUNK` leaves.
+"""
 @inline function _dual_grads(
         f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}
     ) where {F, T, M}
@@ -143,14 +173,18 @@ end
     end
     return g
 end
-# The cotangents `g` with those after leaf `o` taken from the pass `h`.
+@doc raw"""
+Return the cotangents `g` with those after leaf `o` taken from the pass `h`.
+"""
 @inline function _from_pass(g::NTuple{N, Any}, h::NTuple{N, Any}, o) where {N}
     return ntuple(i -> ifelse(i > o, h[i], g[i]), Val(N))
 end
-# One pass of width `W` that seeds leaves `o + 1` to `o + W`; the cotangents
-# of the other leaves come back zero. The tag reaches the closures as a
-# static parameter: a closure that captures a type as a value does not infer
-# it on Julia 1.11.
+# The tag reaches the closures as a static parameter: a closure that
+# captures a type as a value does not infer it on Julia 1.11.
+@doc raw"""
+Return the cotangents of the leaves `xs` from one pass of width `W` that
+seeds leaves `o + 1` to `o + W`; those of the other leaves come back zero.
+"""
 @inline function _dual_pass(
         f::F, x, ȳ, xs::Tuple{T, Vararg{T}}, w::Val, o
     ) where {F, T}
@@ -169,7 +203,9 @@ end
         (1 <= j <= W) ? z + _contract(y, ȳ, j, G) : z
     end
 end
-# The number type of a cotangent's leaves.
+@doc raw"""
+Return the number type of the leaves of the cotangent `ȳ`.
+"""
 _cotangent_type(ȳ::Real) = typeof(ȳ)
 _cotangent_type(ȳ) = Bool
 _cotangent_type(::Tuple{}) = Bool
@@ -181,10 +217,14 @@ end
 
 # == A map's local derivative ==
 
-# A map's seeds: a `ForwardDiff.Tag` orders this dual against any outer one,
-# so the derivative also runs on dual inputs. The tag reaches the seeds as a
+# A `ForwardDiff.Tag` orders this dual against any outer one, so the
+# derivative also runs on dual inputs. The tag reaches the seeds as a
 # static parameter: a closure that captures a type as a value does not infer
 # it on Julia 1.11.
+@doc raw"""
+Return the floats `xs` seeded as the dual numbers of a map's local
+derivative, each with a partial of its own.
+"""
 function _transform_seeds(xs::Tuple{T, Vararg{T}}) where {T}
     return _transform_seeds(typeof(ForwardDiff.Tag(_TransformTag(), T)), xs)
 end
@@ -194,15 +234,19 @@ function _transform_seeds(::Type{G}, xs::Tuple{T, Vararg{T, M}}) where {G, T, M}
         Dual{G}(xs[i], ntuple(j -> T(i == j), N))
     end
 end
-# The partials of the map's output; an output without the seeds' tag is
-# constant in its arguments.
+@doc raw"""
+Return the `N` partials of the map's output `y`; an output without the
+seeds' tag is constant in its arguments.
+"""
 function _transform_partials(
         y::Dual{<:ForwardDiff.Tag{_TransformTag}}, ::Val{N}
     ) where {N}
     return ntuple(i -> ForwardDiff.partials(y, i), Val(N))
 end
 _transform_partials(y::Real, ::Val{N}) where {N} = ntuple(_ -> zero(y), Val(N))
-# Its value.
+@doc raw"""
+Return the value of the map's output `y`.
+"""
 _transform_value(y::Dual{<:ForwardDiff.Tag{_TransformTag}}) = value(y)
 _transform_value(y::Real) = y
 
@@ -212,8 +256,7 @@ _transform_value(y::Real) = y
 _primal_value(x::Dual) = _primal_value(value(x))
 _primal_type(::Type{<:Dual{<:Any, V}}) where {V} = _primal_type(V)
 
-# The Jacobian `PieceInterface`'s pullback check compares with. One tag and
-# chunk for every part, so the dual type is compiled once.
+# One tag and chunk for every part, so the dual type is compiled once.
 function _check_jacobian(f, x::AbstractVector{<:Real})
     tag = ForwardDiff.Tag(_check_jacobian, eltype(x))
     cfg = ForwardDiff.JacobianConfig(nothing, x, ForwardDiff.Chunk{1}(), tag)
