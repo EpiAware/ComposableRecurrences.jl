@@ -36,13 +36,17 @@ const _Inert = Union{
 struct _Shared end
 struct _Distinct end
 
-# The mirror of an annotated argument.
+@doc raw"""
+The mirror of an annotated argument, built in mode `mode`.
+"""
 _ez(::Const, mode) = nothing
 _ez(a::Active, mode) = _ezs(a.val, Enzyme.make_zero(a.val), mode)
 _ez(a::Union{Duplicated, DuplicatedNoNeed}, mode) = _ezs(a.val, a.dval, mode)
 _ez(a::MixedDuplicated, mode) = _ezs(a.val, a.dval[], mode)
 
-# The mirror of primal `x` from its shadow `dx`.
+@doc raw"""
+The mirror of primal `x` from its shadow `dx`.
+"""
 _ezs(x::_IEEEFloat, dx, mode) = Ref(zero(x))
 _ezs(::_Inert, dx, mode) = nothing
 _ezs(::Union{AbstractString, Char, Type, Module, Ptr}, dx, mode) = nothing
@@ -51,15 +55,20 @@ _ezs(x::AbstractArray{<:_IEEEFloat}, dx::AbstractArray, mode) = _unshared(x, dx,
 function _ezs(x::AbstractVector{<:AbstractVector{<:_IEEEFloat}}, dx::AbstractVector, mode)
     return _unshared(x, map((a, b) -> _ezs(a, b, mode), x, dx), dx, mode)
 end
-# A shadow, or `nothing` where it is the primal in the `_Shared` mode. The
-# mode is read here rather than in `_ezs`, whose methods for structured
+# The mode is read here rather than in `_ezs`, whose methods for structured
 # arrays it would make ambiguous.
+@doc raw"""
+The shadow `dx`, or the mirror `m` when given, or `nothing` where `dx` is
+the primal `x` in the `_Shared` mode.
+"""
 _unshared(x, dx, ::_Shared) = dx === x ? nothing : dx
 _unshared(x, dx, ::_Distinct) = (_distinct(x, dx); dx)
 _unshared(x, m, dx, ::_Shared) = dx === x ? nothing : m
 _unshared(x, m, dx, ::_Distinct) = (_distinct(x, dx); m)
-# Without runtime activity no shadow is its primal; if one were, the pullback
-# would write cotangents into the primal, so refuse instead.
+@doc raw"""
+Throw if the shadow `dx` is the primal `x`, as without runtime activity the
+pullback would then write cotangents into the primal.
+"""
 function _distinct(x, dx)
     dx === x && throw(
         ArgumentError(
@@ -81,11 +90,18 @@ function _ezs(x, dx, mode)
     )
 end
 
-# Whether any argument's shadow is the same object as its value. Where none
-# is, the mirrors need no `nothing` for a shared shadow, so their types infer.
+# Where no shadow is shared, the mirrors need no `nothing` for one, so their
+# types infer.
+@doc raw"""
+Whether the shadow of the annotated argument `a` is, or holds, the same
+object as its value.
+"""
 _shares(::Union{Const, Active}) = false
 _shares(a::Union{Duplicated, DuplicatedNoNeed}) = _sh(a.val, a.dval)
 _shares(a::MixedDuplicated) = _sh(a.val, a.dval[])
+@doc raw"""
+Whether the shadow `dx` is, or holds, the same array as the primal `x`.
+"""
 _sh(x::AbstractArray{<:_IEEEFloat}, dx::AbstractArray) = dx === x
 function _sh(x::AbstractVector{<:AbstractVector{<:_IEEEFloat}}, dx::AbstractVector)
     return dx === x || any(i -> _sh(x[i], dx[i]), eachindex(x, dx))
@@ -98,22 +114,32 @@ function _sh(x::T, dx) where {T}
     isstructtype(T) || return false
     return any(n -> _sh(getfield(x, n), getfield(dx, n)), fieldnames(T))
 end
+@doc raw"""
+Whether any of the annotated `leaves` has a shadow that is, or holds, the
+same object as its value.
+"""
 @generated function _any_shares(leaves::Tuple{Vararg{Any, N}}) where {N}
     return Expr(:||, false, (:(_shares(leaves[$i])) for i in 1:N)...)
 end
 
-# Whether a mirror holds a nonzero scalar cotangent.
+@doc raw"""
+Whether a mirror holds a nonzero scalar cotangent.
+"""
 _hasscalar(m::Base.RefValue) = !iszero(m[])
 _hasscalar(m::Union{Tuple, NamedTuple}) = any(_hasscalar, values(m))
 _hasscalar(m) = false
 
-# The returned cotangent of an `Active` argument: its scalar leaves rebuilt.
+@doc raw"""
+The returned cotangent of an `Active` argument: its scalar leaves rebuilt.
+"""
 _ez_ret(a::Active, m) = _addback(Enzyme.make_zero(a.val), m)
 _ez_ret(a, m) = nothing
 
-# Scalar cotangents of a `MixedDuplicated` argument are written back into its
-# shadow. A `Duplicated` immutable shadow cannot take them, so refuse rather
-# than drop them.
+@doc raw"""
+Write the scalar cotangents in mirror `m` back into the shadow of a
+`MixedDuplicated` argument, and refuse those of a `Duplicated` one, whose
+immutable shadow cannot take them, rather than drop them.
+"""
 _ez_writeback!(a, m) = nothing
 function _ez_writeback!(a::MixedDuplicated, m)
     a.dval[] = _addback(a.dval[], m)
@@ -130,25 +156,41 @@ function _ez_writeback!(a::Union{Duplicated, DuplicatedNoNeed}, m)
     return nothing
 end
 
-# `map` and `foreach` over the rule's leaves, unrolled so that the result is
-# concretely typed at any number of leaves: `map` over tuples of 32 or more
-# entries returns a `Tuple` of unknown type, which Enzyme rejects as a
-# rule's return, and `ntuple` infers each entry only while constant
-# propagation reaches it. Each generator reads only the number of leaves,
-# as inference does not expand one that reads an argument whose type is not
-# concrete, and a leaf's mirror can be a `Union`.
+# `map` over tuples of 32 or more entries returns a `Tuple` of unknown type,
+# which Enzyme rejects as a rule's return, and `ntuple` infers each entry
+# only while constant propagation reaches it. Each generator reads only the
+# number of leaves, as inference does not expand one that reads an argument
+# whose type is not concrete, and a leaf's mirror can be a `Union`.
+@doc raw"""
+`map` over the rule's leaves, unrolled so that the result is concretely
+typed at any number of leaves.
+"""
 @generated function _map_leaves(f, xs::Tuple{Vararg{Any, N}}) where {N}
     return :(($((:(f(xs[$i])) for i in 1:N)...),))
 end
 @generated function _map_leaves(f, xs::Tuple{Vararg{Any, N}}, ys::Tuple) where {N}
     return :(($((:(f(xs[$i], ys[$i])) for i in 1:N)...),))
 end
+@doc raw"""
+`foreach` over the rule's leaves `xs` and their partners `ys`, unrolled.
+"""
 @generated function _foreach_leaves(f, xs::Tuple{Vararg{Any, N}}, ys::Tuple) where {N}
     return Expr(:block, (:(f(xs[$i], ys[$i])) for i in 1:N)..., :(return nothing))
 end
+@doc raw"""
+The value of the annotated argument `a`.
+"""
 _val(a) = a.val
 
+@doc raw"""
+The shadow `dx` with the scalar cotangents of mirror `m` added, or `dx`
+itself when `m` is `nothing`.
+"""
 _addback(dx, m) = m === nothing ? dx : _addback1(dx, m)
+@doc raw"""
+The shadow `dx` with the scalar cotangents of the mirror `m`, which is not
+`nothing`, added.
+"""
 _addback1(dx::Real, m::Base.RefValue) = dx + m[]
 _addback1(dx::AbstractArray, m) = dx
 _addback1(dx::Union{Tuple, NamedTuple}, m) = map(_addback, dx, m)
@@ -174,6 +216,10 @@ const _SCALAR_LOSS_MSG = "On Julia 1.11, Enzyme reverse mode can return a " *
 const _SCALAR_LOSS_CHECKED = Set{Any}()
 const _SCALAR_LOSS_WARNED = Set{Any}()
 const _SCALAR_LOSS_LOCK = ReentrantLock()
+@doc raw"""
+Warn once per operator type `T` when `active(annotations)` finds an active
+scalar float, checking each annotation type once.
+"""
 function _warn_scalar_loss(::Type{T}, annotations, active::F) where {T, F}
     A = typeof(annotations)
     @lock _SCALAR_LOSS_LOCK (A in _SCALAR_LOSS_CHECKED) && return nothing
@@ -185,18 +231,29 @@ function _warn_scalar_loss(::Type{T}, annotations, active::F) where {T, F}
     new === true && @warn "$(nameof(T)): $(_SCALAR_LOSS_MSG)"
     return nothing
 end
-# A scalar leaf of the rule's entry point.
+@doc raw"""
+Whether a leaf of the rule's entry point is, or holds, an active scalar
+float.
+"""
 _active_float(::Active{<:_IEEEFloat}) = true
 _active_float(a::MixedDuplicated) = _holds_float(typeof(a.val))
 _active_float(a) = false
+@doc raw"""
+Whether any of `leaves` is, or holds, an active scalar float.
+"""
 _any_active_float(leaves) = any(_active_float, leaves)
-# Whether a value of type `T` holds a float outside any array.
+@doc raw"""
+Whether a value of type `T` holds a float outside any array.
+"""
 _holds_float(::Type{<:_IEEEFloat}) = true
 function _holds_float(::Type{T}) where {T}
     isconcretetype(T) && isstructtype(T) && !ismutabletype(T) || return false
     return any(_holds_float, fieldtypes(T))
 end
-# A plain-AD operator whose shadow can take a cotangent.
+@doc raw"""
+Whether the annotated plain-AD operator `op` has a shadow that can take a
+scalar float's cotangent.
+"""
 _active_operator(::Union{Const, Active}) = false
 _active_operator(op) = _holds_float(typeof(op.val))
 
@@ -297,10 +354,13 @@ end
 # tangent is `Ẏ += ċ ⋆ X + c ⋆ Ẋ` and its reverse pass is the transform's
 # own.
 
-# The `i`th shadow of an argument, or `nothing` when it has none. Under
-# runtime activity an inactive argument can come as its own shadow, which
-# must neither carry a tangent nor take a cotangent. An `Active` kernel (an
-# immutable vector) has no shadow: its cotangent is returned instead.
+# Under runtime activity an inactive argument can come as its own shadow,
+# which must neither carry a tangent nor take a cotangent. An `Active`
+# kernel (an immutable vector) has no shadow: its cotangent is returned
+# instead.
+@doc raw"""
+The `i`th shadow of an argument, or `nothing` when it has none.
+"""
 _lane(::Union{Const, Active}, i) = nothing
 _lane(a::Union{Duplicated, DuplicatedNoNeed}, i) = _live(a.dval, a.val)
 function _lane(a::Union{BatchDuplicated, BatchDuplicatedNoNeed}, i)
@@ -314,23 +374,39 @@ function _lane(a::Annotation, i)
         )
     )
 end
+@doc raw"""
+The shadow `dv`, or `nothing` where it is the primal `v`.
+"""
 _live(dv, v) = _aliases(dv, v) ? nothing : dv
+@doc raw"""
+Whether the shadow `dv` holds the same array as the primal `v`.
+"""
 _aliases(dv, v) = dv === v
 _aliases(dv::PerStratum, v::PerStratum) = dv.x === v.x
 
-# The shadow returned for the output buffer `Y`: zero if it is constant.
+@doc raw"""
+The shadow returned for the output buffer `Y`: zero if it is constant, one
+per lane of the width `w`.
+"""
 _out_shadow(Y::Const, w) = w == 1 ? zero(Y.val) : ntuple(_ -> zero(Y.val), w)
 _out_shadow(Y, w) = Y.dval
 
-# A mutable mirror of the kernel for its cotangent, and the cotangent of an
-# `Active` kernel rebuilt from it in the kernel's own type.
+@doc raw"""
+A mutable mirror of the kernel `c` for its cotangent.
+"""
 _kernel_mirror(c::AbstractVector) = zeros(eltype(c), length(c))
 _kernel_mirror(c::PerStratum) = PerStratum(zeros(eltype(c.x), size(c.x)))
+@doc raw"""
+The cotangent of an `Active` kernel `c`, rebuilt from its mirror `k̄` in
+the kernel's own type.
+"""
 _kernel_cotangent(c::AbstractVector, k̄) = convert(typeof(c), k̄)
 _kernel_cotangent(c::PerStratum, k̄) = PerStratum(convert(typeof(c.x), k̄.x))
 
-# The tangent of a lag sum `c ⋆ X` is `ċ ⋆ X + c ⋆ Ẋ`: its nonzero terms,
-# taken and checked as one sum.
+@doc raw"""
+The nonzero terms of the tangent `ċ ⋆ X + c ⋆ Ẋ` of a lag sum `c ⋆ X`, with
+`dk` for `ċ` and `dX` for `Ẋ`, to be taken and checked as one sum.
+"""
 _tangent_terms(c, dX, dk, X) = ((c, dX), (dk, X))
 _tangent_terms(c, ::Nothing, dk, X) = ((dk, X),)
 _tangent_terms(c, dX, ::Nothing, X) = ((c, dX),)
@@ -338,7 +414,13 @@ _tangent_terms(c, ::Nothing, ::Nothing, X) = ()
 
 # The trailing gain and add inputs only choose which sums the transform
 # takes directly; the lag sums do not depend on them.
+@doc raw"""
+The values of the annotated trailing inputs `extra`.
+"""
 _vals(extra) = map(a -> a.val, extra)
+@doc raw"""
+The cotangent of a trailing input: zero if it is `Active`, else `nothing`.
+"""
 _no_cotangent(a::Active) = zero(a.val)
 _no_cotangent(a) = nothing
 
@@ -504,19 +586,29 @@ function EnzymeRules.reverse(
         nothing, nothing, nothing, nothing,
     )
 end
-# An array input's cotangent lane, or `nothing` for a scalar or a constant.
+@doc raw"""
+An array input's cotangent lane, or `nothing` for a scalar or a constant.
+"""
 _scan_slots(x::Annotation{<:AbstractArray}, i) = _lane(x, i)
 _scan_slots(x::Annotation, i) = nothing
-# The cotangent an `Active` scalar returns, one per lane past the first.
+@doc raw"""
+The cotangent an `Active` scalar returns, one per lane past the first.
+"""
 _scan_active(x::Annotation, sums, name) = nothing
 _scan_active(x::Active, sums::Tuple{Any}, name) = _scan_sum(x, only(sums), name)
 function _scan_active(x::Active, sums::Tuple, name)
     return map(s -> _scan_sum(x, s, name), sums)
 end
+@doc raw"""
+The cotangent `name` of a lane's sums `s` in the type of `x`'s value, or
+zero for a lane with none.
+"""
 _scan_sum(x, ::Nothing, name) = zero(x.val)
 _scan_sum(x, s, name) = convert(typeof(x.val), getfield(s, name))
-# The overwritten outputs of stratum `k`, after a joined history's `o`
-# times, pass no cotangent on.
+@doc raw"""
+Zero the cotangent of stratum `k`'s outputs after a joined history's `o′`
+times, as those outputs are overwritten and pass no cotangent on.
+"""
 function _scan_zero!(ȳ, k, S, o′)
     o = _offset(o′)
     @inbounds for j in (o * S + k):S:length(ȳ)
@@ -525,9 +617,11 @@ function _scan_zero!(ȳ, k, S, o′)
     return nothing
 end
 
-# The mirrors of the operator and its arguments, assembled from the leaves'
-# mirrors `ms` along the leaf paths of `X`, as `_ezs` builds them. An
-# operator or argument whose leaves are all `Const` mirrors as `nothing`.
+@doc raw"""
+The mirrors of the operator and its arguments, assembled from the leaves'
+mirrors `ms` along the leaf paths of `X` as `_ezs` builds them, with
+`nothing` for one whose leaves are all `Const`.
+"""
 @generated function _assemble(::Type{X}, ::Type{A}, ms::Tuple) where {X, A}
     k = Ref(0)
     function build(T)
@@ -545,34 +639,47 @@ end
     return :(($(tops...),))
 end
 
-# Whether `ow`, one flag per leaf, marks a leaf of the operator's input,
-# the second argument.
+@doc raw"""
+Whether `ow`, one flag per leaf, marks a leaf of the operator's input, the
+second argument.
+"""
 @generated function _input_overwritten(::Type{X}, ow::Tuple) where {X}
     idx = findall(p -> first(p) == 2, _leaf_paths(X))
     isempty(idx) && return false
     return foldl((a, b) -> :($a || $b), (:(ow[$i]) for i in idx))
 end
 
-# The leaves' values with a copy of each of the operator's float arrays.
 # The forward pass runs on the copies and the reverse pass rebuilds the
 # operator from them, so it reads the values the call ran on even when later
 # code overwrites the operator's arrays. `Enzyme`'s overwritten marks do not
 # cover this: they mark a `Diagonal` whose array is written after the call
 # as kept, so every array is copied, once per call; against a gradient's
 # cost this measures at most about 1 µs, on a small, cheap coupling.
+@doc raw"""
+The leaves' values `vals` with a copy of each of the operator's float
+arrays.
+"""
 @generated function _kept_operator(::Type{X}, vals::Tuple) where {X}
     keep(i, p) = first(p) == 1 ? :(_kept_leaf(vals[$i])) : :(vals[$i])
     return :(($(map(keep, eachindex(_leaf_paths(X)), _leaf_paths(X))...),))
 end
-# A copy of the same type, as the operator is rebuilt field by field. An
-# array is copied, and a view, reshape, transpose, adjoint or `Diagonal` is
-# rebuilt around a copy of what it wraps, so the innermost array is copied.
-# A leaf whose copy would have another type is kept as it is, and is not
+# The operator is rebuilt field by field. A leaf kept as it is is not
 # protected against a later overwrite; nor are the arrays inside a mutable
 # struct or an abstractly typed field, which are leaves of their own.
+@doc raw"""
+A copy of the leaf `x` of the same type, or `x` itself where its copy would
+have another type.
+"""
 _kept_leaf(x) = x
 _kept_leaf(x::AbstractArray{<:AbstractFloat}) = _same_type(x, _kept_array(x))
+@doc raw"""
+`y` where it has the type of `x`, else `x`.
+"""
 _same_type(x, y) = y isa typeof(x) ? y : x
+@doc raw"""
+A copy of the array `x`, with a view, reshape, transpose, adjoint or
+`Diagonal` rebuilt around a copy of what it wraps.
+"""
 _kept_array(x::AbstractArray) = copy(x)
 _kept_array(x::SubArray) = view(_kept_array(parent(x)), parentindices(x)...)
 function _kept_array(x::Base.ReshapedArray)
@@ -626,27 +733,40 @@ function EnzymeRules.reverse(
     end
     return _reverse_leaves(_Distinct(), X, cache, y, dy, leaves, vals)
 end
-# A shared shadow is found only at run time. `invokelatest` hides the call
-# from inference, so that reverse pass is compiled only for calls that take
-# it, not for every call beside the distinct one. Its return type is the
-# same: an `Active` leaf's cotangent has its value's type and every other
-# leaf returns `nothing`.
+# A shared shadow is found only at run time. Its return type is the same as
+# the distinct one's: an `Active` leaf's cotangent has its value's type and
+# every other leaf returns `nothing`.
+@doc raw"""
+The reverse pass in the `_Shared` mode, hidden from inference by
+`invokelatest` so it is compiled only for calls that take it.
+"""
 @noinline function _reverse_shared(::Type{X}, cache, y, dy, leaves, vals) where {X}
     ret = Base.invokelatest(_reverse_leaves, _Shared(), X, cache, y, dy, leaves, vals)
     return ret::_rets(typeof(leaves))
 end
+@doc raw"""
+The type of the cotangents the reverse pass returns for leaves annotated
+as `L`.
+"""
 @generated function _rets(::Type{L}) where {L <: Tuple}
     return Tuple{(A <: Active ? A.parameters[1] : Nothing for A in L.parameters)...}
 end
-# The output's shadow, sharing the reverse pass's buffer where it can.
+@doc raw"""
+The output's shadow, sharing the reverse pass's buffer where it can.
+"""
 function _shadow_of(op, y, cache)
     dy, c = _shared_shadow(op, y, cache)
     return dy === nothing ? (Enzyme.make_zero(y), c) : (dy, c)
 end
-# The pullback compiled on its own for the mirrors' types: inlined into the
-# rule, it ran slower on a coupled run with a modifier.
+# Inlined into the rule, it ran slower on a coupled run with a modifier.
+@doc raw"""
+Run the pullback, compiled on its own for the mirrors' types.
+"""
 @noinline _pullback_call(grads, op, cache) = _run_pullback!(grads, op, cache)
-# The operator is rebuilt from the values the forward pass ran on (`vals`).
+@doc raw"""
+The cotangents of the rule's leaves by the reverse pass in mode `mode`, with
+the operator rebuilt from the values the forward pass ran on (`vals`).
+"""
 function _reverse_leaves(mode, ::Type{X}, cache, y, dy, leaves, vals) where {X}
     lms = _map_leaves(a -> _ez(a, mode), leaves)
     ms = _assemble(X, typeof(leaves), lms)
@@ -685,11 +805,23 @@ function EnzymeRules.reverse(
     _active(w) && _route_pullback!(C.val, _shadow(C), w.dval, z, tape)
     return (nothing, nothing, nothing, nothing)
 end
-# A shadow that is its primal is constant under runtime activity.
+@doc raw"""
+Whether the annotated `x` is active: not `Const`, and with a shadow that is
+not its primal, which is constant under runtime activity.
+"""
 _active(x::Const) = false
 _active(x) = x.dval !== x.val
+@doc raw"""
+The shadow of the annotated coupling `C`, or `nothing` where it is not
+active.
+"""
 _shadow(C::Const) = nothing
 _shadow(C) = _active(C) ? C.dval : nothing
+@doc raw"""
+Pull the pressure cotangent `w̄` back through the coupling `K` into the
+cotangents of `z` and of `K` (`K̄`, where wanted), then clear `w̄`; `z0` is
+a kept copy of `z`, if any.
+"""
 function _route_pullback!(K, K̄, w̄, z, z0)
     if _active(z) || K̄ !== nothing
         z̄ = _active(z) ? z.dval : zero(z.val)

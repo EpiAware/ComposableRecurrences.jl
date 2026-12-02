@@ -9,22 +9,28 @@ import DifferentiationInterface as DI
 using Interfaces: Interfaces
 using LinearAlgebra: dot, norm
 
-# The routes of `r`, by name: with its `step_pullback` methods where it has
-# any, and with every step's local derivative.
+@doc raw"""
+The routes of `r`, by name: with its `step_pullback` methods where it has
+any, and with every step's local derivative.
+"""
 function _routes(r::Recurrence)
     any(CR._has_written_pullback, r.modifiers) ||
         return (; var"local derivative" = r)
     return (; step_pullback = r, var"local derivative" = CR._local_route(r))
 end
 
-# Fixed weights of the output's shape: the cotangent of the timed loss.
+@doc raw"""
+Fixed weights of the output's shape: the cotangent of the timed loss.
+"""
 _weights(y) = cos.(0.37 .* reshape(1:length(y), size(y)))
 
 # == Timing ==
 
-# The fastest of the calls of `f` that fit in `seconds`, at least three, as
-# its time in nanoseconds with the allocations and bytes of that call. The
-# counts are of what the call allocates, whether or not a collection ran.
+@doc raw"""
+The fastest of the calls of `f` that fit in `seconds`, at least three, as
+its time in nanoseconds with the allocations and bytes that call allocates,
+whether or not a collection ran.
+"""
 function _fastest(f::F, seconds) where {F}
     f()
     best = @timed f()
@@ -41,13 +47,19 @@ function _fastest(f::F, seconds) where {F}
     )
 end
 
+@doc raw"""
+A result row: the `route`, the `array` type, how it was taken (`via`) and
+the timings `t`.
+"""
 _row(route, array, via, t) = (; route, array, via, t...)
 
 # == The rule's own passes ==
 
-# The forward and reverse pass of the rule on `op`, as an AD backend calls
-# them: the cotangents of the parameters, the input and the history of the
-# loss `dot(w, y)`.
+@doc raw"""
+The output and the cotangents of the parameters, the input and the history
+of the loss `dot(w, y)`, by the forward and reverse pass of the rule on
+`op` as an AD backend calls them.
+"""
 function _rule_passes(op, args, w)
     y, cache = CR._run_forward(op, args...)
     piece = CR._zero_mirror(op)
@@ -57,16 +69,21 @@ function _rule_passes(op, args, w)
     return y, grads
 end
 
+@doc raw"""
+The arguments of the rule's passes on `op` for input `x` and `history`.
+"""
 function _rule_args(op, x, history)
     return (CR._run_args(op, x, history, nothing, nothing, 1)..., nothing)
 end
 
 # == The checks ==
 
-# The `step` component of `PieceInterface` on each step with a
-# `step_pullback`, at one point: the outputs of the first time as the
-# values, and the starting state. The values a step sees in the run are
-# covered by the comparison of the routes' gradients.
+# The values a step sees in the run are covered by the comparison of the
+# routes' gradients.
+@doc raw"""
+Test the `step` component of `PieceInterface` on each step with a
+`step_pullback`, at the outputs of the first time and the starting state.
+"""
 function _check_steps(r, y, history)
     S = ndims(y) == 1 ? 1 : size(y, 1)
     v = collect(vec(selectdim(reshape(y, S, :), 2, 1)))
@@ -90,7 +107,9 @@ function _check_steps(r, y, history)
     return nothing
 end
 
-# The float leaves of a gradient or a mirror, flat and on the host.
+@doc raw"""
+The float leaves of a gradient or a mirror, flat and on the host.
+"""
 _leaves(x::AbstractArray{<:Real}) = vec(Array(x))
 _leaves(x::Real) = [float(x)]
 _leaves(x::Base.RefValue) = _leaves(x[])
@@ -102,8 +121,11 @@ function _leaves(x)
     return n == 0 ? Float64[] : _leaves(ntuple(i -> getfield(x, i), n))
 end
 
-# The gradients agree relative to the largest entry of the reference: an
-# absolute tolerance would pass a wrong cotangent that is small.
+@doc raw"""
+Throw unless the gradient `a` by route `name` agrees with the reference `b`
+relative to its largest entry, as an absolute tolerance would pass a wrong
+cotangent that is small.
+"""
 function _agree(name, a, b, rtol)
     atol = rtol * norm(b, Inf)
     length(a) == length(b) && isapprox(a, b; rtol, atol, norm = _inf) ||
@@ -115,10 +137,19 @@ function _agree(name, a, b, rtol)
     )
     return nothing
 end
+@doc raw"""
+The largest absolute entry of `x`.
+"""
 _inf(x) = norm(x, Inf)
+@doc raw"""
+The largest absolute difference of `a` and `b`, or `"its length"` when
+their lengths differ.
+"""
 _gap(a, b) = length(a) == length(b) ? _inf(a .- b) : "its length"
 
-# The backend's own rule tester, where it has a method.
+@doc raw"""
+Run the backend's own rule tester, where it has a method.
+"""
 function _test_adjoint(backend, r, x, history)
     sig = Tuple{typeof(backend), Any, Vararg}
     hasmethod(CR.test_adjoint, sig) || return nothing
@@ -128,8 +159,10 @@ end
 
 # == The rows ==
 
-# Each route and plain AD through `backend`, on host arrays, after checking
-# that their gradients agree.
+@doc raw"""
+The rows of each route and plain AD through `backend`, on host arrays,
+after checking that their gradients agree.
+"""
 function _backend_rows(backend, routes, r, x, history, w, seconds, rtol)
     loss = z -> dot(w, z.r(z.x; history = z.h))
     ops = (; routes..., var"plain AD" = NoAdjoint(r))
@@ -148,8 +181,10 @@ function _backend_rows(backend, routes, r, x, history, w, seconds, rtol)
     end
 end
 
-# The rule's own passes of each route on the arrays `move` makes, after
-# checking their cotangents against the host's.
+@doc raw"""
+The rows of the rule's own passes of each route on the arrays `move` makes,
+after checking their cotangents against the host's.
+"""
 function _rule_rows(array, move, routes, x, history, w, seconds, rtol)
     return map(collect(keys(routes))) do n
         op = routes[n]
@@ -164,8 +199,10 @@ function _rule_rows(array, move, routes, x, history, w, seconds, rtol)
     end
 end
 
-# The tolerance follows the precision of the input: `1.5e-8` in double
-# precision and `3.5e-4` in single, where a fixed `1e-8` cannot hold.
+@doc raw"""
+The relative tolerance for the precision of `x`: `1.5e-8` in double
+precision and `3.5e-4` in single, where a fixed `1e-8` cannot hold.
+"""
 _rtol(x) = sqrt(eps(float(real(eltype(x)))))
 
 function CR.gradient_routes(
@@ -191,6 +228,9 @@ function CR.gradient_routes(
     return rows
 end
 
+@doc raw"""
+Print `rows` to `io` as a table, with times in microseconds.
+"""
 function _print(io, rows)
     line(r) = println(
         io, rpad(r[1], 18), rpad(r[2], 16), rpad(r[3], 14), lpad(r[4], 11),

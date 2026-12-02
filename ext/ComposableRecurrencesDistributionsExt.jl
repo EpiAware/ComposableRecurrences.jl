@@ -18,8 +18,10 @@ function ComposableRecurrences.delay_masses(
     return map(l -> sum(j -> pdf(d, l * n + j), 0:(n - 1)), 0:(lags - 1))
 end
 
-# A discrete delay has mass on whole units only, so a lag holds a whole
-# number of them.
+@doc raw"""
+The number of whole units in a lag of `width`, which must be a positive
+whole number as a discrete delay has mass on whole units only.
+"""
 function _units_per_lag(width)
     width isa Real && width > 0 && isinteger(width) || throw(
         ArgumentError(

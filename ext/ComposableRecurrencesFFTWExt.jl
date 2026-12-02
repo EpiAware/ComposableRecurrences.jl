@@ -23,17 +23,24 @@ function ComposableRecurrences._fft_path(
     return _untraced()
 end
 
-# The transform size for `n` inputs and `L` lags: one block of the whole
-# series, or blocks of about `7L` inputs, whichever is smaller. 5-smooth
-# sizes are fast; some 7-smooth ones are not.
+@doc raw"""
+The smallest 5-smooth length of at least `n`, as 5-smooth sizes are fast
+and some 7-smooth ones are not.
+"""
 _fftlen(n) = nextprod((2, 3, 5), max(n, 1))
+@doc raw"""
+The transform size for `n` inputs and `L` lags: one block of the whole
+series, or blocks of about `7L` inputs, whichever is smaller.
+"""
 _fftsize(n, L) = min(_fftlen(n + L - 1), _fftlen(8L))
 
-# The forward and inverse real transforms along the first axis of `N × S`
-# arrays of eltype `Tp`. They take arrays of any alignment.
 # Calls FFTW's own `plan_rfft` and `plan_brfft` methods by their signatures,
 # so another package's methods, such as FFTA's, cannot make the call
 # ambiguous.
+@doc raw"""
+The forward and inverse real transforms along the first axis of `N × S`
+arrays of eltype `Tp`, which take arrays of any alignment.
+"""
 function _make_plans(::Type{Tp}, N, S) where {Tp}
     flags = FFTW.ESTIMATE | FFTW.UNALIGNED
     f = invoke(
@@ -50,13 +57,23 @@ end
 # One cache per eltype, keyed by `(N, S)` and typed by the plans it holds.
 # It keeps every pair it makes: one per transform size and strata count a
 # session meets.
+@doc raw"""
+The type of the plan pair `_make_plans` returns for eltype `Tp`.
+"""
 _plan_pair(::Type{Tp}) where {Tp} = Base.promote_op(_make_plans, Type{Tp}, Int, Int)
 const _PLANS32 = Dict{Tuple{Int, Int}, _plan_pair(Float32)}()
 const _PLANS64 = Dict{Tuple{Int, Int}, _plan_pair(Float64)}()
 const _PLANS_LOCK = ReentrantLock()
+@doc raw"""
+The plan cache for eltype `Tp`.
+"""
 _plan_cache(::Type{Float32}) = _PLANS32
 _plan_cache(::Type{Float64}) = _PLANS64
 
+@doc raw"""
+The cached forward and inverse plans for size `N`, `S` strata and eltype
+`Tp`, made on first use.
+"""
 function _plans(::Type{Tp}, N, S) where {Tp}
     cache = _plan_cache(Tp)
     return lock(_PLANS_LOCK) do
@@ -64,8 +81,10 @@ function _plans(::Type{Tp}, N, S) where {Tp}
     end
 end
 
-# The spectrum at size `N` of the kernel's first `L` lags, one column per
-# stratum or one shared; reversed in lag for the reverse pass.
+@doc raw"""
+The spectrum at size `N` of the kernel's first `L` lags, one column per
+stratum or one shared, reversed in lag for the reverse pass when `rev`.
+"""
 function _spectrum(c::AbstractVector, ::Type{Tp}, N, S, L, rev) where {Tp}
     cb = zeros(Tp, N, 1)
     for d in 1:L
@@ -81,8 +100,10 @@ function _spectrum(c::PerStratum, ::Type{Tp}, N, S, L, rev) where {Tp}
     return first(_plans(Tp, N, S)) * cb
 end
 
-# The lags that reach an input: lag `d` reads buffer row `o + j - d`, so lags
-# from the buffer's length on add nothing.
+@doc raw"""
+The number of lags that reach an input: lag `d` reads buffer row
+`o + j - d`, so lags from the buffer's length on add nothing.
+"""
 _reach(kernel, X) = min(_nlags(kernel), size(X, 1))
 
 # Each sum is checked against an estimate of the transform's rounding
@@ -92,14 +113,26 @@ _reach(kernel, X) = min(_nlags(kernel), size(X, 1))
 # of a block's transform has an error of about `eps‖a‖₂‖c‖₂` for the block
 # `a` and kernel `c`; `_gamma` scales that into the estimate, which measured
 # errors stayed below 0.56 of, even on inputs searched to raise them.
+@doc raw"""
+The relative accuracy a transform sum must reach in eltype `Tp`, or be
+taken directly.
+"""
 _rtol(::Type{Float64}) = 1.0e-10
 _rtol(::Type{Float32}) = 1.0f-4
+@doc raw"""
+The factor that scales `eps‖a‖₂‖c‖₂` into the error estimate of an output
+of a transform of size `N`.
+"""
 _gamma(::Type{Tp}, N) where {Tp} = Tp(log2(N) / 2) * eps(Tp)
 
-# The weight of lag `d` (from 0) for stratum `k`, and the 2-norm of the
-# first `L` lags.
+@doc raw"""
+The weight of lag `d` (from 0) for stratum `k`.
+"""
 _weight(c::AbstractVector, k, d) = @inbounds c[d + 1]
 _weight(c::PerStratum, k, d) = @inbounds c.x[k, d + 1]
+@doc raw"""
+The 2-norm of the first `L` lags of the kernel for stratum `k`.
+"""
 function _knorm(c, k, L)
     acc = zero(float(eltype(c isa PerStratum ? c.x : c)))
     for d in 0:(L - 1)
@@ -108,8 +141,10 @@ function _knorm(c, k, L)
     return sqrt(acc)
 end
 
-# The 2-norm of a block, by plain loops rather than a library call, scaled
-# by its largest value so that it neither overflows nor underflows.
+@doc raw"""
+The 2-norm of a block, by plain loops rather than a library call, scaled
+by its largest value so that it neither overflows nor underflows.
+"""
 function _norm(a)
     s = zero(eltype(a))
     @inbounds for i in eachindex(a)
@@ -123,12 +158,16 @@ function _norm(a)
     return s * sqrt(acc)
 end
 
-# Whether a value `v` with error estimate `e` misses the relative accuracy;
-# `false` for a `NaN`, which then stays.
+@doc raw"""
+Whether a value `v` with error estimate `e` misses the relative accuracy;
+`false` for a `NaN`, which then stays.
+"""
 _inexact(v, e, rtol) = e > rtol * abs(v)
 
-# Stratum `k`'s lag sum at output row `j` taken directly:
-# `Σ_d c[d + 1] X[o + j - d, k]` over the lags that reach an input.
+@doc raw"""
+Stratum `k`'s lag sum at output row `j` taken directly:
+`Σ_d c[d + 1] X[o + j - d, k]` over the lags that reach an input.
+"""
 function _direct_sum(c, X, k, j, o, L)
     acc = zero(eltype(X))
     @inbounds @simd for d in max(0, o + j - size(X, 1)):min(L - 1, o + j - 1)
@@ -153,6 +192,11 @@ function ComposableRecurrences._fft_convolve_terms!(
     return _fft_terms!(Y, terms, m, start, true, nothing)
 end
 
+@doc raw"""
+Add the sum of the lag sums `terms` to `Y` by transform, taking directly
+the sums whose error estimate misses the accuracy on the output
+`gain * Y + add`.
+"""
 function _fft_terms!(Y::Matrix{Tp}, terms, m, start, gain, add) where {Tp}
     isempty(Y) && return Y
     Z, E = zeros(Tp, size(Y)), zeros(Tp, size(Y))
@@ -184,7 +228,9 @@ function _fft_terms!(Y::Matrix{Tp}, terms, m, start, gain, add) where {Tp}
     return Y
 end
 
-# One lag sum's transform added to `Z`, and its error estimate to `E`.
+@doc raw"""
+Add one lag sum's transform to `Z`, and its error estimate to `E`.
+"""
 function _fft_term!(Z::Matrix{Tp}, E, kernel, X, m, start) where {Tp}
     L = _reach(kernel, X)
     L == 0 && return nothing
@@ -248,11 +294,13 @@ function ComposableRecurrences._fft_convolve_back!(
     return nothing
 end
 
-# Marks the kernel cotangent sums to take directly by leaving their error
-# estimate in `EC` and zeroing the rest; returns how many there are. A
-# per-stratum kernel checks each sum. A shared kernel's cotangent is the
+# A per-stratum kernel checks each sum. A shared kernel's cotangent is the
 # sum over the strata, so a lag whose sum misses the accuracy takes every
 # stratum directly.
+@doc raw"""
+Mark the kernel cotangent sums to take directly by leaving their error
+estimate in `EC` and zeroing the rest, and return how many there are.
+"""
 function _kernel_inexact!(C, EC, ::PerStratum, rtol)
     n = 0
     @inbounds for i in eachindex(C, EC)
@@ -277,8 +325,11 @@ function _kernel_inexact!(C, EC, ::AbstractVector, rtol)
     return n
 end
 
-# Both cotangents take each block of `Ȳ` from one transform of it, into `W`
-# and `C` (lag `d` at row `d + 1`), with their error bounds in `EW` and `EC`.
+@doc raw"""
+Add both cotangents, each block of `Ȳ` from one transform of it, into `W`
+and `C` (lag `d` at row `d + 1`), with their error bounds in `EW` and `EC`;
+the kernel's only when `corr`.
+"""
 function _ola_back!(W, EW, C, EC, cn, f, b, Kr, X, Ȳ, o, N, L, corr)
     Tp = eltype(W)
     n = size(X, 1)
@@ -329,14 +380,19 @@ function _ola_back!(W, EW, C, EC, cn, f, b, Kr, X, Ȳ, o, N, L, corr)
     end
     return nothing
 end
+@doc raw"""
+Whether the kernel cotangent `k̄` is wanted.
+"""
 _has_cotangent(k̄, kernel) = k̄ !== nothing
 _has_cotangent(k̄, ::PerStratum) = cotangent(k̄, :x) !== nothing
 
-# Overlap-add: `Z[i, k] += Σ_d c[d + 1] A[i + off - d, k]` for the kernel
-# with spectrum `K`. Each block of `N - L + 1` rows of `A` is transformed,
-# multiplied by `K` and transformed back, and the rows of its linear
-# convolution that land in `Z` are added, with their error bound in `E`
-# from the kernel norms `cn`.
+# Each block of `N - L + 1` rows of `A` is transformed, multiplied by `K`
+# and transformed back, and the rows of its linear convolution that land in
+# `Z` are added.
+@doc raw"""
+Overlap-add `Z[i, k] += Σ_d c[d + 1] A[i + off - d, k]` for the kernel with
+spectrum `K`, with the error bound in `E` from the kernel norms `cn`.
+"""
 function _ola!(Z, E, f, b, K, cn, A, off, N, L)
     Tp = eltype(Z)
     n = size(A, 1)
@@ -365,7 +421,10 @@ function _ola!(Z, E, f, b, K, cn, A, off, N, L)
     return Z
 end
 
-# Lag `d`'s sum is row `d + 1` of `C`.
+@doc raw"""
+Add the kernel cotangent sums in `C` into `k̄`: lag `d`'s sum is row
+`d + 1` of `C`.
+"""
 function _add_kernel_cotangent!(k̄, ::AbstractVector, C, L)
     for d in 0:(L - 1)
         add_cotangent!(k̄, sum(view(C, d + 1, :)), d + 1)

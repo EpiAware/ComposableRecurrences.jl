@@ -7,14 +7,19 @@ using ComposableRecurrences: ComposableRecurrences, _ad, _run_forward
 using Enzyme: Enzyme, Const, Active, Duplicated, MixedDuplicated
 using EnzymeTestUtils: test_reverse
 
-# Arrays are Duplicated, scalars Active, `nothing` and integers Const.
+@doc raw"""
+The activity to test `x` with: `Duplicated` for arrays, `Active` for
+scalars, and `Const` for `nothing`, integers and symbols.
+"""
 function _act(x)
     x isa Union{Nothing, Integer, Symbol} && return Const
     return Enzyme.guess_activity(typeof(x), Enzyme.Reverse) <: Active ? Active :
         Duplicated
 end
 
-# The rule's entry point with the operator read from a `Ref`.
+@doc raw"""
+The rule's entry point with the operator read from a `Ref`.
+"""
 _ad_ref(r, args...) = _ad(r[], args...)
 
 # The operator is tested active (as Enzyme would annotate it) and constant;

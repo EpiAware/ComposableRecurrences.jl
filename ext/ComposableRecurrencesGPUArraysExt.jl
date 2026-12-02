@@ -51,6 +51,10 @@ function CR._pressure_run(
     keep isa Val{true} || return out, nothing
     return out, (; H, P, kernel, h, τ0, L, D, S, T)
 end
+@doc raw"""
+Write stratum `k`'s output at step `t` into `out`, and its pressure into
+`P` when that is kept.
+"""
 function _pressure_out!(k, out, P, coupling, g, p, q, H, t, τ, L, D)
     pk, qk = CR._step_pressure(coupling, g, p, q, H, t, τ, L, D, k)
     @inbounds out[k, t] = qk
@@ -201,7 +205,10 @@ function CR._check_device(::Array, parts)
     )
     return nothing
 end
-# `seen` holds the types being walked, so a type that holds itself ends.
+@doc raw"""
+Whether type `T` holds a device float array; `seen` holds the types being
+walked, so a type that holds itself ends.
+"""
 _device_type(::Type{<:AbstractGPUArray{<:Integer}}, seen = ()) = false
 _device_type(::Type{<:AbstractGPUArray}, seen = ()) = true
 function _device_type(::Type{T}, seen = ()) where {T}
@@ -209,8 +216,14 @@ function _device_type(::Type{T}, seen = ()) where {T}
     return any(F -> _device_type(F, (seen..., T)), fieldtypes(T))
 end
 # After its helper: a generator sees only the methods defined before it.
+@doc raw"""
+Whether `parts` holds a device float array, read from its type.
+"""
 @generated _device_leaf(parts) = _device_type(parts)
 
+@doc raw"""
+Whether `x` holds a host float array in any of its fields.
+"""
 _host_leaf(::Array) = true
 _host_leaf(::Array{<:Integer}) = false
 _host_leaf(::AbstractGPUArray) = false
@@ -221,6 +234,9 @@ function _host_leaf(x::T) where {T}
     return any(i -> _host_leaf(getfield(x, i)), 1:fieldcount(T))
 end
 
+@doc raw"""
+Whether `x` holds a parameter given by change points in any of its fields.
+"""
 _piecewise_leaf(::_Piecewise) = true
 const _NoPiecewise = Union{AbstractArray, Number, Symbol, Nothing, Function, Type, Module}
 _piecewise_leaf(::_NoPiecewise) = false
@@ -277,6 +293,11 @@ function CR._coupling_kernels_back!(
     )
     return nothing
 end
+@doc raw"""
+For each stratum in `ks`, take its pressure cotangent from `q̄` through the
+transposed coupling `Cᵀ`, record `q̄` in `Q̄` and pass the cotangent back
+through the kernel.
+"""
 function _fused_back!(ks, acc, kb, g, p̄, Cᵀ, Q̄, q̄, H, H̄, t, j, τ, L)
     for k in ks
         s = zero(eltype(p̄))
@@ -350,6 +371,9 @@ function CR.forward!(
     return nothing
 end
 
+@doc raw"""
+Set `q[a]` to row `a` of the CSR coupling times `p`.
+"""
 function _csr_row_body!(a, q, rowptr, colval, nzval, p)
     acc = zero(eltype(q))
     for i in rowptr[a]:(rowptr[a + 1] - 1)
@@ -418,6 +442,10 @@ function CR._coupling_steps_done!(C̄, pr, f::_SparseSteps)
     )
     return nothing
 end
+@doc raw"""
+Add to entry `e` of the coupling's cotangent `C̄nz` its sum over the steps
+of `Q̄` times the pressures `P`.
+"""
 function _sparse_entry_back!(e, C̄nz, rows, cols, Q̄, P)
     a, b = rows[e], cols[e]
     acc = zero(eltype(C̄nz))
@@ -436,6 +464,11 @@ function CR._coupling_kernels_back!(
     )
     return nothing
 end
+@doc raw"""
+For each stratum in `ks`, take its pressure cotangent from `q̄` through the
+CSR transpose of the coupling, record `q̄` in `Q̄` and pass the cotangent
+back through the kernel.
+"""
 function _sparse_back!(
         ks, acc, kb, g, p̄, tptr, tcol, tnz, Q̄, q̄, H, H̄, t, j, τ, L
     )
