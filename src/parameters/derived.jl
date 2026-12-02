@@ -115,6 +115,11 @@ struct Derived{F, A <: Tuple} <: AbstractParameter
         _joined(_coef_strata, args, "strata")
         return new{F, A}(f, args)
     end
+    # Rebuilt from arguments already checked, as moving them for a kernel
+    # does: a kernel's arrays cannot be read on the host to check again.
+    function Derived(f::F, args::A, ::_Checked) where {F, A <: Tuple}
+        return new{F, A}(f, args)
+    end
 end
 
 Derived(f, args...) = Derived(f, args)
