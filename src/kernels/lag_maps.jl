@@ -119,6 +119,10 @@ const _SharedTable = TimeVarying{Primary, <:AbstractMatrix{<:Number}}
 const _StrataTable = TimeVarying{Primary, <:AbstractArray{<:Number, 3}}
 const _KernelTable = Union{_SharedTable, _StrataTable}
 
+@doc raw"""
+Throw an error unless `x` is a computed kernel, or a kernel's weights with real
+entries, which are what a lag map takes.
+"""
 @noinline function _check_lag_map(x)
     ok = x isa Union{Derived, Survival, LagMap} ||
         x isa _KernelTable && _real_entries(x.x)
@@ -165,14 +169,27 @@ end
 # Read in place, `F_i - F_{i-1}`, with the total `F_L` as the sum telescopes.
 const _TableIncrements = Increments{<:_KernelTable}
 const _TableMapped = Union{_TableIncrements, Normalised{<:_TableIncrements}}
+@doc raw"""
+Return whether `x` is the increments of a table of a kernel's weights, or those
+normalised, which read the table in place.
+"""
 _table_mapped(x) = x isa _TableMapped
 
+@doc raw"""
+Return the table of weights inside lag map `x`.
+"""
 _table_of(x::_TableIncrements) = x.x.x
 _table_of(x::Normalised) = _table_of(x.x)
+@doc raw"""
+Return the weight on lag index `i` of cohort `τ` in table `t`, for stratum `k`
+where the table has a strata axis.
+"""
 Base.@propagate_inbounds _table_entry(t::AbstractMatrix, k, i, τ) = t[i, τ]
 Base.@propagate_inbounds _table_entry(t::AbstractArray{<:Any, 3}, k, i, τ) =
     t[k, i, τ]
-# The scale of cohort `τ`'s increments and the slope of its total's floor.
+@doc raw"""
+Return the scale of cohort `τ`'s increments and the slope of its total's floor.
+"""
 function _table_scale(x::_TableIncrements, t, k, τ, L)
     return one(eltype(t)), zero(eltype(t))
 end
@@ -181,9 +198,15 @@ function _table_scale(x::Normalised, t, k, τ, L)
     return inv(_safe_total(total)), _safe_slope(total)
 end
 
-# The table's mirror inside the mirror `x̄` of the kernel's lag maps.
+@doc raw"""
+Return the table's mirror inside the mirror `x̄` of the kernel's lag maps.
+"""
 _table_mirror(x̄, x::_TableIncrements) = cotangent(cotangent(x̄, :x), :x)
 _table_mirror(x̄, x::Normalised) = _table_mirror(cotangent(x̄, :x), x.x)
+@doc raw"""
+Add `v` to the cotangent `t̄` of the entry of table `t` on lag index `i` of
+cohort `τ`, for stratum `k` where it has a strata axis.
+"""
 Base.@propagate_inbounds _add_table!(t̄, ::AbstractMatrix, v, k, i, τ) =
     add_cotangent!(t̄, v, i, τ)
 Base.@propagate_inbounds function _add_table!(
@@ -192,19 +215,30 @@ Base.@propagate_inbounds function _add_table!(
     return add_cotangent!(t̄, v, k, i, τ)
 end
 
-# A table of one stratum's weights serves every stratum of the series; one
-# with a stratum axis, each its own.
+@doc raw"""
+Return the groups to loop over: one for a table of one stratum's weights, which
+serves every stratum, or each stratum of `ks` for a table with a stratum axis.
+"""
 _table_groups(t::AbstractMatrix, ks) = Base.OneTo(1)
 _table_groups(t::AbstractArray{<:Any, 3}, ks) = ks
+@doc raw"""
+Return the strata of `ks` that group `k0` serves: all of them for a table of one
+stratum's weights, else `k0` alone.
+"""
 _table_group(t::AbstractMatrix, ks, k0) = ks
 _table_group(t::AbstractArray{<:Any, 3}, ks, k0) = k0:k0
 
-# The increment on lag index `i > 1`.
+@doc raw"""
+Return the increment of table `t` on lag index `i > 1`.
+"""
 Base.@propagate_inbounds function _table_step(t, k, i, τ)
     return _table_entry(t, k, i, τ) - _table_entry(t, k, i - 1, τ)
 end
 
-# `Σ_i u_i Ȳ[r + i, k]` over lag indices `i0:imax`, `u` the increments.
+@doc raw"""
+Return `Σ_i u_i Ȳ[r + i, k]` over lag indices `i0:imax`, with `u` the increments
+of table `t` for cohort `τ`.
+"""
 function _increments_dot(t, k0, τ, i0, imax, Ȳ, k, r)
     T = promote_type(eltype(t), eltype(Ȳ))
     acc = zero(T)
@@ -215,7 +249,10 @@ function _increments_dot(t, k0, τ, i0, imax, Ȳ, k, r)
     end
     return acc
 end
-# `Y[r + i, k] += u_i a` over lag indices `i0:imax`.
+@doc raw"""
+Add `u_i a` to `Y[r + i, k]` over lag indices `i0:imax`, with `u` the increments
+of table `t` for cohort `τ`, and return `Y`.
+"""
 function _increments_axpy!(Y, k, r, t, k0, τ, i0, imax, a)
     i1 = max(i0, 2)
     i0 == 1 && @inbounds(Y[r + 1, k] += _table_entry(t, k0, 1, τ) * a)
@@ -225,6 +262,10 @@ function _increments_axpy!(Y, k, r, t, k0, τ, i0, imax, a)
     return Y
 end
 
+@doc raw"""
+Add the convolution of input rows `X`, from row `m`, with lag map `x` of a
+weights table into `Y`, whose rows are the times from `start`, and return `Y`.
+"""
 function _table_convolve!(Y, x, X, m, start)
     stop = start + size(Y, 1) - 1
     t = _table_of(x)
@@ -242,7 +283,10 @@ function _table_convolve!(Y, x, X, m, start)
     end
     return Y
 end
-# The kernel's mirror `c̄` back to the table's, then the reverse pass.
+@doc raw"""
+Take the kernel's mirror `c̄` to the table's mirror, then run the reverse pass
+of the table's convolution.
+"""
 function _table_back_through!(X̄, Y, c̄, c, X, Ȳ, m, start)
     t̄ = _table_mirror(cotangent(c̄, :x), c.x)
     return _table_back!(X̄, Y, t̄, c.x, X, Ȳ, m, start)
@@ -250,6 +294,10 @@ end
 # With `W̄_i = Σ_k x_k Ȳ[τ + i - start, k]`, the weights `s u_i` send
 # `s (W̄_i - W̄_{i+1})` to `F_i` through the increments, and the total
 # `F_L` takes `-slope s^2 Σ_i W̄_i u_i` besides.
+@doc raw"""
+Run the reverse pass of a table's convolution, adding into input mirror `X̄`,
+table mirror `t̄` and transposed product `Y`, each skipped when `nothing`.
+"""
 function _table_back!(X̄, Y, t̄, x, X, Ȳ, m, start)
     stop = start + size(Ȳ, 1) - 1
     t = _table_of(x)
@@ -292,12 +340,21 @@ end
 
 # == The maps along one cohort's lags ==
 
-# A total at most `eps` is replaced by `eps`, and then has no slope. The
-# floor is a `max` of the total, with no branch on its value.
+@doc raw"""
+Return total `t`, or `eps` when `t` is at most `eps`, as a `max` with no branch
+on its value.
+"""
 _safe_total(t) = max(t, eps(typeof(t)))
+@doc raw"""
+Return the slope of the floored total at `t`: one above `eps`, and zero at or
+below it.
+"""
 _safe_slope(t) = ifelse(t > eps(typeof(t)), one(t), zero(t))
 
-# The weights `w` of lags `1:n` from the values `u` of the kernel inside.
+@doc raw"""
+Write the weights of lags `1:n` from the values `u` of the kernel inside the lag
+map into `w` and return `w`.
+"""
 function _lag_map!(w, ::Increments, u, n)
     prev = zero(eltype(u))
     @inbounds for i in 1:n
@@ -319,8 +376,10 @@ function _lag_map!(w, ::Normalised, u, n)
     return w
 end
 
-# The cotangents `ū` of the values inside from those `w̄` of the weights;
-# `ū` may be `w̄`.
+@doc raw"""
+Write the cotangents `ū` of the values inside from the cotangents `w̄` of the
+weights, where `ū` may be `w̄`, and return `ū`.
+"""
 function _lag_map_back!(ū, ::Increments, w̄, u, n)
     next = zero(eltype(w̄))
     @inbounds for i in n:-1:1
