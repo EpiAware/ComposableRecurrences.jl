@@ -120,7 +120,7 @@ R_eff ≈ R .* S_before ./ N .* -expm1.(-λ) ./ λ
 # The timed model is the effective reproduction number of the model of [Three towns, step by step](@ref overview-build), over 200 days with a generation interval of 20 lags.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("reproduction number")
 
 # ## References
