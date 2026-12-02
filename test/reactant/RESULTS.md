@@ -86,6 +86,7 @@ Total run time 34.8 min, timeout 600 s a case.
 | Recurrence trace of a protected pool | works (2.9 s / 13.5 µs) | works (1.7 s / 101.2 µs) |
 | Recurrence trace of pointwise modifiers | works (4.0 s / 20.0 µs) | works (1.7 s / 16.8 µs) |
 | Recurrence default traces of user modifiers | works (5.3 s / 18.6 µs) | works (2.1 s / 79.6 µs) |
+| Recurrence user copy of the hazard depletion | works (55.5 s / 38.9 µs) | works (4.1 s / 84.2 µs) |
 | Recurrence user traces on groups and over the whole step | works (5.1 s / 54.3 µs) | works (3.8 s / 68.1 µs) |
 | Recurrence trace of a ward's flows | works (5.1 s / 83.1 µs) | works (2.0 s / 109.2 µs) |
 | Recurrence trace of a weekly budget with a queue | works (3.5 s / 50.6 µs) | works (1.7 s / 91.8 µs) |
@@ -441,6 +442,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence sparse user coupling declared linear | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
 | registry | Recurrence whole-step modifier declared linear | forward | cpu | 12 | works | 2.4e-15 | 2.6 | 11.7 | 2.9 |  |  |
 | registry | Recurrence whole-step modifier declared linear | reverse | cpu | 12 | works | 5.0e-15 | 1.5 | 11.8 | 35.0 |  |  |
+| registry | Recurrence user copy of the hazard depletion | forward | cpu | 12 | works | 4.0e-16 | 55.5 | 38.9 | 3.3 |  |  |
+| registry | Recurrence user copy of the hazard depletion | reverse | cpu | 12 | works | 8.2e-15 | 4.1 | 84.2 | 93.8 |  |  |
 | cases | control | forward | cpu | 20 | works | 0.0e+00 | 8.8 | 4.0 | 0.1 |  |  |
 | cases | control | reverse | cpu | 20 | works | 0.0e+00 | 5.0 | 4.2 | 0.6 |  |  |
 | cases | rec_single | forward | cpu | 20 | works | 2.0e-16 | 20.3 | 10.4 | 0.2 |  |  |
