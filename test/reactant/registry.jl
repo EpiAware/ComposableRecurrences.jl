@@ -21,6 +21,10 @@ const REGISTRY_BROKEN = union(
 const REGISTRY_BROKEN_FORWARD = get(
     ADFixtures.backend_broken_scenarios(), "Reactant forward", Set{String}()
 )
+# Broken under Reactant in the gradient only.
+const REGISTRY_BROKEN_REVERSE = get(
+    ADFixtures.backend_broken_scenarios(), "Reactant reverse", Set{String}()
+)
 const REGISTRY_SKIP = get(
     ADFixtures.backend_skip_scenarios(), "Reactant", Set{String}()
 )
@@ -28,7 +32,8 @@ const REGISTRY_SKIP = get(
 "Whether `mode` of registry scenario `name` is expected to work under Reactant."
 function registry_works(name, mode)
     name in REGISTRY_BROKEN && return false
-    return !(mode == "forward" && name in REGISTRY_BROKEN_FORWARD)
+    mode == "forward" && return !(name in REGISTRY_BROKEN_FORWARD)
+    return !(name in REGISTRY_BROKEN_REVERSE)
 end
 
 # The registry rows of a results file whose status disagrees with the

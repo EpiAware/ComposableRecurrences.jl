@@ -4,13 +4,9 @@
 #   julia +1.12 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
 #   julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
 #
-# Reactant is held to 0.2.306 - 0.2.308. Mooncake 0.5.64 and later need
-# CUDA 6.4.1 or later once CUDA is loaded, which needs GPUCompiler 2, which
-# Reactant allows from 0.2.306. (0.2.293 hung in MLIR's ConcatViewCSE pass;
-# 0.2.308 runs every case.)
-# ReactantCore is held to 0.1.26. With 0.1.27 or 0.1.28, which Reactant
-# 0.2.308 also allows, the gradient of a capacity scenario is wrong; with
-# 0.1.28 those of three more do not compile.
+# Reactant is at least 0.2.306. Mooncake 0.5.64 and later need CUDA 6.4.1 or
+# later once CUDA is loaded, which needs GPUCompiler 2, which Reactant
+# allows from 0.2.306.
 #
 # Two suites run:
 # - `registry`: every scenario of the shared AD registry (`test/ADFixtures`),
@@ -366,6 +362,7 @@ write_results(results_file("RESULTS", "md"), results, elapsed)
     @testset "the registry's Reactant lists name its scenarios" begin
         @test REGISTRY_BROKEN ⊆ Set(SCENARIO_NAMES)
         @test REGISTRY_BROKEN_FORWARD ⊆ Set(SCENARIO_NAMES)
+        @test REGISTRY_BROKEN_REVERSE ⊆ Set(SCENARIO_NAMES)
         @test REGISTRY_SKIP ⊆ Set(SCENARIO_NAMES)
     end
 

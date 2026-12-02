@@ -437,12 +437,14 @@ function Parallel(backend::B; min_work = 0) where {B}
 end
 
 @doc raw"""
-    Device(backend)
+    Device(backend; min_work = 0)
 
 Another name for the type [`Parallel`](@ref).
 
 # Arguments
 - `backend`: a `KernelAbstractions` backend, such as `CUDABackend()`.
+
+# Keyword Arguments
 - `min_work`: the smallest loop `work` that runs as a kernel, as for
   [`Parallel`](@ref); `0` by default.
 

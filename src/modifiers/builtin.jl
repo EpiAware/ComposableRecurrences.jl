@@ -473,7 +473,6 @@ _exponent(α, N) = α
 # `true` for `nothing`: an exponent of exactly one that the powers below
 # branch on, without a cotangent. A float exponent with an `isone` branch
 # would still take its `log` term in reverse, so this fixed form is faster.
-_alpha(form) = _alpha_value(form.α)
 _alpha_value(::Nothing) = true
 _alpha_value(α) = α
 
@@ -1005,10 +1004,7 @@ function pullback!(grads, m::Redistribute, ::Step, v, s, t)
     _on_gpu(v) && _device_modifier(m) &&
         return _device_redistribute_back!(M̄, M, v̄, s̄, v, t)
     for p in eachindex(v, v̄, s̄)
-        s̄p = s̄[p]
-        s̄[p] = v̄[p] + s̄p
-        v̄[p] = -_diag_at(M, p, t) * s̄p
-        _add_diag!(M̄, M, -s̄p * v[p], p, t)
+        _redistribute_back_body!(p, M̄, M, v̄, s̄, v, t)
     end
     pullback!((; piece = M̄, q = s̄, p = v̄), M, Pressure(), s̄, v, t)
     fill!(s̄, zero(eltype(s̄)))
@@ -1057,9 +1053,7 @@ function pullback!(
     # `v̄` holds `s̄′` until its column is done, which reads it for the
     # diagonal.
     for p in eachindex(v, v̄, s̄)
-        d = s̄[p]
-        s̄[p] = v̄[p] + d
-        v̄[p] = d
+        _movement_swap!(p, v̄, s̄)
     end
     for b in axes(K, 2)
         e = _intensity(E, b, t)

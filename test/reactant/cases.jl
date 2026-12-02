@@ -15,7 +15,7 @@
 module ReactantCases
 
 using ComposableRecurrences
-using ComposableRecurrences: Primary, Step
+using ComposableRecurrences: Primary
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 
 export CASES, case_by_name, loss
@@ -61,17 +61,8 @@ struct Lower
     lo::Float64
 end
 ComposableRecurrences.blocks(::Lower) = (1, 1)
-if isdefined(ComposableRecurrences, :step_pullback)
-    ComposableRecurrences.step(::Lower, θ, v, s) = (max(v, θ.lo), s)
-    ComposableRecurrences.init(::Lower, θ, history) = 0
-else
-    function ComposableRecurrences.forward!(m::Lower, ::Step, v, s, t)
-        for k in eachindex(v, s)
-            v[k] = max(v[k], m.lo)
-        end
-        return nothing
-    end
-end
+ComposableRecurrences.step(::Lower, θ, v, s) = (max(v, θ.lo), s)
+ComposableRecurrences.init(::Lower, θ, history) = 0
 
 "A case: `fwd(θ)` is the operator's output at parameters `θ`."
 struct Case
@@ -112,15 +103,10 @@ function rec_resume(θ)
     return vcat(y1, y2)
 end
 
-# The operator built before the local step's check could run (as before
-# `ForwardDiff` loads): the call checks the modifier while traced.
+# A recurrence with a user's pointwise modifier, built inside the traced
+# function.
 function rec_checked_at_call(θ)
-    r0 = Recurrence(θ[1:L]; modifiers = (Lower(1.0),))
-    pure = isdefined(ComposableRecurrences, :step_pullback)
-    r = pure ? r0 : Recurrence(
-            ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
-            nothing
-        )
+    r = Recurrence(θ[1:L]; modifiers = (Lower(1.0),))
     return r(θ[(L + 1):end]; history = H1)
 end
 

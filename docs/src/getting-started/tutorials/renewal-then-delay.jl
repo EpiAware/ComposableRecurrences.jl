@@ -1,9 +1,14 @@
-# # [Renewal then delay](@id tutorial-renewal-delay)
+# # [A renewal process with susceptible depletion and a reporting delay](@id tutorial-renewal-delay)
 #
 # ## Introduction
 #
-# A renewal process generates infections, and a reporting delay turns them into reports.
-# The reproduction number changes over time, the seed grows from the first step and the population is finite.
+# This tutorial builds a model of one population in three parts:
+#
+# - a renewal process for infections, with a reproduction number that changes over time [Fraser2007, Cori2013](@cite);
+# - depletion of a finite susceptible population, in two forms;
+# - reported cases as a share of infections after a delay.
+#
+# It also compares a seed of one day with a seed on an exponential growth path.
 
 # ## Packages used
 
@@ -13,65 +18,81 @@ using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
+# Two functions draw every figure.
+
+## The named series, each a vector over `days`, as one long table.
+function long(series::Pair...; days = eachindex(last(first(series))))
+    table = DataFrame("day" => collect(days), series...)
+    return stack(table, Not(:day); variable_name = :series)
+end
+
+## Lines of `:value` against `:day`, one colour a series, with `kwargs`
+## passed to the axis.
+function lines_by(table; kwargs...)
+    layers = data(table) * mapping(:day, :value, color = :series => "") *
+        visual(Lines, linewidth = 2)
+    return draw(layers; axis = (; xlabel = "Day", kwargs...))
+end
+nothing #hide
+
 # ## A renewal process
 #
-# New infections are a weighted sum of earlier infections:
+# Infections on day ``t`` are a weighted sum of earlier infections, scaled by the reproduction number:
 #
 # ```math
 # I_t = R_t \sum_{l=1}^{L} g_l \, I_{t-l}, \qquad
 # R_t = \begin{cases} 1.4, & t \le 30, \\ 0.9, & 30 < t \le 50, \\ 1.2, & t > 50, \end{cases}
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t`` and ``R_t`` the reproduction number, the gain of the [`Recurrence`](@ref).
-# ``g_l`` is the generation interval's weight on lag ``l``, and ``L = 5`` is its length.
-# The history is one day of 5 infections before day 1.
+# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``, with ``L = 5`` lags.
+# ``R_t`` is the gain of the [`Recurrence`](@ref) and ``g`` its kernel.
+# The history is 5 infections on the day before day 1, and the run covers ``T = 80`` days.
 
 gi = [0.1, 0.3, 0.3, 0.2, 0.1]
-renewal = Recurrence(gi)
 T = 80
 R = [t <= 30 ? 1.4 : t <= 50 ? 0.9 : 1.2 for t in 1:T]
-infections = renewal(R; history = [5.0])
 
-@chain DataFrame(day = 1:T, count = infections) begin
-    data(_) * mapping(:day, :count) * visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Infections"))
+## Infections on days 1 to `length(R)` of the renewal process with
+## generation interval `gi`, after applying `modifiers`.
+function infections(gi, R, history; modifiers = ())
+    return Recurrence(gi; modifiers)(R; history)
 end
+
+single_seed = infections(gi, R, [5.0])
+lines_by(long("Infections" => single_seed); ylabel = "Infections")
 
 # ### Seeding on a growth path
 #
-# A single seed day makes the first generations uneven.
-# A [seed](@ref explanation-seeding) over all ``L`` days before day 1, already growing at rate ``r``, avoids this:
+# A [seed](@ref explanation-seeding) of ``L`` days that grows at rate ``r`` per day is
 #
 # ```math
 # h_l = I_0 \, e^{r (l - L)}, \quad l = 1, \dots, L,
 # ```
 #
-# where ``h_l`` is the seed on the ``l``-th of these days and ``I_0`` the seed on the last of them.
-# Here ``r = 0.12`` per day, close to the rate at which this renewal grows while ``R_t = 1.4``.
-# [`exponential_history`](@ref ComposableRecurrences.exponential_history) builds the seed.
+# where ``h_l`` is the seed on the ``l``-th of the ``L`` days before day 1 and ``I_0`` the seed on the last of them.
+# [`exponential_history`](@ref ComposableRecurrences.exponential_history) returns ``h``.
+# Here ``I_0 = 5`` and ``r = 0.12``, close to the growth rate of this renewal process at ``R_t = 1.4``.
+# The daily growth ratio ``I_t / I_{t-1}`` of a run on a growth path of rate ``r`` is ``e^{r}``.
 
 r0 = 0.12
-h0 = exponential_history(5.0, r0, length(gi))
-seeded = vcat(h0, renewal(R; history = h0))
-single = vcat(5.0, renewal(R; history = [5.0]))
-## The ratio of each day's infections to the day before's, on days 1 to 25.
-ratio(y) = (y[2:end] ./ y[1:(end - 1)])[(end - T + 1):(end - T + 25)]
+growing = exponential_history(5.0, r0, length(gi))
 
-@chain DataFrame("day" => 1:25, "Growing seed" => ratio(seeded), "Single seed day" => ratio(single)) begin
-    stack(Not(:day); variable_name = :seed, value_name = :ratio)
-    data(_) * mapping(:day, :ratio, color = :seed => "") * visual(Lines, linewidth = 2) +
-        mapping([exp(r0)]) * visual(HLines, color = :grey, linestyle = :dash)
-    draw(_; axis = (xlabel = "Day", ylabel = "Daily growth ratio", limits = (nothing, (0, 2))))
-end
+## The ratio of each value of `y` to the one before it.
+growth_ratio(y) = y[2:end] ./ y[1:(end - 1)]
 
-# The dashed line is ``e^{r}``.
-# With the growing seed the daily growth ratio stays close to ``e^{r}`` from day 1 until ``R_t`` changes.
-# With a single seed day the ratio swings for the first generations.
+ratios = long(
+    "Growing seed" => growth_ratio(infections(gi, R, growing))[1:24],
+    "Single seed day" => growth_ratio(single_seed)[1:24];
+    days = 2:25
+)
+lines_by(ratios; ylabel = "Daily growth ratio", limits = (nothing, (0, 2)))
+
+# With the growing seed the ratio is between 1.1265 and 1.1272 on days 2 to 25, against ``e^{0.12} = 1.1275``.
+# With a single seed day it ranges from 1.06 to 3.14 over the same days.
 
 # ## Susceptible depletion
 #
-# A finite population of ``N`` susceptibles limits the outbreak.
-# A [`Depletion`](@ref ComposableRecurrences.Depletion) draws each day's infections from the pool ``S_t`` left:
+# A [`Depletion`](@ref ComposableRecurrences.Depletion) draws the infections of each day from a pool ``S_t`` of susceptible people in a population of ``N``:
 #
 # ```math
 # v_t = R_t \sum_{l=1}^{L} g_l \, I_{t-l}, \qquad
@@ -84,61 +105,67 @@ end
 #
 # where ``v_t`` is the number of new infections before depletion and ``S_0 = N``.
 # `Depletion(N)` takes the [hazard form](@ref ComposableRecurrences.Hazard), and `Depletion(N, Floor())` the [floored form](@ref ComposableRecurrences.Floor).
-# Here ``N`` is 2000 and ``R_t`` is 1.8 on every day.
+# Here ``N = 2000`` and ``R_t = 1.8`` on every day.
 
 N = 2_000.0
 R_high = fill(1.8, T)
-run_with(d) = Recurrence(gi; modifiers = (d,))(R_high; history = [5.0])
-forms = ["Hazard" => Depletion(N), "Floor" => Depletion(N, Floor())]
+hazard = infections(gi, R_high, [5.0]; modifiers = (Depletion(N),))
+floored = infections(gi, R_high, [5.0]; modifiers = (Depletion(N, Floor()),))
 
-@chain forms begin
-    map(((name, d),) -> DataFrame(day = 1:T, form = name, count = run_with(d)), _)
-    reduce(vcat, _)
-    @groupby(:form)
-    @transform(:susceptible = N .- cumsum(:count))
-    stack([:count, :susceptible]; variable_name = :quantity, value_name = :value)
-    @transform(:quantity = ifelse.(:quantity .== "count", "Infections", "Susceptibles"))
-    data(_) * mapping(:day, :value, color = :form => "", row = :quantity) *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = ""), facet = (; linkyaxes = :none))
-end
+lines_by(long("Hazard" => hazard, "Floor" => floored); ylabel = "Infections")
 
-# Both forms end the outbreak as the pool empties.
-# The hazard form draws less at the peak and leaves more susceptibles, because ``1 - e^{-x}`` is below ``x``.
+# The susceptible pool after day ``t`` is ``N`` less the infections up to day ``t``.
+
+## The pool left after each day, from a population `N` and `infections`.
+susceptible(N, infections) = N .- cumsum(infections)
+
+lines_by(
+    long(
+        "Hazard" => susceptible(N, hazard),
+        "Floor" => susceptible(N, floored)
+    );
+    ylabel = "Susceptible"
+)
+
+# The hazard form peaks at 84 infections on day 24 and leaves 531 people susceptible on day 80.
+# The floored form peaks at 90 infections on the same day and leaves 494.
+# The hazard form draws less from the same pool because ``1 - e^{-x} < x`` for ``x > 0``.
 
 # ## Reported cases
 #
-# Reports are a share ``\rho`` of the depleted infections, recorded after a delay:
+# Reports are a share ``\rho`` of the infections of the hazard form, after a delay:
 #
 # ```math
 # C_t = \rho \sum_{l=0}^{L_w - 1} w_l \, I_{t-l},
 # ```
 #
-# where ``C_t`` is the number of reports on day ``t`` and ``w_l`` the delay's weight on lag ``l``.
-# ``\rho`` is the gain of the [`Convolution`](@ref).
-# Here ``\rho`` is 0.4.
+# where ``C_t`` is the number of reports on day ``t`` and ``w_l`` the weight of the reporting delay on lag ``l``, with ``L_w = 7`` lags.
+# ``w`` is the kernel of a [`Convolution`](@ref) and ``\rho = 0.4`` its gain.
 
-infections_depleted = run_with(Depletion(N))
 delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
-reports = delay(infections_depleted; gain = 0.4)
+reports = delay(hazard; gain = 0.4)
 
-@chain DataFrame("day" => 1:T, "Infections" => infections_depleted, "Reports" => reports) begin
-    stack(Not(:day); variable_name = :series, value_name = :count)
-    data(_) * mapping(:day, :count, color = :series => "") * visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Count"))
-end
+lines_by(long("Infections" => hazard, "Reports" => reports); ylabel = "Count")
+
+# Reports peak at 33 on day 27, three days after infections peak.
 
 # ## Performance
 #
-# Each bar times a seeded renewal with hazard depletion over 200 days with a 20-day generation interval, against a preallocated hand-written loop.
+# The timed model is a seeded renewal process with hazard depletion over 200 days, with a generation interval of 20 lags.
+# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
 include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
 performance_plot("renewal")
 
+# ## References
+#
+# ```@bibliography
+# Pages = ["renewal-then-delay.md"]
+# Canonical = false
+# ```
+#
 # ## Learning more
 #
-# - [Vaccination](@ref tutorial-vaccination): this model with a protected pool of the vaccinated.
-# - [Imported cases](@ref tutorial-imports): this model with imports before and after depletion.
-# - [Clinical outcomes](@ref tutorial-clinical-outcomes): onsets, admissions and deaths as a chain of delays.
-# - [API overview](@ref api-overview): a map of every operator, coupling and modifier.
-# - [Public API](@ref public-api): every public name with its docstring.
+# - [Imported cases](@ref tutorial-imports) adds infections from outside to this model, before and after depletion.
+# - [Vaccination](@ref tutorial-vaccination) adds a second pool of vaccinated people.
+# - [Clinical outcomes](@ref tutorial-clinical-outcomes) chains further delays after the infections.

@@ -1,5 +1,6 @@
-# The forward pass on an NVIDIA GPU (see `test/device/forward.jl`). Not part
-# of `Pkg.test`, and needs a CUDA GPU. From the repository root:
+# The forward pass, the rule's passes and the scenario registry on an NVIDIA
+# GPU (see `test/device`). Not part of `Pkg.test`, and needs a CUDA GPU.
+# From the repository root:
 #
 #   julia --project=test/cuda -e 'using Pkg; Pkg.instantiate()'
 #   julia --project=test/cuda --startup-file=no test/cuda/runtests.jl
