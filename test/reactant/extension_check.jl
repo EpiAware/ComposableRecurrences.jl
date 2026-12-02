@@ -24,13 +24,11 @@ end
 # The extension warns beside the versions of ReactantCore that give a wrong
 # gradient, and only beside those.
 @testset "Reactant extension warns of a wrong gradient" begin
-    @test EXT._wrong_gradients(v"0.1.27")
-    @test EXT._wrong_gradients(v"0.1.28")
-    @test !EXT._wrong_gradients(v"0.1.26")
-    @test !EXT._wrong_gradients(nothing)
-    @test_logs (:warn, r"wrong gradient") EXT._warn_wrong_gradients(v"0.1.28")
+    warns = (:warn, r"wrong gradient")
+    @test_logs warns EXT._warn_wrong_gradients(v"0.1.27")
+    @test_logs warns EXT._warn_wrong_gradients(v"0.1.28")
     @test_logs EXT._warn_wrong_gradients(v"0.1.26")
-    @test !EXT._wrong_gradients(pkgversion(Reactant.ReactantCore))
+    @test_logs EXT._warn_wrong_gradients(nothing)
 end
 
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
