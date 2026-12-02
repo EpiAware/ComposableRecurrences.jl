@@ -700,6 +700,43 @@ end
     @test_throws DimensionMismatch CR.contributions(conv, X; gain = rand(rng, 3, T))
 end
 
+@testitem "Convolution: contributions of a table cut at a report day" begin
+    using ComposableRecurrences, Random, JLArrays
+    import ComposableRecurrences as CR
+    import ForwardDiff
+    rng = Xoshiro(41)
+    S, D, T = 2, 4, 9
+    K, K3 = rand(rng, D, T), rand(rng, S, D, T)
+    # Each entry kept where its input time `s` and lag `d` arrive by `stop`.
+    cut(K, lo, hi) = [
+        s + d - 1 <= hi ? K[d, s] : 0.0
+            for d in axes(K, 1), s in lo:min(hi, size(K, 2))
+    ]
+    for (lo, hi) in ((1, T), (1, 6), (3, 6), (2, T + D), (4, 3))
+        @test CR.contributions(K; start = lo, stop = hi) == cut(K, lo, hi)
+        Y3 = CR.contributions(K3; start = lo, stop = hi)
+        @test size(Y3) == (S, D, size(cut(K, lo, hi), 2))
+        @test all(Y3[k, :, :] == cut(K3[k, :, :], lo, hi) for k in 1:S)
+    end
+    @test CR.contributions(K) == cut(K, 1, T)
+    # The expected terms of a delay over its inputs, cut as the table is.
+    c = Convolution(K[:, 1])
+    x = rand(rng, T)
+    expected = CR.contributions(c, x; indexing = CR.Primary(), stop = T + D)
+    @test CR.contributions(expected; stop = 6) ≈
+        CR.contributions(c, x; indexing = CR.Primary(), stop = 6)
+    @test (@inferred CR.contributions(K; stop = 6)) isa Matrix{Float64}
+    @test (@inferred CR.contributions(K3; stop = 6)) isa Array{Float64, 3}
+    # Differentiable in the table: the gradient keeps the entries kept.
+    W = rand(rng, D, 6)
+    g = ForwardDiff.gradient(K -> sum(W .* CR.contributions(K; stop = 6)), K)
+    @test g == [s <= 6 ? (s + d - 1 <= 6) * W[d, s] : 0.0 for d in 1:D, s in 1:T]
+    # On device arrays.
+    @test Array(CR.contributions(JLArray(K); stop = 6)) ≈ cut(K, 1, 6)
+    @test Array(CR.contributions(JLArray(K3); stop = 6)) ≈
+        CR.contributions(K3; stop = 6)
+end
+
 @testitem "Convolution: inputs after the end of x are zero" setup = [Reference] begin
     using ComposableRecurrences, Random
     using ForwardDiff: Dual

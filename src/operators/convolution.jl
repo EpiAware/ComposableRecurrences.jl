@@ -1428,6 +1428,87 @@ contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
 function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
     return _contributions(n.op, n, x; kwargs...)
 end
+
+@doc raw"""
+Return the entries of a table held by input time that arrive by `stop`,
+
+```math
+d_{s,i,l} = K_{i,l,s} \, [s + l \le \text{stop}],
+\qquad s = t_0, \dots, \min(t_1, n),
+```
+
+as `contributions` returns the terms of a convolution with
+`indexing = Primary()`, so an observed table is cut as the expected one is.
+It is
+`contributions(Convolution(TimeVarying(K, Primary())), x; indexing =
+Primary(), start, stop)` with `x` all ones, with `PerStratum(K)` for
+strata, and differentiable in `K`.
+
+# Arguments
+- `K`: the table, `L × n` (lag by input time) or `S × L × n` for `S`
+  strata, lag 0 first.
+
+# Keyword Arguments
+- `start`: the first input time kept, `1` by default.
+- `stop`: the last time a term may arrive, `n` by default.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+K = [1.0 2.0 3.0 4.0; 5.0 6.0 7.0 8.0]
+CR.contributions(K; stop = 3)
+
+# output
+
+2×3 Matrix{Float64}:
+ 1.0  2.0  3.0
+ 5.0  6.0  0.0
+```
+"""
+function contributions(
+        K::AbstractArray{<:Number}; start::Integer = 1, stop = nothing
+    )
+    x = _table_inputs(K)
+    covered = _table_covers(K, stop)
+    c = Convolution(TimeVarying(_table_kernel(covered), Primary()))
+    return contributions(c, x; indexing = Primary(), start, stop)
+end
+
+@doc raw"""
+The table `K` with zero columns after its last input time up to `stop`,
+so its kernel covers the call's times.
+
+# Arguments
+- `K`: an `L × n` or `S × L × n` table.
+- `stop`: the last time of the call, or `nothing` for `n`.
+"""
+function _table_covers(K, stop)
+    n = size(K, ndims(K))
+    return stop === nothing || stop <= n ? K : _cover_times(K, stop)
+end
+
+@doc raw"""
+The kernel weights of the table `K`: `K` itself, or `PerStratum(K)` for one
+table per stratum.
+
+# Arguments
+- `K`: an `L × n` or `S × L × n` table.
+"""
+_table_kernel(K::AbstractMatrix) = K
+_table_kernel(K::AbstractArray{<:Any, 3}) = PerStratum(K)
+
+@doc raw"""
+Inputs of one for each input time of the table `K`, one series per stratum.
+
+# Arguments
+- `K`: an `L × n` or `S × L × n` table.
+"""
+_table_inputs(K::AbstractMatrix) = fill!(similar(K, size(K, 2)), true)
+function _table_inputs(K::AbstractArray{<:Any, 3})
+    return fill!(similar(K, size(K, 1), size(K, 3)), true)
+end
+
 function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
         stop = nothing, indexing::Union{Primary, Secondary} = Secondary()

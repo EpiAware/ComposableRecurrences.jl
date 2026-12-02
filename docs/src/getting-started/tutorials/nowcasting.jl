@@ -68,36 +68,23 @@ nothing #hide
 #
 # The expected triangle ``\lambda_s w_d`` is the terms of the delay convolution before its sum over delays.
 # [`contributions`](@ref ComposableRecurrences.contributions) returns them, with one column per reference day when `indexing = Primary()`, and leaves out every term that arrives after `stop`.
+# Given a table by reference day in place of a convolution, it leaves out the cells reported after `stop` in the same way, which truncates the simulated triangle at day ``\tau``.
 # A Poisson count with mean ``m`` is drawn as the Poisson quantile function at a uniform draw ``u``, ``n = F^{-1}_{\operatorname{Poisson}(m)}(u)``.
 # The uniform draws are made apart from the functions that use them.
 
-## The expected reports by delay and reference day, each infection reported
-## with probability `ρ`, for reports made up to day `stop`.
-function expected_triangle(delay, infections, ρ; stop = length(infections))
-    terms = contributions(
-        delay, infections'; gain = ρ, indexing = Primary(), stop
-    )
-    return terms[1, :, :]
-end
-
 ## Poisson counts with means `m`, drawn at the uniforms `u`.
 poisson_counts(m, u) = float.(quantile.(Poisson.(m), u))
-
-## The cells of `cells` reported by day `τ`, by delay and reference day.
-function truncate_at(cells, τ)
-    return [
-        s + d - 1 <= τ ? cells[d, s] : 0.0 for d in axes(cells, 1), s in 1:τ
-    ]
-end
 
 ## The sum of a triangle over delays, by reference day.
 by_reference_day(triangle) = vec(sum(triangle; dims = 1))
 nothing #hide
 
 u = rand(Xoshiro(1), D + 1, T)
-expected = expected_triangle(delay, infections, ρ; stop = T + D)
+expected = contributions(
+    delay, infections; gain = ρ, indexing = Primary(), stop = T + D
+)
 cells = poisson_counts(expected, u)
-observed = truncate_at(cells, τ)
+observed = contributions(cells; stop = τ)
 to_date = by_reference_day(observed)
 eventual = by_reference_day(cells)[1:τ]
 Int.(to_date[(τ - 4):τ]), Int.(eventual[(τ - 4):τ])
@@ -125,7 +112,8 @@ nowcast(to_date, share) = to_date ./ share
 nothing #hide
 
 F = reported_share(delay, τ)
-@assert F ≈ by_reference_day(expected_triangle(delay, ones(τ), 1.0)) #hide
+shares = contributions(delay, ones(τ); indexing = Primary()) #hide
+@assert F ≈ by_reference_day(shares) #hide
 round.(F[(τ - 4):τ]; digits = 3)
 
 # These are the shares for reference days 46 to 50.
@@ -200,7 +188,7 @@ function coverage(prior, delay, expected, τ, draws)
     share = reported_share(delay, τ)
     hits = map(draws) do u
         cells = poisson_counts(expected, u)
-        to_date = by_reference_day(truncate_at(cells, τ))
+        to_date = by_reference_day(contributions(cells; stop = τ))
         eventual = by_reference_day(cells)[1:τ]
         lower = eventual_quantiles(prior, to_date, share, 0.025)
         upper = eventual_quantiles(prior, to_date, share, 0.975)
@@ -235,30 +223,34 @@ round.(extrema(recent_coverage); digits = 3)
 # The last delay has ``h_{s,D} = 1``, so each ``w_{s,\cdot}`` sums to one over ``d = 0, \dots, D``.
 # The delay distribution ``w_{s,\cdot}`` now depends on the reference day, and so does the share ``F_s = \sum_{d \le \tau - s} w_{s,d}``.
 # [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, and [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay.
+# The survival through delay ``D`` is the share of reports made after it, and a lag vector of ones with a zero at delay ``D`` sets it to zero, which is ``h_{s,D} = 1``.
+# [`Normalised`](@ref ComposableRecurrences.Normalised) instead divides the masses by their sum.
 # A [`TimeVarying`](@ref) kernel with [`Primary()`](@ref ComposableRecurrences.Primary) indexing gives each reference day its own column of masses, and the same transpose returns ``F_s``.
-# Here ``\eta_t = -1.5`` on days 6 and 7 of each week and 0 otherwise, and ``\beta_D = 20`` sets the last hazard to one.
+# Here ``\eta_t = -1.5`` on days 6 and 7 of each week and 0 otherwise.
 
 inverse_logit(b, e) = 1 / (1 + exp(-(b + e)))
 
 ## The delay convolution whose hazard is a baseline by delay `β` plus an
-## effect `η` of the reporting day.
+## effect `η` of the reporting day, with every report made by the last delay.
 function hazard_delay(β, η)
     hazard = Derived(inverse_logit, β, TimeVarying(η))
-    mass = Increments(1 - Survival(hazard))
+    closed = [ones(length(β) - 1); 0.0]
+    mass = Increments(1 - closed * Survival(hazard))
     return Convolution(TimeVarying(mass, Primary()))
 end
 nothing #hide
 
-β = [-2.0; fill(-0.8, D - 1); 20.0]
+β = [-2.0; fill(-0.8, D)]
 η = [mod1(t, 7) >= 6 ? -1.5 : 0.0 for t in 1:(T + D)]
 weekly = hazard_delay(β, η)
-cells_weekly = poisson_counts(
-    expected_triangle(weekly, infections, ρ; stop = T + D), u
+expected_weekly = contributions(
+    weekly, infections; gain = ρ, indexing = Primary(), stop = T + D
 )
-to_date_weekly = by_reference_day(truncate_at(cells_weekly, τ))
+cells_weekly = poisson_counts(expected_weekly, u)
+to_date_weekly = by_reference_day(contributions(cells_weekly; stop = τ))
 eventual_weekly = by_reference_day(cells_weekly)[1:τ]
 F_weekly = reported_share(weekly, τ)
-shares_by_hazard = expected_triangle(weekly, ones(τ), 1.0) #hide
+shares_by_hazard = contributions(weekly, ones(τ); indexing = Primary()) #hide
 @assert F_weekly ≈ by_reference_day(shares_by_hazard) #hide
 no_effect = reported_share(hazard_delay(β, zero(η)), τ)
 two_digits(x) = round.(x[(τ - 6):τ]; digits = 2)
@@ -301,7 +293,7 @@ draw(
 function median_error(prior, share, expected, τ, draws; n = 14)
     errors = map(draws) do u
         cells = poisson_counts(expected, u)
-        to_date = by_reference_day(truncate_at(cells, τ))
+        to_date = by_reference_day(contributions(cells; stop = τ))
         eventual = by_reference_day(cells)[1:τ]
         median = eventual_quantiles(prior, to_date, share, 0.5)
         mean(abs.(median .- eventual)[(τ - n + 1):τ])
@@ -309,7 +301,6 @@ function median_error(prior, share, expected, τ, draws; n = 14)
     return mean(errors)
 end
 
-expected_weekly = expected_triangle(weekly, infections, ρ; stop = T + D)
 errors = map(
     share -> median_error(prior, share, expected_weekly, τ, draws),
     (F_weekly, no_effect)
@@ -338,7 +329,8 @@ end
 ## The log-likelihood of the cells observed by day `τ` for the hazard
 ## baselines `β`, with expected eventual counts `λ`.
 function delay_log_likelihood(β, η, λ, observed, τ)
-    expected = expected_triangle(hazard_delay(β, η), λ, 1.0; stop = τ)
+    delay = hazard_delay(β, η)
+    expected = contributions(delay, λ; indexing = Primary(), stop = τ)
     keep = observed .> 0
     return log_likelihood(observed[keep], expected[keep]) -
         sum(expected[.!keep])
@@ -346,7 +338,7 @@ end
 nothing #hide
 
 λ = ρ .* infections[1:τ]
-observed_weekly = truncate_at(cells_weekly, τ)
+observed_weekly = contributions(cells_weekly; stop = τ)
 ℓ(β) = delay_log_likelihood(β, η, λ, observed_weekly, τ)
 gradient = ForwardDiff.gradient(ℓ, β)
 nudge(k, h) = β .+ h .* (eachindex(β) .== k) #hide
