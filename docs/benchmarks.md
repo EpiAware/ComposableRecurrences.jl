@@ -28,8 +28,6 @@ The package is slower than the loop in these cases:
 slower_cases()
 ```
 
-[Issue #417](https://github.com/EpiAware/ComposableRecurrences.jl/issues/417) tracks the slower cases and [issue #506](https://github.com/EpiAware/ComposableRecurrences.jl/issues/506) forward-mode adjoints.
-
 The second table compares the package's Mooncake gradient with Mooncake on the same loop given hand-written Mooncake adjoints:
 
 ```@example benchmarks
@@ -47,6 +45,12 @@ The [AD comparison](@ref ad-comparison) times the gradient of every scenario in 
 The "AD gradients" group times the gradient of each scenario in the package's AD test registry on each backend the package targets: ForwardDiff, and Enzyme and Mooncake in forward and reverse mode.
 The AD tests also run ReverseDiff, but the suite does not time it.
 Scenarios declared broken or skipped for a backend are left out of that backend's rows.
+Each gradient is of the scenario's own function, called with its type known.
+The AD tests reach the same function through one dynamic call, so that Enzyme compiles a scenario once for every call a test makes.
+A backend pays a run-time lookup at that call, of one to two microseconds and more in some sessions, which is over 5% of a gradient that takes less than about 30 microseconds.
+A result file whose "AD gradients" group carries the tag `direct call` was timed without that call.
+A file without the tag timed the registry scenarios through it, so its registry times are not comparable with a tagged file's, and a lower time in the tagged file is not a speed-up.
+The matrix cases were never timed through it.
 The "Evaluation" group times the forward run of each benchmark matrix case at its CI size.
 Each matrix case also has gradient rows on the reverse-mode backends, once as users call the operator and once, prefixed "NoAdjoint", with any hand-written adjoint bypassed.
 

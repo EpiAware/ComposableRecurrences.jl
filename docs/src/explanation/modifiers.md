@@ -1,6 +1,7 @@
 # [Modifiers](@id explanation-modifiers)
 
-Modifiers change each step's value of a recurrence, in order, each with its own state; the [API overview](@ref api-overview) shows where they fit.
+This page describes each built-in [modifier](@ref overview-modifiers), the depletion forms, and how the order, state and scope of modifiers set what a step computes.
+The [API overview](@ref api-overview) defines the terms used.
 
 ```@example modifiers
 using ComposableRecurrences

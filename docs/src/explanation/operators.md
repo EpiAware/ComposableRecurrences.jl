@@ -1,6 +1,7 @@
 # [Operators](@id explanation-operators)
 
-A recurrence reads its own past outputs and a convolution an input series; the [API overview](@ref api-overview) shows where they fit.
+This page gives the equations of a [step](@ref overview-step) of each operator, the forms of a call and how a run reads its inputs, its history and its state.
+The [API overview](@ref api-overview) defines the terms used.
 
 ```@example operators
 using ComposableRecurrences
@@ -128,15 +129,15 @@ y ≈ gain .* p
 ```
 
 The same identity recovers any quantity inside a step from the outputs.
-Operators return only their outputs, so recompute an intermediate this way rather than asking the operator for it.
+An operator returns its outputs and what `record` asks for, and any other intermediate is recomputed in this way.
 
 ## [Time base](@id explanation-time-base)
 
 Every time-indexed input is read at absolute time ``t``, counted from 1.
 This holds for `gain`, `add`, a convolution's `x` and every [`TimeVarying`](@ref) kernel, coupling or parameter.
 `start` and `stop` choose which times are computed, not how the inputs are read.
-So a run over a window of longer time-varying inputs needs no slicing: pass them whole and set `start` and `stop`.
-So a call from `start = 4` reads `gain[4]` at its first step, and the output has `stop - start + 1` entries.
+A run over a window of longer time-varying inputs therefore needs no slicing: the inputs are passed whole with `start` and `stop` set.
+A call from `start = 4` reads `gain[4]` at its first step, and the output has `stop - start + 1` entries.
 With ``h_{t}`` the history value at time ``t``, that first step is
 
 ```math
@@ -150,8 +151,7 @@ y_late = r(gain; history = seed, start = 4)
 length(y_late), y_late[1] ≈ gain[4] * sum(k .* reverse(seed))
 ```
 
-One time base means a series built in sections lines up with one built whole.
-A resumed call, a later `start` and a forecast past the data all read the same column for the same time.
+A resumed call, a later `start` and a forecast past the data all read the same column for the same time, so a series built in sections equals one built whole.
 
 ## [History and state](@id explanation-history-state)
 
@@ -161,8 +161,7 @@ For a single stratum a number is one value before `start`, so `history = 1.0` is
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
 
 A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.
-So a call that resumes from a `State` gives the values one call over both ranges would.
-A forecast is then a second call, not a second model.
+A call that resumes from a `State` therefore returns the values that one call over both ranges returns, which is how a forecast continues a run.
 
 ```@example operators
 modifiers = (Depletion(50.0; pools = (S = 50.0 - sum(seed),)),)
@@ -205,7 +204,7 @@ The two placements give the same run whenever the inputs over the seed times are
 A recurrence returns the run alone, from `start` to `stop`.
 With `include_history = true` it returns the seed followed by the run, which is the whole series a later operator should see.
 Each trace then has zero columns over the seed, so it shares the output's times.
-This works with a view as the history on every backend, which `vcat` does not under Enzyme.
+A view passed as the history is differentiable on every backend.
 
 ```@example operators
 whole = Recurrence(k)(gain; history = seed, include_history = true)
@@ -214,7 +213,7 @@ whole == vcat(seed, Recurrence(k)(gain; history = seed))
 
 A convolution's `history` holds inputs before time 1, which it reads but does not return.
 
-So a delay after a recurrence takes the seed as its own history.
+A delay after a recurrence therefore takes the seed as its own history.
 Delaying the seed and run together and dropping the seed times gives the same reports.
 
 ```@example operators
@@ -225,19 +224,19 @@ joined = Recurrence(k)(gain; history = seed, include_history = true)
 reports ≈ delay(joined)[(length(seed) + 1):end]
 ```
 
-Pass the seed as history when the reports should cover the run only, and join it in front when they should cover the seed times too.
+The seed is passed as history when the reports cover the run only, and joined in front when they cover the seed times too.
 
 ## [Output number type](@id explanation-eltype)
 
 The buffer eltype promotes [`ComposableRecurrences.param_eltype`](@ref) of every input and field.
-So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
+`Float32` inputs give a `Float32` output, and dual numbers pass through any slot.
 With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
+A signed or `Bool` running total then has the eltype that `cumsum` gives.
+Otherwise it is the float type.
+A user coupling whose pressure is not an integer needs a float input.
 
 A call takes one of several loops, chosen from its kernel, coupling, modifiers and number of strata, and they add the same terms in different orders.
 A stratum computed alone and the same stratum computed among others therefore agree to rounding, a relative difference of about ``10^{-15}`` in `Float64`, and not bit for bit.
-So a signed or `Bool` running total has the eltype `cumsum` gives.
-Otherwise it is the float type.
-A user coupling whose pressure is not an integer needs a float input.
 
 ## [Time-series processes](@id explanation-time-series)
 
