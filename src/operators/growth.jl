@@ -240,21 +240,20 @@ end
 # the root is found to the square root of the float's precision.
 _growth_tol(ρ) = sqrt(eps(float(_primal_type(eltype(ρ)))))
 function _settled(Δ::Number, ρ::Number)
-    scale = max(1, abs(_primal_value(ρ)))
-    return !(abs(_primal_value(Δ)) > _growth_tol(ρ) * scale)
+    a = abs(_primal_value(ρ))
+    return !(abs(_primal_value(Δ)) > _growth_tol(ρ) * max(one(a), a))
 end
 _settled(Δ, ρ) = mapreduce(_settled, &, Δ, ρ)
 # A Newton iterate `(ρ, Δ)` has settled.
 _settled((ρ, Δ)::Tuple, args...) = _settled(Δ, ρ)
 
 # The Newton step on `log m(ρ)` from `m` and `d = -m'(ρ)`: NaN where `m` has
-# no logarithm.
-function _newton_step(m::Number, d::Number)
-    ok = _solvable(m)
-    safe = ifelse(ok, m, one(m))
-    Δ = log(safe) * safe / d
-    return ifelse(ok, Δ, oftype(Δ, NaN))
+# no logarithm, which ends the solve as a settled step does.
+function _newton_step(m::Real, d::Real)
+    _solvable(m) || return oftype(m / d, NaN)
+    return _log_step(m, d)
 end
+_log_step(m, d) = log(m) * m / d
 # The Newton iterate `(ρ + Δ, Δ)` from `ρ`, for one series or per stratum.
 function _newton_iterate(ρ::Number, m, d)
     Δ = _newton_step(m, d)

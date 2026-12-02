@@ -21,6 +21,18 @@ const KA_EXT = Base.get_extension(
     @test isempty(Test.detect_ambiguities(ComposableRecurrences, KA_EXT))
 end
 
+# The extension warns beside the versions of ReactantCore that give a wrong
+# gradient, and only beside those.
+@testset "Reactant extension warns of a wrong gradient" begin
+    @test EXT._wrong_gradients(v"0.1.27")
+    @test EXT._wrong_gradients(v"0.1.28")
+    @test !EXT._wrong_gradients(v"0.1.26")
+    @test !EXT._wrong_gradients(nothing)
+    @test_logs (:warn, r"wrong gradient") EXT._warn_wrong_gradients(v"0.1.28")
+    @test_logs EXT._warn_wrong_gradients(v"0.1.26")
+    @test !EXT._wrong_gradients(pkgversion(Reactant.ReactantCore))
+end
+
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
 # process, as the one above has loaded KernelAbstractions. The loop over 4
 # strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would
@@ -121,6 +133,20 @@ end
 
 # A vector of traced masses is a link in a chain of delays, alone or with
 # real masses, so a chain of them turns into masses at `lags`.
+# A traced `growth` gives the host's rate where there is a root and NaN
+# where there is none, and compiles without a warning.
+@testset "Reactant growth with and without a root" begin
+    rate(g, R) = ComposableRecurrences.growth(Recurrence(g), R).rate
+    g = [0.2, 0.5, 0.3]
+    x, gain = Reactant.to_rarray(g), Reactant.ConcreteRNumber
+    f = @test_logs min_level = Base.CoreLogging.Warn begin
+        Reactant.@compile rate(x, gain(1.5))
+    end
+    @test Float64(f(x, gain(1.5))) ≈ rate(g, 1.5)
+    @test isnan(Float64(f(x, gain(-1.0))))
+    @test isnan(Float64(f(x, gain(0.0))))
+end
+
 @testset "Reactant traced masses in a chain of delays" begin
     CR = ComposableRecurrences
     Tr = Reactant.TracedRArray{Float64, 1}
