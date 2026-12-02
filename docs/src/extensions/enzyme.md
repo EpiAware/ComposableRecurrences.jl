@@ -20,20 +20,7 @@ round.(gradient(loss, backend, fill(1.1, 4)); digits = 3)
  0.613
 ```
 
-## Known issues
-
-| Symptom | Workaround | Issue |
-|---|---|---|
-| Julia 1.11: zero gradient for a scalar field, such as `b` in `Transform(+, b)`, of an operator built in code Julia cannot infer; warns once | Use Julia 1.12 or later, or build operators in type-stable code | |
-| `TypeError: in new, expected Tuple{...}` when a modifier's type depends on a run-time branch | Choose the loss before differentiating: `flag ? (θ -> f(Depletion(N), θ)) : (θ -> f(Depletion(N, Floor()), θ))` | [#314](https://github.com/EpiAware/ComposableRecurrences.jl/issues/314) |
-| Zero or short gradients, with no error, for change points joined with `vcat` or `[a; b]`, as in `TimeVarying([1 => h[1]; [t + 1 => h[t] for t in eachindex(h)]])`: Enzyme loses the derivative when it copies a vector whose entries mix integers and floats | Build the pairs in one broadcast, `TimeVarying(Pair.(starts, values))` | |
-| `EnzymeRuntimeActivityError` when an operator holds a constant array defined outside the loss | Use runtime activity, as above, or build the array inside the loss | |
-| `IllegalTypeAnalysisException` from `hcat`, `vcat` or `[a b]` on a view, as when a run's history is put in front of its output | Pass `include_history = true` to join the history in front, or use `cat(a, b; dims = 2)`, or `collect` the view | [#672](https://github.com/EpiAware/ComposableRecurrences.jl/issues/672), [#299](https://github.com/EpiAware/ComposableRecurrences.jl/issues/299) |
-| Julia 1.11 with several threads: reverse mode without runtime activity crashes in the garbage collector when it differentiates a `NoAdjoint` operator | Use `set_runtime_activity(Enzyme.Reverse)`, or drop `NoAdjoint` so the operator takes its rule | [#872](https://github.com/EpiAware/ComposableRecurrences.jl/issues/872) |
-| Julia 1.12 and later: forward mode crashes in the garbage collector after repeated gradients | Use reverse mode, or `Enzyme.gradient(Enzyme.Forward, f, θ; chunk = Val(1))` | [#321](https://github.com/EpiAware/ComposableRecurrences.jl/issues/321) |
-
-Calling `Enzyme.API.strictAliasing!(false)` at the start of the session, before the first Enzyme gradient, also avoids the `IllegalTypeAnalysisException`.
-It changes Enzyme's analysis for every later gradient, and turning it off after the error, in the same session, can crash on Julia 1.12 and 1.13.
+Runtime activity is needed when an operator holds an array defined outside the loss, such as a global.
 
 Enzyme's place among the other backends is in [Backends](@ref adjoint-backends).
 

@@ -26,7 +26,7 @@ round.(Array(y); digits = 3)
  0.72  0.616  0.512  0.445
 ```
 
-Mooncake and Enzyme fail on JLArrays and are untested on a GPU ([#835](https://github.com/EpiAware/ComposableRecurrences.jl/issues/835)), so take forward-mode derivatives with dual numbers built on the device.
+Take forward-mode derivatives with dual numbers built on the device.
 The gradient of the total over the two kernel weights:
 
 ```jldoctest gpu
@@ -39,11 +39,5 @@ round.(Tuple(partials(sum(rg(R; history = h)))); digits = 3)
 
 (13.736, 14.662)
 ```
-
-## Known issues
-
-| Symptom | Workaround |
-|---|---|
-| `ForwardDiff.gradient` errors with scalar indexing | Build the duals directly, as above |
 
 What runs on a device, and which rules cover it, is in [GPU arrays](@ref gpu-arrays).
