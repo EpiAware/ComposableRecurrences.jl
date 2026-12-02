@@ -927,7 +927,7 @@ function _init!(m, s, history, t0)
 end
 function _pure_init!(m, s, history, t0)
     _keeps_state(m) || return _zero!(s)
-    _has_init(m) || _no_method(m, _INIT_CALL)
+    _has_init(m) || _no_method(m, :init)
     return _init_states!(_blocks(m), m, s, history, t0)
 end
 function _zero!(s)
@@ -939,17 +939,16 @@ _keeps_state(m) = _canonical(m) && !isstateless(m) && _has_entries(_blocks(m))
 _has_entries(::Nothing) = true
 _has_entries(::Val{B}) where {B} = B[2] > 0
 
-# A pure step that keeps state starts it with `init` and records it with
-# `trace`: there is no default for either, so a method the call cannot see,
-# one that types its arguments after the modifier among them, is an error
-# and not a silent zero state or state trace. Each entry is the function,
-# its arguments after the modifier and the method that restores the default.
-const _INIT_CALL = ("init", "θ, history", "0 starts the state at zero")
-const _TRACE_CALL = (
-    "trace", "θ, v, s, v′, s′", "(s′,) records the state after the step",
+# A step that keeps state has no default `init` or `trace`: a method the
+# call cannot see, a typed one among them, is an error. Each entry gives
+# the arguments after the modifier and the method that restores the default.
+const _STATE_METHODS = (
+    init = ("θ, history", "0 starts the state at zero"),
+    trace = ("θ, v, s, v′, s′", "(s′,) records the state after the step"),
 )
-@noinline function _no_method(m, (f, args, default))
+@noinline function _no_method(m, f::Symbol)
     name = nameof(typeof(m))
+    args, default = _STATE_METHODS[f]
     call = "$f(::$name, $args)"
     throw(
         ArgumentError(
@@ -1028,6 +1027,23 @@ _typed_method(f, sig) = !hasmethod(f, sig) && !isempty(methods(f, sig))
 end
 @generated function _scatter!(x, xs::Tuple, G, g)
     body = (:(x[$(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
+    return Expr(:block, body..., :(return x))
+end
+# The same along column `t` of a strata × time matrix, and along row `r` of
+# a time × strata one, indexed in place: a view would not reach a device
+# kernel's arrays on every backend.
+@generated function _gather_column(x, t, ::Val{n}, G, g) where {n}
+    return Expr(:tuple, (:(x[$(i - 1) * G + g, t]) for i in 1:n)...)
+end
+@generated function _scatter_column!(x, t, xs::Tuple, G, g)
+    body = (:(x[$(i - 1) * G + g, t] = xs[$i]) for i in 1:fieldcount(xs))
+    return Expr(:block, body..., :(return x))
+end
+@generated function _gather_row(x, r, ::Val{n}, G, g) where {n}
+    return Expr(:tuple, (:(x[r, $(i - 1) * G + g]) for i in 1:n)...)
+end
+@generated function _scatter_row!(x, r, xs::Tuple, G, g)
+    body = (:(x[r, $(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
     return Expr(:block, body..., :(return x))
 end
 

@@ -24,8 +24,13 @@ dR = (Reactant.@compile raise = true raise_first = true grad(R))(R)
 |---|---|
 | Error asking for CUDA.jl once a loop has `TRACED_MIN_STRATA` strata, as Reactant compiles kernels through it | `using CUDA`, on the CPU too |
 | Enzyme gradient fails in Reactant's pass pipeline | Pass `raise = true raise_first = true` to `@compile` |
-| `if` refuses a traced `Bool` in a user modifier | Use `ifelse(v > c, c, v)` |
+| With ReactantCore 0.1.28 beside Reactant 0.2.308, the gradient of a model with a capacity (`Truncate` with an `overflow`) does not compile or is wrong | Hold ReactantCore at 0.1.26, `Pkg.add(name = "ReactantCore", version = "0.1.26")` |
+| `if` refuses a traced `Bool` in a user modifier | Use `ifelse(v > c, c, v)`; see [Traced values](@ref extending-traced) |
+| `SparseMatrixCSC` refuses a traced array of nonzeros | Pass a vector of traced numbers, `[v[i] for i in eachindex(v)]`, under `Reactant.@allowscalar` |
+| `Pair.(starts, values)` fails over a traced array | Write the change points one by one, `[1 => v[1], 4 => v[2]]`, under `Reactant.@allowscalar` |
+| A distribution refuses a traced parameter | Pass the delay's masses as a traced vector |
 | `NaN` gradient through `ifelse` | Keep both arms finite: `ifelse(n > 0, k / ifelse(n > 0, n, one(n)), zero(n))` |
 
 A traced call ignores the set [executor](@ref executors), and Enzyme differentiates the traced program rather than the package's rules.
+[`growth`](@ref ComposableRecurrences.growth) solves for its root inside the compiled program, in a loop that stops when the root has settled.
 The [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) records which scenarios compile and match.

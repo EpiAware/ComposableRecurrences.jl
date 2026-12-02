@@ -380,7 +380,7 @@ end
 end
 _has_init(w::_LocalRoute) = _has_init(w.m)
 _has_trace(w::_LocalRoute) = _has_trace(w.m)
-_no_method(w::_LocalRoute, call) = _no_method(w.m, call)
+_no_method(w::_LocalRoute, f::Symbol) = _no_method(w.m, f)
 isstateless(w::_LocalRoute) = isstateless(w.m)
 blocks(w::_LocalRoute) = blocks(w.m)
 _step_rule(w::_LocalRoute) = _step_rule(w.m)

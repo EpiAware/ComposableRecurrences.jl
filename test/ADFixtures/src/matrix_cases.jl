@@ -2124,7 +2124,9 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         1:T, (T + 1):(2T), (2T + 1):(3T), (3T + 1):(4T), (4T + 1):(5T),
         (5T + 1):(5T + 1), (5T + 2):(6T + 1),
     )
-    _occ_inputs(θ, T) = map(r -> θ[r], _occ_blocks(T))
+    # A copy of each block of `θ`, with a Mooncake rule of its own.
+    _split_blocks(θ, blocks) = map(r -> θ[r], blocks)
+    _occ_inputs(θ, T) = _split_blocks(θ, _occ_blocks(T))
     _occ_score(W, ys...) = sum(k -> dot(view(W, k, :), ys[k]), 1:length(ys))
     # The kernel case's loss, with the weights `W` one row per output.
     function _occ_kernel_loss(run, wrap, W, T)
@@ -2137,15 +2139,18 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         end
     end
     Mooncake.@is_primitive(
-        Mooncake.MinimalCtx, Tuple{typeof(_occ_inputs), Vector{Float64}, Int}
+        Mooncake.MinimalCtx,
+        Tuple{
+            typeof(_split_blocks), Vector{Float64},
+            Tuple{Vararg{UnitRange{Int}}},
+        }
     )
     function Mooncake.rrule!!(
-            ::Mooncake.CoDual{typeof(_occ_inputs)},
-            θ::Mooncake.CoDual{Vector{Float64}}, T::Mooncake.CoDual{Int}
+            ::Mooncake.CoDual{typeof(_split_blocks)},
+            θ::Mooncake.CoDual{Vector{Float64}}, bs::Mooncake.CoDual
         )
-        θ̄, n = Mooncake.tangent(θ), Mooncake.primal(T)
-        blocks = _occ_blocks(n)
-        out = Mooncake.zero_fcodual(_occ_inputs(Mooncake.primal(θ), n))
+        θ̄, blocks = Mooncake.tangent(θ), Mooncake.primal(bs)
+        out = Mooncake.zero_fcodual(_split_blocks(Mooncake.primal(θ), blocks))
         ȳ = Mooncake.tangent(out)
         function occ_inputs_pullback!!(::Mooncake.NoRData)
             for (r, ḡ) in zip(blocks, ȳ)
@@ -2255,6 +2260,98 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         )(identity, z),
     ]
     push!(TIERS["realistic"].cases, "bvd_occupancy_kernel")
+    # The kernels alone are timed on every change, as the model's loss hides
+    # them behind its own broadcasts.
+    push!(TIERS["ci"].cases, "bvd_occupancy_kernel")
+    REQUIRES["bvd_occupancy_kernel"] = (:Split, :step_pullback)
+
+    # The BVDOutbreakSize in-care census on the package: a read-out of four
+    # series with one lagged term, as a pure step over one group of four
+    # strata that keeps one state entry. It has no `step_pullback`, so the
+    # rule takes its derivative with one dual pass per day. The series are
+    # the step's parameters, each read at its day, so no input matrix is
+    # gathered. The backend's arm is its loop and its Mooncake rule
+    # (`incare_census`). The loss copies its inputs out of `θ` with a rule
+    # and weights the outputs with `dot`, so the arms time the kernels.
+    struct _Census{K, D, B, X, O}
+        κ::K
+        demand::D
+        bvd::B
+        raw::X
+        offset::O
+    end
+    CR.blocks(::_Census) = (4, 1)
+    CR.init(::_Census, θ, history) = 0
+    function CR.step(::_Census, θ, v, s)
+        z = zero(θ.raw)
+        confirmed = clamp(θ.raw, z, θ.bvd)
+        total = θ.demand + θ.offset
+        unconfirmed = max(θ.demand - confirmed, z)
+        return (confirmed, max(total - confirmed, z), θ.κ * only(s), total),
+            (unconfirmed,)
+    end
+    function _bvd_census_rule(wrap, demand, O_bvd, raw, κ, offset)
+        census = _Census(
+            κ, TimeVarying(demand), TimeVarying(O_bvd), TimeVarying(raw),
+            TimeVarying(offset)
+        )
+        r = Recurrence(; modifiers = (census,))
+        return wrap(r)(; stop = length(demand))
+    end
+    function _bvd_census_hand(kernel)
+        return function (wrap, demand, O_bvd, raw, κ, offset)
+            y = kernel(demand, O_bvd, raw, κ, offset)
+            return (y.confirmed, y.suspect, y.abscond, y.total)
+        end
+    end
+    _census_loop(args...) = BVDRef._incare_census(Val(false), args...)
+    _census_blocks(T) = (
+        1:T, (T + 1):(2T), (2T + 1):(3T), (3T + 1):(3T + 1),
+        (3T + 2):(4T + 1),
+    )
+    # The weighted sum of a census, from the package's series × days output
+    # or the backend's four series.
+    _census_score(W, rows, Y::AbstractMatrix) = dot(W, Y)
+    _census_score(W, rows, y::Tuple) = sum(map(dot, rows, y))
+    # The demand above the true-case stock, and a raw confirmed stock that
+    # crosses both of its bounds, so each side of each clamp is taken.
+    function _bvd_census(run)
+        return function (wrap, z::Size)
+            (; T) = z
+            W = [_noise(t, k + 51) for k in 1:4, t in 1:T]
+            rows = ntuple(k -> W[k, :], 4)
+            blocks = _census_blocks(T)
+            f = function (θ)
+                demand, O_bvd, raw, κ, offset = _split_blocks(θ, blocks)
+                y = run(wrap, demand, O_bvd, raw, κ[1], offset)
+                return _census_score(W, rows, y)
+            end
+            θ = _flat(
+                [30 + 5 * _noise(t, 55) for t in 1:T],
+                [15 + 3 * _noise(t, 56) for t in 1:T],
+                [10 + 12 * _noise(t, 57) for t in 1:T], [0.02],
+                [2 * _noise(t, 58) for t in 1:T]
+            )
+            return f, θ
+        end
+    end
+    push!(
+        CASES,
+        Case(
+            "bvd_census",
+            "BVD in-care census: a read-out of four series as a pure step",
+            _bvd_census(_bvd_census_rule), [1], false,
+        ),
+    )
+    BASELINES["bvd_census"] = [
+        "loop" => z -> _bvd_census(_bvd_census_hand(_census_loop))(identity, z),
+        "handrule" => z -> _bvd_census(
+            _bvd_census_hand(BVDRef.incare_census)
+        )(identity, z),
+    ]
+    REQUIRES["bvd_census"] = (:step_pullback,)
+    push!(TIERS["realistic"].cases, "bvd_census")
+    push!(TIERS["ci"].cases, "bvd_census")
 
     # BVD's abscond-thinned discharge flows and two-clock confirmed stock,
     # each as the port spells it at epiforecasts/BVDOutbreakSize#1152

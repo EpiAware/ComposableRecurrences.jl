@@ -229,10 +229,10 @@ The device support has these limits.
 
 ## [Under Reactant](@id extending-reactant)
 
-Reactant traces a call into one compiled program: each number in `step` is then a traced value, and a comparison of traced values is not a `Bool`.
-A `step` therefore has no branch on a value.
+[Reactant](@ref extension-reactant) traces a call into one compiled program: each number in `step` is then a traced value, and a comparison of traced values is not a `Bool`.
+A `step` therefore has no branch on a value ([Traced values](@ref extending-traced)).
 A branch written with `if`, `&&`, `||` or the ternary operator on a traced comparison raises a `TypeError` when the call is compiled.
-The same step written with `ifelse`, `min` or `max` compiles.
+The same step written with `ifelse`, `min`, `max` or `clamp` compiles, with no method written for Reactant.
 
 ```julia
 # Refused under Reactant: a branch on a value.
@@ -242,9 +242,15 @@ CR.step(::Cap, θ, v, s) = (ifelse(v > θ.c, θ.c, v), nothing)
 CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
 ```
 
+A branch on a type, a size or an integer field is known when the model is built and is unaffected.
+Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected.
+Reactant differentiates the traced program, so a `step_pullback` is not called.
+Reading one entry of a traced array in the code around a model needs `Reactant.@allowscalar`.
+
 `Smooth` has no branch and compiles as written.
 The test "Reactant traces a user's pure step without a branch" in `test/reactant/extension_check.jl` compiles these steps and compares the forward run and the reverse-mode gradient with the host.
 At an exact tie, where both arguments of `min` are equal, the reverse-mode gradient under Reactant is that of the first argument and the gradient of the host run is that of the second.
+A user's `trace` method and a user's blockwise step have not been run under Reactant.
 The Reactant support matrix in `test/reactant` lists what else runs ([Testing and benchmarking](@ref testing)).
 
 ## [Steps that read every stratum](@id extending-every-stratum)

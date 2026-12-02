@@ -544,6 +544,15 @@ end
     end
     @test history_cotangent(FromZero()) == zeros(2, 3)
     @test history_cotangent(FromLast()) == [0.0 0.0 1.0; 0.0 0.0 2.0]
+    # A history longer than one pass seeds: an `init` that reads only its
+    # last entry keeps that entry's cotangent, found in the last pass.
+    function long_cotangent(m)
+        grads = (; piece = nothing, s = [1.0, 2.0], history = zeros(2, 30))
+        CR._init_back!(grads, m, zeros(2), ones(2, 30), 1)
+        return grads.history
+    end
+    @test long_cotangent(FromZero()) == zeros(2, 30)
+    @test long_cotangent(FromLast()) == [zeros(2, 29) [1.0, 2.0]]
 end
 
 @testitem "Pure step: init reads its parameters at the call's start" begin

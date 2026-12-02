@@ -205,7 +205,7 @@ trace(::_NoModifier, θ, v, s, v′, s′) = ()
 # at group `k`, as a tuple: its `trace`. A built-in whose parameters are not
 # its fields has its own methods.
 Base.@propagate_inbounds function _unit_trace(m, v, s, v′, s′, t, k)
-    _has_trace(m) || _no_method(m, _TRACE_CALL)
+    _has_trace(m) || _no_method(m, :trace)
     return @inline trace(m, _theta(m, k, t), v, s, v′, s′)
 end
 
@@ -213,7 +213,7 @@ end
 # to those of the step's inputs and outputs, with the parameters' added
 # into the mirror `m̄`. The step runs again for its outputs.
 Base.@propagate_inbounds function _unit_trace_back(m̄, m, r̄, v, s, t, k)
-    _has_trace(m) || _no_method(m, _TRACE_CALL)
+    _has_trace(m) || _no_method(m, :trace)
     θ = _theta(m, k, t)
     v′, s′ = @inline step(m, θ, v, s)
     v̄, s̄, v̄′, s̄′, θ̄ = _trace_grads(m, θ, v, s, v′, s′, r̄, _active(m̄, m))

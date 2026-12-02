@@ -42,6 +42,12 @@ A pure step is called at every stratum, or group, and time, in every loop of the
 - `init` reads only its parameters in `θ`, at the call's first time, its `start`, and the stratum's history.
 - A step that keeps state has an `init`, and one that keeps none declares [`isstateless`](@ref ComposableRecurrences.isstateless).
 
+## [Traced values](@id extending-traced)
+
+Under [Reactant](@ref extension-reactant) a [`step`](@ref ComposableRecurrences.step) runs once, on values that are not yet known, and what it does is recorded as the compiled program.
+So a step must not choose with `if`, `&&`, `||` or a ternary on `v`, `s` or an entry of `θ`.
+Write the choice as `ifelse`, `min`, `max` or `clamp`: such a step traces with no method for Reactant and is as fast on every other backend.
+
 ## [Arguments of a pullback](@id extending-pullback-arguments)
 
 In `step_pullback`, `v` and `s` are the values `step` was given, so the values before the step.

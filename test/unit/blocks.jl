@@ -245,13 +245,13 @@ end
         d = pools(CR.PerStratum(fill(500.0, S)))
         r = Recurrence(g; modifiers = (d,))
         H = zeros(4, S)
-        # Each group is one stratum, so one stratum runs on its own, but not
-        # several, nor when the run writes the pools' trace or on a device
-        # buffer.
+        # Each group is one stratum, so on the host one stratum runs on its
+        # own, but not several, nor when the run writes the pools' trace. On
+        # a device buffer any number does, as one kernel for the run.
         @test CR._independent(I, g, r.modifiers, nothing, H) == (S == 1)
         sinks = CR._sinks(Val(:trace), H, Float64, r.modifiers, (zeros(2S),), S, 5)
         @test !CR._independent(I, g, r.modifiers, sinks, H)
-        @test !CR._series_ok(d, nothing, JLArray(H))
+        @test CR._series_ok(d, nothing, JLArray(H))
         # The records a rule's forward run keeps take the series step too.
         rec = (CR._records(H, Float64, d, zeros(2S), S, 5),)
         @test CR._independent(I, g, r.modifiers, rec, H) == (S == 1)
@@ -275,6 +275,73 @@ end
     R = [1.3 + 0.1 * sin(t) for t in 1:30]
     @test r(R; history = ones(3)) ≈ vec(r(reshape(R, 1, :); history = ones(1, 3)))
     @test pullback_matches(r, recargs(R, nothing, ones(3))...)
+end
+
+@testitem "Blocks: one group of several strata runs in the series step" tags = [:threads] setup = [
+    AdjointCheck, BlockChecks,
+] begin
+    using ComposableRecurrences, LinearAlgebra, JLArrays
+    using Base.ScopedValues: with
+    g = [0.3, 0.4, 0.2]
+    floor_ = CR.Transform(clamp, 0.0, Inf)
+    # Shares, a count from outside, a split and a hazard between three pools.
+    flows(G) = CR.Depletion(
+        CR.Flow(
+            :u => :c, CR.TimeVarying([0.1 + 0.05 * sin(t) for t in 1:30]);
+            form = CR.Share()
+        ),
+        CR.Flow(0 => :u, CR.PerStratum(fill(2.0, G)); form = CR.Truncate()),
+        CR.Flow((:u, :c) => 0, 1.5; form = CR.Split()),
+        CR.Flow(:b => 0, 0.2);
+        pools = (:u, :c, :b)
+    )
+    move = BlockChecks.MovePlain(0.3)
+    cases = (
+        (G -> (flows(G),), 3), (G -> (flows(G), floor_), 3),
+        (G -> (floor_, flows(G)), 3), (G -> (move,), 2),
+        (G -> (floor_, move, floor_), 2),
+    )
+    for (modifiers, n) in cases, G in (1, 2)
+        S = n * G
+        ms = modifiers(G)
+        r = Recurrence(g; modifiers = ms)
+        H = zeros(4, S)
+        # On the host one group steps on its own, and several take the
+        # vector step, as a traced run does; on a device any number steps
+        # on its own.
+        @test CR._independent(I, g, ms, nothing, H) == (G == 1)
+        @test CR._independent(I, g, ms, nothing, JLArray(H))
+        states = map(m -> zeros(CR.nstate(m, S)), ms)
+        sinks = CR._sinks(Val(:trace), H, Float64, ms, states, S, 5)
+        @test !CR._independent(I, g, ms, sinks, H)
+        rec = map((m, s) -> CR._records(H, Float64, m, s, S, 5), ms, states)
+        @test CR._independent(I, g, ms, rec, H) == (G == 1)
+        R = [1.3 + 0.1 * sin(k + t) for k in 1:S, t in 1:30]
+        h = [1.0 + 0.2 * cos(k + i) for k in 1:S, i in 1:3]
+        # A dense identity coupling takes the coupled step on the same values.
+        rc = Recurrence(g; coupling = Matrix(1.0I, S, S), modifiers = ms)
+        @test r(R; history = h) ≈ rc(R; history = h)
+        st = r(R; history = h, record = CR.Resume()).state
+        stc = rc(R; history = h, record = CR.Resume()).state
+        @test all(map(≈, st.states, stc.states))
+        @test pullback_matches(r, recargs(R, nothing, h)...)
+        @test pullback_matches(r, recargs(R, 0.2, h; start = 3)...)
+        with(CR.EXECUTOR => CR.Threaded(; min_work = 0, ntasks = 2)) do
+            @test r(R; history = h) ≈ rc(R; history = h)
+            @test pullback_matches(r, recargs(R, nothing, h)...)
+        end
+    end
+    # Blockwise modifiers whose groups differ in size share no unit.
+    mixed = (flows(2), move)
+    @test !CR._independent(I, g, mixed, nothing, zeros(4, 6))
+    @test !CR._independent(I, g, mixed, nothing, JLArray(zeros(4, 6)))
+    # The series step of one group allocates nothing per step.
+    r = Recurrence(g; modifiers = (flows(1), floor_))
+    R = [1.3 + 0.1 * sin(k + t) for k in 1:3, t in 1:30]
+    h = ones(3, 3)
+    r(R; history = h)
+    short = @allocated r(view(R, :, 1:10); history = h)
+    @test @allocated(r(R; history = h)) - short < 3 * 20 * 8 * 3
 end
 
 @testitem "Blocks: shapes, resume and mixed modifiers" setup = [AdjointCheck, BlockChecks] begin

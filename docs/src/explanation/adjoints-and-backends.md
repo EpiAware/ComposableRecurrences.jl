@@ -196,6 +196,7 @@ The `Parallel(backend)` row is tested on JLArrays only, which run kernels on the
 A call on arrays that live on a GPU runs each loop over strata or output times as one kernel:
 
 - independent strata are one kernel per call, each thread stepping its stratum through time;
+- the groups of a modifier that steps a group of strata, such as a [`Depletion`](@ref ComposableRecurrences.Depletion) with several pools, are one kernel per call too, each thread stepping its group, unless the call records a trace;
 - strata that mix are one kernel per step, with the time loop on the host, so such a recurrence pays a kernel launch per step and a GPU pays off only with many strata.
 
 Every array the call reads must live on the same device: the inputs, the gain and add inputs, the history, a resumed state, the kernel, the coupling and the modifiers' parameters.
