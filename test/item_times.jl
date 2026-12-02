@@ -44,14 +44,14 @@ function read_records(path)
 end
 
 # The names of the items the default run selects, read from the test files:
-# every `@testitem` under `test/` but the AD and pending use-case ones.
+# every `@testitem` under `test/` but the AD and pending use-case ones. An
+# item's tags are read up to its `begin`, which may be on a later line.
 function default_items(dir = @__DIR__)
     names = String[]
+    header = r"^@testitem \"([^\"]+)\"(.*?)\bbegin$"ms
     for (root, _, files) in walkdir(dir), file in files
         endswith(file, ".jl") || continue
-        for line in eachline(joinpath(root, file))
-            m = match(r"^@testitem \"([^\"]+)\"(.*)$", line)
-            m === nothing && continue
+        for m in eachmatch(header, read(joinpath(root, file), String))
             occursin(r":(ad|usecase_pending)\b", m.captures[2]) && continue
             push!(names, m.captures[1])
         end
