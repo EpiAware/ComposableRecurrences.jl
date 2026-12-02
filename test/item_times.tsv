@@ -231,6 +231,7 @@
 1.9	69	Derived: arithmetic lowers to Derived
 2.9	16	Derived: construction and checks
 4.4	4	Derived: values against a naive loop
+3.1	30	JLArrays: the rule passes of window spreads and means match the CPU
 0.1	4	Parallel: arrays on a device select it
 1.3	14	Discrete delays: a width sums whole lags
 1.0	2	Discrete delays: gradients reach the parameters on a width
@@ -632,7 +633,10 @@
 1.2	3	pressure: the history, start and a resumed state
 5.2	15	pressure: the rule's pullback against a Jacobian
 0.3	8	start = nothing names the default to use
+1.4	12	window_spread and window means: the rules' pullbacks against a Jacobian
+1.2	12	window_spread: the transpose of window_sums
 0.8	6	window_sums: the rule's pullback against a Jacobian
 0.9	6	window_sums: the rule's pullback over overlapping windows against a Jacobian
 0.6	18	window_sums: values against a direct sum
+1.6	7	window_sums: window means and day counts
 1.1	14	window_sums: windows by first and last time against a direct sum

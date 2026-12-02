@@ -230,6 +230,8 @@ works	1.9e-16	41.1	211.2	12.5				Growth rate and profile of strata that mix	forw
 works	2.3e-15	7.5	218.6	66.3				Growth rate and profile of strata that mix	reverse	registry	cpu	12	0.0
 works	2.0e-16	1.3	14.6	1.4				Window sums over gapped and overlapping windows	forward	registry	cpu	12	0.0
 works	3.1e-16	1.4	12.0	17.7				Window sums over gapped and overlapping windows	reverse	registry	cpu	12	0.0
+works	3.6e-16	25.9	12.0	1.4				Window spread and window means over gapped and overlapping windows	forward	registry	cpu	12	0.0
+works	2.2e-16	2.9	90.5	40.1				Window spread and window means over gapped and overlapping windows	reverse	registry	cpu	12	0.0
 works	4.0e-16	2.4	9.2	4.9				Recurrence user coupling without a pullback	forward	registry	cpu	12	0.0
 works	3.9e-15	1.6	50.1	26.8				Recurrence user coupling without a pullback	reverse	registry	cpu	12	0.0
 works	1.1e-15	3.0	11.9	1.9				Recurrence per-stratum modifier without a pullback	forward	registry	cpu	12	0.0

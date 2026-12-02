@@ -131,6 +131,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 14.6 µs) | works (1.4 s / 12.0 µs) |
+| Window spread and window means over gapped and overlapping windows | works (25.9 s / 12.0 µs) | works (2.9 s / 90.5 µs) |
 | Recurrence user coupling without a pullback | works (2.4 s / 9.2 µs) | works (1.6 s / 50.1 µs) |
 | Recurrence per-stratum modifier without a pullback | works (3.0 s / 11.9 µs) | works (1.6 s / 16.3 µs) |
 | Recurrence pointwise modifier with an Init without a pullback | works (4.0 s / 10.2 µs) | works (1.7 s / 13.4 µs) |
@@ -406,6 +407,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 7.5 | 218.6 | 66.3 |  |  |
 | registry | Window sums over gapped and overlapping windows | forward | cpu | 12 | works | 2.0e-16 | 1.3 | 14.6 | 1.4 |  |  |
 | registry | Window sums over gapped and overlapping windows | reverse | cpu | 12 | works | 3.1e-16 | 1.4 | 12.0 | 17.7 |  |  |
+| registry | Window spread and window means over gapped and overlapping windows | forward | cpu | 12 | works | 3.6e-16 | 25.9 | 12.0 | 1.4 |  |  |
+| registry | Window spread and window means over gapped and overlapping windows | reverse | cpu | 12 | works | 2.2e-16 | 2.9 | 90.5 | 40.1 |  |  |
 | registry | Recurrence user coupling without a pullback | forward | cpu | 12 | works | 4.0e-16 | 2.4 | 9.2 | 4.9 |  |  |
 | registry | Recurrence user coupling without a pullback | reverse | cpu | 12 | works | 3.9e-15 | 1.6 | 50.1 | 26.8 |  |  |
 | registry | Recurrence per-stratum modifier without a pullback | forward | cpu | 12 | works | 1.1e-15 | 3.0 | 11.9 | 1.9 |  |  |
