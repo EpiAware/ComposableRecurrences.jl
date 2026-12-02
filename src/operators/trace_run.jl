@@ -43,9 +43,9 @@ end
 function _traced_primal(w::_WithState, gain, add, h, s0, τ0, stop, picks)
     Y, H, states, tr, rows = _recur(
         w.r, gain, add, h, s0, τ0, stop, Val(:trace); picks,
-        stated = true
+        stated = true, own = w.own
     )
-    return (Y, _state(w.r, Y, H, states, h, τ0, rows)), tr
+    return (Y, _state(w.r, Y, H, states, h, τ0, rows, true)), tr
 end
 
 # == Trace sinks ==

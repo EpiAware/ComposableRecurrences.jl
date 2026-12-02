@@ -214,6 +214,27 @@ again = ComposableRecurrences.State(state, x; t = state.t)
 length(state), vec(again) == x
 ```
 
+A resumed call leaves the state it is given as it was: it copies the state's outputs into a new buffer, runs there and returns a new state.
+The call [`advance!(r, state, gain)`](@ref ComposableRecurrences.advance!) runs the same steps in the buffer the state already has and returns the same outputs and state.
+A loop of single steps then copies no history.
+The state passed is used up, and the loop carries on from the one returned.
+
+```@example operators
+using ComposableRecurrences: advance!
+function stepwise(r, R, state, n)
+    y = zeros(size(R, 1), n)
+    for t in 1:n
+        out = advance!(r, state, R)
+        y[:, t] = out.y
+        state = out.state
+    end
+    return y, state
+end
+start = r(R; history = ones(3, 3), stop = 0, record = Resume()).state
+y, last_state = stepwise(r, R, start, 20)
+y ≈ r(R; history = ones(3, 3))
+```
+
 [A particle filter and SMC² for a renewal model](@ref tutorial-particle-filter) builds a particle filter from resumed calls and `select`.
 
 ## [Seeding](@id explanation-seeding)

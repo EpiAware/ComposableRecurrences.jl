@@ -117,21 +117,23 @@ function State(like::State, x::AbstractVector; t = like.t)
     )
     h = like.history
     n = length(h)
-    history = _unflatten_history(h, x, n)
+    history, owned = _unflatten_history(h, x, n)
     states = _unflatten_states(x, n, like.states...)
-    return State(history, states, t, like.widths)
+    return State(history, states, t, like.widths, owned)
 end
 # The first `n` values of `x` as a history like `h`: in host memory in a
-# buffer read as a run's is, else a copy in the public layout.
-_unflatten_history(h::AbstractVector, x, n) = x[1:n]
+# buffer of the state's own, else a copy in the public layout.
+function _unflatten_history(h::AbstractVector, x, n)
+    return x[1:n], false
+end
 function _unflatten_history(h::AbstractMatrix, x, n)
     S, D = size(h)
-    return permutedims(reshape(x[1:n], D, S))
+    return permutedims(reshape(x[1:n], D, S)), false
 end
 function _unflatten_history(h::_HostHistory, x, n)
     D = size(h, ndims(h))
     S = n ÷ max(D, 1)
-    B = Matrix{eltype(x)}(undef, D, S)
+    B = Matrix{eltype(x)}(undef, D + _STEP_ROOM, S)
     Base.require_one_based_indexing(x)
     checkbounds(x, 1:n)
     for k in 1:S
@@ -139,7 +141,7 @@ function _unflatten_history(h::_HostHistory, x, n)
             B[i, k] = x[(k - 1) * D + i]
         end
     end
-    return _window(B, 1:D, h)
+    return _window(B, 1:D, h), true
 end
 _unflatten_states(x, o) = ()
 function _unflatten_states(x, o, s, rest...)

@@ -3,7 +3,8 @@
 # operator, so a wrapper that runs each `Recurrence` call in chunks, each
 # resumed from the last one's state, puts every scenario through the
 # contract: its loss reads the outputs, and where it asks for them the
-# pressure, the trace and the final state.
+# pressure, the trace and the final state. The chunks after the first run
+# through the call or through `advance!`, which steps the state in place.
 
 @testsnippet ChunkedRuns begin
     using ADFixtures: ADFixtures
@@ -14,22 +15,40 @@
     using JLArrays: JLArray
 
     # A `Recurrence` whose calls run in `n` chunks. `between` maps the state
-    # passed from one chunk to the next, and `to` and `from` move a call's
-    # arrays to where it runs and its results back.
-    struct Chunked{R, B, M, F}
+    # passed from one chunk to the next, `resume` runs a chunk from it, and
+    # `to` and `from` move a call's arrays to where it runs and its results
+    # back.
+    struct Chunked{R, B, C, M, F}
         r::R
         n::Int
         between::B
+        resume::C
         to::M
         from::F
     end
+    # A chunk from `state` to `stop`: the resumed call, or `advance!`.
+    called(r, state, gain; add, stop, record) =
+        r(gain; state, add, stop, record)
+    advanced(r, state, gain; add, stop, record) = CR.advance!(
+        r, state, gain; add, stop, record = filter(m -> !(m isa Resume), record)
+    )
+    # A state through its flat vector and back.
+    flat(state) = CR.State(state, vec(state); t = state.t)
     # A selection of every stratum in place, where the state has strata.
     function reselected(state)
         state.history isa AbstractMatrix || return state
         return select(state, collect(axes(state.history, 1)))
     end
-    chunked(n = 3; between = reselected, to = identity, from = identity) =
-        op -> op isa Recurrence ? Chunked(op, n, between, to, from) : op
+    function chunked(
+            n = 3; between = reselected, resume = called, to = identity,
+            from = identity
+        )
+        return op -> op isa Recurrence ?
+            Chunked(op, n, between, resume, to, from) : op
+    end
+    # A step at a time through `advance!`: more chunks than any scenario
+    # has times, so each is one step.
+    stepped(; kwargs...) = chunked(1000; resume = advanced, kwargs...)
     # Every array of a call on a device, and its results back on the host.
     to_device(x::AbstractArray{<:AbstractFloat}) = JLArray(collect(x))
     to_device(x) = adapt(JLArray, x)
@@ -39,7 +58,8 @@
     )
     to_host(x::Union{Tuple, NamedTuple}) = map(to_host, x)
     to_host(x) = x
-    on_device(n) = chunked(n; to = to_device, from = to_host)
+    on_device(n; kwargs...) =
+        chunked(n; to = to_device, from = to_host, kwargs...)
 
     markers(::Nothing) = ()
     markers(m::Tuple) = m
@@ -75,7 +95,7 @@
         )
         for t in stops[2:end]
             state = c.between(out.state)
-            next = r(gain; state, add, stop = t, record = rec)
+            next = c.resume(r, state, gain; add, stop = t, record = rec)
             out = map(joined, out, next)
         end
         out = c.from(out)
@@ -94,7 +114,7 @@
     ]
 end
 
-@testitem "A run in chunks equals the single run, on the host and on a device, for every scenario" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
+@testitem "A run in chunks, or advanced a step at a time, equals the single run, on the host and on a device, for every scenario" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
     using JLArrays: JLArrays
     JLArrays.allowscalar(false)
     tol(θ) = eltype(θ) == Float32 ? 1.0f-5 : 1.0e-10
@@ -110,6 +130,12 @@ end
         whole = s.loss(identity, s.θ)
         # Three chunks, with every stratum selected in place between them.
         @test s.loss(chunked(3), s.θ) ≈ whole rtol = tol(s.θ)
+        # A step at a time in the state's own buffer, and with the state
+        # selected in place and passed through its vector between steps.
+        rtol = tol(s.θ)
+        @test s.loss(stepped(; between = identity), s.θ) ≈ whole rtol = rtol
+        through = stepped(; between = flat ∘ reselected)
+        @test s.loss(through, s.θ) ≈ whole rtol = rtol
         # A scenario a device cannot run is refused in chunks as it is whole.
         one = attempt(() -> s.loss(on_device(1), s.θ))
         three = attempt(() -> s.loss(on_device(3), s.θ))
@@ -119,6 +145,8 @@ end
             on_a_device[] += 1
             @test one ≈ whole rtol = device_tol(s.θ)
             @test three ≈ one rtol = tol(s.θ)
+            steps = on_device(3; resume = advanced, between = flat)
+            @test s.loss(steps, s.θ) ≈ one rtol = tol(s.θ)
         end
     end
     # Most of the registry runs on a device, so the device arm is not empty.
@@ -128,7 +156,7 @@ end
 # A reverse-mode gradient of each scenario compiles the wrapper and the
 # rule for it, so the gradient is checked on every `stride`-th scenario;
 # `CR_CHUNKED_GRADIENT_STRIDE=1` checks them all.
-@testitem "The gradient of a run in chunks equals that of the single run" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
+@testitem "The gradient of a run in chunks, or advanced a step at a time, equals that of the single run" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
     using ADTypes: AutoMooncake
     using DifferentiationInterface: gradient
     using Mooncake: Mooncake
@@ -139,5 +167,8 @@ end
         whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)
         parts = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
         @test parts ≈ whole rtol = rtol
+        through = stepped(; between = flat)
+        steps = gradient(θ -> s.loss(through, θ), backend, s.θ)
+        @test steps ≈ whole rtol = rtol
     end
 end

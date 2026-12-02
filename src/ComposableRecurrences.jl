@@ -42,6 +42,7 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | additive input | `add =`, before the modifiers |
 | seed and resume | `history =`, `state =` |
 | reorder, repeat or drop strata | `select(state, strata)` |
+| step a state in place | `advance!(r, state, gain)` |
 | a state as one vector | `vec(state)`, `State(like, x; t)` |
 | modifiers | `Depletion`, `Redistribute`, `Allocate`, `Transform` |
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
@@ -113,7 +114,7 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
-    select, Batched
+    select, Batched, advance!
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -176,6 +177,8 @@ include("operators/recurrence.jl")
 include("operators/select.jl")
 # A state as one flat vector, and back.
 include("operators/state_vector.jl")
+# A state advanced in its own buffer.
+include("operators/advance.jl")
 # A call with its trace, built from the records after the run.
 include("operators/trace_run.jl")
 # The analytic reverse pass of the recurrence.

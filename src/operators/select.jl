@@ -58,25 +58,29 @@ function select(
     S = size(h, 1)
     picks = _selected(strata, each, S)
     states = _select_states(state.states, state.widths, picks, S)
-    return State(_select_history(h, picks), states, state.t, state.widths)
+    history, owned = _select_history(h, picks)
+    return State(history, states, state.t, state.widths, owned)
 end
 # The selected strata of a history: a gather of its rows, which in host
-# memory fills a buffer read as a run's is (`_RowsHistory`).
-_select_history(h, picks) = h[picks, :]
+# memory fills a buffer of the state's own (`_RowsHistory`), as a run does.
+_select_history(h, picks) = (h[picks, :], false)
 function _select_history(h::_RowsMatrix, picks)
     B, row = _buffer_under(h)
     D = size(h, 2)
-    G = _moved(B, (row - D + 1):row, picks)
-    return _window(G, 1:D, h)
+    G = _moved(B, (row - D + 1):row, picks, _STEP_ROOM)
+    return _window(G, 1:D, h), true
 end
+# A host history in the public layout, moved to a buffer of its own.
+_owned(h) = (h, false)
+_owned(h::Matrix) = _select_history(h, axes(h, 1))
 function _select_history(h::Matrix, picks)
     D = size(h, 2)
     checkbounds(h, picks, 1:D)
-    G = similar(h, D, length(picks))
+    G = similar(h, D + _STEP_ROOM, length(picks))
     for (j, k) in enumerate(picks), i in 1:D
         @inbounds G[i, j] = h[k, i]
     end
-    return _window(G, 1:D, h)
+    return _window(G, 1:D, h), true
 end
 # The strata selected among `S`: the indices `picks`, or the strata of the
 # blocks they name, each of `n` consecutive strata. `S` is `nothing` when
@@ -194,8 +198,8 @@ function Base.vcat(a::State, b::State)
         Sa + Sb, D
     )
     states = _join_states(a.states, b.states, a.widths, Sa, Sb, w)
-    history = _select_history(joined, axes(joined, 1))
-    return State(history, states, a.t, a.widths)
+    history, owned = _owned(joined)
+    return State(history, states, a.t, a.widths, owned)
 end
 Base.vcat(a::State, b::State, more::State...) = vcat(vcat(a, b), more...)
 _join_states(::Tuple{}, ::Tuple{}, ::Tuple{}, Sa, Sb, w) = ()
