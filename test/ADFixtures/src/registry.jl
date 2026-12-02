@@ -3687,8 +3687,7 @@ end
     direct_compile_failures()
 
 Per-backend scenario names the benchmarks cannot time, because Enzyme
-does not compile the scenario's function called directly (#931, entries 9
-and 10).
+does not compile the scenario's function called directly.
 On the tuple of series and its twin it stops Julia with a segmentation
 fault inside LLVM, which no `try` catches; reached through one dynamic
 call, as the tests reach them, the two compile.
