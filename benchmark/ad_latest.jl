@@ -6,6 +6,7 @@
 # OUT gets the registry scenarios of the RESULTS files' `"AD gradients"`
 # groups, as nested `data` dictionaries down to each (scenario, backend)
 # entry, whose minimum time is its one sample: the layout the AD page reads.
+# The group keeps the tags every run gave it, which say how it was timed.
 # A backend with no numbers at all gets a workflow warning, and the page
 # names it; the script fails only when no backend has numbers.
 
@@ -16,7 +17,21 @@ const JSON = BenchmarkTools.JSON
 _leaf(t) = Dict(
     "times" => [minimum(t.times)], "memory" => t.memory, "allocs" => t.allocs
 )
-_group(data) = Dict("tags" => String[], "data" => data)
+_group(data, tags = String[]) = Dict("tags" => tags, "data" => data)
+
+@doc raw"""
+    group_tags(files)
+
+The tags of the saved results `files`' `"AD gradients"` groups, sorted.
+The suite tags a group whose functions it called directly, and the
+published file keeps the tag only if every run merged into it has it.
+"""
+function group_tags(files)
+    runs = (first(BenchmarkTools.load(f)) for f in files if isfile(f))
+    groups = [r["AD gradients"] for r in runs if haskey(r, "AD gradients")]
+    isempty(groups) && return String[]
+    return sort!(mapreduce(g -> g.tags, intersect, groups))
+end
 
 @doc raw"""
     merge_results(files, scenario_names)
@@ -43,14 +58,15 @@ function merge_results(files, scenario_names)
 end
 
 @doc raw"""
-    write_latest(out, grid)
+    write_latest(out, grid, tags = String[])
 
-Write `grid` to `out` in the layout of the published results.
+Write `grid` to `out` in the layout of the published results, with `tags`
+on its `"AD gradients"` group.
 """
-function write_latest(out, grid)
+function write_latest(out, grid, tags = String[])
     data = Dict(
         "AD gradients" => _group(
-            Dict(name => _group(cell) for (name, cell) in grid)
+            Dict(name => _group(cell) for (name, cell) in grid), tags
         )
     )
     mkpath(dirname(abspath(out)))
@@ -92,7 +108,7 @@ function main(args)
     scenario_names = [s.name for s in ADFixtures.scenarios()]
     backends = [e.name for e in ADFixtures.benchmarked_backends()]
     grid = merge_results(files, Set(scenario_names))
-    write_latest(out, grid)
+    write_latest(out, grid, group_tags(files))
     empty_backends = report_gaps(
         stdout, grid, scenario_names, backends, ADFixtures.exclusion_reason
     )

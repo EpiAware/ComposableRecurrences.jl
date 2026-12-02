@@ -40,7 +40,7 @@ import Pkg
 using Printf: @printf
 using Statistics: median
 
-using ADFixtures: MatrixCases
+using ADFixtures: ADFixtures, MatrixCases
 
 # Gradient targets: name => (module to import, backend expression).
 const GRADIENTS = Dict(
@@ -306,6 +306,9 @@ function run_cells(io, opts, target, label, backend, rules)
                     "load" => loadavg(),
                 )
                 f, θ = MatrixCases.build(c, z, arm)
+                # No timed function is reached through the tests' dynamic
+                # call, whose run-time lookup would be timed with it.
+                ADFixtures.direct_call(f)
                 row["nparams"] = length(θ)
                 reason = opts["executor"] != "serial" && arm != "rule" ?
                     "the executor applies to the rule arm only" :

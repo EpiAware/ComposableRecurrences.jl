@@ -23,6 +23,7 @@
     function backend(name)
         suite = BenchmarkGroup()
         suite["AD gradients"] = BenchmarkGroup(
+            ["direct call"],
             "A" => BenchmarkGroup(name => entry(() -> sum(rand(3)))),
             "Matrix m" => BenchmarkGroup(name => entry(() -> 3)),
         )
@@ -47,6 +48,8 @@
     BenchmarkTools.save(out, merged)
     back = first(BenchmarkTools.load(out))
     @test back isa BenchmarkGroup
+    # The group keeps the tag that says how it was timed.
+    @test back["AD gradients"].tags == ["direct call"]
     @test sort!(collect(keys(back["AD gradients"]["Matrix m"]))) == ["X", "Y"]
     @test back["Evaluation"]["Matrix m"].times ==
         rp["Evaluation"]["Matrix m"].times

@@ -40,6 +40,10 @@ end
 
 # The AD gradient grid, read from the package-owned `test/ADFixtures`
 # registry: declare a scenario or a broken pair there, not here.
+# Every timed function goes through `ADFixtures.direct_call`, which fails
+# the run if the function is reached through the dynamic call the tests
+# use: a backend's run-time lookup at that call takes a microsecond or
+# more, which for a small scenario is most of the time.
 using ADFixtures
 import DifferentiationInterface as DI
 
@@ -86,15 +90,20 @@ end
 _selected(name) = _SELECTED === nothing || name in _SELECTED
 const BENCHMARK_BACKENDS = filter(e -> _selected(e.name), _ALL_BACKENDS)
 
-let grad = BenchmarkGroup()
+# The tag of an `"AD gradients"` group whose functions are all called
+# directly. A result file whose group lacks it timed the registry scenarios
+# through the tests' dynamic call, so its registry times do not compare
+# with the times of a file that carries it.
+const DIRECT_CALL_TAG = "direct call"
+
+let grad = BenchmarkGroup([DIRECT_CALL_TAG])
     for entry in (_FULL ? BENCHMARK_BACKENDS : ())
         for scen in ADFixtures.scenarios()
             ADFixtures.exclusion_reason(scen.name, entry.name) === nothing ||
                 continue
+            f = ADFixtures.direct_call(scen.f)
             prep = try
-                DI.prepare_gradient(
-                    scen.f, entry.backend, scen.x, scen.contexts...
-                )
+                DI.prepare_gradient(f, entry.backend, scen.x, scen.contexts...)
             catch
                 @warn "no gradient prep" scen.name entry.name
                 continue
@@ -103,7 +112,7 @@ let grad = BenchmarkGroup()
                 (grad[scen.name] = BenchmarkGroup())
             grad[scen.name][entry.name] = @benchmarkable(
                 DI.gradient(
-                    $(scen.f), $prep, $(entry.backend), $(scen.x),
+                    $f, $prep, $(entry.backend), $(scen.x),
                     $(scen.contexts)...
                 ),
                 evals = 1, seconds = 1, gctrial = false
@@ -153,6 +162,7 @@ if _MATRIX
                 @warn "matrix case not built" c.name
                 continue
             end
+            ADFixtures.direct_call(f)
             _selected("primal") && (
                 eval_group[label] = @benchmarkable(
                     $f($θ), evals = 1, seconds = 1, gctrial = false
@@ -163,6 +173,7 @@ if _MATRIX
                     continue
                 c.sparse && entry.name == "Enzyme reverse" && continue
                 f, θ = MatrixCases.build(c, z, arm)
+                ADFixtures.direct_call(f)
                 prep = try
                     p = DI.prepare_gradient(f, entry.backend, copy(θ))
                     DI.gradient(f, p, entry.backend, θ)

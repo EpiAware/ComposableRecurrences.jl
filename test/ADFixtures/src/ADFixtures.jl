@@ -3441,14 +3441,55 @@ function unsupported_scenarios()
     ]
 end
 
-# Each scenario is reached through one dynamic call, so Enzyme compiles a
-# scenario once and reuses it across the operators a test runs, while the
-# scenario itself, from its parameter blocks on, is inferred.
-_dynamic(f) = θ -> Base.inferencebarrier(f)(θ)
+@doc raw"""
+    Dynamic(f)
+
+`f` reached through one dynamic call.
+Enzyme then compiles a scenario once and reuses it across the operators a
+test runs, while the scenario itself, from its parameter blocks on, is
+inferred.
+The call is for the tests alone.
+A backend pays a run-time lookup at it, of a microsecond or more, which is
+not a cost of the code under test, so a benchmark times the scenario's own
+function (see `direct_call`).
+"""
+struct Dynamic{F} <: Function
+    f::F
+end
+(d::Dynamic)(θ) = Base.inferencebarrier(d.f)(θ)
+
+@doc raw"""
+    has_barrier(f)
+
+Whether a call of `f` goes through a `Dynamic` call: `f` is one, or a
+function it holds is.
+"""
+has_barrier(::Dynamic) = true
+function has_barrier(f::Function)
+    return any(i -> has_barrier(getfield(f, i)), 1:nfields(f))
+end
+has_barrier(_) = false
+
+@doc raw"""
+    direct_call(f)
+
+`f`, for a benchmark to time.
+Throws an `ArgumentError` if a call of `f` goes through a `Dynamic` call,
+whose run-time lookup would be timed with it.
+"""
+function direct_call(f)
+    has_barrier(f) && throw(
+        ArgumentError(
+            "a benchmarked function is reached through a dynamic call: " *
+                "take it from `scenarios()` without `dynamic = true`"
+        )
+    )
+    return f
+end
 
 const _TWINS = Tuple{String, Any, Any, Bool}[
     (
-        prefix * entry[1], _dynamic(Base.Fix1(entry[2], wrap)), entry[3],
+        prefix * entry[1], Base.Fix1(entry[2], wrap), entry[3],
         eltype(entry[3]()) == Float32,
     )
         for (prefix, wrap, extra) in (
@@ -3470,7 +3511,7 @@ const _PRECISIONS = (:all, :double, :single)
 """
     scenarios(;
         with_reference = false, category = :marginal, precision = :all,
-        backend = nothing, slice = nothing
+        backend = nothing, slice = nothing, dynamic = false
     )
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
@@ -3488,11 +3529,16 @@ since the twin would take the same plain path as its scenario.
 Scenarios the loaded ComposableRecurrences cannot run are left out (see
 `unsupported_scenarios`).
 `slice` keeps one slice of the selection (see `take_slice`).
+Each scenario's function is called with its type known, which is what a
+benchmark times.
+`dynamic = true` reaches it through one dynamic call instead, for the tests
+(see `Dynamic`).
 """
 function scenarios(;
         with_reference::Bool = false, category::Symbol = :marginal,
         precision::Symbol = :all, backend::Union{Nothing, String} = nothing,
-        slice::Union{Nothing, Tuple{Int, Int}} = nothing
+        slice::Union{Nothing, Tuple{Int, Int}} = nothing,
+        dynamic::Bool = false
     )
     category in _CATEGORIES || throw(
         ArgumentError(
@@ -3512,7 +3558,8 @@ function scenarios(;
         (category === :marginal || !twin) && !(twin && base in plain) &&
             (precision === :all || single == (precision === :single))
     end
-    return map(take_slice(twins, slice)) do (name, f, θ0, _)
+    return map(take_slice(twins, slice)) do (name, direct, θ0, _)
+        f = dynamic ? Dynamic(direct) : direct
         θ = θ0()
         DIT.Scenario{:gradient, :out}(
             f, θ; name, res1 = with_reference ? _reference(f, θ, name) : nothing

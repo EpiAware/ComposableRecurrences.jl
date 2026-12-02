@@ -39,18 +39,20 @@ The table gives the rule time over the `NoAdjoint` time, from benchmark matrix c
 | `Redistribute` | 0.07 | 0.35 | keep |
 | `Depletion` without a draw | 0.43 | 0.43 | keep |
 | `Depletion` with two pools and waning | 0.40 | 0.32 | keep |
-| `Allocate` | 0.78¹ | 0.78¹ | keep |
+| `Allocate` | 0.32¹ | 0.23¹ | keep |
 | `Allocate` with `imports` and `spill`, 64 strata | 0.05 | 0.11 | keep |
 | `Depletion` filled up to a capacity, flows before the draw | 0.26 | 0.32 | keep |
 | `Transform` | 0.18 | 0.43 | keep |
 | `Primary()` kernel | 0.51 | 0.66 | keep |
-| `Pairwise` kernel | 0.68¹ | 0.61¹ | keep |
+| `Pairwise` kernel | 0.20¹ | 0.18¹ | keep |
 | `Pairwise` routes, dense and sparse, 50 strata | 0.11 | 0.45 | keep |
-| `Diagonal` coupling | 0.84¹ | 0.98¹ | keep |
-| sparse coupling | 0.75¹ | 0.28¹ | keep |
-| `TimeVarying` kernel and coupling | 0.71¹ | 0.85¹ | keep |
+| `Diagonal` coupling | 0.34¹ | 0.48¹ | keep |
+| sparse coupling | 0.29¹ | 0.12¹ | keep |
+| `TimeVarying` kernel and coupling | 0.29¹ | 0.44¹ | keep |
 | `Convolution` | 0.48 | 0.64 | keep |
 | a sparse route coupling under plain AD | plain AD | 0.48 to 0.57⁶ | keep on Enzyme |
+
+¹ The scenario's function and its `NoAdjoint` twin's, each called directly.
 
 ³ A local timing, not a matrix case: 5 strata, a dense coupling, `T` 200 and `L` 20.
 
@@ -147,6 +149,10 @@ A scenario is a name, a scalar loss of a flat parameter vector and its starting 
 ```julia
 ("Recurrence renewal", _renewal, () -> _flat(G0, zeros(L), LOGR[1, :]))
 ```
+
+`ADFixtures.scenarios()` gives each scenario's function as written, which is what the benchmarks time.
+`ADFixtures.scenarios(; dynamic = true)` gives it behind one dynamic call, which the gradient tests use so that Enzyme compiles a scenario once for every call a test makes.
+A backend pays a run-time lookup at that call, of a microsecond or more, so no benchmark takes it: `ADFixtures.direct_call` stops a timing run that does.
 
 Run one backend with `TAG=mooncake_reverse task test-ad-backend`.
 
