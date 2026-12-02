@@ -275,7 +275,7 @@ lines_by_patch(reduce(vcat, by_route), :route; ylabel = "Pressure")
 # The timed model is five strata with a dense route, a sparse route and floored depletion over 200 days, with kernels of 20 lags.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("spatial strata")
 
 # ## Learning more

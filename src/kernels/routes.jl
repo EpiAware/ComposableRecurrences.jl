@@ -150,7 +150,6 @@ end
 function _kernel_adjoint(R::_Routes)
     return all(C -> _coupling_adjoint(C) !== :none, R.couplings)
 end
-_kernel_couplings(R::_Routes) = R.couplings
 
 # Routes reverse on the calling task, one route at a time: each route's
 # coupling as a coupling's pressure does, and its kernel one stratum per

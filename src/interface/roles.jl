@@ -15,8 +15,7 @@ with ``f_{\mathrm{op}}`` the maths of the operator, a [`Recurrence`](@ref)
 or a [`Convolution`](@ref); `cache` holds what the reverse pass needs, such
 as the [`ComposableRecurrences.State`](@ref).
 It is the role an operator is asked about, as in
-`uses_adjoint(op, Run())`, `PieceInterface` with `role = Run()` and
-`test_adjoint(backend, op, Run(), args...)`.
+`uses_adjoint(op, Run())` and `PieceInterface` with `role = Run()`.
 
 # Examples
 ```jldoctest

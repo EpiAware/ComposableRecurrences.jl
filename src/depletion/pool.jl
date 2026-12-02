@@ -1059,7 +1059,7 @@ Base.@propagate_inbounds function _unit_trace(
     return _pool_trace(m, v, s, v′, s′, t, g)
 end
 Base.@propagate_inbounds function _unit_trace_back(
-        m̄, m::Depletion, r̄, v, s, t, g
+        m̄, m::Depletion, r̄, v, s, v′, s′, t, g
     )
     return _pool_trace_back((; piece = m̄, trace = r̄), m, v, s, t, g)
 end
