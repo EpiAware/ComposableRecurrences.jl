@@ -1,0 +1,16 @@
+dimension,agree,builtin_us,user_us,ratio,band,revision,julia,cpu,threads
+forward run; 1 strata,true,7.34,7.34,1.00,1.00,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+forward run; 5 strata,true,19.06,19.45,1.02,1.02,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+forward run; 50 strata,true,179.14,181.58,1.01,1.00,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+forward run; Threaded; 50 strata,true,183.71,178.81,0.97,1.00,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+forward run; record = Trace(),true,23.68,24.27,1.02,1.02,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+forward run; resumed at half,true,20.46,21.89,1.07,1.01,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+gradient; ForwardDiff,true,6813.69,6740.98,0.99,1.09,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+gradient; Mooncake reverse,true,91.66,91.59,1.00,1.01,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+gradient; Mooncake forward,true,70045.92,69220.33,0.99,1.04,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+gradient; Enzyme reverse,true,77.13,74.70,0.97,1.01,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+gradient; Enzyme forward,true,22656.03,21723.22,0.96,1.04,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+gradient through Trace(); Mooncake reverse,true,107.50,114.20,1.06,1.01,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+gradient in a history of 400; Mooncake reverse,true,94.32,94.25,1.00,1.53,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+forward run; JLArray,true,1701.29,1738.79,1.02,1.08,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4
+rule passes; JLArray,true,6816.95,6961.18,1.02,1.09,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,4

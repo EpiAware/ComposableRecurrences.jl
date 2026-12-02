@@ -110,3 +110,49 @@ function routes_reading()
             "is $builtin."
     )
 end
+
+# The rows of `benchmark/results/parity.csv`: the built-in hazard depletion
+# against the user copy, on each way a model is run.
+const PARITY_FILE = joinpath(pkgdir(CR), "benchmark", "results", "parity.csv")
+function parity_rows()
+    lines = readlines(PARITY_FILE)
+    names = Symbol.(split(first(lines), ','))
+    row(l) = NamedTuple{Tuple(names)}(Tuple(split(l, ',')))
+    return map(row, lines[2:end])
+end
+function parity_table()
+    io = IOBuffer()
+    println(io, "| Run | Agree | Built-in | User copy | Ratio | Band |")
+    println(io, "|:--|:--|--:|--:|--:|--:|")
+    for r in parity_rows()
+        name = replace(r.dimension, ";" => ",")
+        agree = r.agree == "true" ? "yes" : "no"
+        times = route_cell.(parse.(Float64, (r.builtin_us, r.user_us)))
+        cells = (name, agree, times..., r.ratio, r.band)
+        println(io, "| ", join(cells, " | "), " |")
+    end
+    return Markdown.parse(String(take!(io)))
+end
+# The rows whose ratio lies outside the band, as the built-in's own two
+# times in a round differ by up to the band.
+function parity_outside()
+    return filter(parity_rows()) do r
+        ratio, band = parse(Float64, r.ratio), parse(Float64, r.band)
+        !(1 / band <= ratio <= band)
+    end
+end
+function parity_summary()
+    rows = parity_rows()
+    r = first(rows)
+    out = parity_outside()
+    label(x) = "$(replace(x.dimension, ";" => ",")) ($(x.ratio))"
+    names = join(map(label, out), "; ")
+    outside = isempty(out) ? "No ratio lies outside its band." :
+        "$(length(out)) of $(length(rows)) ratios lie outside their band: " *
+        "$names."
+    return Markdown.parse(
+        "The times are from one run of `benchmark/parity.jl` at revision " *
+            "`$(r.revision)`, Julia $(r.julia), with $(r.threads) threads " *
+            "on this CPU: $(r.cpu).\n" * outside
+    )
+end

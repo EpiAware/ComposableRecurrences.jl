@@ -120,3 +120,16 @@ end
     revisions = unique(split(l, ',')[9] for l in lines[2:end])
     @test length(revisions) == 1
 end
+
+@testitem "Benchmarks: the parity results agree on every row" begin
+    using ComposableRecurrences
+    file = joinpath(
+        pkgdir(ComposableRecurrences), "benchmark", "results", "parity.csv"
+    )
+    lines = readlines(file)
+    @test startswith(first(lines), "dimension,agree,builtin_us,user_us")
+    rows = split.(lines[2:end], ',')
+    @test length(rows) >= 15
+    @test all(r -> r[2] == "true", rows)
+    @test length(unique(r[7] for r in rows)) == 1
+end
