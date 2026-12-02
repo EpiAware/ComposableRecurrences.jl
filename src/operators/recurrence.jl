@@ -1263,11 +1263,21 @@ _tape(x) = x
 
 # A resumed call skips `Init`, so it runs the checks `Init` would: each
 # modifier's `nstate` entries, and its fields and parts against the strata.
-_check_states(modifiers, s0, S) = foreach(eachindex(modifiers), modifiers, s0) do i, m, s
+function _check_states(modifiers, s0, S)
+    ms = Tuple(modifiers)
+    at = ntuple(identity, Val(length(ms)))
+    _tuples_foreach((m, s, i) -> _check_state(m, s, S, i), ms, Tuple(s0), at)
+    return nothing
+end
+function _check_state(m, s, S, i)
     _check_modifier_params(m, S)
     _check_modifier_strata(m, S)
     n = nstate(m, S)
-    length(s) == n || throw(
+    length(s) == n || _bad_state(m, s, S, n, i)
+    return nothing
+end
+@noinline function _bad_state(m, s, S, n, i)
+    throw(
         ArgumentError(
             "modifier $i ($(nameof(typeof(m)))) has a state of length " *
                 "$(length(s)); expected nstate(m, $S) = $n"

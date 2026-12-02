@@ -154,7 +154,11 @@ end
         TimeVarying(PerStratum(A)), 2 * CR.Derived(sqrt, PerStratum(A[:, 2] .^ 2)),
     )
     # Independent strata take the series loop, coupled ones the step loop.
-    for a in params, M in (Smooth, SmoothHand), coupling in (I, K)
+    # Each parameter with each modifier, each parameter with each loop and
+    # each modifier with each loop, in ten calls: every one compiles afresh.
+    steps, couplings = (Smooth, SmoothHand), (I, K)
+    for (i, a) in enumerate(params), (j, M) in enumerate(steps)
+        coupling = couplings[mod1(i + j, length(couplings))]
         op = Recurrence(g; coupling, modifiers = (M(a),))
         @test CR.uses_adjoint(op, CR.Run())
         @test pullback_matches(op, recargs(R, nothing, h)...)

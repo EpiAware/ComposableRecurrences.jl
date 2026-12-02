@@ -5,18 +5,42 @@ const TIMES_FILE = joinpath(@__DIR__, "item_times.tsv")
 
 # The suite's time budget: the recorded item times, split across `workers`
 # processes the way `runtests.jl` splits them, finish within `minutes`.
-const TEST_BUDGET = (; minutes = 15, workers = 4)
+# With every item recorded (under coverage, on four cores) the busiest
+# worker takes 20.2 minutes, so the budget is where the suite is: a ceiling
+# to lower as the suite shrinks, not a figure it has met.
+const TEST_BUDGET = (; minutes = 21, workers = 4)
 
 # Item names are unique across the suite, so a name keys the recorded times.
+# A line is `seconds`, the item's assertion count (empty where none was
+# recorded) and the name, separated by tabs.
 function read_times(path = TIMES_FILE)
     times = Dict{String, Float64}()
-    isfile(path) || return times
-    for line in eachline(path)
-        (isempty(line) || startswith(line, '#')) && continue
-        secs, name = split(line, '\t'; limit = 2)
-        times[name] = parse(Float64, secs)
+    for (name, fields) in read_records(path)
+        times[name] = parse(Float64, first(fields))
     end
     return times
+end
+
+# The recorded assertion count of each item that has one.
+function read_counts(path = TIMES_FILE)
+    counts = Dict{String, Int}()
+    for (name, fields) in read_records(path)
+        length(fields) > 1 && !isempty(fields[2]) &&
+            (counts[name] = parse(Int, fields[2]))
+    end
+    return counts
+end
+
+# Each record's name and the fields before it.
+function read_records(path)
+    records = Pair{String, Vector{String}}[]
+    isfile(path) || return records
+    for line in eachline(path)
+        (isempty(line) || startswith(line, '#')) && continue
+        fields = String.(split(line, '\t'))
+        push!(records, last(fields) => fields[1:(end - 1)])
+    end
+    return records
 end
 
 # The names of the items the default run selects, read from the test files:

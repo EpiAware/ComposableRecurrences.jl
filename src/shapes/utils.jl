@@ -377,6 +377,16 @@ end
     return Expr(:block, (:(f(xs[$i])) for i in 1:N)..., :(return nothing))
 end
 
+# `f` over the entries of several tuples of one length at once, as a walk
+# down the tuples, so each call is compiled for its entries' types. `foreach`
+# over several iterators is not specialised on them where it is not
+# inlined, and then calls `f` dynamically for each entry.
+@inline _tuples_foreach(f::F, ts::Vararg{Tuple{}, M}) where {F, M} = nothing
+@inline function _tuples_foreach(f::F, ts::Vararg{Tuple, M}) where {F, M}
+    f(map(first, ts)...)
+    return _tuples_foreach(f, map(Base.tail, ts)...)
+end
+
 # `op(acc, x, k)` folded over the entries of `xs` in order, unrolled.
 @generated function _tuple_fold(op, acc, xs::Tuple{Vararg{Any, N}}) where {N}
     N isa Int || return :(_fold_loop(op, acc, xs))

@@ -34,7 +34,7 @@
     end
 end
 
-@testitem "Benchmarks: a verdict is given only outside the A/A band" setup = [
+@testitem "Benchmarks: a verdict is given only outside the A/A band" tags = [:quality] setup = [
     BenchmarkFiles,
 ] begin
     out = mktempdir()
@@ -97,7 +97,7 @@ end
     @test isfile(joinpath(out, "REPORT.md"))
 end
 
-@testitem "Benchmarks: the extension results hold every route the docs read" begin
+@testitem "Benchmarks: the extension results hold every route the docs read" tags = [:quality] begin
     using ComposableRecurrences
     # The Performance page of "Writing new types" divides these times, so a
     # results file without one of them fails here and not in the docs build.
@@ -119,4 +119,17 @@ end
     end
     revisions = unique(split(l, ',')[9] for l in lines[2:end])
     @test length(revisions) == 1
+end
+
+@testitem "Benchmarks: the parity results agree on every row" begin
+    using ComposableRecurrences
+    file = joinpath(
+        pkgdir(ComposableRecurrences), "benchmark", "results", "parity.csv"
+    )
+    lines = readlines(file)
+    @test startswith(first(lines), "dimension,agree,builtin_us,user_us")
+    rows = split.(lines[2:end], ',')
+    @test length(rows) >= 15
+    @test all(r -> r[2] == "true", rows)
+    @test length(unique(r[7] for r in rows)) == 1
 end

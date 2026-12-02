@@ -19,7 +19,8 @@
 #                   `Threaded`, `EXECUTOR` or `Threads`)
 #
 # On CI the QA testset runs only on Linux: its checks (Aqua, JET, doctests,
-# formatting, the standards) do not depend on the operating system, and the
+# formatting, the standards, and the benchmark and Reactant result files)
+# do not depend on the operating system, and the
 # Test workflow's Linux cell already runs them, so the macOS cell would only
 # repeat them. Locally they run on every system.
 #
@@ -31,7 +32,8 @@
 # printed as it comes, prefixed with the worker. `CR_TEST_WORKERS` sets the
 # number of workers; the default is one per core, at most four, and one per
 # 2.5 GiB of memory. `record_times` writes the measured item times to
-# `item_times.tsv`, keeping those of items the run did not select. The run
+# `item_times.tsv` with their assertion counts, keeping those of items the
+# run did not select. The run
 # warns when its wall time exceeds the budget the standards tests hold the
 # recorded times to (`TEST_BUDGET` in `item_times.jl`).
 
@@ -54,17 +56,26 @@ function mode_filter(args)
         !(:usecase_pending in ti.tags)
 end
 
-# The item testsets of a finished run, found by name below its root.
-function item_times!(out, ts, names)
+# The item testsets of a finished run, found by name below its root: each
+# item's time and its assertion count.
+function item_records!(out, ts, names)
     for r in ts.results
         r isa TestItemRunner.Test.DefaultTestSet || continue
         if r.description in names && r.time_end !== nothing
-            out[r.description] = r.time_end - r.time_start
+            out[r.description] = (r.time_end - r.time_start, assertions(r))
         else
-            item_times!(out, r, names)
+            item_records!(out, r, names)
         end
     end
     return out
+end
+
+# The assertions a testset holds, passed or not, with those of the sets
+# nested in it.
+function assertions(ts)
+    nested = (r for r in ts.results if r isa TestItemRunner.Test.DefaultTestSet)
+    own = count(r -> !(r isa TestItemRunner.Test.DefaultTestSet), ts.results)
+    return ts.n_passed + own + sum(assertions, nested; init = 0)
 end
 
 # A worker runs the items assigned to it and writes their times to `out`,
@@ -87,11 +98,11 @@ function run_worker(args, i, n, out)
     try
         TestItemRunner.run_tests(PKG_DIR; filter = ti -> ti.name in mine, testset)
     finally
-        times = root[] === nothing ? Dict{String, Float64}() :
-            item_times!(Dict{String, Float64}(), root[], mine)
+        records = Dict{String, Tuple{Float64, Int}}()
+        root[] === nothing || item_records!(records, root[], mine)
         open(out, "w") do io
-            for (k, t) in times
-                println(io, round(t; digits = 2), '\t', k)
+            for (k, (t, n)) in records
+                println(io, round(t; digits = 2), '\t', n, '\t', k)
             end
         end
     end
@@ -134,8 +145,11 @@ function run_parallel(args, n)
     results = fetch.(tasks)
     wall = (time() - start) / 60
     times = Dict{String, Float64}()
+    counts = Dict{String, Int}()
     for (_, out) in results
-        isfile(out) && merge!(times, read_times(out))
+        isfile(out) || continue
+        merge!(times, read_times(out))
+        merge!(counts, read_counts(out))
     end
     if !isempty(times)
         println("──── slowest items ────")
@@ -150,12 +164,19 @@ function run_parallel(args, n)
     end
     passed = all(first, results)
     if "record_times" in args
-        # Keep the recorded times of items this run did not reach.
-        times = merge(read_times(), times)
+        # Keep the records of items this run did not reach, but not of
+        # items that no longer exist.
+        current = Set(default_items())
+        times = filter(p -> first(p) in current, merge(read_times(), times))
+        counts = filter(p -> first(p) in current, merge(read_counts(), counts))
         open(TIMES_FILE, "w") do io
-            println(io, "# seconds\titem, written by `test/runtests.jl record_times`")
+            println(
+                io, "# seconds\tassertions\titem, written by ",
+                "`test/runtests.jl record_times`"
+            )
             for (k, t) in sort!(collect(times); by = first)
-                println(io, round(t; digits = 1), '\t', k)
+                # No count is an empty field, so a zero is a measured zero.
+                println(io, round(t; digits = 1), '\t', get(counts, k, ""), '\t', k)
             end
         end
     end

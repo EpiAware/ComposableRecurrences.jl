@@ -133,9 +133,9 @@ end
 end
 
 # A benchmark times a scenario's own function. Reached through the tests'
-# dynamic call, a backend pays a run-time lookup whose time depends on the
-# session, so the timing code refuses such a function and the registry
-# hands one out only when asked.
+# dynamic call, a backend pays a run-time lookup of a microsecond or more,
+# so the timing code refuses such a function and the registry hands one
+# out only when asked.
 @testitem "Benchmarks call each scenario and matrix case directly" tags = [:ad, :forwarddiff] begin
     using ADFixtures
     using ADFixtures: MatrixCases, has_barrier, direct_call
@@ -174,6 +174,13 @@ end
     end
 end
 
+# The default test suite runs its registry checks on the scenarios of
+# `ADFixtures.COVER`. A scenario added with a kind of piece no scenario there
+# holds fails here until the cover names one that does.
+@testitem "The registry's covering scenarios hold every kind of piece" tags = [:ad, :forwarddiff] begin
+    using ADFixtures
+    @test isempty(ADFixtures.uncovered_pieces())
+end
 # Add latent (or other) scenario groups as the package needs, e.g.:
 # @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
 #     test_working_backend("ForwardDiff"; category = :latent)

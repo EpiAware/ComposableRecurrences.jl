@@ -12,16 +12,18 @@ end
 const _Drawing = Union{Draw, DrawPullback}
 
 CR.init(::_Drawing, θ, history) = θ.pool
+# One call gives both `exp(-x) - 1` and `exp(-x)`.
 function CR.step(::_Drawing, θ, v, s)
-    x = v / θ.N
-    return -s * expm1(-x), s * exp(-x)
+    em = expm1(-v / θ.N)
+    return -s * em, s * (em + 1)
 end
 
 # With `x = v / N`: ∂y/∂x = -∂s′/∂x = s exp(-x), ∂y/∂s = 1 - exp(-x) and
 # ∂s′/∂s = exp(-x).
 function CR.step_pullback(::DrawPullback, θ, v, s, v̄′, s̄′)
     x = v / θ.N
-    e = exp(-x)
+    em = expm1(-x)
+    e = em + 1
     x̄ = s * e * (v̄′ - s̄′)
-    return x̄ / θ.N, s̄′ * e - v̄′ * expm1(-x), (; N = -x̄ * x / θ.N)
+    return x̄ / θ.N, s̄′ * e - v̄′ * em, (; N = -x̄ * x / θ.N)
 end

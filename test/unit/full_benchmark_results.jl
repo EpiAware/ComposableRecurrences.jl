@@ -1,6 +1,6 @@
 # `benchmark/full_latest.jl`: the per-backend runs merged into one loadable group.
 
-@testitem "Full benchmarks: the per-backend runs merge into one loadable group" begin
+@testitem "Full benchmarks: the per-backend runs merge into one loadable group" tags = [:quality] begin
     using BenchmarkTools, ComposableRecurrences
     script = joinpath(pkgdir(ComposableRecurrences), "benchmark", "full_latest.jl")
     mod = Module(:FullLatest)

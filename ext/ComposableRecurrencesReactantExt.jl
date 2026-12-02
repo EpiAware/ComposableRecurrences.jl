@@ -10,15 +10,15 @@ using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatri
 
 # With these versions of ReactantCore the reverse gradient of a recurrence
 # with a capacity is wrong, with no error, or does not compile; with 0.1.26
-# it is right. The extension warns once when it loads beside one of them.
+# it is right.
 const _WRONG_GRADIENTS = (v"0.1.27", v"0.1.28")
-_wrong_gradients(v) = v in _WRONG_GRADIENTS
 function _warn_wrong_gradients(v)
-    _wrong_gradients(v) || return nothing
+    v in _WRONG_GRADIENTS || return nothing
     @warn "ReactantCore $v is loaded: with it Reactant gives a wrong " *
-        "gradient, with no error, for a recurrence with a capacity " *
-        "(a Truncate with an overflow). ReactantCore 0.1.26 is right: " *
-        "Pkg.add(name = \"ReactantCore\", version = \"0.1.26\")." maxlog = 1
+        "gradient, with no error, or fails to compile, for a recurrence " *
+        "with a capacity (a Truncate with an overflow). ReactantCore " *
+        "0.1.26 is right: " *
+        "Pkg.add(name = \"ReactantCore\", version = \"0.1.26\")."
     return nothing
 end
 __init__() = _warn_wrong_gradients(pkgversion(Reactant.ReactantCore))
