@@ -405,12 +405,6 @@ function _has_local(f::F, xs::X) where {F, X <: Tuple}
     Y = Core.Compiler.return_type(f, X)
     return _is_rule(Core.Compiler.return_type(pullback!, _local_sig(F, Y, X)))
 end
-# The same check from a map's type and argument count, with `Float64`
-# arguments, for a type that holds the map.
-function _has_local_type(::Type{F}, ::Val{N}) where {F, N}
-    sig = _local_sig(F, Float64, NTuple{N, Float64})
-    return _is_rule(Core.Compiler.return_type(pullback!, sig))
-end
 _is_rule(R) = R !== Union{} && !(Nothing <: R)
 # The signature as a constant, so the check folds without building the type
 # at run time.
