@@ -2,12 +2,23 @@
 #
 # ## Introduction
 #
-# This page estimates the instantaneous reproduction number over time windows from daily incidence, with the closed-form gamma posterior distribution of [Cori2013](@cite).
-# The posterior parameters of a window are two sums, of the incidence and of the infection pressure, computed with [`pressure`](@ref ComposableRecurrences.pressure) and [`window_sums`](@ref ComposableRecurrences.window_sums).
-# The page states the model and the conditions under which the posterior is exact, and checks the computation on simulated data.
-# It then varies the model: each variation changes the counts or the pressure that enter the two sums and reuses the same functions.
-# The last section answers whether a closed form exists for count distributions other than the Poisson.
-# The code is an example of the operators, and the package does not provide or maintain an estimator.
+# This page estimates the instantaneous reproduction number ``R_t`` over windows of days from daily counts of new infections.
+# The counts are simulated and treated as observed in full, except in the section on imported cases, which splits them into local and imported infections.
+# Under a Poisson renewal model with a gamma prior, the posterior of each window is a gamma distribution whose parameters are two sums: of the counts and of the infection pressure [Cori2013](@cite).
+# One call to [`pressure`](@ref ComposableRecurrences.pressure) and one to [`window_sums`](@ref ComposableRecurrences.window_sums) therefore give the exact posterior of every window, with no sampler, and one call covers thousands of simulated outbreaks held as strata.
+# The last sections follow [Nemcova2026](@cite), who show that this posterior is too narrow when counts are overdispersed, and compute their corrected intervals with the same two calls.
+#
+# The page computes, in order:
+#
+# - the gamma posterior of ``R_t`` for each week of a simulated outbreak, checked against the simulating values and by its coverage over 2000 replicates;
+# - the posteriors for windows of 3, 7 and 14 days;
+# - separate and pooled posteriors for three regions, with and without the coupling between them;
+# - posteriors under a generation interval that changes by day of infection or by day of the infector's infection;
+# - posteriors from local cases and from all cases when some cases are imported;
+# - the reproduction number in a fully susceptible population, from a pressure scaled by the susceptible share;
+# - the case reproduction number, a weighted sum of the window posteriors;
+# - the coverage of the Poisson interval for negative binomial counts, and an exact beta prime posterior for counts whose dispersion is proportional to the pressure;
+# - the quasi-Poisson interval and the interval for counts of constant dispersion of [Nemcova2026](@cite).
 
 # ## Packages used
 
@@ -241,33 +252,6 @@ plot_posterior(summarise(posterior[week_of_day], 1:T), truth)
 
 # The line is the posterior mean, the band the central 95% posterior interval and the dashed line the simulating ``R_t``.
 #
-# ### One window by hand
-#
-# For the fourth week, days 22 to 28, the posterior parameters written out from the model are
-#
-# ```math
-# \alpha_4 = \alpha + \sum_{t=22}^{28} I_t, \qquad
-# \beta_4 = \beta + \sum_{t=22}^{28} \sum_{s=1}^{L} g_s \, I_{t-s}.
-# ```
-#
-# The sums below index the incidence directly and use neither `pressure` nor `window_sums`.
-
-past = vcat(seed, incidence) # day t is entry L + t
-by_hand = (
-    shape = shape(prior) + sum(incidence[22:28]),
-    rate = rate(prior) +
-        sum(gi[s] * past[L + t - s] for t in 22:28, s in 1:L),
-)
-@assert by_hand.shape ≈ shape(posterior[4]) #hide
-@assert by_hand.rate ≈ rate(posterior[4]) #hide
-fitted = (shape(posterior[4]), rate(posterior[4]))
-round.((by_hand.shape, by_hand.rate, fitted...); digits = 2)
-
-# The first two numbers are the shape and rate by hand, and the last two are those of `posterior[4]`.
-# The same pressure is the convolution of the incidence with ``g`` on lags 1 to ``L``, which is the form used for a [convolution](@ref explanation-lag-origin).
-
-Convolution(gi; lags = 1:L)(incidence; history = seed) ≈ Λ
-
 # ### Calibration
 #
 # If ``R`` is drawn from the prior and the data from the model, a 95% posterior interval contains the drawn ``R`` with probability 0.95.
@@ -769,6 +753,129 @@ maximum(abs, gap .- first(gap))
 # With an unknown dispersion, the posterior of ``R_w`` is a mixture of the posteriors above over the posterior of the dispersion, which has no closed form in any of the three models.
 # The negative binomial distribution also arises within the Poisson model: the predictive distribution of a count, with ``R_w`` integrated over its gamma posterior, is negative binomial.
 # That is a property of the gamma posterior and does not make the model overdispersed, since the counts remain Poisson given ``R_w``.
+#
+# ## [Intervals that allow for overdispersion](@id conjugate-overdispersion)
+#
+# [Nemcova2026](@cite) replace the Poisson interval by two intervals that hold when counts are overdispersed.
+# Both are computed below from the same window sums, on 2000 replicates of 21 days with one window, days 8 to 21.
+# Each interval is a Wald interval, the estimate plus or minus 1.96 standard errors.
+#
+# ### Quasi-Poisson
+#
+# A quasi-Poisson model keeps the mean ``\mu_t = R_w \Lambda_t`` and sets the variance to ``\phi \mu_t``.
+# The estimate of ``R_w`` is the Poisson maximum likelihood estimate, and its standard error is the Poisson one multiplied by ``\sqrt{\hat\phi_w}``:
+#
+# ```math
+# \hat R_w = \frac{\sum_{t \in w} I_t}{\sum_{t \in w} \Lambda_t}, \qquad
+# \hat\phi_w = \frac{1}{n_w - 1} \sum_{t \in w} \frac{(I_t - \hat R_w \Lambda_t)^2}{\hat R_w \Lambda_t}, \qquad
+# \operatorname{se}(\hat R_w) = \frac{\hat R_w}{\sqrt{\sum_{t \in w} I_t}} \sqrt{\hat\phi_w},
+# ```
+#
+# where ``n_w`` is the number of days in the window and ``\hat\phi_w`` the Pearson estimate of the dispersion [McCullagh1989](@cite).
+# The replicates are those of the beta prime posterior above, with ``\phi = 4``.
+
+## The Poisson maximum likelihood estimate of each window and its
+## standard error.
+function poisson_fit(y, E, w)
+    totals = window_totals(y, E, w)
+    estimate = totals.cases ./ totals.pressure
+    return (; estimate, se = estimate ./ sqrt.(totals.cases))
+end
+
+## The Pearson estimate of the dispersion in each window, for counts `y`
+## with mean `estimate` times `E`.
+function pearson_dispersion(y, E, estimate, w)
+    μ = estimate .* E
+    days = w.stops .- w.starts .+ 1
+    return window_sums((y .- μ) .^ 2 ./ μ, w.starts, w.stops) ./ (days' .- 1)
+end
+
+## The share of Wald intervals, `estimate ± 1.96 se`, that contain `value`.
+function wald_coverage(estimate, se, value)
+    return mean(abs.(estimate .- value) .<= 1.96 .* se)
+end
+nothing #hide
+
+# The mean of the estimated dispersions over the replicates is
+
+poisson_over = poisson_fit(over, Λ_over, fortnight)
+ϕ_over = pearson_dispersion(over, Λ_over, poisson_over.estimate, fortnight)
+@assert abs(mean(ϕ_over) - 4) < 0.2 #hide
+round(mean(ϕ_over); digits = 2)
+
+# and the coverage of the Poisson and quasi-Poisson intervals is
+
+quasi = (
+    poisson = wald_coverage(poisson_over.estimate, poisson_over.se, R_over),
+    quasi_poisson = wald_coverage(
+        poisson_over.estimate, poisson_over.se .* sqrt.(ϕ_over), R_over
+    ),
+)
+@assert abs(quasi.poisson - 0.673) < 0.03 #hide
+@assert abs(quasi.quasi_poisson - 0.95) < 0.04 #hide
+round.(values(quasi); digits = 3)
+
+# The Poisson coverage is close to the 0.673 that the formula of [Nemcova2026](@cite) gives for ``\phi = 4``.
+# The quasi-Poisson coverage is below 0.95 because ``\hat\phi_w`` is estimated from the 14 days of each window.
+#
+# ### Constant dispersion
+#
+# If each count is negative binomial with mean ``R_w \Lambda_t`` and a constant size ``\psi``, the variance is ``\mu_t + \mu_t^2 / \psi``, the model NegBin-Q of the previous section.
+# Its maximum likelihood estimate has no closed form.
+# When the overdispersion is strong, [Nemcova2026](@cite) approximate it by the mean of the daily ratios, each day weighted equally:
+#
+# ```math
+# \hat R_w \approx \frac{1}{n_w} \sum_{t \in w} \frac{I_t}{\Lambda_t}, \qquad
+# \operatorname{se}(\hat R_w) \approx \frac{\hat R_w}{\sqrt{\psi \, n_w}} .
+# ```
+#
+# The ratios are the counts divided by the pressure, and their mean over each window is one call to `window_sums`.
+# The test uses ``R = 1.5`` and ``\psi = 2`` with ``\psi`` known, from 20 infections a day.
+
+## A count with mean `v` and constant size `ψ`, drawn at the uniform `u`.
+function constant_size_count(ψ)
+    return function (v, u)
+        v > 0 || return 0.0
+        return float(quantile(NegativeBinomial(ψ, ψ / (ψ + v)), u))
+    end
+end
+
+## The mean of the daily ratios `y ./ E` in each window and its approximate
+## standard error for counts of size `ψ`.
+function ratio_fit(y, E, w, ψ)
+    days = (w.stops .- w.starts .+ 1)'
+    estimate = window_sums(y ./ E, w.starts, w.stops) ./ days
+    return (; estimate, se = estimate ./ sqrt.(ψ .* days))
+end
+nothing #hide
+
+# The coverage of the Poisson interval and of the interval from the daily ratios is
+
+ψ, R_q = 2.0, 1.5
+constant = Recurrence(
+    gi; modifiers = (
+        counts(rand(Xoshiro(6), n, 21); draw = constant_size_count(ψ)),
+    )
+)
+y_q = constant(fill(R_q, n, 21); history = seeds_over)
+Λ_q = pressure(constant, y_q; history = seeds_over)
+poisson_q = poisson_fit(y_q, Λ_q, fortnight)
+ratio_q = ratio_fit(y_q, Λ_q, fortnight, ψ)
+constant_coverage = (
+    poisson = wald_coverage(poisson_q.estimate, poisson_q.se, R_q),
+    ratio = wald_coverage(ratio_q.estimate, ratio_q.se, R_q),
+)
+@assert constant_coverage.poisson < 0.3 #hide
+@assert abs(constant_coverage.ratio - 0.95) < 0.04 #hide
+round.(values(constant_coverage); digits = 3)
+
+# The median ratio of the two standard errors is
+
+@assert median(ratio_q.se ./ poisson_q.se) > 5 #hide
+round(median(ratio_q.se ./ poisson_q.se); digits = 1)
+
+# With strong overdispersion the variance is close to ``\mu_t^2 / \psi``, so each daily ratio ``I_t / \Lambda_t`` has a variance close to ``R_w^2 / \psi`` whatever the pressure.
+# The ratio estimate therefore weights each day equally, where the Poisson estimate weights each day by its pressure.
 #
 # ## References
 #
