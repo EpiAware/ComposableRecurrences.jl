@@ -2,8 +2,13 @@
 
 @doc raw"""
 Run `r` from `state` to `stop` in the buffer `state` holds and return
-`(; y, state)`, the values of `r(gain; state, add, stop, record =
-Resume())`; the `state` passed is used up.
+
+```math
+y = (y_{t_0}, \dots, y_{t_1}), \qquad \mathrm{state}' = \mathrm{state}_{t_1},
+```
+
+the values of `r(gain; state, add, stop, record = Resume())` with ``t_0``
+= `state.t` and ``t_1`` = `stop`; the `state` passed is used up.
 
 # Arguments
 - `r`: the [`Recurrence`](@ref).
