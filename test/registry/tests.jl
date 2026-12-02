@@ -58,6 +58,7 @@ const HOST_FIXTURES = Dict(
     "Recurrence whole-step modifier declared linear" => HOST_ARRAY,
     "Recurrence whole-step modifier holding a vector" => HOST_ARRAY,
     "Recurrence whole-step modifier reading a vector by time" => HOST_ARRAY,
+    "Recurrence user copy of the hazard depletion" => HOST_ARRAY,
     "Recurrence routes with a user coupling without a pullback" => SCALAR_INDEXING,
     "Recurrence user coupling across 30 strata" => SCALAR_INDEXING,
     "Recurrence user coupling without a pullback" => SCALAR_INDEXING,

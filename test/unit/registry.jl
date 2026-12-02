@@ -11,8 +11,8 @@
 # device jobs do (`test/device/registry.jl`).
 
 @testsnippet RegistryChecks begin
-    # The registry is a package of its own beside the tests, shared with the
-    # AD jobs and the benchmarks, and is found by its path.
+    # `test/ADFixtures` is not a dependency of the test environment; it is
+    # loaded by path.
     fixtures = joinpath(@__DIR__, "..", "ADFixtures")
     fixtures in LOAD_PATH || push!(LOAD_PATH, fixtures)
     using ADFixtures: ADFixtures
@@ -55,6 +55,12 @@ end
     @test isdisjoint(keys(DEVICE_REFUSED), keys(HOST_FIXTURES))
     # One item below for each slice.
     @test SLICES == 2
+    # Loaded by path, the registry takes its dependencies from the test
+    # environment, which must therefore declare each of them.
+    deps(dir) = keys(Base.parsed_toml(joinpath(dir, "Project.toml"))["deps"])
+    tests = joinpath(@__DIR__, "..")
+    needed = setdiff(deps(joinpath(tests, "ADFixtures")), ["ComposableRecurrences"])
+    @test needed ⊆ deps(tests)
     @test ADFixtures.COVER ⊆ setdiff(scenarios, ADFixtures.UNREACHED)
     @test allunique(ADFixtures.COVER)
     # A call says which kinds of piece it exercises.
