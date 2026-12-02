@@ -1,9 +1,10 @@
-# # [Clinical outcomes](@id tutorial-clinical-outcomes)
+# # [Symptom onsets, hospital admissions and deaths as a chain of delays](@id tutorial-clinical-outcomes)
 #
 # ## Introduction
 #
-# Each clinical transition is a delay that happens with some probability.
-# Here symptom onsets follow infections, hospital admissions follow onsets and deaths follow admissions.
+# A clinical outcome follows an earlier event after a delay and with a probability.
+# This tutorial computes symptom onsets from infections, hospital admissions from onsets and deaths from admissions, each as a delay with a probability.
+# It then replaces the two delays from onset to death by one delay.
 
 # ## Packages used
 
@@ -12,16 +13,23 @@ using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
+## The named series, each a vector over days, as one long table.
+function long(series::Pair...)
+    table = DataFrame("day" => eachindex(last(first(series))), series...)
+    return stack(table, Not(:day); variable_name = :series)
+end
+nothing #hide
+
 # ## Infections
 #
-# The infections come from the renewal process of [Renewal then delay](@ref tutorial-renewal-delay):
+# The infections are those of the renewal process of [A renewal process with susceptible depletion and a reporting delay](@ref tutorial-renewal-delay),
 #
 # ```math
 # I_t = R_t \sum_{l=1}^{L} g_l \, I_{t-l},
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the generation interval's weight on lag ``l``.
-# Here ``R_t`` is 1.4 to day 30, 0.9 to day 50 and 1.2 after.
+# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``.
+# ``R_t`` is 1.4 to day 30, 0.9 to day 50 and 1.2 after, the history is 5 infections on the day before day 1, and the run covers 80 days.
 
 gi = [0.1, 0.3, 0.3, 0.2, 0.1]
 T = 80
@@ -40,59 +48,64 @@ nothing #hide
 # ```
 #
 # where ``w^O_l``, ``w^A_l`` and ``w^D_l`` are the weights of the three delays on lag ``l``.
-# Each transition is a [`Convolution`](@ref) with its probability as the gain.
-# Here ``h`` is 0.1 and ``f`` is 0.25.
+# Each transition is a [`Convolution`](@ref) with the delay as its kernel and the probability as its gain.
+# Here ``h = 0.1`` and ``f = 0.25``.
 
-onsets = Convolution([0.0, 0.2, 0.5, 0.3])(infections)
-admissions = Convolution([0.3, 0.4, 0.2, 0.1])(onsets; gain = 0.1)
-deaths = Convolution([0.1, 0.2, 0.4, 0.2, 0.1])(admissions; gain = 0.25)
-
-@chain DataFrame(
-    "day" => 1:T, "Infections" => infections, "Onsets" => onsets,
-    "Admissions" => admissions, "Deaths" => deaths
-) begin
-    stack(Not(:day); variable_name = :outcome, value_name = :count)
-    data(_) * mapping(:day, :count, row = :outcome => sorter("Infections", "Onsets", "Admissions", "Deaths")) *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Count"), facet = (; linkyaxes = :none))
+## The outcome that follows each `event` after `delay` with `probability`.
+function outcome(event, delay; probability = 1.0)
+    return Convolution(delay)(event; gain = probability)
 end
 
-# Each outcome follows the shape of the one before, later and smaller.
-# Over the run, admissions are 8.5% of infections and deaths 1.9%.
-# These shares are below ``h = 0.1`` and ``h f = 0.025``, because infections still grow at the end and the last ones have outcomes after the run.
+wO = [0.0, 0.2, 0.5, 0.3]
+wA = [0.3, 0.4, 0.2, 0.1]
+wD = [0.1, 0.2, 0.4, 0.2, 0.1]
+h, f = 0.1, 0.25
+onsets = outcome(infections, wO)
+admissions = outcome(onsets, wA; probability = h)
+deaths = outcome(admissions, wD; probability = f)
+
+named = [
+    "Infections" => infections, "Onsets" => onsets,
+    "Admissions" => admissions, "Deaths" => deaths,
+]
+outcomes = long(named...)
+draw(
+    data(outcomes) *
+        mapping(:day, :value, row = :series => sorter(first.(named))) *
+        visual(Lines, linewidth = 2);
+    axis = (xlabel = "Day", ylabel = "Count"), facet = (; linkyaxes = :none)
+)
+
+# Over the 80 days admissions are 8.5% of infections and deaths 1.9%.
+# Both are below ``h = 0.1`` and ``h f = 0.025``, as the outcomes of the last infections fall after day 80.
 
 # ## One delay from onset to death
 #
-# Two delays one after the other are one delay whose weights are the convolution of theirs:
+# Two delays in sequence are one delay whose weights are the convolution of theirs:
 #
 # ```math
 # D_t = h f \sum_{l=0}^{7} \big(w^A \circledast w^D\big)_l \, O_{t-l}, \qquad
 # \big(w^A \circledast w^D\big)_l = \sum_{j=0}^{l} w^A_j \, w^D_{l-j}.
 # ```
 #
-# A [chain of delays](@ref time-units-chained), the tuple `(dA, dD)`, is this delay.
-# It needs `lags`, here the 8 lags of the full convolution.
+# A tuple of delays passed as the kernel is this [chain of delays](@ref time-units-chained).
+# The keyword `lags` gives its length, here the 8 lags of ``w^A \circledast w^D``.
 
-dA, dD = [0.3, 0.4, 0.2, 0.1], [0.1, 0.2, 0.4, 0.2, 0.1]
-onset_to_death = Convolution((dA, dD); lags = 8)
-deaths_direct = onset_to_death(onsets; gain = 0.1 * 0.25)
-@assert deaths_direct ≈ deaths #hide
+onset_to_death = Convolution((wA, wD); lags = 8)
+deaths_direct = onset_to_death(onsets; gain = h * f)
+deaths_direct ≈ deaths
 
-@chain DataFrame("day" => 1:T, "Two delays" => deaths, "One chained delay" => deaths_direct) begin
-    stack(Not(:day); variable_name = :model, value_name = :count)
-    data(_) * mapping(:day, :count, color = :model => "", linestyle = :model => "") *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Deaths"))
-end
+# The one delay returns the deaths of the two delays in sequence.
 
 # ## Performance
 #
-# Each bar times onsets, admissions and deaths as a chain of three delays over 200 days with 20-day delays, against a preallocated hand-written loop.
+# The timed model is onsets, admissions and deaths as a chain of three delays of 20 lags over 200 days.
+# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
 include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
 performance_plot("clinical outcomes")
 
 # ## Learning more
 #
-# - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels): delays that change over time.
-# - [Public API](@ref public-api): every public name with its docstring.
+# - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) changes a delay over time.
+# - [Occupancy and capacity](@ref tutorial-occupancy) computes bed occupancy from the admissions.

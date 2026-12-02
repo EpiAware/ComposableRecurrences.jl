@@ -168,7 +168,7 @@ _input_slots(::Nothing, x::_ParamInput) = nothing
 _input_slots(x̄, x::_ParamInput) = _ParamSlots(_param_slots(x̄, x), x)
 # Takes the rule on device arrays (`_device_gate`): a fixed or dense
 # time-varying kernel, a pointwise or on-device dense coupling and
-# built-in modifiers whose steps run per stratum or per group.
+# modifiers whose steps run per stratum or per group.
 function _device_ready(r::Recurrence{<:_DeviceKernel})
     return _device_coupling(r.coupling) && _device_modifiers(r.modifiers)
 end

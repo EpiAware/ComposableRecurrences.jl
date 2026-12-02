@@ -211,7 +211,7 @@ function gain_section(io, run, tier)
     end
     println(
         io, "NoAdjoint median / rule median. Below ", RULE_BAR,
-        "× a rule is a deletion candidate (DESIGN item 35).\n"
+        "× a rule is a deletion candidate.\n"
     )
     println(io, "| Case | Size | ", join(grads, " | "), " |")
     println(io, "|:--|:--|", repeat("--:|", length(grads)))
