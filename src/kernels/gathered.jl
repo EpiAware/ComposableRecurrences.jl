@@ -49,18 +49,18 @@ struct _GatheredRows{R}
 end
 function _recur(
         r::Recurrence{<:_GatheredKernel}, gain, add, h, s0, τ0, stop,
-        cache::Val; picks = nothing
+        cache::Val; kwargs...
     )
-    Y, H, states, inner = _recur(
-        _with_rows(r), gain, add, h, s0, τ0, stop, cache; picks
+    Y, H, states, inner, rows = _recur(
+        _with_rows(r), gain, add, h, s0, τ0, stop, cache; kwargs...
     )
-    return Y, H, states, _with_gathered(inner, r.kernel.rows)
+    return Y, H, states, _with_gathered(inner, r.kernel.rows), rows
 end
 function _recur(
         r::Recurrence{<:_GatheredKernel}, gain, add, h, s0, τ0, stop,
-        cache::Union{Val{:primal}, Val{:trace}}; picks = nothing
+        cache::Union{Val{:primal}, Val{:trace}}; kwargs...
     )
-    return _recur(_with_rows(r), gain, add, h, s0, τ0, stop, cache; picks)
+    return _recur(_with_rows(r), gain, add, h, s0, τ0, stop, cache; kwargs...)
 end
 _with_gathered(::Nothing, rows) = nothing
 function _with_gathered(cache, rows)

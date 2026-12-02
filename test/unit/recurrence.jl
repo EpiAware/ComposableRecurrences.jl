@@ -411,7 +411,7 @@ end
     h1 = rand(rng, 4)
     full1 = r1(R[1, :]; history = h1)
     y, st = r1(R[1, :]; history = h1, stop = 6, record = CR.Resume())
-    @test st.history isa Vector
+    @test st.history isa AbstractVector
     @test st.history ≈ full1[3:6]
     @test r1(R[1, :]; state = st) ≈ full1[7:end]
 end
@@ -991,7 +991,7 @@ end
     # A resumed call loads its history from the state.
     r = Recurrence(g; coupling = K, modifiers = (pool,))
     _, st = r(R; history = Poison(h), stop = 5, record = CR.Resume())
-    st = CR.State(Poison(st.history), st.states, st.t, st.widths)
+    st = CR.State(Poison(Matrix(st.history)), st.states, st.t, st.widths)
     @test r(R; state = st) ≈ r(R; history = h)[:, 6:end]
 end
 

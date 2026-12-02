@@ -32,7 +32,7 @@ _traced_recurrence(w::_WithState) = w.r
 # On host arrays a call writes each modifier's trace in its step
 # (`_TraceSink`); elsewhere it runs the traced rule's forward pass.
 _primal(w::_WithTrace, args...) = first(_run_forward(w, args...))
-function _primal(w::_WithTrace, gain, add, h::_CPUArray, s0, τ0, stop)
+function _primal(w::_WithTrace, gain, add, h::_HostHistory, s0, τ0, stop)
     y, tr = _traced_primal(w.op, gain, add, h, s0, τ0, stop, w.sel.modifiers)
     return y, _selected_trace(tr, w.sel)
 end
@@ -41,10 +41,11 @@ function _traced_primal(r::Recurrence, gain, add, h, s0, τ0, stop, picks)
     return Y, tr
 end
 function _traced_primal(w::_WithState, gain, add, h, s0, τ0, stop, picks)
-    Y, H, states, tr = _recur(
-        w.r, gain, add, h, s0, τ0, stop, Val(:trace); picks
+    Y, H, states, tr, rows = _recur(
+        w.r, gain, add, h, s0, τ0, stop, Val(:trace); picks,
+        stated = true
     )
-    return (Y, _state(w.r, Y, H, states, h, τ0)), tr
+    return (Y, _state(w.r, Y, H, states, h, τ0, rows)), tr
 end
 
 # == Trace sinks ==

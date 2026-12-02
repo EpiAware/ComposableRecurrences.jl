@@ -58,7 +58,25 @@ function select(
     S = size(h, 1)
     picks = _selected(strata, each, S)
     states = _select_states(state.states, state.widths, picks, S)
-    return State(h[picks, :], states, state.t, state.widths)
+    return State(_select_history(h, picks), states, state.t, state.widths)
+end
+# The selected strata of a history: a gather of its rows, which in host
+# memory fills a buffer read as a run's is (`_RowsHistory`).
+_select_history(h, picks) = h[picks, :]
+function _select_history(h::_RowsMatrix, picks)
+    B, row = _buffer_under(h)
+    D = size(h, 2)
+    G = _moved(B, (row - D + 1):row, picks)
+    return _window(G, 1:D, h)
+end
+function _select_history(h::Matrix, picks)
+    D = size(h, 2)
+    checkbounds(h, picks, 1:D)
+    G = similar(h, D, length(picks))
+    for (j, k) in enumerate(picks), i in 1:D
+        @inbounds G[i, j] = h[k, i]
+    end
+    return _window(G, 1:D, h)
 end
 # The strata selected among `S`: the indices `picks`, or the strata of the
 # blocks they name, each of `n` consecutive strata. `S` is `nothing` when
@@ -171,11 +189,12 @@ function Base.vcat(a::State, b::State)
     Sa, Sb = size(a.history, 1), size(b.history, 1)
     rem(Sa, w) == 0 && rem(Sb, w) == 0 || _unlike_states(a, b)
     D = size(a.history, 2)
-    history = reshape(
+    joined = reshape(
         vcat(reshape(a.history, :, w, D), reshape(b.history, :, w, D)),
         Sa + Sb, D
     )
     states = _join_states(a.states, b.states, a.widths, Sa, Sb, w)
+    history = _select_history(joined, axes(joined, 1))
     return State(history, states, a.t, a.widths)
 end
 Base.vcat(a::State, b::State, more::State...) = vcat(vcat(a, b), more...)

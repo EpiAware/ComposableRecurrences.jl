@@ -352,6 +352,30 @@ struct State{H, M, T, W}
     widths::W
 end
 
+# == A state's history in the run's buffer ==
+
+# A run on host memory leaves its state's outputs where it wrote them: the
+# state's history is the last `D` rows of the run's buffer, time × strata,
+# read in the public layout with no copy. A call that resumes from it loads
+# each stratum's rows in order.
+const _BufferRows{T} = SubArray{
+    T, 2, Matrix{T}, Tuple{UnitRange{Int}, Base.Slice{Base.OneTo{Int}}}, false,
+}
+const _RowsMatrix{T} = Transpose{T, _BufferRows{T}}
+const _RowsVector{T} = SubArray{T, 1, Vector{T}, Tuple{UnitRange{Int}}, true}
+const _RowsHistory{T} = Union{_RowsMatrix{T}, _RowsVector{T}}
+# A history in host memory, by which a call allocates.
+const _HostHistory = Union{_CPUArray, _RowsMatrix}
+
+# Rows `rows` of buffer `H` as a history in the layout of `h`.
+_window(H::Matrix, rows, h::AbstractMatrix) = transpose(view(H, rows, :))
+_window(H::Matrix, rows, h::AbstractVector) = view(vec(H), rows)
+# The buffer under an own history and the row of its last time.
+_buffer_under(h::_RowsMatrix) = (parent(parent(h)), last(parent(h).indices[1]))
+function _buffer_under(h::_RowsVector)
+    return reshape(parent(h), :, 1), last(only(h.indices))
+end
+
 @doc raw"""
 The marker that asks a [`Recurrence`](@ref) call for the
 [`ComposableRecurrences.State`](@ref) to resume from.
@@ -742,7 +766,7 @@ function _buffer(h, ::Type{Tp}, D, T, S) where {Tp}
     fill!(view(H, 1:_unloaded(h, D), :), zero(Tp))
     return H
 end
-function _buffer(h::_CPUArray, ::Type{Tp}, D, T, S) where {Tp}
+function _buffer(h::_HostHistory, ::Type{Tp}, D, T, S) where {Tp}
     return _cpu_buffer(Tp, D, T, S, _unloaded(h, D))
 end
 # The first `z` rows of a `D + T` by `S` buffer start at zero.
@@ -798,6 +822,33 @@ function _load_history!(H::Array, h::AbstractMatrix, D)
             @inbounds @simd for k in lo:hi
                 H[D - n + i, k] = h[k, m - n + i]
             end
+        end
+    end
+    return H
+end
+
+# An own history is rows of another buffer in the same layout, so each
+# stratum's are read and written in order.
+function _load_history!(H::Array, h::_RowsMatrix, D)
+    B, row = _buffer_under(h)
+    n = min(size(h, 2), D)
+    size(h, 1) == size(H, 2) && size(H, 1) >= D || throw(
+        DimensionMismatch(
+            "a history of $(size(h)) into a buffer of $(size(H)) at depth $D"
+        )
+    )
+    _copy_rows!(H, D - n, axes(H, 2), B, row - n, axes(B, 2), n)
+    return H
+end
+# Rows `ob + 1` to `ob + n` of the strata `from` of `B` into rows `oh + 1`
+# to `oh + n` of the strata `to` of `H`. A loop, not `copyto!` by stratum:
+# the rows are few, and a call for each stratum costs more than they do.
+function _copy_rows!(H::Matrix, oh, to, B::Matrix, ob, from, n)
+    checkbounds(H, (oh + 1):(oh + n), to)
+    checkbounds(B, (ob + 1):(ob + n), from)
+    for (j, k) in zip(to, from)
+        @inbounds @simd for i in 1:n
+            H[oh + i, j] = B[ob + i, k]
         end
     end
     return H
@@ -1299,37 +1350,48 @@ end
 _primal(r::Recurrence, args...) = first(_recur(r, args..., Val(:primal)))
 
 function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(true))
-    Y, H, states, cache = _recur(w.r, gain, add, h, s0, τ0, stop, cache)
-    return (Y, _state(w.r, Y, H, states, h, τ0)), cache
+    Y, H, states, cache, rows = _recur(
+        w.r, gain, add, h, s0, τ0, stop, cache; stated = true
+    )
+    return (Y, _state(w.r, Y, H, states, h, τ0, rows)), cache
 end
 function _primal(w::_WithState, gain, add, h, s0, τ0, stop)
-    Y, H, states = _recur(w.r, gain, add, h, s0, τ0, stop, Val(false))
-    return Y, _state(w.r, Y, H, states, h, τ0)
+    Y, H, states, _, rows = _recur(
+        w.r, gain, add, h, s0, τ0, stop, Val(false); stated = true
+    )
+    return Y, _state(w.r, Y, H, states, h, τ0, rows)
 end
 
 # == Resuming: the returned state and its checks ==
 
-# Read from `Y` and `h` rather than the buffer, which a strata output may have
-# taken over (`_output`).
-function _state(r, Y, H, states, h, τ0)
-    T = size(Y, ndims(Y))
-    D = size(H, 1) - T
-    history = _state_history(Y, h, eltype(H), D, T)
-    return State(history, states, τ0 + T, _widths(r.modifiers))
+# The state after a run whose last `D` outputs are in the rows `rows` of
+# its buffer `H`, which are its history.
+function _state(r, Y, H, states, h, τ0, rows)
+    history = _state_history(H, rows, h)
+    t = τ0 + size(Y, ndims(Y))
+    return State(history, states, t, _widths(r.modifiers))
 end
 # Each modifier's values per group: the strata of a group share its state.
 _widths(ms::Tuple) = map(m -> _nvalues(_blocks(m)), ms)
-function _state_history(Y, h, ::Type{Tp}, D, T) where {Tp}
-    T >= D && return copy(selectdim(Y, ndims(Y), (T - D + 1):T))
-    # The buffer's history rows after the first `T`, as `_load_history!`
-    # loads them: the last of `h`, right aligned, zero before.
-    out = fill!(similar(Y, Tp, _with_times(Y, D)...), zero(Tp))
-    m = size(h, ndims(h))
-    n = min(m, D - T)
-    selectdim(out, ndims(out), (D - T - n + 1):(D - T)) .=
-        selectdim(h, ndims(h), (m - n + 1):m)
-    selectdim(out, ndims(out), (D - T + 1):D) .= Y
-    return out
+# A copy in the layout of `h`, or on a host buffer the rows themselves.
+_state_history(H, rows, h) = _public(H, rows, h)
+function _state_history(H::Matrix, rows, h)
+    B, kept = _trimmed(H, rows)
+    return _window(B, kept, h)
+end
+# The buffer of a long run is not kept alive by the state: past twice its
+# history and `_SLACK` rows, the last rows move to a buffer of their own.
+const _SLACK = 8
+function _trimmed(H::Matrix, rows)
+    D = length(rows)
+    size(H, 1) <= 2 * D + _SLACK && return H, rows
+    return _moved(H, rows, axes(H, 2)), 1:D
+end
+# Rows `rows` of the strata `strata` of `H` in a new buffer.
+function _moved(H::Matrix, rows, strata)
+    D = length(rows)
+    B = similar(H, D, length(strata))
+    return _copy_rows!(B, 0, axes(B, 2), H, first(rows) - 1, strata, D)
 end
 _with_times(Y::AbstractVector, n) = (n,)
 _with_times(Y::AbstractMatrix, n) = (size(Y, 1), n)
@@ -1364,12 +1426,16 @@ end
 # == The run: buffer loop and step ==
 
 # Checks the call, then runs the buffer loop at the promoted eltype.
+# `stated` is whether the call returns its state.
 function _recur(
-        r::Recurrence, gain, add, h, s0, τ0, stop, cache::Val; picks = nothing
+        r::Recurrence, gain, add, h, s0, τ0, stop, cache::Val;
+        picks = nothing, stated = false
     )
     (; L, D, S, T) = _checked_call(r, gain, add, h, s0, τ0, stop)
     Tp = _buffer_eltype(param_eltype((r, gain, add, h, s0)), r.modifiers)
-    return _run(Tp, r, gain, add, h, s0, τ0, L, D, S, T, cache; picks)
+    return _run(
+        Tp, r, gain, add, h, s0, τ0, L, D, S, T, cache; picks, stated
+    )
 end
 # The checks of a call against its recurrence, which the buffer run and the
 # scan share, and the sizes they settle.
@@ -1902,10 +1968,13 @@ end
 # `τ0 + t - 1`; a threaded run splits independent strata once per call.
 function _run(
         ::Type{Tp}, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val;
-        picks = nothing
+        picks = nothing, stated = false
     ) where {Tp}
     return _with_executor() do ex
-        _run(Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache; picks)
+        _run(
+            Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache; picks,
+            stated
+        )
     end
 end
 
@@ -1915,7 +1984,7 @@ end
 # strata-major (`_strata_major`); AD never does (see `_untraced`).
 function _run(
         ::Type{Tp}, ex, r, gain, add, h, s0, τ0, L, D, S, T, ::Val{:primal};
-        picks = nothing
+        picks = nothing, stated = false
     ) where {Tp}
     if _strata_major(Tp, ex, r, gain, add, h, s0, L, S) && _untraced()
         return (_strata_major_run(Tp, r, gain, add, h, τ0, L, D, S, T),)
@@ -2015,7 +2084,7 @@ end
 
 function _run(
         ::Type{Tp}, ex, r, gain, add, h, s0, τ0, L, D, S, T, ::Val{C};
-        picks = nothing
+        picks = nothing, stated = false
     ) where {Tp, C}
     keep = C === true || C === :traced
     coupling = r.coupling
@@ -2065,9 +2134,9 @@ function _run(
             )
         end
     end
-    # The cache keeps the buffer, so a recorded run's output copies the rows
-    # after the history rather than taking them over.
-    Y = keep ? _public(H, (D + 1):(D + T), h) : _output(H, D, T, h)
+    # The cache and a returned state keep the buffer, so their run's output
+    # copies its rows rather than taking them over.
+    Y = keep || stated ? _public(H, (D + 1):(D + T), h) : _output(H, D, T, h)
     # The cache holds copies of the inputs whose values the reverse pass
     # reads, so a caller overwriting them after the call cannot change the
     # gradient.
@@ -2076,7 +2145,7 @@ function _run(
             r, kernel, gain = _tape(gain), add, h = _tape(h), s0, τ0, L, D, S,
             T, H, pr, rec, init, states,
         ) : _sink_trace(rec, pr, h)
-    return Y, H, states, cache
+    return Y, H, states, cache, (T + 1):(T + D)
 end
 
 # == exponential_history ==

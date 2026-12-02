@@ -65,6 +65,11 @@ const _CPUArray = Union{
     Base.ReshapedArray{<:Any, <:Any, <:SubArray{<:Any, <:Any, <:Array}},
 }
 _zeros(::_CPUArray, ::Type{T}, dims...) where {T} = zeros(T, dims...)
+function _zeros(
+        ::Transpose{<:Any, <:SubArray{<:Any, 2, <:Array}}, ::Type{T}, dims...
+    ) where {T}
+    return zeros(T, dims...)
+end
 
 # An array like `x` of eltype `T` and size `dims` whose entries a run
 # writes before it reads them, so they start unset. An extension whose
