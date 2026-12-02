@@ -1947,6 +1947,10 @@ end
     @test occursin(r"Recurrence\.coupling is a .*Symmetric", only(CR._stopped_whys(sparse_c, args...)))
     nested = Recurrence(g; modifiers = (CR.Depletion(PerStratum(Wrapped([80.0, 90.0]))),))
     @test occursin(r"Recurrence\.modifiers\.1\..*is a ", only(CR._stopped_whys(nested, args...)))
+    # A range beside it, which the rule would copy, is not named.
+    both = Recurrence(range(0.5, 0.2; length = 3); coupling = sparse_c.coupling)
+    @test CR._route_val(both, args...) === Val(:plain)
+    @test occursin("coupling", only(CR._stopped_whys(both, args...)))
     # A field of abstract type is named as such.
     struct Loose
         x::AbstractVector{Float64}

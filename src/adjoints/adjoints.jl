@@ -260,9 +260,9 @@ end
 
 _plain(op, args...) = _primal(op, args...)
 # A no-op that a backend with a rule replaces in reverse mode, to say why
-# the call takes plain AD (`_note_stopped`). The call boxes its arguments, so
-# calls that hold a real number no such backend runs, a dual number say,
-# skip it.
+# the call takes plain AD (`_note_stopped`). Calls holding a number type no
+# backend with a rule runs (a dual number, say) skip it, as the call boxes
+# its arguments.
 @noinline _plain_hook(op, args...) = (Base.donotdelete(op, args...); nothing)
 function _hooked_plain(op, args::Vararg{Any, N}) where {N}
     _hooked(op, args...) && _plain_hook(op, args...)
@@ -296,7 +296,8 @@ end
 @generated _gate(xs...) = all(_ok, xs)
 
 # Whether a backend with a rule may run a value of type `T`: it holds no
-# real number of a concrete type other than an IEEE float or an integer.
+# real number of a concrete type other than an IEEE float or an integer. A
+# real number of abstract type may be either, so it passes.
 function _numbers_ok(::Type{T}) where {T}
     T <: Union{_IEEEFloat, Integer} && return true
     T <: Real && return !isconcretetype(T)
@@ -387,7 +388,8 @@ _first_time!(seen, x) = x in seen ? false : (push!(seen, x); true)
 
 # A backend with a rule calls this from its `_plain_hook` in reverse mode, so
 # the reason is logged only when a rule was there to take. One lookup per
-# call after the first of a signature.
+# call after the first of a signature, whose type is kept for the session,
+# as its compiled methods are.
 function _note_stopped(op, args::Vararg{Any, N}) where {N}
     X = Tuple{Core.Typeof(op), map(Core.Typeof, args)...}
     new = @lock _PLAIN_LOCK _first_time!(_PLAIN_SEEN, X)
@@ -414,7 +416,8 @@ _device_whys(op) = ("$(_plain_what(op)) has no rule on device arrays",)
 # The parts of a value of type `T` the gate stops at, each as its field path
 # and why.
 function _stopped!(out, ::Type{T}, label) where {T}
-    _ok(T) && return out
+    # A lazy array the rule would copy is not what stops the call.
+    _ok(_dense_type(T)) && return out
     if !(isconcretetype(T) && isstructtype(T)) || T <: Union{Real, AbstractArray}
         return push!(out, "$label is $(_stopped_why(T))")
     end
