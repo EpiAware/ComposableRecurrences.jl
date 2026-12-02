@@ -2280,15 +2280,22 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         raw::X
         offset::O
     end
-    CR.blocks(::_Census) = (4, 1)
-    CR.init(::_Census, θ, history) = 0
-    function CR.step(::_Census, θ, v, s)
-        z = zero(θ.raw)
-        confirmed = clamp(θ.raw, z, θ.bvd)
-        total = θ.demand + θ.offset
-        unconfirmed = max(θ.demand - confirmed, z)
-        return (confirmed, max(total - confirmed, z), θ.κ * only(s), total),
-            (unconfirmed,)
+    # Defined only where the pure step exists; elsewhere the case is left
+    # out by its `REQUIRES`.
+    if PURE_STEP
+        CR.blocks(::_Census) = (4, 1)
+        CR.init(::_Census, θ, history) = 0
+        function CR.step(::_Census, θ, v, s)
+            z = zero(θ.raw)
+            confirmed = clamp(θ.raw, z, θ.bvd)
+            total = θ.demand + θ.offset
+            unconfirmed = max(θ.demand - confirmed, z)
+            return (
+                    confirmed, max(total - confirmed, z), θ.κ * only(s),
+                    total,
+                ),
+                (unconfirmed,)
+        end
     end
     function _bvd_census_rule(wrap, demand, O_bvd, raw, κ, offset)
         census = _Census(

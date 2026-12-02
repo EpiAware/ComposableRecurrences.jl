@@ -47,6 +47,9 @@ pages = [
             "Time-varying delays and kernels" => "getting-started/tutorials/time-varying-delays.md",
             "Occupancy and capacity" => "getting-started/tutorials/occupancy.md",
         ],
+        "Fitting" => [
+            "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
+        ],
     ],
     "API reference" => [
         "Public API" => "lib/public.md",
@@ -72,17 +75,15 @@ pages = [
         "AD comparison" =>
             "benchmarks/ad-comparison.md",
     ],
-    "Performance summary" => "performance/summary.md",
-    "Fitting" => [
-        "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
-    ],
+    "Performance" => "performance/index.md",
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" => "explanation/adjoints-and-backends.md",
+        "Gradient rules, AD backends, executors and GPU arrays" => "explanation/adjoints-and-backends.md",
     ],
+    "References" => "references.md",
     "Development" => [
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",

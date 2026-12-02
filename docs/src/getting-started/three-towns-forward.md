@@ -334,4 +334,6 @@ reshape(ForwardDiff.gradient(total, zeros(3 * T)), 3, T) ≈ descendants
 ## References
 
 ```@bibliography
+Pages = ["three-towns-forward.md"]
+Canonical = false
 ```

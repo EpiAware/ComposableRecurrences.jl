@@ -36,104 +36,35 @@ for ``t = t_0, \dots, t_1`` (`start`, `stop`), where
     step ``t``; with no modifiers ``y_t = v^{(0)}_t``.
 
 A [`Pairwise`](@ref) kernel replaces ``K_t p_t`` with
-``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``.
-`kernel[l]` weights ``y_{t-l}``, as a generation interval or AR
-coefficients are written: a recurrence has no lag 0.
-The kernel is a length-`L` vector shared by every stratum, a
-[`PerStratum`](@ref) `S × L` matrix, or a [`TimeVarying`](@ref) `L × T` or
-`TimeVarying(PerStratum(G))` with `G` `S × L × T`.
-A [`ComposableRecurrences.Gather`](@ref) of a kernel with a row per stratum
-is a kernel shared by the strata that read the same row.
-A `TimeVarying` kernel with [`ComposableRecurrences.Primary`](@ref)
-indexing reads the column of each output's own time, ``k_{i,l}(t - l)`` in
-place of ``k_{i,l}(t)``, so each output keeps the kernel of the time it was
-produced; its seed must sit at times from 1.
-A [`Pairwise`](@ref) `S × S × L` kernel (or `TimeVarying(Pairwise(A))`)
-weights every pair of strata and already mixes them, so its coupling is `I`.
-A `Pairwise(K₁ => k₁, K₂ => k₂)` kernel sums routes, each a kernel with its
-own coupling, so its coupling is `I` too; the keyword constructor folds
-routes that have a cheaper equivalent form.
-The coupling is `I` (or a scaled `λ * I`), any `S × S` matrix (dense,
-sparse, `Diagonal`), a [`TimeVarying`](@ref) `S × S × T` array, a
-[`ComposableRecurrences.Batched`](@ref) matrix applied within each batch
-of strata, or any struct with `forward!` on
-[`ComposableRecurrences.Pressure`](@ref).
-A bare `S × S × T` array is read as `TimeVarying`: its third axis is time,
-not lags.
-Modifiers are structs with a [`ComposableRecurrences.step`](@ref) and, for
-an initial state, a [`ComposableRecurrences.init`](@ref), or with `forward!`
-on [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
+``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``; its docstring gives the
+rules for its coupling.
+A [`TimeVarying`](@ref) kernel reads its columns as its
+[`ComposableRecurrences.Primary`](@ref) or
+[`ComposableRecurrences.Secondary`](@ref) indexing sets, and only a kernel
+takes `Primary()`.
 
-Called as `r(gain = 1; history, state, add, start, stop, record)`,
-the call covers the absolute times `start:stop`:
+Called as `r(gain = 1; history, state, add, start, stop, record,
+include_history)`, it covers the absolute times `start:stop` and returns
+`stop - start + 1` outputs for a single series, or `S` rows of them:
 
-  - `gain`: a scalar, a length-`T` vector shared by every stratum, or
-    `S × T`, read at absolute time `t`; one when left out.
-    It may instead be a [parameter](@ref ComposableRecurrences.param),
-    such as `PerStratum`, `TimeVarying` or a `Derived` of them, read at
-    each stratum and absolute time.
-    A parameter has no length, so give `stop` unless `add` sets it.
-  - `history`: the outputs at times `start - h` to `start - 1`, oldest
-    first, length `h` for a single series or `S × h`; zeros when left out,
-    with the strata of a strata × time input, or else of one group of the
-    first modifier whose groups hold more than one value, such as a
-    `Depletion` whose flows move between named pools.
-    A number is the one output before `start` of a single stratum.
-    The recursion reads the last ``D`` outputs, with ``D`` at least `L`
-    and at least the [`ComposableRecurrences.depth`](@ref) of each part,
-    and a shorter history is zero-padded.
-    A modifier's initial state reads all of it.
-    An `S × h × B` history is `B` batches of `S` strata, run as `B S`
-    strata ([`ComposableRecurrences.Batched`](@ref)): the output and the
-    pressure are then `S × T × B`, and a gain or add with a batch axis is
-    `S × T × B` too.
+  - `gain`: a scalar, a length-`T` vector, `S × T` or a
+    [parameter](@ref ComposableRecurrences.param), read at absolute time
+    `t`; one when left out.
+  - `history`: the outputs before `start`, oldest first, length `h` or
+    `S × h`; zeros when left out
+    ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
-    place of `history`; `record = Resume()` returns the next one.
-    A resumed call reads its inputs at the same absolute times as a single
-    run does ([`ComposableRecurrences.Resume`](@ref)).
-  - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`,
-    or a parameter, as for `gain`.
-  - `start`: the first time; `1`, or `state.t` when resuming.
-    With `start = h + 1` the seed sits at times `1:h`, and the
-    time-indexed inputs cover it.
-  - `stop`: the last time; by default the common length of the
-    time-indexed inputs (`gain`, `add`), required without one.
-    With `stop = start - 1` the call runs no step, and with
-    `record = Resume()` it returns the state the run starts from.
-  - `record`: markers, alone or in a tuple, for what to return beside the
-    output `y`; the call then returns a named tuple with `y` first and a
-    field per marker, in the order `state`, `pressure`, `trace`:
-      - [`Resume()`](@ref ComposableRecurrences.Resume) for `state`, the
-        [`ComposableRecurrences.State`](@ref) after the last step;
-      - [`Pressure()`](@ref ComposableRecurrences.Pressure) for `pressure`,
-        the pressure ``K_t p_t`` each step drew against, laid out as `y`,
-        as [`ComposableRecurrences.pressure`](@ref) returns it;
-      - [`Trace()`](@ref ComposableRecurrences.Trace) for `trace`, each
-        recording modifier's series per step, a
-        [`ComposableRecurrences.ntrace`](@ref) by `T` matrix, keyed by name
-        for named modifiers and in a tuple otherwise; a modifier whose
-        state never changes records nothing and is left out.
-    The parts are differentiable as `y` is, and a part not asked for is
-    neither built nor differentiated.
-    The return type follows from the argument types.
-    `record = ()` returns `(; y)`, and without `record` the call returns
-    `y`.
-  - `include_history`: when `true`, `y` is the history followed by the
-    run, and the pressure and each trace have zero columns over the
-    history, so they share the output's times; `false` by default.
-    The state is unchanged.
-    It needs `history`, not `state`.
-
-Every time-indexed array, kernels, couplings and modifier parameters
-included, must cover `stop`.
-Only a kernel takes `Primary()` indexing; the constructor rejects it in
-the coupling or a modifier.
-The output is length `stop - start + 1` for a single series or `S` rows of
-it; the history sets which, and the number of strata.
-The output number type follows the inputs and fields; see
-[Output number type](@ref explanation-eltype).
-[Rules and plain AD](@ref adjoint-routing) says which calls take the
-package's reverse pass.
+    place of `history`.
+  - `add`: `nothing`, or an input of the forms `gain` takes.
+  - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
+    when resuming, and `stop` the common length of `gain` and `add`,
+    required when neither has one.
+  - `record`: [`Resume()`](@ref ComposableRecurrences.Resume),
+    [`Pressure()`](@ref ComposableRecurrences.Pressure) or
+    [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, for
+    a named tuple of `y` and those parts
+    ([What a call returns](@ref explanation-returns)).
+  - `include_history`: `true` for the history followed by the run.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -143,10 +74,15 @@ package's reverse pass.
   the add input then set how the values change.
 
 # Keyword Arguments
-- `coupling`: how the strata's kernel convolutions mix; `I` by default.
+- `coupling`: how the strata's kernel convolutions mix: `I` (the
+  default) or `λ * I`, an `S × S` matrix, a [`TimeVarying`](@ref)
+  `S × S × T` array, or a struct with `forward!` on
+  [`ComposableRecurrences.Pressure`](@ref).
 - `modifiers`: a tuple of modifiers applied after the core of each step,
   or a named tuple, as `modifiers = (; pool, imports)`, whose names key
-  their traces.
+  their traces; a [new modifier](@ref extending) is a struct with a
+  [`ComposableRecurrences.step`](@ref), or with `forward!` on
+  [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
@@ -173,22 +109,6 @@ size(whole), y ≈ hcat(fit.y, r(R; state = fit.state))
 # output
 
 ((2, 13), true)
-```
-
-Without a kernel the gain is one and each value is the previous one plus the
-add input, so the call is a cumulative sum; with the kernel `[ϕ]` it is an
-autoregressive path of order one.
-
-```jldoctest
-using ComposableRecurrences
-x = [1.0, 2.0, 3.0]
-total = Recurrence()(; history = [0.0], add = x)
-path = Recurrence([0.5])(; history = [0.0], add = x, include_history = true)
-total, path
-
-# output
-
-([1.0, 3.0, 6.0], [0.0, 1.0, 2.5, 4.25])
 ```
 """
 struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator

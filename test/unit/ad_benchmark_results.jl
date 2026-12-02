@@ -13,8 +13,8 @@
     # Two backends' runs, as `benchmark/run.jl` saves them, with a matrix
     # entry that is not a registry scenario.
     dir = mktempdir()
-    function saved(file, entries)
-        grad = BenchmarkGroup()
+    function saved(file, entries; tags = ["direct call"])
+        grad = BenchmarkGroup(tags)
         for (scenario, backend, f) in entries
             haskey(grad, scenario) || (grad[scenario] = BenchmarkGroup())
             grad[scenario][backend] = @benchmarkable(
@@ -40,8 +40,19 @@
     @test grid["A"]["X"]["memory"] == trial.memory
     @test grid["A"]["Y"]["allocs"] == rb["AD gradients"]["A"]["Y"].allocs
 
-    out = mod.write_latest(joinpath(dir, "out", "latest.json"), grid)
+    # The published group keeps a tag every run has: a run without the tag
+    # of direct calls leaves the published file without it.
+    none = joinpath(dir, "none.json")
+    @test mod.group_tags([fa, fb, none]) == ["direct call"]
+    fc, _ = saved("c.json", [("A", "Z", () -> 3)]; tags = String[])
+    @test isempty(mod.group_tags([fa, fb, fc]))
+    @test isempty(mod.group_tags([none]))
+
+    out = mod.write_latest(
+        joinpath(dir, "out", "latest.json"), grid, mod.group_tags([fa, fb])
+    )
     data = BenchmarkTools.JSON.parsefile(out)
+    @test data["data"]["AD gradients"]["tags"] == ["direct call"]
     scenarios = data["data"]["AD gradients"]["data"]
     @test sort!(collect(keys(scenarios))) == ["A", "B"]
     @test sort!(collect(keys(scenarios["A"]["data"]))) == ["X", "Y"]
