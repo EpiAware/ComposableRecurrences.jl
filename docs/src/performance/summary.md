@@ -9,7 +9,7 @@ Each documented example is timed against up to three alternatives:
 Each cell is the other method's minimum time over the package's, at the example's largest size.
 Above 1 the package is faster; below 1 it is slower.
 The rules are reverse-mode adjoints, which the forward run and ForwardDiff never call, so those columns have no time without the rules.
-Plain Enzyme on the spatial model has no time either: `benchmark/matrix.jl` skips it because it gives a wrong gradient on a repeated sparse `mul!`.
+Plain Enzyme on the spatial model has no time either: `benchmark/matrix.jl` skips it.
 
 ## Overview
 

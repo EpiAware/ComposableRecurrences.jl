@@ -202,8 +202,8 @@ y = f_{\mathrm{op}}(u),
 
 with ``f_{\mathrm{op}}`` the operator's own maths, and `cache` holds what
 the reverse pass needs.
-Couplings, modifiers and depletion forms write their outputs in place
-through [`ComposableRecurrences.forward!`](@ref) instead.
+Couplings and whole-step modifiers write their outputs in place through
+[`ComposableRecurrences.forward!`](@ref) instead.
 
 # Arguments
 - `op`: the operator.
@@ -257,7 +257,7 @@ defines [`ComposableRecurrences.step`](@ref) instead, and has no method
 here.
 
 # Arguments
-- `x`: the coupling, modifier or depletion form.
+- `x`: the coupling or whole-step modifier.
 - `role`: `Step()`, `Init()`, `Pressure()` or `Trace()`.
 - `args`: the role's arguments.
 
@@ -324,7 +324,7 @@ A modifier written as a pure [`ComposableRecurrences.step`](@ref) needs no
 # Arguments
 - `grads`: the cotangents, `(; piece, ...)`, with `piece` the mirror of
   `x`'s parameters.
-- `x`: the operator, coupling, modifier or depletion form.
+- `x`: the operator, coupling or whole-step modifier.
 - `role`: the role.
 - `args`: the primal arguments `forward!` was given.
 
@@ -404,12 +404,6 @@ pullback!(grads, f, ::Local, y, xs...) = nothing
 function _has_local(f::F, xs::X) where {F, X <: Tuple}
     Y = Core.Compiler.return_type(f, X)
     return _is_rule(Core.Compiler.return_type(pullback!, _local_sig(F, Y, X)))
-end
-# The same check from a map's type and argument count, with `Float64`
-# arguments, for a type that holds the map.
-function _has_local_type(::Type{F}, ::Val{N}) where {F, N}
-    sig = _local_sig(F, Float64, NTuple{N, Float64})
-    return _is_rule(Core.Compiler.return_type(pullback!, sig))
 end
 _is_rule(R) = R !== Union{} && !(Nothing <: R)
 # The signature as a constant, so the check folds without building the type

@@ -99,10 +99,8 @@ The local derivative and plain AD can pick different sides, as for `abs` at zero
 | [Reactant](@ref extension-reactant) (Enzyme reverse inside its `@compile`) | never | always, on the traced program |
 
 Forward-mode backends run the same forward code with the rule or plain AD, so a rule only changes the cost of reverse mode.
-The targets are ForwardDiff, Mooncake and Enzyme.
-The AD tests also run ReverseDiff, which is not a target, so it appears in the README's coverage badges.
-Enzyme reverse loses the derivatives of values passed through `vcat` of pair vectors, as in change points written `[1 => a; pairs]`.
-The `vcat` runs before the package sees the pairs, so build them with `Pair.(starts, values)` or a comma-separated literal.
+The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and the AD tests run each of them.
+ReverseDiff differentiates the plain code on tracked values, as a tape or a compiled tape.
 
 Reactant traces a call into one compiled program and Enzyme differentiates that program, so the package's rules never run under it.
 DifferentiationInterface has no Reactant extension, so Reactant is not one of the AD jobs.
@@ -110,7 +108,6 @@ Its own suite, `test/reactant/`, compiles every scenario of the AD registry forw
 The [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) gives each scenario's result.
 The scenarios that do not run are listed in the registry under the `Reactant` backend, grouped by cause.
 Most are components built from traced values, such as sparse couplings and delay distributions, or user modifiers that branch with `if` on traced values.
-A model that does not run under Reactant runs as it is on the other backends, so Enzyme reverse is the fallback for its gradient.
 
 ## [Which rules are kept](@id rule-policy)
 
@@ -162,7 +159,7 @@ end
 
 The threaded executor runs its chunks as Julia tasks rather than on the KernelAbstractions CPU backend, which compiles kernels through OpenCL:
 
-- on that backend a loop body follows the rules of a GPU kernel, and an error inside it loses its type;
+- on that backend a loop body follows the rules of a GPU kernel;
 - it was also slower: at 10 000 independent strata it ran 1.36 times faster than `Serial` forward and 1.05 times in reverse, against 1.63 and 1.60 for `Threaded`.
 
 | Executor | Forward | ForwardDiff | ReverseDiff | Mooncake, Enzyme forward | Mooncake, Enzyme reverse |
@@ -298,7 +295,6 @@ Other calls on device arrays take plain AD, as their reverse passes still index 
 What is checked:
 
 - these rule passes run on JLArrays, whose kernels compile through OpenCL;
-- the reverse-mode backends are not checked on JLArrays, as none gets that far: Enzyme's KernelAbstractions rules have no JLArrays backend, and Mooncake does not differentiate the JLArray allocator.
+- the reverse-mode backends are not checked on JLArrays.
 
 Dual-number inputs on device arrays give forward-mode derivatives through the device forward pass.
-`ForwardDiff.gradient` seeds its inputs by scalar indexing, so build the duals directly.

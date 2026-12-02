@@ -1,7 +1,6 @@
 # CR inside Wren models
 
-This folder checks ComposableRecurrences (CR) inside Wren.jl models, for
-issue #899.
+This folder checks ComposableRecurrences (CR) inside Wren.jl models.
 It has three Wren models that use CR, each with a hand-loop reference that
 has the same parameters and log density.
 It checks gradients, times `lp` and `lp_and_grad`, and records where CR and
@@ -215,8 +214,8 @@ An example in the `TimeVarying` docs would make it easier to find.
 
 The Reactant gradient times above are 10 to 30 times the Enzyme times for
 these sizes.
-#899 found that this is mostly Wren's per-call transfer to and from the
-device, and the times here are similar for all three models.
+This is mostly Wren's per-call transfer to and from the device, and the
+times here are similar for all three models.
 
 Recommendation: nothing in CR.
 
@@ -243,5 +242,5 @@ Each friction point is either in Wren (2, 3, 5), in model code around CR
 - Reactant on a GPU: no GPU in this environment.
 - Reactant timings for the hand loops: they do not trace (friction 1).
 - Enzyme forward mode, ForwardDiff timings and samplers: outside the
-  scope of #899.
+  scope of this check.
 - Sizes other than 60 time points and 5 strata.

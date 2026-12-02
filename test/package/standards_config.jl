@@ -97,6 +97,7 @@ const MATHS_FIRST_PAGES = (
     "docs/src/developer/extending-traces.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
     "docs/src/getting-started/tutorials/clinical-outcomes.jl",
+    "docs/src/getting-started/tutorials/conjugate-reproduction-number.jl",
     "docs/src/getting-started/tutorials/forecasting.jl",
     "docs/src/getting-started/tutorials/imported-cases.jl",
     "docs/src/getting-started/tutorials/latent-processes.jl",
@@ -138,7 +139,7 @@ const ONE_HOME = (
     ),
     "adjoint-backends" => (
         "docs/src/explanation/adjoints-and-backends.md",
-        ("which is not a target",),
+        ("The supported backends are",),
     ),
     "extension-reactant" => (
         "docs/src/extensions/reactant.md",

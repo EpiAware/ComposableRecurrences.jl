@@ -205,7 +205,7 @@ The two placements give the same run whenever the inputs over the seed times are
 A recurrence returns the run alone, from `start` to `stop`.
 With `include_history = true` it returns the seed followed by the run, which is the whole series a later operator should see.
 Each trace then has zero columns over the seed, so it shares the output's times.
-This works with a view as the history on every backend, which `vcat` does not under Enzyme.
+This works with a view as the history on every backend.
 
 ```@example operators
 whole = Recurrence(k)(gain; history = seed, include_history = true)
