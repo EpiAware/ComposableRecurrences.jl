@@ -92,6 +92,7 @@
 15.1	12	Change points: couplings and parameters equal the dense form
 0.9	4	Change points: in-order reverse sums equal the @simd ones
 4.8	22	Change points: one segment, a change after stop, a change every step
+2.2	6	Computed kernels: a delay from a hazard normalised over its lags
 0.2	1	Computed kernels: a dual walk allocates nothing per cohort
 15.0	61	Computed kernels: a map's local rule
 0.5	25	Computed kernels: a survival scratch's row is fixed by the hazard's type
@@ -143,6 +144,7 @@
 1.1	10	Convolution: axpy loops check their axes
 2.6	10	Convolution: calls without a rule gather on CPU arrays of other numbers
 21.7	100	Convolution: contributions
+3.8	22	Convolution: contributions of a table cut at a report day
 0.6	5	Convolution: fixed kernel
 10.5	61	Convolution: gain and add
 0.5	4	Convolution: history
