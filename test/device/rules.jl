@@ -279,6 +279,16 @@ function _rule_cases(S)
             (CR._WindowSums([4, 11, 7, 30], T, 2), (x,)),
         "Window sums, time first" =>
             (CR._WindowSums([4, 11, 7, 30], T, 1), (permutedims(x),)),
+        # Their means, and their transpose, which spreads a value of each
+        # window over its times.
+        "Window means, time first" => (
+            CR._WindowSums([4, 11, 7, 30], T, 1, nothing, CR.WindowMean()),
+            (permutedims(x),),
+        ),
+        "Window spread, time last" => (
+            CR.WindowSpread(CR._WindowSums([4, 11, 7, 30], T, 2)),
+            (x[:, 1:4],),
+        ),
     ]
     # Pairs of strata need an even number of strata; the unit tests run more
     # pairs than kernel blocks.

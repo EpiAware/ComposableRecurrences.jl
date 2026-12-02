@@ -163,6 +163,7 @@ const COVER = [
     "Convolution kernel from a held hazard given by change points",
     "Kernel weights of a survival against a delay and calendar hazard",
     "Window sums of each series, either way round",
+    "Window spread and window means over gapped and overlapping windows",
     "Recurrence pointwise modifier with an Init without a pullback",
     "Recurrence blockwise modifier without a pullback",
     "Recurrence modifier with a vector field read by time",

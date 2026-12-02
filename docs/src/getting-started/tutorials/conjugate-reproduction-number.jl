@@ -24,7 +24,7 @@
 
 using ComposableRecurrences
 using ComposableRecurrences: Primary, Recent, Transform, pressure,
-    window_sums
+    window_spread, window_sums
 using Distributions: BetaPrime, Gamma, NegativeBinomial, Poisson, logpdf,
     mean, quantile, rate, shape, var
 using Random, Statistics
@@ -140,7 +140,8 @@ end
 nothing #hide
 
 # `Distributions.Gamma` takes a shape and a scale, so the second argument is ``1 / \beta_w``.
-# Two more functions tabulate and draw a set of posterior distributions.
+# Three more functions tabulate and draw a set of posterior distributions.
+# [`window_spread`](@ref ComposableRecurrences.window_spread) places the value of each window on each day of that window.
 
 ## The mean and central 95% interval of each posterior, one for each day.
 function summarise(posterior, days; series = "Posterior")
@@ -148,6 +149,17 @@ function summarise(posterior, days; series = "Posterior")
         day = collect(days), mean = mean.(posterior),
         lower = quantile.(posterior, 0.025),
         upper = quantile.(posterior, 0.975), series = series
+    )
+end
+
+## The same for the posterior of each window in `w`, on each day of `days`
+## in that window.
+function summarise_days(posterior, w, days; series = "Posterior")
+    spread(x) = window_spread(x, w.starts, w.stops, last(days))[days]
+    return DataFrame(
+        day = collect(days), mean = spread(mean.(posterior)),
+        lower = spread(quantile.(posterior, 0.025)),
+        upper = spread(quantile.(posterior, 0.975)), series = series
     )
 end
 
@@ -247,8 +259,7 @@ rounded(weekly[:, [:day, :R, :mean, :lower, :upper]])
 sum(weekly.covered)
 # out of 10.
 
-week_of_day = repeat(1:length(posterior); inner = 7)
-plot_posterior(summarise(posterior[week_of_day], 1:T), truth)
+plot_posterior(summarise_days(posterior, weeks, 1:T), truth)
 
 # The line is the posterior mean, the band the central 95% posterior interval and the dashed line the simulating ``R_t``.
 #
@@ -361,7 +372,7 @@ pool(totals) = map(x -> vec(sum(x; dims = 1)), totals)
 pooled = gamma_posterior(prior, pool(totals))
 
 strata_fits = [
-    summarise(fit[week_of_day], 1:T; series = name) for (fit, name) in
+    summarise_days(fit, weeks, 1:T; series = name) for (fit, name) in
         zip((eachrow(separate)..., pooled), (region_names..., "Pooled"))
 ]
 plot_posterior(reduce(vcat, strata_fits), truth; col = :series)
@@ -489,7 +500,7 @@ import_fits = map(
     (all_cases .- ι, all_cases), ("Local cases", "All cases")
 ) do y, label
     fit = gamma_posterior(prior, window_totals(y, Λ_open, weeks))
-    summarise(fit[week_of_day], 1:T; series = label)
+    summarise_days(fit, weeks, 1:T; series = label)
 end
 plot_posterior(reduce(vcat, import_fits), truth; col = :series)
 
@@ -533,7 +544,7 @@ depletion_fits = map(
     (exposure, Λ_outbreak), ("E = m Λ", "E = Λ")
 ) do E, label
     fit = gamma_posterior(prior, window_totals(outbreak, E, weeks))
-    summarise(fit[week_of_day[days]], days; series = label)
+    summarise_days(fit, weeks, days; series = label)
 end
 plot_posterior(
     reduce(vcat, depletion_fits), DataFrame(day = days, R = 1.8);
@@ -785,8 +796,8 @@ end
 ## The Pearson estimate of the dispersion in each window, for counts `y`
 ## with mean `estimate` times `E`.
 function pearson_dispersion(y, E, estimate, w)
-    μ = estimate .* E
-    days = w.stops .- w.starts .+ 1
+    μ = window_spread(estimate, w.starts, w.stops, size(E, 2)) .* E
+    days = window_sums(ones(size(E, 2)), w.starts, w.stops)
     return window_sums((y .- μ) .^ 2 ./ μ, w.starts, w.stops) ./ (days' .- 1)
 end
 
@@ -829,7 +840,7 @@ round.(values(quasi); digits = 3)
 # \operatorname{se}(\hat R_w) \approx \frac{\hat R_w}{\sqrt{\psi \, n_w}} .
 # ```
 #
-# The ratios are the counts divided by the pressure, and their mean over each window is one call to `window_sums`.
+# The ratios are the counts divided by the pressure, and their mean over each window is one call to `window_sums` with `mean = true`.
 # The test uses ``R = 1.5`` and ``\psi = 2`` with ``\psi`` known, from 20 infections a day.
 
 ## A count with mean `v` and constant size `ψ`, drawn at the uniform `u`.
@@ -843,8 +854,8 @@ end
 ## The mean of the daily ratios `y ./ E` in each window and its approximate
 ## standard error for counts of size `ψ`.
 function ratio_fit(y, E, w, ψ)
-    days = (w.stops .- w.starts .+ 1)'
-    estimate = window_sums(y ./ E, w.starts, w.stops) ./ days
+    days = window_sums(ones(size(E, 2)), w.starts, w.stops)'
+    estimate = window_sums(y ./ E, w.starts, w.stops; mean = true)
     return (; estimate, se = estimate ./ sqrt.(ψ .* days))
 end
 nothing #hide

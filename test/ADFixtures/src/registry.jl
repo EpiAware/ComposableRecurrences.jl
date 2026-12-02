@@ -2587,6 +2587,33 @@ push!(
     ),
 )
 
+# A value for each window spread over its times, the transpose of the
+# window sums, and the means over the same windows, for strata × time and
+# time × strata. Through the operators behind `window_spread` and
+# `window_sums`, so a scenario can wrap them.
+const WSP = [sin(a + 0.2 * t) for a in 1:S, t in 1:T]
+function _window_spread(w, θ)
+    s, logX = _unpack(θ, (S, length(SPAN_STARTS)), (S, T))
+    X = exp.(logX)
+    CR = ComposableRecurrences
+    spread(dims) = CR.WindowSpread(CR._WindowSums(SPAN_STOPS, T, dims, SPAN_STARTS))
+    mean(dims) = CR._WindowSums(SPAN_STOPS, T, dims, SPAN_STARTS, CR.WindowMean())
+    rows = w(spread(2))(s)
+    down = w(spread(1))(permutedims(s))
+    means = w(mean(1))(permutedims(X))
+    return sum(WSP .* rows) + sum(permutedims(WSP) .* down .^ 2) +
+        sum(permutedims(WWS) .* means .^ 2)
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Window spread and window means over gapped and overlapping windows",
+        _window_spread,
+        () -> _flat(0.1 .* LOGR[:, 1:length(SPAN_STARTS)], LOGR),
+    ),
+)
+
 """
     supports(features...)
 
@@ -2833,6 +2860,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence kernel shortened by a survival" => (:Survival,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),
+    "Window spread and window means over gapped and overlapping windows" =>
+        (:window_spread,),
 )
 
 # A `NoAdjoint` twin compares the analytic adjoint with plain AD of the same

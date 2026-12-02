@@ -176,7 +176,7 @@ A call that mixes device inputs with a host float array is an error.
 An output takes its float type from every array and number a call holds, so one `Float64` scalar parameter, such as a population, promotes the run to `Float64`.
 [`convert_floats(Float32, r)`](@ref ComposableRecurrences.convert_floats) converts every float of `r`, so `Adapt.adapt(CuArray, convert_floats(Float32, r))` runs on the device in `Float32`.
 
-Every operator, coupling and built-in modifier runs on a device, as do `pressure`, `window_sums`, `kernel_weights` and a convolution's transpose.
+Every operator, coupling and built-in modifier runs on a device, as do `pressure`, `window_sums`, `window_spread`, `kernel_weights` and a convolution's transpose.
 Three restrictions apply.
 
 - A sparse coupling is a device sparse matrix in CSR form.
@@ -193,7 +193,7 @@ The package's rules run on device arrays for these calls.
 - A recurrence with such a kernel or a `Pairwise` one, with an identity, scalar, `Diagonal`, dense or CSR coupling, fixed or over time, and with the built-in modifiers.
 - A recurrence over routes whose couplings are matrices on the device and whose kernels are fixed.
 - A user-written modifier that is a pure `step`, or that runs per stratum or on fixed groups of strata with scalar parameters.
-- `pressure`, `window_sums`, `kernel_weights`, a convolution's transpose and a run that returns its modifiers' traces.
+- `pressure`, `window_sums`, `window_spread`, `kernel_weights`, a convolution's transpose and a run that returns its modifiers' traces.
 
 These calls take plain AD on device arrays.
 

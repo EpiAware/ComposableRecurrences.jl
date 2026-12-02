@@ -152,3 +152,133 @@ end
         @test Array(x̄1) ≈ x̄0
     end
 end
+
+@testitem "window_sums: window means and day counts" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    x = [0.5 + 0.1 * t for t in 1:12]
+    X = [sin(p + t) + 2.0 for p in 1:3, t in 1:12]
+    # A gap, windows that overlap, one before the series, an empty one and
+    # one past the series.
+    starts, stops = [1, 4, 6, 0, 9, 11], [2, 7, 9, 3, 8, 15]
+    days = CR.window_sums(ones(12), starts, stops)
+    @test days == [2, 4, 4, 3, 0, 2]
+    means = CR.window_sums(x, starts, stops; mean = true)
+    @test means ≈ CR.window_sums(x, starts, stops) ./ max.(days, 1)
+    @test means[5] == 0
+    @test CR.window_sums(X, starts, stops; mean = true) ≈
+        CR.window_sums(X, starts, stops) ./ max.(days, 1)'
+    @test CR.window_sums(permutedims(X), starts, stops; dims = 1, mean = true) ≈
+        permutedims(CR.window_sums(X, starts, stops; mean = true))
+    # Consecutive windows by their ends.
+    ends = [3, 7, 7, 10, 15]
+    @test CR.window_sums(x, ends; mean = true) ≈
+        CR.window_sums(x, ends) ./ max.(CR.window_sums(ones(12), ends), 1)
+    @test CR.window_sums(1:6, [2, 6]; mean = true) == [1.5, 4.5]
+    @inferred CR.window_sums(x, starts, stops; mean = true)
+    @inferred CR.window_sums(X, ends; mean = true)
+end
+
+@testitem "window_spread: the transpose of window_sums" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    n = 12
+    starts, stops = [1, 4, 6, 0, 9, 11], [2, 7, 9, 3, 8, 15]
+    ends = [3, 7, 7, 10, 15]
+    s = [1.0 + 0.5 * v for v in eachindex(starts)]
+    S = [cos(p + v) for p in 1:3, v in eachindex(starts)]
+    # A direct sum over the windows each time falls in.
+    direct(s, a, b) = [
+        sum(s[v] for v in eachindex(a) if a[v] <= t <= b[v]; init = 0.0)
+            for t in 1:n
+    ]
+    @test CR.window_spread(s, starts, stops, n) ≈ direct(s, starts, stops)
+    @test CR.window_spread([1.0, 2.0, 3.0], [1, 4, 5], [2, 5, 7], 7) ==
+        [1.0, 1.0, 0.0, 2.0, 5.0, 3.0, 3.0]
+    @test CR.window_spread([1.0, 2.0], [2, 5], 6) ==
+        [1.0, 1.0, 2.0, 2.0, 2.0, 0.0]
+    rows = CR.window_spread(S, starts, stops, n)
+    @test size(rows) == (3, n)
+    @test all(rows[p, :] ≈ direct(S[p, :], starts, stops) for p in 1:3)
+    @test CR.window_spread(permutedims(S), starts, stops, n; dims = 1) ≈
+        permutedims(rows)
+    # The transpose: ⟨spread(s), x⟩ = ⟨s, window_sums(x)⟩, by first and last
+    # times and by ends.
+    x = [sin(t) for t in 1:n]
+    @test CR.window_spread(s, starts, stops, n)' * x ≈
+        s' * CR.window_sums(x, starts, stops)
+    e = [0.3 * v for v in eachindex(ends)]
+    @test CR.window_spread(e, ends, n)' * x ≈ e' * CR.window_sums(x, ends)
+    # Equal windows spread as `repeat` does.
+    weeks = CR.window_spread([2.0, 3.0], [1, 8], [7, 14], 14)
+    @test weeks == repeat([2.0, 3.0]; inner = 7)
+    @test_throws DimensionMismatch CR.window_spread(s[1:2], starts, stops, n)
+    @test_throws ArgumentError CR.window_spread(s, starts, stops[1:2], n)
+    @test_throws ArgumentError CR.window_spread(S, starts, stops, n; dims = 3)
+    @inferred CR.window_spread(s, starts, stops, n)
+    @inferred CR.window_spread(S, ends[1:3], n; dims = 1)
+end
+
+@testitem "window_spread and window means: the rules' pullbacks against a Jacobian" setup = [
+    PullbackChecks, ReferenceAD,
+] begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    (; rule_vjp, reference_vjp) = PullbackChecks
+    n = 12
+    starts, stops = [1, 3, 9, 0, 11, 6], [4, 6, 8, 2, 15, 6]
+    V = length(starts)
+    S = [sin(p + v) + 2.0 for p in 1:3, v in 1:V]
+    X = [sin(p + t) + 2.0 for p in 1:3, t in 1:n]
+    for dims in (1, 2), vec in (true, false)
+        vec && dims == 2 && continue
+        s = vec ? S[1, :] : (dims == 2 ? S : permutedims(S))
+        x = vec ? X[1, :] : (dims == 2 ? X : permutedims(X))
+        spread = CR.WindowSpread(CR._WindowSums(stops, n, dims, starts))
+        mean = CR._WindowSums(stops, n, dims, starts, CR.WindowMean())
+        for (op, a) in ((spread, s), (mean, x))
+            @test CR.uses_adjoint(op, CR.Run())
+            ȳ = reshape(sin.(1:length(op(a))) .+ 0.0, size(op(a)))
+            ref = reference_vjp(ReferenceAD.jacobian, op, (a,), ȳ)
+            @test rule_vjp(op, (a,), ȳ) ≈ ref
+        end
+    end
+end
+
+@testitem "JLArrays: the rule passes of window spreads and means match the CPU" setup = [DeviceRules] begin
+    # A gap, windows that share times, one before the series, an empty one
+    # and one past the series.
+    starts, stops = [1, 3, 9, 0, 11, 6], [4, 6, 8, 2, 40, 6]
+    V = length(starts)
+    X = inputs(4)
+    T = size(X, 2)
+    S = X[:, 1:V]
+    @testset "$name" for (name, (s, x, dims)) in (
+            "a vector" => (S[2, :], X[2, :], 1),
+            "a matrix, time last" => (S, X, 2),
+            "a matrix, time first" => (permutedims(S), permutedims(X), 1),
+        )
+        spread = CR.WindowSpread(CR._WindowSums(stops, T, dims, starts))
+        mean = CR._WindowSums(stops, T, dims, starts, CR.WindowMean())
+        for (op, a) in ((spread, s), (mean, x))
+            a1 = JLArray(a)
+            @test (@inferred CR._route_val(op, a1)) === Val(:rule)
+            y0, c0 = CR._run_forward(op, a)
+            y1, c1 = CR._run_forward(op, a1)
+            @test y1 isa JLArray
+            @test Array(y1) ≈ y0
+            ā0 = ones(size(a))
+            ā1 = JLArray(ā0)
+            Ȳ = cotangent_like(y0)
+            CR._run_pullback!((; piece = nothing, y = Ȳ, args = (ā0,)), op, c0)
+            CR._run_pullback!(
+                (; piece = nothing, y = JLArray(Ȳ), args = (ā1,)), op, c1
+            )
+            @test Array(ā1) ≈ ā0
+        end
+        @test Array(CR.window_spread(JLArray(s), starts, stops, T; dims)) ≈
+            CR.window_spread(s, starts, stops, T; dims)
+        @test Array(CR.window_sums(JLArray(x), starts, stops; dims, mean = true)) ≈
+            CR.window_sums(x, starts, stops; dims, mean = true)
+    end
+end
