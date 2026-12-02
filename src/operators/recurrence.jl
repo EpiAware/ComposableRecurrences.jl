@@ -734,21 +734,27 @@ _kwork(g::_PairwiseKernel, S, L) = S * L
 
 # == The buffer: history, output and layout ==
 
-# Only the `D` history rows start at zero; each later row is written by its
-# step before any step reads it.
+# Only the history rows that `h` leaves unloaded start at zero: the load
+# writes the rest, and each later row is written by its step before any
+# step reads it.
 function _buffer(h, ::Type{Tp}, D, T, S) where {Tp}
     H = similar(h, Tp, D + T, S)
-    fill!(view(H, 1:D, :), zero(Tp))
+    fill!(view(H, 1:_unloaded(h, D), :), zero(Tp))
     return H
 end
-_buffer(::_CPUArray, ::Type{Tp}, D, T, S) where {Tp} = _cpu_buffer(Tp, D, T, S)
-function _cpu_buffer(::Type{Tp}, D, T, S) where {Tp}
+function _buffer(h::_CPUArray, ::Type{Tp}, D, T, S) where {Tp}
+    return _cpu_buffer(Tp, D, T, S, _unloaded(h, D))
+end
+# The first `z` rows of a `D + T` by `S` buffer start at zero.
+function _cpu_buffer(::Type{Tp}, D, T, S, z = D) where {Tp}
     H = Matrix{Tp}(undef, D + T, S)
-    for k in 1:S, i in 1:D
+    for k in 1:S, i in 1:z
         H[i, k] = zero(Tp)
     end
     return H
 end
+# The history rows of a buffer of depth `D` that history `h` does not load.
+_unloaded(h, D) = D - min(_seed_length(h), D)
 
 # Load the last `D` values of a public-layout history into the buffer,
 # right aligned; a shorter history leaves the earlier rows zero.
@@ -776,12 +782,23 @@ function _load_history!(H::Array, h::AbstractVector, D)
     end
     return H
 end
-# A stratum at a time, so the buffer is written in the order it is stored.
+# A block of strata at a time, so the buffer is written in the order it is
+# stored and each history column is read in runs: a stratum at a time reads
+# every value from its own cache line.
+const _LOAD_BLOCK = 64
 function _load_history!(H::Array, h::AbstractMatrix, D)
     m = size(h, 2)
     n = min(m, D)
-    for k in axes(H, 2), i in 1:n
-        H[D - n + i, k] = h[k, m - n + i]
+    S = size(H, 2)
+    checkbounds(h, 1:S, (m - n + 1):m)
+    checkbounds(H, (D - n + 1):D, 1:S)
+    for lo in 1:_LOAD_BLOCK:S
+        hi = min(lo + _LOAD_BLOCK - 1, S)
+        for i in 1:n
+            @inbounds @simd for k in lo:hi
+                H[D - n + i, k] = h[k, m - n + i]
+            end
+        end
     end
     return H
 end

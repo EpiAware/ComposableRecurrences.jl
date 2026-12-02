@@ -1793,13 +1793,20 @@ end
     @test (@allocated CR._kernel_finish!(ḡ, kb)) == 0 skip = coverage
 end
 
-@testitem "Recurrence: the run buffer zeroes only its history rows" begin
+@testitem "Recurrence: the run buffer zeroes only the history rows its history does not load" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
-    # A generic array allocates by `similar`, a CPU array directly.
-    for h in (1:3, [1.0, 2.0, 3.0])
-        H = CR._buffer(h, Float64, 2, 3, 2)
-        @test size(H) == (5, 2)
+    # A generic array allocates by `similar`, a CPU array directly. A
+    # history of one value leaves the first of two history rows to zero.
+    for h in (1:1, [1.0])
+        H = CR._buffer(h, Float64, 2, 3, 1)
+        @test size(H) == (5, 1)
+        @test all(iszero, H[1:1, :])
+        @test CR._load_history!(H, h, 2)[1:2, 1] == [0.0, 1.0]
+    end
+    # With no history every history row starts at zero.
+    for h in (1:0, Float64[], zeros(2, 0))
+        H = CR._buffer(h, Float64, 2, 3, size(h, 1) == 2 ? 2 : 1)
         @test all(iszero, H[1:2, :])
     end
 end

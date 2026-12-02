@@ -935,16 +935,18 @@ end
     using ComposableRecurrences, Random
     CR = ComposableRecurrences
     # A history whose `similar` is filled with NaN: the run's buffer zeroes
-    # only its history rows, so a row read before its step writes it shows
-    # as NaN in the output.
+    # only the history rows that the history does not load, so a row read
+    # before its step writes it shows as NaN in the output.
     struct Poison{T, N} <: AbstractArray{T, N}
         x::Array{T, N}
     end
     Base.size(p::Poison) = size(p.x)
     Base.getindex(p::Poison, i::Int...) = p.x[i...]
     Base.similar(::Poison, ::Type{T}, dims::Dims) where {T} = fill(T(NaN), dims)
-    H = CR._buffer(Poison(ones(3, 2)), Float64, 2, 4, 3)
-    @test all(iszero, H[1:2, :]) && all(isnan, H[3:end, :])
+    H = CR._buffer(Poison(ones(3, 1)), Float64, 2, 4, 3)
+    @test all(iszero, H[1:1, :]) && all(isnan, H[2:end, :])
+    H = CR._history_buffer(Poison(ones(3, 1)), Float64, 2, 4, 3)
+    @test H[1:2, :] == [zeros(1, 3); ones(1, 3)] && all(isnan, H[3:end, :])
 
     rng = Xoshiro(2)
     S, L, T = 3, 4, 10
