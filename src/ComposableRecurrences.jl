@@ -37,7 +37,7 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
 | shared across strata | `Gather(p, rows)` |
-| batches of strata | `Batched(K)`, an `S × h × B` history |
+| batches of strata | `Batched(K)`, an `S × B × h` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
 | seed and resume | `history =`, `state =` |

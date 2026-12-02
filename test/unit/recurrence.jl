@@ -1030,8 +1030,9 @@ end
     seeds(x, j) = map(v -> ForwardDiff.Dual{Nothing}(v, j / (1 + v)), x)
     wide(x) = map(v -> ForwardDiff.Dual{Nothing}(v, ntuple(j -> j / (1 + v), 12)...), x)
     R, h = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:8], [1.0 + 0.2 * k * t for k in 1:3, t in 1:2]
+    MIX3 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
     runs = (
-        Recurrence([0.4, 0.6]; coupling = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]),
+        Recurrence([0.4, 0.6]; coupling = MIX3),
         Recurrence(PerStratum([0.5 0.5; 0.3 0.7; 0.6 0.4])),
         Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(50.0),)),
     )
@@ -1068,8 +1069,9 @@ end
     )
     R = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:8]
     h = [1.0 + 0.2 * k * t for k in 1:3, t in 1:2]
+    MIX3 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
     runs = (
-        Recurrence([0.4, 0.6]; coupling = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]),
+        Recurrence([0.4, 0.6]; coupling = MIX3),
         Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(50.0),)),
     )
     for r in runs, stop in (1, 3, 7)
@@ -1081,7 +1083,8 @@ end
         @test size(parent(a.state.history), 2) <= 2 * 2 + CR._SLACK
         joined = hcat(a.y, r(wide(R); state = a.state))
         @test ForwardDiff.value.(joined) ≈ ForwardDiff.value.(whole)
-        @test ForwardDiff.partials.(joined, 12) ≈ ForwardDiff.partials.(whole, 12)
+        dual(x) = ForwardDiff.partials.(x, 12)
+        @test dual(joined) ≈ dual(whole)
         picked = CR.select(a.state, [3, 1])
         @test ForwardDiff.value.(picked.history) ==
             ForwardDiff.value.(a.state.history)[[3, 1], :]

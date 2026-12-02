@@ -59,16 +59,9 @@ function _select_history(h::_RowsMatrix, picks)
     G = _moved(B, (row - D + 1):row, picks, _STEP_ROOM)
     return _window(G, 1:D, h), true
 end
-# A host history in the public layout, moved to a buffer of its own.
-_owned(h) = (h, false)
-_owned(h::Matrix) = _select_history(h, axes(h, 1))
 function _select_history(h::Matrix, picks)
     D = size(h, 2)
-    checkbounds(h, picks, 1:D)
-    G = similar(h, D + _STEP_ROOM, length(picks))
-    for (j, k) in enumerate(picks), i in 1:D
-        @inbounds G[i, j] = h[k, i]
-    end
+    G = _moved(transpose(h), 1:D, picks, _STEP_ROOM)
     return _window(G, 1:D, h), true
 end
 # The strata selected among `S`: the indices `picks`, or the strata of the
@@ -188,6 +181,9 @@ function Base.vcat(a::State, b::State)
     return State(history, states, a.t, a.widths, owned)
 end
 Base.vcat(a::State, b::State, more::State...) = vcat(vcat(a, b), more...)
+# A joined host history, moved to a buffer of its own.
+_owned(h) = (h, false)
+_owned(h::Matrix) = _select_history(h, axes(h, 1))
 _join_states(::Tuple{}, ::Tuple{}, ::Tuple{}, Sa, Sb, w) = ()
 function _join_states(as::Tuple, bs::Tuple, widths::Tuple, Sa, Sb, w)
     s = _join_state(first(as), first(bs), first(widths), Sa, Sb, w)

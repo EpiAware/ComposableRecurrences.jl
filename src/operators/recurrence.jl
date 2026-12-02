@@ -51,7 +51,7 @@ include_history)`, it covers the absolute times `start:stop` and returns
     [parameter](@ref ComposableRecurrences.param), read at absolute time
     `t`; one when left out.
   - `history`: the outputs before `start`, oldest first, length `h`,
-    `S × h`, `PerStratum(x)` for one output per stratum, or `S × h × B`
+    `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
     for [batches](@ref explanation-batches); zeros when left out
     ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
@@ -304,14 +304,11 @@ const _RowsHistory{T} = Union{_RowsMatrix{T}, _RowsVector{T}}
 const _HostHistory = Union{_CPUArray, _RowsMatrix}
 
 # A state that owns its buffer (`owned`) has the rows after its history to
-# itself, and `advance!` writes its steps there, so it loads no history and
-# builds no new one. A history of these types that a caller built is not
-# owned, so nothing writes beside it. `_ROOM` rows are free after the run of
-# an `advance!` that moved its state to a new buffer, so the steps that
-# follow run in place, and `_STEP_ROOM` after a state that `select` or
-# `State(like, x)` builds, which the next step fills. Free rows sit between
-# the strata's rows in memory, so more of them slow every pass over it.
+# itself, so `advance!` writes its steps there.
+# Free rows after a moved state's history, so the steps after it run in
+# place; more slow every pass, as they sit between the strata's rows.
 const _ROOM = 4
+# Free rows after a state `select` or `State(like, x)` builds, for one step.
 const _STEP_ROOM = 1
 _room(h, n) = 0
 _room(::_HostHistory, n) = n
@@ -763,7 +760,7 @@ end
 # Rows `ob + 1` to `ob + n` of the strata `from` of `B` into rows `oh + 1`
 # to `oh + n` of the strata `to` of `H`. A loop, not `copyto!` by stratum:
 # the rows are few, and a call for each stratum costs more than they do.
-function _copy_rows!(H::Matrix, oh, to, B::Matrix, ob, from, n)
+function _copy_rows!(H::Matrix, oh, to, B::AbstractMatrix, ob, from, n)
     checkbounds(H, (oh + 1):(oh + n), to)
     checkbounds(B, (ob + 1):(ob + n), from)
     for (j, k) in zip(to, from)
@@ -958,12 +955,13 @@ Base.@constprop :aggressive @inline function _invoke(
         add = nothing, start = _start(state), stop = nothing, record = nothing,
         include_history::Bool = false, own::Bool = false
     )
-    history isa _BatchArray && return _batched_out(
+    S = _batch_strata(history, gain, add)
+    S === nothing || return _batched_out(
         _invoke(
             r, route, _flat_batches(gain); history = _flat_batches(history),
             state, add = _flat_batches(add), start, stop, record,
-            include_history
-        ), size(history, 1)
+            include_history, own
+        ), S
     )
     include_history && _check_joinable(state)
     args = _run_args(r, gain, history, state, add, start)
@@ -1368,7 +1366,7 @@ function _trimmed(H::Matrix, rows)
 end
 # Rows `rows` of the strata `strata` of `H` in a new buffer, with `room`
 # rows free after them.
-function _moved(H::Matrix, rows, strata, room)
+function _moved(H::AbstractMatrix, rows, strata, room)
     D = length(rows)
     B = similar(H, D + room, length(strata))
     return _copy_rows!(B, 0, axes(B, 2), H, first(rows) - 1, strata, D)

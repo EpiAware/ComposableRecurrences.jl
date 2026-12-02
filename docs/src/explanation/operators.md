@@ -66,6 +66,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`renewal(gain; history, add, start, stop)`](@ref Recurrence) | the run, a vector or strata × time |
 | [`delay(x; gain, add, history, start, stop)`](@ref Convolution) | an array shaped like `x` |
 | [`renewal(gain; history, record = (Resume(), Pressure(), Trace()))`](@ref Recurrence) | `(; y, state, pressure, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
+| [`ComposableRecurrences.advance!(renewal, state, gain; add, stop, record)`](@ref ComposableRecurrences.advance!) | `(; y, state)` as `renewal(gain; state, record = Resume())` returns, run in the buffer of `state`, which it uses up |
 | [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum, with a column per output time |
 | [`ComposableRecurrences.contributions(delay, x; indexing = Primary(), ...)`](@ref ComposableRecurrences.contributions) | the same terms with a column per input time, zero where they arrive after `stop` |
 | [`delay'(x; tail, start, stop)`](@ref Base.transpose(::Convolution)) | the transpose, which reads `x` forward from each time |

@@ -180,7 +180,7 @@ A coupling and a shared parameter make the copies one model.
   It is one matrix product on the strata reshaped to ``S \times B``.
 - A `Gather` stores a parameter once whether it differs by stratum, by batch or by neither.
 
-A call whose `history` is ``S \times h \times B`` runs the batches as strata and returns ``S \times T \times B``:
+A call whose `history` is ``S \times B \times h`` runs the batches as strata and returns ``S \times B \times T``, with time last as in every time-indexed input:
 
 ```@example shapes
 using ComposableRecurrences: Batched
@@ -189,11 +189,11 @@ population = Gather(PerStratum([500.0, 200.0]), repeat(1:2, 3))
 batched = Recurrence(
     [0.5, 0.3]; coupling = Batched(K), modifiers = (Depletion(population),)
 )
-h = ones(2, 2, 3) .* reshape([1.0, 2.0, 4.0], 1, 1, 3)
+h = ones(2, 3, 2) .* [1.0 2.0 4.0]
 size(batched(1.4; history = h, stop = 5))
 ```
 
-A [resumed call](@ref explanation-history-state) works on the ``B S`` strata, and `select` with `each = S` selects whole batches.
+A [resumed call](@ref explanation-history-state) takes inputs in either layout and returns its state on the ``B S`` strata, and `select` with `each = S` selects whole batches.
 
 ## [Nesting](@id explanation-nesting)
 

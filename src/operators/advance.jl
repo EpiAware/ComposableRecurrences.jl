@@ -1,30 +1,9 @@
 # == advance!: a state stepped where it is ==
 
 @doc raw"""
-Advance `state` in place to time `stop` and return `(; y, state)`, the
-outputs and the state after the last step.
-
-From a state at time ``t_0`` = `state.t` the call runs the steps
-``t_0, \dots, t_1`` with ``t_1`` = `stop`, and returns
-
-```math
-y = (y_{t_0}, \dots, y_{t_1}), \qquad
-\mathrm{state}' = \big(\, (y_{t_1 - D + 1}, \dots, y_{t_1}),\ \
-(s^{(1)}_{t_1}, \dots, s^{(m)}_{t_1}),\ \ t_1 + 1 \,\big),
-```
-
-the values of `r(gain; state, add, stop, record = Resume())`, where ``D``
-is the number of outputs a state holds and ``s^{(n)}_{t_1}`` the state of
-the ``n``-th modifier.
-That call copies the state's outputs into a new buffer and builds a new
-state from it.
-`advance!` writes the new outputs after the old ones in the buffer `state`
-already has, and steps each modifier's state where it is, so it copies
-neither.
-The `state` passed is used up: its arrays now belong to the state
-returned, so resume from that one and do not use `state` again.
-A state whose buffer is full, or that was built from arrays of the
-caller's, is moved to a new buffer first, so the result is the same.
+Run `r` from `state` to `stop` in the buffer `state` holds and return
+`(; y, state)`, the values of `r(gain; state, add, stop, record =
+Resume())`; the `state` passed is used up.
 
 # Arguments
 - `r`: the [`Recurrence`](@ref).
@@ -44,14 +23,9 @@ using ComposableRecurrences
 CR = ComposableRecurrences
 r = Recurrence([0.5, 0.5])
 R = fill(1.1, 6)
-function steps(r, state, R, n)
-    return map(1:n) do t
-        (; y, state) = CR.advance!(r, state, R)
-        only(y)
-    end
-end
-(; state) = r(R; history = ones(2), stop = 0, record = CR.Resume())
-steps(r, state, R, 6) ≈ r(R; history = ones(2))
+(; state) = r(R; history = ones(2), stop = 3, record = CR.Resume())
+rest = CR.advance!(r, state, R; stop = 6)
+rest.y ≈ r(R; history = ones(2))[4:6]
 
 # output
 

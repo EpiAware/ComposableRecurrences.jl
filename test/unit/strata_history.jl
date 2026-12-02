@@ -17,9 +17,10 @@
     column = reshape(x, S, 1)
     R = [1.0 + 0.1 * sin(k + t) for k in 1:S, t in 1:T]
     pop = fill(50.0, S)
+    K = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
     recurrences = (
         Recurrence([0.9]), Recurrence([0.5, 0.3]),
-        Recurrence([0.9]; coupling = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]),
+        Recurrence([0.9]; coupling = K),
         Recurrence([0.6, 0.4]; modifiers = (Depletion(PerStratum(pop)),)),
     )
     for r in recurrences

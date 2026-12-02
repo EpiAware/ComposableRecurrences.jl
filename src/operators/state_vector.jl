@@ -14,13 +14,8 @@ y_{t_1 - D + 1, S}, \dots, y_{t_1, S},\ \
 s^{(1)}_{t_1},\ \dots,\ s^{(m)}_{t_1} \,\big),
 ```
 
-where ``y_{t,i}`` is the output of stratum ``i`` at time ``t``, oldest
-first within a stratum, and ``s^{(n)}_{t_1}`` the state of the ``n``-th
-modifier, in the order of the modifiers.
-Its length, `length(state)`, is ``S D + \sum_n |s^{(n)}|`` and does not
-change from step to step.
-The time `state.t` is not part of the vector.
-`State(like, x; t)` is the inverse.
+where ``y_{t,i}`` is the output of stratum ``i`` at time ``t`` and
+``s^{(n)}_{t_1}`` the state of the ``n``-th modifier.
 
 # Arguments
 - `state`: a [`ComposableRecurrences.State`](@ref).
@@ -71,20 +66,9 @@ end
 Return the [`ComposableRecurrences.State`](@ref) at time `t` with the
 outputs and modifier states in `x`, in the shape of `like`.
 
-It is the inverse of [`vec(state)`](@ref Base.vec(::ComposableRecurrences.State)):
-with ``S`` strata, ``D`` outputs per stratum and modifier states of
-lengths ``n_1, \dots, n_m`` in `like`,
-
-```math
-y_{t - D - 1 + d,\, i} = x_{(i - 1) D + d}, \qquad
-s^{(j)} = \big(x_{o_j + 1}, \dots, x_{o_j + n_j}\big), \qquad
-o_j = S D + \textstyle\sum_{k < j} n_k,
-```
-
-for ``d = 1, \dots, D`` and ``i = 1, \dots, S``, so the next step is at
-time ``t``.
-Time is absolute in every call, and `x` holds none, so a method that
-keeps its own clock passes the time of the next step as `t`.
+It is the inverse of
+[`vec(state)`](@ref Base.vec(::ComposableRecurrences.State)), with the next
+step at time `t`.
 
 # Arguments
 - `like`: a state of the recurrence with the strata wanted, such as the
@@ -132,16 +116,8 @@ function _unflatten_history(h::AbstractMatrix, x, n)
 end
 function _unflatten_history(h::_HostHistory, x, n)
     D = size(h, ndims(h))
-    S = n ÷ max(D, 1)
-    B = Matrix{eltype(x)}(undef, D + _STEP_ROOM, S)
-    Base.require_one_based_indexing(x)
-    checkbounds(x, 1:n)
-    for k in 1:S
-        @inbounds @simd for i in 1:D
-            B[i, k] = x[(k - 1) * D + i]
-        end
-    end
-    return _window(B, 1:D, h), true
+    X = reshape(view(x, 1:n), D, n ÷ max(D, 1))
+    return _window(_moved(X, 1:D, axes(X, 2), _STEP_ROOM), 1:D, h), true
 end
 _unflatten_states(x, o) = ()
 function _unflatten_states(x, o, s, rest...)

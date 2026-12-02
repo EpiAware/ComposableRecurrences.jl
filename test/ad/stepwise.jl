@@ -30,14 +30,14 @@
         return r, Gather(PerStratum(R), rows)
     end
     function loss(θ)
-        h = reshape(θ[(end - S * L * B + 1):end], S, L, B)
+        h = reshape(θ[(end - S * L * B + 1):end], S, B, L)
         r, gain = model(θ, batch)
         a = r(gain; history = h, stop = A, record = Resume())
         # The batches kept, each a block of `S` strata.
         rows = vec((kept' .- 1) .* S .+ (1:S))
         rk, gk = model(θ, batch[rows])
         y = rk(gk; state = select(a.state, kept; each = S), stop = T)
-        first_part = reshape(permutedims(a.y, (1, 3, 2)), S * B, A)
+        first_part = reshape(a.y, S * B, A)
         return sum(view(W, :, 1:A) .* log.(first_part)) +
             sum(view(W, :, (A + 1):T) .* log.(y))
     end
