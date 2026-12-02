@@ -8,9 +8,9 @@
 # CUDA 6.4.1 or later once CUDA is loaded, which needs GPUCompiler 2, which
 # Reactant allows from 0.2.306. (0.2.293 hung in MLIR's ConcatViewCSE pass;
 # 0.2.308 runs every case.)
-# ReactantCore is held to 0.1.26. With 0.1.28, which Reactant 0.2.308 also
-# allows, the gradients of three capacity scenarios do not compile and that
-# of a fourth is wrong.
+# ReactantCore is held to 0.1.26. With 0.1.27 or 0.1.28, which Reactant
+# 0.2.308 also allows, the gradient of a capacity scenario is wrong; with
+# 0.1.28 those of three more do not compile.
 #
 # Two suites run:
 # - `registry`: every scenario of the shared AD registry (`test/ADFixtures`),
