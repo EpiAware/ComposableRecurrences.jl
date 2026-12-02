@@ -85,8 +85,9 @@ A call's `record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resu
 The call then returns `y` and a field for each marker, always in the order `state`, `pressure`, `trace`.
 The field `pressure` is the pressure of each step, shaped like `y`.
 The field `trace` holds one matrix per modifier that records something, with a column per step.
+A modifier whose state never changes records nothing and is left out.
 Pass the modifiers as a named tuple, as `modifiers = (; pool, imports)`, and `trace` is keyed by those names, as `trace.pool`.
-A part the call does not ask for is not built, and the return type follows from the types of the arguments.
+A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
 
 ```@example operators
 pool = Depletion(100.0)
@@ -135,6 +136,7 @@ An operator returns its outputs and what `record` asks for, and any other interm
 
 Every time-indexed input is read at absolute time ``t``, counted from 1.
 This holds for `gain`, `add`, a convolution's `x` and every [`TimeVarying`](@ref) kernel, coupling or parameter.
+Every time-indexed input must cover `stop`.
 `start` and `stop` choose which times are computed, not how the inputs are read.
 A run over a window of longer time-varying inputs therefore needs no slicing: the inputs are passed whole with `start` and `stop` set.
 A call from `start = 4` reads `gain[4]` at its first step, and the output has `stop - start + 1` entries.
@@ -156,7 +158,10 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 ## [History and state](@id explanation-history-state)
 
 The `history` holds the values before `start`, oldest first.
-The recursion reads only the last ``L`` of them, and zeros stand for any that are missing.
+The recursion reads the last ``D`` of them, with ``D`` at least ``L`` and at least the [`depth`](@ref ComposableRecurrences.depth) of each part, and zeros stand for any that are missing.
+Without a history the run starts from zeros.
+Their strata are those of a strata × time input, or else those of one group of the first modifier whose groups hold more than one value.
+A `Depletion` whose flows move between named pools is such a modifier.
 For a single stratum a number is one value before `start`, so `history = 1.0` is `history = [1.0]`.
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
 
@@ -174,6 +179,43 @@ whole ≈ vcat(fit, forecast)
 
 The pool in the `State` carries the depletion over, so the forecast starts from the pool the fit left.
 A modifier parameter read from past outputs, [`Recent`](@ref ComposableRecurrences.Recent), deepens the window past ``L``, and the `State` keeps the deeper window.
+
+A run in chunks, each resumed from the state the one before returned, is the single run.
+For a run ``Y_{t_0:t_1}(h)`` from the history ``h`` over the times ``t_0`` to ``t_1``, and cuts ``t_0 \le a < b < t_1``,
+
+```math
+Y_{t_0:t_1}(h) = \big[\, Y_{t_0:a}(h),\ Y_{a+1:b}(\mathrm{state}_a),\ Y_{b+1:t_1}(\mathrm{state}_b) \,\big],
+```
+
+where ``\mathrm{state}_a`` is the state the chunk ending at ``a`` returns and the brackets join along time.
+This holds for the outputs, the pressure, the traces, the last state and their gradients, on host and device arrays.
+Each chunk reads its inputs at [absolute times](@ref explanation-time-base), so it takes the inputs of the single run and its own `stop`.
+An input for one chunk alone, such as the noise of one step, is a number or a `PerStratum` parameter.
+A call with `stop = start - 1` runs no step and returns the state it starts from, the first state of a stepwise loop.
+
+Between chunks, [`select(state, strata)`](@ref ComposableRecurrences.select) returns the state whose stratum ``i`` is stratum ``r_i`` = `strata[i]` of the one given:
+
+```math
+y'_{t,i} = y_{t,r_i}, \qquad s'_{i} = s_{r_i},
+```
+
+where ``y_t`` are the last outputs the state holds and ``s`` each modifier's state.
+A stratum may be dropped, repeated or moved.
+The strata of a [group](@ref ComposableRecurrences.blocks) share one state, so they are selected together, value by value.
+With `each = n`, `strata` names blocks of ``n`` consecutive strata.
+`vcat(state, more...)` joins states at the same time along the strata, so a selection can read from several.
+
+```@example operators
+using ComposableRecurrences: select
+pool = Depletion(PerStratum([50.0, 80.0, 60.0]))
+r = Recurrence(k; modifiers = (pool,))
+R = fill(1.6, 3, 20)
+first_part = r(R; history = ones(3, 3), stop = 12, record = Resume())
+kept = [3, 1]
+r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
+rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
+rest ≈ r(R; state = first_part.state)[kept, :]
+```
 
 ## [Seeding](@id explanation-seeding)
 
@@ -203,7 +245,8 @@ The two placements give the same run whenever the inputs over the seed times are
 
 A recurrence returns the run alone, from `start` to `stop`.
 With `include_history = true` it returns the seed followed by the run, which is the whole series a later operator should see.
-Each trace then has zero columns over the seed, so it shares the output's times.
+The pressure and each trace then have zero columns over the seed, so they share the output's times, and the returned state is unchanged.
+It needs `history`, not `state`.
 A view passed as the history is differentiable on every backend.
 
 ```@example operators
@@ -228,12 +271,15 @@ The seed is passed as history when the reports cover the run only, and joined in
 
 ## [Output number type](@id explanation-eltype)
 
-The buffer eltype promotes [`ComposableRecurrences.param_eltype`](@ref) of every input and field.
-`Float32` inputs give a `Float32` output, and dual numbers pass through any slot.
+The output's number type is the promotion of the number types of every input and field.
+So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
 With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
 A signed or `Bool` running total then has the eltype that `cumsum` gives.
 Otherwise it is the float type.
 A user coupling whose pressure is not an integer needs a float input.
+
+A call takes one of several loops, chosen from its kernel, coupling, modifiers and number of strata, and they add the same terms in different orders.
+A stratum computed alone and the same stratum computed among others therefore agree to rounding, a relative difference of about ``10^{-15}`` in `Float64`, and not bit for bit.
 
 ## [Time-series processes](@id explanation-time-series)
 

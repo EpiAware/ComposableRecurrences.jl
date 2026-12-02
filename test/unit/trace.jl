@@ -196,7 +196,7 @@ end
         yp, tr = r(Rx; history = hx, start = L + 1, record = CR.Trace())
         for ex in (
                 CR.Threaded(; min_work = 0, ntasks = 3),
-                CR.Device(KernelAbstractions.CPU()),
+                CR.Parallel(KernelAbstractions.CPU()),
             )
             yt, trt = with(CR.EXECUTOR => ex) do
                 r(Rx; history = hx, start = L + 1, record = CR.Trace())

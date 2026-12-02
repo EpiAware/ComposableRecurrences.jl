@@ -433,7 +433,7 @@
     function test_adjoint_case(name, backend, case; kwargs...)
         label, op, args = case
         scenario_testset(name, label) do
-            CR.test_adjoint(backend, op, CR.Run(), args...; kwargs...)
+            CR.test_adjoint(backend, op, args...; kwargs...)
         end
         return nothing
     end
@@ -996,7 +996,7 @@ end
                 :enzyme_reverse => AutoEnzyme(),
             )
         @testset "$(typeof(op).name.name) $(nameof(typeof(backend)))" begin
-            CR.test_adjoint(backend, op, CR.Run(), xs...)
+            CR.test_adjoint(backend, op, xs...)
         end
     end
 end

@@ -1,6 +1,6 @@
 # [Modifiers](@id explanation-modifiers)
 
-This page describes each built-in [modifier](@ref overview-modifiers), the depletion forms, and how the order, state and scope of modifiers set what a step computes.
+This page describes each built-in [modifier](@ref overview-modifiers), the depletion forms and pools, and how the order, state and scope of modifiers set what a step computes.
 The [API overview](@ref api-overview) defines the terms used.
 
 ```@example modifiers
@@ -29,7 +29,28 @@ total(depleted)
 - [`Transform(f, θ)`](@ref ComposableRecurrences.Transform) maps each value through ``f(v, \theta)``, such as `Transform(+, b)` or `Transform(clamp, lo, hi)`.
 
 Each modifier here has its own [hand-written gradient](@ref adjoint-routing).
-A `Transform` has one when `f` holds no numbers of its own: from `f`'s [local rule](@ref extending-local-rules) when it has one, or else from a local forward-mode derivative.
+A `Transform` has one when `f` holds no numbers of its own: from `f`'s [closed-form derivative](@ref extending-map-derivatives) when it has one, or else from a local forward-mode derivative.
+The gradient of `Transform(clamp, lo, hi)` goes to the active bound, or to the value when neither bound is active.
+A plain number `γ` in `Transform(*, γ)` is fixed and has no gradient.
+
+## [Movement from a kernel](@id explanation-redistribute-kernel)
+
+A `Redistribute(K, ε)` holds its movement as the kernel ``K`` and the origin intensity ``\varepsilon``, and reads the matrix ``M`` from them.
+A step costs one product with ``K``, and no matrix is stored per time.
+An intensity `ε` of one value or a vector over origins gives one matrix, and an origins × time matrix gives an `S × S × T` movement.
+An intensity `PerStratum(ε)` or `TimeVarying(PerStratum(E))` is read as the vector or the matrix it holds.
+Any other [parameter](@ref ComposableRecurrences.param) is read at each step as ``\varepsilon_{t,q}``.
+
+The diagonal of ``M`` is ``M_{qq} = 1 - \varepsilon_q \sum_{p \ne q} K_{pq}`` whatever the diagonal of ``K``, so the derivative in ``K`` includes that column sum:
+
+```math
+\frac{\partial M_{pq}}{\partial K_{pq}} = \varepsilon_q, \qquad
+\frac{\partial M_{qq}}{\partial K_{pq}} = -\varepsilon_q, \qquad p \ne q.
+```
+
+A movement written as ``M_{qq} = 1 - \varepsilon_q``, for a kernel whose columns are taken to sum to one, has the same values on such kernels.
+Its gradient in ``K`` differs by a constant down each column.
+The two agree once ``K`` is built so that its columns sum to one, for example by a softmax over each column.
 
 ## [Depletion forms](@id explanation-depletion-forms)
 
@@ -56,6 +77,34 @@ total(floored)
   With `Truncate()` or `Truncate(κ)` a flow is a count, capped by what remains.
   With `Split()` a flow from a tuple of pools, `(:a, :b) => to`, is one count split between them.
 - The docstring of each form gives its formula, and [A depletion form](@ref extending-form) shows how to write a new one.
+
+## [Pools, draws and flows](@id explanation-depletion-pools)
+
+A [`Depletion`](@ref ComposableRecurrences.Depletion) holds pools for each group of strata, and its parts act on the step's value and the pools in the order given.
+Its docstring gives the formula of a draw from one pool, from several pools and into a pool.
+
+- A draw from several pools takes from their weighted sum ``P``; when ``P \le 0`` it takes from the first pool `weights` names alone.
+- A draw into a pool (`into`) fills it up to the capacity ``N_t``, as admissions fill beds.
+  Its form is `Truncate()` or `Truncate(κ)`, and its capacity is not negative.
+- What a draw leaves of the value it takes, ``u = v - v'``, goes nowhere by default.
+  With `overflow = :stratum` it goes to the group's second value, ``v'_2 = v_2 + u``.
+  With `overflow = :queue` it goes to a queue held after the pools in the state, and joins the draw's value at the next step.
+- Each draw takes the value the parts before it pass on.
+- Flows act on the pools where they stand among the parts, as when patients leave before the step's admissions.
+  Hazard and share flows given one after another act together, then each count flow acts in the order given.
+  A count flow from `0` brings its demand in from outside.
+
+One pool, with draws that leave nothing over, is a pointwise step whose state is the pool.
+Any other `Depletion` is [blockwise](@ref ComposableRecurrences.blocks).
+Each group has one value, or two with `overflow = :stratum`, and value ``(j - 1) G + g`` is value ``j`` of group ``g`` for ``G`` groups.
+The state holds pool 1 of every group, then pool 2, and so on, then the queue.
+A `Depletion` covers every stratum, so a stratum without a cap takes an infinite `N`.
+With `overflow = :stratum` group ``g`` overflows into stratum ``G + g``, so another pairing permutes the strata.
+Groups that share one overflow stratum take a `Redistribute` after the `Depletion`, with ``\varepsilon = 1`` on the other overflow strata and `K` sending each to the shared one.
+
+Without a draw the pools are the step's values, pool by pool, so value ``(i - 1) G + g`` is pool ``i`` of group ``g``.
+On a [`Recurrence`](@ref) with kernel `[1.0]` the core carries the previous step's pools forward, and the `Depletion` applies the step's flows, ``v' = \Phi_t(v)``.
+The state then holds what flowed into each pool at the step, where a negative count adds nothing.
 
 ## [Order](@id explanation-modifier-order)
 
@@ -92,6 +141,7 @@ round.(cap_last(gain; history = seed)[end-2:end]; digits = 2)
 ```
 
 Imported infections have the same choice: through `add` they are drawn from the pool, and through a [`Transform(+, b)`](@ref ComposableRecurrences.Transform) after a `Depletion` they do not deplete it.
+A `Transform(*, γ)` first in the tuple scales the `add` input with the kernel's value, so the scale acts on both before an `Allocate` or a draw.
 
 ```jldoctest
 using ComposableRecurrences
@@ -138,9 +188,7 @@ The scope sets how much the step can do, and how well it runs under [`Threaded`]
 | [`Allocate`](@ref ComposableRecurrences.Allocate) | one group of strata, or every stratum with `imports` | nothing, or the import pattern after the spilled values | after what it rescales |
 | [`Transform`](@ref ComposableRecurrences.Transform) | one stratum | nothing | where the map applies |
 
-With `overflow = :stratum` a `Depletion` also reads a second stratum.
-Without a draw it reads one group of pools held in the stratum, and its state holds what flowed into each pool.
-It then sits on a kernel of `[1.0]`, which carries the pools forward.
+[Pools, draws and flows](@ref explanation-depletion-pools) gives the strata and state of a `Depletion` with several pools, an overflow or no draw.
 A `Transform(+, b)` after an `Allocate` adds to its totals, and a spill whose pattern reads the values before the `Allocate` goes in its `spill`.
 A `Transform(+, b)` goes where the addition should enter, and a `Transform(clamp, lo, hi)` after what it bounds.
 
@@ -176,6 +224,7 @@ round.(y; digits = 3)
 Its trace is its state after each step.
 With `trace_imports = Val(true)` it also holds `imports`, the part of each stratum's value the import term placed, and names its rows ([`trace_rows`](@ref ComposableRecurrences.trace_rows)): `spilled`, `pattern` and `imports`.
 The imports cost a little more to record, so they are built only when asked for.
+The keyword `trace_imports` takes a `Val`, not a `Bool`, so the choice is part of the type even when the model is built inside a gradient.
 Named in the modifiers, it is read by name:
 
 ```jldoctest
@@ -207,6 +256,10 @@ The pattern places ``r_p`` of them and, while the pattern sums to less than ``\e
 \text{imports}_i = \phi_{t,p} T_{t,p} \Big(\frac{h_i}{\sigma^h_p}
     + (1 - r_p) \frac{u_i}{\sigma^u_p}\Big), \quad i \in G_p .
 ```
+
+Below ``\epsilon`` the pattern places the share ``\phi_{t,p} r_p`` of the total, so the split changes continuously.
+A group whose pattern sums to zero takes all of its total by ``u``.
+An `Allocate` is meant for non-negative values: a group sum at or below zero is floored to ``\epsilon``.
 
 ## [Choosing a modifier](@id explanation-choosing-modifier)
 

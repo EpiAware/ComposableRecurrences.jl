@@ -11,7 +11,7 @@ Each operator call is differentiated in one of two ways.
 - The rule is a reverse pass written for the operator, which the [Mooncake](@ref extension-mooncake) and [Enzyme](@ref extension-enzyme) extensions register.
 - Under plain AD the backend differentiates the operator's forward loop.
 
-A call takes the rule when [`uses_adjoint(op, Run())`](@ref ComposableRecurrences.uses_adjoint) is `true` and every float it holds is a `Float16`, `Float32` or `Float64`.
+A call takes the rule when each of its components takes it, as in the table below, and every float it holds is a `Float16`, `Float32` or `Float64`.
 These floats may sit in an `Array`, a view or reshape of one, a sparse matrix or a `Diagonal`.
 Dual numbers, tracked values, `BigFloat`, abstractly typed fields and other array types take plain AD.
 The choice depends only on these types.
@@ -42,7 +42,8 @@ A user-written coupling, modifier or depletion form takes the rule in one of two
 | modifier or depletion form written as a pure [`step`](@ref ComposableRecurrences.step) | always, by its [local derivative](@ref adjoint-local-step) or its [`step_pullback`](@ref ComposableRecurrences.step_pullback) |
 | coupling or modifier written with [`forward!`](@ref ComposableRecurrences.forward!) | with a `pullback!`, or declared [`islinear`](@ref ComposableRecurrences.islinear); otherwise plain AD |
 
-`uses_adjoint` finds a component's `pullback!` from its methods, so writing the method is enough.
+The package finds a component's `pullback!` from its methods, so writing the method is enough.
+[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) gives the routes a recurrence can take, with the gradient time of each.
 A component declared linear runs as the matrix its `forward!` gives, built once per call outside the rule.
 A modifier that sets its starting state with `forward!` for [`Init()`](@ref ComposableRecurrences.Init) needs a `pullback!` for it too.
 A [`Derived`](@ref ComposableRecurrences.Derived) parameter or kernel whose map holds floats sends the operator to plain AD, as no pullback reaches those floats.
@@ -83,7 +84,7 @@ Wrap an array in [`PerStratum`](@ref) or [`TimeVarying`](@ref) to make it a para
 The dual numbers compare by value only, as plain floats do.
 So at a tie, such as `x > 0 ? y / x : zero(x)` at `x = 0`, the derivative is that of the branch the step takes.
 A backend's own rule for a function with a kink can pick the other side, as for `abs` at zero and, on Mooncake, `clamp` at a bound.
-The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose map has no [local rule](@ref extending-local-rules).
+The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose map has no [closed-form derivative](@ref extending-map-derivatives).
 
 ## [Backends](@id adjoint-backends)
 
