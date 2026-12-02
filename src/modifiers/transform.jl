@@ -1,62 +1,24 @@
 @doc raw"""
-A modifier that maps each stratum's value through a function `f`, with
-optional parameters `θ`.
-
-At time ``t``, for each [stratum](@ref PerStratum) ``i``,
+A modifier that maps each [stratum](@ref PerStratum)'s value through a
+function `f`:
 
 ```math
-v'_i = f(v_i, \theta_{t,i}), \qquad s'_i = s_i,
+v'_i = f(v_i, \theta_{t,i}),
 ```
 
-where ``v_i`` is the stratum's value when the modifier is reached (after
-the modifiers before it in the tuple), ``v'_i`` its value after, and
-``s_i`` the unused state.
-``\theta_{t,i}`` is the [parameter](@ref ComposableRecurrences.param)
-`θ` read at stratum ``i`` and time ``t``.
-A tuple or NamedTuple of these is read entry by entry, so `f` receives a
-tuple or NamedTuple of scalars.
-Without `θ` the map is ``v'_i = f(v_i)``.
-
-The reverse pass, for output cotangent ``\bar v'_i``, is
-
-```math
-\bar v_i = \frac{\partial f}{\partial v}(v_i, \theta_{t,i})\, \bar v'_i,
-\qquad
-\bar\theta_{t,i} \mathrel{+}=
-    \frac{\partial f}{\partial \theta}(v_i, \theta_{t,i})\, \bar v'_i,
-```
-
-with the partial derivatives from the map's local rule, a
-[`ComposableRecurrences.pullback!`](@ref) method for `f` in the
-[`ComposableRecurrences.Local`](@ref) role, when it has one, or else from a
-local forward-mode derivative of `f`.
-The local rule receives the step's output ``y = f(v, \theta)`` from the
-forward pass, so a derivative written in terms of the value need not
-recompute it.
-Values captured by `f` (a closure, or a callable struct with float fields)
-are not in ``\theta``, so the AD backend differentiates the
-[`Recurrence`](@ref) holding such a map.
-
-Three maps have a spelling of their own.
-`Transform(+, b)` adds ``b_{t,i}`` where it sits in the tuple.
-After a [`ComposableRecurrences.Depletion`](@ref), the added values are
-neither scaled by nor drawn from the pool.
-Alone, `Transform(+, TimeVarying(PerStratum(B)))` gives the values of
-passing `B` as `add`.
-`Transform(clamp, lo, hi)` bounds each value to
-``[\ell_{t,i}, u_{t,i}]``, the parameters `lo` and `hi`, with
-``\ell_{t,i} \le u_{t,i}``.
-Its derivative sends the cotangent to the active bound, or to ``v_i`` when
-neither is.
-`Transform(*, γ)` scales each value by ``\gamma_{t,i}``.
-First in the modifiers, it scales the `add` values with the kernel's, so
-the gain acts on both before an [`ComposableRecurrences.Allocate`](@ref) or
-a draw.
-A `γ` that is a plain number has no cotangent.
-
-It acts on a [`Recurrence`](@ref) and is a pure
-[step](@ref ComposableRecurrences.step), so pointwise.
-Its rule takes the map's local rule or the local forward-mode derivative.
+where ``v_i`` is stratum ``i``'s value when the modifier is reached,
+``v'_i`` its value after and ``\theta_{t,i}`` the
+[parameter](@ref ComposableRecurrences.param) `θ` read at stratum ``i`` and
+time ``t``.
+A tuple or NamedTuple of parameters is read entry by entry, and without `θ`
+the map is ``f(v_i)``.
+`Transform(+, b)` adds, `Transform(*, γ)` scales and
+`Transform(clamp, lo, hi)` bounds; [Order](@ref explanation-modifier-order)
+says where each goes.
+The reverse pass takes the map's [local rule](@ref extending-local-rules)
+when it has one, else a local forward-mode derivative of `f`.
+Values captured by `f` are not in ``\theta``, so the AD backend
+differentiates the [`Recurrence`](@ref) holding such a map.
 
 # Arguments
 - `f`: the map, called as `f(v)` or `f(v, θ)`.
@@ -84,31 +46,6 @@ round.(y; digits = 3)
  0.92
  0.945
  0.961
-```
-
-Each partial derivative of `G` contains `G` itself, so a local rule for it
-can read the output:
-
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-struct NBPGF end
-(::NBPGF)(s, θ) = (θ.p / (1 - (1 - θ.p) * s))^θ.r
-function CR.pullback!(grads, ::NBPGF, ::CR.Local, y, s, θ)
-    D = 1 - (1 - θ.p) * s
-    return y * θ.r * (1 - θ.p) / D,
-        (; r = y * log(θ.p / D), p = y * θ.r * (1 - s) / (θ.p * D))
-end
-q = CR.Transform(NBPGF(), (; r = 0.5, p = 0.4))
-y = Recurrence([1.0]; modifiers = (q,))(; history = [0.0], stop = 3)
-round.(y; digits = 3)
-
-# output
-
-3-element Vector{Float64}:
- 0.632
- 0.803
- 0.879
 ```
 """
 struct Transform{F, P}
