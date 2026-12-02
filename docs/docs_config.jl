@@ -184,7 +184,7 @@ const INDEX_REWRITES = Pair{String, String}[
         "](@ref getting-started)",
     "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/performance/summary/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/performance/)" =>
         "](@ref performance-summary)",
     "](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview)" =>
         "](@ref extensions-overview)",
@@ -287,7 +287,7 @@ const PACKAGE_TUTORIALS = [
 # Spliced in after "Benchmarks" and before "Development", in list order.
 const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
-    "Performance summary" => "performance/summary.md",
+    "Performance" => "performance/index.md",
     "Fitting" => [
         "Conjugate estimation of the reproduction number" =>
             "getting-started/tutorials/conjugate-reproduction-number.md",
