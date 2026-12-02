@@ -85,7 +85,7 @@ end
     rng = Xoshiro(3)
     c = Convolution(rand(rng, 5); method = CR.FFTMethod())
     args = (rand(rng, 40), true, nothing, rand(rng, 3), 2, nothing)
-    CR.test_adjoint(AutoEnzyme(), c, CR.Run(), args...; rtol = 1.0e-7, atol = 1.0e-7)
+    CR.test_adjoint(AutoEnzyme(), c, args...; rtol = 1.0e-7, atol = 1.0e-7)
 end
 
 @testitem "FFT convolution gradients: Mooncake reverse" tags = [:ad, :mooncake, :mooncake_reverse] setup = [FFTAD] begin
@@ -95,11 +95,11 @@ end
     rng = Xoshiro(3)
     c = Convolution(PerStratum(rand(rng, 2, 5)); method = CR.FFTMethod())
     args = (rand(rng, 2, 40), true, nothing, rand(rng, 2, 3), 2, nothing)
-    CR.test_adjoint(AutoMooncake(; config = nothing), c, CR.Run(), args...)
+    CR.test_adjoint(AutoMooncake(; config = nothing), c, args...)
     # A kernel longer than the series and its history.
     c = Convolution(rand(rng, 60); method = CR.FFTMethod())
     args = (rand(rng, 20), true, nothing, rand(rng, 3), 1, nothing)
-    CR.test_adjoint(AutoMooncake(; config = nothing), c, CR.Run(), args...)
+    CR.test_adjoint(AutoMooncake(; config = nothing), c, args...)
 end
 
 @testitem "FFT convolution gradients with FFTA loaded: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse] setup = [FFTAD] begin

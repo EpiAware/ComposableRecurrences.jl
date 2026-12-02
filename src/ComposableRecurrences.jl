@@ -36,9 +36,12 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | strata | `PerStratum(x)`, `Pairwise(x)` |
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
+| shared across strata | `Gather(p, rows)` |
+| batches of strata | `Batched(K)`, an `S × h × B` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
 | seed and resume | `history =`, `state =` |
+| reorder, repeat or drop strata | `select(state, strata)` |
 | modifiers | `Depletion`, `Redistribute`, `Allocate`, `Transform` |
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
 | filling a pool | `Depletion(C, Truncate(; into = :O); pools)` |
@@ -103,12 +106,13 @@ export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Allocate, Transform, Hazard, Floor, Truncate,
     Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
-    Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
-    Parallel, Device, EXECUTOR, param, add_param!, Direct, FFTMethod,
+    blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
+    Parallel, EXECUTOR, param, add_param!, Direct, FFTMethod,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
-    growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes
+    growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
+    State, Secondary, test_adjoint, select, Batched
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -167,10 +171,14 @@ include("depletion/pool.jl")
 # operators: `Recurrence` and `Convolution`, their loops and reverse passes.
 # The recurrence operator and its buffer loop.
 include("operators/recurrence.jl")
+# Strata of a state or of a parameter: reorder, repeat or drop them.
+include("operators/select.jl")
 # A call with its trace, built from the records after the run.
 include("operators/trace_run.jl")
 # The analytic reverse pass of the recurrence.
 include("operators/recurrence_adjoint.jl")
+# One coupling within each batch of strata, and a history with a batch axis.
+include("couplings/batched.jl")
 # The convolution operator and its reverse pass.
 include("operators/convolution.jl")
 # The transpose of a convolution, a sum that reads the series forward.
@@ -197,6 +205,8 @@ include("kernels/weights.jl")
 include("kernels/walk.jl")
 # Operators whose kernel is computed from coefficients, and `kernel_weights`.
 include("kernels/computed.jl")
+# A kernel shared by strata, read at each stratum's row of a smaller one.
+include("kernels/gathered.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")

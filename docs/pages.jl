@@ -48,6 +48,7 @@ pages = [
             "Clinical outcomes" => "getting-started/tutorials/clinical-outcomes.md",
             "Time-varying delays and kernels" => "getting-started/tutorials/time-varying-delays.md",
             "Occupancy and capacity" => "getting-started/tutorials/occupancy.md",
+            "Nowcasting" => "getting-started/tutorials/nowcasting.md",
         ],
         "Forecasting and fitting" => [
             "Forecasting" => "getting-started/tutorials/forecasting.md",

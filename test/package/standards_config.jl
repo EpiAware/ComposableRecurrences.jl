@@ -9,8 +9,6 @@ const MATHS_ALLOW = (
     # Roles are singleton tags; each operator or modifier docstring states
     # what it computes in that role.
     :Run, :Step, :Init, :Pressure,
-    # The earlier name of `Parallel`, whose docstring states what it runs.
-    :Device,
 )
 
 # Public names still missing a ```math block or a runnable example, marked
@@ -88,6 +86,7 @@ const MATHS_FIRST_PAGES = (
     "docs/src/getting-started/tutorials/forecasting.jl",
     "docs/src/getting-started/tutorials/imported-cases.jl",
     "docs/src/getting-started/tutorials/latent-processes.jl",
+    "docs/src/getting-started/tutorials/nowcasting.jl",
     "docs/src/getting-started/tutorials/occupancy.jl",
     "docs/src/getting-started/tutorials/renewal-then-delay.jl",
     "docs/src/getting-started/tutorials/reproduction-number.jl",

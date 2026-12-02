@@ -13,7 +13,6 @@
 # ## Packages used
 
 using ComposableRecurrences
-using ComposableRecurrences: Transform
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 using ForwardDiff
 using LinearAlgebra
@@ -198,10 +197,10 @@ plot_mean_cases(1:60, traced...; xlabel = "Day", legend = "Traced share")
 #
 # where ``G`` is the probability generating function of the offspring distribution.
 # The recurrence has the kernel `[1.0]` and no gain, so the value that enters the modifiers is ``q_{n-1}``.
-# Its one modifier is a [`Transform`](@ref ComposableRecurrences.Transform) that applies ``G`` with parameters ``\theta = (R, \kappa)``.
+# Its one modifier applies ``G`` with parameters ``R`` and ``\kappa``.
 # Here ``R = 1.5``, and the history is ``q_0 = 0``.
 #
-# ``G`` is written as a callable struct, so it can carry its partial derivatives in ``s`` and in ``\theta`` as a local rule: a [`pullback!`](@ref ComposableRecurrences.pullback!) method in the [`Local`](@ref ComposableRecurrences.Local) role.
+# The modifier is written as a pure [`step`](@ref ComposableRecurrences.step), so it can carry its partial derivatives in ``s``, ``R`` and ``\kappa`` as a [`step_pullback`](@ref ComposableRecurrences.step_pullback).
 # With ``u = 1 + R (1 - s) / \kappa``, they are
 #
 # ```math
@@ -211,23 +210,29 @@ plot_mean_cases(1:60, traced...; xlabel = "Day", legend = "Traced share")
 # ```
 #
 # The reverse pass of a gradient evaluates these closed forms in place of ``G`` on dual numbers.
-# Each partial derivative contains ``G``, so the rule takes the output ``y = G(s)`` of the step as an argument, and the reverse pass passes the value from the forward pass.
+# Each partial derivative contains ``G``, so the `step_pullback` computes ``G`` once and reuses it.
+# The step receives ``s`` as `q`, and `step_pullback` returns the cotangents of `q`, the state and the parameters, each a partial derivative times the cotangent ``\bar y`` of the output.
 
-struct OffspringPGF end
-(::OffspringPGF)(s, θ) = (1 + θ.R / θ.κ * (1 - s))^(-θ.κ)
-function ComposableRecurrences.pullback!(
-        grads, ::OffspringPGF, ::ComposableRecurrences.Local, y, s, θ
-    )
-    u = 1 + θ.R / θ.κ * (1 - s)
-    ∂R = -(1 - s) * y / u
-    ∂κ = y * (θ.R * (1 - s) / (θ.κ * u) - log(u))
-    return θ.R * y / u, (; R = ∂R, κ = ∂κ)
+struct OffspringPGF{R, K}
+    R::R
+    κ::K
+end
+ComposableRecurrences.isstateless(::OffspringPGF) = true
+function ComposableRecurrences.step(::OffspringPGF, θ, q, s)
+    return (1 + θ.R / θ.κ * (1 - q))^(-θ.κ), s
+end
+function ComposableRecurrences.step_pullback(::OffspringPGF, θ, q, s, ȳ, s̄)
+    u = 1 + θ.R / θ.κ * (1 - q)
+    y = u^(-θ.κ)
+    ∂R = -(1 - q) * y / u
+    ∂κ = y * (θ.R * (1 - q) / (θ.κ * u) - log(u))
+    return θ.R * y / u * ȳ, s̄, (; R = ∂R * ȳ, κ = ∂κ * ȳ)
 end
 
 ## The probability of extinction by each of generations 1 to `n`, for
 ## offspring parameters `θ = (; R, κ)`.
 function extinction(θ, n)
-    m = Transform(OffspringPGF(), θ)
+    m = OffspringPGF(θ.R, θ.κ)
     return Recurrence([1.0]; modifiers = (m,))(; history = [0.0], stop = n)
 end
 
@@ -275,5 +280,5 @@ performance_plot("transform")
 #
 # ## Learning more
 #
-# - [Local rules for maps](@ref extending-local-rules) describes the `Local` role that the rule of `OffspringPGF` uses.
+# - [Closed-form derivatives of maps](@ref extending-map-derivatives) describes the `step_pullback` that `OffspringPGF` uses.
 # - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) models isolation that starts on a set day.
