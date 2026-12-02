@@ -22,9 +22,15 @@ struct _Routes{C <: Tuple, G <: Tuple}
         # Only a kernel takes `Primary()` indexing.
         _check_times(:coupling, couplings, nothing)
         foreach(_check_route_kernel, kernels)
-        return new{C, G}(couplings, kernels)
+        stored = map(_route_coupling, couplings)
+        return new{typeof(stored), G}(stored, kernels)
     end
 end
+
+# A route's coupling is stored as given, but for a device sparse matrix,
+# which the GPUArrays extension stores in the form its loop reads, as it
+# does a recurrence's coupling.
+_route_coupling(C) = C
 
 function Pairwise(route::Pair, routes::Pair...)
     rs = (route, routes...)

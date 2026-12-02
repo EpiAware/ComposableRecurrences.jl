@@ -3723,6 +3723,9 @@ function backend_plain_scenarios()
     )
 end
 
+# The scenarios as operator calls, for checks that run across the registry.
+include("calls.jl")
+
 # The benchmark matrix cases at realistic sizes (see benchmark/matrix.jl).
 include("matrix_cases.jl")
 

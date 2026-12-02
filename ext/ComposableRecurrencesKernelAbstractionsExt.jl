@@ -1,13 +1,15 @@
 module ComposableRecurrencesKernelAbstractionsExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate,
-    Convolution, Depletion, Derived, Flow, Pairwise, Parallel, PerStratum,
+    Convolution, Depletion, Derived, Flow, Gather, Increments, Normalised,
+    Pairwise, Parallel, PerStratum,
     Recent, Recurrence, Redistribute, TimeVarying, Transform,
     _AllocateImports, _BoundRecent, _Columns, _DrawFrom, _DrawInto, _Flat,
     _InKernel, _RowAt, _Movement, _OldestFirstPairwise, _PIECEWISE_DEVICE,
     _Piecewise, _Ragged, _RouteBuffers, _RouteKernels, _Routes,
     _TransposedConvolution, Serial, _kernel_args, _Owned, _ArrayStack,
-    _ScalarStack, Survival, _KernelWeights, _WalkScratch, _Pressure
+    _ScalarStack, Survival, _KernelWeights, _WalkScratch, _Pressure,
+    _ParamSlots
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
 using KernelAbstractions: @index, @kernel
@@ -48,7 +50,7 @@ const _Adapted = Union{
     Redistribute, Transform, Derived, Recurrence, _AllocateImports,
     _Movement, Convolution, Flow, _DrawFrom, _DrawInto, _Routes,
     _RouteKernels, _RouteBuffers, _TransposedConvolution, Recent, Survival,
-    _KernelWeights, _WalkScratch, _Pressure,
+    _KernelWeights, _WalkScratch, _Pressure, Gather, Increments, Normalised,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(map(f -> adapt(to, f), Tuple(getfields(x)))...)
@@ -73,6 +75,11 @@ _launch_row(row::Base.RefValue{Int}) = _RowAt(row[])
 Adapt.adapt_structure(to, x::_Owned) = _Owned(adapt(to, x.x))
 Adapt.adapt_structure(to, x::_ArrayStack) = _ArrayStack(adapt(to, x.a))
 Adapt.adapt_structure(to, x::_ScalarStack) = _ScalarStack(adapt(to, x.v))
+# A gain or add given as a parameter: its cotangent slots and the parameter
+# they are read through.
+function Adapt.adapt_structure(to, s::_ParamSlots)
+    return _ParamSlots(adapt(to, s.slots), adapt(to, s.x))
+end
 
 # A ragged kernel moves its offsets with its values, rebuilt without the
 # host check, as a kernel launch adapts it.
