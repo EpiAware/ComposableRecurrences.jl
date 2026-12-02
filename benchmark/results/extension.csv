@@ -1,32 +1,32 @@
 model,route,target,size,min_us,median_us,allocs,relerr,revision,julia,cpu,load
-hazard depletion,built-in rule,primal,T200_L20_S1,9.17,9.58,13,,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.28
-hazard depletion,user step_pullback,primal,T200_L20_S1,8.84,9.46,13,,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.28
-hazard depletion,user step only,primal,T200_L20_S1,8.85,9.25,13,,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.28
-hazard depletion,hand loop,primal,T200_L20_S1,12.68,13.25,13,,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.28
-hazard depletion,built-in rule,ForwardDiff,T200_L20_S1,517.83,577.12,360,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-hazard depletion,user step_pullback,ForwardDiff,T200_L20_S1,522.65,658.01,360,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-hazard depletion,user step only,ForwardDiff,T200_L20_S1,519.61,662.43,360,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-hazard depletion,plain AD,ForwardDiff,T200_L20_S1,521.90,670.88,360,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-hazard depletion,hand loop,ForwardDiff,T200_L20_S1,529.52,986.43,340,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-hazard depletion,built-in rule,Mooncake reverse,T200_L20_S1,25.61,27.01,44,1.393147166842688e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-hazard depletion,user step_pullback,Mooncake reverse,T200_L20_S1,25.12,26.57,44,9.951051191733483e-16,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-hazard depletion,user step only,Mooncake reverse,T200_L20_S1,25.94,27.31,44,1.0946156310906833e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-hazard depletion,plain AD,Mooncake reverse,T200_L20_S1,81.75,83.48,34,1.1941261430080182e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-hazard depletion,hand loop,Mooncake reverse,T200_L20_S1,103.36,111.25,83,2.3882522860160316e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-hazard depletion,hand loop with hand rule,Mooncake reverse,T200_L20_S1,31.59,33.16,36,1.9902102383466927e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-hazard depletion,built-in rule,Enzyme reverse,T200_L20_S1,18.48,20.22,40,1.2936366549253531e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
-hazard depletion,user step_pullback,Enzyme reverse,T200_L20_S1,18.03,19.50,40,9.951051191733483e-16,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
-hazard depletion,user step only,Enzyme reverse,T200_L20_S1,18.99,20.34,40,9.951051191733483e-16,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
-hazard depletion,plain AD,Enzyme reverse,T200_L20_S1,23.31,24.62,34,3.781399452858724e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
-hazard depletion,hand loop,Enzyme reverse,T200_L20_S1,31.88,33.03,28,2.5872733098507007e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
-saturation,user step_pullback,primal,T200_L20_S1,4.07,4.38,13,,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.28
-saturation,user step only,primal,T200_L20_S1,4.07,4.37,13,,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.28
-saturation,user step_pullback,ForwardDiff,T200_L20_S1,495.29,643.80,378,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-saturation,user step only,ForwardDiff,T200_L20_S1,509.45,657.70,378,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-saturation,plain AD,ForwardDiff,T200_L20_S1,504.52,654.08,378,0.0,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
-saturation,user step_pullback,Mooncake reverse,T200_L20_S1,20.67,22.69,104,1.592346912187138e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-saturation,user step only,Mooncake reverse,T200_L20_S1,21.62,23.49,104,1.2248822401439522e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-saturation,plain AD,Mooncake reverse,T200_L20_S1,87.96,132.88,97,9.799057921151618e-16,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.05
-saturation,user step_pullback,Enzyme reverse,T200_L20_S1,10.09,11.62,38,1.2248822401439522e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
-saturation,user step only,Enzyme reverse,T200_L20_S1,10.85,12.51,38,8.574175681007666e-16,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
-saturation,plain AD,Enzyme reverse,T200_L20_S1,17.48,18.70,35,1.3473704641583475e-15,03aff3c1,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,0.93
+hazard depletion,built-in rule,primal,T200_L20_S1,9.08,9.60,13,,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
+hazard depletion,user step_pullback,primal,T200_L20_S1,10.74,11.27,13,,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
+hazard depletion,user step only,primal,T200_L20_S1,8.79,9.08,13,,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
+hazard depletion,hand loop,primal,T200_L20_S1,12.67,13.17,13,,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
+hazard depletion,built-in rule,ForwardDiff,T200_L20_S1,515.03,619.13,360,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+hazard depletion,user step_pullback,ForwardDiff,T200_L20_S1,534.74,677.59,360,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+hazard depletion,user step only,ForwardDiff,T200_L20_S1,518.38,654.49,360,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+hazard depletion,plain AD,ForwardDiff,T200_L20_S1,527.27,676.63,360,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+hazard depletion,hand loop,ForwardDiff,T200_L20_S1,524.31,711.27,340,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+hazard depletion,built-in rule,Mooncake reverse,T200_L20_S1,25.62,27.46,44,1.393147166842688e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+hazard depletion,user step_pullback,Mooncake reverse,T200_L20_S1,24.90,26.62,44,9.951051191733483e-16,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+hazard depletion,user step only,Mooncake reverse,T200_L20_S1,25.54,26.92,44,1.0946156310906833e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+hazard depletion,plain AD,Mooncake reverse,T200_L20_S1,81.27,83.35,34,1.1941261430080182e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+hazard depletion,hand loop,Mooncake reverse,T200_L20_S1,103.36,109.58,83,2.3882522860160316e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+hazard depletion,hand loop with hand rule,Mooncake reverse,T200_L20_S1,31.61,32.91,36,1.9902102383466927e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+hazard depletion,built-in rule,Enzyme reverse,T200_L20_S1,18.45,19.91,40,1.2936366549253531e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
+hazard depletion,user step_pullback,Enzyme reverse,T200_L20_S1,18.11,19.52,40,9.951051191733483e-16,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
+hazard depletion,user step only,Enzyme reverse,T200_L20_S1,19.19,20.53,40,9.951051191733483e-16,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
+hazard depletion,plain AD,Enzyme reverse,T200_L20_S1,23.39,24.73,34,3.781399452858724e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
+hazard depletion,hand loop,Enzyme reverse,T200_L20_S1,31.48,32.89,28,2.5872733098507007e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
+saturation,user step_pullback,primal,T200_L20_S1,4.04,4.33,13,,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
+saturation,user step only,primal,T200_L20_S1,4.06,4.33,13,,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.12
+saturation,user step_pullback,ForwardDiff,T200_L20_S1,509.80,680.82,378,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+saturation,user step only,ForwardDiff,T200_L20_S1,505.55,682.72,378,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+saturation,plain AD,ForwardDiff,T200_L20_S1,511.83,651.27,378,0.0,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.08
+saturation,user step_pullback,Mooncake reverse,T200_L20_S1,21.17,23.03,104,1.592346912187138e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+saturation,user step only,Mooncake reverse,T200_L20_S1,22.18,24.14,104,1.2248822401439522e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+saturation,plain AD,Mooncake reverse,T200_L20_S1,83.43,89.04,97,9.799057921151618e-16,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.04
+saturation,user step_pullback,Enzyme reverse,T200_L20_S1,10.27,11.69,38,1.2248822401439522e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
+saturation,user step only,Enzyme reverse,T200_L20_S1,10.64,12.46,38,8.574175681007666e-16,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
+saturation,plain AD,Enzyme reverse,T200_L20_S1,18.22,19.49,35,1.3473704641583475e-15,880c6024,1.13.4,Intel(R) Xeon(R) Processor @ 2.10GHz,1.00
