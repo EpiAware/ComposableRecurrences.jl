@@ -83,6 +83,7 @@ pages = [
         "Modifiers" => "explanation/modifiers.md",
         "Adjoints and backends" => "explanation/adjoints-and-backends.md",
     ],
+    "References" => "references.md",
     "Development" => [
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",

@@ -86,7 +86,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence trace of a protected pool | works (3.7 s / 11.4 µs) | works (2.7 s / 87.6 µs) |
 | Recurrence trace of pointwise modifiers | works (5.3 s / 21.4 µs) | works (2.3 s / 97.2 µs) |
 | Recurrence default traces of user modifiers | works (6.6 s / 21.2 µs) | works (2.8 s / 40.7 µs) |
-| Recurrence user copy of the hazard depletion | works (4.8 s / 20.6 µs) | works (2.1 s / 13.8 µs) |
+| Recurrence user copy of the hazard depletion | works (6.0 s / 19.8 µs) | works (2.1 s / 12.9 µs) |
 | Recurrence user traces on groups and over the whole step | works (5.9 s / 52.0 µs) | works (2.3 s / 51.3 µs) |
 | Recurrence trace of a ward's flows | works (4.7 s / 67.5 µs) | works (3.1 s / 110.4 µs) |
 | Recurrence trace of a weekly budget with a queue | works (4.0 s / 42.5 µs) | error: CompilationError |
@@ -316,8 +316,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence trace of pointwise modifiers | reverse | cpu | 12 | works | 2.8e-14 | 2.3 | 97.2 | 81.0 |  |  |
 | registry | Recurrence default traces of user modifiers | forward | cpu | 12 | works | 6.3e-16 | 6.6 | 21.2 | 5.3 |  |  |
 | registry | Recurrence default traces of user modifiers | reverse | cpu | 12 | works | 1.7e-13 | 2.8 | 40.7 | 135.7 |  |  |
-| registry | Recurrence user copy of the hazard depletion | forward | cpu | 12 | works | 4.0e-16 | 4.8 | 20.6 | 3.7 |  |  |
-| registry | Recurrence user copy of the hazard depletion | reverse | cpu | 12 | works | 8.2e-15 | 2.1 | 13.8 | 126.5 |  |  |
+| registry | Recurrence user copy of the hazard depletion | forward | cpu | 12 | works | 5.8e-16 | 6.0 | 19.8 | 5.8 |  |  |
+| registry | Recurrence user copy of the hazard depletion | reverse | cpu | 12 | works | 9.5e-15 | 2.1 | 12.9 | 83.9 |  |  |
 | registry | Recurrence user traces on groups and over the whole step | forward | cpu | 12 | works | 2.2e-16 | 5.9 | 52.0 | 3.9 |  |  |
 | registry | Recurrence user traces on groups and over the whole step | reverse | cpu | 12 | works | 1.9e-14 | 2.3 | 51.3 | 74.6 |  |  |
 | registry | Recurrence trace of a ward's flows | forward | cpu | 12 | works | 3.9e-16 | 4.7 | 67.5 | 8.0 |  |  |

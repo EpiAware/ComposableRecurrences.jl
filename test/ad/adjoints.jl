@@ -1281,7 +1281,10 @@ end
         "Recurrence protected pool in Float32",
         "NoAdjoint Recurrence protected pool in Float32",
     )
-    scens = filter(s -> s.name in names, ADFixtures.scenarios(; precision = :single))
+    scens = filter(
+        s -> s.name in names,
+        ADFixtures.scenarios(; precision = :single, dynamic = true)
+    )
     @test length(scens) == length(names)
     backends = job_backends(
         :forwarddiff => AutoForwardDiff(),

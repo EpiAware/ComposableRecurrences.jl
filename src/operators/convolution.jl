@@ -174,24 +174,11 @@ non-finite input reaches every output its lags feed; the transform of
 [`ComposableRecurrences.contributions`](@ref) returns the terms of the sum
 over ``l`` before it is taken.
 
-A vector kernel is shared by every stratum, a [`PerStratum`](@ref) kernel is
-`S × L`, and a [`TimeVarying`](@ref) kernel is `L × T` or
-`TimeVarying(PerStratum(G))` with `G` `S × L × T`, all lag 0 first.
-A `TimeVarying` kernel's indexing sets which time its column belongs to:
-with [`ComposableRecurrences.Secondary`](@ref) (the default) column ``t``
-weights the inputs reaching output ``t``, as above; with
-[`ComposableRecurrences.Primary`](@ref) column ``\tau`` is the delay pmf of
-the input at time ``\tau``, which spreads forward through it, so the weight
-is ``k_{i,l}(t - l)`` and input mass is conserved up to the window's end.
-
-To weight lags from 1, as a renewal's infection pressure does, give the
-kernel's lags: `Convolution(g; lags = 1:length(g))` recomputes
-``\sum_{l=1}^{L} g_l\, y_{t-l}`` from the outputs ``y`` of a
-[`Recurrence`](@ref) with kernel ``g``.
-It is the kernel with zeros on the lags before the first, so its transpose
-and its [`ComposableRecurrences.contributions`](@ref) count lags from 0.
-A sum that reads the inputs forward from each time is the transpose
-`c'`, which [`transpose`](@ref Base.transpose(::Convolution)) sets out.
+A `TimeVarying` kernel with [`ComposableRecurrences.Primary`](@ref)
+indexing reads ``k_{i,l}(t - l)`` in place of ``k_{i,l}(t)``.
+With `lags = 1:length(g)` the weights sit on lags from 1, so that the
+convolution of the outputs ``y`` of a [`Recurrence`](@ref) with kernel ``g``
+is ``\sum_{l=1}^{L} g_l\, y_{t-l}``.
 
 Called as `c(x; gain = 1, add, history = nothing, start = 1, stop)`, the
 call covers the absolute times `start:stop`:

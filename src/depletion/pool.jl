@@ -59,18 +59,11 @@ Hazard and share [flows](@ref ComposableRecurrences.Flow) given one after
 another act together, then each count flow in the order given; a count
 flow from `0` brings its demand in from outside.
 
-A draw is a form, `Hazard()`, `Floor()`, `Truncate()`, `Truncate(κ)`
-or a [new type](@ref extending-form) with a `step(form, θ, v, s)` method,
-which draws from the first pool alone.
-A built-in form given `weights`, `into` or `overflow`, such as
-`Hazard(; weights = (S = 1, V = σ))` or `Truncate(; into = :O)`, is a draw
-with them.
-The draw's `Hazard()` takes its hazard from the value over the population,
-``v / N_t``; a `Hazard()` [flow](@ref ComposableRecurrences.Flow)'s demand
-is the rate itself.
-A form written as a pure [`ComposableRecurrences.step`](@ref), with the
-population as `θ.N`, takes the rule by its
-[local derivative](@ref adjoint-local-step).
+A draw is a form: [`ComposableRecurrences.Hazard`](@ref),
+[`ComposableRecurrences.Floor`](@ref),
+[`ComposableRecurrences.Truncate`](@ref) or a
+[new type](@ref extending-form) with a `step(form, θ, v, s)` method.
+A built-in form takes the keywords `weights`, `into` and `overflow` below.
 
 One pool, with draws that leave nothing over, is a pointwise step,
 `blocks` `(1, 1)`, whose state is the pool.
@@ -99,12 +92,6 @@ negative count adds nothing.
 [Depletion in practice](@ref explanation-depletion-examples) builds
 births and deaths, leaky protection, beds, allowances and a ward from
 these parts.
-A `Depletion` holds the fields `pools` (each pool's starting value,
-`nothing` for its default) and `pieces`: the draws, each with `N` and its
-pools named by position, and the flows given one after another as one
-tuple.
-Each part acts on the pools it shares with the others, and the `Depletion`
-runs them in order on each group's values, pools and queue.
 
 # Arguments
 - `N`: the population a draw reads, or the capacity a draw fills up to,

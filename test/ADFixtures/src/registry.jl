@@ -3457,14 +3457,51 @@ function unsupported_scenarios()
     ]
 end
 
-# Each scenario is reached through one dynamic call, so Enzyme compiles a
-# scenario once and reuses it across the operators a test runs, while the
-# scenario itself, from its parameter blocks on, is inferred.
-_dynamic(f) = θ -> Base.inferencebarrier(f)(θ)
+@doc raw"""
+    Dynamic(f)
+
+`f` reached through one dynamic call, so that Enzyme compiles a scenario
+once for every operator a test runs.
+For the tests only: a benchmark times `f` itself (see `direct_call`).
+"""
+struct Dynamic{F} <: Function
+    f::F
+end
+(d::Dynamic)(θ) = Base.inferencebarrier(d.f)(θ)
+
+@doc raw"""
+    has_barrier(f)
+
+Whether `f` is a `Dynamic` call, or holds one in a function, tuple or
+named tuple it holds.
+"""
+has_barrier(::Dynamic) = true
+function has_barrier(f::Function)
+    return any(i -> has_barrier(getfield(f, i)), 1:nfields(f))
+end
+has_barrier(t::Union{Tuple, NamedTuple}) = any(has_barrier, t)
+has_barrier(_) = false
+
+@doc raw"""
+    direct_call(f)
+
+`f`, for a benchmark to time, or an `ArgumentError` if `has_barrier(f)`:
+the dynamic call's run-time lookup, a microsecond or more, would be timed
+with it.
+"""
+function direct_call(f)
+    has_barrier(f) && throw(
+        ArgumentError(
+            "a benchmarked function is reached through a dynamic call: " *
+                "take it from `scenarios()` without `dynamic = true`"
+        )
+    )
+    return f
+end
 
 const _TWINS = Tuple{String, Any, Any, Bool}[
     (
-        prefix * entry[1], _dynamic(Base.Fix1(entry[2], wrap)), entry[3],
+        prefix * entry[1], Base.Fix1(entry[2], wrap), entry[3],
         eltype(entry[3]()) == Float32,
     )
         for (prefix, wrap, extra) in (
@@ -3642,7 +3679,32 @@ function exclusion_reason(name, backend)
         return "broken on this backend in the registry"
     name in get(backend_skip_scenarios(), backend, Set{String}()) &&
         return "skipped on this backend in the registry"
+    name in get(direct_compile_failures(), backend, Set{String}()) &&
+        return "this backend does not compile its direct call"
     return nothing
+end
+
+@doc raw"""
+    direct_compile_failures()
+
+Per-backend scenario names the benchmarks cannot time, because Enzyme
+does not compile the scenario's function called directly.
+On the tuple of series and its twin it stops Julia with a segmentation
+fault inside LLVM, which no `try` catches; on the bed capacity twin its
+compilation does not finish within three quarters of an hour.
+Reached through one dynamic call, as the tests reach them, the three
+compile, so the tests run them.
+"""
+function direct_compile_failures()
+    tuple = "Convolution of one series per stratum as a tuple"
+    return Dict(
+        "Enzyme reverse" => Set(
+            [
+                tuple, "NoAdjoint " * tuple,
+                "NoAdjoint Recurrence capacity, beds with overflow",
+            ]
+        ),
+    )
 end
 
 """
