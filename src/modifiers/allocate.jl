@@ -598,11 +598,13 @@ function pullback!(
     )
     return _imports_pullback!(_host_imports_back!, grads, m, v, s, t)
 end
-# On a device, through a method of `pullback!` on device arrays in the
-# GPUArrays extension, so the host method above holds no device code.
+
+# The device entry point, called from the GPUArrays extension's `pullback!`
+# method on device arrays, so the host method names no device code.
 function _device_imports_pullback!(grads, m, v, s, t)
     return _imports_pullback!(_device_imports_back!, grads, m, v, s, t)
 end
+
 # The step's pullback, with `groups_back!` the pass over the groups.
 function _imports_pullback!(groups_back!::F, grads, m, v, s, t) where {F}
     (; pattern, spill) = m.imports
@@ -620,6 +622,7 @@ function _imports_pullback!(groups_back!::F, grads, m, v, s, t) where {F}
     fill!(h̄, zero(eltype(h̄)))
     return nothing
 end
+
 function _host_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
     (; total, imports) = m
     for p in 1:_ngroups(m)
