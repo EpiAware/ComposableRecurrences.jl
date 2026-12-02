@@ -38,7 +38,6 @@ pages = [
         "Imported cases" => "getting-started/tutorials/imported-cases.md",
         "Clinical outcomes" => "getting-started/tutorials/clinical-outcomes.md",
         "Forecasting" => "getting-started/tutorials/forecasting.md",
-        "A particle filter and SMC² for a renewal model" => "getting-started/tutorials/particle-filter.md",
         "Reproduction number from a run" => "getting-started/tutorials/reproduction-number.md",
         "Latent processes driving the reproduction number" => "getting-started/tutorials/latent-processes.md",
         "Spatial models" => "getting-started/tutorials/spatial-strata.md",
@@ -69,6 +68,9 @@ pages = [
         "Performance over time" => "benchmarks/over-time.md",
         "AD comparison" =>
             "benchmarks/ad-comparison.md",
+    ],
+    "Fitting" => [
+        "Particle filtering of a renewal model with LowLevelParticleFilters.jl" => "getting-started/tutorials/particle-filter.md",
     ],
     "Performance summary" => "performance/summary.md",
     "How it works" => [

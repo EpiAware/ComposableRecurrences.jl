@@ -235,7 +235,7 @@ y, last_state = stepwise(r, R, start, 20)
 y ≈ r(R; history = ones(3, 3))
 ```
 
-[A particle filter and SMC² for a renewal model](@ref tutorial-particle-filter) builds a particle filter from resumed calls and `select`.
+[Particle filtering of a renewal model with LowLevelParticleFilters.jl](@ref tutorial-particle-filter) runs a particle filter on a recurrence, a particle at a time and with the particles as strata.
 
 ## [Seeding](@id explanation-seeding)
 

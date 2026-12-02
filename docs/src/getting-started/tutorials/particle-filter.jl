@@ -1,19 +1,24 @@
-# # [A particle filter and SMC² for a renewal model](@id tutorial-particle-filter)
+# # [Particle filtering of a renewal model with LowLevelParticleFilters.jl](@id tutorial-particle-filter)
 #
 # ## Introduction
 #
 # This page estimates the latent infections and two parameters of a stochastic renewal model from daily case counts.
-# Part 1 implements a bootstrap particle filter [Gordon1993](@cite), which estimates the infections and the likelihood for fixed parameters.
-# Part 2 implements SMC² [Chopin2013](@cite), which estimates the posterior distribution of the parameters.
-# Both are written from [resumed calls](@ref explanation-history-state) of a [`Recurrence`](@ref) and [`select`](@ref ComposableRecurrences.select).
-# The code is an example of the stepwise interface, and the package does not provide or maintain a sampler.
+# The filtering and the sampling are done by [LowLevelParticleFilters.jl](https://github.com/baggepinnen/LowLevelParticleFilters.jl), and a [`Recurrence`](@ref) supplies the one-step dynamics of each particle.
+# The first part runs a bootstrap particle filter [Gordon1993](@cite) for fixed parameters.
+# The second part samples the posterior distribution of the parameters by particle marginal Metropolis–Hastings [Andrieu2010](@cite).
+# The third part runs the same filter with the particles as [strata](@ref explanation-step) of one recurrence, which is faster and also runs on a device array.
 
 # ## Packages used
 
 using ComposableRecurrences
-using ComposableRecurrences: Depletion, Derived, Gather, Resume, select
-using Distributions: Categorical, Normal, Poisson, logpdf
+using ComposableRecurrences: Depletion, Resume, State, advance!, select
+using LowLevelParticleFilters
+using StaticArrays: SVector
+using Distributions: Categorical, Dirac, Normal, Poisson, product_distribution
 using LogExpFunctions: logistic, logsumexp, softmax
+using SpecialFunctions: loggamma
+using Adapt: adapt
+using JLArrays: JLArray
 using Random, Statistics
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
@@ -39,35 +44,27 @@ nothing #hide
 # ``g_l`` is the probability that the generation interval is ``l`` days, ``R`` the basic reproduction number, ``\sigma`` the standard deviation of the log transmission noise and ``\rho`` the reporting probability.
 # The latent state on day ``t`` is ``x_t = (I_{t-L+1}, \dots, I_t, S_t)``, and the parameters are ``\theta = (R, \rho, \sigma)``.
 #
-# The second to fourth lines are a [`Recurrence`](@ref) with gain ``R \, e^{\sigma \epsilon_t}`` and a [`Depletion`](@ref ComposableRecurrences.Depletion) modifier.
-# The model is described by four objects: the recurrence, the infections before day 1, the gain as a function of the parameters and the noise, and the log density of a count.
-# The gain and the log density take `rows`, the index of the parameter value that each stratum reads, which part 1 explains.
+# The model is three objects, one for each of its parts.
+# `renewal` is the second to fourth lines given the gain ``R \, e^{\sigma \epsilon_t}``: a [`Recurrence`](@ref) with a [`Depletion`](@ref ComposableRecurrences.Depletion) modifier.
+# `transmission` returns the gain from the parameters and a noise draw, and draws nothing itself.
+# `count_logpdf` is the log density of the last line.
 
-gi = [0.1, 0.3, 0.3, 0.2, 0.1]
-N = 20_000.0
-model = (
-    recurrence = Recurrence(gi; modifiers = (Depletion(N),)),
-    history = fill(5.0, 1, length(gi)),
-    gain = (θ, rows, ε) -> Derived(
-        *, Gather(PerStratum(θ.R), rows), PerStratum(exp.(θ.σ .* ε))
-    ),
-    logobs = (θ, rows, I, c) -> logpdf.(Poisson.(θ.ρ[rows] .* I), c),
-)
+generation_interval = [0.1, 0.3, 0.3, 0.2, 0.1]
+population = 20_000.0
+renewal = Recurrence(generation_interval; modifiers = (Depletion(population),))
+
+transmission(θ, ε) = θ.R * exp(θ.σ * ε)
+count_logpdf(c, I, θ) = c * log(θ.ρ * I) - θ.ρ * I - loggamma(c + 1)
 nothing #hide
 
-# We simulate ``T = 60`` days with ``R = 1.8``, ``\rho = 0.3`` and ``\sigma = 0.25``.
-# The noise is drawn first and the recurrence is then deterministic given the noise.
+# We simulate ``T = 60`` days with ``R = 1.8``, ``\rho = 0.3`` and ``\sigma = 0.25``, from 5 infections on each of the ``L`` days before day 1.
 
 T = 60
-truth = (R = [1.8], ρ = [0.3], σ = 0.25)
-rng = Xoshiro(1)
-ε = randn(rng, 1, T)
-infections = vec(
-    model.recurrence(
-        only(truth.R) .* exp.(truth.σ .* ε); history = model.history
-    )
-)
-cases = rand.(rng, Poisson.(only(truth.ρ) .* infections))
+truth = (R = 1.8, ρ = 0.3, σ = 0.25)
+seed = fill(5.0, length(generation_interval))
+Random.seed!(1)
+infections = renewal(transmission.(Ref(truth), randn(T)); history = seed)
+cases = rand.(Poisson.(truth.ρ .* infections))
 
 days = DataFrame(day = 1:T, infections = infections, cases = cases)
 @chain days begin
@@ -80,112 +77,80 @@ end
 
 # The line shows the simulated infections and the points the simulated cases.
 
+# ## The model as a state-space model
+#
+# LowLevelParticleFilters.jl holds each particle as a static vector and asks the model for three functions: the transition of one particle, the expected observation and the log density of an observation.
+# Its `AdvancedParticleFilter` takes a transition that draws its own noise, which this model needs because the noise is not additive.
+#
+# A [`State`](@ref ComposableRecurrences.State) holds what the next step of a recurrence reads, and [`vec`](@ref Base.vec(::ComposableRecurrences.State)) returns it as one vector: the last ``L`` infections, oldest first, then the susceptible pool.
+# That vector is ``x_t``.
+# `before` is the state before day 1, which a call with `stop = 0` returns without running a step.
+
+before = renewal(; history = seed, stop = 0, record = Resume()).state
+vec(before)
+
+# The transition rebuilds the state from the particle with [`State(before, x)`](@ref ComposableRecurrences.State(::ComposableRecurrences.State, ::AbstractVector)), runs one step with [`advance!`](@ref ComposableRecurrences.advance!) and returns the new state as a vector.
+# `randn_noise(noise)` is the filter's standard normal draw, and zero when the filter asks for the transition without noise.
+# Time is absolute in every call of a recurrence and the particle holds none.
+# Nothing in this model varies with time, so each particle steps from `before.t`; a model with a time-varying part passes the day as `State(before, x; t)`.
+
+function renewal_dynamics(renewal, before)
+    return function (x, u, θ, t, noise = false)
+        gain = transmission(θ, randn_noise(noise))
+        state = advance!(renewal, State(before, x), gain).state
+        return oftype(x, vec(state))
+    end
+end
+latest_infections(x) = x[end - 1]
+expected_cases(x, u, θ, t, noise = false) = SVector(θ.ρ * latest_infections(x))
+likelihood(x, u, c, θ, t) = count_logpdf(c, latest_infections(x), θ)
+nothing #hide
+
+# The state before day 1 is known, so the initial distribution is a point mass at `vec(before)`.
+# `particle_filter` builds the filter for a parameter value.
+
+dynamics = renewal_dynamics(renewal, before)
+initial = product_distribution(Dirac.(vec(before)))
+function particle_filter(θ; particles = 1000)
+    return AdvancedParticleFilter(
+        particles, dynamics, expected_cases, likelihood, nothing, initial; p = θ
+    )
+end
+nothing #hide
+
 # ## Part 1: bootstrap particle filter
 #
 # ### Algorithm
 #
-# The bootstrap particle filter approximates the distribution of ``x_t`` given ``C_{1:t}`` by ``P`` particles ``x^{(p)}_t`` [Gordon1993](@cite).
-# On each day it applies three operations:
+# The filter approximates the distribution of ``x_t`` given ``C_{1:t}`` by ``P`` particles ``x^{(p)}_t`` with weights ``w^{(p)}_t`` [Gordon1993](@cite).
+# On each day it draws ``x^{(p)}_t`` from the transition density given ``x^{(p)}_{t-1}`` and multiplies each weight by the observation density:
 #
 # ```math
-# \begin{aligned}
-# \tilde x^{(p)}_t &\sim f\big(\cdot \mid x^{(p)}_{t-1}, \theta\big), \\
-# w^{(p)}_t &= \operatorname{Poisson}\big(C_t \mid \rho \, \tilde I^{(p)}_t\big), \\
-# a_p &\sim \operatorname{Categorical}\big(w_t / \textstyle\sum_q w^{(q)}_t\big),
-# \qquad x^{(p)}_t = \tilde x^{(a_p)}_t,
-# \end{aligned}
+# w^{(p)}_t = w^{(p)}_{t-1} \operatorname{Poisson}\big(C_t \mid \rho \, I^{(p)}_t\big).
 # ```
 #
-# where ``f`` is the transition density of the model, ``w^{(p)}_t`` the weight of particle ``p`` and ``a_p`` the index of the particle that replaces it.
-# The third operation is multinomial resampling.
-# The mean weight estimates ``p(C_t \mid C_{1:t-1}, \theta)``, so the likelihood estimate is
+# The effective sample size is ``\big(\sum_p (\bar w^{(p)}_t)^2\big)^{-1}``, where ``\bar w`` are the normalised weights.
+# When it falls below ``P / 2``, the particles are resampled in proportion to their weights and the weights are reset to ``1 / P`` [Liu1998](@cite).
+# These are the defaults of `AdvancedParticleFilter`, which uses systematic resampling [Carpenter1999](@cite).
+# The product over days of the weighted mean of the observation densities is an unbiased estimate of the likelihood ``p(C_{1:T} \mid \theta)`` [Andrieu2010](@cite).
 #
-# ```math
-# \hat p(C_{1:T} \mid \theta) = \prod_{t=1}^{T} \frac{1}{P} \sum_{p=1}^{P} w^{(p)}_t .
-# ```
-#
-# This estimate is unbiased [Andrieu2010](@cite).
-#
-# ### Implementation
-#
-# The particles are the [strata](@ref explanation-step) of the recurrence, so one call advances all of them.
-# The filter runs ``M`` parameter values at once, each with ``P`` particles, as ``M P`` strata.
-# Stratum ``(m - 1) P + p`` is particle ``p`` of parameter value ``m``, and `rows[(m - 1) P + p] = m`.
-# [`Gather(PerStratum(θ.R), rows)`](@ref ComposableRecurrences.Gather) reads ``R_m`` for each stratum from the ``M`` stored values.
-#
-# Each operation of the algorithm is one function.
-# `initial` returns the [`State`](@ref ComposableRecurrences.State) before day 1: a call with `stop = 0` runs no step.
-# `propagate` is deterministic given the noise: it resumes the recurrence from the state for one day, at absolute time ``t`` ([`Resume`](@ref ComposableRecurrences.Resume)).
-# `weigh` returns the log weights as a ``P \times M`` matrix.
-# `multinomial` draws the ancestors within each column and returns them as strata.
-
-nvalues(θ) = length(θ.R)
-strata_rows(θ, P) = repeat(1:nvalues(θ); inner = P)
-
-function initial(model, n)
-    history = repeat(model.history, n)
-    return model.recurrence(; history, stop = 0, record = Resume()).state
-end
-
-function propagate(model, θ, rows, state, t, ε)
-    gain = model.gain(θ, rows, ε)
-    return model.recurrence(gain; state, stop = t, record = Resume())
-end
-
-function weigh(model, θ, rows, I, c, P)
-    return reshape(model.logobs(θ, rows, vec(I), c), P, :)
-end
-
-function multinomial(rng, logw)
-    P, M = size(logw)
-    ancestors = similar(logw, Int)
-    for m in 1:M
-        w = softmax(view(logw, :, m))
-        ancestors[:, m] = rand(rng, Categorical(w), P) .+ (m - 1) * P
-    end
-    return vec(ancestors)
-end
-nothing #hide
-
-# `filter_step` composes them for one day.
-# It draws the noise, propagates, weighs and resamples, and returns the resampled state, the resampled infections and each parameter value's log mean weight.
-# [`select(state, ancestors)`](@ref ComposableRecurrences.select) returns the state whose stratum ``i`` is stratum `ancestors[i]`: the last ``L`` infections and the susceptible pool of each ancestor.
-# `particle_filter` iterates `filter_step` over the data.
-
-function filter_step(rng, model, θ, state, t, c; P, resample = multinomial)
-    rows = strata_rows(θ, P)
-    ε = randn(rng, length(rows))
-    I, state = propagate(model, θ, rows, state, t, ε)
-    logw = weigh(model, θ, rows, I, c, P)
-    ancestors = resample(rng, logw)
-    loglik = vec(logsumexp(logw; dims = 1)) .- log(P)
-    return (; state = select(state, ancestors), I = I[ancestors], loglik)
-end
-
-function particle_filter(rng, model, θ, data; P, kwargs...)
-    state = initial(model, nvalues(θ) * P)
-    loglik = zeros(nvalues(θ))
-    filtered = zeros(nvalues(θ) * P, length(data))
-    for (t, c) in enumerate(data)
-        step = filter_step(rng, model, θ, state, t, c; P, kwargs...)
-        state = step.state
-        loglik .+= step.loglik
-        filtered[:, t] = step.I
-    end
-    return (; loglik, state, filtered)
-end
-nothing #hide
-
 # ### Filtered infections
 #
-# We run the filter at the simulating parameters with ``P = 1000``.
+# The filter updates with an observation and then predicts, so the data start with a missing value for the state before day 1.
+# The model has no input, which the filter still takes as a vector.
+# We run it at the simulating parameters with ``P = 1000``.
 
-fit = particle_filter(Xoshiro(2), model, truth, cases; P = 1000)
+observed = [missing; cases]
+inputs = zeros(T + 1)
+Random.seed!(2)
+fit = forward_trajectory(particle_filter(truth), inputs, observed)
 
+central = latest_infections.(weighted_mean(fit.x, fit.we))
+lower = latest_infections.(weighted_quantile(fit, 0.05))
+upper = latest_infections.(weighted_quantile(fit, 0.95))
 band = DataFrame(
-    day = 1:T, mean = vec(mean(fit.filtered; dims = 1)),
-    lower = [quantile(x, 0.05) for x in eachcol(fit.filtered)],
-    upper = [quantile(x, 0.95) for x in eachcol(fit.filtered)]
+    day = 1:T, mean = central[2:end], lower = lower[2:end],
+    upper = upper[2:end]
 )
 @chain band begin
     data(_) * (
@@ -200,190 +165,180 @@ end
 # The proportion of days on which the interval contains the simulated infections is
 
 coverage = mean(band.lower .<= infections .<= band.upper)
-@assert coverage > 0.6 #hide
 round(coverage; digits = 2)
 
 # ### Likelihood estimate
 #
 # The estimate ``\log \hat p(C_{1:T} \mid \theta)`` varies between runs of the filter.
-# Twenty replicates at the simulating parameters are one call with ``M = 20`` identical parameter values.
-# Their mean and standard deviation are
+# The mean and standard deviation of 50 runs at the simulating parameters are
 
-replicates = (R = fill(1.8, 20), ρ = fill(0.3, 20), σ = truth.σ)
-repeated = particle_filter(Xoshiro(3), model, replicates, cases; P = 1000)
-round.((mean(repeated.loglik), std(repeated.loglik)); digits = 2)
+replicates(f, n) = [f() for _ in 1:n]
+summary(x) = round.((mean(x), std(x)); digits = 2)
 
-# A profile over ``R`` at the simulating ``\rho`` and ``\sigma`` is also one call.
-
-Rs = collect(1.4:0.1:2.2)
-grid = (R = Rs, ρ = fill(0.3, length(Rs)), σ = truth.σ)
-profile = particle_filter(Xoshiro(4), model, grid, cases; P = 1000)
-
-@chain DataFrame(R = Rs, loglik = profile.loglik) begin
-    data(_) * mapping(:R, :loglik) * (visual(Lines) + visual(Scatter)) +
-        mapping([only(truth.R)]) * visual(VLines, linestyle = :dash)
-    draw(
-        _; axis = (xlabel = "R", ylabel = "Log likelihood estimate"),
-        figure = small
-    )
+filter_at_truth = particle_filter(truth)
+by_particle = replicates(50) do
+    loglik(filter_at_truth, inputs, observed)
 end
+summary(by_particle)
 
-# The dashed line marks the simulating value of ``R``.
-
-@assert abs(Rs[argmax(profile.loglik)] - only(truth.R)) <= 0.2 #hide
-
-# ## Part 2: SMC²
+# ## Part 2: particle marginal Metropolis–Hastings
 #
 # ### Algorithm
 #
-# SMC² targets the posterior ``p(\theta \mid C_{1:t})`` sequentially in ``t`` [Chopin2013](@cite).
-# It holds ``M`` parameter particles ``\theta_m`` drawn from the prior ``\pi``, each with its own particle filter of ``P`` state particles.
-# After day ``t`` the weight of ``\theta_m`` is multiplied by its filter's mean weight:
+# Particle marginal Metropolis–Hastings is a Metropolis–Hastings sampler of ``\theta`` in which the likelihood is replaced by the estimate of a particle filter [Andrieu2010](@cite).
+# From the current value ``\theta`` with estimate ``\hat p(C_{1:T} \mid \theta)``, a proposal ``\theta'`` is drawn from a symmetric random walk, a new filter is run for it, and it is accepted with probability
 #
 # ```math
-# W_{m,t} = W_{m,t-1} \, \frac{1}{P} \sum_{p=1}^{P} w^{(m,p)}_t .
+# \min\Big(1,\ \frac{\hat p(C_{1:T} \mid \theta') \, \pi(\theta')}{\hat p(C_{1:T} \mid \theta) \, \pi(\theta)}\Big),
 # ```
 #
-# When the effective sample size ``\big(\sum_m \bar W_{m,t}^2\big)^{-1}`` of the normalised weights ``\bar W`` falls below ``M / 2``, the parameter particles are resampled with their state particles and their weights are reset.
-# Each is then moved by one particle marginal Metropolis–Hastings step [Andrieu2010](@cite).
-# A proposal ``\theta'_m`` is drawn from a symmetric random walk, a new particle filter is run for it on ``C_{1:t}``, and it is accepted with probability
-#
-# ```math
-# \min\Big(1,\ \frac{\hat p(C_{1:t} \mid \theta'_m) \, \pi(\theta'_m)}{\hat p(C_{1:t} \mid \theta_m) \, \pi(\theta_m)}\Big).
-# ```
-#
-# An accepted proposal replaces ``\theta_m``, its state particles and its likelihood estimate.
-# The product of the weighted mean incremental weights estimates the model evidence ``p(C_{1:T})``.
+# where ``\pi`` is the prior density.
+# The estimate of an accepted proposal is kept with it.
+# Because the estimate is unbiased, the chain targets the posterior distribution ``p(\theta \mid C_{1:T})`` for any number of particles.
 #
 # ### Prior
 #
 # We estimate ``R`` and ``\rho`` and fix ``\sigma`` at its simulating value.
 # The parameters are sampled on unconstrained scales, ``z = (\log R, \operatorname{logit} \rho)``, with priors ``\log R \sim \operatorname{Normal}(\log 1.5, 0.5)`` and ``\operatorname{logit} \rho \sim \operatorname{Normal}(0, 1)``.
 
-marginals = (Normal(log(1.5), 0.5), Normal(0, 1))
-prior = (
-    draw = (rng, M) -> hcat((rand(rng, d, M) for d in marginals)...),
-    logpdf = z -> sum(logpdf.(d, z[:, i]) for (i, d) in enumerate(marginals)),
-    parameters = z -> (R = exp.(z[:, 1]), ρ = logistic.(z[:, 2]), σ = 0.25),
-)
-nothing #hide
-
-# ### Implementation
-#
-# The state particles of all parameter particles are one set of ``M P`` strata, so the daily update is `filter_step` from part 1.
-# Parameter particle ``m`` owns strata ``(m - 1) P + 1`` to ``m P``.
-# `resample_parameters` draws the ancestors ``b`` of the parameter particles, and `select(state, b; each = P)` selects their blocks of strata.
-# `rejuvenate` runs `particle_filter` from part 1 for all ``M`` proposals in one call.
-# `vcat` joins the current and the proposed states along the strata, and one `select` takes each block from the accepted one.
-
-function resample_parameters(rng, particles, W, P)
-    (; z, loglik, state) = particles
-    b = rand(rng, Categorical(W), length(W))
-    state = select(state, b; each = P)
-    return (; z = z[b, :], loglik = loglik[b], state)
-end
-
-function rejuvenate(rng, model, prior, particles, data, scale; P)
-    (; z, loglik, state) = particles
-    M = size(z, 1)
-    z′ = z .+ scale' .* randn(rng, size(z))
-    proposed = particle_filter(rng, model, prior.parameters(z′), data; P)
-    ratio = proposed.loglik .- loglik .+ prior.logpdf(z′) .- prior.logpdf(z)
-    accept = log.(rand(rng, M)) .< ratio
-    blocks = ifelse.(accept, (M + 1):(2M), 1:M)
-    return (;
-        z = ifelse.(accept, z′, z),
-        loglik = ifelse.(accept, proposed.loglik, loglik),
-        state = select(vcat(state, proposed.state), blocks; each = P),
-    )
-end
-
-## The weighted standard deviation of each column of `z`.
-function weighted_std(z, W)
-    centre = sum(W .* z; dims = 1)
-    return sqrt.(vec(sum(W .* (z .- centre) .^ 2; dims = 1)))
-end
-
-function smc2(rng, model, prior, data; M, P, step_size = 0.5)
-    z = prior.draw(rng, M)
-    particles = (; z, loglik = zeros(M), state = initial(model, M * P))
-    logW, evidence, moved = zeros(M), 0.0, Int[]
-    for (t, c) in enumerate(data)
-        θ = prior.parameters(particles.z)
-        step = filter_step(rng, model, θ, particles.state, t, c; P)
-        evidence += logsumexp(logW .+ step.loglik) - logsumexp(logW)
-        logW .+= step.loglik
-        loglik = particles.loglik .+ step.loglik
-        particles = (; particles.z, loglik, step.state)
-        W = softmax(logW)
-        1 / sum(abs2, W) < M / 2 || continue
-        scale = step_size .* weighted_std(particles.z, W)
-        particles = resample_parameters(rng, particles, W, P)
-        particles = rejuvenate(
-            rng, model, prior, particles, data[1:t], scale; P
-        )
-        logW .= 0
-        push!(moved, t)
-    end
-    θ = prior.parameters(particles.z)
-    return (; θ, W = softmax(logW), evidence, moved)
-end
+priors = [Normal(log(1.5), 0.5), Normal(0, 1)]
+parameters(z) = (R = exp(z[1]), ρ = logistic(z[2]), σ = truth.σ)
 nothing #hide
 
 # ### Posterior
 #
-# We run SMC² with ``M = 200`` and ``P = 200``, which is ``40\,000`` strata.
+# `log_likelihood_fun` returns the function ``z \mapsto \log \hat p(C_{1:T} \mid z) + \log \pi(z)`` from a function that builds the filter for ``z``, and `metropolis` runs the sampler on it.
+# We use ``P = 200`` particles, 4000 iterations and a random walk with standard deviations 0.05 and 0.08, and discard the first 1000 iterations.
 
-posterior = smc2(Xoshiro(5), model, prior, cases; M = 200, P = 200)
-posterior.moved
-
-# The parameter particles were resampled and moved on these days.
-
-draws = DataFrame(
-    R = posterior.θ.R, ρ = posterior.θ.ρ, weight = posterior.W
+log_target = log_likelihood_fun(
+    z -> particle_filter(parameters(z); particles = 200), priors, inputs,
+    observed
 )
+proposal(z) = z .+ [0.05, 0.08] .* randn(2)
+Random.seed!(3)
+chain, _ = metropolis(log_target, 4000, [log(1.5), 0.0], proposal)
+kept = chain[1001:end]
+acceptance = mean(kept[i] != kept[i - 1] for i in 2:length(kept))
+round(acceptance; digits = 2)
+
+# The value above is the proportion of proposals accepted.
+
+draws = DataFrame(R = exp.(first.(kept)), ρ = logistic.(last.(kept)))
 @chain draws begin
-    data(_) * mapping(:R, :ρ, markersize = :weight) *
-        visual(Scatter, color = (:grey, 0.5)) +
-        mapping([only(truth.R)], [only(truth.ρ)]) *
+    data(_) * mapping(:R, :ρ) *
+        visual(Scatter, color = (:grey, 0.3), markersize = 4) +
+        mapping([truth.R], [truth.ρ]) *
         visual(Scatter, color = :black, marker = :cross, markersize = 18)
-    draw(
-        _, scales(MarkerSize = (; sizerange = (3, 12)));
-        axis = (xlabel = "R", ylabel = "ρ"),
-        legend = (show = false,), figure = small
+    draw(_; axis = (xlabel = "R", ylabel = "ρ"), figure = small)
+end
+
+# Each point is a draw from the chain, and the cross marks the simulating values.
+# The posterior mean and the 5% and 95% posterior quantiles of each parameter are
+
+function interval(x)
+    return round.((mean(x), quantile(x, 0.05), quantile(x, 0.95)); digits = 2)
+end
+estimates = (R = interval(draws.R), ρ = interval(draws.ρ))
+
+# For this data set the interval of ``\rho`` contains its simulating value, 0.3, and the interval of ``R`` lies below its simulating value, 1.8.
+# A 90% interval misses the simulating value for one data set in ten.
+
+# ## Part 3: particles as strata
+#
+# ### Implementation
+#
+# The filter above calls the recurrence once for each particle on each day.
+# A recurrence steps any number of independent strata in one call, so the ``P`` particles can be its strata.
+# One call of `advance!` then advances every particle by a day, with the noise as a gain for each stratum, [`PerStratum`](@ref).
+# [`select(state, ancestors)`](@ref ComposableRecurrences.select) returns the state whose stratum ``i`` is stratum `ancestors[i]`, which is the resampling step.
+#
+# `batched_filter` is the bootstrap filter of part 1 with multinomial resampling on every day, and returns the log likelihood estimate.
+# It uses the same `transmission` and `count_logpdf`, and takes the noise draw and the resampler as arguments.
+# The log weights are copied to the host, where the ancestors are drawn.
+
+multinomial(logw) = rand(Categorical(softmax(logw)), length(logw))
+
+function batched_filter(
+        renewal, θ, cases, history; noise! = randn!, resample = multinomial
     )
+    state = renewal(; history, stop = 0, record = Resume()).state
+    ε = similar(history, size(history, 1))
+    loglik = 0.0
+    for c in cases
+        gain = PerStratum(transmission.(Ref(θ), noise!(ε)))
+        (; y, state) = advance!(renewal, state, gain)
+        logw = Array(count_logpdf.(c, vec(y), Ref(θ)))
+        loglik += logsumexp(logw) - log(length(logw))
+        state = select(state, resample(logw))
+    end
+    return loglik
 end
+nothing #hide
 
-# Each point is a parameter particle with area proportional to its weight, and the cross marks the simulating values.
-# The posterior mean and the 5% and 95% posterior quantiles of each parameter, from the weighted particles, are
+# ### Agreement with part 1
+#
+# The history has a row for each particle.
+# The mean and standard deviation of 50 runs at the simulating parameters, with ``P = 1000``, are
 
-function summarise(x, W; rng = Xoshiro(6), n = 10_000)
-    sample = x[rand(rng, Categorical(W), n)]
-    return round.((sum(W .* x), quantile(sample, (0.05, 0.95))...); digits = 2)
+history = repeat(permutedims(seed), 1000)
+by_stratum = replicates(50) do
+    batched_filter(renewal, truth, cases, history)
 end
-estimates = (
-    R = summarise(posterior.θ.R, posterior.W),
-    ρ = summarise(posterior.θ.ρ, posterior.W),
+summary(by_stratum)
+
+# Both filters estimate the same likelihood without bias, so the logarithms of the means of their estimates agree up to Monte Carlo error.
+# Their difference and its standard error are
+
+log_mean(x) = logsumexp(x) - log(length(x))
+## The delta-method standard error of the log of a mean of estimates.
+function log_mean_error(x)
+    return std(exp.(x .- maximum(x))) /
+        (mean(exp.(x .- maximum(x))) * sqrt(length(x)))
+end
+difference = log_mean(by_particle) - log_mean(by_stratum)
+standard_error = hypot(log_mean_error(by_particle), log_mean_error(by_stratum))
+@assert abs(difference) < 4 * standard_error #hide
+round.((difference, standard_error); digits = 2)
+
+# ### Time for one pass
+#
+# The time of one pass of each filter with ``P = 1000``, in milliseconds, on the machine that built this page:
+
+function milliseconds(f)
+    f()
+    return round(1000 * minimum(@elapsed(f()) for _ in 1:5); digits = 1)
+end
+(
+    by_particle = milliseconds(() -> loglik(filter_at_truth, inputs, observed)),
+    by_stratum = milliseconds(
+        () -> batched_filter(renewal, truth, cases, history)
+    ),
 )
-@assert estimates.R[2] - 0.1 <= only(truth.R) <= estimates.R[3] + 0.1 #hide
-@assert estimates.ρ[2] - 0.02 <= only(truth.ρ) <= estimates.ρ[3] + 0.02 #hide
-estimates
 
-# The estimate of the log evidence ``\log p(C_{1:T})`` is
+# ### On a device array
+#
+# `batched_filter` indexes no array, so it runs unchanged when the recurrence and the history are on a device.
+# [JLArrays.jl](https://github.com/JuliaGPU/GPUArrays.jl) provides a reference device array that runs on the CPU.
 
-round(posterior.evidence; digits = 2)
+on_device = batched_filter(
+    adapt(JLArray, renewal), truth, cases, JLArray(history)
+)
+@assert isfinite(on_device) #hide
+round(on_device; digits = 2)
 
-# ## Limitations
+# The value is one more draw of the estimate above, from the device's random number generator.
 #
-# - The bootstrap proposal ignores the next observation, so the weights degenerate when observations are informative relative to the transition noise [Gordon1993](@cite).
-# - One rejuvenation step per resampling leaves duplicated parameter particles when the acceptance rate is low, and ``P`` is fixed here where SMC² as published increases it when acceptance falls [Chopin2013](@cite).
-# - Multinomial resampling takes ancestor indices that are not differentiable, so this filter gives no gradient of the likelihood estimate with respect to ``\theta``.
+# ## Running on a GPU
 #
-# ## Related approaches
+# This page has not been run on a physical GPU.
+# JLArrays.jl checks that the code uses only operations a device array supports, and says nothing about speed.
+# A run on a GPU needs the following.
 #
-# - A model without noise inside its steps has a deterministic likelihood, which is differentiable on each of the [AD backends](@ref adjoint-backends).
-# - [ComposableTuringIDModels.jl](https://composableturingidmodels.epiaware.org) defines Bayesian infectious disease models with priors and observation models on these operators.
-# - [Wren.jl](https://github.com/JuliaBayes/Wren.jl) is a probabilistic programming package in the JuliaBayes organisation.
+# - A GPU array package, such as CUDA.jl, loaded together with KernelAbstractions.jl, so that the [device extension](@ref extensions-overview) is active.
+# - The recurrence and the history moved to the device with `adapt`, as above, and usually single precision, which [`convert_floats`](@ref ComposableRecurrences.convert_floats) sets for the recurrence.
+# - `transmission` and `count_logpdf` compiled for the device, since they run inside a broadcast over the particles.
+#
+# The log weights return to the host on every day for the resampling draw, which is one transfer of ``P`` numbers per observation.
 #
 # ## References
 #

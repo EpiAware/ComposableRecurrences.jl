@@ -46,7 +46,7 @@ const TUTORIAL_STUBS = [
         "# [Clinical outcomes](@id tutorial-clinical-outcomes)",
     "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
     "particle-filter.md" =>
-        "# [A particle filter and SMC² for a renewal model](@id tutorial-particle-filter)",
+        "# [Particle filtering of a renewal model with LowLevelParticleFilters.jl](@id tutorial-particle-filter)",
     "reproduction-number.md" =>
         "# [The reproduction number from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
@@ -255,8 +255,6 @@ const PACKAGE_TUTORIALS = [
     "Clinical outcomes" =>
         "getting-started/tutorials/clinical-outcomes.md",
     "Forecasting" => "getting-started/tutorials/forecasting.md",
-    "A particle filter and SMC² for a renewal model" =>
-        "getting-started/tutorials/particle-filter.md",
     "Reproduction number from a run" =>
         "getting-started/tutorials/reproduction-number.md",
     "Latent processes driving the reproduction number" =>
@@ -277,6 +275,10 @@ const PACKAGE_TUTORIALS = [
 # hold: a single page path, or a nested vector of `"Title" => content` pairs.
 # Spliced in after "Benchmarks" and before "Development", in list order.
 const PACKAGE_SECTIONS = Pair{String, Any}[
+    "Fitting" => [
+        "Particle filtering of a renewal model with LowLevelParticleFilters.jl" =>
+            "getting-started/tutorials/particle-filter.md",
+    ],
     # Here rather than under "Benchmarks", whose entries the kit fixes.
     "Performance summary" => "performance/summary.md",
     "How it works" => [
