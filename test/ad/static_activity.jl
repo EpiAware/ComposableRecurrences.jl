@@ -1,5 +1,5 @@
-# Enzyme with static activity: a constant series or history and an active
-# kernel, the usual observation-layer call.
+# Enzyme in its default mode, with static activity: constant and active
+# arguments mixed, for a convolution, a recurrence and each rule.
 
 @testitem "Enzyme reverse with a constant input and an active kernel" tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences
