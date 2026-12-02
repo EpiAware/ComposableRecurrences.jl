@@ -276,8 +276,11 @@ const PACKAGE_TUTORIALS = [
         "Occupancy and capacity" =>
             "getting-started/tutorials/occupancy.md",
     ],
-    # A "Fitting" group goes here, after "Tutorials": pages that fit a model
-    # to data.
+    # Pages that fit a model to data.
+    "Fitting" => [
+        "Conjugate estimation of the reproduction number" =>
+            "getting-started/tutorials/conjugate-reproduction-number.md",
+    ],
 ]
 
 # Whole extra top-level nav groups the package owns (e.g. "Tools", "Guide",
@@ -288,10 +291,6 @@ const PACKAGE_TUTORIALS = [
 const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
     "Performance" => "performance/index.md",
-    "Fitting" => [
-        "Conjugate estimation of the reproduction number" =>
-            "getting-started/tutorials/conjugate-reproduction-number.md",
-    ],
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",

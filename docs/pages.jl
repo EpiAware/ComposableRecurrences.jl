@@ -47,6 +47,9 @@ pages = [
             "Time-varying delays and kernels" => "getting-started/tutorials/time-varying-delays.md",
             "Occupancy and capacity" => "getting-started/tutorials/occupancy.md",
         ],
+        "Fitting" => [
+            "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
+        ],
     ],
     "API reference" => [
         "Public API" => "lib/public.md",
@@ -73,9 +76,6 @@ pages = [
             "benchmarks/ad-comparison.md",
     ],
     "Performance" => "performance/index.md",
-    "Fitting" => [
-        "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
-    ],
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
