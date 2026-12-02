@@ -241,6 +241,9 @@ A signed or `Bool` running total then has the eltype that `cumsum` gives.
 Otherwise it is the float type.
 A user coupling whose pressure is not an integer needs a float input.
 
+A call takes one of several loops, chosen from its kernel, coupling, modifiers and number of strata, and they add the same terms in different orders.
+A stratum computed alone and the same stratum computed among others therefore agree to rounding, a relative difference of about ``10^{-15}`` in `Float64`, and not bit for bit.
+
 ## [Time-series processes](@id explanation-time-series)
 
 A time-series process, such as a random walk or an autoregression, builds a series from innovations ``\epsilon_t``.
