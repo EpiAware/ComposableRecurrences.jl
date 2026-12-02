@@ -244,7 +244,7 @@ end
 # it, the vectoriser packs the sum's partials in the order the next step's
 # arithmetic takes them, not the order they lie in memory, and each lag is
 # then read through gathers and shuffles in place of consecutive loads. With
-# a hazard draw after the sum, a ForwardDiff gradient at 200 steps and 20
+# a hazard draw after the sum, a forward-mode gradient at 200 steps and 20
 # lags took about half as long again with the sum inlined.
 @noinline function _carried_dot(w, H::AbstractMatrix{<:Dual}, r, L, k, y)
     return _window_dot(w, H, r, L, k, y)
