@@ -40,58 +40,15 @@ x'_i &= x_i - v' \frac{w_i x_i}{P},
 
 where ``w_i`` is pool ``i``'s weight, zero for a pool `weights` does not
 name.
-When ``P \le 0`` the draw comes from the first pool `weights` names alone.
 A draw into pool ``f`` (`into = f`) fills it instead, up to ``N_t``:
-``(v', \cdot) = F(v, N_t - x_f, N_t)`` and ``x'_f = x_f + v'``, as
-admissions fill beds.
-Its form is `Truncate()` or `Truncate(κ)`, and its capacity ``N_t`` is
-not negative.
-What a draw leaves of the value it takes, ``u = v - v'``, goes nowhere by
-default; with `overflow = :stratum` to the group's second value,
-``v'_2 = v_2 + u``, and with `overflow = :queue` to a queue held after the
-pools in the state, whose content joins the draw's value at the next step.
-Each draw takes the value the parts before it pass on.
-
-The flows act on the pools where they stand among the parts, as when
-patients leave before the step's admissions or an allowance is granted at
-the start of a period.
-Hazard and share [flows](@ref ComposableRecurrences.Flow) given one after
-another act together, then each count flow in the order given; a count
-flow from `0` brings its demand in from outside.
-
-A draw is a form: [`ComposableRecurrences.Hazard`](@ref),
-[`ComposableRecurrences.Floor`](@ref),
-[`ComposableRecurrences.Truncate`](@ref) or a
-[new type](@ref extending-form) with a `step(form, θ, v, s)` method.
-A built-in form takes the keywords `weights`, `into` and `overflow` below.
-
-One pool, with draws that leave nothing over, is a pointwise step,
-`blocks` `(1, 1)`, whose state is the pool.
-Any other is [blockwise](@ref ComposableRecurrences.blocks): each group
-has one value, or two with `overflow = :stratum`, value ``(j - 1) G + g``
-being value ``j`` of group ``g`` for ``G`` groups, and the state holds
-pool 1 of every group, then pool 2, and so on, then the queue.
-A `Depletion` covers every stratum, so a stratum without a cap takes an
-infinite `N`.
-With `overflow = :stratum` group ``g`` overflows into stratum ``G + g``, so
-another pairing permutes the strata.
-For groups that share one overflow stratum, a
-[`ComposableRecurrences.Redistribute`](@ref) after the `Depletion`, with
-``\varepsilon = 1`` on the other overflow strata and `K` sending each to the
-shared one, moves their values into it.
-
-Without a draw the pools are the step's values: the values hold ``n``
-pools of ``G`` groups each, pool by pool (`blocks` is `(n, n)`), so
-value ``(i - 1) G + g`` is pool ``i`` of group ``g``.
-On a [`Recurrence`](@ref) with kernel `[1.0]` the core carries the
-previous step's pools forward, and the `Depletion` applies the step's
-flows, ``v' = \Phi_t(v)``.
-The state then holds what flowed into each pool at the step, where a
-negative count adds nothing.
-
+``(v', \cdot) = F(v, N_t - x_f, N_t)`` and ``x'_f = x_f + v'``.
+The `Hazard()` of a draw takes its hazard from the value over the
+population, ``v / N_t``; the demand of a `Hazard()`
+[flow](@ref ComposableRecurrences.Flow) is the rate itself.
+[Pools, draws and flows](@ref explanation-depletion-pools) gives the
+overflow, the order of flows and the layout of strata and state, and
 [Depletion in practice](@ref explanation-depletion-examples) builds
-births and deaths, leaky protection, beds, allowances and a ward from
-these parts.
+births and deaths, leaky protection, beds, allowances and a ward.
 
 # Arguments
 - `N`: the population a draw reads, or the capacity a draw fills up to,
@@ -100,6 +57,10 @@ these parts.
   without a draw, or whose truncated draws from its pools do not read it.
 - `pieces`: the draws and flows, in the order they act; `Hazard()` alone
   when none are given.
+  A draw is a [depletion form](@ref explanation-depletion-forms), such as
+  [`ComposableRecurrences.Hazard`](@ref),
+  [`ComposableRecurrences.Floor`](@ref) or
+  [`ComposableRecurrences.Truncate`](@ref).
 
 # Keyword Arguments
 - `pools`: each pool's name and starting value, a named tuple such as

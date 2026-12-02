@@ -36,71 +36,35 @@ for ``t = t_0, \dots, t_1`` (`start`, `stop`), where
     step ``t``; with no modifiers ``y_t = v^{(0)}_t``.
 
 A [`Pairwise`](@ref) kernel replaces ``K_t p_t`` with
-``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``, and its coupling is `I`.
-A `TimeVarying` kernel with [`ComposableRecurrences.Primary`](@ref)
-indexing reads ``k_{i,l}(t - l)`` in place of ``k_{i,l}(t)``.
-The coupling is `I` or `λ * I`, an `S × S` matrix, a [`TimeVarying`](@ref)
-`S × S × T` array, or a struct with `forward!` on
-[`ComposableRecurrences.Pressure`](@ref).
-A modifier is a struct with a [`ComposableRecurrences.step`](@ref) and, for
-an initial state, a [`ComposableRecurrences.init`](@ref), or with `forward!`
-on [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
+``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``; its docstring gives the
+rules for its coupling.
+A [`TimeVarying`](@ref) kernel reads its columns as its
+[`ComposableRecurrences.Primary`](@ref) or
+[`ComposableRecurrences.Secondary`](@ref) indexing sets, and only a kernel
+takes `Primary()`.
 
-Called as `r(gain = 1; history, state, add, start, stop, record)`,
-the call covers the absolute times `start:stop`:
+Called as `r(gain = 1; history, state, add, start, stop, record,
+include_history)`, it covers the absolute times `start:stop` and returns
+`stop - start + 1` outputs for a single series, or `S` rows of them:
 
-  - `gain`: a scalar, a length-`T` vector shared by every stratum, or
-    `S × T`, read at absolute time `t`; one when left out.
-    It may instead be a [parameter](@ref ComposableRecurrences.param),
-    such as `PerStratum`, `TimeVarying` or a `Derived` of them, read at
-    each stratum and absolute time.
-    A parameter has no length, so give `stop` unless `add` sets it.
-  - `history`: the outputs at times `start - h` to `start - 1`, oldest
-    first, length `h` for a single series or `S × h`; zeros when left out,
-    with the strata of a strata × time input, or else of one group of the
-    first modifier whose groups hold more than one value, such as a
-    `Depletion` whose flows move between named pools.
-    A number is the one output before `start` of a single stratum.
-    The recursion reads the last ``D`` outputs, with ``D`` at least `L`
-    and at least the [`ComposableRecurrences.depth`](@ref) of each part,
-    and a shorter history is zero-padded.
-    A modifier's initial state reads all of it.
+  - `gain`: a scalar, a length-`T` vector, `S × T` or a
+    [parameter](@ref ComposableRecurrences.param), read at absolute time
+    `t`; one when left out.
+  - `history`: the outputs before `start`, oldest first, length `h` or
+    `S × h`; zeros when left out
+    ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
-    place of `history`; `record = Resume()` returns the next one.
-  - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`,
-    or a parameter, as for `gain`.
-  - `start`: the first time; `1`, or `state.t` when resuming.
-    With `start = h + 1` the seed sits at times `1:h`, and the
-    time-indexed inputs cover it.
-  - `stop`: the last time; by default the common length of the
-    time-indexed inputs (`gain`, `add`), required without one.
-  - `record`: markers, alone or in a tuple, for what to return beside the
-    output `y`; the call then returns a named tuple with `y` first and a
-    field per marker, in the order `state`, `pressure`, `trace`:
-      - [`Resume()`](@ref ComposableRecurrences.Resume) for `state`, the
-        [`ComposableRecurrences.State`](@ref) after the last step;
-      - [`Pressure()`](@ref ComposableRecurrences.Pressure) for `pressure`,
-        the pressure ``K_t p_t`` each step drew against, laid out as `y`,
-        as [`ComposableRecurrences.pressure`](@ref) returns it;
-      - [`Trace()`](@ref ComposableRecurrences.Trace) for `trace`, each
-        recording modifier's series per step, a
-        [`ComposableRecurrences.ntrace`](@ref) by `T` matrix, keyed by name
-        for named modifiers and in a tuple otherwise; a modifier whose
-        state never changes records nothing and is left out.
-    The parts are differentiable as `y` is, and a part not asked for is
-    neither built nor differentiated.
-    The return type follows from the argument types.
-    `record = ()` returns `(; y)`, and without `record` the call returns
-    `y`.
-  - `include_history`: when `true`, `y` is the history followed by the
-    run, and the pressure and each trace have zero columns over the
-    history, so they share the output's times; `false` by default.
-    The state is unchanged.
-    It needs `history`, not `state`.
-
-Every time-indexed array must cover `stop`.
-The output has `stop - start + 1` entries for a single series, or `S` rows
-of them.
+    place of `history`.
+  - `add`: `nothing`, or an input of the forms `gain` takes.
+  - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
+    when resuming, and `stop` the common length of `gain` and `add`,
+    required when neither has one.
+  - `record`: [`Resume()`](@ref ComposableRecurrences.Resume),
+    [`Pressure()`](@ref ComposableRecurrences.Pressure) or
+    [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, for
+    a named tuple of `y` and those parts
+    ([What a call returns](@ref explanation-returns)).
+  - `include_history`: `true` for the history followed by the run.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -110,10 +74,16 @@ of them.
   the add input then set how the values change.
 
 # Keyword Arguments
-- `coupling`: how the strata's kernel convolutions mix; `I` by default.
-- `modifiers`: a tuple of modifiers applied after the core of each step,
-  or a named tuple, as `modifiers = (; pool, imports)`, whose names key
-  their traces.
+- `coupling`: how the strata's kernel convolutions mix: `I` (the
+  default) or `λ * I`, an `S × S` matrix, a [`TimeVarying`](@ref)
+  `S × S × T` array, or a struct with `forward!` on
+  [`ComposableRecurrences.Pressure`](@ref).
+- `modifiers`: a modifier, or a tuple of modifiers applied in order after
+  the core of each step, or a named tuple, as
+  `modifiers = (; pool, imports)`, whose names key their traces; a
+  [new modifier](@ref extending) is a struct with a
+  [`ComposableRecurrences.step`](@ref), or with `forward!` on
+  [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
@@ -177,7 +147,8 @@ function Recurrence(
     _check_no_step(width)
     _check_no_delays(kernel)
     k, C = _fold(kernel, _as_coupling(coupling))
-    return Recurrence(k, C, Tuple(modifiers), _modifier_names(modifiers))
+    ms = _as_modifiers(modifiers)
+    return Recurrence(k, C, Tuple(ms), _modifier_names(ms))
 end
 
 # Without a kernel each stratum carries its previous value forward.
@@ -186,6 +157,10 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence([true]; coupling, modifi
 # A coupling is strata × strata, so a bare third axis can only be time.
 _as_coupling(C) = C
 _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
+
+# One modifier given alone is a tuple of one.
+_as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
+_as_modifiers(m) = ismodifier(m) ? (m,) : m
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.

@@ -36,7 +36,6 @@ const PENDING_CODE_LENGTH = (
     "docs/src/getting-started/three-towns.md",
     "docs/src/getting-started/time-units.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
-    "docs/src/performance/summary.md",
     "docstring Direct",
     "docstring FFTMethod",
 )

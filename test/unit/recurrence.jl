@@ -263,6 +263,13 @@ end
     @test scale_then_shift(R; history = h) ≈ ref1
     @test shift_then_scale(R; history = h) ≈ ref2
     @test !(ref1 ≈ ref2)
+    # One modifier given alone is a tuple of one.
+    alone = Recurrence(g; modifiers = shift)
+    shift_alone = Recurrence(g; modifiers = (shift,))
+    @test alone.modifiers === (shift,)
+    @test alone(R; history = h) == shift_alone(R; history = h)
+    N = ComposableRecurrences.Depletion(50.0)
+    @test Recurrence(g; modifiers = N).modifiers === (N,)
 end
 
 @testitem "Recurrence: modifier state carries across steps" setup = [Reference, TestModifiers] begin
