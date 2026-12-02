@@ -481,6 +481,14 @@ end
     @test_throws "types its arguments after the modifier" r(
         1.0; history = [1.0], stop = 2
     )
+    # A step that returns the value alone is said at the call too.
+    struct OnlyValue end
+    CR.isstateless(::OnlyValue) = true
+    CR.step(::OnlyValue, θ, v, s) = v / 2
+    r = Recurrence([0.5]; modifiers = (OnlyValue(),))
+    @test_throws "returns the new value and state" r(
+        1.0; history = [1.0], stop = 2
+    )
 end
 
 @testitem "Pure step: a state needs an init the call can see" begin

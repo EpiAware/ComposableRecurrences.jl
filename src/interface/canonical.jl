@@ -354,15 +354,27 @@ end
 
 # == The step and its pullback on scalars ==
 
+# A step returns the pair `(v′, s′)`; any other result is said at the call.
+@inline _step_pair(m, r::Tuple{Any, Any}) = r
+@noinline function _step_pair(m, r)
+    throw(
+        ArgumentError(
+            "step(::$(nameof(typeof(m))), θ, v, s) returned a $(typeof(r)); " *
+                "a step returns the new value and state, (v′, s′), with " *
+                "nothing as the state of a stateless modifier"
+        )
+    )
+end
+
 # A stateless modifier's step gets no state and keeps the one it is given.
 # The choice is a dispatch, so the step is compiled for the modifier's own
 # type on either arm.
 @inline _pure_step(m, θ, v, s) = _pure_step(Val(isstateless(m)), m, θ, v, s)
 @inline function _pure_step(::Val{false}, m, θ, v, s)
-    return @inline step(_in_step(m), θ, v, s)
+    return _step_pair(m, @inline step(_in_step(m), θ, v, s))
 end
 @inline function _pure_step(::Val{true}, m, θ, v, s)
-    v′, _ = @inline step(_in_step(m), θ, v, nothing)
+    v′, _ = _step_pair(m, @inline step(_in_step(m), θ, v, nothing))
     return v′, s
 end
 
