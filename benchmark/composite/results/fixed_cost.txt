@@ -13,3 +13,19 @@ Julia 1.13.4, 1 thread, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 5 rounds 
 | 2 operators, 5 strata, T = 60 | separate 3.46 μs | fused 2.81 μs (×0.81) | hand 3.41 μs (×0.99) | joined 2.63 μs (×0.76) | band 1.02 |
 | 4 operators, 5 strata, T = 60 | separate 2.93 μs | fused 3.90 μs (×1.33) | hand 5.06 μs (×1.73) | band 1.38 |
 | 2 operators, 5 strata, T = 1000 | separate 42.10 μs | fused 34.82 μs (×0.83) | hand 53.36 μs (×1.27) | joined 34.92 μs (×0.83) | band 1.33 |
+| 4 operators, 5 strata, T = 1000 | separate 40.45 μs | fused 43.28 μs (×1.07) | hand 79.27 μs (×1.96) | band 1.03 |
+| 2 operators, 50 strata, T = 200 | separate 69.55 μs | fused 58.75 μs (×0.84) | hand 105 μs (×1.52) | joined 60.71 μs (×0.87) | band 1.02 |
+| 4 operators, 50 strata, T = 200 | separate 72.45 μs | fused 77.76 μs (×1.07) | hand 143 μs (×1.97) | band 1.30 |
+| 2 operators, 1000 strata, T = 200 | separate 1927 μs | fused 1545 μs (×0.80) | hand 2148 μs (×1.11) | joined 1689 μs (×0.88) | band 1.13 |
+| 4 operators, 1000 strata, T = 200 | separate 1735 μs | fused 2073 μs (×1.20) | hand 2944 μs (×1.70) | band 1.68 |
+
+## Parts of a call, 1 series, T = 20
+
+| renewal call | call 0.133 μs | checks 0.0000 μs (×0.00) | hand loop 0.335 μs (×2.52) | band 1.02 |
+| delay call with a history | call 0.107 μs | checks 0.0000 μs (×0.00) | hand loop 0.161 μs (×1.51) | band 1.59 |
+| delay call, no history | call 0.077 μs | checks 0.0000 μs (×0.00) | hand loop 0.120 μs (×1.57) | band 1.02 |
+| delay call with a gain | call 0.082 μs | hand loop 0.123 μs (×1.51) | band 1.35 |
+
+allocations (bytes): separate2 / fused2 / hand2, separate4 / fused4 / hand4
+(20,): 880 / 592 / 496, 1136 / 1072 / 944
+(50, 200): 406184 / 323280 / 162992, 403368 / 483456 / 323168
