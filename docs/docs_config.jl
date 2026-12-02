@@ -243,27 +243,30 @@ const PACKAGE_TUTORIALS = [
     "Reporting triangle, case reproduction number and descendants" =>
         "getting-started/three-towns-forward.md",
     "Time units" => "getting-started/time-units.md",
-    "Infectious disease models" =>
-        "domain-guides/infectious-disease-models.md",
-    "Renewal then delay" =>
-        "getting-started/tutorials/renewal-then-delay.md",
-    "Vaccination" => "getting-started/tutorials/vaccination.md",
-    "Imported cases" => "getting-started/tutorials/imported-cases.md",
-    "Clinical outcomes" =>
-        "getting-started/tutorials/clinical-outcomes.md",
-    "Forecasting" => "getting-started/tutorials/forecasting.md",
-    "Reproduction number from a run" =>
-        "getting-started/tutorials/reproduction-number.md",
-    "Latent processes driving the reproduction number" =>
-        "getting-started/tutorials/latent-processes.md",
-    "Spatial models" =>
-        "getting-started/tutorials/spatial-strata.md",
-    "Time-varying delays and kernels" =>
-        "getting-started/tutorials/time-varying-delays.md",
-    "Occupancy and capacity" =>
-        "getting-started/tutorials/occupancy.md",
-    "Branching processes" =>
-        "getting-started/tutorials/transform.md",
+    "Tutorials" => [
+        "Overview" => "getting-started/tutorial-index.md",
+        "Renewal then delay" =>
+            "getting-started/tutorials/renewal-then-delay.md",
+        "Imported cases" => "getting-started/tutorials/imported-cases.md",
+        "Forecasting" => "getting-started/tutorials/forecasting.md",
+        "Reproduction number from a run" =>
+            "getting-started/tutorials/reproduction-number.md",
+        "Latent processes driving the reproduction number" =>
+            "getting-started/tutorials/latent-processes.md",
+        "Vaccination" => "getting-started/tutorials/vaccination.md",
+        "Spatial models" =>
+            "getting-started/tutorials/spatial-strata.md",
+        "Branching processes" =>
+            "getting-started/tutorials/transform.md",
+        "Clinical outcomes" =>
+            "getting-started/tutorials/clinical-outcomes.md",
+        "Time-varying delays and kernels" =>
+            "getting-started/tutorials/time-varying-delays.md",
+        "Occupancy and capacity" =>
+            "getting-started/tutorials/occupancy.md",
+    ],
+    # A "Fitting" group goes here, after "Tutorials": pages that fit a model
+    # to data.
 ]
 
 # Whole extra top-level nav groups the package owns (e.g. "Tools", "Guide",
@@ -310,4 +313,4 @@ const DEVELOPMENT_EXTEND_PAGE = "Extending" => [
 
 # An optional Getting-started FAQ page, listed right after Overview, e.g.
 # `"getting-started/faq.md"`. Leave `nothing` to omit it.
-const GETTING_STARTED_FAQ = nothing
+const GETTING_STARTED_FAQ = "getting-started/faq.md"
