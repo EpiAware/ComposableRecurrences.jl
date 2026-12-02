@@ -192,7 +192,8 @@ end
     ρ, Δ = @inferred CR._newton_iterate([0.5, 0.5], [1.0, 0.0], [2.0, 2.0])
     @test ρ[1] == 0.5 && Δ[1] == 0
     @test isnan(ρ[2]) && isnan(Δ[2])
-    @test CR._newton_iterate(0.5, exp(1.0), 2.0) == (0.5 + exp(1.0) / 2, exp(1.0) / 2)
+    half = exp(1.0) / 2
+    @test CR._newton_iterate(0.5, exp(1.0), 2.0) == (0.5 + half, half)
     @test CR._settled((1.0, NaN))
     @test !CR._settled((1.0, 0.1))
     @test CR._settled(([1.0, 2.0], [0.0, NaN]))
