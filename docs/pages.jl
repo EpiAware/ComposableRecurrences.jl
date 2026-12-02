@@ -75,7 +75,6 @@ pages = [
     "Performance summary" => "performance/summary.md",
     "Fitting" => [
         "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
-        "A particle filter and SMC² for a renewal model" => "getting-started/tutorials/particle-filter.md",
     ],
     "How it works" => [
         "API overview" => "explanation/api-overview.md",

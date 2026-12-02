@@ -21,7 +21,6 @@ const HEAVY_TUTORIALS = [
     "clinical-outcomes.jl",
     "forecasting.jl",
     "conjugate-reproduction-number.jl",
-    "particle-filter.jl",
     "reproduction-number.jl",
     "latent-processes.jl",
     "spatial-strata.jl",
@@ -49,8 +48,6 @@ const TUTORIAL_STUBS = [
     "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
     "conjugate-reproduction-number.md" =>
         "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
-    "particle-filter.md" =>
-        "# [A particle filter and SMC² for a renewal model](@id tutorial-particle-filter)",
     "reproduction-number.md" =>
         "# [The reproduction number from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
@@ -292,8 +289,6 @@ const PACKAGE_SECTIONS = Pair{String, Any}[
     "Fitting" => [
         "Conjugate estimation of the reproduction number" =>
             "getting-started/tutorials/conjugate-reproduction-number.md",
-        "A particle filter and SMC² for a renewal model" =>
-            "getting-started/tutorials/particle-filter.md",
     ],
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
