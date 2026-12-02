@@ -56,8 +56,9 @@ sparse, `Diagonal`), a [`TimeVarying`](@ref) `S × S × T` array, or any
 struct with `forward!` on [`ComposableRecurrences.Pressure`](@ref).
 A bare `S × S × T` array is read as `TimeVarying`: its third axis is time,
 not lags.
-Modifiers are structs with `forward!` on [`ComposableRecurrences.Step`](@ref)
-and, for an initial state, [`ComposableRecurrences.Init`](@ref).
+Modifiers are structs with a [`ComposableRecurrences.step`](@ref) and, for
+an initial state, a [`ComposableRecurrences.init`](@ref), or with `forward!`
+on [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 
 Called as `r(gain = 1; history, state, add, start, stop, record)`,
 the call covers the absolute times `start:stop`:
@@ -77,7 +78,7 @@ the call covers the absolute times `start:stop`:
     The recursion reads the last ``D`` outputs, with ``D`` at least `L`
     and at least the [`ComposableRecurrences.depth`](@ref) of each part,
     and a shorter history is zero-padded.
-    A modifier's `Init` sees all of it.
+    A modifier's initial state reads all of it.
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; `record = Resume()` returns the next one.
   - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`,
