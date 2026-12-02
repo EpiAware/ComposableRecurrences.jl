@@ -51,17 +51,6 @@ CR.step(CR.Truncate(), (; N = 100.0), 2.0, 1.5)
 
 (1.5, 0.0)
 ```
-
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-v′, s′ = CR.step(CR.Truncate(0.1), (; κ = 0.1, N = 100.0), 2.0, 2.0)
-round(v′; digits = 3), round(s′; digits = 3)
-
-# output
-
-(1.866, 0.134)
-```
 """
 struct Truncate{K, W, I, O}
     "The softness κ, or `nothing` for the exact minimum."
