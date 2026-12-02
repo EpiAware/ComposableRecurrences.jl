@@ -97,7 +97,7 @@ JLArrays runs each kernel on the CPU, so the two device rows compare the kernels
 
 ## [Trimmed executables](@id trimming)
 
-On Julia 1.12 and later, `juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach.
+`juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach.
 The build fails on any call the compiler cannot resolve from the argument types.
 A build can pass and the executable still fail, for example on a call the runtime makes, so the check runs the app as well as building it.
 
