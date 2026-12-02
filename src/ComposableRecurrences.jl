@@ -90,8 +90,8 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ForwardDiff: ForwardDiff
 using Interfaces: Interfaces, Arguments, @interface, @implements
-using LinearAlgebra: Adjoint, Diagonal, I, Transpose, UniformScaling, dot,
-    mul!
+using LinearAlgebra: Adjoint, Diagonal, Hermitian, I, Symmetric, Transpose,
+    UniformScaling, dot, mul!
 using PrecompileTools: @compile_workload, @setup_workload
 using SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, nonzeros, nzrange,
     rowvals
