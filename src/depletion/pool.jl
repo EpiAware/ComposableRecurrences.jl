@@ -64,6 +64,9 @@ A draw is a form: [`ComposableRecurrences.Hazard`](@ref),
 [`ComposableRecurrences.Truncate`](@ref) or a
 [new type](@ref extending-form) with a `step(form, θ, v, s)` method.
 A built-in form takes the keywords `weights`, `into` and `overflow` below.
+The `Hazard()` of a draw takes its hazard from the value over the
+population, ``v / N_t``; the demand of a `Hazard()`
+[flow](@ref ComposableRecurrences.Flow) is the rate itself.
 
 One pool, with draws that leave nothing over, is a pointwise step,
 `blocks` `(1, 1)`, whose state is the pool.

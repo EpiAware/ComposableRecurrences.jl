@@ -36,9 +36,12 @@ for ``t = t_0, \dots, t_1`` (`start`, `stop`), where
     step ``t``; with no modifiers ``y_t = v^{(0)}_t``.
 
 A [`Pairwise`](@ref) kernel replaces ``K_t p_t`` with
-``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``, and its coupling is `I`.
-A `TimeVarying` kernel with [`ComposableRecurrences.Primary`](@ref)
-indexing reads ``k_{i,l}(t - l)`` in place of ``k_{i,l}(t)``.
+``\sum_{j} \sum_{l} k_{ij,l}(t)\, y_{t-l,j}``; its docstring gives the
+rules for its coupling.
+A [`TimeVarying`](@ref) kernel reads its columns as its
+[`ComposableRecurrences.Primary`](@ref) or
+[`ComposableRecurrences.Secondary`](@ref) indexing sets, and only a kernel
+takes `Primary()`.
 The coupling is `I` or `λ * I`, an `S × S` matrix, a [`TimeVarying`](@ref)
 `S × S × T` array, or a struct with `forward!` on
 [`ComposableRecurrences.Pressure`](@ref).

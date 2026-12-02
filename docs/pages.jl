@@ -72,7 +72,7 @@ pages = [
         "AD comparison" =>
             "benchmarks/ad-comparison.md",
     ],
-    "Performance summary" => "performance/summary.md",
+    "Performance" => "performance/index.md",
     "Fitting" => [
         "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
     ],
@@ -81,7 +81,7 @@ pages = [
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" => "explanation/adjoints-and-backends.md",
+        "Gradient rules, AD backends, executors and GPU arrays" => "explanation/adjoints-and-backends.md",
     ],
     "References" => "references.md",
     "Development" => [

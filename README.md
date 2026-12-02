@@ -83,7 +83,7 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 - The [getting started pages](https://composablerecurrences.epiaware.org/stable/getting-started/) list the tutorials, each of which builds one model.
 - The [API overview](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/) defines each concept of the package.
-- The [performance summary](https://composablerecurrences.epiaware.org/stable/performance/summary/) gives timings against hand-written loops and gradients.
+- The [performance page](https://composablerecurrences.epiaware.org/stable/performance/) gives timings against hand-written loops and gradients.
 - The [extensions table](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview) lists what each optional package adds.
 - The [developer documentation](https://composablerecurrences.epiaware.org/stable/developer/) shows how to write a new modifier or coupling.
 
