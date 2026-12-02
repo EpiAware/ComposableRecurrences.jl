@@ -51,7 +51,7 @@ end
     @test allocs(p, g, H, S, L) == 0 skip = coverage
 end
 
-@testitem "each!: Device runs a body as a kernel on JLArrays" setup = [ExecutorBodies] begin
+@testitem "each!: Parallel runs a body as a kernel on JLArrays" setup = [ExecutorBodies] begin
     using ComposableRecurrences, JLArrays, KernelAbstractions
     const CR = ComposableRecurrences
     JLArrays.allowscalar(false)
@@ -74,7 +74,7 @@ end
     @test CR.each!(window_dot!, CR.Parallel(nothing), 0, 0) === nothing
 end
 
-@testitem "Device: arrays on a device select it" tags = [:threads] begin
+@testitem "Parallel: arrays on a device select it" tags = [:threads] begin
     using ComposableRecurrences, JLArrays, KernelAbstractions
     const CR = ComposableRecurrences
     x = JLArray(rand(3))
