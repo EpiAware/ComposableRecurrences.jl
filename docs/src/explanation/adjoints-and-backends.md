@@ -14,7 +14,7 @@ Each operator call is differentiated in one of two ways:
 
 A call takes the rule when [`uses_adjoint(op, Run())`](@ref ComposableRecurrences.uses_adjoint) is `true` and every float it holds is a `Float16`, `Float32` or `Float64`.
 These floats may sit in an `Array`, a view or reshape of one, a sparse matrix or a `Diagonal`.
-Dual numbers, tracked values, `BigFloat`, abstractly typed fields and other array types take plain AD.
+Dual numbers, `BigFloat`, abstractly typed fields and other array types take plain AD.
 The choice between the rule and plain AD depends only on these types.
 
 The rule of a [`Recurrence`](@ref) calls the [`pullback!`](@ref ComposableRecurrences.pullback!) of its coupling and modifiers.
@@ -91,7 +91,6 @@ The local derivative and plain AD can pick different sides, as for `abs` at zero
 | Backend | Rule | Plain AD |
 |---|---|---|
 | ForwardDiff | never | always, on dual numbers |
-| ReverseDiff | never | always, on tracked values |
 | Mooncake forward | never | always |
 | Enzyme forward | never | always |
 | Mooncake reverse | when the call takes the rule | otherwise |
@@ -100,7 +99,6 @@ The local derivative and plain AD can pick different sides, as for `abs` at zero
 
 Forward-mode backends run the same forward code with the rule or plain AD, so a rule only changes the cost of reverse mode.
 The targets are ForwardDiff, Mooncake and Enzyme.
-The AD tests also run ReverseDiff, which is not a target, so it appears in the README's coverage badges.
 
 Reactant traces a call into one compiled program and Enzyme differentiates that program, so the package's rules never run under it.
 DifferentiationInterface has no Reactant extension, so Reactant is not one of the AD jobs.
@@ -162,11 +160,11 @@ The threaded executor runs its chunks as Julia tasks rather than on the KernelAb
 - on that backend a loop body follows the rules of a GPU kernel;
 - it was also slower: at 10 000 independent strata it ran 1.36 times faster than `Serial` forward and 1.05 times in reverse, against 1.63 and 1.60 for `Threaded`.
 
-| Executor | Forward | ForwardDiff | ReverseDiff | Mooncake, Enzyme forward | Mooncake, Enzyme reverse |
-|---|---|---|---|---|---|
-| `Serial()` | all operators | yes | yes | yes | yes |
-| `Threaded()` | all operators | yes, threaded | not tested | yes, serial | rule's forward and reverse passes threaded, all else serial |
-| `Parallel(backend)` | all operators, couplings and built-in modifiers | dual-number inputs only | not tested | not tested | the rules of a fixed convolution and of independent strata; not tested on a GPU |
+| Executor | Forward | ForwardDiff | Mooncake, Enzyme forward | Mooncake, Enzyme reverse |
+|---|---|---|---|---|
+| `Serial()` | all operators | yes | yes | yes |
+| `Threaded()` | all operators | yes, threaded | yes, serial | rule's forward and reverse passes threaded, all else serial |
+| `Parallel(backend)` | all operators, couplings and built-in modifiers | dual-number inputs only | not tested | the rules of a fixed convolution and of independent strata; not tested on a GPU |
 
 Mooncake and Enzyme do not differentiate tasks, so code they trace runs serially whatever executor is set.
 A rule is different:

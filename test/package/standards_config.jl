@@ -138,7 +138,7 @@ const ONE_HOME = (
     ),
     "adjoint-backends" => (
         "docs/src/explanation/adjoints-and-backends.md",
-        ("which is not a target",),
+        ("The targets are ForwardDiff, Mooncake and Enzyme",),
     ),
     "extension-reactant" => (
         "docs/src/extensions/reactant.md",
