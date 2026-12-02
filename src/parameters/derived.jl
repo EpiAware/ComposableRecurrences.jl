@@ -102,7 +102,7 @@ round.(r(; history = ones(2), stop = 10); digits = 3)
  0.276
 ```
 """
-struct Derived{F, A <: Tuple}
+struct Derived{F, A <: Tuple} <: AbstractParameter
     "The function, called on the arguments' values."
     f::F
     "The arguments."
@@ -121,7 +121,6 @@ Derived(f, args...) = Derived(f, args)
 
 # == Reads and cotangents ==
 
-_isparam_type(::Type{<:Derived}) = true
 param(x::Derived, k, t) = x.f(_params_at(x.args, k, t)...)
 
 function add_param!(x̄, x::Derived, v, k, t)
@@ -188,7 +187,6 @@ function _check_constant(name, x::Derived)
     foreach(a -> _check_constant(name, a), x.args)
     return x
 end
-_float_param(x::Derived) = x
 
 # == Local derivative ==
 
@@ -215,13 +213,17 @@ end
 
 # == Arithmetic ==
 
-# Arithmetic with a `Derived` on either side lowers to `Derived`; the other
-# side is any parameter, or a vector of lag weights for a kernel.
+# Arithmetic with a parameter on either side lowers to `Derived`; the other
+# side is a parameter, or a vector of lag weights for a kernel.
 const _Operand = Union{Real, AbstractVector{<:Real}, PerStratum, TimeVarying}
 for op in (:+, :-, :*, :/, :^)
     @eval begin
-        Base.$op(a::Derived, b::Union{_Operand, Derived}) = Derived($op, a, b)
-        Base.$op(a::_Operand, b::Derived) = Derived($op, a, b)
+        function Base.$op(
+                a::AbstractParameter, b::Union{_Operand, AbstractParameter}
+            )
+            return Derived($op, a, b)
+        end
+        Base.$op(a::_Operand, b::AbstractParameter) = Derived($op, a, b)
     end
 end
-Base.:-(a::Derived) = Derived(-, a)
+Base.:-(a::AbstractParameter) = Derived(-, a)

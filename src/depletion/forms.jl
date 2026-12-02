@@ -1,6 +1,12 @@
 # == Hazard ==
 
 @doc raw"""
+The supertype of the depletion forms with a heterogeneity exponent ``\alpha``:
+`Hazard` and `Floor`.
+"""
+abstract type ExponentForm end
+
+@doc raw"""
 The hazard depletion form: the value is drawn from the pool as a hazard, so
 the pool never goes negative.
 
@@ -47,7 +53,7 @@ round(v′; digits = 3), round(s′; digits = 3)
 (1.584, 78.416)
 ```
 """
-struct Hazard{A, W, I, O}
+struct Hazard{A, W, I, O} <: ExponentForm
     "The heterogeneity exponent α, or `nothing` for one."
     α::A
     "As a draw, each pool's weight by name, or `nothing`."
@@ -125,7 +131,7 @@ CR.step(CR.Floor(), (; α = nothing, N = 100.0), 2.0, 80.0)
 (1.6, 78.4)
 ```
 """
-struct Floor{A, W, I, O}
+struct Floor{A, W, I, O} <: ExponentForm
     "The heterogeneity exponent α, or `nothing` for one."
     α::A
     "As a draw, each pool's weight by name, or `nothing`."
@@ -180,7 +186,6 @@ _overflow_name(::_ToStratum) = :stratum
 _overflow_name(::_Queue) = :queue
 
 # `true` is the default exponent of one.
-const _ExponentForm = Union{Hazard, Floor}
 for F in (:Hazard, :Floor)
     @eval function $F(
             α = nothing; weights = nothing, into = nothing, overflow = nothing
@@ -206,12 +211,12 @@ end
 # A built-in form's arguments as a draw, and the form without them, which
 # a draw holds; a form of another type is drawn from the first pool alone.
 _draw_args(form) = (nothing, nothing, _Drop())
-_draw_args(form::_ExponentForm) = (form.weights, form.into, form.overflow)
+_draw_args(form::ExponentForm) = (form.weights, form.into, form.overflow)
 _bare(form) = form
-_bare(form::_ExponentForm) = typeof(form).name.wrapper(form.α)
+_bare(form::ExponentForm) = typeof(form).name.wrapper(form.α)
 
 # Printed as written.
-function Base.show(io::IO, form::_ExponentForm)
+function Base.show(io::IO, form::ExponentForm)
     show(io, typeof(form).name.wrapper)
     print(io, "(")
     form.α === nothing || print(io, form.α)
@@ -258,7 +263,7 @@ _check_constant(name, x::TimeVarying) = _not_constant_error(name, x)
 # Float32 population stays Float32; a dual population gives its primal type,
 # avoiding `log(0) * 0 = NaN`. `nothing` and `false` stay fixed.
 _exponent_form(form, N) = form
-function _exponent_form(form::F, N) where {F <: _ExponentForm}
+function _exponent_form(form::F, N) where {F <: ExponentForm}
     return typeof(form).name.wrapper(_exponent(form.α, N))
 end
 _exponent(α::Integer, N) = convert(float(_primal_type(param_eltype(N))), α)
@@ -394,9 +399,9 @@ end
 const _HardTruncate = Truncate{Nothing}
 const _SoftTruncate = Truncate{<:Number}
 
-# Built-in draw forms, known without a run-time method lookup. `_ExponentForm`
+# Built-in draw forms, known without a run-time method lookup. `ExponentForm`
 # and `Truncate` are defined above, so the union lives here.
-const _BuiltinForm = Union{_ExponentForm, Truncate}
+const _BuiltinForm = Union{ExponentForm, Truncate}
 _is_form(::Type{<:_BuiltinForm}) = true
 # A form is a draw inside a `Depletion`, not a modifier.
 ismodifier(::_BuiltinForm) = false
