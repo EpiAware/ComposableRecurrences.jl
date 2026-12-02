@@ -20,6 +20,8 @@ works	2.0e-16	2.6	16.3	2.5				Recurrence floored depletion with a differentiated
 works	3.2e-15	1.2	23.6	47.3				Recurrence floored depletion with a differentiated heterogeneity	reverse	registry	cpu	12	0.0
 works	3.6e-16	3.6	12.7	2.6				Recurrence modifier chosen at run time	forward	registry	cpu	12	0.0
 works	3.3e-15	1.2	13.3	27.1				Recurrence modifier chosen at run time	reverse	registry	cpu	12	0.0
+works	4.1e-16	44.0	28.6	1.3				Recurrence modifier with Bool and Int fields beside floats	forward	registry	cpu	12	0.0
+works	5.0e-15	3.0	20.8	17.1				Recurrence modifier with Bool and Int fields beside floats	reverse	registry	cpu	12	0.0
 works	4.5e-16	5.6	10.0	1.4				Recurrence scalar modifier field, mixed eltypes	forward	registry	cpu	12	0.0
 works	3.0e-15	1.5	17.3	14.8				Recurrence scalar modifier field, mixed eltypes	reverse	registry	cpu	12	0.0
 works	1.5e-16	2.5	14.2	1.3				Recurrence array-field and scalar-field modifiers	forward	registry	cpu	12	0.0
@@ -30,14 +32,14 @@ works	2.6e-16	4.7	55.4	3.0				Recurrence waning protection (Depletion flows)	for
 works	1.2e-14	1.8	128.0	91.8				Recurrence waning protection (Depletion flows)	reverse	registry	cpu	12	0.0
 works	8.0e-16	6.8	13.7	2.7				Recurrence pool with twelve flows (over 32 leaves)	forward	registry	cpu	12	0.0
 works	6.8e-15	1.8	135.3	163.8				Recurrence pool with twelve flows (over 32 leaves)	reverse	registry	cpu	12	0.0
-works	1.6e-16	3.9	11.9	1.6				Recurrence two draws on one pool with a flow between	forward	registry	cpu	12	0.0
-works	5.1e-15	2.6	9.8	9.8				Recurrence two draws on one pool with a flow between	reverse	registry	cpu	12	0.0
-works	1.2e-15	6.1	88.5	2.4				Recurrence ward with competing flows (Depletion without a draw)	forward	registry	cpu	12	0.0
-works	9.3e-15	1.7	93.8	100.2				Recurrence ward with competing flows (Depletion without a draw)	reverse	registry	cpu	12	0.0
-works	1.2e-15	1.1	72.3	2.3				Recurrence ward with competing flows, from the parameters as given	forward	registry	cpu	12	0.0
-works	9.3e-15	1.5	101.5	213.2				Recurrence ward with competing flows, from the parameters as given	reverse	registry	cpu	12	0.0
-works	1.3e-15	6.9	8.9	0.5				Recurrence discharges split between two pools (Split flow)	forward	registry	cpu	12	0.0
-works	9.8e-05	1.1	15.8	20.0				Recurrence discharges split between two pools (Split flow)	reverse	registry	cpu	12	0.0
+works	1.6e-16	9.1	10.6	1.4				Recurrence two draws on one pool with a flow between	forward	registry	cpu	12	0.0
+works	5.1e-15	1.0	10.7	8.7				Recurrence two draws on one pool with a flow between	reverse	registry	cpu	12	0.0
+works	1.2e-15	7.0	80.2	2.1				Recurrence ward with competing flows (Depletion without a draw)	forward	registry	cpu	12	0.0
+works	9.3e-15	1.4	108.3	83.3				Recurrence ward with competing flows (Depletion without a draw)	reverse	registry	cpu	12	0.0
+works	1.2e-15	1.0	74.0	2.3				Recurrence ward with competing flows, from the parameters as given	forward	registry	cpu	12	0.0
+works	9.3e-15	1.3	105.6	109.6				Recurrence ward with competing flows, from the parameters as given	reverse	registry	cpu	12	0.0
+works	1.3e-15	7.3	8.7	1.0				Recurrence discharges split between two pools (Split flow)	forward	registry	cpu	12	0.0
+works	9.8e-05	1.2	14.6	19.6				Recurrence discharges split between two pools (Split flow)	reverse	registry	cpu	12	0.0
 works	4.8e-07	16.0	9.9	1.9				Recurrence protected pool in Float32	forward	registry	cpu	12	0.0
 works	5.7e-06	2.2	49.6	59.8				Recurrence protected pool in Float32	reverse	registry	cpu	12	0.0
 works	1.2e-16	4.3	11.5	1.9				Recurrence grouped totals (Allocate)	forward	registry	cpu	12	0.0
@@ -122,8 +124,8 @@ works	9.6e-16	4.1	13.8	2.5				Recurrence Derived modifier parameters	forward	reg
 works	1.1e-14	1.2	110.9	54.8				Recurrence Derived modifier parameters	reverse	registry	cpu	12	0.0
 works	2.1e-16	3.3	70.1	3.0				Recurrence Redistribute, Transform(+) and Transform(clamp)	forward	registry	cpu	12	0.0
 works	7.9e-06	2.0	92.2	82.5				Recurrence Redistribute, Transform(+) and Transform(clamp)	reverse	registry	cpu	12	0.0
-works	1.1e-16	4.3	8.4	2.0				Recurrence capacity, beds with overflow	forward	registry	cpu	12	0.0
-works	3.1e-14	1.2	15.9	16.3				Recurrence capacity, beds with overflow	reverse	registry	cpu	12	0.0
+works	1.1e-16	5.4	11.3	2.1				Recurrence capacity, beds with overflow	forward	registry	cpu	12	0.0
+works	3.1e-14	1.1	12.2	19.2				Recurrence capacity, beds with overflow	reverse	registry	cpu	12	0.0
 works	0.0e+00	9.2	9.1	0.8				Recurrence bed cap with a stay that is not geometric	forward	registry	cpu	12	0.0
 works	1.5e-16	1.4	73.1	3.2				Recurrence bed cap with a stay that is not geometric	reverse	registry	cpu	12	0.0
 works	0.0e+00	4.5	10.9	2.4				Recurrence capacity, weekly budget with a queue	forward	registry	cpu	12	0.0
@@ -140,8 +142,8 @@ works	4.2e-16	5.3	18.6	4.9				Recurrence default traces of user modifiers	forwar
 works	1.9e-13	2.1	79.6	119.3				Recurrence default traces of user modifiers	reverse	registry	cpu	12	0.0
 works	2.2e-16	5.1	54.3	3.2				Recurrence user traces on groups and over the whole step	forward	registry	cpu	12	0.0
 works	1.9e-14	3.8	68.1	83.6				Recurrence user traces on groups and over the whole step	reverse	registry	cpu	12	0.0
-works	5.9e-16	3.8	79.3	4.3				Recurrence trace of a ward's flows	forward	registry	cpu	12	0.0
-works	1.3e-14	2.2	144.5	265.5				Recurrence trace of a ward's flows	reverse	registry	cpu	12	0.0
+works	5.9e-16	5.1	83.1	5.3				Recurrence trace of a ward's flows	forward	registry	cpu	12	0.0
+works	1.3e-14	2.0	109.2	263.2				Recurrence trace of a ward's flows	reverse	registry	cpu	12	0.0
 works	4.2e-16	3.5	50.6	4.3				Recurrence trace of a weekly budget with a queue	forward	registry	cpu	12	0.0
 works	5.8e-15	1.7	91.8	140.5				Recurrence trace of a weekly budget with a queue	reverse	registry	cpu	12	0.0
 works	8.0e-16	4.4	17.6	3.3				Recurrence effective reproduction number from its pressure	forward	registry	cpu	12	0.0
@@ -152,8 +154,8 @@ works	2.8e-15	10.3	62.2	5.3				Recurrence pressure from its trace, by coupling a
 works	5.9e-13	2.3	161.9	202.7				Recurrence pressure from its trace, by coupling and with no input	reverse	registry	cpu	12	0.0
 works	4.6e-16	6.0	19.9	6.4				Recurrence pressure and a named trace read from one record	forward	registry	cpu	12	0.0
 works	9.1e-14	2.1	82.6	135.4				Recurrence pressure and a named trace read from one record	reverse	registry	cpu	12	0.0
-works	1.5e-16	4.4	20.3	6.1				Recurrence capacity, dropped overflow after a truncated draw	forward	registry	cpu	12	0.0
-works	2.4e-14	1.6	60.2	71.8				Recurrence capacity, dropped overflow after a truncated draw	reverse	registry	cpu	12	0.0
+works	1.5e-16	6.5	13.2	4.5				Recurrence capacity, dropped overflow after a truncated draw	forward	registry	cpu	12	0.0
+works	2.4e-14	1.4	48.4	67.8				Recurrence capacity, dropped overflow after a truncated draw	reverse	registry	cpu	12	0.0
 works	4.0e-16	2.7	11.4	2.1				Recurrence depletion with truncated draws	forward	registry	cpu	12	0.0
 works	1.8e-14	1.2	11.3	36.7				Recurrence depletion with truncated draws	reverse	registry	cpu	12	0.0
 works	1.0e-15	2.8	12.0	2.6				Recurrence depletion with smoothly truncated draws	forward	registry	cpu	12	0.0

@@ -26,15 +26,16 @@ Total run time 34.8 min, timeout 600 s a case.
 | Recurrence depletion with a differentiated heterogeneity | works (6.1 s / 13.5 µs) | works (1.4 s / 17.1 µs) |
 | Recurrence floored depletion with a differentiated heterogeneity | works (2.6 s / 16.3 µs) | works (1.2 s / 23.6 µs) |
 | Recurrence modifier chosen at run time | works (3.6 s / 12.7 µs) | works (1.2 s / 13.3 µs) |
+| Recurrence modifier with Bool and Int fields beside floats | works (44.0 s / 28.6 µs) | works (3.0 s / 20.8 µs) |
 | Recurrence scalar modifier field, mixed eltypes | works (5.6 s / 10.0 µs) | works (1.5 s / 17.3 µs) |
 | Recurrence array-field and scalar-field modifiers | works (2.5 s / 14.2 µs) | works (1.2 s / 10.5 µs) |
 | Recurrence vaccination into a protected pool | works (5.8 s / 12.2 µs) | works (1.5 s / 100.1 µs) |
 | Recurrence waning protection (Depletion flows) | works (4.7 s / 55.4 µs) | works (1.8 s / 128.0 µs) |
 | Recurrence pool with twelve flows (over 32 leaves) | works (6.8 s / 13.7 µs) | works (1.8 s / 135.3 µs) |
-| Recurrence two draws on one pool with a flow between | works (3.9 s / 11.9 µs) | works (2.6 s / 9.8 µs) |
-| Recurrence ward with competing flows (Depletion without a draw) | works (6.1 s / 88.5 µs) | works (1.7 s / 93.8 µs) |
-| Recurrence ward with competing flows, from the parameters as given | works (1.1 s / 72.3 µs) | works (1.5 s / 101.5 µs) |
-| Recurrence discharges split between two pools (Split flow) | works (6.9 s / 8.9 µs) | works (1.1 s / 15.8 µs) |
+| Recurrence two draws on one pool with a flow between | works (9.1 s / 10.6 µs) | works (1.0 s / 10.7 µs) |
+| Recurrence ward with competing flows (Depletion without a draw) | works (7.0 s / 80.2 µs) | works (1.4 s / 108.3 µs) |
+| Recurrence ward with competing flows, from the parameters as given | works (1.0 s / 74.0 µs) | works (1.3 s / 105.6 µs) |
+| Recurrence discharges split between two pools (Split flow) | works (7.3 s / 8.7 µs) | works (1.2 s / 14.6 µs) |
 | Recurrence protected pool in Float32 | works (16.0 s / 9.9 µs) | works (2.2 s / 49.6 µs) |
 | Recurrence grouped totals (Allocate) | works (4.3 s / 11.5 µs) | works (1.3 s / 67.6 µs) |
 | Recurrence gain and add as parameters (Allocate) | works (2.9 s / 10.9 µs) | works (1.4 s / 75.3 µs) |
@@ -77,7 +78,7 @@ Total run time 34.8 min, timeout 600 s a case.
 | Recurrence empty pool with a differentiated heterogeneity | works (4.3 s / 6.8 µs) | works (1.3 s / 9.7 µs) |
 | Recurrence Derived modifier parameters | works (4.1 s / 13.8 µs) | works (1.2 s / 110.9 µs) |
 | Recurrence Redistribute, Transform(+) and Transform(clamp) | works (3.3 s / 70.1 µs) | works (2.0 s / 92.2 µs) |
-| Recurrence capacity, beds with overflow | works (4.3 s / 8.4 µs) | works (1.2 s / 15.9 µs) |
+| Recurrence capacity, beds with overflow | works (5.4 s / 11.3 µs) | works (1.1 s / 12.2 µs) |
 | Recurrence bed cap with a stay that is not geometric | works (9.2 s / 9.1 µs) | works (1.4 s / 73.1 µs) |
 | Recurrence capacity, weekly budget with a queue | works (4.5 s / 10.9 µs) | works (1.4 s / 111.2 µs) |
 | Recurrence trace of the importation (Redistribute) | works (6.3 s / 13.1 µs) | works (1.6 s / 15.6 µs) |
@@ -86,13 +87,13 @@ Total run time 34.8 min, timeout 600 s a case.
 | Recurrence trace of pointwise modifiers | works (4.0 s / 20.0 µs) | works (1.7 s / 16.8 µs) |
 | Recurrence default traces of user modifiers | works (5.3 s / 18.6 µs) | works (2.1 s / 79.6 µs) |
 | Recurrence user traces on groups and over the whole step | works (5.1 s / 54.3 µs) | works (3.8 s / 68.1 µs) |
-| Recurrence trace of a ward's flows | works (3.8 s / 79.3 µs) | works (2.2 s / 144.5 µs) |
+| Recurrence trace of a ward's flows | works (5.1 s / 83.1 µs) | works (2.0 s / 109.2 µs) |
 | Recurrence trace of a weekly budget with a queue | works (3.5 s / 50.6 µs) | works (1.7 s / 91.8 µs) |
 | Recurrence effective reproduction number from its pressure | works (4.4 s / 17.6 µs) | works (3.0 s / 110.8 µs) |
 | Recurrence effective reproduction number from its trace | works (2.1 s / 12.4 µs) | works (1.9 s / 14.0 µs) |
 | Recurrence pressure from its trace, by coupling and with no input | works (10.3 s / 62.2 µs) | works (2.3 s / 161.9 µs) |
 | Recurrence pressure and a named trace read from one record | works (6.0 s / 19.9 µs) | works (2.1 s / 82.6 µs) |
-| Recurrence capacity, dropped overflow after a truncated draw | works (4.4 s / 20.3 µs) | works (1.6 s / 60.2 µs) |
+| Recurrence capacity, dropped overflow after a truncated draw | works (6.5 s / 13.2 µs) | works (1.4 s / 48.4 µs) |
 | Recurrence depletion with truncated draws | works (2.7 s / 11.4 µs) | works (1.2 s / 11.3 µs) |
 | Recurrence depletion with smoothly truncated draws | works (2.8 s / 12.0 µs) | works (1.4 s / 52.0 µs) |
 | Recurrence in Float32 | works (4.1 s / 8.8 µs) | works (1.2 s / 14.2 µs) |
@@ -194,6 +195,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence floored depletion with a differentiated heterogeneity | reverse | cpu | 12 | works | 3.2e-15 | 1.2 | 23.6 | 47.3 |  |  |
 | registry | Recurrence modifier chosen at run time | forward | cpu | 12 | works | 3.6e-16 | 3.6 | 12.7 | 2.6 |  |  |
 | registry | Recurrence modifier chosen at run time | reverse | cpu | 12 | works | 3.3e-15 | 1.2 | 13.3 | 27.1 |  |  |
+| registry | Recurrence modifier with Bool and Int fields beside floats | forward | cpu | 12 | works | 4.1e-16 | 44.0 | 28.6 | 1.3 |  |  |
+| registry | Recurrence modifier with Bool and Int fields beside floats | reverse | cpu | 12 | works | 5.0e-15 | 3.0 | 20.8 | 17.1 |  |  |
 | registry | Recurrence scalar modifier field, mixed eltypes | forward | cpu | 12 | works | 4.5e-16 | 5.6 | 10.0 | 1.4 |  |  |
 | registry | Recurrence scalar modifier field, mixed eltypes | reverse | cpu | 12 | works | 3.0e-15 | 1.5 | 17.3 | 14.8 |  |  |
 | registry | Recurrence array-field and scalar-field modifiers | forward | cpu | 12 | works | 1.5e-16 | 2.5 | 14.2 | 1.3 |  |  |
@@ -204,14 +207,14 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence waning protection (Depletion flows) | reverse | cpu | 12 | works | 1.2e-14 | 1.8 | 128.0 | 91.8 |  |  |
 | registry | Recurrence pool with twelve flows (over 32 leaves) | forward | cpu | 12 | works | 8.0e-16 | 6.8 | 13.7 | 2.7 |  |  |
 | registry | Recurrence pool with twelve flows (over 32 leaves) | reverse | cpu | 12 | works | 6.8e-15 | 1.8 | 135.3 | 163.8 |  |  |
-| registry | Recurrence two draws on one pool with a flow between | forward | cpu | 12 | works | 1.6e-16 | 3.9 | 11.9 | 1.6 |  |  |
-| registry | Recurrence two draws on one pool with a flow between | reverse | cpu | 12 | works | 5.1e-15 | 2.6 | 9.8 | 9.8 |  |  |
-| registry | Recurrence ward with competing flows (Depletion without a draw) | forward | cpu | 12 | works | 1.2e-15 | 6.1 | 88.5 | 2.4 |  |  |
-| registry | Recurrence ward with competing flows (Depletion without a draw) | reverse | cpu | 12 | works | 9.3e-15 | 1.7 | 93.8 | 100.2 |  |  |
-| registry | Recurrence ward with competing flows, from the parameters as given | forward | cpu | 12 | works | 1.2e-15 | 1.1 | 72.3 | 2.3 |  |  |
-| registry | Recurrence ward with competing flows, from the parameters as given | reverse | cpu | 12 | works | 9.3e-15 | 1.5 | 101.5 | 213.2 |  |  |
-| registry | Recurrence discharges split between two pools (Split flow) | forward | cpu | 12 | works | 1.3e-15 | 6.9 | 8.9 | 0.5 |  |  |
-| registry | Recurrence discharges split between two pools (Split flow) | reverse | cpu | 12 | works | 9.8e-05 | 1.1 | 15.8 | 20.0 |  |  |
+| registry | Recurrence two draws on one pool with a flow between | forward | cpu | 12 | works | 1.6e-16 | 9.1 | 10.6 | 1.4 |  |  |
+| registry | Recurrence two draws on one pool with a flow between | reverse | cpu | 12 | works | 5.1e-15 | 1.0 | 10.7 | 8.7 |  |  |
+| registry | Recurrence ward with competing flows (Depletion without a draw) | forward | cpu | 12 | works | 1.2e-15 | 7.0 | 80.2 | 2.1 |  |  |
+| registry | Recurrence ward with competing flows (Depletion without a draw) | reverse | cpu | 12 | works | 9.3e-15 | 1.4 | 108.3 | 83.3 |  |  |
+| registry | Recurrence ward with competing flows, from the parameters as given | forward | cpu | 12 | works | 1.2e-15 | 1.0 | 74.0 | 2.3 |  |  |
+| registry | Recurrence ward with competing flows, from the parameters as given | reverse | cpu | 12 | works | 9.3e-15 | 1.3 | 105.6 | 109.6 |  |  |
+| registry | Recurrence discharges split between two pools (Split flow) | forward | cpu | 12 | works | 1.3e-15 | 7.3 | 8.7 | 1.0 |  |  |
+| registry | Recurrence discharges split between two pools (Split flow) | reverse | cpu | 12 | works | 9.8e-05 | 1.2 | 14.6 | 19.6 |  |  |
 | registry | Recurrence protected pool in Float32 | forward | cpu | 12 | works | 4.8e-07 | 16.0 | 9.9 | 1.9 |  |  |
 | registry | Recurrence protected pool in Float32 | reverse | cpu | 12 | works | 5.7e-06 | 2.2 | 49.6 | 59.8 |  |  |
 | registry | Recurrence grouped totals (Allocate) | forward | cpu | 12 | works | 1.2e-16 | 4.3 | 11.5 | 1.9 |  |  |
@@ -296,8 +299,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence Derived modifier parameters | reverse | cpu | 12 | works | 1.1e-14 | 1.2 | 110.9 | 54.8 |  |  |
 | registry | Recurrence Redistribute, Transform(+) and Transform(clamp) | forward | cpu | 12 | works | 2.1e-16 | 3.3 | 70.1 | 3.0 |  |  |
 | registry | Recurrence Redistribute, Transform(+) and Transform(clamp) | reverse | cpu | 12 | works | 7.9e-06 | 2.0 | 92.2 | 82.5 |  |  |
-| registry | Recurrence capacity, beds with overflow | forward | cpu | 12 | works | 1.1e-16 | 4.3 | 8.4 | 2.0 |  |  |
-| registry | Recurrence capacity, beds with overflow | reverse | cpu | 12 | works | 3.1e-14 | 1.2 | 15.9 | 16.3 |  |  |
+| registry | Recurrence capacity, beds with overflow | forward | cpu | 12 | works | 1.1e-16 | 5.4 | 11.3 | 2.1 |  |  |
+| registry | Recurrence capacity, beds with overflow | reverse | cpu | 12 | works | 3.1e-14 | 1.1 | 12.2 | 19.2 |  |  |
 | registry | Recurrence bed cap with a stay that is not geometric | forward | cpu | 12 | works | 0.0e+00 | 9.2 | 9.1 | 0.8 |  |  |
 | registry | Recurrence bed cap with a stay that is not geometric | reverse | cpu | 12 | works | 1.5e-16 | 1.4 | 73.1 | 3.2 |  |  |
 | registry | Recurrence capacity, weekly budget with a queue | forward | cpu | 12 | works | 0.0e+00 | 4.5 | 10.9 | 2.4 |  |  |
@@ -314,8 +317,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence default traces of user modifiers | reverse | cpu | 12 | works | 1.9e-13 | 2.1 | 79.6 | 119.3 |  |  |
 | registry | Recurrence user traces on groups and over the whole step | forward | cpu | 12 | works | 2.2e-16 | 5.1 | 54.3 | 3.2 |  |  |
 | registry | Recurrence user traces on groups and over the whole step | reverse | cpu | 12 | works | 1.9e-14 | 3.8 | 68.1 | 83.6 |  |  |
-| registry | Recurrence trace of a ward's flows | forward | cpu | 12 | works | 5.9e-16 | 3.8 | 79.3 | 4.3 |  |  |
-| registry | Recurrence trace of a ward's flows | reverse | cpu | 12 | works | 1.3e-14 | 2.2 | 144.5 | 265.5 |  |  |
+| registry | Recurrence trace of a ward's flows | forward | cpu | 12 | works | 5.9e-16 | 5.1 | 83.1 | 5.3 |  |  |
+| registry | Recurrence trace of a ward's flows | reverse | cpu | 12 | works | 1.3e-14 | 2.0 | 109.2 | 263.2 |  |  |
 | registry | Recurrence trace of a weekly budget with a queue | forward | cpu | 12 | works | 4.2e-16 | 3.5 | 50.6 | 4.3 |  |  |
 | registry | Recurrence trace of a weekly budget with a queue | reverse | cpu | 12 | works | 5.8e-15 | 1.7 | 91.8 | 140.5 |  |  |
 | registry | Recurrence effective reproduction number from its pressure | forward | cpu | 12 | works | 8.0e-16 | 4.4 | 17.6 | 3.3 |  |  |
@@ -326,8 +329,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence pressure from its trace, by coupling and with no input | reverse | cpu | 12 | works | 5.9e-13 | 2.3 | 161.9 | 202.7 |  |  |
 | registry | Recurrence pressure and a named trace read from one record | forward | cpu | 12 | works | 4.6e-16 | 6.0 | 19.9 | 6.4 |  |  |
 | registry | Recurrence pressure and a named trace read from one record | reverse | cpu | 12 | works | 9.1e-14 | 2.1 | 82.6 | 135.4 |  |  |
-| registry | Recurrence capacity, dropped overflow after a truncated draw | forward | cpu | 12 | works | 1.5e-16 | 4.4 | 20.3 | 6.1 |  |  |
-| registry | Recurrence capacity, dropped overflow after a truncated draw | reverse | cpu | 12 | works | 2.4e-14 | 1.6 | 60.2 | 71.8 |  |  |
+| registry | Recurrence capacity, dropped overflow after a truncated draw | forward | cpu | 12 | works | 1.5e-16 | 6.5 | 13.2 | 4.5 |  |  |
+| registry | Recurrence capacity, dropped overflow after a truncated draw | reverse | cpu | 12 | works | 2.4e-14 | 1.4 | 48.4 | 67.8 |  |  |
 | registry | Recurrence depletion with truncated draws | forward | cpu | 12 | works | 4.0e-16 | 2.7 | 11.4 | 2.1 |  |  |
 | registry | Recurrence depletion with truncated draws | reverse | cpu | 12 | works | 1.8e-14 | 1.2 | 11.3 | 36.7 |  |  |
 | registry | Recurrence depletion with smoothly truncated draws | forward | cpu | 12 | works | 1.0e-15 | 2.8 | 12.0 | 2.6 |  |  |
