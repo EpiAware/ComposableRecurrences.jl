@@ -39,27 +39,29 @@ const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
 # my-anchor)"`) so cross-references still resolve in a fast build.
 const TUTORIAL_STUBS = [
     "renewal-then-delay.md" =>
-        "# [Renewal then delay](@id tutorial-renewal-delay)",
+        "# [A renewal process with susceptible depletion and a reporting delay](@id tutorial-renewal-delay)",
     "vaccination.md" =>
         "# [All-or-nothing, leaky and waning vaccination](@id tutorial-vaccination)",
-    "imported-cases.md" => "# [Imported cases](@id tutorial-imports)",
+    "imported-cases.md" =>
+        "# [Imported cases before or after susceptible depletion](@id tutorial-imports)",
     "clinical-outcomes.md" =>
         "# [Symptom onsets, hospital admissions and deaths as a chain of delays](@id tutorial-clinical-outcomes)",
-    "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
+    "forecasting.md" =>
+        "# [Forecasting by continuing a run from its state](@id tutorial-forecasting)",
     "conjugate-reproduction-number.md" =>
         "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
     "reproduction-number.md" =>
-        "# [The reproduction number from a run](@id tutorial-reproduction-number)",
+        "# [The instantaneous and effective reproduction numbers from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
         "# [Latent processes driving the reproduction number](@id tutorial-latent-rt)",
     "spatial-strata.md" =>
-        "# [Spatial models](@id tutorial-spatial-strata)",
+        "# [Renewal models of places that mix: couplings, movement, shared totals and routes](@id tutorial-spatial-strata)",
     "time-varying-delays.md" =>
-        "# [Time-varying delays and kernels](@id tutorial-time-varying-kernels)",
+        "# [Reporting delays and generation intervals that change over time](@id tutorial-time-varying-kernels)",
     "occupancy.md" =>
         "# [Hospital bed occupancy and bed capacity from admissions](@id tutorial-occupancy)",
     "transform.md" =>
-        "# [Branching processes](@id tutorial-branching)",
+        "# [Expected cases and the probability of extinction of a branching process](@id tutorial-branching)",
     "backend-case-study.md" =>
         "# [Porting a patch model from hand-written loops](@id tutorial-backend-case-study)\n\n" *
         "## [Porting from a hand-written loop](@id porting-hand-loops)",
@@ -298,6 +300,7 @@ const PACKAGE_SECTIONS = Pair{String, Any}[
         "Adjoints and backends" =>
             "explanation/adjoints-and-backends.md",
     ],
+    "References" => "references.md",
 ]
 
 # The one package-specific leaf in the managed "Development" group's fixed

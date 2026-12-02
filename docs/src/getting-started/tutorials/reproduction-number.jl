@@ -1,10 +1,12 @@
-# # [The reproduction number from a run](@id tutorial-reproduction-number)
+# # [The instantaneous and effective reproduction numbers from a run](@id tutorial-reproduction-number)
 #
 # ## Introduction
 #
-# The reproduction number on each day can be read back from the infections a renewal run returns.
-# A renewal's infections on a day are the reproduction number times the pressure, a weighted sum of earlier infections.
-# A call with `record = Pressure()` returns the pressure of each day with the infections, so dividing the infections by it gives the reproduction number.
+# The infections of a renewal process on a day are the reproduction number times the pressure, a weighted sum of earlier infections.
+# This tutorial computes the reproduction number of each day of a run as the ratio of the infections to the pressure [Fraser2007, Cori2013](@cite):
+#
+# - without depletion, where the ratio is the instantaneous reproduction number given as the gain;
+# - with susceptible depletion, where the ratio is the effective reproduction number.
 
 # ## Packages used
 
@@ -14,9 +16,24 @@ using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
+## The named series, each a vector over days, as one long table.
+function long(series::Pair...)
+    table = DataFrame("day" => eachindex(last(first(series))), series...)
+    return stack(table, Not(:day); variable_name = :series)
+end
+
+## Lines of the reproduction numbers in `table` against day.
+function plot_reproduction_numbers(table)
+    layers = data(table) *
+        mapping(:day, :value, color = :series => "") *
+        visual(Lines, linewidth = 2)
+    return draw(layers; axis = (xlabel = "Day", ylabel = "Reproduction number"))
+end
+nothing #hide
+
 # ## The instantaneous reproduction number
 #
-# The one-town renewal of [Three towns](@ref overview-build) is
+# The renewal process of one town of [Three towns, step by step](@ref overview-build) is
 #
 # ```math
 # I_t = R_t \, q_t, \qquad
@@ -24,90 +41,96 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # R_t = 1.8 - \min\Big(\max\Big(\frac{t - 50}{6},\ 0\Big),\ 1\Big),
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t`` and ``g_l`` the generation interval on lag ``l``, with ``L = 6`` lags.
-# ``q_t`` is the pressure on day ``t``.
+# where ``I_t`` is the number of infections on day ``t``, ``g_l`` the weight of the generation interval on lag ``l``, with ``L = 6`` lags, and ``q_t`` the pressure on day ``t``.
 # ``R_t`` is the reproduction number, the gain of the [`Recurrence`](@ref).
-# It is 1.8 up to day 50 and falls in equal steps to 0.8 on day 56.
-# The run starts from ten infections on each of the six days before day 1.
-# The call returns ``q_t`` as `pressure`, computed as each step computes it, so the first ``L`` days read the earlier infections in the `history`.
-# The ratio ``\hat R_t = I_t / q_t`` is then ``R_t``.
+# It is 1.8 to day 50 and falls linearly to 0.8 on day 56.
+# The history is 10 infections on each of the six days before day 1, and the run covers ``T = 75`` days.
+#
+# A call with `record = Pressure()` returns ``q_t`` with the infections.
+# The pressure of the first ``L`` days includes the infections in the history.
+# The estimate is the ratio
+#
+# ```math
+# \hat R_t = \frac{I_t}{q_t}.
+# ```
 
 gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
 T = 75
 R = [1.8 - clamp((t - 50) / 6, 0, 1) for t in 1:T]
 seed = fill(10.0, 6)
-renewal = Recurrence(gi)
-infections, q = renewal(R; history = seed, record = Pressure())
-R_hat = infections ./ q
 
-@chain DataFrame(day = 1:T, value = R, series = "Gain") begin
-    data(_) * mapping(:day, :value => "Reproduction number", color = :series => "") *
-        visual(Lines, linewidth = 2)
-    _ + data(DataFrame(day = 1:T, value = R_hat, series = "Infections / pressure")) *
-        mapping(:day, :value => "Reproduction number", color = :series => "") *
-        visual(Scatter, markersize = 6)
-    draw(_; axis = (xlabel = "Day",))
+## The infections of `renewal` over their pressure on each day, with the
+## pressure.
+function reproduction_number(renewal, R, history)
+    run = renewal(R; history, record = Pressure())
+    return run.y ./ run.pressure, run.pressure
 end
 
-# The ratio matches ``R_t`` to round-off on every day.
-# Where ``q_t`` is zero the ratio is `NaN` with no infections and `Inf` otherwise.
-# With strata, the pressure includes the coupling, so the ratio works on each stratum.
-# For infections from a call that did not record the pressure, [`pressure`](@ref ComposableRecurrences.pressure) recomputes the pressure from them and the same `history`.
+R_hat, q = reproduction_number(Recurrence(gi), R, seed)
+maximum(abs, R_hat .- R)
+
+# The ratio equals ``R_t`` to rounding error on every day.
+# On a day with ``q_t = 0`` the ratio is `NaN` when ``I_t = 0`` and `Inf` otherwise.
+# With strata the pressure includes the coupling, and the ratio is taken stratum by stratum.
+# [`pressure`](@ref ComposableRecurrences.pressure) recomputes the pressure from infections and their `history` when a call did not record it.
 
 # ## The effective reproduction number
 #
-# A [`Depletion`](@ref ComposableRecurrences.Depletion) of ``N`` susceptibles with the [hazard form](@ref ComposableRecurrences.Hazard) draws
+# A [`Depletion`](@ref ComposableRecurrences.Depletion) of a population ``N`` with the [hazard form](@ref ComposableRecurrences.Hazard) gives
 #
 # ```math
 # I_t = S_{t-1} \big(1 - e^{-\lambda_t}\big), \qquad
 # \lambda_t = \frac{R_t \, q_t}{N},
 # ```
 #
-# where ``S_t`` is the number of susceptibles left after day ``t``, with ``S_0 = N``, and ``\lambda_t`` is the hazard on day ``t``.
-# ``N = 60000`` is the town's population.
-# The ratio is then the effective reproduction number:
+# where ``S_t`` is the susceptible pool after day ``t``, with ``S_0 = N``, and ``\lambda_t`` the hazard of infection on day ``t``.
+# Here ``N = 60000``.
+# The ratio of infections to pressure is then the effective reproduction number,
 #
 # ```math
 # \hat R_t = \frac{I_t}{q_t} = R_t \, \frac{S_{t-1}}{N} \, \frac{1 - e^{-\lambda_t}}{\lambda_t}.
 # ```
-#
-# With `Trace()` in `record` the call also returns each modifier's [`Trace`](@ref ComposableRecurrences.Trace).
-# For a `Depletion` its first row is the pool after each day, which gives ``S_{t-1}`` to check the formula.
 
 N = 60_000.0
 depleted = Recurrence(gi; modifiers = (Depletion(N),))
-y, q, tr = depleted(R; history = seed, record = (Pressure(), Trace()))
-R_eff = y ./ q
-pool = [N; only(tr)[1, 1:(end - 1)]]
-λ = R .* q ./ N
-@assert R_eff ≈ R .* pool ./ N .* -expm1.(-λ) ./ λ
+R_eff, q_depleted = reproduction_number(depleted, R, seed)
 
-@chain DataFrame(day = 1:T, Gain = R, Effective = R_eff) begin
-    stack(Not(:day); variable_name = :series, value_name = :R)
-    data(_) * mapping(:day, :R => "Reproduction number", color = :series => "") *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day",))
-end
+plot_reproduction_numbers(long("Gain" => R, "Effective" => R_eff))
 
-# ``\hat R_t`` matches the formula to round-off.
-# It falls below ``R_t`` as the pool runs down.
-# It falls below 1 on day 38, two days after infections peak and before the intervention on day 50.
-# After day 75 the pool holds 28% of the town.
+# The effective reproduction number is below 1 from day 38, two days after infections peak and 12 days before the gain starts to fall.
+# On day 75 it is 0.23 against a gain of 0.8, with 28% of the population still susceptible.
 #
-# The ratio counts all of ``I_t``, including values the gain does not multiply.
-# Imports ``\iota_t`` added after the depletion by [`Transform(+, ι)`](@ref ComposableRecurrences.Transform) are such values, so with them ``(I_t - \iota_t) / q_t`` is the effective reproduction number.
-# An `add` input enters before the depletion and is drawn with the rest, so the ratio then includes its share.
+# The right-hand side of the equation is checked against the pool that the modifier records.
+# With `Trace()` in `record` a call also returns the [`Trace`](@ref ComposableRecurrences.Trace) of each modifier, whose first row for a `Depletion` is the pool after each day.
+
+## The pool before each day, from the trace of a `Depletion` of `N`.
+pool_before(trace, N) = [N; trace[1, 1:(end - 1)]]
+
+traced = depleted(R; history = seed, record = Trace())
+S_before = pool_before(only(traced.trace), N)
+λ = R .* q_depleted ./ N
+R_eff ≈ R .* S_before ./ N .* -expm1.(-λ) ./ λ
+
+# The ratio counts all of ``I_t``, including values that the gain does not multiply.
+# Imports ``\iota_t`` added after the depletion by a [`Transform`](@ref ComposableRecurrences.Transform) are such values, and the effective reproduction number is then ``(I_t - \iota_t) / q_t``.
+# An `add` input enters before the depletion and is drawn from the pool, so the ratio then includes its share of the infections.
 
 # ## Performance
 #
-# Each bar times the effective reproduction number of the [three towns](@ref overview-build), with depletion, over 200 days with a 20-day generation interval, against a preallocated hand-written loop.
+# The timed model is the effective reproduction number of the model of [Three towns, step by step](@ref overview-build), over 200 days with a generation interval of 20 lags.
+# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
 include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
 performance_plot("reproduction number")
 
+# ## References
+#
+# ```@bibliography
+# Pages = ["reproduction-number.md"]
+# Canonical = false
+# ```
+#
 # ## Learning more
 #
-# - [Vaccination](@ref tutorial-vaccination): the renewal with a protected pool of the vaccinated.
-# - [Imported cases](@ref tutorial-imports): the renewal with imports before and after depletion.
-# - [Clinical outcomes](@ref tutorial-clinical-outcomes): onsets, admissions and deaths as a chain of delays.
-# - [Spatial models](@ref tutorial-spatial-strata): the couplings the pressure mixes.
+# - [Imported cases](@ref tutorial-imports) gives the two ways of adding imports that the last paragraph refers to.
+# - [Case reproduction number](@ref forward-sum) computes the reproduction number indexed by the day of infection.

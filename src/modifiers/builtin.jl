@@ -511,10 +511,9 @@ _pool_power(r, e) = ifelse(r <= 0, ifelse(iszero(e), one(r), r), r)^e
 # == Redistribute ==
 
 @doc raw"""
-A modifier that moves a share of each stratum's value to others through a
-movement matrix whose columns sum to one, so the total is conserved.
-
-For each [stratum](@ref PerStratum) ``i`` at absolute time ``t``,
+A modifier that moves a share of each [stratum](@ref PerStratum)'s value to
+others through a movement matrix whose columns sum to one, so the total is
+conserved:
 
 ```math
 \begin{aligned}
@@ -523,58 +522,21 @@ v'_i &= M_{t,ii}\, v_i + s'_i = \sum_j M_{t,ij}\, v_j,
 \end{aligned}
 ```
 
-where ``v_i`` is the value entering the modifier, ``v'_i`` the value it
-passes on, ``M_{t,ij}`` = `M[i, j]` the share of origin ``j``'s value that
-is realised in destination ``i`` and ``s'_i`` the arrivals, kept as the
-state.
-The columns of ``M`` sum to one, so summing ``v'_i`` over ``i`` gives
-``\sum_i v_i``; this is checked at `Init` to within the square root of the
-machine epsilon.
-With `leak = true` a column may sum to less than one, for a share lost on
-the way.
-`M` is an `S × S` matrix, or `TimeVarying` of an `S × S × T` array for
-movement that changes over time; its entries are its parameters, and a
-gradient with respect to anything they are built from flows through that
-construction.
-
+where ``v_i`` is the value entering the modifier at time ``t``, ``v'_i``
+the value it passes on, ``M_{t,ij}`` the share of origin ``j``'s value
+realised in destination ``i`` and ``s'_i`` the arrivals, kept as the state.
 `Redistribute(K, ε)` builds ``M`` from a kernel ``K`` and an origin
-intensity ``\varepsilon``: a share ``\varepsilon_q K_{pq}`` of origin ``q``'s
-value is realised in ``p \ne q``, and the rest stays,
+intensity ``\varepsilon``, a share ``\varepsilon_q K_{pq}`` of origin
+``q``'s value moving to ``p \ne q`` and the rest staying:
 
 ```math
 M = I - \operatorname{diag}(\varepsilon \odot o)
     + K \operatorname{diag}(\varepsilon),
-\qquad o_q = \sum_p K_{pq},
+\qquad o_q = \sum_p K_{pq}.
 ```
 
-so ``M_{qq} = 1 - \varepsilon_q \sum_{p \ne q} K_{pq}`` whatever the
-diagonal of ``K``, and every column of ``M`` sums to one.
-So the derivative in ``K`` includes that column sum: ``K_{pq}``, for
-``p \ne q``, moves ``M_{pq}`` by ``\varepsilon_q`` and ``M_{qq}`` by
-``-\varepsilon_q``.
-A movement written as ``M_{qq} = 1 - \varepsilon_q``, for a kernel whose
-columns are taken to sum to one, has the same values on such kernels but a
-gradient in ``K`` that differs by a constant down each column.
-The two agree once ``K`` is built so that its columns sum to one, for
-example by a softmax over each column.
-`ε` is one value or a vector over origins, which gives a matrix, or an
-origins × time matrix, which gives an `S × S × T` movement.
-`PerStratum(ε)` and `TimeVarying(PerStratum(E))` are read as the vector and
-the matrix they hold.
-Any other [parameter](@ref ComposableRecurrences.param), such as
-`TimeVarying(ε)` or one built with `Derived` or `Recent`, is read at each
-step as ``\varepsilon_{t,q}``.
-The movement is held as ``K`` and ``\varepsilon`` and read from them, so a
-step costs one product with ``K`` and its reverse pass gives the cotangents
-of ``K`` and ``\varepsilon`` without storing a matrix per time.
-
-Place it before a [`ComposableRecurrences.Depletion`](@ref) to deplete each
-stratum's pool by what it realises; a modifier sees
-``\gamma_t \odot q_t + a_t``, the gain times the coupled pressure plus the add
-input, so the `add` values move too.
-The step is the coupling product ``M_t v``, and its reverse pass the
-transposed product, ``\bar v = M_t^\top \bar v'`` and
-``\bar M_t \mathrel{+}= \bar v' v^\top``.
+The column sums are checked to within the square root of the machine
+epsilon.
 
 # Arguments
 - `M`: the movement matrix, `M[p, q]` the share of origin `q` realised in
@@ -588,10 +550,8 @@ transposed product, ``\bar v = M_t^\top \bar v'`` and
 # Keyword Arguments
 - `leak`: `false` (the default), or `true` to allow columns summing to less
   than one.
-  It sets the type parameter `L` of `Redistribute{L}`, so pass it as a
-  literal, which is folded at compile time.
-  For a flag read from a variable, `Redistribute{leak}(M)` names the type
-  directly.
+  It is the type parameter `L` of `Redistribute{L}`: pass a literal, or
+  call `Redistribute{leak}(M)` for a flag read from a variable.
 
 # Examples
 ```jldoctest
@@ -1044,10 +1004,7 @@ function pullback!(grads, m::Redistribute, ::Step, v, s, t)
     _on_gpu(v) && _device_modifier(m) &&
         return _device_redistribute_back!(M̄, M, v̄, s̄, v, t)
     for p in eachindex(v, v̄, s̄)
-        s̄p = s̄[p]
-        s̄[p] = v̄[p] + s̄p
-        v̄[p] = -_diag_at(M, p, t) * s̄p
-        _add_diag!(M̄, M, -s̄p * v[p], p, t)
+        _redistribute_back_body!(p, M̄, M, v̄, s̄, v, t)
     end
     pullback!((; piece = M̄, q = s̄, p = v̄), M, Pressure(), s̄, v, t)
     fill!(s̄, zero(eltype(s̄)))
@@ -1096,9 +1053,7 @@ function pullback!(
     # `v̄` holds `s̄′` until its column is done, which reads it for the
     # diagonal.
     for p in eachindex(v, v̄, s̄)
-        d = s̄[p]
-        s̄[p] = v̄[p] + d
-        v̄[p] = d
+        _movement_swap!(p, v̄, s̄)
     end
     for b in axes(K, 2)
         e = _intensity(E, b, t)

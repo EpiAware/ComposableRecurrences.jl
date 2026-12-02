@@ -2,8 +2,16 @@
 
 ## [Building the model](@id overview-build)
 
-The example is an outbreak in three towns.
-People travel between the towns, each town has a finite population, infections are reported after a delay, and an intervention lowers transmission from day 50.
+This page builds the model of the [home page](../index.md), a renewal model of an outbreak in three towns, one part at a time:
+
+- a renewal process in one town;
+- a reporting delay;
+- three towns mixed by a gravity coupling;
+- depletion of a finite population;
+- a fall in the reproduction number from day 50.
+
+It then takes the gradient of the reports with respect to the reproduction number, and compares the run time with hand-written loops.
+The [API overview](@ref api-overview) defines the terms used.
 
 ```@example overview
 using ComposableRecurrences
@@ -24,18 +32,17 @@ nothing # hide
 
 ### One town
 
-Each infection causes new infections some days later.
-A renewal process models this: new infections are a weighted sum of earlier infections,
+In a renewal process the infections on a day are a weighted sum of earlier infections,
 
 ```math
 I_t = R_t \sum_{l=1}^{L} g_l \, I_{t-l},
 ```
 
 where ``I_t`` is the number of infections on day ``t``.
-``R_t`` is the reproduction number.
-The [`Recurrence`](@ref) takes it as its gain, the number it multiplies each day's weighted sum by.
-``g_l`` is the generation interval's weight on lag ``l``, and ``L`` is its length.
-Infections before the first day are the history.
+``R_t`` is the reproduction number, the gain of the [`Recurrence`](@ref).
+``g_l`` is the weight of the generation interval on lag ``l``, the kernel, with ``L`` lags.
+The infections before day 1 are the history.
+Here ``R_t = 1.8``, ``L = 6`` and the history is 10 infections on each of the six days before day 1.
 
 ```@example overview
 gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
@@ -49,21 +56,20 @@ one_town = Recurrence(gi)(fill(1.8, T); history = one_seed)
 end
 ```
 
-Infections grow by about 20% a day, so the curve bends upwards.
+Infections grow by about 20% a day.
 
 ### A reporting delay
 
-Infections are not observed directly.
-Reports are a share ``\rho`` of infections, recorded after a delay:
+Reports are a share ``\rho`` of infections, after a delay:
 
 ```math
 C_t = \rho \sum_{l=0}^{L_w - 1} w_l \, I_{t-l},
 ```
 
 where ``C_t`` is the number of reports on day ``t``.
-``w_l`` is the delay's weight on lag ``l``, and ``L_w`` is its length.
-The delay reads the same history as the renewal, `one_seed`, 10 infections on each of the six days before day 1.
-``\rho`` is the gain of the [`Convolution`](@ref), and a delay of zero days is lag 0.
+The weight of the delay on lag ``l`` is ``w_l``, the kernel of the [`Convolution`](@ref), with ``L_w = 7`` lags from lag 0.
+The gain of the convolution is ``\rho = 0.4``.
+The delay reads the same history as the renewal process, `one_seed`.
 
 ```@example overview
 delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
@@ -76,12 +82,11 @@ one_report = delay(one_town; gain = 0.4, history = one_seed)
 end
 ```
 
-While infections grow, each day's reports come from the smaller numbers of earlier days, so they are about a quarter of that day's infections.
+While infections grow, the reports of a day are about a quarter of its infections, less than ``\rho``, as they are a share of the smaller numbers of earlier days.
 
 ### Three towns and a gravity coupling
 
-People travel between towns, so infections in one town cause infections in the others.
-Each town now has its own infections ``I_{t,i}``, and a gravity coupling ``K`` mixes the towns:
+Each town ``i`` has its own infections ``I_{t,i}``, and a gravity coupling ``K`` mixes the towns:
 
 ```math
 I_{t,i} = R_{t,i} \sum_{j=1}^{3} K_{ij} \sum_{l=1}^{L} g_l \, I_{t-l,j},
@@ -94,9 +99,8 @@ G_{ij} = \frac{N_j}{d_{ij}^2} \text{ for } i \neq j,
 where ``K_{ij}`` weights town ``j`` in town ``i``.
 ``\delta_{ij}`` is 1 when ``i = j`` and 0 otherwise.
 ``N_j`` is the population of town ``j`` and ``d_{ij}`` the distance between towns ``i`` and ``j``.
-The gravity weight ``G_{ij}`` grows with the population of town ``j`` and falls with its distance, so larger and nearer towns contribute more.
-The weight ``G_{ii}`` of a town on itself is 0.
-The towns are [strata](@ref explanation-step), and only town A is seeded.
+The gravity weight ``G_{ij}`` rises with the population of town ``j`` and falls with its distance, and ``G_{ii} = 0``.
+The towns are [strata](@ref explanation-step), and the history has infections in town A only.
 
 ```@example overview
 towns = ["A", "B", "C"]
@@ -118,15 +122,12 @@ coupled = Recurrence(gi; coupling = K)(fill(1.8, 3, T); history = seed)
 end
 ```
 
-Towns B and C start from the infections town A passes on, so they start lower.
-They then grow at about the same rate as town A.
+Towns B and C start from the infections that town A passes on, and then grow at about the rate of town A.
 
 ### Depletion
 
-Each infection removes a person from the pool of people who can be infected.
-A finite pool stops an outbreak growing without limit.
-In town A alone, the susceptible pool ``S_t`` starts at the population ``N`` and shrinks by the infections drawn from it.
-The default hazard form draws
+In town A alone, the susceptible pool ``S_t`` starts at the population ``N`` and falls by the infections drawn from it.
+The default form of a [`Depletion`](@ref ComposableRecurrences.Depletion), the hazard form, draws
 
 ```math
 \lambda_t = \frac{v_t}{N}, \qquad
@@ -145,13 +146,11 @@ one_depleted = Recurrence(gi; modifiers = (Depletion(pop[1]),))(fill(1.8, T); hi
 end
 ```
 
-Infections rise as before, then peak on day 36 and decline as the pool runs down.
-About 73% of the town is infected by day 75.
+Infections peak on day 36, and 73% of the town is infected by day 75.
 
 ### An intervention
 
-An intervention such as distancing lowers the reproduction number.
-From day 50 it falls from 1.8 to 0.8 over six days:
+The reproduction number falls linearly from 1.8 on day 50 to 0.8 on day 56:
 
 ```math
 R_t = 1.8 - \min\Big(\max\Big(\frac{t - 50}{6}, 0\Big), 1\Big).
@@ -171,13 +170,12 @@ one_intervened = Recurrence(gi)(intervention; history = one_seed)
 end
 ```
 
-The two runs match until day 50.
-Infections peak on day 53, when the reproduction number has fallen to 1.3.
-Once the reproduction number is below one, infections fall by about 6% a day.
+The two runs are equal to day 50.
+With the intervention infections peak on day 53, when the reproduction number is 1.3, and fall by about 6% a day once it is 0.8.
 
 ### [Putting it all together](@id overview-together)
 
-The finished model joins the four steps for three towns:
+The full model has all five parts:
 
 ```math
 \begin{aligned}
@@ -217,14 +215,13 @@ susceptible = 1 .- cumsum(infections; dims = 2) ./ pop
 end
 ```
 
-Town A peaks on day 36, before the intervention, because its susceptible pool runs down.
-The intervention brings the peaks of towns B and C forward to day 50, from days 53 and 51 without it.
-About 49% of town B and 54% of town C are infected, against 73% without the intervention.
+Town A peaks on day 36, before the intervention.
+Towns B and C peak on day 50, against days 53 and 51 without the intervention.
+By day 75, 49% of town B and 54% of town C are infected, against 73% without it.
 
 ### Changing the model
 
-Switching to the floored depletion form and adding imported infections after depletion changes one line of the operator version.
-The step becomes
+With the floored depletion form and imported infections added after depletion, the step is
 
 ```math
 D_{t,i} = \max\Big(\max\Big(\frac{S_{t-1,i}}{N_i}, 0\Big), 10^{-6}\Big) \, v_{t,i}, \qquad
@@ -233,14 +230,17 @@ I_{t,i} = D_{t,i} + \iota_{t,i},
 ```
 
 where ``D_{t,i}`` is the number drawn from the pool and ``\iota_{t,i}`` the imported infections.
-Imports added after the [`Depletion`](@ref ComposableRecurrences.Depletion) do not draw down the pool, unlike [imports added before it](@ref tutorial-imports).
+Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](@ref tutorial-imports).
+The change is one line of the model:
 
 ```diff
 -renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
 +renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop), Floor()), Transform(+, TimeVarying(PerStratum(ι)))))
 ```
 
-::: details The same change in the hand-written loop
+A hand-written loop of the changed model gives the same infections:
+
+::: details The hand-written loop
 
 ```@example overview
 using ComposableRecurrences: Floor, Transform
@@ -279,9 +279,10 @@ maximum(abs, extended(R; history = seed) .- loop_renewal(R, seed, gi, K, pop, ι
 
 ## Gradients
 
-The gradient of all reports with respect to every town's reproduction number on every day comes from any backend through DifferentiationInterface.
-Mooncake and Enzyme differentiate through the package's reverse [rule](@ref adjoint-routing), while ForwardDiff differentiates the forward code.
-Enzyme needs runtime activity here because the depletion holds the global array `pop`; the [Enzyme extension page](@ref extension-enzyme) says when.
+The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day.
+Each backend is called through DifferentiationInterface.
+Mooncake and Enzyme run the [rule](@ref adjoint-routing) of each operator, and ForwardDiff differentiates the forward code.
+Enzyme needs runtime activity here, as the depletion holds the global array `pop`; the [Enzyme extension page](@ref extension-enzyme) states when it is needed.
 
 ```@example overview
 using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
@@ -310,19 +311,18 @@ round.(vec(sum(∂R; dims = 2)); digits = 1)
 end
 ```
 
-Total reports are most sensitive to town A's reproduction number around its peak.
-The reproduction numbers of B and C matter most just before the intervention, when their own outbreaks are largest.
-Sensitivity fades after the intervention and is zero on the last day, whose infections are not yet reported.
+The three gradients agree to an absolute `1e-8`.
+The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention.
+It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 
 ## [Performance](@id overview-performance)
 
-The chart compares the time the operators take with three hand-written versions of the same model.
-Each bar times the three-town model over 200 days with a 20-day generation interval.
-The hand-written versions are a preallocated loop, a loop that copies its window every step, and `accumulate` over a `NamedTuple` state.
+The timed model is the three-town model over 200 days, with a generation interval of 20 lags.
+The figure gives its minimum time and that of three hand-written versions of the same model: a preallocated loop, a loop that copies its window at every step, and `accumulate` over a `NamedTuple` state.
 
 ```@example overview
 include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) # hide
 performance_plot("naive vs package")
 ```
 
-The [benchmarks page](@ref benchmarks-hand-written) compares each tutorial's model with a hand-written loop of it in the same way.
+[Performance](@ref benchmarks-hand-written) compares the model of every tutorial with a hand-written loop in the same way.

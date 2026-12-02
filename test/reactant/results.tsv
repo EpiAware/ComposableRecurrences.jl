@@ -140,8 +140,8 @@ works	1.1e-16	5.3	21.4	3.4				Recurrence trace of pointwise modifiers	forward	re
 works	2.8e-14	2.3	97.2	81.0				Recurrence trace of pointwise modifiers	reverse	registry	cpu	12	0.0
 works	6.3e-16	6.6	21.2	5.3				Recurrence default traces of user modifiers	forward	registry	cpu	12	0.0
 works	1.7e-13	2.8	40.7	135.7				Recurrence default traces of user modifiers	reverse	registry	cpu	12	0.0
-works	4.0e-16	4.8	20.6	3.7				Recurrence user copy of the hazard depletion	forward	registry	cpu	12	0.0
-works	8.2e-15	2.1	13.8	126.5				Recurrence user copy of the hazard depletion	reverse	registry	cpu	12	0.0
+works	5.8e-16	6.0	19.8	5.8				Recurrence user copy of the hazard depletion	forward	registry	cpu	12	0.0
+works	9.5e-15	2.1	12.9	83.9				Recurrence user copy of the hazard depletion	reverse	registry	cpu	12	0.0
 works	2.2e-16	5.9	52.0	3.9				Recurrence user traces on groups and over the whole step	forward	registry	cpu	12	0.0
 works	1.9e-14	2.3	51.3	74.6				Recurrence user traces on groups and over the whole step	reverse	registry	cpu	12	0.0
 works	3.9e-16	4.7	67.5	8.0				Recurrence trace of a ward's flows	forward	registry	cpu	12	0.0
