@@ -55,13 +55,13 @@ const TUTORIAL_STUBS = [
     "latent-processes.md" =>
         "# [Latent processes driving the reproduction number](@id tutorial-latent-rt)",
     "spatial-strata.md" =>
-        "# [Spatial models](@id tutorial-spatial-strata)",
+        "# [Renewal models of places that mix: couplings, movement, shared totals and routes](@id tutorial-spatial-strata)",
     "time-varying-delays.md" =>
-        "# [Time-varying delays and kernels](@id tutorial-time-varying-kernels)",
+        "# [Reporting delays and generation intervals that change over time](@id tutorial-time-varying-kernels)",
     "occupancy.md" =>
         "# [Hospital bed occupancy and bed capacity from admissions](@id tutorial-occupancy)",
     "transform.md" =>
-        "# [Branching processes](@id tutorial-branching)",
+        "# [Expected cases and the probability of extinction of a branching process](@id tutorial-branching)",
     "backend-case-study.md" =>
         "# [Porting a patch model from hand-written loops](@id tutorial-backend-case-study)\n\n" *
         "## [Porting from a hand-written loop](@id porting-hand-loops)",
