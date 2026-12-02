@@ -1390,6 +1390,7 @@ d_{s,i,l} = K_{i,l,s} \, [s + l \le \text{stop}],
 
 as `contributions` returns the terms of a convolution with
 `indexing = Primary()`, so an observed table is cut as the expected one is.
+It keeps the terms reported by `stop`.
 It is
 `contributions(Convolution(TimeVarying(K, Primary())), x; indexing =
 Primary(), start, stop)` with `x` all ones, with `PerStratum(K)` for

@@ -18,8 +18,8 @@
 # ## Packages used
 
 using ComposableRecurrences
-using ComposableRecurrences: Depletion, Derived, Increments, Primary,
-    Survival, contributions
+using ComposableRecurrences: Depletion, Derived, Increments, Normalised,
+    Primary, Survival, contributions
 using Distributions: Gamma, NegativeBinomial, Poisson, quantile, rate, shape
 using Random, Statistics
 using ForwardDiff
@@ -215,27 +215,26 @@ round.(extrema(recent_coverage); digits = 3)
 # ```math
 # h_{s,d} = \operatorname{logit}^{-1}\big(\beta_d + \eta_{s+d}\big),
 # \qquad
-# w_{s,d} = h_{s,d} \prod_{k=0}^{d-1} \big(1 - h_{s,k}\big),
+# m_{s,d} = h_{s,d} \prod_{k=0}^{d-1} \big(1 - h_{s,k}\big),
+# \qquad
+# w_{s,d} = \frac{m_{s,d}}{\sum_{j=0}^{D} m_{s,j}},
 # \qquad
 # n_{s,d} \sim \operatorname{Poisson}(\lambda_s w_{s,d}).
 # ```
 #
-# The last delay has ``h_{s,D} = 1``, so each ``w_{s,\cdot}`` sums to one over ``d = 0, \dots, D``.
+# The masses ``m_{s,d}`` sum to one less the share of reports made after delay ``D``, so ``w_{s,d}`` divides them by their sum and each ``w_{s,\cdot}`` sums to one over ``d = 0, \dots, D``.
 # The delay distribution ``w_{s,\cdot}`` now depends on the reference day, and so does the share ``F_s = \sum_{d \le \tau - s} w_{s,d}``.
-# [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, and [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay.
-# The survival through delay ``D`` is the share of reports made after it, and a lag vector of ones with a zero at delay ``D`` sets it to zero, which is ``h_{s,D} = 1``.
-# [`Normalised`](@ref ComposableRecurrences.Normalised) instead divides the masses by their sum.
+# [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay, and [`Normalised`](@ref ComposableRecurrences.Normalised) the masses over their sum.
 # A [`TimeVarying`](@ref) kernel with [`Primary()`](@ref ComposableRecurrences.Primary) indexing gives each reference day its own column of masses, and the same transpose returns ``F_s``.
 # Here ``\eta_t = -1.5`` on days 6 and 7 of each week and 0 otherwise.
 
 inverse_logit(b, e) = 1 / (1 + exp(-(b + e)))
 
 ## The delay convolution whose hazard is a baseline by delay `β` plus an
-## effect `η` of the reporting day, with every report made by the last delay.
+## effect `η` of the reporting day, given that reports end by the last delay.
 function hazard_delay(β, η)
     hazard = Derived(inverse_logit, β, TimeVarying(η))
-    closed = [ones(length(β) - 1); 0.0]
-    mass = Increments(1 - closed * Survival(hazard))
+    mass = Normalised(Increments(1 - Survival(hazard)))
     return Convolution(TimeVarying(mass, Primary()))
 end
 nothing #hide
