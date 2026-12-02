@@ -982,6 +982,9 @@ end
     )
     op, args = modified_case((DevVectorPairs(0.9),), 4, true)
     @test inferred_route(op, args...) === Val(:plain)
+    # The notice names the modifier that has no rule on the device.
+    @test CR._stopped_whys(op, args...) ==
+        ["DevVectorPairs has no rule on device arrays"]
     @testset "$name, $S strata" for (name, (ms, how)) in cases, S in (4, many)
         op, args = modified_case(ms(S), S, true)
         @test CR._route_val(CR._WithTrace(op), args...) === Val(how)

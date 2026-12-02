@@ -192,12 +192,12 @@ works	6.0e-16	3.2	9.7	3.3				Recurrence coupling from change points	forward	regi
 works	4.6e-14	1.8	14.2	45.2				Recurrence coupling from change points	reverse	registry	cpu	12	0.0
 works	6.0e-16	4.4	10.6	3.1				Recurrence parameters from change points	forward	registry	cpu	12	0.0
 works	4.0e-15	1.8	16.7	38.6				Recurrence parameters from change points	reverse	registry	cpu	12	0.0
-works	1.9e-15	9.2	327.1	32.7				Convolution long kernel by the automatic method	forward	registry	cpu	12	0.0
-works	1.8e-13	19.2	2821.0	123480.3				Convolution long kernel by the automatic method	reverse	registry	cpu	12	0.0
-works	4.1e-14	10.1	318.0	104.3				Convolution wide-range series by the automatic method	forward	registry	cpu	12	0.0
-works	1.9e-12	18.5	2359.6	120348.0				Convolution wide-range series by the automatic method	reverse	registry	cpu	12	0.0
-works	2.4e-15	9.5	252.1	39.5				Convolution epidemic curve by the automatic method	forward	registry	cpu	12	0.0
-works	1.5e-14	16.0	2458.2	114939.5				Convolution epidemic curve by the automatic method	reverse	registry	cpu	12	0.0
+works	1.9e-15	9.2	327.1	32.7				Convolution long kernel by the transform	forward	registry	cpu	12	0.0
+works	1.8e-13	19.2	2821.0	123480.3				Convolution long kernel by the transform	reverse	registry	cpu	12	0.0
+works	4.1e-14	10.1	318.0	104.3				Convolution wide-range series by the transform	forward	registry	cpu	12	0.0
+works	1.9e-12	18.5	2359.6	120348.0				Convolution wide-range series by the transform	reverse	registry	cpu	12	0.0
+works	2.4e-15	9.5	252.1	39.5				Convolution epidemic curve by the transform	forward	registry	cpu	12	0.0
+works	1.5e-14	16.0	2458.2	114939.5				Convolution epidemic curve by the transform	reverse	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Convolution Poisson delay distribution	forward	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Convolution Poisson delay distribution	reverse	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Convolution Poisson delay distribution on a step of two units	forward	registry	cpu	12	0.0

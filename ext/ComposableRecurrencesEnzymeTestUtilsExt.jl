@@ -3,7 +3,7 @@
 module ComposableRecurrencesEnzymeTestUtilsExt
 
 using ADTypes: AutoEnzyme
-using ComposableRecurrences: ComposableRecurrences, Run, _ad, _run_forward
+using ComposableRecurrences: ComposableRecurrences, _ad, _run_forward
 using Enzyme: Enzyme, Const, Active, Duplicated, MixedDuplicated
 using EnzymeTestUtils: test_reverse
 
@@ -21,7 +21,7 @@ _ad_ref(r, args...) = _ad(r[], args...)
 # a constant operator needs runtime activity. EnzymeTestUtils cannot build
 # MixedDuplicated, so an operator with array and scalar fields is tested
 # active in a `Duplicated` `Ref`, whose shadow takes its cotangent.
-function ComposableRecurrences.test_adjoint(::AutoEnzyme, op, ::Run, args...; kwargs...)
+function ComposableRecurrences.test_adjoint(::AutoEnzyme, op, args...; kwargs...)
     ret = _act(first(_run_forward(op, args...)))
     xs = map(x -> (x, _act(x)), args)
     opact = Enzyme.guess_activity(typeof(op), Enzyme.Reverse)

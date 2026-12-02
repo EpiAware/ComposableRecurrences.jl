@@ -1,8 +1,8 @@
 # [FFT convolutions](@id extension-fftw)
 
-Loading FFTW runs the lag sum of a [`Convolution`](@ref) with [`FFTMethod`](@ref ComposableRecurrences.FFTMethod).
+Loading FFTW lets a [`Convolution`](@ref) built with `method = FFTMethod()` run its lag sum by a fast Fourier transform ([`FFTMethod`](@ref ComposableRecurrences.FFTMethod)).
 It covers a fixed kernel on `Float32` or `Float64` arrays, and matches the direct method to a relative `1e-10`, or `1e-4` in `Float32`.
-The default [`Auto()`](@ref ComposableRecurrences.Auto) method switches to it for a kernel of at least 300 lags over at least 1000 `Float64` outputs.
+The transform is worth asking for with a long kernel, of hundreds of lags, over a long series.
 
 ```jldoctest
 using ComposableRecurrences, FFTW

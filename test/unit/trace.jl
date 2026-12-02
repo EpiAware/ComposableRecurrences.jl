@@ -196,7 +196,7 @@ end
         yp, tr = r(Rx; history = hx, start = L + 1, record = CR.Trace())
         for ex in (
                 CR.Threaded(; min_work = 0, ntasks = 3),
-                CR.Device(KernelAbstractions.CPU()),
+                CR.Parallel(KernelAbstractions.CPU()),
             )
             yt, trt = with(CR.EXECUTOR => ex) do
                 r(Rx; history = hx, start = L + 1, record = CR.Trace())
@@ -344,8 +344,7 @@ end
     piece = (;
         pieces = (map(_ -> (; demand = Ref(0.0), form = nothing), only(m.pieces)),),
     )
-    v, s = parts(z)
-    x̄ = CR._unit_trace_back(piece, m, Tuple(r̄), v, s, 1, 1)
+    x̄ = CR._unit_trace_back(piece, m, Tuple(r̄), parts(z)..., 1, 1)
     d̄ = [f̄.demand[] for f̄ in only(piece.pieces)]
     @test [reduce(vcat, map(collect, x̄)); d̄] ≈ ref
 end

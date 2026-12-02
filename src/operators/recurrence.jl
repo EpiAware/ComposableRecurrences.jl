@@ -254,6 +254,8 @@ The buffer depth is the number of kernel weights, or the furthest any
 part reads back if that is more.
 `history` holds the last ``D`` outputs, `states` each modifier's state and
 `t` the time of the next step, ``t_1 + 1``.
+`widths` holds each modifier's number of values per group, the strata
+[`ComposableRecurrences.select`](@ref) keeps together.
 A call with `state` continues exactly as one call over both ranges would
 ([History and state](@ref explanation-history-state)).
 
@@ -1068,7 +1070,6 @@ end
 # Routes add their couplings.
 _kernel_adjoint(kernel) = true
 _no_adjoint_kernel(kernel) = ()
-_kernel_couplings(kernel) = ()
 
 # `:pullback` (a pure step, or its own `pullback!`), `:linear` (declared
 # linear) or `:none`, which includes a `Derived` map with float fields.
@@ -1092,26 +1093,16 @@ _primary_adjoint(C) = _linear_coupling(C) ? :linear : _coupling_adjoint(C)
 # Says once why a `Recurrence` whose types keep it from the rule takes plain
 # AD.
 function _check_parts(kernel, C, ms::Tuple)
-    _parts_adjoint(kernel, C, ms) && return nothing
+    _parts_adjoint(kernel, C, ms) || _note_plain(_parts_whys(kernel, C, ms))
+    return nothing
+end
+function _parts_whys(kernel, C, ms::Tuple)
     C_why = _primary_adjoint(C) === :none ? (_part_why(C),) : ()
-    _note_plain((_no_adjoint_kernel(kernel)..., C_why..., _no_adjoint(ms...)...))
-    return nothing
+    return (_no_adjoint_kernel(kernel)..., C_why..., _no_adjoint(ms...)...)
 end
-
-# Keyed on the message, so the same parts with other number types, dual
-# numbers included, log nothing more.
-const _PLAIN_NOTED = Set{String}()
-const _PLAIN_LOCK = ReentrantLock()
-function _note_plain(whys::Union{Tuple, AbstractVector}, what = "Recurrence")
-    msg = string(
-        what, " gradients use plain AD of the whole operator: ",
-        join(unique(whys), "; ")
-    )
-    new = @lock _PLAIN_LOCK (msg in _PLAIN_NOTED ? false : (push!(_PLAIN_NOTED, msg); true))
-    new || return nothing
-    @info msg
-    return nothing
-end
+_plain_what(::Union{Recurrence, _WithState}) = :Recurrence
+_plain_whys(r::Recurrence) = _parts_whys(r.kernel, r.coupling, r.modifiers)
+_plain_whys(w::_WithState) = _plain_whys(w.r)
 _no_adjoint() = ()
 function _no_adjoint(m, ms...)
     rest = _no_adjoint(ms...)

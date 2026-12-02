@@ -11,7 +11,8 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _growth_root, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
-    _keep_inputs, _leaf_paths, _offset, _rebuild_leaves,
+    _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
+    _rebuild_leaves,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
     _spawn_blocks, _spawn_chunks, _start_times, _untraced
@@ -158,6 +159,27 @@ function _addback1(dx::T, m) where {T}
     return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, fs, length(fs))::T
 end
 
+# The plain-AD hook does nothing in forward mode. In reverse mode it says once
+# why the call takes plain AD.
+function EnzymeRules.forward(
+        ::EnzymeRules.FwdConfig, ::Const{typeof(_plain_hook)}, ::Type,
+        args::Vararg{Annotation, N}
+    ) where {N}
+    return nothing
+end
+function EnzymeRules.augmented_primal(
+        ::EnzymeRules.RevConfig, ::Const{typeof(_plain_hook)}, ::Type,
+        op::Annotation, args::Vararg{Annotation, N}
+    ) where {N}
+    _note_stopped(op.val, map(a -> a.val, args)...)
+    return EnzymeRules.AugmentedReturn(nothing, nothing, nothing)
+end
+function EnzymeRules.reverse(
+        ::EnzymeRules.RevConfig, ::Const{typeof(_plain_hook)}, ::Type,
+        tape, op::Annotation, args::Vararg{Annotation, N}
+    ) where {N}
+    return map(a -> a isa Active ? Enzyme.make_zero(a.val) : nothing, (op, args...))
+end
 # The `Recurrence` constructor's checks of its parts, which rebuild them
 # with dual numbers and may log, are not differentiated.
 EnzymeRules.inactive(::typeof(_check_parts), args...) = nothing
