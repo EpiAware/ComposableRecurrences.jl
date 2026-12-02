@@ -254,4 +254,4 @@ performance_plot("time-varying delays")
 # ## Learning more
 #
 # - [Wrappers](@ref explanation-wrappers) states the two indexings of a `TimeVarying` kernel.
-# - [Reporting triangle](@ref forward-table) builds a delay from a hazard with an effect of the reporting day.
+# - [Nowcasting](@ref nowcasting-hazard) builds a delay from a hazard with an effect of the reporting day.
