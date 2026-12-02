@@ -171,14 +171,19 @@ const LINKCHECK_IGNORE = Regex[
 const INDEX_REWRITES = Pair{String, String}[
     # The README's figure, relative to the site root.
     "](docs/src/assets/" => "](assets/",
-    # The tagline's links, as in-site references.
+    # The README's links to pages of this site, as in-site references.
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/three-towns/)" =>
+        "](@ref tutorial-three-towns)",
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/)" =>
+        "](@ref getting-started)",
     "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/)" =>
-        "](@ref adjoints-backends)",
-    # The extensions overview, as an in-site reference.
+    "](https://composablerecurrences.epiaware.org/stable/performance/summary/)" =>
+        "](@ref performance-summary)",
     "](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview)" =>
         "](@ref extensions-overview)",
+    "](https://composablerecurrences.epiaware.org/stable/developer/)" =>
+        "](@ref developer)",
     # The README's model block prints nothing on the home page.
     "reports = delay(infections; gain = 0.4, history = seed)" =>
         "reports = delay(infections; gain = 0.4, history = seed)\nnothing # hide",
