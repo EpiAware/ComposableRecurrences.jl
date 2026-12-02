@@ -131,9 +131,9 @@ package's reverse pass.
 
 # Keyword Arguments
 - `coupling`: how the strata's kernel convolutions mix; `I` by default.
-- `modifiers`: a tuple of modifiers applied after the core of each step,
-  or a named tuple, as `modifiers = (; pool, imports)`, whose names key
-  their traces.
+- `modifiers`: a modifier, or a tuple of modifiers applied in order after
+  the core of each step, or a named tuple, as
+  `modifiers = (; pool, imports)`, whose names key their traces.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
@@ -213,7 +213,8 @@ function Recurrence(
     _check_no_step(width)
     _check_no_delays(kernel)
     k, C = _fold(kernel, _as_coupling(coupling))
-    return Recurrence(k, C, Tuple(modifiers), _modifier_names(modifiers))
+    ms = _as_modifiers(modifiers)
+    return Recurrence(k, C, Tuple(ms), _modifier_names(ms))
 end
 
 # Without a kernel each stratum carries its previous value forward.
@@ -222,6 +223,10 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence([true]; coupling, modifi
 # A coupling is strata × strata, so a bare third axis can only be time.
 _as_coupling(C) = C
 _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
+
+# One modifier given alone is a tuple of one.
+_as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
+_as_modifiers(m) = ismodifier(m) ? (m,) : m
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
