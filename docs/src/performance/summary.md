@@ -9,7 +9,7 @@ Each documented example is timed against up to three alternatives:
 Each cell is the other method's minimum time over the package's, at the example's largest size.
 Above 1 the package is faster; below 1 it is slower.
 The rules are reverse-mode adjoints, which the forward run and ForwardDiff never call, so those columns have no time without the rules.
-Plain Enzyme on the spatial model has no time either: `benchmark/matrix.jl` skips it because it gives a wrong gradient on a repeated sparse `mul!`.
+Plain Enzyme on the spatial model has no time either: `benchmark/matrix.jl` skips it.
 
 ## Overview
 
@@ -22,7 +22,7 @@ performance_overview() # hide
 ```
 
 The rules gain most on the reverse backends.
-The forward run and ForwardDiff are near the hand loop's speed and slower than it on several examples, and the reverse backends are slower on a few, which [issue #417](https://github.com/EpiAware/ComposableRecurrences.jl/issues/417) tracks.
+The forward run and ForwardDiff are near the hand loop's speed and slower than it on several examples, and the reverse backends are slower on a few.
 [Against hand-written code](@ref benchmarks-hand-written) lists every example in one table and names the slower cases.
 
 ## By example

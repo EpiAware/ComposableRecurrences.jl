@@ -29,6 +29,7 @@ The run covers ``T = 75`` days.
 The values of `gi`, `K`, `pop`, `seed`, `R`, `towns` and `T` are those of [Three towns, step by step](@ref tutorial-three-towns).
 
 ```@setup forward
+using ComposableRecurrences
 include(
     joinpath(pkgdir(ComposableRecurrences), "docs", "getting_started_model.jl")
 )

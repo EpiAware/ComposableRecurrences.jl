@@ -473,7 +473,6 @@ _exponent(α, N) = α
 # `true` for `nothing`: an exponent of exactly one that the powers below
 # branch on, without a cotangent. A float exponent with an `isone` branch
 # would still take its `log` term in reverse, so this fixed form is faster.
-_alpha(form) = _alpha_value(form.α)
 _alpha_value(::Nothing) = true
 _alpha_value(α) = α
 
