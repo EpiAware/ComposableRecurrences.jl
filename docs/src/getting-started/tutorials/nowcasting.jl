@@ -1,0 +1,372 @@
+# # [Nowcasting reported cases from a right-truncated reporting triangle](@id tutorial-nowcasting)
+#
+# ## Introduction
+#
+# Cases are counted by their reference day, here the day of infection, and each is reported some days later.
+# On a given day the counts of recent reference days are incomplete, because many of their reports have not yet been made.
+# A nowcast estimates the eventual count of each reference day from the reports made so far [Lawless1994, Hohle2014](@cite).
+# This page simulates daily infections and their reports, truncates the reports at day ``\tau`` and computes, in order:
+#
+# - the share of each reference day's reports made by day ``\tau``, from the transpose of the delay convolution;
+# - the nowcast of each eventual count as the reports to date over that share;
+# - the exact posterior predictive distribution of each eventual count under a Poisson model with a gamma prior, and its coverage over 1000 simulated report sets;
+# - the same nowcast with a delay whose hazard depends on the reporting day;
+# - the gradient of the log-likelihood of the observed reports with respect to the parameters of that delay.
+#
+# The delay is known in each section except the last, which differentiates the likelihood that an estimate of the delay would maximise.
+
+# ## Packages used
+
+using ComposableRecurrences
+using ComposableRecurrences: Depletion, Derived, Increments, Primary,
+    Survival, contributions
+using Distributions: Gamma, NegativeBinomial, Poisson, quantile, rate, shape
+using Random, Statistics
+using ForwardDiff
+using CairoMakie, AlgebraOfGraphics, DataFramesMeta
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+
+# ## [Model](@id nowcasting-model)
+#
+# Infections ``I_s`` on day ``s`` follow a renewal equation with a finite susceptible population, as in [Renewal then delay](@ref tutorial-renewal-delay).
+# Each infection is reported with probability ``\rho``, and a reported infection is reported ``d`` days after infection with probability ``w_d``, for ``d = 0, \dots, D``.
+# The number of reports of infections on day ``s`` made at delay ``d`` is
+#
+# ```math
+# n_{s,d} \sim \operatorname{Poisson}(\lambda_s w_d), \qquad
+# \lambda_s = \rho \, I_s ,
+# ```
+#
+# independently over ``s`` and ``d``, where ``\lambda_s`` is the expected eventual count of reference day ``s``.
+# The array ``n`` over reference day and delay is the reporting triangle.
+# On day ``\tau`` the cells with ``s + d \le \tau`` are observed, and the count reported to date and the eventual count of day ``s`` are
+#
+# ```math
+# N_s(\tau) = \sum_{d=0}^{\min(D, \tau - s)} n_{s,d}, \qquad
+# N_s = \sum_{d=0}^{D} n_{s,d} .
+# ```
+#
+# The run covers ``T = 60`` days with ``D = 14``, and the nowcast is made on day ``\tau = 50``.
+
+gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
+T, τ, D = 60, 50, 14
+population = 20_000.0
+seed = fill(5.0, length(gi))
+R = [t <= 35 ? 1.5 : 0.9 for t in 1:T]
+pool = Depletion(population; pools = (S = population - sum(seed),))
+infections = Recurrence(gi; modifiers = (pool,))(R; history = seed)
+
+w = let x = [d * exp(-d / 2) + 0.02 for d in 0:D]
+    x ./ sum(x)
+end
+delay = Convolution(w)
+ρ = 0.3
+nothing #hide
+
+# ## [Simulated reports](@id nowcasting-simulation)
+#
+# The expected triangle ``\lambda_s w_d`` is the terms of the delay convolution before its sum over delays.
+# [`contributions`](@ref ComposableRecurrences.contributions) returns them, with one column per reference day when `indexing = Primary()`, and leaves out every term that arrives after `stop`.
+# A Poisson count with mean ``m`` is drawn as the Poisson quantile function at a uniform draw ``u``, ``n = F^{-1}_{\operatorname{Poisson}(m)}(u)``.
+# The uniform draws are made apart from the functions that use them.
+
+## The expected reports by delay and reference day, each infection reported
+## with probability `ρ`, for reports made up to day `stop`.
+function expected_triangle(delay, infections, ρ; stop = length(infections))
+    terms = contributions(
+        delay, infections'; gain = ρ, indexing = Primary(), stop
+    )
+    return terms[1, :, :]
+end
+
+## Poisson counts with means `m`, drawn at the uniforms `u`.
+poisson_counts(m, u) = float.(quantile.(Poisson.(m), u))
+
+## The cells of `cells` reported by day `τ`, by delay and reference day.
+function truncate_at(cells, τ)
+    return [
+        s + d - 1 <= τ ? cells[d, s] : 0.0 for d in axes(cells, 1), s in 1:τ
+    ]
+end
+
+## The sum of a triangle over delays, by reference day.
+by_reference_day(triangle) = vec(sum(triangle; dims = 1))
+nothing #hide
+
+u = rand(Xoshiro(1), D + 1, T)
+expected = expected_triangle(delay, infections, ρ; stop = T + D)
+cells = poisson_counts(expected, u)
+observed = truncate_at(cells, τ)
+to_date = by_reference_day(observed)
+eventual = by_reference_day(cells)[1:τ]
+Int.(to_date[(τ - 4):τ]), Int.(eventual[(τ - 4):τ])
+
+# The first five numbers are the counts reported by day 50 for reference days 46 to 50, and the last five their eventual counts.
+#
+# ## [Nowcast with a known delay](@id nowcasting-known-delay)
+#
+# The expected count reported by day ``\tau`` is the expected eventual count times the share of the delay distribution that falls by ``\tau``:
+#
+# ```math
+# \operatorname{E}[N_s(\tau)] = \lambda_s F_s, \qquad
+# F_s = \sum_{d=0}^{\min(D, \tau - s)} w_d, \qquad
+# \hat N_s = \frac{N_s(\tau)}{F_s} .
+# ```
+#
+# ``F_s`` sums the delay forward from day ``s`` to day ``\tau``, which is the [transpose](@ref Base.transpose(::Convolution)) of the delay convolution applied to a series of ones.
+# ``\hat N_s`` is the maximum likelihood estimate of ``\lambda_s`` from the reports to date.
+
+## The share of each reference day's reports made by day `τ`.
+reported_share(delay, τ) = delay'(ones(τ))
+
+## The reports to date over the share reported by day `τ`.
+nowcast(to_date, share) = to_date ./ share
+nothing #hide
+
+F = reported_share(delay, τ)
+@assert F ≈ by_reference_day(expected_triangle(delay, ones(τ), 1.0)) #hide
+round.(F[(τ - 4):τ]; digits = 3)
+
+# These are the shares for reference days 46 to 50.
+# On day 50 almost none of day 50's reports have been made, since ``w_0`` is small.
+#
+# ## [Exact posterior of the eventual count](@id nowcasting-posterior)
+#
+# With a gamma prior on ``\lambda_s``, the reports to date have the gamma posterior of [Conjugate gamma–Poisson estimation](@ref tutorial-conjugate-rt), with the share ``F_s`` in place of the infection pressure:
+#
+# ```math
+# \lambda_s \sim \operatorname{Gamma}(\alpha, \beta)
+# \quad \Longrightarrow \quad
+# \lambda_s \mid N_s(\tau) \sim \operatorname{Gamma}\big(\alpha + N_s(\tau),\ \beta + F_s\big).
+# ```
+#
+# The reports still to come, ``N_s - N_s(\tau)``, are Poisson with mean ``\lambda_s (1 - F_s)`` and independent of those already made given ``\lambda_s``.
+# Over the gamma posterior they are negative binomial,
+#
+# ```math
+# N_s - N_s(\tau) \mid N_s(\tau) \sim
+# \operatorname{NegBin}\Big(\text{size} = \alpha + N_s(\tau),\ p = \frac{\beta + F_s}{\beta + 1}\Big),
+# ```
+#
+# so the posterior predictive distribution of the eventual count is exact and needs no sampler.
+# The prior has shape ``\alpha = 1`` and rate ``\beta = 0.01``, a mean of 100 reports a day.
+
+## The posterior predictive distribution of the reports still to come on
+## each reference day, from a gamma prior and the reports to date.
+function still_to_come(prior, to_date, share)
+    size = shape(prior) .+ to_date
+    p = (rate(prior) .+ share) ./ (rate(prior) + 1)
+    return NegativeBinomial.(size, p)
+end
+
+## The quantiles `p` of the eventual count of each reference day.
+function eventual_quantiles(prior, to_date, share, p)
+    remaining = still_to_come(prior, to_date, share)
+    return to_date .+ quantile.(remaining, p)
+end
+nothing #hide
+
+prior = Gamma(1, 100)
+days = (τ - 19):τ
+posterior_table = DataFrame(
+    day = collect(days), eventual = eventual[days], to_date = to_date[days],
+    nowcast = nowcast(to_date, F)[days],
+    lower = eventual_quantiles(prior, to_date, F, 0.025)[days],
+    median = eventual_quantiles(prior, to_date, F, 0.5)[days],
+    upper = eventual_quantiles(prior, to_date, F, 0.975)[days]
+)
+
+draw(
+    data(posterior_table) * (
+        mapping(:day, :lower, :upper) * visual(Band, alpha = 0.3) +
+            mapping(:day, :median) * visual(Lines, linewidth = 2) +
+            mapping(:day, :to_date) * visual(Scatter, marker = :circle) +
+            mapping(:day, :eventual) *
+            visual(Scatter, color = :black, marker = :xcross)
+    );
+    axis = (xlabel = "Reference day", ylabel = "Reports"),
+    figure = (size = (640, 300),)
+)
+
+# The band is the central 95% posterior predictive interval of the eventual count, the line its median, the circles the counts reported by day 50 and the crosses the eventual counts.
+#
+# The interval is exact for counts drawn from the model with ``\lambda_s`` drawn from the prior.
+# Here ``\lambda_s`` is fixed by the run, so the check is the coverage over 1000 report sets drawn from the same expected triangle, for the last 14 reference days.
+
+## The share of report sets in which the central 95% interval of each
+## reference day's eventual count contains it.
+function coverage(prior, delay, expected, τ, draws)
+    share = reported_share(delay, τ)
+    hits = map(draws) do u
+        cells = poisson_counts(expected, u)
+        to_date = by_reference_day(truncate_at(cells, τ))
+        eventual = by_reference_day(cells)[1:τ]
+        lower = eventual_quantiles(prior, to_date, share, 0.025)
+        upper = eventual_quantiles(prior, to_date, share, 0.975)
+        lower .<= eventual .<= upper
+    end
+    return mean(reduce(hcat, hits); dims = 2)
+end
+
+rng = Xoshiro(2)
+draws = [rand(rng, D + 1, T) for _ in 1:1000]
+recent_coverage = coverage(prior, delay, expected, τ, draws)[(τ - 13):τ]
+@assert all(c -> 0.92 <= c <= 1, recent_coverage) #hide
+round.(extrema(recent_coverage); digits = 3)
+
+# These are the lowest and highest coverage of the 95% intervals over the last 14 reference days.
+# The coverage is above 0.95 because ``\lambda_s`` is fixed by the run rather than drawn from the prior, which is wider.
+#
+# ## [A delay whose hazard depends on the reporting day](@id nowcasting-hazard)
+#
+# Reports are often made less often on some days of the week.
+# A discrete-time hazard expresses this: the probability of a report at delay ``d`` given none before it depends on the day the report would be made [Hohle2014, Gunther2021](@cite).
+# With a baseline ``\beta_d`` by delay and an effect ``\eta_t`` of reporting day ``t``,
+#
+# ```math
+# h_{s,d} = \operatorname{logit}^{-1}\big(\beta_d + \eta_{s+d}\big),
+# \qquad
+# w_{s,d} = h_{s,d} \prod_{k=0}^{d-1} \big(1 - h_{s,k}\big),
+# \qquad
+# n_{s,d} \sim \operatorname{Poisson}(\lambda_s w_{s,d}).
+# ```
+#
+# The last delay has ``h_{s,D} = 1``, so each ``w_{s,\cdot}`` sums to one over ``d = 0, \dots, D``.
+# The delay distribution ``w_{s,\cdot}`` now depends on the reference day, and so does the share ``F_s = \sum_{d \le \tau - s} w_{s,d}``.
+# [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, and [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay.
+# A [`TimeVarying`](@ref) kernel with [`Primary()`](@ref ComposableRecurrences.Primary) indexing gives each reference day its own column of masses, and the same transpose returns ``F_s``.
+# Here ``\eta_t = -1.5`` on days 6 and 7 of each week and 0 otherwise, and ``\beta_D = 20`` sets the last hazard to one.
+
+inverse_logit(b, e) = 1 / (1 + exp(-(b + e)))
+
+## The delay convolution whose hazard is a baseline by delay `β` plus an
+## effect `η` of the reporting day.
+function hazard_delay(β, η)
+    hazard = Derived(inverse_logit, β, TimeVarying(η))
+    mass = Increments(1 - Survival(hazard))
+    return Convolution(TimeVarying(mass, Primary()))
+end
+nothing #hide
+
+β = [-2.0; fill(-0.8, D - 1); 20.0]
+η = [mod1(t, 7) >= 6 ? -1.5 : 0.0 for t in 1:(T + D)]
+weekly = hazard_delay(β, η)
+cells_weekly = poisson_counts(
+    expected_triangle(weekly, infections, ρ; stop = T + D), u
+)
+to_date_weekly = by_reference_day(truncate_at(cells_weekly, τ))
+eventual_weekly = by_reference_day(cells_weekly)[1:τ]
+F_weekly = reported_share(weekly, τ)
+shares_by_hazard = expected_triangle(weekly, ones(τ), 1.0) #hide
+@assert F_weekly ≈ by_reference_day(shares_by_hazard) #hide
+no_effect = reported_share(hazard_delay(β, zero(η)), τ)
+two_digits(x) = round.(x[(τ - 6):τ]; digits = 2)
+two_digits(F_weekly), two_digits(no_effect)
+
+# These are the shares of reference days 44 to 50 with the weekly effect, then without it.
+# Days 48 and 49 are days 6 and 7 of the week, so fewer reports are made on them, and the shares of the days before them are lower.
+# A nowcast that ignores the weekly effect uses the shares without it.
+
+weekly_fits = map(
+    (F_weekly, no_effect),
+    ("Hazard by reporting day", "Hazard without the weekly effect")
+) do share, label
+    q = [
+        eventual_quantiles(prior, to_date_weekly, share, p)[days]
+            for p in (0.025, 0.5, 0.975)
+    ]
+    DataFrame(
+        day = collect(days), lower = q[1], median = q[2], upper = q[3],
+        eventual = eventual_weekly[days], series = label
+    )
+end
+
+draw(
+    data(reduce(vcat, weekly_fits)) * mapping(col = :series) * (
+        mapping(:day, :lower, :upper) * visual(Band, alpha = 0.3) +
+            mapping(:day, :median) * visual(Lines, linewidth = 2) +
+            mapping(:day, :eventual) *
+            visual(Scatter, color = :black, marker = :xcross)
+    );
+    axis = (xlabel = "Reference day", ylabel = "Reports"),
+    figure = (size = (640, 300),)
+)
+
+# The error of one report set is noisy, so the comparison uses the 1000 report sets of the previous section.
+# The mean absolute error of the posterior median over the last 14 reference days is, for the shares with and without the weekly effect,
+
+## The mean absolute error of the posterior median of the last `n`
+## reference days, over the report sets `draws` from `expected`.
+function median_error(prior, share, expected, τ, draws; n = 14)
+    errors = map(draws) do u
+        cells = poisson_counts(expected, u)
+        to_date = by_reference_day(truncate_at(cells, τ))
+        eventual = by_reference_day(cells)[1:τ]
+        median = eventual_quantiles(prior, to_date, share, 0.5)
+        mean(abs.(median .- eventual)[(τ - n + 1):τ])
+    end
+    return mean(errors)
+end
+
+expected_weekly = expected_triangle(weekly, infections, ρ; stop = T + D)
+errors = map(
+    share -> median_error(prior, share, expected_weekly, τ, draws),
+    (F_weekly, no_effect)
+)
+@assert errors[1] < errors[2] #hide
+round.(errors; digits = 2)
+
+# ## [The gradient with respect to the delay](@id nowcasting-gradient)
+#
+# When the delay is estimated, its parameters maximise the likelihood of the observed cells.
+# With ``\lambda_s`` given, the log-likelihood of the truncated triangle is
+#
+# ```math
+# \ell(\beta) = \sum_{s + d \le \tau} \Big(n_{s,d} \log\big(\lambda_s w_{s,d}(\beta)\big) - \lambda_s w_{s,d}(\beta)\Big) + \text{const},
+# ```
+#
+# and the expected cells ``\lambda_s w_{s,d}(\beta)`` are the truncated expected triangle.
+# The triangle is a function of ``\beta`` through the operators, so its gradient comes from automatic differentiation.
+
+## The Poisson log-likelihood, up to a constant, of the observed cells
+## given the expected cells of the same shape.
+function log_likelihood(observed, expected)
+    return sum(observed .* log.(expected) .- expected)
+end
+
+## The log-likelihood of the cells observed by day `τ` for the hazard
+## baselines `β`, with expected eventual counts `λ`.
+function delay_log_likelihood(β, η, λ, observed, τ)
+    expected = expected_triangle(hazard_delay(β, η), λ, 1.0; stop = τ)
+    keep = observed .> 0
+    return log_likelihood(observed[keep], expected[keep]) -
+        sum(expected[.!keep])
+end
+nothing #hide
+
+λ = ρ .* infections[1:τ]
+observed_weekly = truncate_at(cells_weekly, τ)
+ℓ(β) = delay_log_likelihood(β, η, λ, observed_weekly, τ)
+gradient = ForwardDiff.gradient(ℓ, β)
+nudge(k, h) = β .+ h .* (eachindex(β) .== k) #hide
+difference(k) = (ℓ(nudge(k, 1.0e-6)) - ℓ(nudge(k, -1.0e-6))) / 2.0e-6 #hide
+central = difference.(1:3) #hide
+@assert isapprox(gradient[1:3], central; rtol = 1.0e-4) #hide
+round.(gradient[1:4]; digits = 2)
+
+# These are the derivatives of ``\ell`` with respect to ``\beta_0, \dots, \beta_3`` at the simulating values.
+# They are the score of the delay model, which is zero in expectation at the simulating values and is what a gradient-based fit of ``\beta`` follows.
+#
+# ## Learning more
+#
+# - [Reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward) builds the reporting triangle of a model with three towns.
+# - [Conjugate gamma–Poisson estimation](@ref tutorial-conjugate-rt) derives the gamma posterior used here.
+# - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) covers kernels indexed by reference or reporting day.
+#
+# ## References
+#
+# ```@bibliography
+# Pages = ["nowcasting.md"]
+# Canonical = false
+# ```
