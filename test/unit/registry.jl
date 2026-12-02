@@ -44,11 +44,13 @@ end
 @testitem "Registry: the lists name scenarios the registry holds" setup = [RegistryChecks] begin
     scenarios = [first(e) for e in ADFixtures._SCENARIOS]
     @test ADFixtures.UNREACHED ⊆ scenarios
-    listed = union(DEVICE_PLAIN, keys(DEVICE_REFUSED), HOST_FIXTURES)
+    listed = union(DEVICE_PLAIN, keys(DEVICE_REFUSED), keys(HOST_FIXTURES))
     @test scenario.(listed) ⊆ setdiff(scenarios, ADFixtures.UNREACHED)
-    @test isdisjoint(DEVICE_PLAIN, HOST_FIXTURES)
+    @test isdisjoint(DEVICE_PLAIN, keys(HOST_FIXTURES))
     @test isdisjoint(DEVICE_PLAIN, keys(DEVICE_REFUSED))
-    @test isdisjoint(keys(DEVICE_REFUSED), HOST_FIXTURES)
+    @test isdisjoint(keys(DEVICE_REFUSED), keys(HOST_FIXTURES))
+    # One item below for each slice.
+    @test SLICES == 2
     @test ADFixtures.COVER ⊆ setdiff(scenarios, ADFixtures.UNREACHED)
     @test allunique(ADFixtures.COVER)
     # A call says which kinds of piece it exercises.

@@ -24,11 +24,14 @@ function Adapt.adapt_storage(to::ToDevice, x::SparseMatrixCSC)
 end
 
 # `op` with every array on the device, as a user moves an operator. The
-# wrappers a record or `contributions` builds around an operator hold the
-# operator the user moved.
-moved(to, w::CR._WithState) = CR._WithState(adapt(to, w.r))
-moved(to, w::CR._WithTrace) = CR._WithTrace(adapt(to, w.op), w.sel)
-moved(to, w::CR._Contributions) = CR._Contributions(adapt(to, w.c), w.indexing)
+# wrappers a record or `contributions` builds are internal and have no
+# adapt rule, so they are rebuilt from their moved fields, whatever fields
+# they have.
+const CallWrapper = Union{CR._WithState, CR._WithTrace, CR._Contributions}
+function moved(to, w::CallWrapper)
+    fields = map(i -> adapt(to, getfield(w, i)), 1:fieldcount(typeof(w)))
+    return CR.constructorof(typeof(w))(fields...)
+end
 moved(to, op) = adapt(to, op)
 
 # Whether the device values `a` equal the host values `b`.
@@ -91,16 +94,9 @@ on_device(to, y::Union{Tuple, NamedTuple}) = all(z -> on_device(to, z), values(y
 on_device(to, y::CR.State) = on_device(to, y.history) && on_device(to, y.states)
 on_device(to, y) = true
 
-"""
-    device_run(to::ToDevice, op, args; rtol)
-
-Runs the call `(op, args)` on the host and with every array moved to the
-device `to`, and compares them.
-Returns `(; values, arrays, rule, cotangents)`: whether the device output
-equals the host's, whether it is made of device arrays, whether the call
-takes the rule on the device, and, where it does, whether the cotangents
-of the rule's reverse pass equal the host's (`nothing` where it does not).
-"""
+# The call run on the host and on the device `to`: whether the values
+# agree, the output is device arrays and the call takes the rule there, and
+# then whether the rule's cotangents agree (`nothing` under plain AD).
 function device_run(to::ToDevice, op, args; rtol = 1.0e-8, rng = Xoshiro(1))
     opd, argsd = moved(to, op), adapt(to, args)
     y, cache = CR._run_forward(op, args...)
@@ -123,14 +119,8 @@ end
 
 # == Resumed runs ==
 
-"""
-    resumed_run(op::CR.Recurrence, args)
-
-The outputs of the recurrence call `(op, args)` run whole, and run in two
-parts: to a middle step, stopped with its state, then resumed from that
-state to the end.
-Returns `(; whole, head, tail, state)`.
-"""
+# A recurrence call run whole, and in two parts: stopped at a middle step
+# with its state, then resumed from it.
 function resumed_run(op::CR.Recurrence, args)
     gain, add, h, s0, τ0, stop = args
     whole = first(CR._run_forward(op, args...))

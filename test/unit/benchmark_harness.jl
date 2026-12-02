@@ -34,7 +34,7 @@
     end
 end
 
-@testitem "Benchmarks: a verdict is given only outside the A/A band" setup = [
+@testitem "Benchmarks: a verdict is given only outside the A/A band" tags = [:quality] setup = [
     BenchmarkFiles,
 ] begin
     out = mktempdir()
@@ -97,7 +97,7 @@ end
     @test isfile(joinpath(out, "REPORT.md"))
 end
 
-@testitem "Benchmarks: the extension results hold every route the docs read" begin
+@testitem "Benchmarks: the extension results hold every route the docs read" tags = [:quality] begin
     using ComposableRecurrences
     # The Performance page of "Writing new types" divides these times, so a
     # results file without one of them fails here and not in the docs build.

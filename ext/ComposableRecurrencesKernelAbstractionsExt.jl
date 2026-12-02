@@ -76,8 +76,6 @@ _launch_row(row::Base.RefValue{Int}) = _RowAt(row[])
 Adapt.adapt_structure(to, x::_Owned) = _Owned(adapt(to, x.x))
 Adapt.adapt_structure(to, x::_ArrayStack) = _ArrayStack(adapt(to, x.a))
 Adapt.adapt_structure(to, x::_ScalarStack) = _ScalarStack(adapt(to, x.v))
-# A gain or add given as a parameter: its cotangent slots and the parameter
-# they are read through.
 function Adapt.adapt_structure(to, s::_ParamSlots)
     return _ParamSlots(adapt(to, s.slots), adapt(to, s.x))
 end

@@ -45,9 +45,8 @@ plain(x::Union{SubArray, Base.ReshapedArray}) = collect(x)
 plain(x::Diagonal) = Diagonal(plain(x.diag))
 plain(x::AbstractArray) = x
 plain(x::Union{Tuple, NamedTuple}) = map(plain, x)
-# The walk does not specialise on `x`: inferring it for each nested type of
-# a deep operator, such as a depletion's tuple of flows, took minutes on
-# Julia 1.13.
+# The walk does not specialise on `x`: a deep operator, such as a
+# depletion's tuple of flows, has a nested type for each field.
 function plain(@nospecialize x)
     T = typeof(x)
     isstructtype(T) && fieldcount(T) > 0 || return x

@@ -9,9 +9,8 @@ scenario(name) = first(split(name, " (call "))
 # The scenarios that take plain AD by design, on every backend.
 const PLAIN = ADFixtures.backend_plain_scenarios()["Enzyme reverse"]
 
-# On a device these calls run forward and take plain AD: the rule's
-# reverse pass of a returned state, of lag contributions and of a
-# sparse route reads on the host.
+# These run forward on a device and take plain AD there: their reverse
+# pass reads on the host.
 const DEVICE_PLAIN = Set(
     [
         "Recurrence returning its state",
@@ -23,8 +22,7 @@ const DEVICE_PLAIN = Set(
         "Recurrence routes in a buffer deeper than the kernels",
     ]
 )
-# These refuse a device, when they are moved or when they run, each
-# with the message that says what to do instead.
+# These refuse a device with the message given.
 const CHANGE_POINTS = "given by change points runs on the host"
 const LAG_MAPS = "Increments or Normalised fills on the host"
 const DEVICE_REFUSED = Dict(
@@ -42,29 +40,29 @@ const DEVICE_REFUSED = Dict(
     "Convolution lag contributions of a kernel from a calendar hazard" => LAG_MAPS,
     "Convolution transpose of normalised increments of a table" => LAG_MAPS,
 )
-# The fixtures' user types here are written for host arrays: they hold
-# arrays with no rule to move them, or index them one entry at a time.
-# A user type runs on a device by its own `Adapt` rule and broadcasts,
-# which `test/unit/pure_step.jl` checks.
-const HOST_FIXTURES = Set(
-    [
-        "Recurrence blockwise modifier without a pullback",
-        "Recurrence checked at the call",
-        "Recurrence modifier with a vector field read by time",
-        "Recurrence per-stratum modifier without a pullback",
-        "Recurrence pointwise modifier with an Init without a pullback",
-        "Recurrence user coupling holding a matrix",
-        "Recurrence whole-step modifier branching at a tie (occupancy)",
-        "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
-        "Recurrence whole-step modifier declared linear",
-        "Recurrence whole-step modifier holding a vector",
-        "Recurrence whole-step modifier reading a vector by time",
-        "Recurrence routes with a user coupling without a pullback",
-        "Recurrence user coupling across 30 strata",
-        "Recurrence user coupling without a pullback",
-        "Recurrence user traces on groups and over the whole step",
-        "Recurrence whole-step modifier without a pullback",
-    ]
+# Fixture types written for host arrays fail on a device in one of two ways:
+# an array field with no rule to move it is refused by the package, and a
+# step that indexes one entry at a time is refused by the array package.
+const HOST_ARRAY = "the inputs live on a device but a kernel, coupling"
+const SCALAR_INDEXING = "Scalar indexing is disallowed"
+const HOST_FIXTURES = Dict(
+    "Recurrence blockwise modifier without a pullback" => HOST_ARRAY,
+    "Recurrence checked at the call" => HOST_ARRAY,
+    "Recurrence modifier with a vector field read by time" => HOST_ARRAY,
+    "Recurrence per-stratum modifier without a pullback" => HOST_ARRAY,
+    "Recurrence pointwise modifier with an Init without a pullback" => HOST_ARRAY,
+    "Recurrence user coupling holding a matrix" => HOST_ARRAY,
+    "Recurrence whole-step modifier branching at a tie (occupancy)" => HOST_ARRAY,
+    "Recurrence whole-step modifier branching at a tie over five steps (occupancy)" =>
+        HOST_ARRAY,
+    "Recurrence whole-step modifier declared linear" => HOST_ARRAY,
+    "Recurrence whole-step modifier holding a vector" => HOST_ARRAY,
+    "Recurrence whole-step modifier reading a vector by time" => HOST_ARRAY,
+    "Recurrence routes with a user coupling without a pullback" => SCALAR_INDEXING,
+    "Recurrence user coupling across 30 strata" => SCALAR_INDEXING,
+    "Recurrence user coupling without a pullback" => SCALAR_INDEXING,
+    "Recurrence user traces on groups and over the whole step" => SCALAR_INDEXING,
+    "Recurrence whole-step modifier without a pullback" => SCALAR_INDEXING,
 )
 
 # The rule's reverse pass of the call against ForwardDiff, or that the
@@ -94,8 +92,8 @@ function test_device(to, c)
     if haskey(DEVICE_REFUSED, c.name)
         @test_throws DEVICE_REFUSED[c.name] device_run(to, c.op, c.args)
         return nothing
-    elseif c.name in HOST_FIXTURES
-        @test_throws Exception device_run(to, c.op, c.args)
+    elseif haskey(HOST_FIXTURES, c.name)
+        @test_throws HOST_FIXTURES[c.name] device_run(to, c.op, c.args)
         return nothing
     end
     rtol = c.single ? ADFixtures.FLOAT32_RTOL : ADFixtures.RULE_RTOL

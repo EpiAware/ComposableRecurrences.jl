@@ -11,8 +11,8 @@ const TIMES_FILE = joinpath(@__DIR__, "item_times.tsv")
 const TEST_BUDGET = (; minutes = 20, workers = 4)
 
 # Item names are unique across the suite, so a name keys the recorded times.
-# A line is `seconds`, the item's assertion count where it was recorded, and
-# the name, separated by tabs.
+# A line is `seconds`, the item's assertion count (empty where none was
+# recorded) and the name, separated by tabs.
 function read_times(path = TIMES_FILE)
     times = Dict{String, Float64}()
     for (name, fields) in read_records(path)
@@ -25,7 +25,8 @@ end
 function read_counts(path = TIMES_FILE)
     counts = Dict{String, Int}()
     for (name, fields) in read_records(path)
-        length(fields) > 1 && (counts[name] = parse(Int, fields[2]))
+        length(fields) > 1 && !isempty(fields[2]) &&
+            (counts[name] = parse(Int, fields[2]))
     end
     return counts
 end

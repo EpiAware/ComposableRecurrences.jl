@@ -19,7 +19,8 @@
 #                   `Threaded`, `EXECUTOR` or `Threads`)
 #
 # On CI the QA testset runs only on Linux: its checks (Aqua, JET, doctests,
-# formatting, the standards) do not depend on the operating system, and the
+# formatting, the standards, and the benchmark and Reactant result files)
+# do not depend on the operating system, and the
 # Test workflow's Linux cell already runs them, so the macOS cell would only
 # repeat them. Locally they run on every system.
 #
@@ -167,14 +168,15 @@ function run_parallel(args, n)
         # items that no longer exist.
         current = Set(default_items())
         times = filter(p -> first(p) in current, merge(read_times(), times))
-        counts = merge(read_counts(), counts)
+        counts = filter(p -> first(p) in current, merge(read_counts(), counts))
         open(TIMES_FILE, "w") do io
             println(
                 io, "# seconds\tassertions\titem, written by ",
                 "`test/runtests.jl record_times`"
             )
             for (k, t) in sort!(collect(times); by = first)
-                println(io, round(t; digits = 1), '\t', get(counts, k, 0), '\t', k)
+                # No count is an empty field, so a zero is a measured zero.
+                println(io, round(t; digits = 1), '\t', get(counts, k, ""), '\t', k)
             end
         end
     end
