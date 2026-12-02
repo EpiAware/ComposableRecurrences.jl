@@ -1679,11 +1679,12 @@ end
 
 # A user's copy of the hazard depletion, with its pullback and its trace,
 # and the populations as parameters: what the built-in gives, through the
-# public route alone.
+# public route alone. The pool is positive at every `θ`, zero included,
+# where a backend may prepare: the population is the pool plus the seed.
 function _hazard_copy(w, θ)
-    logh, logR, logN = _unpack(θ, (S4, L), (S4, T), (S4,))
-    seed, N = exp.(logh), exp.(logN)
-    pool = N .- vec(sum(seed; dims = 2))
+    logh, logR, logpool = _unpack(θ, (S4, L), (S4, T), (S4,))
+    seed, pool = exp.(logh), exp.(logpool)
+    N = pool .+ vec(sum(seed; dims = 2))
     m = HazardCopy(PerStratum(N), PerStratum(pool))
     r = Recurrence(G0; modifiers = (m,))
     y, tr = returning_trace(w(r), exp.(logR); history = seed)
