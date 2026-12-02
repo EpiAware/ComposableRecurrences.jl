@@ -28,8 +28,6 @@ The package is slower than the loop in these cases:
 slower_cases()
 ```
 
-[Issue #417](https://github.com/EpiAware/ComposableRecurrences.jl/issues/417) tracks the slower cases and [issue #506](https://github.com/EpiAware/ComposableRecurrences.jl/issues/506) forward-mode adjoints.
-
 The second table compares the package's Mooncake gradient with Mooncake on the same loop given hand-written Mooncake adjoints:
 
 ```@example benchmarks

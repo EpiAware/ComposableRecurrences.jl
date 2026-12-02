@@ -125,7 +125,8 @@ lists may use.
 """
 function backend_names()
     return union(
-        Set(b.name for b in backends()), Set(["Reactant", "Reactant forward"])
+        Set(b.name for b in backends()),
+        Set(["Reactant", "Reactant forward", "Reactant reverse"])
     )
 end
 
