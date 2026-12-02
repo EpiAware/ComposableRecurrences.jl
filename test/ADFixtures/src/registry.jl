@@ -3589,7 +3589,14 @@ function backend_broken_scenarios()
     # does not.
     twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
     _coverage() && VERSION >= v"1.13" && push!(enzyme, twin)
+    # The growth of strata that mix solves for its root by a Newton loop
+    # and a power iteration that run until they settle: value-dependent
+    # iteration, which a compiled tape does not replay. A tape recorded at
+    # the zero vector runs 6 power steps, where the scenario's parameters
+    # need 40.
+    mixed = "Growth rate and profile of strata that mix"
     return Dict(
+        "ReverseDiff (compiled)" => Set([mixed, "NoAdjoint " * mixed]),
         "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
         "Reactant forward" => Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD))),
         "Reactant reverse" => Set(reduce(vcat, values(REACTANT_BROKEN_REVERSE))),
