@@ -238,8 +238,13 @@ end
     # A list may name a backend these jobs do not load, as Reactant.
     backends = ADFixtures.backend_names()
     @test Set(ADFixtures.broken_scenario_names()) ⊆ names
-    for lists in (ADFixtures.backend_broken_scenarios(), ADFixtures.backend_plain_scenarios())
-        for (backend, entries) in lists
+    lists = (
+        ADFixtures.backend_broken_scenarios(),
+        ADFixtures.backend_plain_scenarios(),
+        ADFixtures.backend_direct_crash_scenarios(),
+    )
+    for list in lists
+        for (backend, entries) in list
             @test backend in backends
             @test entries ⊆ names
         end

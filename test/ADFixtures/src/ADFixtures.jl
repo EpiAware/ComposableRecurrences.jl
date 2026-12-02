@@ -27,6 +27,7 @@ using SparseArrays: SparseMatrixCSC, sparse
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_plain_scenarios, backend_skip_scenarios,
+    backend_direct_crash_scenarios,
     benchmarked_backends, exclusion_reason,
     FlooredDepletion,
     supports, unsupported_scenarios
@@ -3821,7 +3822,30 @@ function exclusion_reason(name, backend)
         return "broken on this backend in the registry"
     name in get(backend_skip_scenarios(), backend, Set{String}()) &&
         return "skipped on this backend in the registry"
+    name in get(backend_direct_crash_scenarios(), backend, Set{String}()) &&
+        return "its direct call crashes this backend's compiler"
     return nothing
+end
+
+@doc raw"""
+    backend_direct_crash_scenarios()
+
+Per-backend scenario names the benchmarks cannot time: compiling the
+scenario's function called directly, Enzyme stops Julia with a
+segmentation fault inside LLVM, which no `try` catches.
+Reached through one dynamic call, as the tests reach it, each compiles and
+gives the reference gradient, so the tests run them.
+"""
+function backend_direct_crash_scenarios()
+    tuple = "Convolution of one series per stratum as a tuple"
+    return Dict(
+        "Enzyme reverse" => Set(
+            [
+                tuple, "NoAdjoint " * tuple,
+                "NoAdjoint Recurrence capacity, beds with overflow",
+            ]
+        ),
+    )
 end
 
 """
