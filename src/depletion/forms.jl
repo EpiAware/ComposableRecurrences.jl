@@ -167,6 +167,10 @@ end
 struct _Drop end
 struct _ToStratum end
 struct _Queue end
+@doc raw"""
+The overflow marker for an `overflow` keyword argument: `nothing`, `:stratum` or
+`:queue`.
+"""
 _overflow(::Nothing) = _Drop()
 function _overflow(x::Symbol)
     x === :stratum && return _ToStratum()
@@ -174,6 +178,10 @@ function _overflow(x::Symbol)
     return _bad_overflow(x)
 end
 _overflow(x) = _bad_overflow(x)
+@doc raw"""
+Throw an `ArgumentError` for an `overflow` that is not `nothing`, `:queue` or
+`:stratum`.
+"""
 @noinline function _bad_overflow(x)
     throw(
         ArgumentError(
@@ -181,6 +189,9 @@ _overflow(x) = _bad_overflow(x)
         )
     )
 end
+@doc raw"""
+The `overflow` keyword argument an overflow marker stands for.
+"""
 _overflow_name(::_Drop) = nothing
 _overflow_name(::_ToStratum) = :stratum
 _overflow_name(::_Queue) = :queue
@@ -196,8 +207,16 @@ for F in (:Hazard, :Floor)
         return $F{A, W, I, O}(_check_exponent(α), weights, into, overflow)
     end
 end
+@doc raw"""
+The exponent as a form holds it, with `true` taken as `nothing`, the default
+exponent of one.
+"""
 _unit_exponent(α) = α
 _unit_exponent(α::Bool) = α ? nothing : α
+@doc raw"""
+Return the exponent `α` if it is a number or `nothing`, and throw an
+`ArgumentError` otherwise.
+"""
 _check_exponent(α::Union{Nothing, Real}) = α
 @noinline function _check_exponent(α)
     throw(
@@ -208,10 +227,15 @@ _check_exponent(α::Union{Nothing, Real}) = α
     )
 end
 
-# A built-in form's arguments as a draw, and the form without them, which
-# a draw holds; a form of another type is drawn from the first pool alone.
+@doc raw"""
+A form's `weights`, `into` and `overflow` as a draw, with none for a form of
+another type, which is drawn from the first pool alone.
+"""
 _draw_args(form) = (nothing, nothing, _Drop())
 _draw_args(form::ExponentForm) = (form.weights, form.into, form.overflow)
+@doc raw"""
+The form without its draw arguments, as a draw holds it.
+"""
 _bare(form) = form
 _bare(form::ExponentForm) = typeof(form).name.wrapper(form.α)
 
@@ -224,6 +248,9 @@ function Base.show(io::IO, form::ExponentForm)
     print(io, ")")
     return nothing
 end
+@doc raw"""
+Print the draw arguments a form sets, as keyword arguments.
+"""
 function _show_draw_args(io, form)
     w, i, o = _draw_args(form)
     args = filter(
@@ -235,11 +262,15 @@ function _show_draw_args(io, form)
     return nothing
 end
 
-# The population: any parameter, read at each step's stratum and time.
+@doc raw"""
+The population `N` as a float parameter, read at each step's stratum and time.
+"""
 _population(N) = _float_param(_check_param(:N, _as_param(N)))
 
-# A form is a pure step whose parameters hold the population as `θ.N`
-# beside its own fields.
+@doc raw"""
+Throw an `ArgumentError` unless `form` is a pure step whose parameters hold the
+population as `θ.N` beside its own fields.
+"""
 function _check_form(form::F) where {F}
     _is_form(F) || throw(
         ArgumentError(
@@ -250,50 +281,89 @@ function _check_form(form::F) where {F}
     )
     return nothing
 end
+@doc raw"""
+Whether `x`, or the type `F`, has a `step(form, θ, v, s)` method.
+"""
 _is_form(x) = _is_form(typeof(x))
 function _is_form(::Type{F}) where {F}
     return Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any})
 end
 
-# The starting pool is per stratum, not over time.
+@doc raw"""
+Check the parameter `x` named `name`, which is per stratum, not over time, and
+return it.
+"""
 _check_constant(name, x) = _check_param(name, x)
 _check_constant(name, x::TimeVarying) = _not_constant_error(name, x)
 
-# An integer takes the population's float type, so it has a cotangent and a
-# Float32 population stays Float32; a dual population gives its primal type,
-# avoiding `log(0) * 0 = NaN`. `nothing` and `false` stay fixed.
+@doc raw"""
+The form with its exponent as `_exponent` gives it for the population `N`; a
+form of another type is returned as it is.
+"""
 _exponent_form(form, N) = form
 function _exponent_form(form::F, N) where {F <: ExponentForm}
     return typeof(form).name.wrapper(_exponent(form.α, N))
 end
+# The primal type of a dual population avoids `log(0) * 0 = NaN`.
+@doc raw"""
+The exponent `α` for the population `N`: an integer takes the population's float
+type, or for a dual population its primal type, so it has a cotangent, and
+`nothing` and `false` stay fixed.
+"""
 _exponent(α::Integer, N) = convert(float(_primal_type(param_eltype(N))), α)
 _exponent(α::Bool, N) = α
 _exponent(α, N) = α
 
-# `true` for `nothing`: an exponent of exactly one that the powers below
-# branch on, without a cotangent. A float exponent with an `isone` branch
-# would still take its `log` term in reverse, so this fixed form is faster.
+# A float exponent with an `isone` branch would still take its `log` term in
+# reverse, so this fixed form is faster.
+@doc raw"""
+The exponent the powers branch on: `true` for `nothing`, an exponent of exactly
+one without a cotangent, and `α` otherwise.
+"""
 _alpha_value(::Nothing) = true
 _alpha_value(α) = α
 
 # A `Bool` exponent is fixed, so each power is a branch on it with no log term.
+@doc raw"""
+The power `r^(α - 1)` of the pool's share `r`, by `_pool_power` for a non-`Bool`
+exponent.
+"""
 _share_power(r, α) = _pool_power(r, α - 1)
 _share_power(r, α::Bool) = _power_m1(r, α)
+@doc raw"""
+The power `r^(α - 1)` of the share `r`.
+"""
 _power_m1(r, α) = r^(α - 1)
 _power_m1(r, α::Bool) = α ? one(r) : inv(r)
+@doc raw"""
+The power `r^α` of the share `r`, the floored form's scaling.
+"""
 _floor_power(r, α) = r^α
 _floor_power(r, α::Bool) = α ? r : one(r)
+@doc raw"""
+The exponent's cotangent term `c * log(r)`, zero for a `Bool` exponent.
+"""
 _times_log(α, r, c) = c * log(r)
 _times_log(::Bool, r, c) = zero(c)
-# The hazard's rate, `v / N` scaled by the share power. A `Bool` exponent
-# of `true` scales by one, which dual numbers would still multiply out.
+# A `Bool` exponent of `true` scales by one, which dual numbers would still
+# multiply out.
+@doc raw"""
+The hazard's rate, `v / N` scaled by the share power.
+"""
 @inline _hazard(v, s, N, α) = v / N * _share_power(s / N, α)
 @inline _hazard(v, s, N, α::Bool) = α ? v / N : v / N * inv(s / N)
 
 # `expm1` below `1/2` keeps digits `1 - e^{-x}` would lose. A traced number
 # would fix the branch when its trace is recorded, or reject it, so takes both.
+@doc raw"""
+The pair `(e^{-x}, e^{-x} - 1)`.
+"""
 _exp_neg(x) = (exp(-x), expm1(-x))
 _exp_neg(x::AbstractFloat) = _exp_neg_branch(x)
+@doc raw"""
+The pair `(e^{-x}, e^{-x} - 1)` for a float `x`, from `expm1` below `1/2` and
+from `exp` otherwise.
+"""
 function _exp_neg_branch(x)
     if x < 0.5
         em = expm1(-x)
@@ -306,6 +376,10 @@ end
 # At an empty pool the exponent's tangent is `log(0) * ė`; the pullback zeroes
 # its cotangent there, and so does the power. With `e = 0` an empty share is
 # swapped for one, which leaves the value unchanged; a NaN share is kept.
+@doc raw"""
+The power `r^e` of the share `r`, which keeps the exponent's cotangent zero at
+an empty pool.
+"""
 _pool_power(r, e) = ifelse(r <= 0, ifelse(iszero(e), one(r), r), r)^e
 
 # == Truncate: the exact and the smooth minimum ==
@@ -384,6 +458,10 @@ function Truncate(
     return Truncate(κ, weights, into, _overflow(overflow))
 end
 
+@doc raw"""
+Throw an `ArgumentError` unless the softness `κ` is `nothing` or a number in
+`[0, 1)`.
+"""
 _check_softness(::Nothing) = nothing
 function _check_softness(κ::Real)
     0 <= κ < 1 || throw(ArgumentError("the softness κ is in [0, 1), got $κ"))
@@ -434,8 +512,10 @@ end
     return y, sk - y
 end
 
-# What the pool holds, `max(s, 0)`, on the arm of the primal value, as in
-# `_removal`.
+@doc raw"""
+What the pool holds, `max(s, 0)`, on the arm of the primal value, as in
+`_removal`.
+"""
 _pool_left(s) = ifelse(_primal_value(s) > 0, s, zero(s))
 
 # The cotangents of `v` and `s`; neither form reads `N`, and the softness
@@ -450,10 +530,15 @@ end
     return v̄, s̄′ + ifelse(s > 0, c̄, zero(ȳ)), (; κ = κ̄)
 end
 
-# What a count `a` moves out of a pool holding `s`, and the
-# cotangents `(ā, s̄, κ̄)` from that of the move; `κ̄` is the softness's.
+@doc raw"""
+What a count `a` moves out of a pool holding `s` under a `Truncate` form.
+"""
 _moved(::_HardTruncate, a, s) = _removal(a, s)
 _moved(form::_SoftTruncate, a, s) = _soft_min(form.κ, a, _pool_left(s))
+@doc raw"""
+The cotangents `(ā, s̄, κ̄)` of `_moved` from that of the move, `m̄`; `κ̄` is
+the softness's.
+"""
 function _moved_back(::_HardTruncate, a, s, m̄)
     ā, s̄ = _removal_pullback(a, s, m̄)
     return ā, s̄, zero(m̄)
@@ -463,8 +548,12 @@ function _moved_back(form::_SoftTruncate, a, s, m̄)
     return ā, ifelse(s > 0, c̄, zero(c̄)), κ̄
 end
 
-# Smooth minimum `m g(m / M)` with `g(r) = (1 + r^(1/κ))^(-κ)`. The exact
-# minimum is `_removal`: it takes `a` on a tie and returns a NaN.
+# The exact minimum is `_removal`: it takes `a` on a tie and returns a NaN.
+@doc raw"""
+The smooth minimum of `a` and `b` with softness `κ`, `m g(m / M)` with `m` the
+smaller, `M` the larger and `g(r) = (1 + r^(1/κ))^(-κ)`, or the exact minimum
+for `nothing`.
+"""
 _soft_min(::Nothing, a, b) = _removal(a, b)
 function _soft_min(κ, a, b)
     iszero(_primal_value(κ)) && return _soft_min(nothing, a, b)
@@ -475,9 +564,14 @@ function _soft_min(κ, a, b)
     r = lo / hi
     return lo * (1 + r^inv(κ))^(-κ)
 end
+@doc raw"""
+Whether the minimum of `a` and `b` is `a`, by primal value, as on a tie.
+"""
 _takes_first(a, b) = _primal_value(a) <= _primal_value(b)
 
-# Its pullback: the cotangents of `a`, `b` and `κ` from that of the result.
+@doc raw"""
+The cotangents of `a`, `b` and `κ` from that of `_soft_min`'s result, `ȳ`.
+"""
 function _soft_min_back(::Nothing, a, b, ȳ)
     ā, b̄ = _removal_pullback(a, b, ȳ)
     return ā, b̄, zero(ȳ)

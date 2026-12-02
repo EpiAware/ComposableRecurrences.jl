@@ -231,6 +231,9 @@ struct Flow{D, F <: _FlowForm, E, P, G, N}
     end
 end
 
+@doc raw"""
+Whether a flow with this form checks that its share lies between 0 and 1.
+"""
 _bounded(form) = false
 _bounded(form::Share) = form.bounded
 
@@ -249,23 +252,32 @@ function Flow(pools, demand; form = Hazard(), name = nothing)
     )
 end
 
-# A flow's name, which names its row of a `Depletion`'s trace.
+@doc raw"""
+Throw an `ArgumentError` unless a flow's name, which names its row of a
+`Depletion`'s trace, is `nothing` or a `Symbol`.
+"""
 _check_flow_name(::Union{Nothing, Symbol}) = nothing
 @noinline function _check_flow_name(name)
     throw(ArgumentError("a flow's name is a Symbol, got $(_describe(name))"))
 end
-# A flow's name, from its type.
+@doc raw"""
+A flow's name, from its type.
+"""
 _flow_name(::Flow{<:Any, <:Any, <:Any, <:Any, <:Any, N}) where {N} = N
 
-# The checks on a flow's ends, form and demand that read no demand entries;
-# returns the demand.
+@doc raw"""
+Check a flow's ends, form and demand without reading the demand's entries, and
+return the demand as a parameter.
+"""
 function _check_flow(from, to, demand, form)
     d = _as_param(demand)
     _check_flow_parts(from, to, d, form)
     return d
 end
-# The checks alone, returning nothing, so that AD can take them as having
-# no derivative.
+@doc raw"""
+The checks of `_check_flow` alone, returning `nothing`, so that they are taken
+as having no derivative.
+"""
 function _check_flow_parts(from, to, demand, form)
     _check_end(:from, from)
     _check_end(:to, to)
@@ -291,8 +303,10 @@ function _check_flow_parts(from, to, demand, form)
     return nothing
 end
 
-# Several sources go with `Split()`, and `Split()` with several sources,
-# each a pool of the `Depletion` other than `to`.
+@doc raw"""
+Check that several sources go with `Split()`, and `Split()` with several
+sources, each a pool of the `Depletion` other than `to`.
+"""
 function _check_split(from::Tuple, to, form)
     form isa Split || throw(
         ArgumentError(
@@ -338,8 +352,15 @@ end
 # floats, and a split's tuple of them would stop the fields' unrolled read.
 param_eltype(f::Flow) = promote_type(param_eltype(f.demand), param_eltype(f.form))
 
-# A flow's ends, read from its type, so the step's selects at them fold.
+@doc raw"""
+The pool a flow leaves, or a split's pools, read from its type so that the
+step's selects at it fold.
+"""
 _from(::Flow{<:Any, <:Any, <:Any, P}) where {P} = P[1]
+@doc raw"""
+The pool a flow enters, or `0`, read from its type so that the step's selects at
+it fold.
+"""
 _to(::Flow{<:Any, <:Any, <:Any, P}) where {P} = P[2]
 # A rebuild from its fields, as a local derivative or a kernel launch
 # makes, keeps its ends, so its type infers; new ends make a new `Flow`.
@@ -352,6 +373,10 @@ function ConstructionBase.constructorof(
     end
 end
 
+@doc raw"""
+Throw an `ArgumentError` for a rebuilt flow whose ends `from => to` are not
+those of its type.
+"""
 @noinline function _moved_ends(from, to, d, form)
     _check_flow(from, to, d, form)
     throw(
@@ -362,6 +387,9 @@ end
     )
 end
 
+@doc raw"""
+Throw an `ArgumentError` for a form that a flow does not take.
+"""
 @noinline function _bad_flow_form(form)
     form isa _BuiltinForm &&
         _draw_args(form) !== (nothing, nothing, _Drop()) && throw(
@@ -384,7 +412,10 @@ end
     )
 end
 
-# A flow's end: a pool's name, or its position from 1, with `0` outside.
+@doc raw"""
+A flow's end: a pool's name, or its position from 1 as an `Int`, with `0`
+outside.
+"""
 _end(x::Symbol) = x
 _end(x::Integer) = Int(x)
 _end(x::Tuple) = map(_end, x)
@@ -395,6 +426,10 @@ function _end(x)
         )
     )
 end
+@doc raw"""
+Throw an `ArgumentError` if the end `x`, `from` or `to` as `name` says, is a
+negative position.
+"""
 _check_end(name, x::Symbol) = nothing
 _check_end(name, x::Tuple) = foreach(y -> _check_end(name, y), x)
 function _check_end(name, x::Int)
@@ -409,7 +444,10 @@ end
 
 # == Placing a flow among its pools ==
 
-# Found from the types, so the placed flow's type infers.
+@doc raw"""
+The flow with its ends as positions among the pools `names`, found from the
+types so that the placed flow's type infers.
+"""
 function _placed(f::Flow{<:Any, <:Any, <:Any, P}, ::Val{names}) where {P, names}
     from, to = _positions(Val(P), Val(names))
     from === nothing && _unknown_pool(_first_unknown(P[1], names), names, f)
@@ -420,12 +458,16 @@ function _placed(f::Flow{<:Any, <:Any, <:Any, P}, ::Val{names}) where {P, names}
         Val(_flow_name(f))
     )
 end
-# An end's position among `names`: `0` outside, `nothing` for a name that is
-# not a pool or a position past the last.
+@doc raw"""
+An end's position among `names`: `0` outside, `nothing` for a name that is not a
+pool or a position past the last.
+"""
 _end_position(x::Int, names) = x == 0 || x <= length(names) ? x : nothing
 _end_position(x::Symbol, names) = findfirst(==(x), names)
-# A split's sources as positions: a name and a position for one pool are
-# the same source, which the check on the ends as written cannot see.
+@doc raw"""
+Throw an `ArgumentError` when a split's sources, as positions, name one pool
+twice, as a name and a position, or name the pool it enters.
+"""
 _check_split_placed(from, to, f) = nothing
 function _check_split_placed(from::Tuple, to, f)
     allunique(from) && !(to in from) && return nothing
@@ -436,7 +478,9 @@ function _check_split_placed(from::Tuple, to, f)
         )
     )
 end
-# The end to name in an error: a split's first unknown source.
+@doc raw"""
+The end to name in an error: a split's first unknown source.
+"""
 _first_unknown(x, names) = x
 function _first_unknown(x::Tuple, names)
     return x[something(findfirst(y -> _end_position(y, names) === nothing, x), 1)]
@@ -448,9 +492,16 @@ function _end_position(x::Tuple, names)
 end
 # After `_end_position`: a generator sees only the methods defined before
 # it, so it cannot use `_position`, which `pool.jl` defines later.
+@doc raw"""
+The positions of a flow's ends `P` among the pools `names`.
+"""
 @generated function _positions(::Val{P}, ::Val{names}) where {P, names}
     return (_end_position(P[1], names), _end_position(P[2], names))
 end
+@doc raw"""
+Throw an `ArgumentError` for an end `x` of flow `f` that is not among the pools
+`names`.
+"""
 @noinline function _unknown_pool(x, names, f)
     throw(
         ArgumentError(
@@ -468,13 +519,20 @@ const _Count = Flow{<:Any, <:_FlowCount}
 const _SplitFlow = Flow{<:Any, Split}
 const _CountLike = Union{_Count, _SplitFlow}
 
-# The hazard rate and share of a flow, zero for another form.
+@doc raw"""
+A flow's hazard rate at group `g` and time `t`, zero for another form.
+"""
 _rate(f::Flow{<:Any, _FlowHazard}, g, t) = param(f.demand, g, t)
 _rate(f::Flow, g, t) = false
+@doc raw"""
+A flow's share at group `g` and time `t`, zero for another form.
+"""
 _share(f::Flow{<:Any, Share}, g, t) = param(f.demand, g, t)
 _share(f::Flow, g, t) = false
 
-# Sum `h(f, g, t)` over the flows out of pool `i`.
+@doc raw"""
+The sum of `h(f, g, t)` over the flows `fs` out of pool `i`, from `z`.
+"""
 @inline function _out(h, fs::Tuple, i, g, t, z)
     add = @inline function (s, f, _)
         x = h(f, g, t)
@@ -483,9 +541,12 @@ _share(f::Flow, g, t) = false
     return _tuple_fold(add, z, fs)
 end
 
-# Near zero `g(H) = (1 - exp(-H)) / H` is 0/0, so it takes its series; the
-# arm follows the primal value, and the guarded division keeps the other
-# arm finite.
+# The arm follows the primal value, and the guarded division keeps the other arm
+# finite.
+@doc raw"""
+The pair `(e^{-H}, g(H))` with `g(H) = (1 - e^{-H}) / H`, by its series near
+zero, where it is 0/0.
+"""
 function _leave(H)
     small = abs(_primal_value(H)) < _series_cut(H)
     Hd = ifelse(small, one(H), H)
@@ -494,7 +555,10 @@ function _leave(H)
     return E, g
 end
 
-# The slope `g′(H) = (exp(-H) - g) / H`, with its series near zero.
+@doc raw"""
+The slope `g′(H) = (exp(-H) - g) / H`, with its series near zero, given
+`E = exp(-H)` and `g`.
+"""
 function _leave_slope(H, E, g)
     small = abs(_primal_value(H)) < _series_cut(H)
     Hd = ifelse(small, one(H), H)
@@ -504,35 +568,50 @@ end
 # The series of `g` and `g′` about zero, as products rather than divisions.
 const _LEAVE = (1, -1 / 2, 1 / 6, -1 / 24, 1 / 120, -1 / 720, 1 / 5040)
 const _SLOPE = (-1 / 2, 1 / 3, -1 / 8, 1 / 30, -1 / 144, 1 / 840)
+@doc raw"""
+The series coefficients `c` in the float type of `H`'s primal value.
+"""
 _coefficients(H, c) = map(float(_primal_type(typeof(H))), c)
 
-# Where the slope's next series term, about `H^6 / 5760`, matches the
-# rounding of its closed form, about `2 eps / H`.
+@doc raw"""
+The `H` below which `g` and `g′` take their series: where the slope's next
+series term, about `H^6 / 5760`, matches the rounding of its closed form, about
+`2 eps / H`.
+"""
 function _series_cut(H)
     T = float(_primal_type(typeof(H)))
     return (11520 * eps(T))^(one(T) / 7)
 end
 
 # `ntuple` infers where `Base.setindex` with a runtime index does not.
+@doc raw"""
+The tuple `x` with entry `i` set to `v`.
+"""
 function _set(x::Tuple, i, v)
     w = convert(eltype(x), v)
     return ntuple(j -> ifelse(j == i, w, x[j]), Val(length(x)))
 end
 
-# Tuple entry `i` of `x` plus `v`, or `x` for an `i` it lacks; arrivals of
-# `nothing` are not kept.
+@doc raw"""
+The tuple `x` with `v` added to entry `i`, or `x` for an `i` it lacks; arrivals
+of `nothing` are not kept.
+"""
 function _add(x::Tuple, i, v)
     return ntuple(j -> ifelse(j == i, x[j] + v, x[j]), Val(length(x)))
 end
 _add(::Nothing, i, v) = nothing
 
-# Tuple entry `i` of `x`, chosen by `ifelse` in a fold over the entries, so
-# the tuple is read where it is held, without an indexed load.
+@doc raw"""
+Tuple entry `i` of `x`, chosen by `ifelse` in a fold over the entries, so the
+tuple is read where it is held, without an indexed load.
+"""
 function _get(x::Tuple, i)
     return _tuple_fold(@inline((v, y, j) -> ifelse(j == i, y, v)), first(x), x)
 end
 
-# What moves out of pool `i` per unit held, `(e^{-H}, g(H), P)`.
+@doc raw"""
+What moves out of pool `i` per unit held, `(e^{-H}, g(H), P)`.
+"""
 @inline function _leaves(fs, i, g, t, z)
     E, gH = _leave(_out(_rate, fs, i, g, t, z))
     return E, gH, _out(_share, fs, i, g, t, z)
@@ -542,10 +621,16 @@ end
 # product with a pool would be one of two duals.
 const _NoHazard = Tuple{Vararg{Flow{<:Any, <:Union{Share, _FlowCount, Split}}}}
 _leaves(fs::_NoHazard, i, g, t, z) = _no_hazard_leaves(fs, i, g, t)
+@doc raw"""
+Pool `i`'s leave terms with no hazard flow out: one, one and the sum of its
+shares.
+"""
 _no_hazard_leaves(fs, i, g, t) = true, true, _out(_share, fs, i, g, t, false)
 
-# A step reads `g(H)` only where a hazard flow out of pool `i` enters a pool:
-# elsewhere it is one, without its expm1 and divisions.
+@doc raw"""
+Pool `i`'s leave terms for a step, which reads `g(H)` only where a hazard flow
+out of the pool enters a pool and elsewhere takes it as one.
+"""
 @inline function _step_leaves(fs, i, g, t, z)
     H = _out(_rate, fs, i, g, t, z)
     E, gH = _rated_into(fs, i) ? _leave(H) : (exp(-H), one(H))
@@ -553,8 +638,10 @@ _no_hazard_leaves(fs, i, g, t) = true, true, _out(_share, fs, i, g, t, false)
 end
 _step_leaves(fs::_NoHazard, i, g, t, z) = _leaves(fs, i, g, t, z)
 
-# Leave terms for the forward step. A pool whose one hazard flow enters a
-# pool moves `-expm1(-H)` of what it holds, so no `g(H)` is needed.
+@doc raw"""
+Pool `i`'s leave terms for the forward step, where a pool whose one hazard flow
+enters a pool takes the `_Moved` share `-expm1(-H)` in place of `g(H)`.
+"""
 @inline function _group_leaves(fs, i, g, t, z)
     return _group_leaves(fs, i, Val(_leave_kind(fs, i)), g, t, z)
 end
@@ -577,20 +664,32 @@ end
 
 # The `_Moved` is that of the flow's own pool, which has one hazard flow, so
 # it is this flow's. Other forms have rate zero, as `_rate` gives them.
+@doc raw"""
+What flow `f` moves at its rate per unit of the pool it leaves, from that pool's
+`g(H)` or `_Moved` share.
+"""
 _by_rate(f, g, t, gH) = _rate(f, g, t) * gH
 _by_rate(f::Flow{<:Any, _FlowHazard}, g, t, w::_Moved) = w.F
 _by_rate(f::Flow, g, t, w::_Moved) = _rate(f, g, t)
 
-# Whether pool `i` has one hazard flow out, and it enters a pool.
+@doc raw"""
+Whether pool `i` has one hazard flow out, and it enters a pool.
+"""
 _one_rated_into(fs, i) = _rated_into(fs, i) & (_hazards_out(fs, i) == 1)
-# Which leave terms pool `i` takes: `:none` with no hazard flow out,
-# `:moved` with one that enters a pool, else `:step`.
+@doc raw"""
+Which leave terms pool `i` takes: `:none` with no hazard flow out, `:moved` with
+one that enters a pool, else `:step`.
+"""
 function _leave_kind(fs, i)
     _hazards_out(fs, i) == 0 && return :none
     return _one_rated_into(fs, i) ? :moved : :step
 end
 # The pool and its `_leave_kind` are written in as constants: past 32 flows
 # neither folds, and the pools' leave terms would be held boxed.
+@doc raw"""
+Each of the `N` pools' leave terms for the forward step, as `_group_leaves`
+gives them.
+"""
 @generated function _group_leaves_each(fs::Tuple, g, t, z, ::Val{N}) where {N}
     ok = N isa Int && all(f -> f <: Flow && isconcretetype(f), fs.parameters)
     ok || return :(ntuple(i -> _group_leaves(fs, i, g, t, z), Val(N)))
@@ -606,7 +705,9 @@ end
     return Expr(:block, Expr(:meta, :inline), Expr(:tuple, calls...))
 end
 
-# The number of hazard flows out of pool `i`.
+@doc raw"""
+The number of hazard flows out of pool `i`.
+"""
 function _hazards_out(fs::Tuple, i)
     count = @inline function (n, f, _)
         return n + (f isa Flow{<:Any, _FlowHazard} && _from(f) == i)
@@ -614,7 +715,9 @@ function _hazards_out(fs::Tuple, i)
     return _tuple_fold(count, 0, fs)
 end
 
-# Whether a hazard flow out of pool `i` enters a pool.
+@doc raw"""
+Whether a hazard flow out of pool `i` enters a pool.
+"""
 function _rated_into(fs::Tuple, i)
     into = @inline function (b, f, _)
         hazard = f isa Flow{<:Any, _FlowHazard}
@@ -623,12 +726,18 @@ function _rated_into(fs::Tuple, i)
     return _tuple_fold(into, false, fs)
 end
 
-# Add each hazard and share flow's amount into the pool it enters, in
-# `y` and the arrivals `a`.
+@doc raw"""
+Add each hazard and share flow's amount into the pool it enters, in `y` and the
+arrivals `a`.
+"""
 @inline function _spread(fs::Tuple, x, L, y, a, g, t)
     spread = @inline ((y, a), f, _) -> _spread_one(f, x, L, y, a, g, t)
     return _tuple_fold(spread, (y, a), fs)
 end
+@doc raw"""
+Add one hazard or share flow's amount into the pool it enters, in `y` and `a`; a
+count or split flow adds nothing.
+"""
 _spread_one(f::_CountLike, x, L, y, a, g, t) = (y, a)
 @inline function _spread_one(f::Flow, x, L, y, a, g, t)
     _to(f) > 0 || return (y, a)
@@ -640,6 +749,9 @@ end
 # Arms follow primal values: a zero dual is ordered by its partials, so
 # `min`/`max` could pick the other arm at an empty pool. `s + z` maps `-0.0`
 # to `0.0`, a NaN input is returned as `min` does; `ifelse` is branch-free.
+@doc raw"""
+What a count `r` removes from a pool holding `s`, `min(r, max(s, 0))`.
+"""
 function _removal(r, s)
     r, s = promote(r, s)
     z = zero(s)
@@ -647,33 +759,47 @@ function _removal(r, s)
     return ifelse(_takes_pool(_primal_value(r), _primal_value(c)), c, r)
 end
 
-# Whether the removal is the pool `c` rather than `r`: `r` on a tie.
+@doc raw"""
+Whether the removal is the pool `c` rather than `r`: `r` on a tie.
+"""
 _takes_pool(r, c) = (c < r) | isnan(c)
 
-# Its cotangents `(r̄, s̄)` from the removal's cotangent `m̄`, on the arm
-# `_removal` takes.
+@doc raw"""
+The cotangents `(r̄, s̄)` from the removal's cotangent `m̄`, on the arm
+`_removal` takes.
+"""
 function _removal_pullback(r, s, m̄)
     z = zero(m̄)
     _takes_pool(r, max(s, zero(s))) || return m̄, z
     return z, s < 0 ? z : m̄
 end
 
-# What a count moves into the pool it enters: a negative count adds
-# to the pool it leaves only. The arm follows the primal value.
+@doc raw"""
+What a count moves into the pool it enters, by the primal value: a negative
+count adds to the pool it leaves only.
+"""
 _moved_in(m) = ifelse(_primal_value(m) < 0, zero(m), m)
 
-# The count flows in order on the pools `y` and arrivals `a`, with `x` the
-# pools the step starts from, which a split reads.
+@doc raw"""
+The count flows in order on the pools `y` and arrivals `a`, with `x` the pools
+the step starts from, which a split reads.
+"""
 @inline function _counts(fs::Tuple, x, y, a, g, t)
     count = @inline ((y, a), f, _) -> _count(f, x, y, a, g, t)
     return _tuple_fold(count, (y, a), fs)
 end
+@doc raw"""
+The pools `y` and arrivals `a` after one count or split flow; a flow of another
+form leaves them as they are.
+"""
 _count(f::Flow, x, y, a, g, t) = y, a
 function _count(f::_CountLike, x, y, a, g, t)
     return _count_demand(f, param(f.demand, g, t), x, y, a)
 end
-# One pass over the pools, by `ifelse`, for the count's demand `c`: a flow
-# out of the system (`to = 0`) adds to no pool.
+@doc raw"""
+The pools `y` and arrivals `a` after a count flow with demand `c`, in one pass
+over the pools by `ifelse`; a flow out of the system (`to = 0`) adds to no pool.
+"""
 @inline function _count_demand(f::_Count, c, x, y, a)
     i, j = _from(f), _to(f)
     m = _moved(f.form, c, _source(y, i))
@@ -684,8 +810,10 @@ end
     return y′, _add(a, j, p)
 end
 
-# What pool `i` holds for a count out of it, or an unbounded pool for a
-# count from outside the `Depletion` (`i = 0`), so the count moves its demand.
+@doc raw"""
+What pool `i` holds for a count out of it, or an unbounded pool for a count from
+outside the `Depletion` (`i = 0`), so the count moves its demand.
+"""
 _source(y, i) = ifelse(i == 0, oftype(first(y), Inf), _get(y, i))
 
 # A split's step: the demand on each source, what each loses, and the pools.
@@ -699,19 +827,27 @@ _source(y, i) = ifelse(i == 0, oftype(first(y), Inf), _get(y, i))
     end
     return y′, _add(a, j, p)
 end
-# What sources `I` lose from pool `l`: the loss of the source that is `l`.
+@doc raw"""
+What sources `I` lose from pool `l`: the loss of the source that is `l`.
+"""
 @inline function _at_sources(m, I, l)
     return sum(ntuple(k -> ifelse(I[k] == l, m[k], zero(m[k])), Val(length(I))))
 end
 
-# The demand on each source of a split of count `b`, from the pools the step
-# starts from, `w`, and what the sources hold when the split runs, `y`:
-# each source's share, and the parts of the others' shares they cannot
-# cover. Arms follow primal values, as `_removal` does.
+# Arms follow primal values, as `_removal` does.
+@doc raw"""
+The demand on each source of a split of count `b`, from the pools the step
+starts from, `w`, and what the sources hold when the split runs, `y`: each
+source's share, and the parts of the others' shares they cannot cover.
+"""
 @inline function _split_demands(b, w::NTuple{n}, y::NTuple{n}) where {n}
     c, u, W = _split_parts(b, w, y)
     return ntuple(i -> c[i] + _passed(u, w, W, i), Val(n))
 end
+@doc raw"""
+A split's shares `c`, the parts `u` of them the sources cannot cover, and the
+sum `W` of the pools `w`.
+"""
 @inline function _split_parts(b, w::NTuple{n}, y::NTuple{n}) where {n}
     W = sum(w)
     on = _primal_value(W) > 0
@@ -726,9 +862,14 @@ end
     end
     return c, u, W
 end
+@doc raw"""
+Whether the share `c` is more than its source holds, `y`, by primal value.
+"""
 _uncovered(c, y) = _primal_value(c) > _primal_value(y)
-# What source `i` takes of the others' uncovered parts `u`: with two
-# sources the other's whole.
+@doc raw"""
+What source `i` takes of the others' uncovered parts `u`: with two sources the
+other's whole.
+"""
 _passed(u, w::NTuple{2}, W, i) = u[3 - i]
 @inline function _passed(u, w::NTuple{n}, W, i) where {n}
     return sum(
@@ -737,9 +878,11 @@ _passed(u, w::NTuple{2}, W, i) = u[3 - i]
         end
     )
 end
-# The part of source `j`'s uncovered part that source `i` takes: in
-# proportion to the other sources' `w`, or all to the first other source
-# when they sum to zero or less.
+@doc raw"""
+The part of source `j`'s uncovered part that source `i` takes: in proportion to
+the other sources' `w`, or all to the first other source when they sum to zero
+or less.
+"""
 @inline function _passed_share(w, W, i, j)
     Q = W - w[j]
     on = _primal_value(Q) > 0
@@ -748,7 +891,9 @@ end
     return ifelse(on, q, ifelse(i == first_other, one(q), zero(q)))
 end
 
-# Its cotangents `(b̄, w̄, ȳ)` from those `m̄` of what each source loses.
+@doc raw"""
+A split's cotangents `(b̄, w̄, ȳ)` from those `m̄` of what each source loses.
+"""
 function _split_back(b, w::NTuple{n}, y::NTuple{n}, m̄) where {n}
     c, u, W = _split_parts(b, w, y)
     d = ntuple(i -> c[i] + _passed(u, w, W, i), Val(n))
@@ -774,8 +919,10 @@ function _split_back(b, w::NTuple{n}, y::NTuple{n}, m̄) where {n}
     end
     return b̄, w̄, ȳ
 end
-# The cotangents of the uncovered parts and of the weights through the
-# passed shares, from those `d̄` of the demands.
+@doc raw"""
+The cotangents of the uncovered parts and of the weights through the passed
+shares, from those `d̄` of the demands.
+"""
 function _passed_back(d̄, u, w::NTuple{2}, W)
     z = zero(first(d̄))
     return (d̄[2], d̄[1]), (z, z)
@@ -809,7 +956,9 @@ end
 # rate or as a share, so the counts act on `x` directly.
 const _Counts = Tuple{Vararg{_CountLike}}
 
-# One group's step: the pools `x` after the flows, and arrivals.
+@doc raw"""
+One group's step: the pools `x` after the flows, and arrivals.
+"""
 function _flow_group(fs::_Counts, x::NTuple{N}, g, t) where {N}
     return _counts(fs, x, x, ntuple(_ -> zero(first(x)), Val(N)), g, t)
 end
@@ -818,6 +967,10 @@ end
 # numbers passes no tuple of them through a call, which cost a filling
 # pool's step about 40% in forward mode.
 @inline _flow_group(fs, x, g, t) = _flow_step(fs, x, g, t, Val(true))
+@doc raw"""
+The pools `x` after the flows, and the arrivals, kept only with
+`keep_arrivals = Val(true)`.
+"""
 @inline function _flow_step(fs, x::NTuple{N}, g, t, keep_arrivals) where {N}
     z = zero(first(x))
     L = _group_leaves_each(fs, g, t, z, Val(N))
@@ -826,25 +979,34 @@ end
     y, a = _spread(fs, x, L, y0, _start_arrivals(keep_arrivals, y0), g, t)
     return _counts(fs, x, y, a, g, t)
 end
-# The arrivals before the flows: zeros, or `nothing` when they are not
-# kept, which the flows' `_add` passes through.
+@doc raw"""
+The arrivals before the flows: zeros, or `nothing` when they are not kept, which
+the flows' `_add` passes through.
+"""
 @inline function _start_arrivals(::Val{true}, y::NTuple{N}) where {N}
     return ntuple(_ -> zero(first(y)), Val(N))
 end
 @inline _start_arrivals(::Val{false}, y) = nothing
 
-# The pools after the flows, without the arrivals, which are not built.
+@doc raw"""
+The pools after the flows, without the arrivals, which are not built.
+"""
 _flow_only(fs::_Counts, x, g, t) = first(_counts(fs, x, x, nothing, g, t))
 @inline _flow_only(fs, x, g, t) = first(_flow_step(fs, x, g, t, Val(false)))
 
 # == Each flow's amount, for a trace without a draw ==
 
+@doc raw"""
+Each flow's amount at one group's step, for a trace without a draw.
+"""
 function _amounts(fs, x, g, t)
     L, y = _amount_start(fs, x, g, t)
     return _amounts_each(fs, x, L, y, g, t)
 end
-# The leave terms `L` and the pools `y` after the hazard and share flows,
-# before the counts.
+@doc raw"""
+The leave terms `L` and the pools `y` after the hazard and share flows, before
+the counts.
+"""
 @inline function _amount_start(fs, x::NTuple{N}, g, t) where {N}
     z = zero(first(x))
     L = ntuple(i -> _leaves(fs, i, g, t, z), Val(N))
@@ -852,9 +1014,16 @@ end
     y, _ = _spread(fs, x, L, y0, ntuple(_ -> zero(first(y0)), Val(N)), g, t)
     return L, y
 end
+@doc raw"""
+Each flow's amount in order, from the leave terms `L` and the pools `y` before
+the counts.
+"""
 function _amounts_each(fs::Tuple, x, L, y, g, t)
     return _tuple_scan(@inline((y, f, _) -> _amount(f, x, L, y, g, t)), y, fs)
 end
+@doc raw"""
+One flow's amount and the pools `y` after it.
+"""
 function _amount(f::Flow, x, L, y, g, t)
     return x[_from(f)] * (_rate(f, g, t) * L[_from(f)][2] + _share(f, g, t)), y
 end
@@ -874,6 +1043,10 @@ end
 # A hazard or share flow's amount takes its own cotangent and that of the pool
 # it enters, `q_f = r̄_f + ȳ_to`, where the step's pullback takes the second
 # only; each count adds its own.
+@doc raw"""
+The cotangent of the pools `x` from those `r̄` of each flow's amount, adding the
+demands' cotangents into `f̄s`.
+"""
 function _amounts_pullback(fs, f̄s, r̄, x::NTuple{N}, g, t) where {N}
     z = zero(first(x))
     L, y = _amount_start(fs, x, g, t)
@@ -892,8 +1065,10 @@ function _amounts_pullback(fs, f̄s, r̄, x::NTuple{N}, g, t) where {N}
     return _with_split(x̄, x̄w)
 end
 
-# The counts' pullback, last first, from the cotangent `ȳ` of the pools
-# after them, each count's own amount cotangent added to its move's.
+@doc raw"""
+The counts' pullback, last first, from the cotangent `ȳ` of the pools after
+them, each count's own amount cotangent added to its move's.
+"""
 function _amount_counts_back(fs::Tuple, f̄s, r̄, x, y, ȳ, g, t)
     fwd(y, (f, _), _) = (first(_count(f, x, y, nothing, g, t)), y)
     function back((ȳ, x̄), (f, f̄), y, k)
@@ -902,6 +1077,10 @@ function _amount_counts_back(fs::Tuple, f̄s, r̄, x, y, ȳ, g, t)
     b = (ȳ, _split_zero(fs, x))
     return _tuple_forward_back(fwd, back, y, b, _with_mirrors(fs, f̄s))
 end
+@doc raw"""
+One count's pullback in `_amount_counts_back`; a flow of another form passes the
+cotangents through.
+"""
 _amount_count_back(f::Flow, f̄, r̄, x, y, ȳ, x̄, g, t) = ȳ, x̄
 function _amount_count_back(f::_SplitFlow, f̄, r̄, x, y, ȳ, x̄, g, t)
     b = param(f.demand, g, t)
@@ -912,6 +1091,10 @@ end
 function _amount_count_back(f::_Count, f̄, r̄, x, y, ȳ, x̄, g, t)
     return __amount_count_back(f, f̄, r̄, y, ȳ, g, t), x̄
 end
+@doc raw"""
+A count flow's pullback in `_amount_counts_back`: the cotangent of the pools
+before it, adding its demand's and softness's cotangents into `f̄`.
+"""
 function __amount_count_back(f::_Count, f̄, r̄, y, ȳ, g, t)
     i = _from(f)
     c = param(f.demand, g, t)
@@ -927,32 +1110,44 @@ function __amount_count_back(f::_Count, f̄, r̄, y, ȳ, g, t)
     return _set(ȳ, i, _get(ȳ, i) + s̄)
 end
 
-# Each flow's `q_f`: its amount's cotangent, and the cotangent of the pool
-# it enters for a hazard or share flow.
+@doc raw"""
+Each flow's `q_f`: its amount's cotangent, and the cotangent of the pool it
+enters for a hazard or share flow.
+"""
 function _amount_cotangents(fs::Tuple, r̄, ȳ)
     return _tuple_map_index(fs) do f, k
         f isa _CountLike || _to(f) == 0 ? r̄[k] : r̄[k] + ȳ[_to(f)]
     end
 end
 
-# `Σ_f r_f q_f` over the rate flows out of pool `i`, and `Σ_f p_f q_f` over
-# the share flows.
+@doc raw"""
+`Σ_f r_f q_f` over the rate flows out of pool `i`, added to `B`.
+"""
 function _rated(fs::Tuple, q, i, g, t, B)
     add = (B, f, k) -> _from(f) == i ? B + _rate(f, g, t) * q[k] : B
     return _tuple_fold(add, B, fs)
 end
+@doc raw"""
+`Σ_f p_f q_f` over the share flows out of pool `i`, added to `z`.
+"""
 function _shared(fs::Tuple, q, i, g, t, z)
     add = (z, f, k) -> _from(f) == i ? z + _share(f, g, t) * q[k] : z
     return _tuple_fold(add, z, fs)
 end
 
-# Each rate takes `x_i (g q_f + g′ B_i - e^{-H_i} ȳ_i)` and each share
-# `x_i (q_f - ȳ_i)`.
+@doc raw"""
+Add each demand's cotangent into `f̄s`: `x_i (g q_f + g′ B_i - e^{-H_i} ȳ_i)`
+for a rate and `x_i (q_f - ȳ_i)` for a share.
+"""
 function _amount_rates_back!(fs::Tuple, f̄s, q, x, L, H, B, ȳ, g, t)
     return _tuple_fold(nothing, _with_mirrors(fs, f̄s)) do _, (f, f̄), k
         _amount_rate_back!(f, f̄, q[k], x, L, H, B, ȳ, g, t)
     end
 end
+@doc raw"""
+Add one hazard or share flow's demand cotangent into `f̄`, as
+`_amount_rates_back!` gives it.
+"""
 _amount_rate_back!(f::_CountLike, f̄, q, x, L, H, B, ȳ, g, t) = nothing
 function _amount_rate_back!(
         f::Flow{<:Any, _FlowHazard}, f̄, q, x, L, H, B, ȳ, g, t
@@ -973,8 +1168,10 @@ end
 
 # A demand that reads the outputs or has a map costs more to read than the
 # rest of a count, so each demand is read once and serves both passes.
-# Returns the cotangents of `y`, and of `x` through the splits' shares,
-# `nothing` without a split.
+@doc raw"""
+The count flows' pullback: the cotangents of `y`, and of `x` through the splits'
+shares, `nothing` without a split.
+"""
 function _counts_back(fs::Tuple, f̄s, x, y, a, ȳ, ā, g, t)
     function fwd((y, a), (f, f̄), _)
         d = _demand(f, f̄, g, t)
@@ -986,13 +1183,19 @@ function _counts_back(fs::Tuple, f̄s, x, y, a, ȳ, ā, g, t)
     b = (ȳ, _split_zero(fs, x))
     return _tuple_forward_back(fwd, back, (y, a), b, _with_mirrors(fs, f̄s))
 end
-# What a count's pullback reads of its demand (`_param_partials`); a flow of
-# another form moves no count.
+@doc raw"""
+What a count's pullback reads of its demand (`_param_partials`); a flow of
+another form moves no count.
+"""
 function _demand(f::_CountLike, f̄, g, t)
     return _param_partials(cotangent(f̄, :demand), f.demand, g, t)
 end
 _demand(f::Flow, f̄, g, t) = (nothing, nothing)
 _count_demand(f::Flow, c, x, y, a) = y, a
+@doc raw"""
+One count's pullback in `_counts_back`, with the cotangents of `y` and `x`; a
+flow of another form passes them through.
+"""
 _count_back(f::Flow, d, f̄, x, y, ȳ, x̄, ā, g, t) = ȳ, x̄
 function _count_back(f::_SplitFlow, d, f̄, x, y, ȳ, x̄, ā, g, t)
     b, ∂ = d
@@ -1002,9 +1205,11 @@ function _count_back(f::_SplitFlow, d, f̄, x, y, ȳ, x̄, ā, g, t)
     _add_param_partials!(cotangent(f̄, :demand), f.demand, b̄, ∂, g, t)
     return ȳ′, x̄′
 end
-# A split's cotangents from those of the pools after it, `ȳ`, of the
-# arrivals into `to`, `āj`, and of its amount, `r̄`: those of its count, of
-# the pools before it, and of the pools the step starts from.
+@doc raw"""
+A split's cotangents from those of the pools after it, `ȳ`, of the arrivals into
+`to`, `āj`, and of its amount, `r̄`: those of its count, of the pools before it,
+and of the pools the step starts from.
+"""
 function _split_count_back(f, b, r̄, x, y, ȳ, x̄, āj)
     I, j = _from(f), _to(f)
     ys = map(i -> y[i], I)
@@ -1019,11 +1224,16 @@ function _split_count_back(f, b, r̄, x, y, ȳ, x̄, āj)
     x̄′ = ntuple(l -> x̄[l] + _at_sources(w̄, I, l), Val(length(x̄)))
     return b̄, ȳ′, x̄′
 end
-# The cotangent of the pools the step starts from that splits add to: zeros,
-# or `nothing` without a split, and its sum with the rest of that cotangent.
 const _SingleForm = Union{_FlowHazard, Share, _FlowCount}
+@doc raw"""
+The cotangent of the pools the step starts from that splits add to: zeros, or
+`nothing` without a split.
+"""
 _split_zero(fs, x) = map(zero, x)
 _split_zero(::Tuple{Vararg{Flow{<:Any, <:_SingleForm}}}, x) = nothing
+@doc raw"""
+The sum of the cotangent `x̄` with the splits' part of it, `x̄w`.
+"""
 _with_split(x̄, ::Nothing) = x̄
 _with_split(x̄, x̄w) = map(+, x̄, x̄w)
 # A count from outside the `Depletion` (`from = 0`) takes from no pool, so its
@@ -1031,6 +1241,10 @@ _with_split(x̄, x̄w) = map(+, x̄, x̄w)
 function _count_back(f::_Count, d, f̄, x, y, ȳ, x̄, ā, g, t)
     return __count_back(f, d, f̄, y, ȳ, ā, g, t), x̄
 end
+@doc raw"""
+A count flow's pullback in `_counts_back`: the cotangent of the pools before it,
+adding its demand's and softness's cotangents into `f̄`.
+"""
 function __count_back(f::_Count, d, f̄, y, ȳ, ā, g, t)
     c, ∂ = d
     i = _from(f)
@@ -1046,21 +1260,30 @@ function __count_back(f::_Count, d, f̄, y, ȳ, ā, g, t)
     return _set(ȳ, i, _get(ȳ, i) + s̄)
 end
 
-# The first flow's mirror, or `nothing` when the flows have none.
+@doc raw"""
+The first flow's mirror, or `nothing` when the flows have none.
+"""
 _head(::Nothing) = nothing
 _head(x̄::Tuple) = first(x̄)
-# Each flow paired with its mirror, or with `nothing`.
+@doc raw"""
+Each flow paired with its mirror, or with `nothing`.
+"""
 _with_mirrors(fs, ::Nothing) = _tuple_map(f -> (f, nothing), fs)
 _with_mirrors(fs, f̄s::Tuple) = _tuple_zip(fs, f̄s)
 
-# `Σ_f r_f ā_to(f)` over the rate flows out of pool `i`, exits
-# adding nothing.
+@doc raw"""
+`Σ_f r_f ā_to(f)` over the rate flows out of pool `i`, exits adding nothing.
+"""
 function _arrivals_back(fs::Tuple, ā, i, g, t, B)
     return _tuple_fold(B, fs) do B, f, _
         _from(f) == i && _to(f) > 0 ? B + _rate(f, g, t) * ā[_to(f)] : B
     end
 end
 
+@doc raw"""
+The cotangent of the pools `x` from those of the pools after the flows, `ȳout`,
+and of the arrivals, `ā`, adding the demands' cotangents into `f̄s`.
+"""
 function _flows_pullback(
         fs::_Counts, f̄s, x::NTuple{N}, ȳout, ā, g, t
     ) where {N}
@@ -1090,35 +1313,55 @@ function _flows_pullback(fs, f̄s, x::NTuple{N}, ȳout, ā, g, t) where {N}
     return _with_split(ntuple(x̄, Val(N)), x̄w)
 end
 
-# What leaves pool `i` at a rate, against the arrivals' cotangents:
-# `g(H) B_i`, or for a pool whose one hazard flow enters a pool, the share
-# it moves times that pool's arrival cotangent.
+@doc raw"""
+What leaves pool `i` at a rate, against the arrivals' cotangents: `g(H) B_i`, or
+for a pool whose one hazard flow enters a pool, the share it moves times that
+pool's arrival cotangent.
+"""
 _leave_back(gH, B, fs, ā, i) = gH * B
 _leave_back(w::_Moved, B, fs, ā, i) = w.F * _hazard_arrival(fs, ā, i)
+@doc raw"""
+The arrival cotangent of the pool that the hazard flows out of pool `i` enter.
+"""
 function _hazard_arrival(fs::Tuple, ā, i)
     add = @inline (a, f, _) -> a + _arrival(f, ā, i)
     return _tuple_fold(add, zero(eltype(ā)), fs)
 end
+@doc raw"""
+The arrival cotangent of the pool that flow `f` enters, if it is a hazard flow
+out of pool `i`, else zero.
+"""
 _arrival(f, ā, i) = zero(eltype(ā))
 function _arrival(f::Flow{<:Any, _FlowHazard}, ā, i)
     return _into(f, i) ? ā[_to(f)] : zero(eltype(ā))
 end
+@doc raw"""
+Whether flow `f` leaves pool `i` for a pool.
+"""
 _into(f, i) = _from(f) == i && _to(f) > 0
 
-# `Σ_f p_f ā_to(f)` over the share flows out of pool `i`.
+@doc raw"""
+`Σ_f p_f ā_to(f)` over the share flows out of pool `i`.
+"""
 function _shares_back(fs::Tuple, ā, i, g, t, z)
     return _tuple_fold(z, fs) do z, f, _
         _from(f) == i && _to(f) > 0 ? z + _share(f, g, t) * ā[_to(f)] : z
     end
 end
 
-# Each rate takes its `_rate_bar` and each share `x_i (ā_to - ȳ_i)`, with
-# `ā_to = 0` for an exit.
+@doc raw"""
+Add each demand's cotangent into `f̄s`: a rate's `_rate_bar` and a share's
+`x_i (ā_to - ȳ_i)`, with `ā_to = 0` for an exit.
+"""
 function _rates_back!(fs::Tuple, f̄s, x, L, H, B, ȳ, ā, g, t)
     return _tuple_fold(nothing, _with_mirrors(fs, f̄s)) do _, (f, f̄), _
         _rate_back!(f, f̄, x, L, H, B, ȳ, ā, g, t)
     end
 end
+@doc raw"""
+Add one hazard or share flow's demand cotangent into `f̄`, as `_rates_back!`
+gives it.
+"""
 _rate_back!(f::_CountLike, f̄, x, L, H, B, ȳ, ā, g, t) = nothing
 function _rate_back!(f::Flow{<:Any, _FlowHazard}, f̄, x, L, H, B, ȳ, ā, g, t)
     i = _from(f)
@@ -1128,8 +1371,10 @@ function _rate_back!(f::Flow{<:Any, _FlowHazard}, f̄, x, L, H, B, ȳ, ā, g, t)
     add_param!(cotangent(f̄, :demand), f.demand, r̄, g, t)
     return nothing
 end
-# The rate's cotangent `x (g ā_to + g′ B - e^{-H} ȳ)`; with one hazard flow
-# out of the pool, `d(H g)/dH = e^{-H}`, so it is `x e^{-H} (ā_to - ȳ)`.
+@doc raw"""
+The rate's cotangent `x (g ā_to + g′ B - e^{-H} ȳ)`; with one hazard flow out of
+the pool, `d(H g)/dH = e^{-H}`, so it is `x e^{-H} (ā_to - ȳ)`.
+"""
 function _rate_bar(x, E, gH, H, B, āto, ȳ)
     return x * (gH * āto + _leave_slope(H, E, gH) * B - E * ȳ)
 end
@@ -1143,8 +1388,10 @@ end
 
 # == Checks against the groups ==
 
-# Each flow's parameter against the groups, unrolled over the tuple so each
-# flow's check is compiled for its type.
+@doc raw"""
+Check each flow's demand against the groups `G`, unrolled over the tuple so that
+each flow's check is compiled for its type.
+"""
 _check_flow_groups(::Tuple{}, G) = nothing
 function _check_flow_groups(fs::Tuple, G)
     f = first(fs)
