@@ -36,7 +36,8 @@ show_snippet("smooth.jl") # hide
 
 The method `step` takes the parameters `θ`, the value `v` and the state `s`, and returns the new value and state.
 The named tuple `θ` has one entry per field of the type, each read at the stratum and time, so `θ.a` is the smoothing weight there.
-A step reads its parameters from `θ` and not from the modifier, as the gradient is taken with respect to `θ`.
+A step reads its parameters from `θ`, as the gradient is taken with respect to `θ`.
+Inside the step a float parameter field of the modifier holds no value, so `m.a * v` is an `ArgumentError`; fields that are not floats, such as a `Bool` or a function, are read from the modifier.
 
 The method [`init`](@ref ComposableRecurrences.init) returns the state before the first step from the stratum's history, here its last value.
 A modifier that keeps state has an `init`: there is no default, and a call without one is an `ArgumentError`.
