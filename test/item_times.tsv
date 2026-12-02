@@ -112,9 +112,6 @@
 1.1	9	Continuous delays: double interval censored with the defaults
 0.4	2	Continuous delays: gradients reach the parameters
 0.5	2	Continuous delays: gradients reach the parameters on a width
-2.0	1	Convolution Auto: direct without FFTW
-1.6	31	Convolution Auto: matches direct
-1.4	16	Convolution Auto: which method it picks with FFTW
 4.2	4	Convolution FFT: Float32 is kept
 2.0	6	Convolution FFT: a shared kernel's cotangent is checked over the strata
 1.2	1	Convolution FFT: an Inf input makes its block NaN

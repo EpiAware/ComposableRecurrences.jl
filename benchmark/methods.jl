@@ -19,9 +19,8 @@
 # the convolved series, and the gradient is with respect to the kernel and
 # the inputs. Each run writes `methods.tsv`, one row per cell and method
 # with the minimum and median time, and `SUMMARY.md`, the FFT speed-up per
-# cell, the smallest kernel from which FFT wins at every longer kernel in
-# the grid, and the threshold rule (FFT when `L ≥ L₀` and `T ≥ T₀`) with
-# the smallest worst-case slowdown against the faster method.
+# cell and the smallest kernel from which FFT wins at every longer kernel in
+# the grid.
 
 using ADTypes: AutoMooncake
 using BenchmarkTools: @benchmark
@@ -130,21 +129,6 @@ function crossover(times, target, S, T, Ls)
     return Lc
 end
 
-# The slowdown of picking FFT when `pick_fft` else Direct, against the
-# faster of the two, worst over the cells, and where it happens.
-function worst(times, keys, pick_fft)
-    w, at = 1.0, first(keys)
-    for k in keys
-        c = times[k]
-        t = pick_fft(k) ? c["FFT"] : c["Direct"]
-        r = t / min(c["FFT"], c["Direct"])
-        r > w && ((w, at) = (r, k))
-    end
-    return w, at
-end
-
-_cell(k) = "$(k[1]) S $(k[2]) T $(k[3]) L $(k[4])"
-
 function summary(io, times, opts)
     println(io, "# Direct against FFTMethod\n")
     println(io, "Julia ", VERSION, ", ", Threads.nthreads(), " thread(s), ", Sys.cpu_info()[1].model, ".")
@@ -163,24 +147,6 @@ function summary(io, times, opts)
             Lc = crossover(times, target, S, T, opts.Ls)
             println(io, "| $T | ", join(cells, " | "), " | ", something(Lc, "none"), " |")
         end
-    end
-    allkeys = collect(keys(times))
-    println(io, "\n## Threshold rule\n")
-    println(io, "FFT when L ≥ L₀ and T ≥ T₀, else Direct, fitted over every cell above.")
-    println(io, "The slowdown is against the faster method in the same cell.\n")
-    w, at = worst(times, allkeys, k -> false)
-    best = (w, at, "never FFT")
-    for L0 in opts.Ls, T0 in opts.Ts
-        w, at = worst(times, allkeys, k -> k[4] >= L0 && k[3] >= T0)
-        w < best[1] && (best = (w, at, "L₀ = $L0, T₀ = $T0"))
-    end
-    w, at, rule = best
-    @printf(io, "- Best rule: %s; worst slowdown %.2fx at %s.\n", rule, w, _cell(at))
-    for (name, pick) in (
-            "Always Direct" => (k -> false), "Always FFT" => (k -> true),
-        )
-        w, at = worst(times, allkeys, pick)
-        @printf(io, "- %s: worst slowdown %.2fx at %s.\n", name, w, _cell(at))
     end
     return nothing
 end

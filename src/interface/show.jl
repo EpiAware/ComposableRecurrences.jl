@@ -70,7 +70,7 @@ end
 function _summary(c::Convolution{K, M}) where {K, M}
     parts = String[_count(_nlags(c.kernel), "lag")]
     c.kernel isa AbstractVector || push!(parts, "kernel " * _brief(c.kernel))
-    M === Auto || push!(parts, "method " * string(nameof(M)))
+    M === Direct || push!(parts, "method " * string(nameof(M)))
     return _summary_string(:Convolution, parts)
 end
 
