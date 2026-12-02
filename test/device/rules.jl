@@ -2,8 +2,8 @@
 # of each call that takes the rule on device arrays, run on real device
 # arrays and checked against the same passes on the host. JLArrays run
 # kernels as Julia code, so they cannot catch a pullback a device compiler
-# refuses. Included by `test/cuda/runtests.jl` and `test/opencl/runtests.jl`;
-# not part of `Pkg.test`.
+# refuses. Included by `test/device/cuda/runtests.jl` and
+# `test/device/opencl/runtests.jl`; not part of `Pkg.test`.
 using Adapt: adapt
 using LinearAlgebra: Diagonal, I
 using Test

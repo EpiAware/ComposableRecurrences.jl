@@ -2,8 +2,8 @@
 # `test/unit/gpu_arrays.jl`, run on real device arrays. JLArrays run kernels
 # as Julia code on the host, so they cannot catch code a device compiler
 # refuses, such as an error message built inside a kernel, or a host read
-# of a device array. Included by `test/cuda/runtests.jl` and
-# `test/opencl/runtests.jl`; not part of `Pkg.test`.
+# of a device array. Included by `test/device/cuda/runtests.jl` and
+# `test/device/opencl/runtests.jl`; not part of `Pkg.test`.
 #
 # Each case runs with the default executor, an explicit Parallel executor and
 # dual numbers, and is checked against the same call on the host.

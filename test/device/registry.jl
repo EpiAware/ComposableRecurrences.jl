@@ -3,7 +3,7 @@
 # arrays against the host, with the expectations the JLArrays unit tests
 # hold (`test/registry/tests.jl`). JLArrays run kernels as Julia code on the
 # host, so only a device compiler can refuse code they accept.
-# Included by `test/cuda/runtests.jl`; not part of `Pkg.test`.
+# Included by `test/device/cuda/runtests.jl`; not part of `Pkg.test`.
 using ADFixtures: ADFixtures
 const REGISTRY = ADFixtures
 using Test

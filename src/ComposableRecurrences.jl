@@ -138,9 +138,10 @@ include("interface/piece_interface.jl")
 # The couplings by matrix type, `forward!` and `pullback!` on `Pressure()`.
 include("couplings/matrices.jl")
 
-# adjoints: executors and the routing to the native rules.
+# operators: the executors, which the adjoint routing below reads.
 # How loops over independent strata, series or times run.
-include("adjoints/executor.jl")
+include("operators/executor.jl")
+# adjoints: the routing to the native rules.
 # The operator supertype, `NoAdjoint` and the routing to the native rules.
 include("adjoints/adjoints.jl")
 
@@ -173,7 +174,7 @@ include("depletion/forms.jl")
 # Flows between the pools of a `Depletion`.
 include("depletion/flows.jl")
 # `Depletion`: pools drawn from by a depletion form and moved by flows.
-include("depletion/pool.jl")
+include("depletion/depletion.jl")
 
 # operators: `Recurrence` and `Convolution`, their loops and reverse passes.
 # The recurrence operator and its buffer loop.

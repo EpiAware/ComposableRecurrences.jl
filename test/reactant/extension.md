@@ -52,7 +52,7 @@ Each method below was found by tracing the cases in this folder one failure at a
 A kernel's weights held as a table, and an array coefficient of a computed kernel, are checked through `_real_entries`, which the extension sets to `true` for a traced array, so they need no method of their own.
 
 Steps whose arm depends on the time or a value pick it with `ifelse` rather than `if`, since `if` refuses a traced `Bool`.
-This lives in the package for the draw of a `Depletion` with several pools (`_draw_pools`, `src/depletion/pool.jl`).
+This lives in the package for the draw of a `Depletion` with several pools (`_draw_pools`, `src/depletion/depletion.jl`).
 The soft minimum of `Truncate(κ)` (`_soft_min`) keeps its early returns in the package, which plain Julia and ForwardDiff run faster, and the extension adds a branch-free method for traced values.
 
 Things to keep in mind when reading the tables.
