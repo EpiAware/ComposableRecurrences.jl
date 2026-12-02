@@ -55,6 +55,23 @@ let R = gain_series(20), h = seed_series()
         "hand loop" => () -> delay_loop(y, DELAY, 0, 0.4)
     )
 end
+# The cost of a call that does almost no arithmetic: what is fixed per
+# call, whatever the length.
+println("\n## Calls of one step\n")
+let R1 = gain_series(1), h = seed_series(), y1 = [10.0]
+    S1, hs, ys = gain_strata(5, 1), seed_strata(5), fill(10.0, 5, 1)
+    row(
+        "one step, 1 series", "renewal" => () -> RENEWAL(R1; history = h),
+        "delay with a history" => () -> REPORT(y1; history = h),
+        "delay, no history" => () -> REPORT(y1),
+        "an empty vector" => () -> Vector{Float64}(undef, 8)
+    )
+    row(
+        "one step, 5 strata", "renewal" => () -> RENEWAL(S1; history = hs),
+        "delay with a history" => () -> REPORT(ys; history = hs),
+        "delay, no history" => () -> REPORT(ys)
+    )
+end
 println("\nallocations (bytes): separate2 / fused2 / hand2, separate4 / fused4 / hand4")
 for (R, h) in ((gain_series(20), seed_series()), (gain_strata(50, 200), seed_strata(50)))
     println(

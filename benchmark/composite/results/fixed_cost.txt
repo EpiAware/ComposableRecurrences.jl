@@ -1,0 +1,15 @@
+Julia 1.13.4, 1 thread, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, 5 rounds of 0.3 s; revision 6baa31e
+
+## Forward runs: separate calls, fused on the package's loops, hand loops
+
+| 2 operators, 1 series, T = 20 | separate 0.241 μs | fused 0.209 μs (×0.87) | hand 0.459 μs (×1.91) | joined 0.254 μs (×1.05) | band 1.57 |
+| 4 operators, 1 series, T = 20 | separate 0.317 μs | fused 0.343 μs (×1.08) | hand 0.595 μs (×1.88) | band 1.46 |
+| 2 operators, 1 series, T = 60 | separate 0.460 μs | fused 0.429 μs (×0.93) | hand 1.35 μs (×2.93) | joined 0.511 μs (×1.11) | band 1.05 |
+| 4 operators, 1 series, T = 60 | separate 0.551 μs | fused 0.598 μs (×1.09) | hand 1.68 μs (×3.05) | band 1.03 |
+| 2 operators, 1 series, T = 1000 | separate 6.19 μs | fused 5.64 μs (×0.91) | hand 22.31 μs (×3.60) | joined 6.34 μs (×1.02) | band 1.03 |
+| 4 operators, 1 series, T = 1000 | separate 6.69 μs | fused 7.22 μs (×1.08) | hand 27.48 μs (×4.11) | band 1.04 |
+| 2 operators, 5 strata, T = 20 | separate 1.18 μs | fused 1.00 μs (×0.85) | hand 1.13 μs (×0.96) | joined 0.895 μs (×0.76) | band 1.56 |
+| 4 operators, 5 strata, T = 20 | separate 1.03 μs | fused 1.59 μs (×1.54) | hand 1.62 μs (×1.57) | band 1.02 |
+| 2 operators, 5 strata, T = 60 | separate 3.46 μs | fused 2.81 μs (×0.81) | hand 3.41 μs (×0.99) | joined 2.63 μs (×0.76) | band 1.02 |
+| 4 operators, 5 strata, T = 60 | separate 2.93 μs | fused 3.90 μs (×1.33) | hand 5.06 μs (×1.73) | band 1.38 |
+| 2 operators, 5 strata, T = 1000 | separate 42.10 μs | fused 34.82 μs (×0.83) | hand 53.36 μs (×1.27) | joined 34.92 μs (×0.83) | band 1.33 |
