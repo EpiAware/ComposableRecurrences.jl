@@ -85,6 +85,7 @@
     end
     # A scenario may run its operator's other entry points, which have no
     # chunks.
+    Base.reverse(c::Chunked) = reverse(c.r)
     CR.pressure(c::Chunked, args...; kwargs...) =
         c.from(CR.pressure(c.to(c.r), map(c.to, args)...; kwargs...))
 
