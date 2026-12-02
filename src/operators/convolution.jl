@@ -174,11 +174,15 @@ non-finite input reaches every output its lags feed; the transform of
 [`ComposableRecurrences.contributions`](@ref) returns the terms of the sum
 over ``l`` before it is taken.
 
-A `TimeVarying` kernel with [`ComposableRecurrences.Primary`](@ref)
-indexing reads ``k_{i,l}(t - l)`` in place of ``k_{i,l}(t)``.
+A [`TimeVarying`](@ref) kernel reads its columns as its
+[`ComposableRecurrences.Primary`](@ref) or
+[`ComposableRecurrences.Secondary`](@ref) indexing sets.
 With `lags = 1:length(g)` the weights sit on lags from 1, so that the
 convolution of the outputs ``y`` of a [`Recurrence`](@ref) with kernel ``g``
 is ``\sum_{l=1}^{L} g_l\, y_{t-l}``.
+It is the kernel with zeros on the lags before the first, so its
+[`transpose`](@ref Base.transpose(::Convolution)) and its
+[`ComposableRecurrences.contributions`](@ref) count lags from 0.
 
 Called as `c(x; gain = 1, add, history = nothing, start = 1, stop)`, the
 call covers the absolute times `start:stop`:

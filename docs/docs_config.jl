@@ -184,7 +184,7 @@ const INDEX_REWRITES = Pair{String, String}[
         "](@ref getting-started)",
     "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/performance/summary/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/performance/)" =>
         "](@ref performance-summary)",
     "](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview)" =>
         "](@ref extensions-overview)",
@@ -251,24 +251,29 @@ const HISTORY_REGRESSION_THRESHOLD = 1.1
 # in the nav; the kit itself writes no tutorial page.
 const PACKAGE_TUTORIALS = [
     "Three towns, step by step" => "getting-started/three-towns.md",
-    "Reporting triangle, case reproduction number and descendants" =>
-        "getting-started/three-towns-forward.md",
     "Time units" => "getting-started/time-units.md",
-    "Tutorials" => [
-        "Overview" => "getting-started/tutorial-index.md",
+    # Tutorial groups by theme. The Literate sources stay in one folder,
+    # `TUTORIALS_SUBDIR`, because an executed tutorial is written there
+    # whatever sub-folder its source is in.
+    "Transmission" => [
         "Renewal then delay" =>
             "getting-started/tutorials/renewal-then-delay.md",
         "Imported cases" => "getting-started/tutorials/imported-cases.md",
-        "Forecasting" => "getting-started/tutorials/forecasting.md",
         "Reproduction number from a run" =>
             "getting-started/tutorials/reproduction-number.md",
         "Latent processes driving the reproduction number" =>
             "getting-started/tutorials/latent-processes.md",
+        "Branching processes" =>
+            "getting-started/tutorials/transform.md",
+    ],
+    "Populations and places" => [
         "Vaccination" => "getting-started/tutorials/vaccination.md",
         "Spatial models" =>
             "getting-started/tutorials/spatial-strata.md",
-        "Branching processes" =>
-            "getting-started/tutorials/transform.md",
+    ],
+    "Delays and reporting" => [
+        "Reporting triangle, case reproduction number and descendants" =>
+            "getting-started/tutorials/three-towns-forward.md",
         "Clinical outcomes" =>
             "getting-started/tutorials/clinical-outcomes.md",
         "Time-varying delays and kernels" =>
@@ -276,8 +281,11 @@ const PACKAGE_TUTORIALS = [
         "Occupancy and capacity" =>
             "getting-started/tutorials/occupancy.md",
     ],
-    # A "Fitting" group goes here, after "Tutorials": pages that fit a model
-    # to data.
+    "Forecasting and fitting" => [
+        "Forecasting" => "getting-started/tutorials/forecasting.md",
+        "Conjugate estimation of the reproduction number" =>
+            "getting-started/tutorials/conjugate-reproduction-number.md",
+    ],
 ]
 
 # Whole extra top-level nav groups the package owns (e.g. "Tools", "Guide",
@@ -287,17 +295,13 @@ const PACKAGE_TUTORIALS = [
 # Spliced in after "Benchmarks" and before "Development", in list order.
 const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
-    "Performance summary" => "performance/summary.md",
-    "Fitting" => [
-        "Conjugate estimation of the reproduction number" =>
-            "getting-started/tutorials/conjugate-reproduction-number.md",
-    ],
+    "Performance" => "performance/index.md",
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" =>
+        "Gradient rules, AD backends, executors and GPU arrays" =>
             "explanation/adjoints-and-backends.md",
     ],
     "References" => "references.md",
