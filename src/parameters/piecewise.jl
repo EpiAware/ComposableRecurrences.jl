@@ -5,17 +5,32 @@
 
 const _TVPiecewise{I} = TimeVarying{I, <:_Piecewise}
 
-# The values as a dense coefficient with one column per segment, and the same
-# view of the `TimeVarying`'s mirror `x̄`, or `nothing` without one.
+@doc raw"""
+Return the values of a change-point `TimeVarying` as a dense coefficient
+with one column per segment.
+"""
 _values(g::_TVPiecewise{I}) where {I} = TimeVarying{I}(g.x.x)
+@doc raw"""
+Return the values' cotangent inside the `TimeVarying`'s mirror `x̄`, or
+`nothing` without one.
+"""
 _values_cotangent(x̄) = cotangent(cotangent(x̄, :x), :x)
+@doc raw"""
+Return the view `_values` takes of the `TimeVarying`'s mirror `x̄`, or
+`nothing` without one.
+"""
 function _values_mirror(x̄)
     V̄ = _values_cotangent(x̄)
     return V̄ === nothing ? nothing : (; x = V̄)
 end
+@doc raw"""
+Return the number of segments of `p`.
+"""
 _nsegments(p::_Piecewise) = length(p.starts)
 
-# The times segment `j` covers within `lo:hi`.
+@doc raw"""
+Return the first and last times that segment `j` covers within `lo:hi`.
+"""
 function _span(starts, j, lo, hi)
     a = max(starts[j], lo)
     b = j < length(starts) ? min(starts[j + 1] - 1, hi) : hi
@@ -147,6 +162,10 @@ end
 function _kernel_finish!(ḡ, kb::_PiecewiseBuffer)
     return _piecewise_finish!(_values_cotangent(ḡ), kb.x)
 end
+@doc raw"""
+Add each segment's buffer in `bufs` into that segment's part of the
+values' cotangent `V̄`.
+"""
 function _piecewise_finish!(V̄::AbstractMatrix, bufs)
     for j in eachindex(bufs)
         _kernel_finish!(view(V̄, :, j), bufs[j])
@@ -161,10 +180,15 @@ function _piecewise_finish!(V̄::NamedTuple, bufs)
     return nothing
 end
 
-# Stratum `a`'s oldest-first weights in segment `j`, and the same view of the
-# reverse pass's buffer, or `nothing` without one.
+@doc raw"""
+Return stratum `a`'s oldest-first weights in segment `j`.
+"""
 @inline _seg_weights(g::_VectorSegments, a, j) = g.ks[j]
 @inline _seg_weights(g::_StrataSegments, a, j) = view(g.ks[j].x, a, :)
+@doc raw"""
+Return the view `_seg_weights` takes of the reverse pass's buffer, or
+`nothing` without one.
+"""
 _seg_buffer(::Nothing, g, a, j) = nothing
 function _seg_buffer(kbuf::_PiecewiseBuffer, ::_VectorSegments, a, j)
     return view(kbuf.x[j], :, a)
@@ -178,7 +202,9 @@ function _kernel_runs(g::_OldestFirstPiecewise{Secondary}, τ0, T)
     js = _segment_of(g.starts, τ0):_segment_of(g.starts, τ0 + T - 1)
     return ((_run_span(g.starts, j, τ0, T), g.ks[j], j) for j in js)
 end
-# The steps of a call from time `τ0` that segment `j` covers.
+@doc raw"""
+Return the steps of a call from time `τ0` that segment `j` covers.
+"""
 function _run_span(starts, j, τ0, T)
     a, b = _span(starts, j, τ0, τ0 + T - 1)
     return (a - τ0 + 1):(b - τ0 + 1)
@@ -230,9 +256,11 @@ function _kernel_back_at!(
     return nothing
 end
 
-# `Σ w[i] H[t + i - 1, a]` over `i in lo:hi`, and its pullback. `@simd` runs
-# only for IEEE floats: other numbers, such as dual numbers, sum in order, as
-# `@simd` slows them.
+# `@simd` runs only for IEEE floats: other numbers, such as dual numbers, sum
+# in order, as `@simd` slows them.
+@doc raw"""
+Return `Σ w[i] H[t + i - 1, a]` over `i in lo:hi`.
+"""
 @inline function _span_dot(w, H, t, lo, hi, a)
     acc = zero(promote_type(eltype(w), eltype(H)))
     @inbounds @_float_simd typeof(acc) for i in lo:hi
@@ -240,6 +268,10 @@ end
     end
     return acc
 end
+@doc raw"""
+Add the pullback of `_span_dot` for the cotangent `a`, at stratum `k`, into
+the kernel buffer `kb` and the buffer's cotangent `H̄`.
+"""
 @inline function _span_back!(kb, w, a, H, H̄, t, lo, hi, k)
     T = promote_type(eltype(w), eltype(H))
     @inbounds @_float_simd T ivdep for i in lo:hi
@@ -251,8 +283,9 @@ end
 
 # == Convolution kernel ==
 
-# Stratum `k`'s weights in segment `j`, and the same view of the values'
-# cotangent `V̄`, or `nothing` without one.
+@doc raw"""
+Return stratum `k`'s weights in segment `j`.
+"""
 function _conv_weights(
         c::TimeVarying{<:Any, <:_Piecewise{<:AbstractMatrix}}, k, j
     )
@@ -261,6 +294,10 @@ end
 function _conv_weights(c::TimeVarying{<:Any, <:_Piecewise{<:PerStratum}}, k, j)
     return view(c.x.x.x, k, :, j)
 end
+@doc raw"""
+Return the view `_conv_weights` takes of the values' cotangent `V̄`, or
+`nothing` without one.
+"""
 _conv_mirror(::Nothing, c, k, j) = nothing
 _conv_mirror(V̄::AbstractMatrix, c, k, j) = view(V̄, :, j)
 _conv_mirror(V̄::NamedTuple, c, k, j) = _mirror_view(cotangent(V̄, :x), k, :, j)
@@ -347,9 +384,11 @@ function _strata_back!(ks, X̄, c̄, c::_TVPiecewise{Primary}, X, Ȳ, m, start)
     return nothing
 end
 
-# `Σ w[d + 1] X[r - d, k]` over the lags `d in lo:hi`, and its pullback for
-# the cotangent `ȳ`, with `@simd` only for IEEE floats as above. Inlined,
-# so plain reverse-mode AD differentiates the loop in its caller.
+# `@simd` runs only for IEEE floats, as above. Inlined, so plain reverse-mode
+# AD differentiates the loop in its caller.
+@doc raw"""
+Return `Σ w[d + 1] X[r - d, k]` over the lags `d in lo:hi`.
+"""
 @inline function _tail_dot(w, X, k, r, lo, hi)
     acc = zero(promote_type(eltype(w), eltype(X)))
     @inbounds @_float_simd typeof(acc) for d in lo:hi
@@ -357,6 +396,9 @@ end
     end
     return acc
 end
+@doc raw"""
+Add the pullback of `_tail_dot` for the cotangent `ȳ` into `w̄` and `X̄`.
+"""
 @inline function _tail_back!(w̄, X̄, w, X, ȳ, k, r, lo, hi)
     T = promote_type(eltype(w), eltype(X))
     @inbounds @_float_simd T ivdep for d in lo:hi

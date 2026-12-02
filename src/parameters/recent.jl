@@ -108,8 +108,11 @@ function Recent(n::Integer; coupling = nothing)
         throw(ArgumentError("Recent(n) needs n >= 1 outputs; got n = $n"))
     return Recent(_Ones(n); coupling)
 end
-# Whether an array holds real numbers. A number type that is not a `Real`
-# subtype but stands for one, such as a traced number, adds a method.
+# A number type that is not a `Real` subtype but stands for one, such as a
+# traced number, adds a method.
+@doc raw"""
+Return whether `x` is an array of real numbers.
+"""
 _real_entries(::AbstractArray{<:Real}) = true
 _real_entries(x) = false
 
@@ -143,6 +146,9 @@ depth(x::Recent) = length(x.w)
 # A `Recent` has a value only once a recurrence binds it to its outputs.
 param(x::Recent, k, t) = _unbound(x)
 add_param!(x̄, x::Recent, v, k, t) = _unbound(x)
+@doc raw"""
+Throw the error for a `Recent` read outside a recurrence's modifiers.
+"""
 @noinline function _unbound(x::Recent)
     throw(
         ArgumentError(
@@ -192,9 +198,11 @@ function _BoundRecent(x::Recent, H, H̄, o, shared)
     u, row, z = _windows(shared, C, x.w, H)
     return _BoundRecent(x, H, H̄, o, u, row, z, _mirror_slot(C, x.w))
 end
-# The windows `u`, their row and their cotangents `z` of a coupled read.
-# Coupled `Recent(n)` reads share them per `n`, as unit weights take no
-# cotangent.
+@doc raw"""
+Return the windows `u`, their row and their cotangents `z` of a read with
+coupling `C`, or three `nothing`s without one; coupled `Recent(n)` reads
+share them per `n`, as unit weights take no cotangent.
+"""
 _windows(shared, ::Nothing, w, H) = nothing, nothing, nothing
 function _windows(shared, C, w, H)
     return _window_cache(C, H), _row_slot(C), _window_cotangents(C, H)
@@ -203,10 +211,15 @@ function _windows(shared, C::AbstractMatrix, w::_Ones, H)
     _, u, row, z = _find_windows(w.n, shared, H)
     return u, row, z
 end
-# One call's shared windows: a tuple with a set for each distinct `n` of
-# its coupled `Recent(n)` reads, found by `n`.
+@doc raw"""
+Return one call's shared windows: a tuple with a set for each distinct `n`
+of the coupled `Recent(n)` reads in `x`, found by `n`.
+"""
 _shared_windows(x, H) = _distinct_windows(_shared_counts(x), H)
 # Unrolled, so each set's search sees the sets before it as a concrete tuple.
+@doc raw"""
+Return a tuple with a set of windows for each count in `ns`.
+"""
 @generated function _distinct_windows(ns::NTuple{K, Int}, H) where {K}
     sets = [Symbol(:set, k) for k in 1:K]
     finds = map(1:K) do k
@@ -214,6 +227,10 @@ _shared_windows(x, H) = _distinct_windows(_shared_counts(x), H)
     end
     return Expr(:block, finds..., Expr(:tuple, sets...))
 end
+@doc raw"""
+Return the set `(n, u, row, z)` for count `n` from `sets`, or a new one
+sized to `H` when none is there.
+"""
 function _find_windows(n, sets, H)
     for set in sets
         first(set) == n && return set
@@ -221,29 +238,55 @@ function _find_windows(n, sets, H)
     return n, _window_cache(true, H), _row_slot(true),
         _window_cotangents(true, H)
 end
+@doc raw"""
+Return a vector to hold each stratum's window of `H`, or `nothing` without
+a coupling `C`.
+"""
 _window_cache(::Nothing, H) = nothing
 _window_cache(C, H) = _zeros(H, eltype(H), size(H, 2))
-# A vector on the host; strata × strata on a device, where each stratum adds
-# into its own row and `_flush!` sums the rows.
+@doc raw"""
+Return zeroed cotangents of the windows of `H`: a vector on the host;
+strata × strata on a device, where each stratum adds into its own row and
+`_flush!` sums the rows.
+"""
 function _window_cotangents(C, H)
     S = size(H, 2)
     return _on_gpu(H) ? _zeros(H, eltype(H), S, S) : _zeros(H, eltype(H), S)
 end
+@doc raw"""
+Return a slot for the windows' buffer row, starting stale, or `nothing`
+without a coupling `C`.
+"""
 _row_slot(::Nothing) = nothing
 _row_slot(C) = Ref(_STALE_ROW)
 # The row of windows not yet filled, or already flushed.
 const _STALE_ROW = 0
-# The weights' mirror is first seen when a read's cotangent arrives.
-# Integer weights, such as those of `Recent(n)`, take no cotangent, so
-# they keep no slot and the step's flush makes no dynamic call.
+@doc raw"""
+Return a slot for the weights' mirror, first seen when a read's cotangent
+arrives, or `nothing` without a coupling `C`.
+"""
 _mirror_slot(::Nothing, w) = nothing
 _mirror_slot(C, w) = _weights_slot(w)
+# With no slot, the step's flush makes no dynamic call.
+@doc raw"""
+Return a slot for the mirror of weights `w`, or `nothing` for integer
+weights, such as those of `Recent(n)`, which take no cotangent.
+"""
 _weights_slot(w) = Ref{Any}(nothing)
 _weights_slot(::AbstractVector{<:Integer}) = nothing
+@doc raw"""
+Keep the weights' mirror `w̄` in `slot`, when there is one.
+"""
 _keep_mirror!(::Nothing, w̄) = nothing
 _keep_mirror!(slot, w̄) = (slot[] = w̄; nothing)
+@doc raw"""
+Return the weights' mirror kept in `slot`, or `nothing`.
+"""
 _kept_mirror(::Nothing) = nothing
 _kept_mirror(slot) = slot[]
+@doc raw"""
+Check that the coupling `C`, when there is one, is `S × S`.
+"""
 _check_recent_strata(::Nothing, S) = nothing
 function _check_recent_strata(C, S)
     size(C) == (S, S) || throw(
@@ -263,7 +306,9 @@ function param_eltype(b::_BoundRecent)
     )
 end
 
-# Stratum `j`'s weighted window ending before row `i`.
+@doc raw"""
+Return stratum `j`'s weighted window of `H` ending before row `i`.
+"""
 function _recent_window(w, H, i, j)
     acc = zero(promote_type(eltype(w), eltype(H)))
     @inbounds for l in eachindex(w)
@@ -271,6 +316,10 @@ function _recent_window(w, H, i, j)
     end
     return acc
 end
+@doc raw"""
+Return the value of the bound read `b` at stratum `k` and buffer row `i`,
+through the coupling `C` when there is one.
+"""
 _read(::Nothing, b, k, i) = _recent_window(b.x.w, b.H, i, k)
 function _read(C, b, k, i)
     acc = zero(promote_type(eltype(C), eltype(b.x.w), eltype(b.H)))
@@ -288,9 +337,11 @@ function _read(C, b, k, i)
     return acc
 end
 
-# The buffer row of time `t`, checked once so the loops over the window
-# read without bounds checks: a read at a time before the run's window is
-# an error.
+@doc raw"""
+Return the buffer row of time `t`, checked once so the loops over the
+window read without bounds checks: a read at a time before the run's window
+is an error.
+"""
 function _recent_row(b::_BoundRecent, k, t)
     i = t + b.o
     W = length(b.x.w)
@@ -298,6 +349,9 @@ function _recent_row(b::_BoundRecent, k, t)
     checkbounds(b.H, i - 1, k)
     return i
 end
+@doc raw"""
+Throw the error for a read of `b` at a time `t` before the run's window.
+"""
 _before_window(b::_BoundRecent, t) = _before_window(b.site, b, t)
 @noinline function _before_window(::Nothing, b, t)
     W = length(b.x.w)
@@ -321,10 +375,18 @@ function add_param!(x̄, b::_BoundRecent, v, k, t)
     _read_back!(x̄, b.x.coupling, b, v, k, i)
     return nothing
 end
+@doc raw"""
+Add the cotangent `v` of the read of `b` at stratum `k` and buffer row
+`i` into the mirrors, through the coupling `C` when there is one.
+"""
 function _read_back!(x̄, ::Nothing, b, v, k, i)
     return _recent_back!(cotangent(x̄, :w), b.x.w, b.H, b.H̄, v, i, k)
 end
 _read_back!(x̄, C, b, v, k, i) = _coupled_back!(x̄, C, b.z, b, v, k, i)
+@doc raw"""
+Add the cotangent `v` of stratum `j`'s window ending before row `i` into
+the weights' mirror `w̄` and the buffer's cotangent `H̄`.
+"""
 function _recent_back!(w̄, w, H, H̄, v, i, j)
     @inbounds for l in eachindex(w)
         add_cotangent!(w̄, v * H[i - l, j], l)
@@ -332,9 +394,16 @@ function _recent_back!(w̄, w, H, H̄, v, i, j)
     end
     return nothing
 end
+@doc raw"""
+Add `v` into entry `(i, k)` of the buffer's cotangent `H̄`, if there is one.
+"""
 Base.@propagate_inbounds _add_buffer!(H̄, v, i, k) = (H̄[i, k] += v; nothing)
 _add_buffer!(::Nothing, v, i, k) = nothing
-# On the host the strata share one vector of window cotangents.
+@doc raw"""
+Add the cotangent `v` of a coupled read at stratum `k` and buffer row `i`
+into the coupling's mirror and the window cotangents `z`; on the host the
+strata share one vector `z`.
+"""
 function _coupled_back!(x̄, C, z::AbstractVector, b, v, k, i)
     b.row[] == i || (_flush_one!(b); _refresh_one!(b, i))
     C̄ = cotangent(x̄, :coupling)
@@ -358,31 +427,42 @@ function _coupled_back!(x̄, C, z::AbstractMatrix, b, v, k, i)
     end
     return nothing
 end
-# A read at a row other than the cached one, which the recurrence does not
-# make, first sends on the cached row's cotangents and caches row `i`, as
-# the host method does. Inside a kernel the windows were filled for the
-# step before the launch.
+@doc raw"""
+Make the windows of `b` those of buffer row `i`: a read at another row,
+which the recurrence does not make, first sends on the cached row's
+cotangents, as the host method does; inside a kernel the windows were filled
+for the step before the launch.
+"""
 function _ensure_row!(::Nothing, b, i)
     b.row[] == i || (_flush_one!(b); _refresh_one!(b, i))
     return nothing
 end
 _ensure_row!(::_InKernel, b, i) = nothing
 
-# Apply `f` to every bound `Recent` with a coupling inside `x`, as a tuple
-# found from the type so the loop is unrolled with no dynamic calls.
+@doc raw"""
+Apply `f` to every bound `Recent` with a coupling inside `x`, as a tuple
+found from the type so the loop is unrolled with no dynamic calls.
+"""
 _each_coupled(f, x) = (foreach(f, _coupled_reads(x)); nothing)
 
-# Fill the windows of every coupled `Recent` in `x` at buffer row `i`, once
-# per step and before the strata read them.
+@doc raw"""
+Fill the windows of every coupled `Recent` in `x` at buffer row `i`, once
+per step and before the strata read them.
+"""
 _refresh!(x, i) = _each_coupled(b -> _refresh_one!(b, i), x)
+@doc raw"""
+Fill the windows of `b` at buffer row `i`, unless they are already filled.
+"""
 function _refresh_one!(b::_BoundRecent, i)
     _cached(b, i) && return nothing
     _fill_windows!(b, i)
     _cache_row!(b, i)
     return nothing
 end
-# Each stratum's window at buffer row `i`, into `u`: on a device as one
-# kernel, a thread per stratum.
+@doc raw"""
+Write each stratum's window at buffer row `i` into `b.u`: on a device as
+one kernel, a thread per stratum.
+"""
 function _fill_windows!(b::_BoundRecent, i)
     u, w, H = b.u, b.x.w, b.H
     if _on_gpu(H)
@@ -395,19 +475,32 @@ function _fill_windows!(b::_BoundRecent, i)
     end
     return nothing
 end
+@doc raw"""
+Write stratum `j`'s window at buffer row `i` into `u[j]`.
+"""
 function _window_body!(j, u, w, H, i)
     @inbounds u[j] = _recent_window(w, H, i, j)
     return nothing
 end
 
-# Whether the windows in `u` are those of buffer row `i`, and marking them
-# as row `i`'s once filled.
+@doc raw"""
+Return whether the windows of `b` are those of buffer row `i`.
+"""
 _cached(b::_BoundRecent, i) = b.row[] == i
+@doc raw"""
+Mark the windows of `b` as those of buffer row `i`, once filled.
+"""
 _cache_row!(b::_BoundRecent, i) = (b.row[] = i; nothing)
 
-# Send the cotangents the reads of a step added into `z` to the buffer and
-# the weights, then clear them.
+@doc raw"""
+Send the cotangents that the reads of a step added into `z` to the buffer
+and the weights, then clear them, for every coupled `Recent` in `x`.
+"""
 _flush!(x) = _each_coupled(_flush_one!, x)
+@doc raw"""
+Send the window cotangents of `b` to the buffer and the weights, then mark
+its windows stale.
+"""
 function _flush_one!(b::_BoundRecent)
     i = b.row[]
     i == _STALE_ROW && return nothing
@@ -416,6 +509,10 @@ function _flush_one!(b::_BoundRecent)
     _cache_row!(b, _STALE_ROW)
     return nothing
 end
+@doc raw"""
+Send the window cotangents `z` of buffer row `i` to the buffer and the
+weights of `b`, then clear them.
+"""
 function _flush_windows!(b, z::AbstractVector, i)
     _flush_weights!(_kept_mirror(b.w̄), z, b.x.w, b.H, i)
     for j in eachindex(z)
@@ -439,6 +536,9 @@ function _flush_windows!(b, Z::AbstractMatrix, i)
     fill!(view(Z, 1, :), zero(eltype(Z)))
     return nothing
 end
+@doc raw"""
+Sum column `j` of `Z` into its first row, clearing the others.
+"""
 function _sum_rows!(j, Z)
     acc = zero(eltype(Z))
     @inbounds for k in axes(Z, 1)
@@ -448,6 +548,9 @@ function _sum_rows!(j, Z)
     @inbounds Z[1, j] = acc
     return nothing
 end
+@doc raw"""
+Add lag `l`'s cotangent from the summed row of `Z` into the weights' mirror.
+"""
 function _flush_lag!(l, w̄, Z, H, i)
     acc = zero(eltype(Z))
     for j in axes(Z, 2)
@@ -456,14 +559,22 @@ function _flush_lag!(l, w̄, Z, H, i)
     add_cotangent!(w̄, acc, l)
     return nothing
 end
+@doc raw"""
+Add stratum `j`'s cotangent from the summed row of `Z` into the buffer's
+cotangent `H̄`.
+"""
 function _flush_stratum!(j, H̄, Z, w, i)
     @inbounds for l in eachindex(w)
         H̄[i - l, j] += Z[1, j] * w[l]
     end
     return nothing
 end
-# The weights' cotangent, `w̄_l += Σ_j z_j y_{i-l,j}`; behind a function
-# barrier, as the mirror's type is known only once a read stores it.
+# Behind a function barrier, as the mirror's type is known only once a read
+# stores it.
+@doc raw"""
+Add the weights' cotangent, `w̄_l += Σ_j z_j y_{i-l,j}`, into the mirror
+`w̄`, when there is one.
+"""
 _flush_weights!(::Nothing, z, w, H, i) = nothing
 function _flush_weights!(w̄, z, w, H, i)
     for j in eachindex(z), l in eachindex(w)
@@ -474,9 +585,11 @@ end
 
 # == Type walks ==
 
-# Whether a value of type `T` holds a value that `leaf` decides, from the
-# type alone: `leaf(T)` is `true` or `false` for a type it decides and
-# `nothing` otherwise, in which case the fields are walked.
+@doc raw"""
+Return whether a value of type `T` holds a value that `leaf` decides, from
+the type alone: `leaf(T)` is `true` or `false` for a type it decides and
+`nothing` otherwise, in which case the fields are walked.
+"""
 function _holds_type(leaf, ::Type{T}) where {T}
     r = leaf(T)
     r === nothing || return r
@@ -490,25 +603,43 @@ function _holds_type(leaf, ::Type{T}) where {T}
     return any(F -> _holds_type(leaf, F), fieldtypes(T))
 end
 
-# Whether a value of type `T` holds a `Recent`, so a value without one is
-# left as it is.
+@doc raw"""
+Return `true` for a `Recent` or bound `Recent` type `T`, and `nothing` to
+walk any other type's fields.
+"""
 _outputs_leaf(::Type{T}) where {T} = T <: Union{Recent, _BoundRecent} || nothing
 # After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return whether `x` holds a `Recent`, so a value without one is left as it
+is.
+"""
 @generated _reads_outputs(x) = _holds_type(_outputs_leaf, x)
 
-# Whether a value of type `T` holds a `Recent` with a coupling, which reads
-# other strata's outputs, so the strata cannot run on their own.
+@doc raw"""
+Return, for a `Recent` type `T`, whether it has a coupling, and `nothing`
+to walk any other type's fields.
+"""
 function _across_leaf(::Type{T}) where {T}
     T <: Recent || return nothing
     return _has_coupling(T)
 end
+@doc raw"""
+Return whether the `Recent` type `R` has a coupling.
+"""
 _has_coupling(::Type{R}) where {R <: Recent} =
     !(fieldtype(R, :coupling) <: Nothing)
 # After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return whether `x` holds a `Recent` with a coupling, which reads other
+strata's outputs, so the strata cannot run on their own.
+"""
 @generated _reads_across(x) = _holds_type(_across_leaf, x)
 
-# The field paths from `ex`, a value of type `T`, to each bound `Recent`
-# with a coupling inside it, walking only the fields `_holds_type` walks.
+@doc raw"""
+Return the field paths from `ex`, a value of type `T`, to each bound
+`Recent` with a coupling inside it, walking only the fields `_holds_type`
+walks.
+"""
 function _coupled_paths(::Type{T}, ex) where {T}
     T <: Recent && return Any[]
     _holds_type(_across_leaf, T) || return Any[]
@@ -521,14 +652,20 @@ end
 function _coupled_paths(::Type{<:_BoundRecent{R}}, ex) where {R}
     return _has_coupling(R) ? Any[ex] : Any[]
 end
-# The bound `Recent`s with a coupling inside `x`, as a tuple. After its
-# helpers: a generator sees only the methods defined before it.
+# After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return the bound `Recent`s with a coupling inside `x`, as a tuple.
+"""
 @generated _coupled_reads(x) = Expr(:tuple, _coupled_paths(x, :x)...)
 
 # On a device a read's kernel cannot keep the weights' mirror for the
 # flush, so it is kept from the modifiers' mirrors `x̄` before the reverse
-# pass. The mirror is walked along the paths `_coupled_paths` takes, by
-# field name, or by index through a tuple.
+# pass.
+@doc raw"""
+Return the expressions that keep each coupled read's weights' mirror from
+the mirror `m`, walked along the paths `_coupled_paths` takes, by field
+name, or by index through a tuple.
+"""
 function _mirror_paths(::Type{T}, ex, m) where {T}
     T <: Recent && return Any[]
     _holds_type(_across_leaf, T) || return Any[]
@@ -544,22 +681,37 @@ function _mirror_paths(::Type{<:_BoundRecent{R}}, ex, m) where {R}
     _has_coupling(R) || return Any[]
     return Any[:(_keep_mirror!(getfield($ex, :w̄), cotangent($m, :w)))]
 end
+@doc raw"""
+Return entry `i` of a tuple mirror `x̄`, or `nothing` for any other mirror.
+"""
 _mirror_entry(x̄::Tuple, i) = x̄[i]
 _mirror_entry(x̄, i) = nothing
 # After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Keep the weights' mirror of each coupled read in `x` from the modifiers'
+mirrors `x̄`.
+"""
 @generated function _keep_mirrors!(x, x̄)
     return Expr(:block, _mirror_paths(x, :x, :x̄)..., nothing)
 end
 
-# Whether a value of type `T` holds a coupled `Recent(n)`, whose windows
-# reads with the same `n` share.
+@doc raw"""
+Return, for a `Recent` type `T`, whether it is a coupled `Recent(n)`,
+whose windows reads with the same `n` share, and `nothing` to walk any other
+type's fields.
+"""
 _shared_leaf(::Type{T}) where {T} = T <: Recent ? _shares_windows(T) : nothing
+@doc raw"""
+Return whether the `Recent` type `R` is a coupled `Recent(n)`.
+"""
 function _shares_windows(::Type{R}) where {R <: Recent}
     return fieldtype(R, :w) <: _Ones &&
         fieldtype(R, :coupling) <: AbstractMatrix
 end
-# The field paths from `ex`, a value of type `T`, to the `n` of each
-# coupled `Recent(n)` inside it, bound or not.
+@doc raw"""
+Return the field paths from `ex`, a value of type `T`, to the `n` of each
+coupled `Recent(n)` inside it, bound or not.
+"""
 function _shared_paths(::Type{R}, ex) where {R <: Recent}
     return _shares_windows(R) ? Any[:(getfield($ex, :w).n)] : Any[]
 end
@@ -571,18 +723,26 @@ function _shared_paths(::Type{T}, ex) where {T}
     end
     return paths
 end
-# The `n` of each coupled `Recent(n)` inside `x`, as a tuple. After its
-# helpers: a generator sees only the methods defined before it.
+# After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return the `n` of each coupled `Recent(n)` inside `x`, as a tuple.
+"""
 @generated _shared_counts(x) = Expr(:tuple, _shared_paths(x, :x)...)
 
 # == Binding ==
 
-# Bind every `Recent` inside `x` to the buffer `H` (and its cotangent `H̄`),
-# rebuilding only the values that hold one, with one set of shared windows
-# for the call (`_shared_windows`).
+@doc raw"""
+Bind every `Recent` inside `x` to the buffer `H` (and its cotangent `H̄`),
+rebuilding only the values that hold one, with one set of shared windows
+for the call (`_shared_windows`).
+"""
 _bind(x, H, H̄, o) = _bind(Val(_reads_outputs(x)), x, H, H̄, o)
 _bind(::Val{false}, x, H, H̄, o) = x
 _bind(::Val{true}, x, H, H̄, o) = _bound(x, H, H̄, o, _shared_windows(x, H))
+@doc raw"""
+Return `x` with every `Recent` inside it bound to the buffer `H`, using
+the shared windows `s`.
+"""
 _bound(x, H, H̄, o, s) = _bound(Val(_reads_outputs(x)), x, H, H̄, o, s)
 _bound(::Val{false}, x, H, H̄, o, s) = x
 _bound(::Val{true}, x::Recent, H, H̄, o, s) = _BoundRecent(x, H, H̄, o, s)
@@ -603,10 +763,16 @@ function _bound(::Val{true}, x, H, H̄, o, s)
     return constructorof(typeof(x))(fs...)
 end
 
-# The mirrors of a parameter's arguments. Without a mirror the cotangent of
-# an argument that reads the outputs must still reach the buffer, so each
-# argument gets a `nothing` mirror; otherwise there is nothing to add.
+@doc raw"""
+Return the mirrors `ā` of a parameter's arguments, or without one a
+`nothing` mirror for each argument when any reads the outputs, as their
+cotangent must still reach the buffer.
+"""
 _arg_mirrors(ā, args) = ā
 _arg_mirrors(::Nothing, args) = _no_mirrors(Val(_reads_outputs(args)), args)
+@doc raw"""
+Return a `nothing` mirror for each argument in `args` when any reads the
+outputs, and `nothing` otherwise.
+"""
 _no_mirrors(::Val{false}, args) = nothing
 _no_mirrors(::Val{true}, args) = map(_ -> nothing, Tuple(args))

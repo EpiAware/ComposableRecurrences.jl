@@ -129,9 +129,11 @@ function add_param!(x̄, x::Derived, v, k, t)
     ∂ = _partials(x.f, _params_at(x.args, k, t))
     return _add_partials!(ā, x, v, ∂, k, t)
 end
-# Add `v ∂_i` into each argument's mirror `ā[i]`, unrolled so a nested
-# `Derived` infers: a helper shared by every level would meet inference's
-# recursion limit and dispatch at run time.
+# Unrolled so a nested `Derived` infers: a helper shared by every level would
+# meet inference's recursion limit and dispatch at run time.
+@doc raw"""
+Add `v ∂[i]` into the mirror `ā[i]` of each argument `i` of `x`.
+"""
 @generated function _add_partials!(
         ā, x::Derived{F, A}, v, ∂, k, t
     ) where {F, A}
@@ -146,6 +148,11 @@ end
 end
 
 # Only the outer map's partials are kept; a nested `Derived` rereads its own.
+@doc raw"""
+Return the value of parameter `x` at `(k, t)` and the partials of a
+`Derived`'s map there, or `nothing` in place of the partials when none are
+needed.
+"""
 _param_partials(x̄, x, k, t) = (param(x, k, t), nothing)
 function _param_partials(x̄, x::Derived, k, t)
     xs = _params_at(x.args, k, t)
@@ -153,14 +160,21 @@ function _param_partials(x̄, x::Derived, k, t)
     ā === nothing && return (x.f(xs...), nothing)
     return _primal_and_partials(x.f, xs)
 end
+@doc raw"""
+Add the cotangent `v` of `x`'s value into its mirror `x̄`, through the
+partials `∂` from `_param_partials` when it kept them.
+"""
 _add_param_partials!(x̄, x, v, ::Nothing, k, t) = add_param!(x̄, x, v, k, t)
 function _add_param_partials!(x̄, x::Derived, v, ∂::Tuple, k, t)
     ā = _arg_mirrors(cotangent(x̄, :args), x.args)
     return _add_partials!(ā, x, v, ∂, k, t)
 end
 
-# The arguments' values, read one tuple entry at a time: a `map` closure
-# over arguments of mixed types allocates on each read in the reverse pass.
+# Read one tuple entry at a time: a `map` closure over arguments of mixed
+# types allocates on each read in the reverse pass.
+@doc raw"""
+Return the values of the arguments `a` at `(k, t)`, as a tuple.
+"""
 _params_at(::Tuple{}, k, t) = ()
 function _params_at(a::Tuple, k, t)
     return (param(first(a), k, t), _params_at(Base.tail(a), k, t)...)
@@ -190,8 +204,12 @@ end
 
 # == Local derivative ==
 
-# A map with float fields of its own (a closure's captured values) is beyond
-# the local derivative. Type-only, so `_derived_local` folds at compile time.
+# Type-only, so `_derived_local` folds at compile time.
+@doc raw"""
+Return whether the local derivative covers every `Derived` in type `T`:
+false when one's map has float fields of its own, such as a closure's
+captured values.
+"""
 function _derived_local_type(::Type{T}) where {T}
     T <: Derived && return _fieldfree_type(fieldtype(T, :f)) &&
         _derived_local_type(fieldtype(T, :args))
@@ -200,7 +218,9 @@ function _derived_local_type(::Type{T}) where {T}
     isconcretetype(T) && isstructtype(T) || return true
     return all(_derived_local_type, fieldtypes(T))
 end
-# Whether a type holds no float leaves in its fields.
+@doc raw"""
+Return whether type `T` holds no float leaves in its fields.
+"""
 function _fieldfree_type(::Type{T}) where {T}
     T <: Union{Bool, Integer, Nothing, Symbol, AbstractString} && return true
     T <: Real && return false
@@ -209,6 +229,9 @@ function _fieldfree_type(::Type{T}) where {T}
     return all(_fieldfree_type, fieldtypes(T))
 end
 # After its helpers: a generator sees only the methods defined before it.
+@doc raw"""
+Return, at compile time, whether the local derivative covers `x`.
+"""
 @generated _derived_local(x) = _derived_local_type(x)
 
 # == Arithmetic ==

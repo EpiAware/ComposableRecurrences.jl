@@ -94,11 +94,17 @@ x̄.x
 """
 function add_param! end
 
-# A matrix has one reading as a parameter, strata × time, so it is wrapped
-# here; a vector has two, so `_check_param` rejects it.
-# Only the top-level entries of a tuple are wrapped.
+@doc raw"""
+Return `x`, wrapping a real matrix, read as strata × time, as
+`TimeVarying(PerStratum(x))`; a vector, which has two readings, is left for
+`_check_param` to reject.
+"""
 _as_param(x) = x
 _as_param(x::AbstractMatrix{<:Real}) = TimeVarying(PerStratum(x))
+@doc raw"""
+Apply `_as_param` to each top-level entry of a tuple or named tuple `θ`,
+or to `θ` itself.
+"""
 _as_params(θ::Union{Tuple, NamedTuple}) = map(_as_param, θ)
 _as_params(θ) = _as_param(θ)
 
@@ -107,6 +113,9 @@ param(x::PerStratum, k, t) = x.x[k]
 param(x::TimeVarying{<:Any, <:AbstractVector}, k, t) = x.x[t]
 param(x::TimeVarying{<:Any, <:PerStratum}, k, t) = x.x.x[k, t]
 param(x::AbstractArray, k, t) = _bare_param_error(x)
+@doc raw"""
+Throw the error for a bare array `x` read by `param`.
+"""
 @noinline function _bare_param_error(x)
     throw(
         ArgumentError(
@@ -126,7 +135,10 @@ function add_param!(x̄, ::TimeVarying{<:Any, <:PerStratum}, v, k, t)
     return add_cotangent!(x̄, v, k, t)
 end
 
-# Check a parameter's shape at construction.
+@doc raw"""
+Check the shape of parameter `x` at construction and return it; `name`
+names it in errors.
+"""
 _check_param(name, x::Real) = x
 _check_param(name, x::PerStratum{<:AbstractVector}) = x
 _check_param(name, x::TimeVarying{Secondary, <:AbstractVector}) = x
@@ -140,6 +152,10 @@ _check_param(name, x::TimeVarying{Primary}) = _primary_error(name, x)
 # error names both.
 _check_param(name, x::AbstractVector{<:Real}) = _vector_param_error(name, x)
 _check_param(name, x) = _param_error(name, x)
+@doc raw"""
+Throw the error for a bare vector `x` given as parameter `name`, naming
+both of its readings.
+"""
 @noinline function _vector_param_error(name, x)
     throw(
         ArgumentError(
@@ -150,9 +166,15 @@ _check_param(name, x) = _param_error(name, x)
         )
     )
 end
+@doc raw"""
+Throw the error for a value `x` of parameter `name` in no accepted form.
+"""
 @noinline function _param_error(name, x)
     throw(ArgumentError("$(_param_forms(name)); got $(_describe(x))"))
 end
+@doc raw"""
+Return the sentence listing the forms that parameter `name` can take.
+"""
 function _param_forms(name)
     return "$name is one value, PerStratum($name) with one per stratum, " *
         "TimeVarying($name) with one per time, " *
@@ -162,11 +184,15 @@ function _param_forms(name)
         "Recent(w) read from the recurrence's outputs"
 end
 
-# Check a parameter against `S` strata.
+@doc raw"""
+Check parameter `x` against `S` strata.
+"""
 _check_param_strata(name, x, S) = _check_rows(name, x, S, "strata")
 
-# Check a modifier's per-stratum fields against the call's strata
-# (pointwise), groups (blockwise) or declared rows (whole-step).
+@doc raw"""
+Check the per-stratum fields of modifier `m` against the call's `S` strata
+(pointwise), its groups (blockwise) or its declared rows (whole-step).
+"""
 _check_modifier_params(m, S) = _check_modifier_params(m, blocks(m), S)
 # A malformed `blocks` is reported where the state is sized.
 _check_modifier_params(m, b, S) = nothing
@@ -183,8 +209,11 @@ function _check_modifier_params(m, b::Tuple{Int, Int}, S)
     return nothing
 end
 
-# Each field against `n` rows, unrolled so fields with no wrapped parameter
-# fold away. Mutable objects are not walked.
+# Unrolled so fields with no wrapped parameter fold away.
+@doc raw"""
+Check each field of modifier `m` against `n` rows, called `what` in errors;
+a mutable `m` is not walked.
+"""
 @generated function _check_field_rows(m, n, what)
     ismutabletype(m) && return :(nothing)
     calls = (
@@ -194,6 +223,9 @@ end
     return :($(calls...); nothing)
 end
 
+@doc raw"""
+Return parameter `x` with its values converted to floats.
+"""
 _float_param(x::Real) = float(x)
 _float_param(x::PerStratum) = PerStratum(float(x.x))
 function _float_param(x::TimeVarying{I, <:AbstractArray}) where {I}
