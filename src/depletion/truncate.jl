@@ -100,10 +100,10 @@ end
 const _HardTruncate = Truncate{Nothing}
 const _SoftTruncate = Truncate{<:Number}
 
-# Built-in draw forms, known without a run-time method lookup. `_ExponentForm`
+# Built-in draw forms, known without a run-time method lookup. `ExponentForm`
 # comes from `modifiers/builtin.jl`, included before this file; `Truncate` is
 # defined above, so the union lives here.
-const _BuiltinForm = Union{_ExponentForm, Truncate}
+const _BuiltinForm = Union{ExponentForm, Truncate}
 _is_form(::Type{<:_BuiltinForm}) = true
 # A form is a draw inside a `Depletion`, not a modifier.
 ismodifier(::_BuiltinForm) = false

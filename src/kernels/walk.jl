@@ -185,7 +185,7 @@ struct _LagWalk{C, V <: AbstractVector}
     W::V
     W̄::V
 end
-function _walk_scratch(x::_LagMap, ::Type{Tp}, dims, keep) where {Tp}
+function _walk_scratch(x::LagMap, ::Type{Tp}, dims, keep) where {Tp}
     L = first(dims)
     inner = _walk_scratch(x.x, Tp, (L,), Val(true))
     return _LagWalk(inner, zeros(Tp, L), zeros(Tp, L), zeros(Tp, L))
@@ -225,7 +225,7 @@ function _walk_total!(x::Normalised, sc, k, τ, o, ::Type{T}) where {T}
     return nothing
 end
 Base.@propagate_inbounds function _value(
-        x::_LagMap, sc::_LagWalk, k, i, τ, l, b
+        x::LagMap, sc::_LagWalk, k, i, τ, l, b
     )
     return sc.W[i]
 end
@@ -248,12 +248,12 @@ end
 
 # A lag map keeps the cotangents of its weights for its step back.
 function _add_value!(
-        ::Nothing, x::_LagMap, sc::_LagWalk, v, k, i, τ, l, b
+        ::Nothing, x::LagMap, sc::_LagWalk, v, k, i, τ, l, b
     )
     return nothing
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::_LagMap, sc::_LagWalk, v, k, i, τ, l, b
+        x̄, x::LagMap, sc::_LagWalk, v, k, i, τ, l, b
     )
     sc.W̄[i] += v
     return nothing

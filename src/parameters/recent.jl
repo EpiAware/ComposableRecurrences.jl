@@ -75,7 +75,7 @@ round.(r(fill(2.0, 8); history = ones(3)); digits = 3)
  2.273
 ```
 """
-struct Recent{W <: AbstractVector, C}
+struct Recent{W <: AbstractVector, C} <: AbstractParameter
     "The weights, lag 1 first."
     w::W
     "The coupling, `nothing` or an `S × S` matrix."
@@ -141,7 +141,6 @@ end
 depth(x::Recent) = length(x.w)
 
 # A `Recent` has a value only once a recurrence binds it to its outputs.
-_isparam_type(::Type{<:Recent}) = true
 param(x::Recent, k, t) = _unbound(x)
 add_param!(x̄, x::Recent, v, k, t) = _unbound(x)
 @noinline function _unbound(x::Recent)
@@ -154,20 +153,7 @@ add_param!(x̄, x::Recent, v, k, t) = _unbound(x)
     )
 end
 
-_check_param(name, x::Recent) = x
 _check_constant(name, x::Recent) = _not_constant_error(name, x)
-_float_param(x::Recent) = x
-
-# Arithmetic with a `Recent` on either side lowers to `Derived`.
-const _Param = Union{Real, PerStratum, TimeVarying, Derived}
-for op in (:+, :-, :*, :/, :^)
-    @eval begin
-        Base.$op(a::Recent, b::Union{_Param, Recent}) = Derived($op, a, b)
-        Base.$op(a::Union{_Param, Recent}, b::Recent) = Derived($op, a, b)
-        Base.$op(a::Recent, b::Recent) = Derived($op, a, b)
-    end
-end
-Base.:-(a::Recent) = Derived(-, a)
 
 # == _BoundRecent ==
 
@@ -175,7 +161,7 @@ Base.:-(a::Recent) = Derived(-, a)
 # that `_refresh!` fills before they read them, cotangents gathering in `z`
 # for `_flush!` (a row per stratum on a device); without one these fields are
 # `nothing`.
-struct _BoundRecent{R <: Recent, B, G, U, I, Z, M, K}
+struct _BoundRecent{R <: Recent, B, G, U, I, Z, M, K} <: AbstractParameter
     x::R
     H::B
     H̄::G
@@ -268,7 +254,6 @@ function _check_recent_strata(C, S)
     return nothing
 end
 
-_isparam_type(::Type{<:_BoundRecent}) = true
 param(b::_BoundRecent, k, t) = _read(b.x.coupling, b, k, _recent_row(b, k, t))
 # A read's float type, from the weights, the coupling and the history: the
 # weights' mirror is a cotangent slot, not a parameter.
@@ -278,7 +263,6 @@ function param_eltype(b::_BoundRecent)
     )
 end
 
-_check_param(name, x::_BoundRecent) = x
 
 # Stratum `j`'s weighted window ending before row `i`.
 function _recent_window(w, H, i, j)

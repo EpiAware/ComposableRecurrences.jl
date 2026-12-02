@@ -1,3 +1,47 @@
+# == The parameter supertype ==
+
+@doc raw"""
+The supertype of a value read at each stratum ``k`` and absolute time ``t``,
+
+```math
+u_{t,k} = \mathrm{param}(x, k, t),
+```
+
+wherever a modifier, a [`Recurrence`](@ref)'s `gain` or `add`, or a
+[`Derived`](@ref) takes a parameter.
+
+A subtype implements [`ComposableRecurrences.param`](@ref)`(x, k, t)`, and
+[`ComposableRecurrences.add_param!`](@ref)`(x̄, x, v, k, t)` to take a
+cotangent.
+Arithmetic with one on either side builds a `Derived`.
+`PerStratum` and `TimeVarying` are parameters when they hold a vector or a
+`PerStratum` of one, and are not subtypes, as they also hold kernels and
+couplings.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Ramp <: CR.AbstractParameter
+    slope::Float64
+end
+CR.param(x::Ramp, k, t) = x.slope * t
+round.(CR.param.(Ref(2 * Ramp(0.1)), 1, 1:3); digits = 2)
+
+# output
+
+3-element Vector{Float64}:
+ 0.2
+ 0.4
+ 0.6
+```
+"""
+abstract type AbstractParameter end
+
+_isparam_type(::Type{<:AbstractParameter}) = true
+_check_param(name, x::AbstractParameter) = x
+_float_param(x::AbstractParameter) = x
+
 # == Derived: type and construction ==
 
 @doc raw"""
@@ -121,7 +165,7 @@ round.(Convolution(K)(ones(4)); digits = 3)
  0.6
 ```
 """
-struct Derived{F, A <: Tuple}
+struct Derived{F, A <: Tuple} <: AbstractParameter
     "The function, called on the arguments' values."
     f::F
     "The arguments."
@@ -140,7 +184,6 @@ Derived(f, args...) = Derived(f, args)
 
 # == Reads and cotangents ==
 
-_isparam_type(::Type{<:Derived}) = true
 param(x::Derived, k, t) = x.f(_params_at(x.args, k, t)...)
 
 function add_param!(x̄, x::Derived, v, k, t)
@@ -207,7 +250,6 @@ function _check_constant(name, x::Derived)
     foreach(a -> _check_constant(name, a), x.args)
     return x
 end
-_float_param(x::Derived) = x
 
 # == Local derivative ==
 
@@ -234,13 +276,17 @@ end
 
 # == Arithmetic ==
 
-# Arithmetic with a `Derived` on either side lowers to `Derived`; the other
-# side is any parameter, or a vector of lag weights for a kernel.
+# Arithmetic with a parameter on either side lowers to `Derived`; the other
+# side is a parameter, or a vector of lag weights for a kernel.
 const _Operand = Union{Real, AbstractVector{<:Real}, PerStratum, TimeVarying}
 for op in (:+, :-, :*, :/, :^)
     @eval begin
-        Base.$op(a::Derived, b::Union{_Operand, Derived}) = Derived($op, a, b)
-        Base.$op(a::_Operand, b::Derived) = Derived($op, a, b)
+        function Base.$op(
+                a::AbstractParameter, b::Union{_Operand, AbstractParameter}
+            )
+            return Derived($op, a, b)
+        end
+        Base.$op(a::_Operand, b::AbstractParameter) = Derived($op, a, b)
     end
 end
-Base.:-(a::Derived) = Derived(-, a)
+Base.:-(a::AbstractParameter) = Derived(-, a)

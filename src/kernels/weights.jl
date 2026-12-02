@@ -81,7 +81,7 @@ ConstructionBase.constructorof(::Type{<:Survival}) = _survival_flat
 # == Coefficients ==
 
 # A kernel computed from coefficients, and the kernel it is part of.
-const _Computed = Union{Derived, Survival, _LagMap}
+const _Computed = Union{Derived, Survival, LagMap}
 const _ComputedKernel = TimeVarying{Primary, <:_Computed}
 _over_time(::_Computed) = true
 
@@ -140,7 +140,7 @@ _check_argument(x) = (_check_param(_DerivedArg(), x); nothing)
 _check_kernel_args(x) = _check_coefficient(x)
 _check_kernel_args(x::Derived) = (map(_check_kernel_args, x.args); nothing)
 _check_kernel_args(x::Survival) = _check_kernel_args(x.hazard)
-_check_kernel_args(x::_LagMap) = _check_kernel_args(x.x)
+_check_kernel_args(x::LagMap) = _check_kernel_args(x.x)
 
 # The time a coefficient is read at for lag `l` of cohort `τ`: the cohort's
 # own time, or the time the weight lands.
@@ -153,14 +153,14 @@ _coef_lags(x::AbstractVector) = length(x)
 _coef_lags(x::PerStratum{<:AbstractMatrix}) = size(x.x, 2)
 _coef_lags(x::Derived) = _joined(_coef_lags, x.args, "lags")
 _coef_lags(x::Survival) = _coef_lags(x.hazard)
-_coef_lags(x::_LagMap) = _coef_lags(x.x)
+_coef_lags(x::LagMap) = _coef_lags(x.x)
 _coef_strata(x) = 0
 _coef_strata(x::PerStratum) = size(x.x, 1)
 _coef_strata(x::TimeVarying{<:Any, <:PerStratum}) = size(x.x.x, 1)
 _coef_strata(x::_TVPiecewise) = _coef_strata(_values(x))
 _coef_strata(x::Derived) = _joined(_coef_strata, x.args, "strata")
 _coef_strata(x::Survival) = _coef_strata(x.hazard)
-_coef_strata(x::_LagMap) = _coef_strata(x.x)
+_coef_strata(x::LagMap) = _coef_strata(x.x)
 # One tuple entry at a time, so arguments of mixed types infer.
 _joined(f::F, ::Tuple{}, what) where {F} = 0
 function _joined(f::F, args::Tuple, what) where {F}
@@ -238,7 +238,7 @@ function _check_coef_times(x::Derived, n, last)
     return nothing
 end
 _check_coef_times(x::Survival, n, last) = _check_coef_times(x.hazard, n, last)
-_check_coef_times(x::_LagMap, n, last) = _check_coef_times(x.x, n, last)
+_check_coef_times(x::LagMap, n, last) = _check_coef_times(x.x, n, last)
 # A total reads every lag of each cohort: for lags from `o`, the times up to
 # `n + L - 1 + o`.
 _check_lag_times(x, n, o) = nothing
@@ -268,7 +268,7 @@ _coef_array(x::AbstractArray) = x
 _coef_array(x::Union{PerStratum, TimeVarying}) = _coef_array(x.x)
 _coef_array(x::_Piecewise) = _coef_array(x.x)
 _coef_array(x::Survival) = _coef_array(x.hazard)
-_coef_array(x::_LagMap) = _coef_array(x.x)
+_coef_array(x::LagMap) = _coef_array(x.x)
 _coef_array(x::Derived) = _first_array(map(_coef_array, x.args))
 _first_array(::Tuple{}) = nothing
 _first_array(a::Tuple{Nothing, Vararg}) = _first_array(Base.tail(a))
@@ -350,7 +350,7 @@ function _dense_mirror_of(x̄, x::Survival, last)
     h̄ = _dense_mirror_of(cotangent(x̄, :hazard), x.hazard, last)
     return (; hazard = h̄)
 end
-function _dense_mirror_of(x̄, x::_LagMap, last)
+function _dense_mirror_of(x̄, x::LagMap, last)
     x̄ === nothing && return nothing
     return (; x = _dense_mirror_of(cotangent(x̄, :x), x.x, _inner_span(x, last)))
 end
@@ -378,7 +378,7 @@ function _fold!(x̄, x::Survival, x̄d)
     x̄ === nothing && return nothing
     return _fold!(cotangent(x̄, :hazard), x.hazard, cotangent(x̄d, :hazard))
 end
-function _fold!(x̄, x::_LagMap, x̄d)
+function _fold!(x̄, x::LagMap, x̄d)
     x̄ === nothing && return nothing
     return _fold!(cotangent(x̄, :x), x.x, cotangent(x̄d, :x))
 end
@@ -679,7 +679,7 @@ struct _LagScratch{P, C, A <: AbstractArray{<:Any, 3}}
         return new{P, C, A}(inner, U, W, W̄)
     end
 end
-function _scratch(x::_LagMap, ::Type{Tp}, L, B = _BLOCK) where {Tp}
+function _scratch(x::LagMap, ::Type{Tp}, L, B = _BLOCK) where {Tp}
     ns = max(_coef_strata(x.x), 1)
     return _LagScratch{_stratified(x.x)}(
         _scratch(x.x, Tp, L, B), _alloc(Tp, B, L, ns), _alloc(Tp, B, L, ns),
@@ -700,7 +700,7 @@ _inner_last(::Normalised, τ0, nb, L, o, last) = τ0 + nb + L + o
 _map_lags(::Increments, τ, L, o, last) = _imax(τ, L, o, last)
 _map_lags(::Normalised, τ, L, o, last) = L
 
-function _block!(x::_LagMap, sc, τ0, nb, o, last)
+function _block!(x::LagMap, sc, τ0, nb, o, last)
     (; U, W) = sc
     L = size(U, 2)
     _block!(x.x, sc.inner, τ0, nb, o, _inner_last(x, τ0, nb, L, o, last))
@@ -714,20 +714,20 @@ function _block!(x::_LagMap, sc, τ0, nb, o, last)
     end
     return nothing
 end
-Base.@propagate_inbounds function _value(x::_LagMap, sc::_LagScratch, k, i, τ, l, b)
+Base.@propagate_inbounds function _value(x::LagMap, sc::_LagScratch, k, i, τ, l, b)
     return sc.W[b, i, _row(sc, k)]
 end
-_add_value!(::Nothing, x::_LagMap, sc::_LagScratch, v, k, i, τ, l, b) = nothing
+_add_value!(::Nothing, x::LagMap, sc::_LagScratch, v, k, i, τ, l, b) = nothing
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::_LagMap, sc::_LagScratch, v, k, i, τ, l, b
+        x̄, x::LagMap, sc::_LagScratch, v, k, i, τ, l, b
     )
     sc.W̄[b, i, _row(sc, k)] += v
     return nothing
 end
 # Each cohort's weight cotangents back through the map to the kernel inside,
 # cleared for the next block.
-_block_back!(::Nothing, x::_LagMap, sc, τ0, nb, o, last) = nothing
-function _block_back!(x̄, x::_LagMap, sc, τ0, nb, o, last)
+_block_back!(::Nothing, x::LagMap, sc, τ0, nb, o, last) = nothing
+function _block_back!(x̄, x::LagMap, sc, τ0, nb, o, last)
     x̄x = cotangent(x̄, :x)
     (; U, W̄) = sc
     L = size(U, 2)
@@ -864,11 +864,11 @@ function _keeps_fill_type(::Type{<:Derived{F, A}}) where {F, A}
     return !(F <: _Arithmetic) || any(_keeps_fill_type, fieldtypes(A))
 end
 _keeps_fill_type(::Type{<:Survival{H}}) where {H} = _keeps_fill_type(H)
-_keeps_fill_type(::Type{<:_LagMap}) = false
+_keeps_fill_type(::Type{<:LagMap}) = false
 # Whether a coefficient of type `T` holds a lag map. Its walk keeps one
 # cohort's values at a time, so no walk or block of it is kept.
 _lag_mapped_type(::Type) = false
-_lag_mapped_type(::Type{<:_LagMap}) = true
+_lag_mapped_type(::Type{<:LagMap}) = true
 _lag_mapped_type(::Type{<:Survival{H}}) where {H} = _lag_mapped_type(H)
 function _lag_mapped_type(::Type{<:Derived{F, A}}) where {F, A}
     return any(_lag_mapped_type, fieldtypes(A))
@@ -918,7 +918,7 @@ for op in (:+, :-, :*, :/)
         Base.$op(a::Survival, b::Union{_Operand, _Computed}) =
             Derived($op, a, b)
         Base.$op(a::Union{_Operand, Derived}, b::Survival) = Derived($op, a, b)
-        Base.$op(a::_LagMap, b::Union{_Operand, _Computed}) = Derived($op, a, b)
-        Base.$op(a::Union{_Operand, Derived}, b::_LagMap) = Derived($op, a, b)
+        Base.$op(a::LagMap, b::Union{_Operand, _Computed}) = Derived($op, a, b)
+        Base.$op(a::Union{_Operand, Derived}, b::LagMap) = Derived($op, a, b)
     end
 end

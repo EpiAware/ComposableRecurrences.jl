@@ -3,6 +3,14 @@
 # computed kernels (see `weights.jl` and `walk.jl`).
 
 @doc raw"""
+The supertype of the maps of a computed kernel's weights over its lags,
+[`ComposableRecurrences.Increments`](@ref) and
+[`ComposableRecurrences.Normalised`](@ref), each holding the kernel it maps
+as its field `x`.
+"""
+abstract type LagMap end
+
+@doc raw"""
 The increments of a computed kernel along its lags.
 
 Inside a kernel `TimeVarying(Increments(x), Primary())`, the weight on lag
@@ -40,7 +48,7 @@ round.(CR.kernel_weights(TimeVarying(pmf, CR.Primary()), 1); digits = 3)
  0.224
 ```
 """
-struct Increments{X}
+struct Increments{X} <: LagMap
     "The kernel to take the increments of."
     x::X
     function Increments(x::X) where {X}
@@ -94,7 +102,7 @@ round.(CR.kernel_weights(TimeVarying(pmf, CR.Primary()), 1); digits = 3)
  0.337
 ```
 """
-struct Normalised{X}
+struct Normalised{X} <: LagMap
     "The kernel to normalise."
     x::X
     function Normalised(x::X) where {X}
@@ -102,8 +110,6 @@ struct Normalised{X}
         return new{X}(x)
     end
 end
-
-const _LagMap = Union{Increments, Normalised}
 
 # == A kernel's weights inside a lag map ==
 
@@ -116,7 +122,7 @@ const _StrataTable = TimeVarying{Primary, <:AbstractArray{<:Number, 3}}
 const _KernelTable = Union{_SharedTable, _StrataTable}
 
 @noinline function _check_lag_map(x)
-    ok = x isa Union{Derived, Survival, _LagMap} ||
+    ok = x isa Union{Derived, Survival, LagMap} ||
         x isa _KernelTable && _real_entries(x.x)
     ok || throw(
         ArgumentError(
