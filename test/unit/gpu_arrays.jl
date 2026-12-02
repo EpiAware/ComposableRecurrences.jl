@@ -545,6 +545,11 @@ end
     @test_throws ArgumentError Recurrence(g)(1.0; history = h, add = ones(2, 5))
     @test_throws ArgumentError Convolution([0.5, 0.5])(x)
     @test_throws ArgumentError Convolution(g)(x; gain = ones(2, 5))
+    # The opposite mix, host inputs with a device kernel, is refused too.
+    @test_throws "lives on a device" Recurrence(g)(
+        ones(2, 5); history = ones(2, 2)
+    )
+    @test_throws "lives on a device" Convolution(g)(ones(5))
     ks = [[0.5, 0.5], [1.0], [0.25, 0.75]]
     @test_throws ArgumentError Convolution(TimeVarying(ks, Primary()))(JLArray(ones(3)))
     @test_throws ArgumentError Recurrence(TimeVarying(ks))(

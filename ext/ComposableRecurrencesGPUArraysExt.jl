@@ -197,6 +197,28 @@ function CR._check_device(::AnyGPUArray, parts)
     return nothing
 end
 
+# The opposite mix: host inputs with a float array on a device among the
+# kernel, coupling, modifiers and other inputs. Whether a part holds one
+# follows from its type, so a call on host arrays alone pays nothing.
+function CR._check_device(::Array, parts)
+    _device_leaf(parts) && throw(
+        ArgumentError(
+            "the inputs are host arrays but a kernel, coupling, modifier " *
+                "parameter, gain, add input or state lives on a device; " *
+                "move the inputs to that device"
+        )
+    )
+    return nothing
+end
+_device_type(::Type{<:AbstractGPUArray{<:Integer}}) = false
+_device_type(::Type{<:AbstractGPUArray}) = true
+function _device_type(::Type{T}) where {T}
+    isconcretetype(T) && isstructtype(T) || return false
+    return any(_device_type, fieldtypes(T))
+end
+# After its helper: a generator sees only the methods defined before it.
+@generated _device_leaf(parts) = _device_type(parts)
+
 _host_leaf(::Array) = true
 _host_leaf(::Array{<:Integer}) = false
 _host_leaf(::AbstractGPUArray) = false
