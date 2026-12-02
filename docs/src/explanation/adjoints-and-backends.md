@@ -52,7 +52,16 @@ An operator whose kernel is a `Derived` with such a map takes plain AD for the s
 
 The `Recurrence` constructor logs an `@info` when a component sends the operator to plain AD, naming the component and the reason.
 It logs each message once per session, whatever the number types.
-A call sent to plain AD by its float or array types logs nothing.
+
+The rule also needs the call's numbers and arrays to be ones it can read and write.
+It takes IEEE floats and integers, held in an `Array`, a sparse matrix, a `Diagonal`, or a view, reshape, transpose or adjoint of an `Array`.
+A range, and a `PermutedDimsArray`, `Symmetric` or `Hermitian` of an `Array`, is copied to an `Array` on the way into the rule.
+The backend differentiates that copy, so a range built from parameters keeps their gradients.
+This holds for the kernel, the coupling, a modifier's parameters, the input and the history.
+A call with any other array type, such as a static array or a symmetric wrapper of a sparse matrix, takes plain AD.
+So does a call with a field of abstract type.
+A reverse-mode backend that would have run the rule then logs the same `@info` once, naming the field or argument and its type.
+A call on dual numbers or another number type that no rule runs takes plain AD by design and logs nothing.
 
 ### [The local derivative of a pure step](@id adjoint-local-step)
 

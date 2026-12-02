@@ -177,6 +177,21 @@ end
 function _device_ready(r::Recurrence{<:Union{Pairwise, TimeVarying{<:Any, <:Pairwise}}})
     return _device_coupling(r.coupling) && _device_modifiers(r.modifiers)
 end
+# Names the parts that keep a recurrence from the rule on device arrays.
+function _device_whys(r::Recurrence)
+    C = r.coupling
+    out = String[]
+    _device_coupling(C) ||
+        push!(out, "the coupling, a $(typeof(C)), has no rule on device arrays")
+    foreach(r.modifiers) do m
+        _device_modifier(m) ||
+            push!(out, "$(nameof(typeof(m))) has no rule on device arrays")
+    end
+    isempty(out) || return out
+    K = nameof(typeof(r.kernel))
+    return ["the kernel, a $K, has no rule on device arrays"]
+end
+_device_whys(w::_WithState) = _device_whys(w.r)
 _device_coupling(C) = false
 _device_coupling(::Union{UniformScaling, Diagonal}) = true
 _device_coupling(C::AbstractMatrix) = _on_gpu(C)
