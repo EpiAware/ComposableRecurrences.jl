@@ -121,11 +121,11 @@ end
     @test Recurrence(g)(R; history = h) ≈ ref(1)
     @test Recurrence(g; coupling = I)(R; history = h) ≈ ref(1)
     @test Recurrence(g; coupling = 0.5I)(R; history = h) ≈ ref(0.5)
-    # `I` is stored as given, on a rebuild too.
-    @test Recurrence(g).coupling === I
-    @test Recurrence(g; coupling = I).coupling === I
+    # `I` is stored with an integer scale, on a rebuild too.
+    @test Recurrence(g).coupling === UniformScaling(1)
+    @test Recurrence(g; coupling = I).coupling === UniformScaling(1)
     r = ConstructionBase.setproperties(Recurrence(g; coupling = 0.5I); coupling = I)
-    @test r.coupling === I
+    @test r.coupling === UniformScaling(1)
     @test Recurrence(g; coupling = 2I).coupling === 2I
 end
 

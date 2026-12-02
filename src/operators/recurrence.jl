@@ -169,8 +169,11 @@ _modifier_names(::NamedTuple{N}) where {N} = Val(N)
 # The modifiers' names as a `Val`, `Val(nothing)` when they have none.
 _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 
-# A device extension stores a coupling in the form its kernels take. Route
-# couplings in a `Pairwise` kernel are stored as given.
+# The identity coupling is stored with an integer scale, so integer and
+# `Bool` inputs give an output promoted with `Int`. A device extension stores
+# a coupling in the form its kernels take. Route couplings in a `Pairwise`
+# kernel are stored as given.
+_stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
 _stored_coupling(C) = C
 
 # Only a kernel takes `Primary()` indexing: the coupling and modifiers are
