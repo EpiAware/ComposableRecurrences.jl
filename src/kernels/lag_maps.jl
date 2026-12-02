@@ -16,10 +16,9 @@ where ``x_{k,l}(\tau)`` is the weight of the kernel `TimeVarying(x,
 Primary())`, and ``x`` before the kernel's first lag is zero.
 On a cumulative distribution, such as `1 - Survival(hazard)`, it gives the
 probability mass at each lag.
-These masses sum to one less the survival through the last lag ``L - 1``,
-the mass of the delays after it.
-`Normalised(Increments(1 - Survival(hazard)))` divides each mass by that
-sum, so the masses sum to one over ``l = 0, \dots, L - 1``.
+`Normalised(Increments(1 - Survival(hazard)))` rescales the masses to sum
+to one over the lags, as they otherwise leave out the delays after
+``L - 1``.
 
 # Arguments
 - `x`: the kernel to take the increments of, a [`Derived`](@ref), a

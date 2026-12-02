@@ -1430,28 +1430,24 @@ function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
 end
 
 @doc raw"""
-Return the entries of a table held by input time that arrive by `stop`,
+Return the entries of a table held by input time,
 
 ```math
 d_{s,i,l} = K_{i,l,s} \, [s + l \le \text{stop}],
-\qquad s = t_0, \dots, \min(t_1, n),
+\qquad s = t_0, \dots, \min(t_1, n).
 ```
 
-as `contributions` returns the terms of a convolution with
-`indexing = Primary()`, so an observed table is cut as the expected one is.
-It keeps the terms reported by `stop`.
-It is
-`contributions(Convolution(TimeVarying(K, Primary())), x; indexing =
-Primary(), start, stop)` with `x` all ones, with `PerStratum(K)` for
-strata, and differentiable in `K`.
+It keeps the terms reported by `stop`, so an observed table is cut as
+`contributions(c, x; indexing = Primary(), stop)` cuts the expected one.
+It is that call for `c = Convolution(TimeVarying(K, Primary()))` and `x`
+all ones, and is differentiable in `K`.
 
 # Arguments
-- `K`: the table, `L × n` (lag by input time) or `S × L × n` for `S`
-  strata, lag 0 first.
+- `K`: the table, `L × n` or `S × L × n` for `S` strata, lag 0 first.
 
 # Keyword Arguments
 - `start`: the first input time kept, `1` by default.
-- `stop`: the last time a term may arrive, `n` by default.
+- `stop`: the last time a term may be reported, `n` by default.
 
 # Examples
 ```jldoctest
