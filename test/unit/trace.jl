@@ -344,8 +344,7 @@ end
     piece = (;
         pieces = (map(_ -> (; demand = Ref(0.0), form = nothing), only(m.pieces)),),
     )
-    v, s = parts(z)
-    x̄ = CR._unit_trace_back(piece, m, Tuple(r̄), v, s, 1, 1)
+    x̄ = CR._unit_trace_back(piece, m, Tuple(r̄), parts(z)..., 1, 1)
     d̄ = [f̄.demand[] for f̄ in only(piece.pieces)]
     @test [reduce(vcat, map(collect, x̄)); d̄] ≈ ref
 end

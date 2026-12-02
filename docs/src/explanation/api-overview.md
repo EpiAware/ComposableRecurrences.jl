@@ -15,7 +15,7 @@ The model is that of [Three towns, step by step](@ref tutorial-three-towns), whi
 ```@setup api-overview
 using ComposableRecurrences
 include(
-    joinpath(pkgdir(ComposableRecurrences), "docs", "getting_started_model.jl")
+    pkgdir(ComposableRecurrences, "docs/helpers/getting_started_model.jl")
 )
 ```
 
