@@ -111,12 +111,14 @@ const _LagMap = Union{Increments, Normalised}
 # index by cohort (`L × n`), or stratum by lag index by cohort
 # (`S × L × n`), as `kernel_weights` returns them. A lag map reads them as
 # it reads a computed kernel's.
-const _KernelTable = TimeVarying{
-    Primary, <:Union{AbstractMatrix{<:Real}, AbstractArray{<:Real, 3}},
-}
+const _SharedTable = TimeVarying{Primary, <:AbstractMatrix{<:Number}}
+const _StrataTable = TimeVarying{Primary, <:AbstractArray{<:Number, 3}}
+const _KernelTable = Union{_SharedTable, _StrataTable}
 
 @noinline function _check_lag_map(x)
-    x isa Union{Derived, Survival, _LagMap, _KernelTable} || throw(
+    ok = x isa Union{Derived, Survival, _LagMap} ||
+        x isa _KernelTable && _real_entries(x.x)
+    ok || throw(
         ArgumentError(
             "a lag map takes a computed kernel (a Derived, a Survival, " *
                 "Increments or Normalised) or a kernel's weights, " *
@@ -128,30 +130,28 @@ end
 
 _coef_lags(x::_KernelTable) = size(x.x, ndims(x.x) - 1)
 _coef_strata(x::_KernelTable) = ndims(x.x) == 3 ? size(x.x, 1) : 0
-_stratified_type(::Type{<:TimeVarying{Primary, <:AbstractArray{<:Real, 3}}}) = true
+_stratified_type(::Type{<:_StrataTable}) = true
 function _check_kernel_args(x::_KernelTable)
     _require_one_based(x.x)
     return nothing
 end
 Base.@propagate_inbounds function _value(
-        x::TimeVarying{Primary, <:AbstractMatrix{<:Real}}, sc, k, i, τ, l, b
+        x::_SharedTable, sc, k, i, τ, l, b
     )
     return x.x[i, τ]
 end
 Base.@propagate_inbounds function _value(
-        x::TimeVarying{Primary, <:AbstractArray{<:Real, 3}}, sc, k, i, τ, l, b
+        x::_StrataTable, sc, k, i, τ, l, b
     )
     return x.x[k, i, τ]
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::TimeVarying{Primary, <:AbstractMatrix{<:Real}}, sc, v, k, i,
-        τ, l, b
+        x̄, x::_SharedTable, sc, v, k, i, τ, l, b
     )
     return add_cotangent!(cotangent(x̄, :x), v, i, τ)
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::TimeVarying{Primary, <:AbstractArray{<:Real, 3}}, sc, v, k, i,
-        τ, l, b
+        x̄, x::_StrataTable, sc, v, k, i, τ, l, b
     )
     return add_cotangent!(cotangent(x̄, :x), v, k, i, τ)
 end
@@ -291,7 +291,7 @@ end
 # A total at most `eps` is replaced by `eps`, and then has no slope. The
 # floor is a `max` of the total, with no branch on its value.
 _safe_total(t) = max(t, eps(typeof(t)))
-_safe_slope(t) = t > eps(typeof(t)) ? one(t) : zero(t)
+_safe_slope(t) = ifelse(t > eps(typeof(t)), one(t), zero(t))
 
 # The weights `w` of lags `1:n` from the values `u` of the kernel inside.
 function _lag_map!(w, ::Increments, u, n)

@@ -2,10 +2,11 @@
 # harness control, a call resumed from a returned state, a traced history
 # joined before the output, a check run at the call while traced, a
 # parameter held as host constants in a traced call, a kernel computed from
-# a `Derived` alone (the registry has one only inside a `Survival`), and how
-# compile and run time grow with the number of steps and of strata. The
-# registry's scenarios cover the operators, kernels, couplings and
-# modifiers.
+# a `Derived` alone (the registry has one only inside a `Survival`), a
+# user's pure step, change points and a sparse coupling written as a traced
+# call takes them, and how compile and run time grow with the number of
+# steps and of strata. The registry's scenarios cover the operators,
+# kernels, couplings and modifiers.
 #
 # Each case maps a parameter vector `θ` to the operator's output through the
 # public API. Only `θ` is traced: sizes, histories and loss weights are
@@ -15,6 +16,7 @@ module ReactantCases
 
 using ComposableRecurrences
 using ComposableRecurrences: Primary, Step
+using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 
 export CASES, case_by_name, loss
 
@@ -103,7 +105,8 @@ end
 function rec_resume(θ)
     r = Recurrence(θ[1:L])
     R = θ[(L + 1):end]
-    y1, state = r(R; history = H1, stop = T₁, record = CR.Resume())
+    resume = ComposableRecurrences.Resume()
+    y1, state = r(R; history = H1, stop = T₁, record = resume)
     y2 = r(R; state)
     return vcat(y1, y2)
 end
@@ -150,6 +153,53 @@ function conv_derived_kernel(θ)
         Primary()
     )
     return Convolution(k)(x0)
+end
+
+# A user's pure steps, written from the extending pages with no method for
+# Reactant: a smoothing whose state `init` starts, and an overflow above a
+# cap carried to the next step, chosen with `ifelse` as a traced comparison
+# drives no `if`.
+struct Smooth{A}
+    a::A
+end
+ComposableRecurrences.init(::Smooth, θ, history) = last(history)
+function ComposableRecurrences.step(::Smooth, θ, v, s)
+    s′ = θ.a * s + (1 - θ.a) * v
+    return s′, s′
+end
+struct Carry{C}
+    cap::C
+end
+function ComposableRecurrences.step(::Carry, θ, v, s)
+    x = v + s
+    over = x > θ.cap
+    return ifelse(over, θ.cap, x), ifelse(over, x - θ.cap, zero(x))
+end
+function rec_pure_step(θ)
+    modifiers = (Smooth(PerStratum(θ[1:S])), Carry(θ[S + 1]))
+    R = reshape(θ[(S + 2):end], S, T)
+    return Recurrence(g0; modifiers)(R; history = HS)
+end
+
+# Change points written one by one from traced values, as a gain and as the
+# hazard of a survival that shortens the kernel: a traced array does not
+# broadcast into pairs.
+function rec_cp_traced(θ)
+    hazard = TimeVarying([1 => θ[1], 4 => θ[2], 9 => θ[3]])
+    surv = ComposableRecurrences.Survival(hazard)
+    gain = TimeVarying([1 => θ[4], L + max(2, T ÷ 2) => θ[5]])
+    r = Recurrence(TimeVarying(θ[6:end] * surv, Primary()))
+    return r(gain; history = H1, start = L + 1, stop = L + T)
+end
+
+# A sparse coupling whose nonzeros are a vector of traced numbers:
+# `SparseMatrixCSC` does not hold a traced array.
+const KSP = sparse([0.8 0.2 0.0; 0.0 0.7 0.3; 0.1 0.0 0.9])
+const NSP = length(nonzeros(KSP))
+function rec_sparse(θ)
+    K = SparseMatrixCSC(S, S, KSP.colptr, KSP.rowval, [θ[i] for i in 1:NSP])
+    R = reshape(θ[(NSP + 1):end], S, T)
+    return Recurrence(g0; coupling = K)(R; history = HS)
 end
 
 const CASES = [
@@ -199,6 +249,21 @@ const CASES = [
         "rec_cp_strata_const",
         "Recurrence, per-stratum change points held as host constants",
         rec_cp_strata_const, vec(RS0), WS
+    ),
+    Case(
+        "rec_pure_step",
+        "Recurrence, a user's pure steps with a state and an `ifelse`",
+        rec_pure_step, vcat([0.3, 0.5, 0.7], 2.5, vec(RS0)), WS
+    ),
+    Case(
+        "rec_cp_traced",
+        "Recurrence, traced change points as a gain and a survival's hazard",
+        rec_cp_traced, vcat([0.1, 0.2, 0.15], [1.1, 0.9], g0), W1
+    ),
+    Case(
+        "rec_sparse",
+        "Recurrence, sparse K with a vector of traced nonzeros",
+        rec_sparse, vcat(nonzeros(KSP), vec(RS0)), WS
     ),
 ]
 

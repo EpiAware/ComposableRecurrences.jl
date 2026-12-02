@@ -8,6 +8,9 @@
 # CUDA 6.4.1 or later once CUDA is loaded, which needs GPUCompiler 2, which
 # Reactant allows from 0.2.306. (0.2.293 hung in MLIR's ConcatViewCSE pass;
 # 0.2.308 runs every case.)
+# ReactantCore is held to 0.1.26. With 0.1.28, which Reactant 0.2.308 also
+# allows, the gradients of three capacity scenarios do not compile and that
+# of a fourth is wrong.
 #
 # Two suites run:
 # - `registry`: every scenario of the shared AD registry (`test/ADFixtures`),
@@ -183,7 +186,10 @@ end
 function versions()
     deps = Pkg.dependencies()
     v(name) = string(only(d.version for d in values(deps) if d.name == name))
-    return (; Reactant = v("Reactant"), Enzyme = v("Enzyme"))
+    return (;
+        Reactant = v("Reactant"), ReactantCore = v("ReactantCore"),
+        Enzyme = v("Enzyme"),
+    )
 end
 
 function cell(r)
@@ -208,7 +214,7 @@ const SUITE_TITLES = Dict(
 # elsewhere that adds no rows adds the line all the same.
 function run_lines(path, vs)
     env = "$(Dates.today()), Julia $(VERSION), Reactant $(vs.Reactant), " *
-        "Enzyme $(vs.Enzyme)."
+        "ReactantCore $(vs.ReactantCore), Enzyme $(vs.Enzyme)."
     get(ENV, "REACTANT_REUSE", "") == "1" && isfile(path) ||
         return ["Run on $env"]
     lines = filter(readlines(path)) do l
@@ -245,7 +251,7 @@ function write_results(path, results, elapsed)
     println(io, "- `forward`: `Reactant.@compile` of the call against plain Julia.")
     println(io, "- `reverse`: `Enzyme.gradient` inside `@compile` of the loss, against ForwardDiff.")
     println(io, "- AD registry scenarios (`test/ADFixtures`) are at the registry's size and are checked as the AD tests check them: entry by entry, at the scenario's tolerance (`1e-8`, or `1e-4` with single-precision parameters). Scenarios Reactant cannot run are listed in the registry with the reason.")
-    println(io, "- Hand-written cases (`cases.jl`) cover what the registry cannot: the harness control, a resumed call, a joined traced history, a check at the call, calls across $(ReactantCases.SW) strata, independent and through a dense coupling with a depletion, and how compile and run time grow with the number of steps (L = $(ReactantCases.L) lags, S = $(ReactantCases.S) strata in the others). Their loss is a weighted sum of the output, checked to a relative error below `1e-8`.")
+    println(io, "- Hand-written cases (`cases.jl`) cover what the registry cannot: the harness control, a resumed call, a joined traced history, a check at the call, a user's pure steps, change points and a sparse coupling from traced values, calls across $(ReactantCases.SW) strata, independent and through a dense coupling with a depletion, and how compile and run time grow with the number of steps (L = $(ReactantCases.L) lags, S = $(ReactantCases.S) strata in the others). Their loss is a weighted sum of the output, checked to a relative error below `1e-8`.")
     println(io, "- `works` cells give compile time (s) / median run time (µs); `wrong` means the check failed.")
     println(io, "- Each suite runs in one process, so the first row's forward compile time includes Reactant's fixed first-compile cost; the control row of the hand-written cases measures it.")
     for b in setdiff(["cpu", "gpu"], backends)
@@ -309,11 +315,11 @@ function read_raw(path)
 end
 
 # Whether a cell is expected to work: every hand-written case (see
-# `expected.jl`), and every registry scenario the registry does not list as
-# broken on Reactant (`registry.jl`).
+# `expected.jl`), and every registry scenario and mode the registry does not
+# list as broken on Reactant (`registry.jl`).
 function expected(r)
     r.suite == "cases" && return get(EXPECTED, (r.name, r.mode, r.backend), false)
-    return registry_works(r.name)
+    return registry_works(r.name, r.mode)
 end
 
 const RESULTS_NAME = get(ENV, "REACTANT_RESULTS", "")
@@ -359,6 +365,7 @@ write_results(results_file("RESULTS", "md"), results, elapsed)
     # A misspelt name in the registry's Reactant lists would match nothing.
     @testset "the registry's Reactant lists name its scenarios" begin
         @test REGISTRY_BROKEN ⊆ Set(SCENARIO_NAMES)
+        @test REGISTRY_BROKEN_FORWARD ⊆ Set(SCENARIO_NAMES)
         @test REGISTRY_SKIP ⊆ Set(SCENARIO_NAMES)
     end
 

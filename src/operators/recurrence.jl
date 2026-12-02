@@ -1940,7 +1940,9 @@ round.(vcat(h, Recurrence(g)(fill(1.2, 6); history = h)); digits = 3)
  8.395
 ```
 """
-exponential_history(I0::Real, r::Real, L::Integer) = I0 .* exp.(r .* _steps_to_last(L))
+function exponential_history(I0::Number, r::Number, L::Integer)
+    return I0 .* exp.(r .* _steps_to_last(L))
+end
 function exponential_history(I0::AbstractVector, r, L::Integer)
     return I0 .* exp.(r .* transpose(_steps_to_last(L)))
 end
