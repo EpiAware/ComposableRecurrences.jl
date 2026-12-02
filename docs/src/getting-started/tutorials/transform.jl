@@ -235,8 +235,10 @@ n_generations = 30
 by_dispersion = stack(
     DataFrame(
         "generation" => 1:n_generations,
-        ("κ = $κ" => extinction((; R = 1.5, κ), n_generations)
-            for κ in [0.1, 0.5, 1.0, 10.0])...
+        (
+            "κ = $κ" => extinction((; R = 1.5, κ), n_generations)
+                for κ in [0.1, 0.5, 1.0, 10.0]
+        )...
     ),
     Not(:generation); variable_name = :dispersion
 )
