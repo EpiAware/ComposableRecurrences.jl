@@ -720,10 +720,6 @@ end
 _pool_mirrors(::Nothing, xs) = map(_ -> nothing, xs)
 _pool_mirrors(x̄::NamedTuple, xs) = values(x̄)
 
-# The values of each group.
-_nvalues(::Nothing) = 1
-_nvalues(::Val{B}) where {B} = B[1]
-
 # The state entries of each group: the pools, then the queue.
 _nentries(m::Depletion) = _npools(m) + (_queue_of(m) isa _Queue)
 
