@@ -775,12 +775,6 @@ end
     CR.pullback!(grads, ::TypedOutput, ::CR.Local, y::Float64, a) = (2.0,)
     @test !CR._has_local(TypedOutput(), (1.0,))
     @test CR._value_and_partials(TypedOutput(), (1.5,)) == (3.0, (2.0,))
-    # A parameter holding a map asks for dual numbers only when the map has
-    # no local rule, including a rule defined after the package.
-    γ0 = TimeVarying([0.1, 0.2])
-    @test !CR._derived_duals(Derived(LogisticSum(), -1.0, γ0))
-    @test !CR._derived_duals(Derived(logistic, Derived(+, -1.0, γ0)))
-    @test CR._derived_duals(Derived((a, b) -> logistic(a + b), -1.0, γ0))
     # The link functions' rules against forward mode inside the range, and
     # against their closed forms in the tails, where an older forward-mode
     # rule can round to zero.

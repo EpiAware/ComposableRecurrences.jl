@@ -60,8 +60,9 @@ of strata, or any struct with `forward!` on
 [`ComposableRecurrences.Pressure`](@ref).
 A bare `S × S × T` array is read as `TimeVarying`: its third axis is time,
 not lags.
-Modifiers are structs with `forward!` on [`ComposableRecurrences.Step`](@ref)
-and, for an initial state, [`ComposableRecurrences.Init`](@ref).
+Modifiers are structs with a [`ComposableRecurrences.step`](@ref) and, for
+an initial state, a [`ComposableRecurrences.init`](@ref), or with `forward!`
+on [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 
 Called as `r(gain = 1; history, state, add, start, stop, record)`,
 the call covers the absolute times `start:stop`:
@@ -81,7 +82,7 @@ the call covers the absolute times `start:stop`:
     The recursion reads the last ``D`` outputs, with ``D`` at least `L`
     and at least the [`ComposableRecurrences.depth`](@ref) of each part,
     and a shorter history is zero-padded.
-    A modifier's `Init` sees all of it.
+    A modifier's initial state reads all of it.
     An `S × h × B` history is `B` batches of `S` strata, run as `B S`
     strata ([`ComposableRecurrences.Batched`](@ref)): the output and the
     pressure are then `S × T × B`, and a gain or add with a batch axis is
@@ -258,9 +259,9 @@ function _check_secondary(coupling, modifiers::Tuple)
     return nothing
 end
 
-# A depletion form's step reads a population where a modifier's reads the
-# time, and it has no `Init`, so a bare form among the modifiers would run
-# silently wrong.
+# A depletion form's step reads the population as `θ.N`, which only a
+# `Depletion` gives it (`_form_theta`), so a bare form among the modifiers
+# is refused.
 _check_not_form(m) = nothing
 @noinline function _check_not_form(form::_BuiltinForm)
     name = nameof(typeof(form))
@@ -315,13 +316,17 @@ back as `state` to resume.
 After a call that ended at absolute time ``t_1`` it carries
 
 ```math
-\big(\, (y_{t_1 - L + 1}, \dots, y_{t_1}),\ \
+\big(\, (y_{t_1 - D + 1}, \dots, y_{t_1}),\ \
 (s^{(1)}_{t_1}, \dots, s^{(m)}_{t_1}),\ \ t_1 + 1 \,\big),
 ```
 
 where ``y_t`` is the output at time ``t`` (one entry per stratum),
-``L`` the number of kernel weights and ``s^{(n)}_{t_1}`` the state of the
+``D`` the buffer depth and ``s^{(n)}_{t_1}`` the state of the
 ``n``-th of ``m`` modifiers after the last step.
+The buffer depth is the number of kernel weights, or the furthest any
+part reads back if that is more.
+`history` holds the last ``D`` outputs, `states` each modifier's state and
+`t` the time of the next step, ``t_1 + 1``.
 A call with `state` continues exactly as one call over both ranges would;
 [`ComposableRecurrences.Resume`](@ref) states this as a contract.
 Its fields are internal: pass a state back as `state`, read the next time
@@ -360,7 +365,7 @@ A call with `record = Resume()` that ends at time ``t_1`` returns
 `(; y, state)`, with
 
 ```math
-\mathrm{state} = \big(\, (y_{t_1 - L + 1}, \dots, y_{t_1}),\ \
+\mathrm{state} = \big(\, (y_{t_1 - D + 1}, \dots, y_{t_1}),\ \
 (s^{(1)}_{t_1}, \dots, s^{(m)}_{t_1}),\ \ t_1 + 1 \,\big),
 ```
 
@@ -791,7 +796,7 @@ _public(H, rows, h::AbstractVector) = H[rows, 1]
 _public(H, rows, h::AbstractMatrix) = permutedims(H[rows, :])
 # A CPU buffer transposes in one pass, with no intermediate copy.
 function _public(H::Array, rows::AbstractUnitRange, h::AbstractMatrix)
-    # Explicit axes, not `:`: a `Colon` index breaks trimmed builds (#527).
+    # Explicit axes, not `:`: a `Colon` index breaks trimmed builds.
     checkbounds(H, rows, axes(H, 2))
     Y = similar(H, size(H, 2), length(rows))
     o = first(rows) - 1

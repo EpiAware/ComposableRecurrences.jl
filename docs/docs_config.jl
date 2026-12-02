@@ -20,6 +20,7 @@ const HEAVY_TUTORIALS = [
     "imported-cases.jl",
     "clinical-outcomes.jl",
     "forecasting.jl",
+    "conjugate-reproduction-number.jl",
     "particle-filter.jl",
     "reproduction-number.jl",
     "latent-processes.jl",
@@ -40,11 +41,14 @@ const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
 const TUTORIAL_STUBS = [
     "renewal-then-delay.md" =>
         "# [Renewal then delay](@id tutorial-renewal-delay)",
-    "vaccination.md" => "# [Vaccination](@id tutorial-vaccination)",
+    "vaccination.md" =>
+        "# [All-or-nothing, leaky and waning vaccination](@id tutorial-vaccination)",
     "imported-cases.md" => "# [Imported cases](@id tutorial-imports)",
     "clinical-outcomes.md" =>
-        "# [Clinical outcomes](@id tutorial-clinical-outcomes)",
+        "# [Symptom onsets, hospital admissions and deaths as a chain of delays](@id tutorial-clinical-outcomes)",
     "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
+    "conjugate-reproduction-number.md" =>
+        "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
     "particle-filter.md" =>
         "# [A particle filter and SMC² for a renewal model](@id tutorial-particle-filter)",
     "reproduction-number.md" =>
@@ -56,7 +60,7 @@ const TUTORIAL_STUBS = [
     "time-varying-delays.md" =>
         "# [Time-varying delays and kernels](@id tutorial-time-varying-kernels)",
     "occupancy.md" =>
-        "# [Occupancy and capacity](@id tutorial-occupancy)",
+        "# [Hospital bed occupancy and bed capacity from admissions](@id tutorial-occupancy)",
     "transform.md" =>
         "# [Branching processes](@id tutorial-branching)",
     "backend-case-study.md" =>
@@ -174,14 +178,19 @@ const LINKCHECK_IGNORE = Regex[
 const INDEX_REWRITES = Pair{String, String}[
     # The README's figure, relative to the site root.
     "](docs/src/assets/" => "](assets/",
-    # The tagline's links, as in-site references.
+    # The README's links to pages of this site, as in-site references.
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/three-towns/)" =>
+        "](@ref tutorial-three-towns)",
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/)" =>
+        "](@ref getting-started)",
     "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/)" =>
-        "](@ref adjoints-backends)",
-    # The extensions overview, as an in-site reference.
+    "](https://composablerecurrences.epiaware.org/stable/performance/summary/)" =>
+        "](@ref performance-summary)",
     "](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview)" =>
         "](@ref extensions-overview)",
+    "](https://composablerecurrences.epiaware.org/stable/developer/)" =>
+        "](@ref developer)",
     # The README's model block prints nothing on the home page.
     "reports = delay(infections; gain = 0.4, history = seed)" =>
         "reports = delay(infections; gain = 0.4, history = seed)\nnothing # hide",
@@ -246,29 +255,30 @@ const PACKAGE_TUTORIALS = [
     "Reporting triangle, case reproduction number and descendants" =>
         "getting-started/three-towns-forward.md",
     "Time units" => "getting-started/time-units.md",
-    "Infectious disease models" =>
-        "domain-guides/infectious-disease-models.md",
-    "Renewal then delay" =>
-        "getting-started/tutorials/renewal-then-delay.md",
-    "Vaccination" => "getting-started/tutorials/vaccination.md",
-    "Imported cases" => "getting-started/tutorials/imported-cases.md",
-    "Clinical outcomes" =>
-        "getting-started/tutorials/clinical-outcomes.md",
-    "Forecasting" => "getting-started/tutorials/forecasting.md",
-    "A particle filter and SMC² for a renewal model" =>
-        "getting-started/tutorials/particle-filter.md",
-    "Reproduction number from a run" =>
-        "getting-started/tutorials/reproduction-number.md",
-    "Latent processes driving the reproduction number" =>
-        "getting-started/tutorials/latent-processes.md",
-    "Spatial models" =>
-        "getting-started/tutorials/spatial-strata.md",
-    "Time-varying delays and kernels" =>
-        "getting-started/tutorials/time-varying-delays.md",
-    "Occupancy and capacity" =>
-        "getting-started/tutorials/occupancy.md",
-    "Branching processes" =>
-        "getting-started/tutorials/transform.md",
+    "Tutorials" => [
+        "Overview" => "getting-started/tutorial-index.md",
+        "Renewal then delay" =>
+            "getting-started/tutorials/renewal-then-delay.md",
+        "Imported cases" => "getting-started/tutorials/imported-cases.md",
+        "Forecasting" => "getting-started/tutorials/forecasting.md",
+        "Reproduction number from a run" =>
+            "getting-started/tutorials/reproduction-number.md",
+        "Latent processes driving the reproduction number" =>
+            "getting-started/tutorials/latent-processes.md",
+        "Vaccination" => "getting-started/tutorials/vaccination.md",
+        "Spatial models" =>
+            "getting-started/tutorials/spatial-strata.md",
+        "Branching processes" =>
+            "getting-started/tutorials/transform.md",
+        "Clinical outcomes" =>
+            "getting-started/tutorials/clinical-outcomes.md",
+        "Time-varying delays and kernels" =>
+            "getting-started/tutorials/time-varying-delays.md",
+        "Occupancy and capacity" =>
+            "getting-started/tutorials/occupancy.md",
+    ],
+    # A "Fitting" group goes here, after "Tutorials": pages that fit a model
+    # to data.
 ]
 
 # Whole extra top-level nav groups the package owns (e.g. "Tools", "Guide",
@@ -279,6 +289,12 @@ const PACKAGE_TUTORIALS = [
 const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
     "Performance summary" => "performance/summary.md",
+    "Fitting" => [
+        "Conjugate estimation of the reproduction number" =>
+            "getting-started/tutorials/conjugate-reproduction-number.md",
+        "A particle filter and SMC² for a renewal model" =>
+            "getting-started/tutorials/particle-filter.md",
+    ],
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
@@ -315,4 +331,4 @@ const DEVELOPMENT_EXTEND_PAGE = "Extending" => [
 
 # An optional Getting-started FAQ page, listed right after Overview, e.g.
 # `"getting-started/faq.md"`. Leave `nothing` to omit it.
-const GETTING_STARTED_FAQ = nothing
+const GETTING_STARTED_FAQ = "getting-started/faq.md"

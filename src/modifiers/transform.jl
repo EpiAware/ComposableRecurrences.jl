@@ -145,9 +145,6 @@ function _check_theta(θ::Union{Tuple, NamedTuple})
 end
 _check_theta(θ) = (_check_param(:θ, θ); nothing)
 
-# The gain of `Transform(*, γ)`: one parameter, not a tuple of them.
-const _GainParam = Union{Real, PerStratum, TimeVarying}
-
 # == Traits ==
 
 # A pure step, so pointwise; a map that holds floats keeps them out of the
