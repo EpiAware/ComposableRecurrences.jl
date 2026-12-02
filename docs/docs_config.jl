@@ -20,6 +20,7 @@ const HEAVY_TUTORIALS = [
     "imported-cases.jl",
     "clinical-outcomes.jl",
     "forecasting.jl",
+    "conjugate-reproduction-number.jl",
     "reproduction-number.jl",
     "latent-processes.jl",
     "spatial-strata.jl",
@@ -44,6 +45,8 @@ const TUTORIAL_STUBS = [
     "clinical-outcomes.md" =>
         "# [Clinical outcomes](@id tutorial-clinical-outcomes)",
     "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
+    "conjugate-reproduction-number.md" =>
+        "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
     "reproduction-number.md" =>
         "# [The reproduction number from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
@@ -279,6 +282,10 @@ const PACKAGE_TUTORIALS = [
 const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
     "Performance summary" => "performance/summary.md",
+    "Fitting" => [
+        "Conjugate estimation of the reproduction number" =>
+            "getting-started/tutorials/conjugate-reproduction-number.md",
+    ],
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",

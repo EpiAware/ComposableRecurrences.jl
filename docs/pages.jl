@@ -70,6 +70,9 @@ pages = [
             "benchmarks/ad-comparison.md",
     ],
     "Performance summary" => "performance/summary.md",
+    "Fitting" => [
+        "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
+    ],
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
