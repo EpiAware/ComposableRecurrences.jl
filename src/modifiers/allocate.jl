@@ -108,9 +108,9 @@ sum is below ``\epsilon``, then
   reads the values; it needs `imports`.
 - `trace_imports`: `Val(false)` (the default), or `Val(true)` for the
   trace to hold the imports, the part of each stratum's value the import
-  term placed, after the state, with its rows named `spilled`, `pattern`
-  and `imports` (see [`ComposableRecurrences.trace_rows`](@ref)); it needs
-  `imports`.
+  term placed, after the state, with its rows named `pattern` and
+  `imports`, after `spilled` with `spill` (see
+  [`ComposableRecurrences.trace_rows`](@ref)); it needs `imports`.
   Without it the trace is the state after each step, which costs less to
   record.
   It is a `Val`, not a `Bool`, so the choice is part of the type even when

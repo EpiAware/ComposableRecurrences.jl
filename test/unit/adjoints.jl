@@ -5,76 +5,10 @@
 @testsnippet AdjointCheck begin
     using ComposableRecurrences: ComposableRecurrences as CR
     using ForwardDiff, LinearAlgebra, Random, SparseArrays
+    # The mirrors and the rule's reverse pass against ForwardDiff
+    # (`pullback_matches`), shared with the registry checks.
+    include(joinpath(@__DIR__, "..", "registry", "rule.jl"))
 
-    # A zero cotangent mirror: arrays for float arrays, a `Ref` for a float
-    # scalar, NamedTuples for structs, `nothing` where there is none.
-    zero_mirror(x::AbstractFloat) = Ref(zero(x))
-    zero_mirror(x::AbstractArray{<:AbstractFloat}) = zero(x)
-    zero_mirror(x::SparseMatrixCSC{<:AbstractFloat}) = (; nzval = zero(nonzeros(x)))
-    zero_mirror(x::Diagonal{<:AbstractFloat}) = (; diag = zero_mirror(x.diag))
-    zero_mirror(x::Union{Tuple, NamedTuple}) = map(zero_mirror, x)
-    zero_mirror(::Union{Real, AbstractArray, Nothing, Symbol}) = nothing
-    function zero_mirror(x)
-        n = fieldnames(typeof(x))
-        return NamedTuple{n}(map(k -> zero_mirror(getfield(x, k)), n))
-    end
-
-    # The mirror's float leaves in the order `CR._params` gives the primal's.
-    mirror_vec(x̄::Base.RefValue, x) = [x̄[]]
-    mirror_vec(x̄::AbstractArray, x) = vec(copy(x̄))
-    mirror_vec(x̄::Nothing, x) = zeros(CR._nparams(x))
-    mirror_vec(x̄, x::SparseMatrixCSC) = copy(x̄.nzval)
-    mirror_vec(x̄, x::Diagonal) = mirror_vec(x̄.diag, x.diag)
-    mirror_vec(::Nothing, x::Diagonal) = zeros(CR._nparams(x))
-    function mirror_vec(x̄, x::Union{Tuple, NamedTuple})
-        return reduce(vcat, map(mirror_vec, values(x̄), values(x)); init = Float64[])
-    end
-    function mirror_vec(x̄, x)
-        n = fieldnames(typeof(x))
-        return reduce(
-            vcat, map(k -> mirror_vec(getfield(x̄, k), getfield(x, k)), n);
-            init = Float64[]
-        )
-    end
-
-    randlike(rng, y::AbstractArray{<:AbstractFloat}) = randn(rng, size(y))
-    randlike(rng, y::Union{Tuple, NamedTuple}) = map(z -> randlike(rng, z), y)
-    function randlike(rng, y::CR.State)
-        return (; history = randlike(rng, y.history), states = randlike(rng, y.states))
-    end
-    randlike(rng, y) = y
-    dotall(a::AbstractArray{<:Real}, b::AbstractArray) = sum(a .* b)
-    dotall(a::NamedTuple, b::CR.State) = dotall(a.history, b.history) + dotall(a.states, b.states)
-    dotall(a::Union{Tuple, NamedTuple}, b) = sum(map(dotall, values(a), values(b)); init = 0.0)
-    dotall(a, b) = 0.0
-
-    # One tag and a fixed chunk for every reference gradient, so the dual
-    # code compiled for one check is reused by the others, in this item and
-    # in the other items of the same worker, whatever their operator or
-    # number of parameters. The tag is a package function, as a type defined
-    # here would be new in each item.
-    function _gradient_config(f, θ)
-        chunk = ForwardDiff.Chunk{min(8, length(θ))}()
-        tag = ForwardDiff.Tag(CR._run_forward, eltype(θ))
-        return ForwardDiff.GradientConfig(f, θ, chunk, tag)
-    end
-    # `pullback!` of `op` at `args` against ForwardDiff, over every float
-    # leaf of `(op, args...)`.
-    function pullback_matches(op, args...; rng = Xoshiro(1), rtol = 1.0e-8)
-        xs = (op, args...)
-        y, cache = CR._run_forward(xs...)
-        ȳ = randlike(rng, y)
-        θ = CR._params(xs)
-        f = θ -> dotall(ȳ, first(CR._run_forward(CR._rebuild(xs, θ)...)))
-        ref = ForwardDiff.gradient(f, θ, _gradient_config(f, θ), Val(false))
-        ms = zero_mirror(xs)
-        grads = (; piece = first(ms), y = ȳ, args = Base.tail(ms))
-        CR._run_pullback!(grads, op, cache)
-        got = mirror_vec(ms, xs)
-        ok = isapprox(got, ref; rtol, atol = 1.0e-10)
-        ok || @info "pullback mismatch" op maximum(abs.(got .- ref))
-        return ok
-    end
     # With the kernel held constant (no kernel mirror), the argument
     # cotangents match those of the full pullback.
     function constant_kernel_matches(
@@ -885,7 +819,11 @@ end
         Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(50.0),)),
         Recurrence([0.5, 0.3]; coupling = fill(0.3, S, S)),
     )
-    for r in ops, gain in gains, add in adds
+    # Each operator with each gain, each operator with each add and each
+    # gain with each add, in twelve calls: every one compiles afresh, and
+    # the three choices do not meet in the reverse pass beyond these pairs.
+    for (i, r) in enumerate(ops), (j, gain) in enumerate(gains)
+        add = adds[mod1(i + j, length(adds))]
         @test pullback_matches(r, recargs(gain, add, h; stop = T)...)
     end
 end

@@ -71,34 +71,18 @@
     end
 end
 
-@testitem "Dual ties: < takes the branch of the values" setup = [TieChecks] begin
-    @test !(1.0 < 1.0)
-    @test TieChecks.tie_ok(<, 1.0)
-    @test TieChecks.map_ok(<, 1.0)
-end
-
-@testitem "Dual ties: <= takes the branch of the values" setup = [TieChecks] begin
-    @test 1.0 <= 1.0
-    @test TieChecks.tie_ok(<=, 1.0)
-    @test TieChecks.map_ok(<=, 1.0)
-end
-
-@testitem "Dual ties: isless takes the branch of the values" setup = [TieChecks] begin
-    @test !isless(1.0, 1.0)
-    @test TieChecks.tie_ok(isless, 1.0)
-    @test TieChecks.map_ok(isless, 1.0)
-end
-
-@testitem "Dual ties: == takes the branch of the values" setup = [TieChecks] begin
-    @test 1.0 == 1.0
-    @test TieChecks.tie_ok(==, 1.0)
-    @test TieChecks.map_ok(==, 1.0)
-end
-
-@testitem "Dual ties: isequal takes the branch of the values" setup = [TieChecks] begin
-    @test isequal(1.0, 1.0)
-    @test TieChecks.tie_ok(isequal, 1.0)
-    @test TieChecks.map_ok(isequal, 1.0)
+@testitem "Dual ties: every comparison takes the value branch" setup = [TieChecks] begin
+    # Each comparison with whether it holds between equal values, so the
+    # tie is checked against the branch the plain numbers take.
+    for (p, holds) in (
+            (<, false), (<=, true), (isless, false), (==, true), (isequal, true),
+        )
+        @testset "$p" begin
+            @test p(1.0, 1.0) == holds
+            @test TieChecks.tie_ok(p, 1.0)
+            @test TieChecks.map_ok(p, 1.0)
+        end
+    end
 end
 
 @testitem "Dual ties: iszero takes the branch of the values" begin

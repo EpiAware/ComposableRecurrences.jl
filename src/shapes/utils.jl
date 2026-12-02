@@ -82,9 +82,8 @@ _ragged(::Val{false}, ks) = _Ragged(ks)
 
 # == Numbers ==
 
-# The primal value of `x` through any nesting of dual numbers (the method
-# is in the dual-number extension), for deciding a branch: a dual with value
-# zero is ordered by its partials.
+# The primal value of `x` through any nesting of dual numbers, for deciding
+# a branch: a dual with value zero is ordered by its partials.
 _primal_value(x) = x
 
 # The type `_primal_value` returns for a number of type `T`.

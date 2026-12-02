@@ -1,11 +1,11 @@
 module ComposableRecurrencesGPUArraysExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate, Pairwise,
-    Parallel, PerStratum, Pressure, Secondary, Serial, Step, Threaded, TimeVarying,
+    Parallel, Pressure, Secondary, Serial, Step, Threaded, TimeVarying,
     _AllocateImports, _FixedKernel, _OldestFirstPairwise, _Ragged, _Piecewise,
     _PIECEWISE_DEVICE, cotangent
 using GPUArrays: AbstractGPUArray, AbstractGPUSparseMatrix,
-    AbstractGPUSparseMatrixCSR, AnyGPUArray, csr_type, @allowscalar
+    AbstractGPUSparseMatrixCSR, AnyGPUArray, csr_type
 using KernelAbstractions: get_backend
 using LinearAlgebra: Diagonal, mul!
 using SparseArrays: SparseMatrixCSC
@@ -24,16 +24,6 @@ CR._on_gpu(::AnyGPUArray) = true
 # Transpose a view of the rows, so they are copied once.
 function CR._public(H::AnyGPUArray, rows, h::AbstractMatrix)
     return permutedims(view(H, rows, :))
-end
-
-# The construction and call checks rebuild a part from its parameters at
-# stratum 1 and time 1, once: on a device that is one read from the host.
-const _DeviceParam = Union{
-    PerStratum{<:AnyGPUArray}, TimeVarying{<:Any, <:AnyGPUArray{<:Any, 1}},
-    TimeVarying{<:Any, <:PerStratum{<:AnyGPUArray}},
-}
-function CR._entry(x::_DeviceParam, at::Tuple)
-    return @allowscalar CR.param(x, at...)
 end
 
 # == pressure on device arrays ==
@@ -324,6 +314,7 @@ function CR._stored_coupling(C::AbstractGPUSparseMatrix)
     )
     return csr_type(T)(C)
 end
+CR._route_coupling(C::AbstractGPUSparseMatrix) = CR._stored_coupling(C)
 function CR.forward!(
         C::AbstractGPUSparseMatrixCSR, ::Pressure, q::AnyGPUArray, p, t
     )
