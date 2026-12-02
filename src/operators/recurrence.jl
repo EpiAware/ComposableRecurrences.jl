@@ -194,10 +194,8 @@ _modifier_names(::NamedTuple{N}) where {N} = Val(N)
 # The modifiers' names as a `Val`, `Val(nothing)` when they have none.
 _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 
-# The identity coupling is stored with an integer scale: reverse AD on Julia
-# 1.11 loses a scalar field's gradient beside a field wrapping a `Bool` in
-# uninferred code. Route couplings in a `Pairwise` kernel are stored as given.
-_stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
+# A device extension stores a coupling in the form its kernels take. Route
+# couplings in a `Pairwise` kernel are stored as given.
 _stored_coupling(C) = C
 
 # Only a kernel takes `Primary()` indexing: the coupling and modifiers are

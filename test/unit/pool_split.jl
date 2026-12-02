@@ -176,8 +176,8 @@ end
     function back(fs, f̄s, x, ȳ, ā)
         return ComposableRecurrences._flows_pullback(fs, f̄s, x, ȳ, ā, 1, 1)
     end
-    # Counted inside a function: on Julia 1.11 a tuple returned to the test's
-    # global scope is boxed, which `@allocations` would count.
+    # Counted inside a function: a tuple returned to the test's global scope
+    # is boxed, which `@allocations` would count.
     allocs(fs, f̄s, x, ȳ, ā) = @allocations back(fs, f̄s, x, ȳ, ā)
     x, ȳ, ā = (1.0, 8.0, 1.0, 2.0), (0.7, -0.4, 1.1, 0.2), (0.3, 0.5, -0.8, 0.1)
     coverage = Base.JLOptions().code_coverage != 0

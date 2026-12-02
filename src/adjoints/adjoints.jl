@@ -154,10 +154,7 @@ end
 function adjoint_call(op, args::Vararg{Any, N}) where {N}
     return _route(_route_val(op, args...), op, args...)
 end
-# The hook gets the wrapper, so a backend tells it from the operator's own
-# plain call.
 function adjoint_call(n::NoAdjoint, args::Vararg{Any, N}) where {N}
-    _gate(n, args...) && _plain_hook(n, args...)
     return _plain(n.op, args...)
 end
 function _route_val(op, args::Vararg{Any, N}) where {N}
@@ -187,7 +184,7 @@ const _DeviceKernel = Union{
     TimeVarying{<:Any, <:Union{AbstractMatrix, PerStratum, _Ragged}},
 }
 _type_adjoint(op) = uses_adjoint(op, Run())
-_route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(op, args...)
+_route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _plain(op, args...)
 _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
 
 # An operator with a keyword `forward` adds methods for its positional form.
@@ -200,7 +197,7 @@ _primal(op, args...) = first(_run_forward(op, args...))
 
 # The `Mooncake` rule passes each leaf to the `Enzyme` rule as its own
 # argument, so `Enzyme` never shadows a struct holding an array and an active
-# scalar: on Julia 1.11 it loses the scalar's cotangent there, a silent zero.
+# scalar.
 struct _ADLeaves{X} end
 function (::_ADLeaves{X})(leaves::Vararg{Any, N}) where {X, N}
     return _primal(_rebuild_leaves(X, leaves)...)
@@ -253,14 +250,6 @@ end
 # == Plain AD ==
 
 _plain(op, args...) = _primal(op, args...)
-# A no-op that the `Enzyme` extension's rule uses to warn of a gradient it
-# can lose on Julia 1.11. The call boxes its arguments, so calls whose floats
-# are not all IEEE, which no backend with a rule runs, skip it.
-@noinline _plain_hook(op, args...) = (Base.donotdelete(op, args...); nothing)
-function _hooked_plain(op, args::Vararg{Any, N}) where {N}
-    _gate(op, args...) && _plain_hook(op, args...)
-    return _plain(op, args...)
-end
 
 # == Gate ==
 

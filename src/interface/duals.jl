@@ -148,18 +148,11 @@ end
     return ntuple(i -> ifelse(i > o, h[i], g[i]), Val(N))
 end
 # One pass of width `W` that seeds leaves `o + 1` to `o + W`; the cotangents
-# of the other leaves come back zero. The tag reaches the closures as a
-# static parameter: a closure that captures a type as a value does not infer
-# it on Julia 1.11.
+# of the other leaves come back zero.
 @inline function _dual_pass(
-        f::F, x, ȳ, xs::Tuple{T, Vararg{T}}, w::Val, o
-    ) where {F, T}
+        f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}, ::Val{W}, o
+    ) where {F, T, M, W}
     G = typeof(ForwardDiff.Tag(_StepTag(), T))
-    return _dual_pass(G, f, x, ȳ, xs, w, o)
-end
-@inline function _dual_pass(
-        ::Type{G}, f::F, x, ȳ, xs::Tuple{T, Vararg{T, M}}, ::Val{W}, o
-    ) where {G, F, T, M, W}
     N = Val(M + 1)
     xd = ntuple(i -> Dual{G}(xs[i], _unit(T, i - o, Val(W))), N)
     y = f(first(_unflat(x, xd)))
@@ -182,13 +175,9 @@ end
 # == A map's local derivative ==
 
 # A map's seeds: a `ForwardDiff.Tag` orders this dual against any outer one,
-# so the derivative also runs on dual inputs. The tag reaches the seeds as a
-# static parameter: a closure that captures a type as a value does not infer
-# it on Julia 1.11.
-function _transform_seeds(xs::Tuple{T, Vararg{T}}) where {T}
-    return _transform_seeds(typeof(ForwardDiff.Tag(_TransformTag(), T)), xs)
-end
-function _transform_seeds(::Type{G}, xs::Tuple{T, Vararg{T, M}}) where {G, T, M}
+# so the derivative also runs on dual inputs.
+function _transform_seeds(xs::Tuple{T, Vararg{T, M}}) where {T, M}
+    G = typeof(ForwardDiff.Tag(_TransformTag(), T))
     N = Val(M + 1)
     return ntuple(N) do i
         Dual{G}(xs[i], ntuple(j -> T(i == j), N))

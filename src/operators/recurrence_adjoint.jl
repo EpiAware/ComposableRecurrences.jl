@@ -101,8 +101,6 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
     C̄ = cotangent(r̄, :coupling)
     m̄s = _mirrors(cotangent(r̄, :modifiers), modifiers)
     _on_gpu(H) && _keep_mirrors!(modifiers, m̄s)
-    # `eltype(H)`, not a type bound to a local: a closure that captures a
-    # type as a value does not infer it on Julia 1.11.
     s̄s = map(m -> _zeros(H, eltype(H), nstate(m, S)), modifiers)
     _seed_states!(s̄s, cotangent(st̄, :states))
     kbuf = _kernel_buffer(ḡ, kernel, H, S, L)

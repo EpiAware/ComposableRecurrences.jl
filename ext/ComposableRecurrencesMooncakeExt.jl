@@ -12,7 +12,7 @@ using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
     _convolve_masses, _convolve_masses_back!, _current,
     _fft_convolve!, _fft_convolve_back!, _flat_groups,
     _join_history, _pad_front,
-    _movement, _movement_back!, _plain_hook, _run_forward,
+    _movement, _movement_back!, _run_forward,
     _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
 using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
@@ -165,19 +165,6 @@ function Mooncake.rrule!!(
     end
     return CoDual(v, dv), stack_values_pb
 end
-# The plain-AD hook carries no derivative.
-Mooncake.@is_primitive Mooncake.DefaultCtx Tuple{typeof(_plain_hook), Vararg}
-function Mooncake.frule!!(
-        ::Mooncake.Dual{typeof(_plain_hook)}, args::Vararg{Mooncake.Dual, N}
-    ) where {N}
-    return Mooncake.zero_dual(nothing)
-end
-function Mooncake.rrule!!(
-        f::CoDual{typeof(_plain_hook)}, op::CoDual, args::Vararg{CoDual, N}
-    ) where {N}
-    return Mooncake.zero_fcodual(nothing), Mooncake.NoPullback(f, op, args...)
-end
-
 # Reading the `EXECUTOR` scoped value walks task-local state Mooncake cannot
 # differentiate, and the executor carries no derivative. Forward mode and
 # plain reverse mode (a `NoAdjoint` route) do not differentiate tasks, so a
