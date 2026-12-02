@@ -263,7 +263,6 @@ function param_eltype(b::_BoundRecent)
     )
 end
 
-
 # Stratum `j`'s weighted window ending before row `i`.
 function _recent_window(w, H, i, j)
     acc = zero(promote_type(eltype(w), eltype(H)))

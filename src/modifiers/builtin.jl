@@ -197,10 +197,8 @@ end
 # == Hazard ==
 
 @doc raw"""
-The supertype of the depletion forms with a heterogeneity exponent ``\alpha``,
-[`ComposableRecurrences.Hazard`](@ref) and
-[`ComposableRecurrences.Floor`](@ref), which share their fields and their
-arguments as a draw.
+The supertype of the depletion forms with a heterogeneity exponent ``\alpha``:
+`Hazard` and `Floor`.
 """
 abstract type ExponentForm end
 

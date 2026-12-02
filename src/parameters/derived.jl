@@ -14,9 +14,7 @@ A subtype implements [`ComposableRecurrences.param`](@ref)`(x, k, t)`, and
 [`ComposableRecurrences.add_param!`](@ref)`(x̄, x, v, k, t)` to take a
 cotangent.
 Arithmetic with one on either side builds a `Derived`.
-`PerStratum` and `TimeVarying` are parameters when they hold a vector or a
-`PerStratum` of one, and are not subtypes, as they also hold kernels and
-couplings.
+`PerStratum` and `TimeVarying` are parameters by their contents instead.
 
 # Examples
 ```jldoctest

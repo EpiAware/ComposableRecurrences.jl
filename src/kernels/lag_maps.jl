@@ -3,10 +3,8 @@
 # computed kernels (see `weights.jl` and `walk.jl`).
 
 @doc raw"""
-The supertype of the maps of a computed kernel's weights over its lags,
-[`ComposableRecurrences.Increments`](@ref) and
-[`ComposableRecurrences.Normalised`](@ref), each holding the kernel it maps
-as its field `x`.
+The supertype of the maps of a computed kernel's weights over its lags:
+`Increments` and `Normalised`.
 """
 abstract type LagMap end
 
