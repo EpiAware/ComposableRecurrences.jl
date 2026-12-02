@@ -102,7 +102,7 @@ deaths_direct ≈ deaths
 # The timed model is onsets, admissions and deaths as a chain of three delays of 20 lags over 200 days.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("clinical outcomes")
 
 # ## Learning more

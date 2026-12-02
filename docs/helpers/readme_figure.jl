@@ -3,7 +3,7 @@
 # `task -t docs/Taskfile.yml readme-figure`.
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
-root = dirname(@__DIR__)
+root = dirname(dirname(@__DIR__))
 readme = read(joinpath(root, "README.md"), String)
 example = join(only(m.captures) for m in eachmatch(r"```julia\n(.*?)```"s, readme))
 include_string(Main, example)

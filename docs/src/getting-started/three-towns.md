@@ -321,7 +321,7 @@ The timed model is the three-town model over 200 days, with a generation interva
 The figure gives its minimum time and that of three hand-written versions of the same model: a preallocated loop, a loop that copies its window at every step, and `accumulate` over a `NamedTuple` state.
 
 ```@example overview
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) # hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) # hide
 performance_plot("naive vs package")
 ```
 

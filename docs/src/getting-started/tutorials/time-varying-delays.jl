@@ -248,7 +248,7 @@ plot_series(
 # The timed model is a delay of 15 lags indexed by infection day over 200 days.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("time-varying delays")
 
 # ## Learning more
