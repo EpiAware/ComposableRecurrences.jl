@@ -613,6 +613,35 @@ end
     check(r, (fill(1.1, T), nothing, [1.0], nothing, 2, T), sin.(1:(T - 1)))
 end
 
+@testitem "Computed kernels: a delay from a hazard closed at its last lag" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived
+    CR = ComposableRecurrences
+    L, n = 6, 12
+    η = [mod1(t, 7) >= 6 ? -1.5 : 0.0 for t in 1:(n + L)]
+    hazard = Derived((b, e) -> 1 / (1 + exp(-(b + e))), fill(-0.8, L), TimeVarying(η))
+    kw(x) = CR.kernel_weights(TimeVarying(x, CR.Primary()), n)
+    masses = kw(CR.Increments(1 - CR.Survival(hazard)))
+    survived = kw(CR.Survival(hazard))
+    # The masses sum to one less the survival through the last lag.
+    @test vec(sum(masses; dims = 1)) ≈ 1 .- survived[L, :]
+    @test all(<(0.99), sum(masses; dims = 1))
+    # Normalised divides each mass by the sum; a last survival of zero puts
+    # the later delays' mass on the last lag. Each sums to one.
+    normalised = kw(CR.Normalised(CR.Increments(1 - CR.Survival(hazard))))
+    closed = kw(CR.Increments(1 - [ones(L - 1); 0.0] * CR.Survival(hazard)))
+    @test sum(normalised; dims = 1) ≈ ones(1, n)
+    @test sum(closed; dims = 1) ≈ ones(1, n)
+    @test normalised ≈ masses ./ sum(masses; dims = 1)
+    @test closed[1:(L - 1), :] ≈ masses[1:(L - 1), :]
+    @test closed[L, :] ≈ masses[L, :] .+ survived[L, :]
+    # One series in gives a table of lags by time out.
+    delay = Convolution(TimeVarying(CR.Normalised(CR.Increments(1 - CR.Survival(hazard))), CR.Primary()))
+    terms = CR.contributions(delay, ones(n); indexing = CR.Primary(), stop = n + L - 1)
+    @test terms isa Matrix{Float64}
+    @test terms ≈ normalised
+end
+
 @testitem "Computed kernels: lag maps over a kernel's weights" tags = [:threads] setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived

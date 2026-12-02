@@ -102,6 +102,8 @@ works	2.0e-16	5.4	76.3	1.5				Convolution lag contributions	forward	registry	cpu
 works	2.4e-15	2.9	103.9	70.5				Convolution lag contributions	reverse	registry	cpu	12	0.0
 works	4.6e-15	3.0	13.9	1.6				Convolution lag contributions by input time	forward	registry	cpu	12	0.0
 works	1.2e-14	2.5	57.5	98.5				Convolution lag contributions by input time	reverse	registry	cpu	12	0.0
+works	1.9e-15	38.6	16.2	2.3				Convolution lag contributions of a table cut at a report day	forward	registry	cpu	12	0.0
+works	3.8e-16	2.7	31.4	178.2				Convolution lag contributions of a table cut at a report day	reverse	registry	cpu	12	0.0
 works	1.5e-16	7.9	18.5	3.6				Recurrence reversed in time, with a coupling over time and depletion	forward	registry	cpu	12	0.0
 works	4.7e-14	2.0	81.8	316.5				Recurrence reversed in time, with a coupling over time and depletion	reverse	registry	cpu	12	0.0
 works	1.9e-16	8.0	11.6	1.2				Recurrence reversed in time, then a transposed convolution	forward	registry	cpu	12	0.0
