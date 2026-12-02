@@ -247,9 +247,9 @@ function _check_secondary(coupling, modifiers::Tuple)
     return nothing
 end
 
-# A depletion form's step reads a population where a modifier's reads the
-# time, and it has no `Init`, so a bare form among the modifiers would run
-# silently wrong.
+# A depletion form's step reads the population as `θ.N`, which only a
+# `Depletion` gives it (`_form_theta`), so a bare form among the modifiers
+# is refused.
 _check_not_form(m) = nothing
 @noinline function _check_not_form(form::_BuiltinForm)
     name = nameof(typeof(form))
@@ -304,14 +304,16 @@ back as `state` to resume.
 After a call that ended at absolute time ``t_1`` it carries
 
 ```math
-\big(\, (y_{t_1 - L + 1}, \dots, y_{t_1}),\ \
+\big(\, (y_{t_1 - D + 1}, \dots, y_{t_1}),\ \
 (s^{(1)}_{t_1}, \dots, s^{(m)}_{t_1}),\ \ t_1 + 1 \,\big),
 ```
 
 where ``y_t`` is the output at time ``t`` (one entry per stratum),
-``L`` the number of kernel weights and ``s^{(n)}_{t_1}`` the state of the
+``D`` the buffer depth and ``s^{(n)}_{t_1}`` the state of the
 ``n``-th of ``m`` modifiers after the last step.
-`history` holds the last ``L`` outputs, `states` each modifier's state and
+The buffer depth is the number of kernel weights, or the furthest any
+part reads back if that is more.
+`history` holds the last ``D`` outputs, `states` each modifier's state and
 `t` the time of the next step, ``t_1 + 1``.
 A call with `state` continues exactly as one call over both ranges would.
 
@@ -345,7 +347,7 @@ A call with `record = Resume()` that ends at time ``t_1`` returns
 `(; y, state)`, with
 
 ```math
-\mathrm{state} = \big(\, (y_{t_1 - L + 1}, \dots, y_{t_1}),\ \
+\mathrm{state} = \big(\, (y_{t_1 - D + 1}, \dots, y_{t_1}),\ \
 (s^{(1)}_{t_1}, \dots, s^{(m)}_{t_1}),\ \ t_1 + 1 \,\big),
 ```
 
