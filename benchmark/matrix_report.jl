@@ -684,7 +684,7 @@ end
 const DOCS_COLUMNS = [
     "block", "size", "method", "target", "status", "median_us", "min_us",
     "allocs",
-    "ratio", "relerr", "check", "revision", "rules", "case",
+    "ratio", "relerr", "check", "revision", "rules", "case", "julia", "cpu",
 ]
 
 function docs_csv(run)
@@ -713,13 +713,15 @@ function docs_csv(run)
                 println(
                     io, join(
                         [
-                            block, sz, name, target, status, num("median_ns"),
+                            replace(block, "," => ""), sz, name, target, status,
+                            num("median_ns"),
                             num("min_ns"), ok ? r["allocs"] : "",
                             ok ? @sprintf(
                                     "%.3f", _num(r, "median_ns") / _num(ref, "median_ns")
                                 ) : "",
                             r["relerr"], r["check"], first(get(m, "rev", ""), 8),
-                            get(m, "rules", ""), c,
+                            get(m, "rules", ""), c, get(m, "julia", ""),
+                            replace(get(m, "cpu", ""), ',' => ' '),
                         ], ','
                     )
                 )
