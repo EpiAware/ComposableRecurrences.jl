@@ -43,8 +43,15 @@ Float32
 function convert_floats(::Type{T}, x) where {T <: AbstractFloat}
     return _convert_floats(T, x)
 end
-# The Functors extension adds the method that walks the model.
+@doc raw"""
+Convert every float `x` holds to the float type `T`; an extension adds the
+method that walks the model.
+"""
 _convert_floats(T, x) = _no_functors()
+@doc raw"""
+Throw the `ArgumentError` that `convert_floats` raises before the extension
+that walks the model is loaded.
+"""
 @noinline function _no_functors()
     msg = "convert_floats needs Functors.jl: run `using Functors` first"
     throw(ArgumentError(msg))
