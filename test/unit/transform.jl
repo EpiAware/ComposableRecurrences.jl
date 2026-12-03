@@ -418,3 +418,191 @@ end
     @test Mooncake.value_and_gradient!!(rule, f, x)[2][2] ≈ expected
     @test CR._PULLBACK_CALLS[] > n0
 end
+
+@testitem "Transform(+, b): scalar, per stratum and time-varying" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    g = [0.5, 0.5]
+    h = [1.0 1.0; 2.0 2.0]
+    base(add) = Recurrence(g)(1.1; history = h, add)
+    b = [0.1 0.2 0.3 0.4; 0.5 0.6 0.7 0.8]
+    r(b) = Recurrence(g; modifiers = (CR.Transform(+, b),))
+    # Alone, `Transform(+, b)` is the same as `add`.
+    @test r(0.5)(1.1; history = h, stop = 4) ≈ base(fill(0.5, 2, 4))
+    @test r(PerStratum(b[:, 1]))(1.1; history = h, stop = 4) ≈
+        base(repeat(b[:, 1], 1, 4))
+    @test r(TimeVarying(b[1, :]))(1.1; history = h, stop = 4) ≈
+        base(repeat(b[1:1, :], 2))
+    @test r(TimeVarying(PerStratum(b)))(1.1; history = h, stop = 4) ≈ base(b)
+    # Read at the absolute time.
+    y = r(TimeVarying(PerStratum(b)))(1.1; history = h, start = 3, stop = 4)
+    @test y ≈ Recurrence(g)(1.1; history = h, add = b, start = 3)
+    # A plain vector is not a parameter, a plain matrix is strata × time,
+    # and the values must cover stop.
+    @test_throws ArgumentError CR.Transform(+, b[1, :])
+    @test r(b)(1.1; history = h, stop = 4) ≈ base(b)
+    @test_throws ArgumentError CR.Transform(+, TimeVarying(b[1, :], CR.Primary()))
+    @test_throws "only meaningful for a kernel; got TimeVarying(" CR.Transform(
+        +,
+        TimeVarying(b[1, :], CR.Primary())
+    )
+    @test_throws DimensionMismatch r(TimeVarying(b[1, :]))(1.1; history = h, stop = 5)
+    @test_throws DimensionMismatch r(PerStratum([1.0, 2.0, 3.0]))(
+        1.1; history = h, stop = 4
+    )
+end
+
+@testitem "Transform(+, b) after depletion is not depleted" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    g = [1.0]
+    b = [0.5, 1.0, 2.0]
+    d = CR.Depletion(10.0, CR.Floor())
+    r = Recurrence(g; modifiers = (d, CR.Transform(+, TimeVarying(b))))
+    y = r(1.0; history = [2.0], stop = 3)
+    function naive()
+        S, prev, out = 10.0, 2.0, Float64[]
+        for t in 1:3
+            v = S / 10 * prev
+            S -= v
+            prev = v + b[t]
+            push!(out, prev)
+        end
+        return out
+    end
+    @test y ≈ naive()
+end
+
+@testitem "Transform(clamp, lo, hi): bounds, scalar and per stratum" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    v, s = [-1.0, 0.5, 3.0], zeros(3)
+    CR._stage!(CR.Transform(clamp, 0.0, 1.0), v, s, 1)
+    @test v == [0.0, 0.5, 1.0]
+    v = [-1.0, 0.5, 3.0]
+    CR._stage!(
+        CR.Transform(clamp, PerStratum([-2.0, 0.6, 0.0]), PerStratum([0.0, 1.0, 2.0])),
+        v, s, 1
+    )
+    @test v == [-1.0, 0.6, 2.0]
+    r = Recurrence([2.0]; modifiers = (CR.Transform(clamp, 0.0, 5.0),))
+    y = r(1.0; history = [1.0], stop = 4)
+    @test y == [2.0, 4.0, 5.0, 5.0]
+    # A time-varying bound is read at the absolute time.
+    hi = TimeVarying([10.0, 3.0, 10.0, 6.0])
+    r = Recurrence([2.0]; modifiers = (CR.Transform(clamp, 0.0, hi),))
+    y = r(1.0; history = [1.0], stop = 4)
+    @test y == [2.0, 3.0, 6.0, 6.0]
+    @test_throws ArgumentError CR.Transform(clamp, [0.0, 1.0], 2.0)
+end
+
+@testitem "Transform: rebuilt from its fields, and inferred" begin
+    using ComposableRecurrences, ConstructionBase, KernelAbstractions, Adapt
+    CR = ComposableRecurrences
+    # `clamp` and `+` with their own pullbacks, and a map with a local rule.
+    for m in (
+            CR.Transform(clamp, 0.0, PerStratum([1.0, 2.0])),
+            CR.Transform(+, TimeVarying([1.0, 2.0])),
+            CR.Transform(*, 0.5),
+        )
+        @test constructorof(typeof(m))(getfields(m)...) === m
+        @test setproperties(m, (; θ = m.θ)) === m
+        @test adapt(KernelAbstractions.CPU(), m) === m
+        @test @inferred(constructorof(typeof(m))(m.f, m.θ)) === m
+        m.f === clamp || @test @inferred(CR.Transform(m.f, m.θ)) === m
+    end
+    @test setproperties(CR.Transform(clamp, 0.0, 1.0), (; θ = (0.5, 2.0))) ===
+        CR.Transform(clamp, 0.5, 2.0)
+    # The bounds have one spelling.
+    @test CR.Transform(clamp, 0.0, 1.0).θ === (0.0, 1.0)
+    @test_throws "Transform(clamp, lo, hi)" CR.Transform(clamp, (0.0, 1.0))
+    @test_throws "Transform(clamp, lo, hi)" CR.Transform(clamp)
+    @inferred CR.Transform(clamp, 0.0, 1.0)
+    @inferred CR.Transform(clamp, TimeVarying([0.0, 1.0]), PerStratum([1.0, 2.0]))
+    @inferred CR.Transform(+, PerStratum([1.0, 2.0]))
+    @test_throws "lo is" CR.Transform(clamp, [0.0, 1.0], 2.0)
+    @test_throws "hi is" CR.Transform(clamp, 0.0, [1.0, 2.0])
+end
+
+@testitem "Transform: the + and clamp pullbacks match the generic rule" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # Each against the same map as a plain function, which takes the local
+    # forward-mode derivative.
+    plus(v, b) = v + b
+    bounded(v, θ) = clamp(v, θ...)
+    v, s, v̄ = [-1.0, 0.5, 3.0], zeros(3), [0.7, -1.2, 2.0]
+    grads(θ̄) = (; piece = (; θ = θ̄), v = copy(v̄), s = zeros(3))
+    b = PerStratum([0.1, 0.2, 0.3])
+    g1, g2 = grads((; x = zeros(3))), grads((; x = zeros(3)))
+    CR._vector_pullback!(g1, CR.Transform(+, b), v, s, 1)
+    CR._vector_pullback!(g2, CR.Transform(plus, b), v, s, 1)
+    @test g1.v ≈ g2.v
+    @test g1.piece.θ.x ≈ g2.piece.θ.x
+    # Below the lower bound, then above the upper bound twice.
+    lo, hi = 0.0, PerStratum([1.0, 0.4, 2.0])
+    g1 = grads((Ref(0.0), (; x = zeros(3))))
+    g2 = grads((Ref(0.0), (; x = zeros(3))))
+    CR._vector_pullback!(g1, CR.Transform(clamp, lo, hi), v, s, 1)
+    CR._vector_pullback!(g2, CR.Transform(bounded, (lo, hi)), v, s, 1)
+    @test g1.v ≈ g2.v
+    @test g1.piece.θ[1][] ≈ g2.piece.θ[1][]
+    @test g1.piece.θ[2].x ≈ g2.piece.θ[2].x
+    # Three positional arguments are `clamp`'s map and bounds only.
+    @test_throws MethodError CR.Transform(sin, 1.0, 2.0)
+end
+
+@testitem "Transform(+) pullback matches the local Jacobian" setup = [ModifierChecks] begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    v, s = [1.0, 2.0], [0.3, 0.4]
+    c = ModifierChecks.check_pullback(θ -> CR.Transform(+, θ[1]), [0.7], v, s, 2)
+    @test c.v && c.s && c.θ
+    @test c.θ̄[1] != 0
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(+, PerStratum(θ)), [0.1, 0.2], v, s, 2
+    )
+    @test c.v && c.s && c.θ
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(+, TimeVarying(PerStratum(reshape(θ, 2, 3)))),
+        collect(0.1:0.1:0.6), v, s, 3
+    )
+    @test c.v && c.s && c.θ
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(+, TimeVarying(θ)), [0.1, 0.2, 0.3], v, s, 2
+    )
+    @test c.v && c.s && c.θ
+    # On the whole vectors, a shift leaves the value's cotangent and adds
+    # each stratum's into its own shift.
+    b̄ = zeros(2)
+    g = (; piece = (; θ = b̄), v = [0.5, 2.0], s = [0.1, 0.2])
+    m = CR.Transform(+, PerStratum([0.1, 0.2]))
+    @test CR._vector_pullback!(g, m, v, s, 1) === nothing
+    @test g.v == [0.5, 2.0]
+    @test g.s == [0.1, 0.2]
+    @test b̄ == [0.5, 2.0]
+    # Without `b` it is the identity, with no parameter to add into.
+    g = (; piece = (; θ = nothing), v = [0.5, 2.0], s = [0.1, 0.2])
+    @test CR._vector_pullback!(g, CR.Transform(+), v, s, 1) === nothing
+    @test g.v == [0.5, 2.0]
+end
+
+@testitem "Transform(clamp) pullback matches the Jacobian" setup = [ModifierChecks] begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    v, s = [-1.0, 0.5, 3.0], [0.1, 0.2, 0.3]
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(clamp, θ[1], θ[2]), [0.0, 1.0], v, s, 1
+    )
+    @test c.v && c.s && c.θ
+    @test all(!iszero, c.θ̄)
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(clamp, PerStratum(θ[1:3]), PerStratum(θ[4:6])),
+        [-2.0, 0.6, 0.0, 0.0, 1.0, 2.0], v, s, 1
+    )
+    @test c.v && c.s && c.θ
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(clamp, TimeVarying(θ[1:2]), θ[3]), [0.0, 0.7, 2.0], v, s, 2
+    )
+    @test c.v && c.s && c.θ
+end

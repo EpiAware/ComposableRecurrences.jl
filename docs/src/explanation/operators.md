@@ -51,8 +51,8 @@ delay([10.0, 20.0, 30.0])
 
 The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, step, method)`](@ref Convolution).
 `lags` and `width` apply when the kernel is a [delay distribution](@ref explanation-delays).
-The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct) sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
-By default a convolution takes the transform for a kernel of at least 300 lags over at least 1000 steps.
+The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
+The transform is worth asking for with a long kernel, of hundreds of lags, over a long series.
 
 An operator, modifier or shape wrapper displays in the REPL as one line with its size and parts, such as `Convolution(7 lags)` for `delay`.
 `repr` and `string` keep the constructor form.
@@ -68,6 +68,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`renewal(gain; history, record = (Resume(), Pressure(), Trace()))`](@ref Recurrence) | `(; y, state, pressure, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
 | [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum, with a column per output time |
 | [`ComposableRecurrences.contributions(delay, x; indexing = Primary(), ...)`](@ref ComposableRecurrences.contributions) | the same terms with a column per input time, zero where they arrive after `stop` |
+| [`ComposableRecurrences.contributions(K; start, stop)`](@ref ComposableRecurrences.contributions) | the entries of a table `K` held by input time, cut at `stop` as those terms are |
 | [`delay'(x; tail, start, stop)`](@ref Base.transpose(::Convolution)) | the transpose, which reads `x` forward from each time |
 | [`reverse(renewal)(gain; tail, add, start, stop, record)`](@ref Base.reverse(::Recurrence)) | the run backwards in time, each output from the outputs after it |
 | [`ComposableRecurrences.growth(renewal, gain; at)`](@ref ComposableRecurrences.growth) | `(; rate, profile)`, the rate and the profile over strata of the exponential history the step continues |
@@ -180,6 +181,43 @@ whole ≈ vcat(fit, forecast)
 The pool in the `State` carries the depletion over, so the forecast starts from the pool the fit left.
 A modifier parameter read from past outputs, [`Recent`](@ref ComposableRecurrences.Recent), deepens the window past ``L``, and the `State` keeps the deeper window.
 
+A run in chunks, each resumed from the state the one before returned, is the single run.
+For a run ``Y_{t_0:t_1}(h)`` from the history ``h`` over the times ``t_0`` to ``t_1``, and cuts ``t_0 \le a < b < t_1``,
+
+```math
+Y_{t_0:t_1}(h) = \big[\, Y_{t_0:a}(h),\ Y_{a+1:b}(\mathrm{state}_a),\ Y_{b+1:t_1}(\mathrm{state}_b) \,\big],
+```
+
+where ``\mathrm{state}_a`` is the state the chunk ending at ``a`` returns and the brackets join along time.
+This holds for the outputs, the pressure, the traces, the last state and their gradients, on host and device arrays.
+Each chunk reads its inputs at [absolute times](@ref explanation-time-base), so it takes the inputs of the single run and its own `stop`.
+An input for one chunk alone, such as the noise of one step, is a number or a `PerStratum` parameter.
+A call with `stop = start - 1` runs no step and returns the state it starts from, the first state of a stepwise loop.
+
+Between chunks, [`select(state, strata)`](@ref ComposableRecurrences.select) returns the state whose stratum ``i`` is stratum ``r_i`` = `strata[i]` of the one given:
+
+```math
+y'_{t,i} = y_{t,r_i}, \qquad s'_{i} = s_{r_i},
+```
+
+where ``y_t`` are the last outputs the state holds and ``s`` each modifier's state.
+A stratum may be dropped, repeated or moved.
+The strata of a [group](@ref ComposableRecurrences.blocks) share one state, so they are selected together, value by value.
+With `each = n`, `strata` names blocks of ``n`` consecutive strata.
+`vcat(state, more...)` joins states at the same time along the strata, so a selection can read from several.
+
+```@example operators
+using ComposableRecurrences: select
+pool = Depletion(PerStratum([50.0, 80.0, 60.0]))
+r = Recurrence(k; modifiers = (pool,))
+R = fill(1.6, 3, 20)
+first_part = r(R; history = ones(3, 3), stop = 12, record = Resume())
+kept = [3, 1]
+r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
+rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
+rest ≈ r(R; state = first_part.state)[kept, :]
+```
+
 ## [Seeding](@id explanation-seeding)
 
 A recurrence needs values before its first step, in one of two places.
@@ -234,12 +272,15 @@ The seed is passed as history when the reports cover the run only, and joined in
 
 ## [Output number type](@id explanation-eltype)
 
-The buffer eltype promotes [`ComposableRecurrences.param_eltype`](@ref) of every input and field.
-`Float32` inputs give a `Float32` output, and dual numbers pass through any slot.
+The output's number type is the promotion of the number types of every input and field.
+So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
 With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
 A signed or `Bool` running total then has the eltype that `cumsum` gives.
 Otherwise it is the float type.
 A user coupling whose pressure is not an integer needs a float input.
+
+A call takes one of several loops, chosen from its kernel, coupling, modifiers and number of strata, and they add the same terms in different orders.
+A stratum computed alone and the same stratum computed among others therefore agree to rounding, a relative difference of about ``10^{-15}`` in `Float64`, and not bit for bit.
 
 ## [Time-series processes](@id explanation-time-series)
 

@@ -29,7 +29,7 @@ total(depleted)
 - [`Transform(f, θ)`](@ref ComposableRecurrences.Transform) maps each value through ``f(v, \theta)``, such as `Transform(+, b)` or `Transform(clamp, lo, hi)`.
 
 Each modifier here has its own [hand-written gradient](@ref adjoint-routing).
-A `Transform` has one when `f` holds no numbers of its own: from `f`'s [local rule](@ref extending-local-rules) when it has one, or else from a local forward-mode derivative.
+A `Transform` has one when `f` holds no numbers of its own: from `f`'s [closed-form derivative](@ref extending-map-derivatives) when it has one, or else from a local forward-mode derivative.
 The gradient of `Transform(clamp, lo, hi)` goes to the active bound, or to the value when neither bound is active.
 A plain number `γ` in `Transform(*, γ)` is fixed and has no gradient.
 

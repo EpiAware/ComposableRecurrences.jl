@@ -27,9 +27,12 @@ struct _Routes{C <: Tuple, G <: Tuple}
     end
 end
 
-# A route's coupling is stored as given, but for a device sparse matrix,
-# which the GPUArrays extension stores in the form its loop reads, as it
-# does a recurrence's coupling.
+# A device sparse matrix is the exception: the GPUArrays extension stores
+# it in the form its loop reads, as it does a recurrence's coupling.
+@doc raw"""
+Return route coupling `C` in the form it is stored, which is `C` itself unless a
+method for its type says otherwise.
+"""
 _route_coupling(C) = C
 
 function Pairwise(route::Pair, routes::Pair...)
@@ -65,7 +68,10 @@ function ConstructionBase.constructorof(::Type{<:_Routes})
     return (couplings, kernels) -> _Routes(_Checked(), couplings, kernels)
 end
 
-# A route kernel may hold delays until the operator is built with `lags`.
+@doc raw"""
+Check a route's kernel `g`, which may hold delays until the operator is built
+with `lags`, and reject routes given as a kernel.
+"""
 function _check_route_kernel(g)
     return _has_delays(typeof(g)) ? nothing : _check_kernel_shape(g)
 end
@@ -98,6 +104,10 @@ function _fold(R::_Routes, J::UniformScaling{Bool})
     _check_pairwise_coupling(R, J)
     return _fold_routes(R.couplings, R.kernels, R, J)
 end
+@doc raw"""
+Return the kernel and coupling that routes with couplings `Cs` and kernels `gs`
+fold to, or `(R, J)` when they do not fold.
+"""
 _fold_routes(Cs, gs, R, J) = (R, J)
 function _fold_routes(Cs::Tuple{Any}, gs::Tuple{Any}, R, J)
     return _fold_one(only(Cs), only(gs), R, J)
@@ -113,10 +123,17 @@ function _fold_routes(
     )
     return _scaled_sum(Cs, gs), J
 end
+@doc raw"""
+Return a lone route's kernel `g` and coupling `C`, or `(R, J)` when `g` is
+itself pairwise.
+"""
 _fold_one(C, g, R, J) = (g, C)
 _fold_one(C, g::_PairwiseKernel, R, J) = (R, J)
 
-# `Σ_r λ_r g_r`, each kernel zero past its end.
+@doc raw"""
+Return `Σ_r λ_r g_r` for scaled identity couplings `Cs` and vector kernels `gs`,
+each kernel zero past its end.
+"""
 function _scaled_sum(Cs, gs)
     T = promote_type(map(C -> typeof(C.λ), Cs)..., map(eltype, gs)...)
     g = _zeros(first(gs), T, maximum(map(length, gs)))
@@ -150,7 +167,6 @@ end
 function _kernel_adjoint(R::_Routes)
     return all(C -> _coupling_adjoint(C) !== :none, R.couplings)
 end
-_kernel_couplings(R::_Routes) = R.couplings
 
 # Routes reverse on the calling task, one route at a time: each route's
 # coupling as a coupling's pressure does, and its kernel one stratum per
@@ -161,11 +177,17 @@ function _device_ready(r::Recurrence{<:_Routes})
     return _device_coupling(r.coupling) && _device_routes(R.couplings) &&
         _device_route_kernels(R.kernels) && _device_modifiers(r.modifiers)
 end
+@doc raw"""
+Return whether every route coupling in `Cs` is a matrix on the device.
+"""
 _device_routes(::Tuple{}) = true
 function _device_routes(Cs::Tuple)
     C = first(Cs)
     return C isa AbstractMatrix && _on_gpu(C) && _device_routes(Base.tail(Cs))
 end
+@doc raw"""
+Return whether every route kernel in `gs` is a fixed kernel.
+"""
 _device_route_kernels(::Tuple{}) = true
 function _device_route_kernels(gs::Tuple)
     return first(gs) isa _FixedKernel && _device_route_kernels(Base.tail(gs))
@@ -214,13 +236,20 @@ end
 function _pressure_at(C::UniformScaling, k::_RouteKernels, p, q, H, t, τ, L, a)
     return p[a], C.λ * p[a]
 end
+@doc raw"""
+Add each route's coupled pressure at step `t` to `p`, with `z` and `w` as work
+vectors.
+"""
 function _routes_pressure!(
         ex, p, z, w, ::Tuple{}, ::Tuple{}, ::Tuple{}, H, t, τ, L
     )
     return nothing
 end
-# One route's coupled pressure; its own function so an AD backend can give
-# it a rule.
+# Its own function so an AD backend can give it a rule.
+@doc raw"""
+Write into `w` the pressure that route coupling `C` gives from the route's
+kernel pressure `z`.
+"""
 _route_forward!(C, w, z, τ) = forward!(C, Pressure(), w, z, τ)
 function _routes_pressure!(
         ex, p, z, w, Cs::Tuple, gs::Tuple, Ls::Tuple, H, t, τ, L
@@ -236,7 +265,10 @@ end
 
 # == Reverse pass ==
 
-# Each route's mirror, or `nothing` for each when no cotangent is carried.
+@doc raw"""
+Return each route's mirror from `x̄s`, or `nothing` for each route in `xs` when
+no cotangent is carried.
+"""
 _route_mirrors(::Nothing, xs) = map(_ -> nothing, xs)
 _route_mirrors(x̄s, xs) = x̄s
 
@@ -273,8 +305,10 @@ function _kernels_back!(accs, kbuf, k::_RouteKernels, p̄, H, H̄, t, τ, L)
     _kernel_back!(kbuf, _own(first(accs).ḡ), k, p̄, H, H̄, t, τ, L)
     return nothing
 end
-# Per route: recompute its convolution `z`, send `p̄` back through its
-# coupling into `z̄`, then through its kernel into the buffer.
+@doc raw"""
+For each route, recompute its convolution `z`, send `p̄` back through its
+coupling into `z̄`, then through its kernel into its buffer in `kbuf`.
+"""
 function _routes_back!(
         ::Tuple{}, pbufs, ḡs, C̄s, Cs, gs, Ls, z, z̄, p̄, H, H̄, t, τ, L
     )

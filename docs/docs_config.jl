@@ -26,6 +26,7 @@ const HEAVY_TUTORIALS = [
     "spatial-strata.jl",
     "time-varying-delays.jl",
     "occupancy.jl",
+    "nowcasting.jl",
     "transform.jl",
     "backend-case-study.jl",
 ]
@@ -60,6 +61,8 @@ const TUTORIAL_STUBS = [
         "# [Reporting delays and generation intervals that change over time](@id tutorial-time-varying-kernels)",
     "occupancy.md" =>
         "# [Hospital bed occupancy and bed capacity from admissions](@id tutorial-occupancy)",
+    "nowcasting.md" =>
+        "# [Nowcasting reported cases from a right-truncated reporting triangle](@id tutorial-nowcasting)",
     "transform.md" =>
         "# [Expected cases and the probability of extinction of a branching process](@id tutorial-branching)",
     "backend-case-study.md" =>
@@ -280,6 +283,7 @@ const PACKAGE_TUTORIALS = [
             "getting-started/tutorials/time-varying-delays.md",
         "Occupancy and capacity" =>
             "getting-started/tutorials/occupancy.md",
+        "Nowcasting" => "getting-started/tutorials/nowcasting.md",
     ],
     "Forecasting and fitting" => [
         "Forecasting" => "getting-started/tutorials/forecasting.md",

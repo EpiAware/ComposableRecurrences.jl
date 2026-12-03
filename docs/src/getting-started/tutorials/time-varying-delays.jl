@@ -248,10 +248,10 @@ plot_series(
 # The timed model is a delay of 15 lags indexed by infection day over 200 days.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("time-varying delays")
 
 # ## Learning more
 #
 # - [Wrappers](@ref explanation-wrappers) states the two indexings of a `TimeVarying` kernel.
-# - [Reporting triangle](@ref forward-table) builds a delay from a hazard with an effect of the reporting day.
+# - [Nowcasting](@ref nowcasting-hazard) builds a delay from a hazard with an effect of the reporting day.

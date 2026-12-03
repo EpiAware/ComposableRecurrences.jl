@@ -47,7 +47,8 @@ function pullback!(grads, w::_WithTrace, ::Run, c)
     inner = (; piece = cotangent(grads.piece, :op), y = ȳ, args = grads.args)
     quiet = _zero_trace(Q̄)
     _zero_trace(T̄s) && quiet && return pullback!(inner, w.op, Run(), c)
-    rec = _zero_trace(T̄s) ? c.rec : _traced_records(c.rec, T̄s, c.S)
+    rec = _zero_trace(T̄s) ? c.rec :
+        _traced_records(c.rec, T̄s, c.states, c.S)
     pr = quiet ? c.pr : merge(c.pr, (; Q̄ = _strata_rows(Q̄)))
     return pullback!(inner, w.op, Run(), _with_fields(c, (; rec, pr)))
 end
@@ -185,6 +186,21 @@ end
 function _device_ready(r::Recurrence{<:Union{Pairwise, TimeVarying{<:Any, <:Pairwise}}})
     return _device_coupling(r.coupling) && _device_modifiers(r.modifiers)
 end
+# Names the parts that keep a recurrence from the rule on device arrays.
+function _device_whys(r::Recurrence)
+    C = r.coupling
+    out = String[]
+    _device_coupling(C) ||
+        push!(out, "the coupling, a $(typeof(C)), has no rule on device arrays")
+    foreach(r.modifiers) do m
+        _device_modifier(m) ||
+            push!(out, "$(nameof(typeof(m))) has no rule on device arrays")
+    end
+    isempty(out) || return out
+    K = nameof(typeof(r.kernel))
+    return ["the kernel, a $K, has no rule on device arrays"]
+end
+_device_whys(w::_WithState) = _device_whys(w.r)
 _device_coupling(C) = false
 _device_coupling(::Union{UniformScaling, Diagonal}) = true
 _device_coupling(C::AbstractMatrix) = _on_gpu(C)
@@ -521,7 +537,9 @@ Base.@propagate_inbounds function _series_stage_back!(
     )
     R = first(rec)
     vk, sk = _value_at(R, k, t), _state_at(_state_records(R), k, t)
-    v̄, s̄k, a, b = _trace_out(R, m, m̄, v̄, s̄[k], vk, sk, τ, t, k)
+    v̄, s̄k, a, b = _trace_out(
+        R, m, m̄, v̄, s̄[k], vk, sk, τ, t, k, Base.tail(rec), y
+    )
     g = _with_output(
         Val(_wants_output(m)), (; piece = m̄, v = v̄, s = s̄k), Base.tail(rec), y,
         t, k
@@ -834,7 +852,7 @@ function _stages_back!(ms::Tuple, m̄s, rec, s̄s, bufs, v̄, τ, t, y)
     )
     R, m, m̄, s̄ = first(rec), first(ms), first(m̄s), first(s̄s)
     v, s = view(R.V, :, t), _states_at(R.S, t)
-    _trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t)
+    _trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t, Base.tail(rec), y)
     g = _with_output(
         Val(_wants_output(m)), _step_grads(m̄, v̄, s̄, R.A, first(bufs), t),
         Base.tail(rec), y, t, :

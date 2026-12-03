@@ -15,7 +15,7 @@ The model is that of [Three towns, step by step](@ref tutorial-three-towns), whi
 ```@setup api-overview
 using ComposableRecurrences
 include(
-    joinpath(pkgdir(ComposableRecurrences), "docs", "getting_started_model.jl")
+    pkgdir(ComposableRecurrences, "docs/helpers/getting_started_model.jl")
 )
 ```
 
@@ -85,6 +85,7 @@ Both are data passed to a call, not coefficients held by the operator.
 
 A coupling is an ``S \times S`` matrix ``K`` that mixes the strata within a step of a recurrence, after the kernel and before the gain.
 Entry ``K_{ij}`` is the weight of the sending stratum ``j`` in the receiving stratum ``i``, and the default `I` applies no mixing.
+[`Batched(K)`](@ref ComposableRecurrences.Batched) applies one such matrix within each [batch of strata](@ref explanation-batches).
 [Where the coupling acts](@ref explanation-coupling) lists the coupling types and states which stratum a per-stratum coefficient belongs to.
 
 ## [Modifier](@id overview-modifiers)
@@ -114,6 +115,8 @@ A coefficient is a number held by an operator: a kernel weight, a coupling weigh
 The shape of a coefficient is how it varies across strata and steps.
 A plain array is shared by every stratum and step.
 [`PerStratum`](@ref) gives each stratum its own value, [`Pairwise`](@ref) each pair of strata and [`TimeVarying`](@ref) each step.
+[`Gather`](@ref ComposableRecurrences.Gather) reads one value for each group of strata, as [Parameters shared across strata](@ref explanation-shared-parameters) describes.
+A parameter of your own is a subtype of [`AbstractParameter`](@ref ComposableRecurrences.AbstractParameter), as [A parameter of your own](@ref extending-own-param) shows.
 [Slots and shapes](@ref explanation-slots) states which wrapper each coefficient takes.
 
 ## [Call](@id overview-calls)
@@ -125,6 +128,7 @@ The `record` keyword adds to what a call returns:
 - [`Pressure()`](@ref ComposableRecurrences.Pressure) adds the pressure, the coupled weighted sum of each step before the gain;
 - [`Trace()`](@ref ComposableRecurrences.Trace) adds what each modifier recorded.
 
+[`select(state, strata)`](@ref ComposableRecurrences.select) reorders, repeats or drops the strata of a state before the next call.
 [Calls](@ref explanation-calls) lists every call form with what it returns.
 
 ## [Time-series process](@id overview-time-series)

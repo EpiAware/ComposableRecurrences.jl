@@ -66,7 +66,7 @@ draw(
 # The timed model is a renewal process run to day 100 and continued from its state to day 200, with a generation interval of 20 lags.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("forecasting")
 
 # ## Learning more

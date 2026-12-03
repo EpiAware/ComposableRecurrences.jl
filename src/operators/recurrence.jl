@@ -50,9 +50,9 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `gain`: a scalar, a length-`T` vector, `S × T` or a
     [parameter](@ref ComposableRecurrences.param), read at absolute time
     `t`; one when left out.
-  - `history`: the outputs before `start`, oldest first, length `h` or
-    `S × h`; zeros when left out
-    ([History and state](@ref explanation-history-state)).
+  - `history`: the outputs before `start`, oldest first, length `h`,
+    `S × h`, or `S × h × B` for [batches](@ref explanation-batches); zeros
+    when left out ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`.
   - `add`: `nothing`, or an input of the forms `gain` takes.
@@ -78,9 +78,10 @@ include_history)`, it covers the absolute times `start:stop` and returns
   default) or `λ * I`, an `S × S` matrix, a [`TimeVarying`](@ref)
   `S × S × T` array, or a struct with `forward!` on
   [`ComposableRecurrences.Pressure`](@ref).
-- `modifiers`: a tuple of modifiers applied after the core of each step,
-  or a named tuple, as `modifiers = (; pool, imports)`, whose names key
-  their traces; a [new modifier](@ref extending) is a struct with a
+- `modifiers`: a modifier, or a tuple of modifiers applied in order after
+  the core of each step, or a named tuple, as
+  `modifiers = (; pool, imports)`, whose names key their traces; a
+  [new modifier](@ref extending) is a struct with a
   [`ComposableRecurrences.step`](@ref), or with `forward!` on
   [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
@@ -146,7 +147,8 @@ function Recurrence(
     _check_no_step(width)
     _check_no_delays(kernel)
     k, C = _fold(kernel, _as_coupling(coupling))
-    return Recurrence(k, C, Tuple(modifiers), _modifier_names(modifiers))
+    ms = _as_modifiers(modifiers)
+    return Recurrence(k, C, Tuple(ms), _modifier_names(ms))
 end
 
 # Without a kernel each stratum carries its previous value forward.
@@ -155,6 +157,10 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence([true]; coupling, modifi
 # A coupling is strata × strata, so a bare third axis can only be time.
 _as_coupling(C) = C
 _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
+
+# One modifier given alone is a tuple of one.
+_as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
+_as_modifiers(m) = ismodifier(m) ? (m,) : m
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
@@ -247,7 +253,10 @@ The buffer depth is the number of kernel weights, or the furthest any
 part reads back if that is more.
 `history` holds the last ``D`` outputs, `states` each modifier's state and
 `t` the time of the next step, ``t_1 + 1``.
-A call with `state` continues exactly as one call over both ranges would.
+`widths` holds each modifier's number of values per group, the strata
+[`ComposableRecurrences.select`](@ref) keeps together.
+A call with `state` continues exactly as one call over both ranges would
+([History and state](@ref explanation-history-state)).
 
 # Examples
 ```jldoctest
@@ -262,13 +271,15 @@ state.t, round.(r(fill(1.1, 6); state); digits = 3)
 (4, [1.317, 1.407, 1.498])
 ```
 """
-struct State{H, M, T}
+struct State{H, M, T, W}
     "The last outputs, as many as the buffer depth, in the history's layout."
     history::H
     "Each modifier's state."
     states::M
     "The time of the next step."
     t::T
+    "Each modifier's values per group, the strata `select` keeps together."
+    widths::W
 end
 
 @doc raw"""
@@ -665,10 +676,11 @@ function _load_history!(H::Array, h::AbstractVector, D)
     end
     return H
 end
+# A stratum at a time, so the buffer is written in the order it is stored.
 function _load_history!(H::Array, h::AbstractMatrix, D)
     m = size(h, 2)
     n = min(m, D)
-    for i in 1:n, k in axes(H, 2)
+    for k in axes(H, 2), i in 1:n
         H[D - n + i, k] = h[k, m - n + i]
     end
     return H
@@ -831,6 +843,13 @@ Base.@constprop :aggressive @inline function _invoke(
         r::Recurrence, route, gain = true; history = nothing, state = nothing,
         add = nothing, start = _start(state), stop = nothing, record = nothing,
         include_history::Bool = false
+    )
+    history isa _BatchArray && return _batched_out(
+        _invoke(
+            r, route, _flat_batches(gain); history = _flat_batches(history),
+            state, add = _flat_batches(add), start, stop, record,
+            include_history
+        ), size(history, 1)
     )
     include_history && _check_joinable(state)
     args = _run_args(r, gain, history, state, add, start)
@@ -1065,7 +1084,6 @@ end
 # Routes add their couplings.
 _kernel_adjoint(kernel) = true
 _no_adjoint_kernel(kernel) = ()
-_kernel_couplings(kernel) = ()
 
 # `:pullback` (a pure step, or its own `pullback!`), `:linear` (declared
 # linear) or `:none`, which includes a `Derived` map with float fields.
@@ -1089,26 +1107,16 @@ _primary_adjoint(C) = _linear_coupling(C) ? :linear : _coupling_adjoint(C)
 # Says once why a `Recurrence` whose types keep it from the rule takes plain
 # AD.
 function _check_parts(kernel, C, ms::Tuple)
-    _parts_adjoint(kernel, C, ms) && return nothing
+    _parts_adjoint(kernel, C, ms) || _note_plain(_parts_whys(kernel, C, ms))
+    return nothing
+end
+function _parts_whys(kernel, C, ms::Tuple)
     C_why = _primary_adjoint(C) === :none ? (_part_why(C),) : ()
-    _note_plain((_no_adjoint_kernel(kernel)..., C_why..., _no_adjoint(ms...)...))
-    return nothing
+    return (_no_adjoint_kernel(kernel)..., C_why..., _no_adjoint(ms...)...)
 end
-
-# Keyed on the message, so the same parts with other number types, dual
-# numbers included, log nothing more.
-const _PLAIN_NOTED = Set{String}()
-const _PLAIN_LOCK = ReentrantLock()
-function _note_plain(whys::Union{Tuple, AbstractVector}, what = "Recurrence")
-    msg = string(
-        what, " gradients use plain AD of the whole operator: ",
-        join(unique(whys), "; ")
-    )
-    new = @lock _PLAIN_LOCK (msg in _PLAIN_NOTED ? false : (push!(_PLAIN_NOTED, msg); true))
-    new || return nothing
-    @info msg
-    return nothing
-end
+_plain_what(::Union{Recurrence, _WithState}) = :Recurrence
+_plain_whys(r::Recurrence) = _parts_whys(r.kernel, r.coupling, r.modifiers)
+_plain_whys(w::_WithState) = _plain_whys(w.r)
 _no_adjoint() = ()
 function _no_adjoint(m, ms...)
     rest = _no_adjoint(ms...)
@@ -1188,22 +1196,27 @@ end
 
 function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(true))
     Y, H, states, cache = _recur(w.r, gain, add, h, s0, τ0, stop, cache)
-    return (Y, _state(Y, H, states, h, τ0)), cache
+    return (Y, _state(w.r, Y, H, states, h, τ0)), cache
 end
 function _primal(w::_WithState, gain, add, h, s0, τ0, stop)
     Y, H, states = _recur(w.r, gain, add, h, s0, τ0, stop, Val(false))
-    return Y, _state(Y, H, states, h, τ0)
+    return Y, _state(w.r, Y, H, states, h, τ0)
 end
 
 # == Resuming: the returned state and its checks ==
 
 # Read from `Y` and `h` rather than the buffer, which a strata output may have
 # taken over (`_output`).
-function _state(Y, H, states, h, τ0)
+function _state(r, Y, H, states, h, τ0)
     T = size(Y, ndims(Y))
     D = size(H, 1) - T
-    return State(_state_history(Y, h, eltype(H), D, T), states, τ0 + T)
+    history = _state_history(Y, h, eltype(H), D, T)
+    return State(history, states, τ0 + T, _widths(r.modifiers))
 end
+# Each modifier's values per group: the strata of a group share its state.
+_widths(ms::Tuple) = map(m -> _width(_blocks(m)), ms)
+_width(::Nothing) = 1
+_width(::Val{B}) where {B} = first(B)
 function _state_history(Y, h, ::Type{Tp}, D, T) where {Tp}
     T >= D && return copy(selectdim(Y, ndims(Y), (T - D + 1):T))
     # The buffer's history rows after the first `T`, as `_load_history!`

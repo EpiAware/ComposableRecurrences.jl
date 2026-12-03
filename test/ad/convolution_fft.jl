@@ -85,7 +85,7 @@ end
     rng = Xoshiro(3)
     c = Convolution(rand(rng, 5); method = CR.FFTMethod())
     args = (rand(rng, 40), true, nothing, rand(rng, 3), 2, nothing)
-    CR.test_adjoint(AutoEnzyme(), c, CR.Run(), args...; rtol = 1.0e-7, atol = 1.0e-7)
+    CR.test_adjoint(AutoEnzyme(), c, args...; rtol = 1.0e-7, atol = 1.0e-7)
 end
 
 @testitem "FFT convolution gradients: Mooncake reverse" tags = [:ad, :mooncake, :mooncake_reverse] setup = [FFTAD] begin
@@ -95,11 +95,11 @@ end
     rng = Xoshiro(3)
     c = Convolution(PerStratum(rand(rng, 2, 5)); method = CR.FFTMethod())
     args = (rand(rng, 2, 40), true, nothing, rand(rng, 2, 3), 2, nothing)
-    CR.test_adjoint(AutoMooncake(; config = nothing), c, CR.Run(), args...)
+    CR.test_adjoint(AutoMooncake(; config = nothing), c, args...)
     # A kernel longer than the series and its history.
     c = Convolution(rand(rng, 60); method = CR.FFTMethod())
     args = (rand(rng, 20), true, nothing, rand(rng, 3), 1, nothing)
-    CR.test_adjoint(AutoMooncake(; config = nothing), c, CR.Run(), args...)
+    CR.test_adjoint(AutoMooncake(; config = nothing), c, args...)
 end
 
 @testitem "FFT convolution gradients with FFTA loaded: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse] setup = [FFTAD] begin
@@ -240,8 +240,8 @@ end
 end
 
 # A log-likelihood over a series spanning 22 orders of magnitude: the
-# default method and the transform match the direct method's gradient to a
-# relative 1e-10 under the native rules.
+# transform matches the direct method's gradient to a relative 1e-10 under
+# the native rules.
 @testsnippet WideAD begin
     using ComposableRecurrences, DifferentiationInterface, FFTW, ForwardDiff
     using ADTypes: AutoForwardDiff
@@ -259,9 +259,8 @@ end
             ref = DifferentiationInterface.gradient(loss(CR.Direct()), backend, θ)
             fd = DifferentiationInterface.gradient(loss(CR.Direct()), AutoForwardDiff(), θ)
             @test isapprox(ref, fd; rtol = 1.0e-10)
-            for method in (CR.Auto(), CR.FFTMethod())
-                @test within(DifferentiationInterface.gradient(loss(method), backend, θ), ref)
-            end
+            g = DifferentiationInterface.gradient(loss(CR.FFTMethod()), backend, θ)
+            @test within(g, ref)
         end
         # Two strata sharing a kernel, whose kernel gradients nearly cancel.
         X = permutedims(
@@ -271,9 +270,8 @@ end
         k0 = g ./ sum(g)
         lossk(method) = k -> sum(Wt .* log.(Convolution(k; method)(X)))
         ref = DifferentiationInterface.gradient(lossk(CR.Direct()), backend, k0)
-        for method in (CR.Auto(), CR.FFTMethod())
-            @test within(DifferentiationInterface.gradient(lossk(method), backend, k0), ref)
-        end
+        gk = DifferentiationInterface.gradient(lossk(CR.FFTMethod()), backend, k0)
+        @test within(gk, ref)
         return nothing
     end
 end

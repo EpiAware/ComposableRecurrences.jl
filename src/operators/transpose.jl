@@ -124,18 +124,26 @@ function pullback!(grads, t::_TransposedConvolution, ::Run, cache)
     return nothing
 end
 
-# The series' cotangent `Ā` from the convolution's forward body, then the
-# kernel's from its reverse body; a kernel may take both in one pass.
+# A kernel may take both in one pass.
+@doc raw"""
+Compute the series' cotangent `Ā` from the convolution's forward body, then
+the kernel's `k̄` from its reverse body.
+"""
 function _transposed_back!(ex, Ā, k̄, kernel, Z̄, A, o, start)
     return _transposed_split!(ex, Ā, k̄, kernel, Z̄, A, o, start)
 end
+@doc raw"""
+Compute the series' cotangent and then the kernel's in two separate passes.
+"""
 function _transposed_split!(ex, Ā, k̄, kernel, Z̄, A, o, start)
     _convolve!(ex, Ā, kernel, Z̄, o, start)
     k̄ === nothing || _convolve_back!(ex, zero(Z̄), k̄, kernel, Z̄, A, o, start)
     return nothing
 end
 
-# The series and tail joined, with zeros after them up to time `N`.
+@doc raw"""
+Return the series and tail joined, with zeros after them up to time `N`.
+"""
 function _padded(x, tail, N)
     E = promote_type(eltype(x), tail === nothing ? Bool : eltype(tail))
     X = x isa AbstractVector ? zeros(E, N) : zeros(E, size(x, 1), N)
@@ -149,8 +157,11 @@ function _padded(x, tail, N)
     return X
 end
 
-# Returns the buffer eltype, the strata, the series length, the last output
-# time and the last series time read.
+@doc raw"""
+Check a transposed call's arguments and return the buffer eltype, the
+strata, the series length, the last output time and the last series time
+read.
+"""
 function _check_transpose(kernel, x, tail, start, stop)
     _check_unwrapped(:x, x)
     _check_unwrapped(:tail, tail)
@@ -179,11 +190,17 @@ function _check_transpose(kernel, x, tail, start, stop)
     return Tp, S, n, stop, last
 end
 
-# The rows the bodies fill and read for the outputs: past `stop` for most
-# kernels; a computed kernel's are by its bodies.
+# A computed kernel's rows are set by its bodies.
+@doc raw"""
+Return the rows the bodies fill and read for the outputs, past `stop` for
+most kernels.
+"""
 _transposed_rows(kernel, last, stop) = max(last, stop)
 # A `Primary()` kernel's column is the time of the output; any other's is
 # the time it reads.
+@doc raw"""
+Check that the kernel has a column for every time a transposed call reads.
+"""
 function _check_transposed_times(kernel, stop, last)
     return _check_kernel_times(kernel, kernel isa TimeVarying{Primary} ? stop : last)
 end

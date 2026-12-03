@@ -18,7 +18,7 @@ grad(R) = Enzyme.gradient(Enzyme.Reverse, loss, R)[1]
 dR = (Reactant.@compile raise = true raise_first = true grad(R))(R)
 ```
 
-A loop over at least [`TRACED_MIN_STRATA`](@ref ComposableRecurrences.TRACED_MIN_STRATA) strata compiles its kernel through CUDA.jl, so load CUDA, on the CPU too.
+A loop over many strata runs as one kernel, which compiles through CUDA.jl, so load CUDA, on the CPU too.
 An Enzyme gradient through the loop's kernels compiles once Reactant raises them to array operations, so pass `raise = true raise_first = true` to `@compile`, as above.
 A user modifier follows the rules for [traced values](@ref extending-traced).
 

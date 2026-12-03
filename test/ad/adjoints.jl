@@ -92,7 +92,7 @@
         "Recurrence trace of a protected pool",
         "Recurrence coupling from change points",
         "Recurrence parameters from change points",
-        "Convolution long kernel by the automatic method",
+        "Convolution long kernel by the transform",
         "Kernel weights of a survival against a delay and calendar hazard",
         "Recurrence per-stratum modifier without a pullback",
         "Recurrence Redistribute, Transform(+) and Transform(clamp)",
@@ -433,7 +433,7 @@
     function test_adjoint_case(name, backend, case; kwargs...)
         label, op, args = case
         scenario_testset(name, label) do
-            CR.test_adjoint(backend, op, CR.Run(), args...; kwargs...)
+            CR.test_adjoint(backend, op, args...; kwargs...)
         end
         return nothing
     end
@@ -996,7 +996,7 @@ end
                 :enzyme_reverse => AutoEnzyme(),
             )
         @testset "$(typeof(op).name.name) $(nameof(typeof(backend)))" begin
-            CR.test_adjoint(backend, op, CR.Run(), xs...)
+            CR.test_adjoint(backend, op, xs...)
         end
     end
 end
@@ -2816,4 +2816,88 @@ end
         @test DI.gradient(z -> loss(z, bare, unbounded), b, θ) ≈ expected
         @test _PULLBACK_CALLS[] > n0
     end
+end
+
+@testitem "Lazy host arrays take the rule; other containers are named once" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
+    using ComposableRecurrences, LinearAlgebra, SparseArrays
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using ADTypes: AutoMooncake, AutoEnzyme
+    using DifferentiationInterface: gradient
+    import Enzyme, Mooncake, ForwardDiff
+    # An array type the rule does not know; one per backend, as the note is
+    # logged once per message.
+    struct WrappedM{T} <: AbstractVector{T}
+        x::Vector{T}
+    end
+    struct WrappedE{T} <: AbstractVector{T}
+        x::Vector{T}
+    end
+    for W in (WrappedM, WrappedE)
+        @eval Base.size(v::$W) = size(v.x)
+        @eval Base.getindex(v::$W, i::Int) = v.x[i]
+    end
+    struct Loss{F}
+        model::F
+    end
+    function (l::Loss)(θ)
+        r, x, h = l.model(θ)
+        return sum(abs2, r(x; history = h))
+    end
+    g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
+    span(θ, n) = range(θ[1], θ[2]; length = n)
+    depletion(N) = CR.Depletion(PerStratum(N))
+    # Each model holds θ in a range or a lazy wrapper, as a kernel, a
+    # parameter, an input, a history or a coupling.
+    lazy = (
+        θ -> (Recurrence(span(θ, 3)), R, h),
+        θ -> (Recurrence(LinRange(θ[1], θ[2], 3)), R, h),
+        θ -> (Recurrence(g; modifiers = (depletion(span(80 .* θ, 2)),)), R, h),
+        θ -> (Recurrence(g), span(θ, 6), ones(3)),
+        θ -> (Recurrence(g), reshape(span(θ, 12), 2, 6), h),
+        θ -> (Recurrence(g), PermutedDimsArray(θ[1] .* fill(θ[2], 6, 2), (2, 1)), h),
+        θ -> (Recurrence(g), fill(1.1, 6), span(θ, 3)),
+        θ -> (Recurrence(g; coupling = Diagonal(span(θ, 2))), R, h),
+        θ -> (Recurrence(g; coupling = Symmetric([θ[1] 0.1; 0.3 θ[2]])), R, h),
+    )
+    θ = [0.4, 0.7]
+    for (W, backend) in job_backends(
+            :mooncake_reverse => (WrappedM, AutoMooncake(; config = nothing)),
+            :enzyme_reverse => (
+                WrappedE,
+                AutoEnzyme(;
+                    mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
+                    function_annotation = Enzyme.Const
+                ),
+            ),
+        )
+        @testset "lazy model $i" for (i, model) in enumerate(lazy)
+            l = Loss(model)
+            calls = CR._PULLBACK_CALLS[]
+            got = @test_logs gradient(l, backend, θ)
+            @test got ≈ ForwardDiff.gradient(l, θ) rtol = 1.0e-8
+            @test CR._PULLBACK_CALLS[] > calls
+        end
+        # A container the rule does not take: plain AD, with its field and
+        # type named once.
+        told = (
+            θ -> (Recurrence(W([θ[1], θ[2], 0.1])), R, h),
+            θ -> (
+                Recurrence(g; coupling = Symmetric(sparse([θ[1] 0.1; 0.1 θ[2]]))),
+                R, h,
+            ),
+        )
+        names = (Regex("kernel is a .*$(nameof(W))"), r"coupling is a .*Symmetric")
+        empty!(CR._PLAIN_NOTED)
+        empty!(CR._PLAIN_SEEN)
+        @testset "named container $i" for (i, model) in enumerate(told)
+            l = Loss(model)
+            calls = CR._PULLBACK_CALLS[]
+            got = @test_logs (:info, names[i]) match_mode = :any gradient(l, backend, θ)
+            @test got ≈ ForwardDiff.gradient(l, θ) rtol = 1.0e-8
+            @test CR._PULLBACK_CALLS[] == calls
+            @test_logs gradient(l, backend, θ)
+        end
+    end
+    # Dual numbers take plain AD by design, with nothing logged.
+    @test_logs ForwardDiff.gradient(Loss(first(lazy)), θ)
 end
