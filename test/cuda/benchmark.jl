@@ -18,7 +18,8 @@ const QUICK = get(ENV, "CR_BENCH_QUICK", "0") == "1"
 # The problems of the issue's table: each builds its call for `S` strata and
 # `T` steps, in float type `F`, on arrays made by `A`.
 renewal_pmf(F, L) = F.(collect(range(1.0, 2.0; length = L)) ./ (1.5L))
-inputs(F, S, T) = F.(1 .+ 0.1 .* abs.(sin.((1:S) .+ (1:T)')))
+# Centred on one, so a long renewal neither overflows nor vanishes in Float32.
+inputs(F, S, T) = F.(1 .+ 0.1 .* sin.((1:S) .+ (1:T)'))
 
 function renewal(A, F, S, T)
     r = Recurrence(A(renewal_pmf(F, 10)))
