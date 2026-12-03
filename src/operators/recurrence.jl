@@ -257,6 +257,8 @@ part reads back if that is more.
 `t` the time of the next step, ``t_1 + 1``.
 `widths` holds each modifier's number of values per group, the strata
 [`ComposableRecurrences.select`](@ref) keeps together.
+`owned` says whether `history` reads a buffer that
+[`ComposableRecurrences.advance!`](@ref) may write in.
 A call with `state` continues exactly as one call over both ranges would
 ([History and state](@ref explanation-history-state)).
 [`ComposableRecurrences.advance!`](@ref) steps a state without copying
