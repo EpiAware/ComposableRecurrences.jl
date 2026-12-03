@@ -39,12 +39,7 @@ const QA_CONFIG = (
 
     # Extra docstring-format options, e.g.
     # (; exported_only_examples = true, require_field_docs = true).
-    # Docstring examples are doctests, so they run and the API page shows
-    # their output. This check looks only for `@example`, so it is off here;
-    # "Standards: docstring examples" requires an example on every public
-    # name and accepts doctests. Remove once the kit check accepts
-    # `jldoctest`.
-    docstring = (; require_examples = false),
+    docstring = (;),
 
     # README section-structure check. `path` is the package root (its
     # README.md). Override `required`/`order` to extend or relax the standard
