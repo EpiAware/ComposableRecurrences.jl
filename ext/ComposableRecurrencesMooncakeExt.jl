@@ -18,6 +18,7 @@ using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
 using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
 using Random: Xoshiro
+using SparseArrays: AbstractSparseMatrix
 
 const _IEEEFloat = Union{Float16, Float32, Float64}
 const _Inert = Union{
@@ -49,6 +50,12 @@ _mc(x::SubArray{<:_IEEEFloat}, dx::Mooncake.Tangent) = _mc(x, Mooncake.fdata(dx)
 _mc(x::Union{Tuple, NamedTuple}, ::NoFData) = map(xi -> _mc(xi, NoFData()), x)
 _mc(x, dx::Mooncake.FData) = _mc_struct(x, n -> getfield(dx.data, n))
 _mc(x, ::NoFData) = _mc_struct(x, _ -> NoFData())
+# A device sparse matrix is mutable, so its tangent is a `MutableTangent`;
+# its dimensions, a tuple of integers, have none.
+function _mc(x::AbstractSparseMatrix{<:_IEEEFloat}, dx::Mooncake.MutableTangent)
+    return _mc_struct(x, n -> getfield(dx.fields, n))
+end
+_mc(::Tuple{Vararg{Integer}}, ::Mooncake.NoTangent) = nothing
 # Unrolled over the field names, so each field is read with a constant name
 # and a struct whose fields differ in type builds its mirror without boxing.
 @generated function _mc_struct(x, df)
