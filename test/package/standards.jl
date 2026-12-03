@@ -146,7 +146,8 @@ end
     readme = read(joinpath(STANDARDS_ROOT, "README.md"), String)
     page = read(
         joinpath(
-            STANDARDS_ROOT, "docs", "src", "getting-started", "three-towns.md"
+            STANDARDS_ROOT, "docs", "src", "tutorials", "getting-started",
+            "three-towns.md"
         ),
         String
     )

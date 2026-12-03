@@ -2,7 +2,7 @@
 
 ## [Building the model](@id overview-build)
 
-This page builds the model of the [home page](../index.md), a renewal model of an outbreak in three towns, one part at a time:
+This page builds the model of the [home page](../../index.md), a renewal model of an outbreak in three towns, one part at a time:
 
 - a renewal process in one town;
 - a reporting delay;
