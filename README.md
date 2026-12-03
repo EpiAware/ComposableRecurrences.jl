@@ -14,8 +14,8 @@ Composable and differentiable recurrences and convolutions in Julia, for renewal
 
 ## Why ComposableRecurrences?
 
-- A discrete-time recurrence builds each value of a series from earlier values, and a convolution spreads one series into another over a delay.
-- For example, these can represent infectious disease transmission as a renewal process and the delays from infection to report.
+- Many models can be expressed as discrete-time recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
+- For example, a renewal process for infectious disease transmission is a recurrence, and the delay from infection to report is a convolution.
 - Instead of writing these by hand, we implement them as a set of composable operators.
 - These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
 - We focus heavily on [efficiency](https://composablerecurrences.epiaware.org/stable/performance/), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written adjoints.
