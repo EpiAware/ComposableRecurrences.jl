@@ -72,8 +72,8 @@ The others compute a coefficient from parameters or from the run:
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
 - [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter or kernel read by stratum `k` at row `rows[k]` of `p`, so strata [share the rows](@ref explanation-shared-parameters) they read.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
-- [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`.
-- [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags; it fills on the host only.
+- [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`, whose masses sum to one less the survival through the last lag.
+- [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags, so `Normalised(Increments(1 - Survival(h)))` sums to one; it fills on the host only.
 - Either map also takes a kernel's weights, `TimeVarying(K, Primary())`, such as a table from [`kernel_weights`](@ref ComposableRecurrences.kernel_weights) that other code reads too.
 - [`Recent(n)`](@ref ComposableRecurrences.Recent): a parameter that sums the recurrence's own last `n` outputs.
 

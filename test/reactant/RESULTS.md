@@ -67,6 +67,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Convolution of a short series with gain, add and history | works (1.5 s / 7.1 µs) | works (1.5 s / 8.3 µs) |
 | Convolution lag contributions | works (5.4 s / 76.3 µs) | works (2.9 s / 103.9 µs) |
 | Convolution lag contributions by input time | works (3.0 s / 13.9 µs) | works (2.5 s / 57.5 µs) |
+| Convolution lag contributions of a table cut at a report day | works (38.6 s / 16.2 µs) | works (2.7 s / 31.4 µs) |
 | Recurrence reversed in time, with a coupling over time and depletion | works (7.9 s / 18.5 µs) | works (2.0 s / 81.8 µs) |
 | Recurrence reversed in time, then a transposed convolution | works (8.0 s / 11.6 µs) | works (2.0 s / 10.5 µs) |
 | Convolution transpose of a Primary kernel with a tail | works (3.9 s / 7.8 µs) | works (1.7 s / 64.0 µs) |
@@ -112,9 +113,9 @@ Total run time 49.9 min, timeout 600 s a case.
 | Convolution Primary kernel from change points | works (2.1 s / 8.7 µs) | works (1.4 s / 14.9 µs) |
 | Recurrence coupling from change points | works (3.2 s / 9.7 µs) | works (1.8 s / 14.2 µs) |
 | Recurrence parameters from change points | works (4.4 s / 10.6 µs) | works (1.8 s / 16.7 µs) |
-| Convolution long kernel by the automatic method | works (9.2 s / 327.1 µs) | works (19.2 s / 2821.0 µs) |
-| Convolution wide-range series by the automatic method | works (10.1 s / 318.0 µs) | works (18.5 s / 2359.6 µs) |
-| Convolution epidemic curve by the automatic method | works (9.5 s / 252.1 µs) | works (16.0 s / 2458.2 µs) |
+| Convolution long kernel by the transform | works (9.2 s / 327.1 µs) | works (19.2 s / 2821.0 µs) |
+| Convolution wide-range series by the transform | works (10.1 s / 318.0 µs) | works (18.5 s / 2359.6 µs) |
+| Convolution epidemic curve by the transform | works (9.5 s / 252.1 µs) | works (16.0 s / 2458.2 µs) |
 | Convolution Poisson delay distribution | error: MethodError | error: MethodError |
 | Convolution Poisson delay distribution on a step of two units | error: MethodError | error: MethodError |
 | Convolution chain of two delays as masses | works (2.3 s / 6.1 µs) | works (1.4 s / 9.7 µs) |
@@ -278,6 +279,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Convolution lag contributions | reverse | cpu | 12 | works | 2.4e-15 | 2.9 | 103.9 | 70.5 |  |  |
 | registry | Convolution lag contributions by input time | forward | cpu | 12 | works | 4.6e-15 | 3.0 | 13.9 | 1.6 |  |  |
 | registry | Convolution lag contributions by input time | reverse | cpu | 12 | works | 1.2e-14 | 2.5 | 57.5 | 98.5 |  |  |
+| registry | Convolution lag contributions of a table cut at a report day | forward | cpu | 12 | works | 1.9e-15 | 38.6 | 16.2 | 2.3 |  |  |
+| registry | Convolution lag contributions of a table cut at a report day | reverse | cpu | 12 | works | 3.8e-16 | 2.7 | 31.4 | 178.2 |  |  |
 | registry | Recurrence reversed in time, with a coupling over time and depletion | forward | cpu | 12 | works | 1.5e-16 | 7.9 | 18.5 | 3.6 |  |  |
 | registry | Recurrence reversed in time, with a coupling over time and depletion | reverse | cpu | 12 | works | 4.7e-14 | 2.0 | 81.8 | 316.5 |  |  |
 | registry | Recurrence reversed in time, then a transposed convolution | forward | cpu | 12 | works | 1.9e-16 | 8.0 | 11.6 | 1.2 |  |  |
@@ -368,12 +371,12 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence coupling from change points | reverse | cpu | 12 | works | 4.6e-14 | 1.8 | 14.2 | 45.2 |  |  |
 | registry | Recurrence parameters from change points | forward | cpu | 12 | works | 6.0e-16 | 4.4 | 10.6 | 3.1 |  |  |
 | registry | Recurrence parameters from change points | reverse | cpu | 12 | works | 4.0e-15 | 1.8 | 16.7 | 38.6 |  |  |
-| registry | Convolution long kernel by the automatic method | forward | cpu | 12 | works | 1.9e-15 | 9.2 | 327.1 | 32.7 |  |  |
-| registry | Convolution long kernel by the automatic method | reverse | cpu | 12 | works | 1.8e-13 | 19.2 | 2821.0 | 123480.3 |  |  |
-| registry | Convolution wide-range series by the automatic method | forward | cpu | 12 | works | 4.1e-14 | 10.1 | 318.0 | 104.3 |  |  |
-| registry | Convolution wide-range series by the automatic method | reverse | cpu | 12 | works | 1.9e-12 | 18.5 | 2359.6 | 120348.0 |  |  |
-| registry | Convolution epidemic curve by the automatic method | forward | cpu | 12 | works | 2.4e-15 | 9.5 | 252.1 | 39.5 |  |  |
-| registry | Convolution epidemic curve by the automatic method | reverse | cpu | 12 | works | 1.5e-14 | 16.0 | 2458.2 | 114939.5 |  |  |
+| registry | Convolution long kernel by the transform | forward | cpu | 12 | works | 1.9e-15 | 9.2 | 327.1 | 32.7 |  |  |
+| registry | Convolution long kernel by the transform | reverse | cpu | 12 | works | 1.8e-13 | 19.2 | 2821.0 | 123480.3 |  |  |
+| registry | Convolution wide-range series by the transform | forward | cpu | 12 | works | 4.1e-14 | 10.1 | 318.0 | 104.3 |  |  |
+| registry | Convolution wide-range series by the transform | reverse | cpu | 12 | works | 1.9e-12 | 18.5 | 2359.6 | 120348.0 |  |  |
+| registry | Convolution epidemic curve by the transform | forward | cpu | 12 | works | 2.4e-15 | 9.5 | 252.1 | 39.5 |  |  |
+| registry | Convolution epidemic curve by the transform | reverse | cpu | 12 | works | 1.5e-14 | 16.0 | 2458.2 | 114939.5 |  |  |
 | registry | Convolution Poisson delay distribution | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Convolution Poisson delay distribution | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Convolution Poisson delay distribution on a step of two units | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |

@@ -8,7 +8,7 @@ const _ComputedConvolution = Convolution{<:_ComputedKernel}
 uses_adjoint(c::_ComputedConvolution, ::Run) = _derived_local(c.kernel)
 # Its weights fill and pull back on a device (see `walk.jl`), and the dense
 # kernel of them convolves there, so a call on device arrays takes the rule.
-_device_ready(::Convolution{<:_ComputedKernel, <:Union{Direct, Auto}}) = true
+_device_ready(::Convolution{<:_ComputedKernel, Direct}) = true
 
 # On another executor the dense kernel of the same weights is used.
 function _convolve!(ex, Y, c::_ComputedKernel, X, m, start)

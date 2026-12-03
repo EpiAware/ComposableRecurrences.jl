@@ -51,8 +51,8 @@ delay([10.0, 20.0, 30.0])
 
 The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, step, method)`](@ref Convolution).
 `lags` and `width` apply when the kernel is a [delay distribution](@ref explanation-delays).
-The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct) sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
-By default a convolution takes the transform for a kernel of at least 300 lags over at least 1000 steps.
+The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
+The transform is worth asking for with a long kernel, of hundreds of lags, over a long series.
 
 An operator, modifier or shape wrapper displays in the REPL as one line with its size and parts, such as `Convolution(7 lags)` for `delay`.
 `repr` and `string` keep the constructor form.
@@ -68,6 +68,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`renewal(gain; history, record = (Resume(), Pressure(), Trace()))`](@ref Recurrence) | `(; y, state, pressure, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
 | [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum, with a column per output time |
 | [`ComposableRecurrences.contributions(delay, x; indexing = Primary(), ...)`](@ref ComposableRecurrences.contributions) | the same terms with a column per input time, zero where they arrive after `stop` |
+| [`ComposableRecurrences.contributions(K; start, stop)`](@ref ComposableRecurrences.contributions) | the entries of a table `K` held by input time, cut at `stop` as those terms are |
 | [`delay'(x; tail, start, stop)`](@ref Base.transpose(::Convolution)) | the transpose, which reads `x` forward from each time |
 | [`reverse(renewal)(gain; tail, add, start, stop, record)`](@ref Base.reverse(::Recurrence)) | the run backwards in time, each output from the outputs after it |
 | [`ComposableRecurrences.growth(renewal, gain; at)`](@ref ComposableRecurrences.growth) | `(; rate, profile)`, the rate and the profile over strata of the exponential history the step continues |
@@ -271,8 +272,8 @@ The seed is passed as history when the reports cover the run only, and joined in
 
 ## [Output number type](@id explanation-eltype)
 
-The buffer eltype promotes [`ComposableRecurrences.param_eltype`](@ref) of every input and field.
-`Float32` inputs give a `Float32` output, and dual numbers pass through any slot.
+The output's number type is the promotion of the number types of every input and field.
+So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
 With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
 A signed or `Bool` running total then has the eltype that `cumsum` gives.
 Otherwise it is the float type.

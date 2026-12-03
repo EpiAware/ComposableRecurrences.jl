@@ -120,8 +120,10 @@ function _run_forward(op::_WindowSums, x)
     return _window_sums(op, w, x), w
 end
 
-# Window `v` covers times `lo[v] + 1` to `hi[v]`, empty when
-# `hi[v] <= lo[v]`.
+@doc raw"""
+Return `(; lo, hi)`, window `v` covering times `lo[v] + 1` to `hi[v]`, empty
+when `hi[v] <= lo[v]`.
+"""
 function _windows(op::_WindowSums)
     hi = Vector{Int}(undef, length(op.ends))
     lo = similar(hi)
@@ -133,11 +135,16 @@ function _windows(op::_WindowSums)
     end
     return (; lo, hi)
 end
-# The time before window `v`: before its start when given, else the end of
-# the window before it, so consecutive windows start after that end.
+@doc raw"""
+Return the time before window `v`: before its start when given, else the end
+`prev` of the window before it, so consecutive windows start after that end.
+"""
 _window_before(::Nothing, v, prev) = prev
 _window_before(starts, v, prev) = Int(starts[v]) - 1
 
+@doc raw"""
+Return the sums of `x` over the windows `lo`, `hi` along `op.dims`.
+"""
 function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractVector)
     _on_gpu(x) && return _device_window_sums(op, lo, hi, x)
     out = _zeros(x, eltype(x), length(hi))
@@ -180,6 +187,9 @@ function pullback!(grads, op::_WindowSums, ::Run, w)
     _window_sums_back!(x̄, op, w, grads.y)
     return nothing
 end
+@doc raw"""
+Add each window's cotangent in `ȳ` to `x̄` at every time the window covers.
+"""
 function _window_sums_back!(x̄::AbstractVector, op::_WindowSums, (; lo, hi), ȳ)
     _on_gpu(x̄) && return _device_window_sums_back!(x̄, op, lo, hi, ȳ)
     @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
@@ -214,7 +224,13 @@ end
 # time is one index that adds the cotangents of the windows it falls in, so
 # no index writes where another does. A vector is a matrix of one column.
 _device_ready(::_WindowSums) = true
+@doc raw"""
+Return the integers `v` copied into an array on the device of `like`.
+"""
 _device_ints(like, v) = copyto!(similar(like, Int, length(v)), v)
+@doc raw"""
+Return the window sums of `x` on its device, one kernel index per sum.
+"""
 function _device_window_sums(op::_WindowSums, lo, hi, x)
     V = length(hi)
     dims = op.dims == 1 ? (V, size(x, 2)) : (size(x, 1), V)
@@ -226,6 +242,10 @@ function _device_window_sums(op::_WindowSums, lo, hi, x)
     )
     return out
 end
+@doc raw"""
+Write into `out[i]` the sum of `x` over one window, with `along` true when
+time is the first dimension and `m` the rows of `out`.
+"""
 function _window_sum_at!(i, out, x, lo, hi, along, m)
     a, b = _split_index(i, m)
     acc = zero(eltype(out))
@@ -241,6 +261,9 @@ function _window_sum_at!(i, out, x, lo, hi, along, m)
     @inbounds out[i] = acc
     return nothing
 end
+@doc raw"""
+Add each window's cotangent to `x̄` on its device, one kernel index per time.
+"""
 function _device_window_sums_back!(x̄, op::_WindowSums, lo, hi, ȳ)
     lo, hi = _device_ints(x̄, lo), _device_ints(x̄, hi)
     each!(
@@ -249,6 +272,10 @@ function _device_window_sums_back!(x̄, op::_WindowSums, lo, hi, ȳ)
     )
     return x̄
 end
+@doc raw"""
+Add to `x̄[j]` the cotangents of every window its time falls in, with `along`
+as in `_window_sum_at!` and `m` the rows of `x̄`.
+"""
 function _window_sums_back_at!(j, x̄, ȳ, lo, hi, along, m)
     a, b = _split_index(j, m)
     t = along ? a : b
@@ -261,5 +288,7 @@ function _window_sums_back_at!(j, x̄, ȳ, lo, hi, along, m)
     @inbounds x̄[j] += acc
     return nothing
 end
-# Row and column of linear index `i` in a matrix of `m` rows.
+@doc raw"""
+Return the row and column of linear index `i` in a matrix of `m` rows.
+"""
 _split_index(i, m) = (rem(i - 1, m) + 1, div(i - 1, m) + 1)

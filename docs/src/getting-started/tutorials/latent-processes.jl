@@ -305,7 +305,7 @@ plot_tangents(
 # The timed model is an AR(2) process over 200 days.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("latent processes")
 
 # ## References

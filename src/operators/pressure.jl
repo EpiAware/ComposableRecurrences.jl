@@ -59,6 +59,10 @@ pressure(r::Recurrence, y; kwargs...) = _pressure(r, r, y; kwargs...)
 function pressure(n::NoAdjoint{<:Recurrence}, y; kwargs...)
     return _pressure(n.op, n, y; kwargs...)
 end
+@doc raw"""
+Check the arguments of `pressure` and compute it with `_Pressure`, taking
+the rule as `route` does.
+"""
 function _pressure(
         r::Recurrence, route, y; history = nothing, start::Integer = 1
     )
@@ -83,7 +87,9 @@ function _pressure(
     q = adjoint_call(_reroute(route, op), y, h, Int(start))
     return y isa AbstractVector ? vec(q) : q
 end
-# The recurrence whose kernel the pressure reads up to time `stop`.
+@doc raw"""
+Return the recurrence whose kernel the pressure reads up to time `stop`.
+"""
 _pressure_kernel(r::Recurrence, stop) = r
 
 # == _Pressure ==
@@ -100,6 +106,9 @@ function uses_adjoint(op::_Pressure, ::Run)
 end
 # `pressure` gives the rule a computed kernel's weights as a dense kernel,
 # with plain AD through the fill; on the computed kernel itself it is off.
+@doc raw"""
+Return whether `pressure` takes its rule for `kernel`.
+"""
 _pressure_rule(kernel) = true
 
 function _primal(op::_Pressure, y, h, τ0)
@@ -108,6 +117,10 @@ end
 function _run_forward(op::_Pressure, y, h, τ0)
     return _pressure_forward(op.r, y, h, τ0, Val(true))
 end
+@doc raw"""
+Return the pressure of the outputs `y` after the history `h` from time
+`τ0`, with what the reverse pass needs when `keep` is `Val(true)`.
+"""
 function _pressure_forward(r, y, h, τ0, keep::Val)
     S = _nstrata(h)
     L = _nlags(r.kernel)
@@ -118,7 +131,10 @@ function _pressure_forward(r, y, h, τ0, keep::Val)
 end
 
 # The buffer holds the history then the outputs, read as the run reads it.
-# The reverse pass keeps the buffer and each step's kernel convolutions `P`.
+@doc raw"""
+Return the pressure at every step, with the buffer and each step's kernel
+convolutions `P` for the reverse pass when `keep` is `Val(true)`.
+"""
 function _pressure_run(
         ::Type{Tp}, r, y, h, τ0, L, D, S, T, keep::Val
     ) where {Tp}
@@ -175,8 +191,10 @@ function pullback!(grads, op::_Pressure, ::Run, c)
     return nothing
 end
 
-# Step `t`'s pressure on every stratum, read as the run's step reads it,
-# and its kernel convolutions into `P` when the reverse pass keeps them.
+@doc raw"""
+Write step `t`'s pressure on every stratum, read as the run's step reads it,
+and its kernel convolutions into `P` when the reverse pass keeps them.
+"""
 @inline function _pressure_step!(
         t, out, P, coupling, g, p, q, H, τ0, L, D, S
     )
@@ -190,7 +208,9 @@ end
     return nothing
 end
 
-# The outputs into the buffer rows after the history, and back.
+@doc raw"""
+Write the outputs `y` into the buffer rows after the history.
+"""
 function _load_outputs!(H, y::AbstractVector, D)
     for t in eachindex(y)
         H[D + t, 1] = y[t]
@@ -203,6 +223,10 @@ function _load_outputs!(H, y::AbstractMatrix, D)
     end
     return H
 end
+@doc raw"""
+Add the cotangents of the buffer rows after the history to the outputs'
+cotangent `ȳ`.
+"""
 _gather_outputs!(::Nothing, H̄, D) = nothing
 function _gather_outputs!(ȳ::AbstractVector, H̄, D)
     for t in eachindex(ȳ)

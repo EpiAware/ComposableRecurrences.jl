@@ -3,7 +3,7 @@
 module ComposableRecurrencesEnzymeTestUtilsExt
 
 using ADTypes: AutoEnzyme
-using ComposableRecurrences: ComposableRecurrences, Run, _ad, _run_forward
+using ComposableRecurrences: ComposableRecurrences, _ad, _run_forward
 using Enzyme: Enzyme, Const, Active, Duplicated, MixedDuplicated
 using EnzymeTestUtils: test_reverse
 
@@ -23,7 +23,7 @@ _ad_ref(r, args...) = _ad(r[], args...)
 # active in a `Duplicated` `Ref`, whose shadow takes its cotangent. On Julia
 # 1.11 Enzyme drops the cotangent of a scalar field read from a `Ref`, so
 # that check runs from 1.12.
-function ComposableRecurrences.test_adjoint(::AutoEnzyme, op, ::Run, args...; kwargs...)
+function ComposableRecurrences.test_adjoint(::AutoEnzyme, op, args...; kwargs...)
     ret = _act(first(_run_forward(op, args...)))
     xs = map(x -> (x, _act(x)), args)
     opact = Enzyme.guess_activity(typeof(op), Enzyme.Reverse)
