@@ -1,30 +1,21 @@
 # [API overview](@id api-overview)
 
-Each part of the package has a short section here, with a link to the page that covers it in full.
-One small model shows how the parts fit together.
+This page defines each concept of the package once.
+Every other page uses these terms as defined here and links back to this page.
+Each entry names the types of its concept and links the page that covers it.
 
-Some public names are not exported, so `using ComposableRecurrences` does not bring them in.
-They are written here without the package prefix, and `using ComposableRecurrences: Depletion, Floor, Recent` loads them.
-Internal names, such as `ComposableRecurrences.State`, keep the prefix.
-The neural network package Lux also exports a `Recurrence`, so with both loaded write [`ComposableRecurrences.Recurrence`](@ref Recurrence).
+`using ComposableRecurrences` exports [`Recurrence`](@ref), [`Convolution`](@ref), [`TimeVarying`](@ref), [`PerStratum`](@ref) and [`Pairwise`](@ref).
+Every other public name is loaded by name, as in `using ComposableRecurrences: Depletion, Floor, Recent`, and is written here without the package prefix.
 
-## [How the parts fit together](@id overview-map)
+## [The concepts in one model](@id overview-example)
 
-[`Recurrence`](@ref) computes each value from its own past values, and [`Convolution`](@ref) weights the past values of an input series.
-Each is built from a kernel, and a recurrence also from a coupling, which mixes the strata, and modifiers, which change each step's value.
-A shape sets how these coefficients vary across strata and time, and an executor sets where a call's loops run.
-
-![How kernels, couplings, modifiers, shapes, operators, calls and executors fit together](../assets/api-map.svg)
-
-## [A worked example](@id overview-example)
-
-The example uses `gi`, `pop`, `K`, `seed` and `R` from the model of [Three towns, step by step](@ref tutorial-three-towns).
-They are a generation interval, each town's population, a gravity coupling, the seed infections and the reproduction number.
+The model is that of [Three towns, step by step](@ref tutorial-three-towns), which states its equations.
+`gi` is a generation interval, `pop` the population of each town, `K` a gravity coupling, `seed` the infections before day 1 and `R` the reproduction number.
 
 ```@setup api-overview
 using ComposableRecurrences
 include(
-    joinpath(pkgdir(ComposableRecurrences), "docs", "getting_started_model.jl")
+    pkgdir(ComposableRecurrences, "docs/helpers/getting_started_model.jl")
 )
 ```
 
@@ -40,53 +31,124 @@ reports = delay(infections; gain = 0.4, history = seed)
 size(reports)
 ```
 
-Each part of this model has its own section below.
+`renewal` and `delay` are operators, and the three towns are strata.
+`gi` and the vector of delay weights are kernels, `K` is a coupling and `Depletion(PerStratum(pop))` is a modifier.
+`PerStratum` is a shape, `R` and `0.4` are gains and `seed` is a history.
+The two lines that apply an operator are calls, and each returns a matrix of 3 strata by 75 steps.
 
-- `gi` is the kernel of the recurrence, and the vector of delays the kernel of the convolution.
-- `K` is the coupling, a matrix of weights between the three towns.
-- `Depletion(PerStratum(pop))` is a modifier, and `PerStratum` is a shape: one population per town.
-- `renewal(R; history = seed)` and `delay(infections; ...)` are calls, each returning a towns × days matrix.
+![How kernels, couplings, modifiers, shapes, operators, calls and executors fit together](../assets/api-map.svg)
 
-## [A step](@id overview-step)
+## [Operator](@id overview-operators)
 
-Both operators compute one step at a time; [A step](@ref explanation-step) gives the equations.
+An operator is an object built once from its coefficients and then called on data.
+A [`Recurrence`](@ref) computes each output from its own past outputs, as a renewal process does.
+A [`Convolution`](@ref) computes each output from the past values of an input series, as a reporting delay does.
+[Building an operator](@ref explanation-build) lists the keywords of each constructor.
 
-## [Operators](@id overview-operators)
+## [Step](@id overview-step)
 
-[Building an operator](@ref explanation-build) lists each operator's keywords.
+A step is one unit of model time, an integer ``t`` counted from 1.
+Both operators compute one output per stratum at each step.
+[A step](@ref explanation-step) gives the equations of both operators, and [Time units](@ref time-units) covers data and delays in units other than the step.
 
-## [Calls](@id overview-calls)
+## [Stratum](@id overview-stratum)
 
-[Calls](@ref explanation-calls) lists every call form, with what each returns.
+A stratum is one of ``S`` series that an operator computes side by side, such as a town or an age group.
+A series with strata is an ``S \times T`` matrix with a row for each stratum and a column for each step, and a single series is a vector.
+[Data shapes](@ref explanation-data-shapes) gives the shape each input takes.
 
-## [Shapes](@id overview-shapes)
+## [Kernel](@id overview-kernel)
 
-[Slots and shapes](@ref explanation-slots) says which wrapper each coefficient takes, and [Data shapes](@ref explanation-data-shapes) gives the shapes of the gain and `add`.
+A kernel is a vector of weights ``k_l`` on lags, where lag ``l`` is the value ``l`` steps before the current one.
+A generation interval is the kernel of a renewal process, and a reporting delay the kernel of a convolution.
+The kernel of a recurrence starts at lag 1 and that of a convolution at lag 0, as [A recurrence is a convolution of its own outputs](@ref explanation-lag-origin) explains.
 
-## [Delay distributions](@id overview-delays)
+## [Delay distribution](@id overview-delays)
 
-[Delay distributions as kernels](@ref explanation-delays) shows how a distribution becomes a kernel.
+A delay distribution is a probability distribution of a delay, passed in place of the kernel weights with the number of lags.
+The operator takes the probability of each whole lag as the kernel.
+[Delay distributions as kernels](@ref explanation-delays) gives the calculation and the packages to load.
 
-## [Couplings](@id overview-couplings)
+## [History](@id overview-history)
 
-[Where the coupling acts](@ref explanation-coupling) lists the coupling types and where a per-stratum coefficient belongs.
+The history is the series before the first step of a call, oldest first.
+A recurrence reads its own earlier outputs from the history, and a convolution its earlier inputs.
+[History and state](@ref explanation-history-state) covers what a history must hold, and [Seeding](@ref explanation-seeding) how to build one that starts an outbreak.
 
-## [Modifiers](@id overview-modifiers)
+## [Gain and add](@id overview-gain)
 
-[Built-in modifiers](@ref explanation-builtin-modifiers) lists each modifier, and [Order](@ref explanation-modifier-order) says why their order matters.
+The gain ``\gamma_t`` multiplies the weighted sum of a step, as the reproduction number does in a renewal process.
+The `add` input ``a_t`` is added after the gain, as imported infections are.
+Both are data passed to a call, not coefficients held by the operator.
 
-## [Depletion forms](@id overview-variants)
+## [Coupling](@id overview-couplings)
 
-[Depletion forms](@ref explanation-depletion-forms) lists how a pool can give up a step's demand.
+A coupling is an ``S \times S`` matrix ``K`` that mixes the strata within a step of a recurrence, after the kernel and before the gain.
+Entry ``K_{ij}`` is the weight of the sending stratum ``j`` in the receiving stratum ``i``, and the default `I` applies no mixing.
+[`Batched(K)`](@ref ComposableRecurrences.Batched) applies one such matrix within each [batch of strata](@ref explanation-batches).
+[Where the coupling acts](@ref explanation-coupling) lists the coupling types and states which stratum a per-stratum coefficient belongs to.
 
-## [Time-series processes](@id overview-time-series)
+## [Modifier](@id overview-modifiers)
 
-[Time-series processes](@ref explanation-time-series) writes random walks, autoregressions and moving averages as operators.
+A modifier is a map applied to the value of each step of a recurrence, after the gain and `add`.
+A modifier can hold state that it carries from one step to the next.
+The built-in modifiers are:
 
-## [Executors](@id overview-executors)
+- [`Depletion`](@ref ComposableRecurrences.Depletion), which draws each value from a finite pool such as the susceptible population;
+- [`Redistribute`](@ref ComposableRecurrences.Redistribute), which moves a share of the value of each stratum to other strata;
+- [`Allocate`](@ref ComposableRecurrences.Allocate), which rescales groups of strata to given totals;
+- [`Transform`](@ref ComposableRecurrences.Transform), which applies a function such as an addition or a cap.
 
-[Executors](@ref executors) says how to choose where loops run, and [Adjoints and backends](@ref adjoints-backends) how gradients are computed.
+Modifiers act in the order given, and [Order](@ref explanation-modifier-order) gives a case where two orders differ.
+[Built-in modifiers](@ref explanation-builtin-modifiers) describes each one.
 
-## [Writing your own](@id overview-own)
+## [Pool and depletion form](@id overview-variants)
 
-[Writing new types](@ref extending) shows how to add a coupling, modifier or depletion form.
+A pool is a quantity that a `Depletion` carries from step to step, such as the number of susceptible people.
+A depletion form is the rule by which a pool gives up the value that a step asks of it.
+The forms are [`Hazard`](@ref ComposableRecurrences.Hazard), the default, [`Floor`](@ref ComposableRecurrences.Floor) and [`Truncate`](@ref ComposableRecurrences.Truncate).
+[Depletion forms](@ref explanation-depletion-forms) gives the equation of each.
+
+## [Shape](@id overview-shapes)
+
+A coefficient is a number held by an operator: a kernel weight, a coupling weight or a parameter of a modifier.
+The shape of a coefficient is how it varies across strata and steps.
+A plain array is shared by every stratum and step.
+[`PerStratum`](@ref) gives each stratum its own value, [`Pairwise`](@ref) each pair of strata and [`TimeVarying`](@ref) each step.
+[`Gather`](@ref ComposableRecurrences.Gather) reads one value for each group of strata, as [Parameters shared across strata](@ref explanation-shared-parameters) describes.
+A parameter of your own is a subtype of [`AbstractParameter`](@ref ComposableRecurrences.AbstractParameter), as [A parameter of your own](@ref extending-own-param) shows.
+[Slots and shapes](@ref explanation-slots) states which wrapper each coefficient takes.
+
+## [Call](@id overview-calls)
+
+A call applies an operator from step `start` to step `stop` and returns its outputs.
+The `record` keyword adds to what a call returns:
+
+- [`Resume()`](@ref ComposableRecurrences.Resume) adds the state from which a later call continues the run;
+- [`Pressure()`](@ref ComposableRecurrences.Pressure) adds the pressure, the coupled weighted sum of each step before the gain;
+- [`Trace()`](@ref ComposableRecurrences.Trace) adds what each modifier recorded.
+
+[`select(state, strata)`](@ref ComposableRecurrences.select) reorders, repeats or drops the strata of a state before the next call.
+[Calls](@ref explanation-calls) lists every call form with what it returns.
+
+## [Time-series process](@id overview-time-series)
+
+A random walk and an autoregression are recurrences with innovations as the `add` input, and a moving average is a convolution of innovations.
+[Time-series processes](@ref explanation-time-series) writes each as an operator.
+
+## [Executor](@id overview-executors)
+
+An executor sets where the loops of a call run.
+[`Serial`](@ref ComposableRecurrences.Serial) is the default, [`Threaded`](@ref ComposableRecurrences.Threaded) splits loops across CPU threads and [`Parallel`](@ref ComposableRecurrences.Parallel) runs them as kernels on a device such as a GPU.
+[Executors](@ref executors) states when each applies.
+
+## [Rule](@id overview-rule)
+
+A rule is a reverse pass written for an operator, which an automatic differentiation backend runs in place of differentiating the loop of the operator.
+Every call is differentiable with or without its rule.
+[Rules and plain AD](@ref adjoint-routing) states when a call takes its rule.
+
+## [New types](@id overview-own)
+
+A new coupling, modifier or depletion form is a type with one or two methods.
+[Writing new types](@ref extending) gives a worked example of each.

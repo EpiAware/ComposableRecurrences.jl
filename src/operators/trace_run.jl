@@ -11,7 +11,7 @@ struct _WithTrace{O <: AbstractOperator, P} <: AbstractOperator
     op::O
     sel::P
 end
-# The whole trace, as `forward` records it.
+# The whole trace, with every part selected.
 _WithTrace(op) = _WithTrace(op, _all_parts(Val(_nmodifiers(op))))
 _nmodifiers(r::Recurrence) = length(r.modifiers)
 _nmodifiers(w::_WithState) = _nmodifiers(w.r)
@@ -20,13 +20,15 @@ _nmodifiers(w::_WithState) = _nmodifiers(w.r)
 uses_adjoint(w::_WithTrace, ::Run) = uses_adjoint(w.op, Run())
 _type_adjoint(w::_WithTrace) = _type_adjoint(w.op)
 _device_ready(w::_WithTrace) = _device_ready(w.op)
+_plain_what(w::_WithTrace) = _plain_what(w.op)
+_plain_whys(w::_WithTrace) = _plain_whys(w.op)
+_device_whys(w::_WithTrace) = _device_whys(w.op)
 
 function _run_forward(w::_WithTrace, gain, add, h, s0, τ0, stop)
     y, cache = _run_forward(w.op, gain, add, h, s0, τ0, stop, Val(:traced))
     return (y, _traces(_traced_recurrence(w.op), cache, w.sel)), cache
 end
-# The modifiers are read from the operator, not the cache: plain reverse AD
-# on Julia 1.11 can lose a scalar field's cotangent read back from the cache.
+# The modifiers are read from the operator, not the cache.
 _traced_recurrence(r::Recurrence) = r
 _traced_recurrence(w::_WithState) = w.r
 # On host arrays a call writes each modifier's trace in its step
@@ -44,7 +46,7 @@ function _traced_primal(w::_WithState, gain, add, h, s0, τ0, stop, picks)
     Y, H, states, tr = _recur(
         w.r, gain, add, h, s0, τ0, stop, Val(:trace); picks
     )
-    return (Y, _state(Y, H, states, h, τ0)), tr
+    return (Y, _state(w.r, Y, H, states, h, τ0)), tr
 end
 
 # == Trace sinks ==
@@ -134,7 +136,8 @@ end
 
 # Only the parts a selection names are built; the others are empty.
 function _traces(r, c, sel)
-    (; H, rec, D, S, T, τ0) = c
+    (; rec, D, S, T, τ0) = c
+    H = _cache_buffer(c)
     ms = _bind(r.modifiers, H, nothing, D - τ0 + 1)
     modifiers = _traces(ms, rec, c.states, sel.modifiers, H, D, S, T, τ0)
     pressure = _pressure_trace(sel.pressure, r, c)
@@ -202,38 +205,51 @@ _outputs_at(rec::Tuple, H, D, t) = view(first(rec).V, :, t)
 # == Reverse pass ==
 
 # A modifier's records with its trace cotangent `T̄` and the buffers for the
-# cotangents its trace sends to the step's inputs. `live` is false for an
+# cotangents its trace sends to the step's inputs. `F` is the state after
+# the last step, which no later step records. `live` is false for an
 # all-zero `T̄`, as a loss that reads another modifier's trace gives.
-const _TracedRecord = NamedTuple{(:V, :S, :A, :T̄, :V̄, :S̄, :live)}
-_traced_records(rec, ::Nothing, S) = rec
-function _traced_records(rec, T̄s::Tuple, S)
-    return map((R, T̄) -> _traced_record(R, T̄, S), rec, T̄s)
+const _TracedRecord = NamedTuple{(:V, :S, :A, :T̄, :V̄, :S̄, :F, :live)}
+_traced_records(rec, ::Nothing, finals, S) = rec
+function _traced_records(rec, T̄s::Tuple, finals, S)
+    return map((R, T̄, F) -> _traced_record(R, T̄, F, S), rec, T̄s, finals)
 end
-_traced_record(R, ::Nothing, S) = R
-function _traced_record(R, T̄, S)
+_traced_record(R, ::Nothing, F, S) = R
+function _traced_record(R, T̄, F, S)
     return (;
         R..., T̄, V̄ = _zeros(R.V, eltype(R.V), S),
-        S̄ = zero(_states_at(R.S, 1)), live = !iszero(T̄),
+        S̄ = zero(_states_at(R.S, 1)), F, live = !iszero(T̄),
     )
+end
+# The state after step `t`: the next step's recorded state, or the final
+# one. A step's value after it is the next modifier's record (`_output_at`).
+Base.@propagate_inbounds function _state_after(R, k, t)
+    return t < size(R.V, 2) ? _state_at(R.S, k, t + 1) : R.F[k]
 end
 
 # `_trace_out` adds the trace's share of the step's output cotangents and
 # returns its share of the inputs', which `_trace_in` adds after the pullback.
-_trace_out(R, m, m̄, v̄, s̄, v, s, τ, t, k) = v̄, s̄, nothing, nothing
+# `rest` and `y` give the step's value after it; only a traced record reads
+# them.
+function _trace_out(R, m, m̄, v̄, s̄, v, s, τ, t, k, rest, y)
+    return v̄, s̄, nothing, nothing
+end
 function _trace_out(R::_TracedRecord, m, args...)
     return _trace_out(Val(isstateless(m)), R, m, args...)
 end
 # A modifier whose state never changes has no trace, so no cotangent.
-function _trace_out(::Val{true}, R, m, m̄, v̄, s̄, v, s, τ, t, k)
+function _trace_out(::Val{true}, R, m, m̄, v̄, s̄, v, s, τ, t, k, rest, y)
     return v̄, s̄, nothing, nothing
 end
 # At stratum `k`, from its entries of the trace's cotangent.
-@inline function _trace_out(::Val{false}, R, m, m̄, v̄, s̄, v, s, τ, t, k)
+@inline function _trace_out(
+        ::Val{false}, R, m, m̄, v̄, s̄, v, s, τ, t, k, rest, y
+    )
     z = zero(v̄)
     R.live || return v̄ + z, s̄ + z, z, z
     S = length(R.V̄)
     r̄ = _gather(view(R.T̄, :, t), Val(ntrace(m, 1)), S, k)
-    a, b, c, d = @inline _unit_trace_back(m̄, m, r̄, v, s, τ, k)
+    v′, s′ = _output_at(rest, y, t, k), _state_after(R, k, t)
+    a, b, c, d = @inline _unit_trace_back(m̄, m, r̄, v, s, v′, s′, τ, k)
     return v̄ + c, s̄ + d, z + a, z + b
 end
 _trace_in(::Nothing, x̄) = x̄
@@ -242,12 +258,19 @@ _trace_in(a, x̄) = x̄ + a
 # The same for a vector-level step, with the inputs' share in the record's
 # buffers. A trace that is the state after the step (`_trace_is_state`) is
 # added into `s̄` alone.
-_trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t) = nothing
+_trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t, rest, y) = nothing
 _trace_is_state(m) = _whole_step(m) && !_has_whole_trace(m)
-function _trace_out!(R::_TracedRecord, m, m̄, v̄, s̄, v, s, τ, t)
+function _trace_out!(R::_TracedRecord, m, m̄, v̄, s̄, v, s, τ, t, rest, y)
     (isstateless(m) || !R.live) && return nothing
     _trace_is_state(m) && return _add_trace_column!(s̄, R.T̄, t)
-    _trace_back!(R, m, m̄, v̄, s̄, view(R.T̄, :, t), v, s, τ)
+    r̄, v′ = view(R.T̄, :, t), _output_at(rest, y, t, :)
+    # The final state on its own, so each call sees one type.
+    if t < size(R.V, 2)
+        s′ = _states_at(R.S, t + 1)
+        _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ)
+    else
+        _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, R.F, τ)
+    end
     return nothing
 end
 # An `Allocate` with imports records its state, then the imports. While a
@@ -255,7 +278,7 @@ end
 # cotangent, as a state trace does, and its buffers stay zero for
 # `_trace_in!`.
 function _trace_out!(
-        R::_TracedRecord, m::_TracedImports, m̄, v̄, s̄, v, s, τ, t
+        R::_TracedRecord, m::_TracedImports, m̄, v̄, s̄, v, s, τ, t, rest, y
     )
     R.live || return nothing
     n, col = length(s̄), view(R.T̄, :, t)
@@ -265,7 +288,7 @@ function _trace_out!(
         R.S̄ .= zero(eltype(R.S̄))
         return nothing
     end
-    _trace_back!(R, m, m̄, v̄, s̄, col, v, s, τ, _column(R.A, t))
+    _trace_back!(R, m, m̄, v̄, s̄, col, v, s, nothing, nothing, τ, _column(R.A, t))
     return nothing
 end
 _trace_in!(R, m, v̄, s̄) = nothing
@@ -295,8 +318,9 @@ end
 # cotangents. Those that share a parameter add into stacked copies of its
 # cotangent, as their step pullbacks do. `after` is the state after the step
 # where the run kept it (`_keeps_after`), so a whole-step pullback need not
-# compute it again.
-function _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, τ, after = nothing)
+# compute it again. `v′` and `s′` are the step's outputs from the records,
+# which a stratum's or group's pullback reads.
+function _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ, after = nothing)
     R.V̄ .= zero(eltype(R.V̄))
     R.S̄ .= zero(eltype(R.S̄))
     if _whole_step(m)
@@ -311,19 +335,22 @@ function _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, τ, after = nothing)
     accs = _accumulators(Serial(), v, G, G, _param_slots(m̄, m))
     R̄ = (; V̄ = R.V̄, S̄ = R.S̄)
     _reduce_blocks!(
-        _trace_back_blocks!, accs, G, R̄, v̄, s̄, r̄, v, s, τ, m, B, G
+        _trace_back_blocks!, accs, G, R̄, v̄, s̄, r̄, v, s, v′, s′, τ, m, B, G
     )
     _reduce!(accs)
     return nothing
 end
-function _trace_back_blocks!(gs, acc, R̄, v̄, s̄, r̄, v, s, τ, m, B, G)
+function _trace_back_blocks!(
+        gs, acc, R̄, v̄, s̄, r̄, v, s, v′, s′, τ, m, B, G
+    )
     m̄ = _unown(acc)
     nv, ns = _trace_shape(B)
     V, Σ = Val(nv), Val(ns)
     for g in gs
         r̄g = _gather(r̄, Val(ntrace(m, nv)), G, g)
         a, b, c, d = @inline _unit_trace_back(
-            m̄, m, r̄g, _unit_of(B, v, V, G, g), _unit_of(B, s, Σ, G, g), τ, g
+            m̄, m, r̄g, _unit_of(B, v, V, G, g), _unit_of(B, s, Σ, G, g),
+            _unit_of(B, v′, V, G, g), _unit_of(B, s′, Σ, G, g), τ, g
         )
         _add_unit!(B, R̄.V̄, a, V, G, g)
         _add_unit!(B, R̄.S̄, b, Σ, G, g)

@@ -211,11 +211,13 @@ end
 
 # The cotangents `(v̄, s̄, v̄′, s̄′)` the trace's cotangent `r̄`, a tuple, adds
 # to those of the step's inputs and outputs, with the parameters' added
-# into the mirror `m̄`. The step runs again for its outputs.
-Base.@propagate_inbounds function _unit_trace_back(m̄, m, r̄, v, s, t, k)
+# into the mirror `m̄`. The step's outputs `v′` and `s′` come from the run's
+# records, so the step does not run again.
+Base.@propagate_inbounds function _unit_trace_back(
+        m̄, m, r̄, v, s, v′, s′, t, k
+    )
     _has_trace(m) || _no_method(m, :trace)
     θ = _theta(m, k, t)
-    v′, s′ = @inline step(_in_step(m), θ, v, s)
     v̄, s̄, v̄′, s̄′, θ̄ = _trace_grads(m, θ, v, s, v′, s′, r̄, _active(m̄, m))
     _add_theta!(m̄, m, θ̄, k, t)
     return v̄, s̄, v̄′, s̄′

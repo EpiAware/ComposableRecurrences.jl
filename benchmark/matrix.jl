@@ -7,7 +7,8 @@
 #   julia --project=benchmark benchmark/matrix.jl [options]
 #
 # Options:
-#   --tier=ci|realistic|large|lag1   size tier (default realistic)
+#   --tier=NAME                 size tier, a key of `MatrixCases.TIERS`
+#                               (default realistic)
 #   --targets=a,b               targets (default: primal and the gradients)
 #   --cases=a,b                 cases (default: every case in the tier)
 #   --out=DIR                   result directory (default matrix-results)
@@ -40,7 +41,7 @@ import Pkg
 using Printf: @printf
 using Statistics: median
 
-using ADFixtures: MatrixCases
+using ADFixtures: ADFixtures, MatrixCases
 
 # Gradient targets: name => (module to import, backend expression).
 const GRADIENTS = Dict(
@@ -81,9 +82,9 @@ const REACTANT_PROJECT = normpath(joinpath(@__DIR__, "..", "test", "reactant"))
 # Targets not run yet, with what they wait for. CPU threaded runs are not
 # listed: every target runs under `Threaded()` with `--executor=threaded`.
 const PENDING_TARGETS = [
-    ("KA CPU primal", "a `--executor=device` option for `Device`"),
-    ("CUDA primal", "GPU array path (#14)"),
-    ("CUDA gradient", "GPU array path and rules (#14)"),
+    ("KA CPU primal", "a `--executor=device` option for `Parallel`"),
+    ("CUDA primal", "GPU array path"),
+    ("CUDA gradient", "GPU array path and rules"),
     ("Reactant GPU primal", "a GPU runner"),
     ("Reactant GPU gradient", "a GPU runner"),
 ]
@@ -306,6 +307,8 @@ function run_cells(io, opts, target, label, backend, rules)
                     "load" => loadavg(),
                 )
                 f, θ = MatrixCases.build(c, z, arm)
+                # Refuses a function behind the tests' dynamic call.
+                f = ADFixtures.direct_call(f)
                 row["nparams"] = length(θ)
                 reason = opts["executor"] != "serial" && arm != "rule" ?
                     "the executor applies to the rule arm only" :

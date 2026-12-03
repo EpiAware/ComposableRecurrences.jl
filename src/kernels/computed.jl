@@ -8,7 +8,7 @@ const _ComputedConvolution = Convolution{<:_ComputedKernel}
 uses_adjoint(c::_ComputedConvolution, ::Run) = _derived_local(c.kernel)
 # Its weights fill and pull back on a device (see `walk.jl`), and the dense
 # kernel of them convolves there, so a call on device arrays takes the rule.
-_device_ready(::Convolution{<:_ComputedKernel, <:Union{Direct, Auto}}) = true
+_device_ready(::Convolution{<:_ComputedKernel, Direct}) = true
 
 # On another executor the dense kernel of the same weights is used.
 function _convolve!(ex, Y, c::_ComputedKernel, X, m, start)
@@ -340,12 +340,14 @@ end
 function _recur(
         r::Recurrence{<:_ComputedKernel}, gain, add, h, s0, τ0, stop,
         cache::Val;
-        picks = nothing
+        picks = nothing, share = Val(false)
     )
     n = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
     K, sc = _fill_kernel(r.kernel, 1, n, n, cache)
     rk = _with_kernel(r, K)
-    Y, H, states, inner = _recur(rk, gain, add, h, s0, τ0, stop, cache; picks)
+    Y, H, states, inner = _recur(
+        rk, gain, add, h, s0, τ0, stop, cache; picks, share
+    )
     return Y, H, states, _with_computed(inner, r.kernel, n, sc)
 end
 # A plain call keeps nothing: the weights are filled in blocks and the run

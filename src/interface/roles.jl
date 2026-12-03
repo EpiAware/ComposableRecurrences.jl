@@ -15,8 +15,7 @@ with ``f_{\mathrm{op}}`` the maths of the operator, a [`Recurrence`](@ref)
 or a [`Convolution`](@ref); `cache` holds what the reverse pass needs, such
 as the [`ComposableRecurrences.State`](@ref).
 It is the role an operator is asked about, as in
-`uses_adjoint(op, Run())`, `PieceInterface` with `role = Run()` and
-`test_adjoint(backend, op, Run(), args...)`.
+`uses_adjoint(op, Run())` and `PieceInterface` with `role = Run()`.
 
 # Examples
 ```jldoctest
@@ -202,8 +201,8 @@ y = f_{\mathrm{op}}(u),
 
 with ``f_{\mathrm{op}}`` the operator's own maths, and `cache` holds what
 the reverse pass needs.
-Couplings, modifiers and depletion forms write their outputs in place
-through [`ComposableRecurrences.forward!`](@ref) instead.
+Couplings and whole-step modifiers write their outputs in place through
+[`ComposableRecurrences.forward!`](@ref) instead.
 
 # Arguments
 - `op`: the operator.
@@ -257,7 +256,7 @@ defines [`ComposableRecurrences.step`](@ref) instead, and has no method
 here.
 
 # Arguments
-- `x`: the coupling, modifier or depletion form.
+- `x`: the coupling or whole-step modifier.
 - `role`: `Step()`, `Init()`, `Pressure()` or `Trace()`.
 - `args`: the role's arguments.
 
@@ -324,7 +323,7 @@ A modifier written as a pure [`ComposableRecurrences.step`](@ref) needs no
 # Arguments
 - `grads`: the cotangents, `(; piece, ...)`, with `piece` the mirror of
   `x`'s parameters.
-- `x`: the operator, coupling, modifier or depletion form.
+- `x`: the operator, coupling or whole-step modifier.
 - `role`: the role.
 - `args`: the primal arguments `forward!` was given.
 
@@ -360,8 +359,8 @@ tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as
 `θ`.
 `y` is the map's value there, from the forward pass.
 `grads` holds no cotangents for this role.
-The operators look for the method with `Float64` arguments, so it should
-accept any `Real` arguments.
+The operators look for the method at the types of the arguments they pass,
+so it should accept any `Real` arguments.
 Without one the partials come from a local forward-mode derivative.
 The package's rules for `min` and `max` give the first argument the
 cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention,
@@ -404,12 +403,6 @@ pullback!(grads, f, ::Local, y, xs...) = nothing
 function _has_local(f::F, xs::X) where {F, X <: Tuple}
     Y = Core.Compiler.return_type(f, X)
     return _is_rule(Core.Compiler.return_type(pullback!, _local_sig(F, Y, X)))
-end
-# The same check from a map's type and argument count, with `Float64`
-# arguments, for a type that holds the map.
-function _has_local_type(::Type{F}, ::Val{N}) where {F, N}
-    sig = _local_sig(F, Float64, NTuple{N, Float64})
-    return _is_rule(Core.Compiler.return_type(pullback!, sig))
 end
 _is_rule(R) = R !== Union{} && !(Nothing <: R)
 # The signature as a constant, so the check folds without building the type
@@ -1023,28 +1016,37 @@ _typed_method(f, sig) = !hasmethod(f, sig) && !isempty(methods(f, sig))
 # their write-back. Generated as straight-line indexing, which AD backends
 # differentiate more cheaply than a closure or a recursion over the tuple.
 @generated function _gather(x, ::Val{n}, G, g) where {n}
-    return Expr(:tuple, (:(x[$(i - 1) * G + g]) for i in 1:n)...)
+    vals = Expr(:tuple, (:(x[$(i - 1) * G + g]) for i in 1:n)...)
+    return :(Base.@_propagate_inbounds_meta; $vals)
 end
 @generated function _scatter!(x, xs::Tuple, G, g)
     body = (:(x[$(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
-    return Expr(:block, body..., :(return x))
+    return Expr(
+        :block, :(Base.@_propagate_inbounds_meta), body..., :(return x)
+    )
 end
 # The same along column `t` of a strata × time matrix, and along row `r` of
 # a time × strata one, indexed in place: a view would not reach a device
 # kernel's arrays on every backend.
 @generated function _gather_column(x, t, ::Val{n}, G, g) where {n}
-    return Expr(:tuple, (:(x[$(i - 1) * G + g, t]) for i in 1:n)...)
+    vals = Expr(:tuple, (:(x[$(i - 1) * G + g, t]) for i in 1:n)...)
+    return :(Base.@_propagate_inbounds_meta; $vals)
 end
 @generated function _scatter_column!(x, t, xs::Tuple, G, g)
     body = (:(x[$(i - 1) * G + g, t] = xs[$i]) for i in 1:fieldcount(xs))
-    return Expr(:block, body..., :(return x))
+    return Expr(
+        :block, :(Base.@_propagate_inbounds_meta), body..., :(return x)
+    )
 end
 @generated function _gather_row(x, r, ::Val{n}, G, g) where {n}
-    return Expr(:tuple, (:(x[r, $(i - 1) * G + g]) for i in 1:n)...)
+    vals = Expr(:tuple, (:(x[r, $(i - 1) * G + g]) for i in 1:n)...)
+    return :(Base.@_propagate_inbounds_meta; $vals)
 end
 @generated function _scatter_row!(x, r, xs::Tuple, G, g)
     body = (:(x[r, $(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
-    return Expr(:block, body..., :(return x))
+    return Expr(
+        :block, :(Base.@_propagate_inbounds_meta), body..., :(return x)
+    )
 end
 
 # A blockwise modifier's step on group `g`, on the tuples of its values and

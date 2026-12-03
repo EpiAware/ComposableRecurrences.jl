@@ -1,12 +1,11 @@
-# == Methods: Direct, FFTMethod and Auto ==
+# == Methods: Direct and FFTMethod ==
 
 @doc raw"""
 The method a [`Convolution`](@ref) uses to compute its lag sum
 ```math
 \sum_{l=0}^{L-1} k_{i,l}\, x_{t-l,i}.
 ```
-The methods are [`ComposableRecurrences.Auto`](@ref) (the default),
-[`ComposableRecurrences.Direct`](@ref) and
+The methods are [`ComposableRecurrences.Direct`](@ref) (the default) and
 [`ComposableRecurrences.FFTMethod`](@ref).
 
 # Examples
@@ -27,7 +26,7 @@ The lag sum of a [`Convolution`](@ref) taken term by term,
 \sum_{l=0}^{L-1} k_{i,l}(t)\, x_{t-l,i},
 ```
 at ``O(T L)`` cost for ``T`` outputs and ``L`` lags.
-It takes every kernel and number type.
+It is the default method, and takes every kernel and number type.
 
 # Examples
 ```jldoctest
@@ -59,9 +58,9 @@ Lags from ``n`` on reach no input and are dropped first.
 A block of the whole series is one transform.
 For a series much longer than the kernel the cost is ``O(n \log L)``
 rather than ``O(T L)``.
-It is faster than the direct method from about 300 lags and 1000 outputs,
-the sizes from which [`ComposableRecurrences.Auto`](@ref) takes it; time
-both on the sizes of a model before choosing it.
+It runs only when asked for with `method = FFTMethod()`.
+It is faster than the direct method from about 300 lags and 1000 outputs;
+time both on the sizes of a model before choosing it.
 The reverse pass uses the same transforms.
 
 It runs once the weak dependency of the
@@ -108,48 +107,6 @@ true
 """
 struct FFTMethod <: ConvolutionMethod end
 
-@doc raw"""
-The default method of a [`Convolution`](@ref).
-A call with a fixed kernel (a vector or [`PerStratum`](@ref)) of ``L`` lags,
-``T`` outputs and `Float64` arrays on the CPU, once the weak dependency of
-the [FFT extension](@ref extension-fftw) is loaded, takes
-```math
-\begin{cases}
-\texttt{FFTMethod()} & L \ge 300 \text{ and } T \ge 1000, \\
-\texttt{Direct()} & \text{otherwise}.
-\end{cases}
-```
-Any other call takes [`ComposableRecurrences.Direct`](@ref).
-From these sizes the transform is faster than the direct method on typical
-series, forward and in reverse mode: by 1.02 to 1.14 times at 300 lags and
-1000 outputs, and 1.5 to 2.1 times at 500 lags and 2000 outputs.
-Below them the direct method is faster, up to 2 times.
-So most models take the direct method, and `Float32` models never take the
-transform.
-The kernel, eltype, arrays and loaded packages are resolved by dispatch,
-and the sizes by two integer comparisons per call.
-
-Its accuracy, and its cost on a series spanning many orders of magnitude,
-are those of [`ComposableRecurrences.FFTMethod`](@ref).
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-k, x = [0.5, 0.5], [1.0, 2.0, 4.0]
-Convolution(k)(x) == Convolution(k; method = ComposableRecurrences.Direct())(x)
-
-# output
-
-true
-```
-"""
-struct Auto <: ConvolutionMethod end
-
-# The sizes from which `Auto()` takes the transform.
-const _AUTO_MIN_LAGS = 300
-const _AUTO_MIN_TIMES = 1000
-_auto_fft(L, T) = L >= _AUTO_MIN_LAGS && T >= _AUTO_MIN_TIMES
-
 # == Convolution: type and construction ==
 
 @doc raw"""
@@ -174,24 +131,15 @@ non-finite input reaches every output its lags feed; the transform of
 [`ComposableRecurrences.contributions`](@ref) returns the terms of the sum
 over ``l`` before it is taken.
 
-A vector kernel is shared by every stratum, a [`PerStratum`](@ref) kernel is
-`S × L`, and a [`TimeVarying`](@ref) kernel is `L × T` or
-`TimeVarying(PerStratum(G))` with `G` `S × L × T`, all lag 0 first.
-A `TimeVarying` kernel's indexing sets which time its column belongs to:
-with [`ComposableRecurrences.Secondary`](@ref) (the default) column ``t``
-weights the inputs reaching output ``t``, as above; with
-[`ComposableRecurrences.Primary`](@ref) column ``\tau`` is the delay pmf of
-the input at time ``\tau``, which spreads forward through it, so the weight
-is ``k_{i,l}(t - l)`` and input mass is conserved up to the window's end.
-
-To weight lags from 1, as a renewal's infection pressure does, give the
-kernel's lags: `Convolution(g; lags = 1:length(g))` recomputes
-``\sum_{l=1}^{L} g_l\, y_{t-l}`` from the outputs ``y`` of a
-[`Recurrence`](@ref) with kernel ``g``.
-It is the kernel with zeros on the lags before the first, so its transpose
-and its [`ComposableRecurrences.contributions`](@ref) count lags from 0.
-A sum that reads the inputs forward from each time is the transpose
-`c'`, which [`transpose`](@ref Base.transpose(::Convolution)) sets out.
+A [`TimeVarying`](@ref) kernel reads its columns as its
+[`ComposableRecurrences.Primary`](@ref) or
+[`ComposableRecurrences.Secondary`](@ref) indexing sets.
+With `lags = 1:length(g)` the weights sit on lags from 1, so that the
+convolution of the outputs ``y`` of a [`Recurrence`](@ref) with kernel ``g``
+is ``\sum_{l=1}^{L} g_l\, y_{t-l}``.
+It is the kernel with zeros on the lags before the first, so its
+[`transpose`](@ref Base.transpose(::Convolution)) and its
+[`ComposableRecurrences.contributions`](@ref) count lags from 0.
 
 Called as `c(x; gain = 1, add, history = nothing, start = 1, stop)`, the
 call covers the absolute times `start:stop`:
@@ -225,8 +173,7 @@ The output has the layout of `x` and length `stop - start + 1`.
 
 # Keyword Arguments
 - `method`: how the lag sum is computed,
-  [`ComposableRecurrences.Auto`](@ref) (the default),
-  [`ComposableRecurrences.Direct`](@ref) or
+  [`ComposableRecurrences.Direct`](@ref) (the default) or
   [`ComposableRecurrences.FFTMethod`](@ref).
 - `lags`: for a kernel of delays, the number of lags from lag 0; for an
   array of weights, the range of lags they sit on, such as
@@ -258,7 +205,7 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     function Convolution(
-            kernel::K; method = Auto(), lags = nothing, width = 1
+            kernel::K; method = Direct(), lags = nothing, width = 1
         ) where {K}
         lags isa AbstractUnitRange &&
             return Convolution(_on_lags(kernel, lags); method)
@@ -275,7 +222,7 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
         )
         _is_method(method) || throw(
             ArgumentError(
-                "method must be Auto(), Direct() or FFTMethod(); " *
+                "method must be Direct() or FFTMethod(); " *
                     "got $(repr(method))"
             )
         )
@@ -406,7 +353,7 @@ end
 function _run_forward(c::Convolution, x, gain, add, history, start, stop)
     kernel = c.kernel
     Tp, S, m, stop = _check_conv(kernel, x, gain, add, history, start, stop)
-    fft = _fft_path(_method(c), kernel, Tp, x, stop - start + 1)
+    fft = _fft_path(_method(c), kernel, Tp, x)
     if !fft && _in_layout(Tp, kernel, x, history, start)
         Y, xr, r = _layout_sums(Tp, kernel, x, stop)
         # Unscaled, the output is `Y` itself: the reverse pass reads `Y`
@@ -426,7 +373,7 @@ end
 function _primal(c::Convolution, x, gain, add, history, start, stop)
     kernel = c.kernel
     Tp, S, m, stop = _check_conv(kernel, x, gain, add, history, start, stop)
-    if _fft_path(_method(c), kernel, Tp, x, stop - start + 1)
+    if _fft_path(_method(c), kernel, Tp, x)
         Y = first(_fft_buffers(Tp, kernel, x, history, m, S, start, stop, gain, add))
         return _finish_owned(Y, x, gain, add, start)
     end
@@ -750,12 +697,7 @@ function _fft_buffers(
     return Y, X, o
 end
 
-# Never for `Direct()`. `Auto()` is direct unless the FFT extension adds a
-# method for the kernel, eltype and arrays; without it `FFTMethod()` is
-# refused.
-function _fft_path(method, kernel, ::Type{Tp}, x, T) where {Tp}
-    return !(method isa Auto) && _fft_path(method, kernel, Tp, x)
-end
+# Never for `Direct()`. Without the FFT extension `FFTMethod()` is refused.
 _fft_path(::Direct, kernel, ::Type, x) = false
 _fft_path(::FFTMethod, kernel, ::Type, x) = _no_fftw()
 function _no_fftw()
@@ -947,7 +889,7 @@ function _load_input!(X::Array, x::AbstractMatrix, m, stop, lo = 1)
     f = max(lo, 1)
     stop = min(stop, _extent(x))
     f > stop && return X
-    # Explicit axes, not `:`: a `Colon` index breaks trimmed builds (#527).
+    # Explicit axes, not `:`: a `Colon` index breaks trimmed builds.
     checkbounds(X, (m + f):(m + stop), axes(X, 2))
     checkbounds(x, axes(X, 2), f:stop)
     @inbounds for t in f:stop, k in axes(X, 2)
@@ -1087,7 +1029,7 @@ end
 # A fixed or dense time-varying kernel convolves and pulls back on a device,
 # so a call on device arrays takes the rule (see `_device_gate`).
 const _DeviceReadyConvolution = Convolution{
-    <:_DeviceKernel, <:Union{Direct, Auto},
+    <:_DeviceKernel, Direct,
 }
 _device_ready(::_DeviceReadyConvolution) = true
 
@@ -1437,6 +1379,84 @@ contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
 function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
     return _contributions(n.op, n, x; kwargs...)
 end
+
+@doc raw"""
+Return the entries of a table held by input time,
+
+```math
+d_{s,i,l} = K_{i,l,s} \, [s + l \le \text{stop}],
+\qquad s = t_0, \dots, \min(t_1, n).
+```
+
+It keeps the terms reported by `stop`, so an observed table is cut as
+`contributions(c, x; indexing = Primary(), stop)` cuts the expected one.
+It is that call for `c = Convolution(TimeVarying(K, Primary()))` and `x`
+all ones, and is differentiable in `K`.
+
+# Arguments
+- `K`: the table, `L × n` or `S × L × n` for `S` strata, lag 0 first.
+
+# Keyword Arguments
+- `start`: the first input time kept, `1` by default.
+- `stop`: the last time a term may be reported, `n` by default.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+K = [1.0 2.0 3.0 4.0; 5.0 6.0 7.0 8.0]
+CR.contributions(K; stop = 3)
+
+# output
+
+2×3 Matrix{Float64}:
+ 1.0  2.0  3.0
+ 5.0  6.0  0.0
+```
+"""
+function contributions(
+        K::AbstractArray{<:Number}; start::Integer = 1, stop = nothing
+    )
+    x = _table_inputs(K)
+    covered = _table_covers(K, stop)
+    c = Convolution(TimeVarying(_table_kernel(covered), Primary()))
+    return contributions(c, x; indexing = Primary(), start, stop)
+end
+
+@doc raw"""
+The table `K` with zero columns after its last input time up to `stop`,
+so its kernel covers the call's times.
+
+# Arguments
+- `K`: an `L × n` or `S × L × n` table.
+- `stop`: the last time of the call, or `nothing` for `n`.
+"""
+function _table_covers(K, stop)
+    n = size(K, ndims(K))
+    return stop === nothing || stop <= n ? K : _cover_times(K, stop)
+end
+
+@doc raw"""
+The kernel weights of the table `K`: `K` itself, or `PerStratum(K)` for one
+table per stratum.
+
+# Arguments
+- `K`: an `L × n` or `S × L × n` table.
+"""
+_table_kernel(K::AbstractMatrix) = K
+_table_kernel(K::AbstractArray{<:Any, 3}) = PerStratum(K)
+
+@doc raw"""
+Inputs of one for each input time of the table `K`, one series per stratum.
+
+# Arguments
+- `K`: an `L × n` or `S × L × n` table.
+"""
+_table_inputs(K::AbstractMatrix) = fill!(similar(K, size(K, 2)), true)
+function _table_inputs(K::AbstractArray{<:Any, 3})
+    return fill!(similar(K, size(K, 1), size(K, 3)), true)
+end
+
 function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
         stop = nothing, indexing::Union{Primary, Secondary} = Secondary()

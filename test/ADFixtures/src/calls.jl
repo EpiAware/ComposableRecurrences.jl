@@ -56,13 +56,15 @@ end
 
 # The scenarios whose loss never reaches a recording route: they wrap the
 # operator in a function that takes only an operator or its `NoAdjoint`
-# (`reverse`), or run no routed call (the growth rate, and a
-# scan seeded by a number).
+# (`reverse`), call a method that takes no operator (a table's
+# contributions), or run no routed call (the growth rate, and a scan seeded
+# by a number).
 const UNREACHED = Set(
     [
         "Recurrence one-lag scan with a number as its history",
         "Recurrence reversed in time, with a coupling over time and depletion",
         "Recurrence reversed in time, then a transposed convolution",
+        "Convolution lag contributions of a table cut at a report day",
         "Growth rate from a reproduction number",
         "Growth rate and profile of strata that mix",
     ]

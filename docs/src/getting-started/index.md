@@ -1,44 +1,56 @@
 # [Getting started](@id getting-started)
 
-A recurrence computes each value from its own past values, such as infections from earlier infections.
-A convolution weights the past values of another series, such as reported cases from earlier infections.
-[`Recurrence`](@ref) and [`Convolution`](@ref) are the two operators.
-Couplings link strata, such as towns, and modifiers add behaviour such as finite pools to each step.
-Every operator is differentiable.
-Operators run on CPU threads and on [GPU arrays](@ref gpu-arrays) through [executors](@ref executors).
-On Julia 1.12 and later, a forward run compiles into a [trimmed executable](@ref trimming) with `juliac`.
+ComposableRecurrences builds discrete-time models from two operators.
+A [`Recurrence`](@ref) computes each value of a series from its own past values, as infections arise from earlier infections.
+A [`Convolution`](@ref) computes each value from the past values of another series, as reported cases follow infections after a delay.
+The [home page](../index.md) states one model built from both and lists the related packages.
 
-## Where to start
+## Reading order
 
-- New to the package? [Three towns, step by step](@ref tutorial-three-towns) builds an outbreak model one part at a time.
-- Looking for an operator, coupling or modifier? See the [API overview](@ref api-overview).
-- Is your data weekly or monthly? See [Time units](@ref time-units).
-- Have a model in mind? Each tutorial in this section builds one, starting with [Renewal then delay](@ref tutorial-renewal-delay).
-- Coming from epidemiology? [Infectious disease models](@ref infectious-disease-models) maps renewal processes, delays and occupancy to the package.
-- Want to know how it works? The How it works pages start with the [API overview](@ref api-overview).
-- Want to write your own modifier or coupling? See the [Developer documentation](@ref developer).
-- Want the full interface? See the [Public API](@ref public-api).
-- Need GPUs, an AD backend or distributions? See [Extensions](@ref extensions-overview).
+1. [Three towns, step by step](@ref tutorial-three-towns) builds the model of the home page one part at a time.
+2. The [API overview](@ref api-overview) defines each concept of the package and links the page that covers it.
+3. [Time units](@ref time-units) covers data, parameters and delays in units other than the step of the model.
+4. The [tutorials](@ref tutorials) each build one model, and the [FAQ](@ref infectious-disease-models) lists model features with the page that builds each.
+
+## [Tutorials](@id tutorials)
+
+Each tutorial builds one model, states its equations before its code and can be read alone after [Three towns, step by step](@ref tutorial-three-towns).
+
+- Transmission: a renewal process with depletion and a reporting delay ([Renewal then delay](@ref tutorial-renewal-delay)), [imported cases](@ref tutorial-imports), [the reproduction number from a run](@ref tutorial-reproduction-number), [latent processes driving the reproduction number](@ref tutorial-latent-rt) and [branching processes](@ref tutorial-branching).
+- Populations and places: [vaccination](@ref tutorial-vaccination) as flows between pools, and [spatial models](@ref tutorial-spatial-strata) of places that mix.
+- Delays and reporting: [the reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward), [clinical outcomes](@ref tutorial-clinical-outcomes), [time-varying delays and kernels](@ref tutorial-time-varying-kernels), [occupancy and capacity](@ref tutorial-occupancy) and [nowcasting](@ref tutorial-nowcasting).
+- Forecasting and fitting: [forecasting](@ref tutorial-forecasting) by continuing a run, and [conjugate estimation of the reproduction number](@ref tutorial-conjugate-rt).
+
+## Other sections
+
+- [Operators](@ref explanation-operators), [Shapes and couplings](@ref explanation-shapes-couplings) and [Modifiers](@ref explanation-modifiers) give the equations behind each concept.
+- [Gradient rules, AD backends, executors and GPU arrays](@ref adjoints-backends) gives the code each AD backend, executor and array type runs.
+- [Performance](@ref performance-summary) gives timings against hand-written loops and gradients.
+- [Writing new types](@ref extending) shows how to write a modifier, a coupling or a depletion form.
+- The [Public API](@ref public-api) holds every docstring.
 
 ## [Extensions](@id extensions-overview)
 
-Each extension loads by itself when you load its packages alongside ComposableRecurrences.
-None is needed to build or run a model.
+An extension loads when its packages are loaded with ComposableRecurrences.
+No extension is needed to build or run a model.
 
-| Load | Adds | Use it for | Page |
-|---|---|---|---|
-| `using Distributions` | Discrete distributions as delay kernels | Delays from a named distribution | [Distributions](@ref extension-distributions) |
-| `using CensoredDistributions, Distributions` | Continuous distributions as kernels, censored to whole lags | Continuous delays | [CensoredDistributions](@ref extension-censored-distributions) |
-| `using Enzyme` | Enzyme reverse-mode rules | Enzyme gradients | [Enzyme](@ref extension-enzyme) |
-| `using Mooncake` | Mooncake reverse-mode rules and `test_adjoint` | Mooncake gradients | [Mooncake](@ref extension-mooncake) |
-| `using ADTypes, Enzyme, EnzymeTestUtils` | `test_adjoint` for `AutoEnzyme` | Testing a new rule | [EnzymeTestUtils](@ref extension-enzyme-test-utils) |
-| `using FFTW` | FFT lag sums for `Convolution` | Long kernels over long series | [FFTW](@ref extension-fftw) |
-| `using Functors` | `convert_floats` | Runs in `Float32` | [Functors](@ref extension-functors) |
-| `using KernelAbstractions` | `Parallel` executor and Adapt rules | Kernels without a GPU package | [KernelAbstractions](@ref extension-kernel-abstractions) |
-| `using CUDA, KernelAbstractions`, or any GPUArrays backend | Calls on device arrays, including CSR couplings, run as kernels | GPUs | [GPUArrays](@ref extension-gpuarrays) |
-| `using Reactant, KernelAbstractions, CUDA` | Compiled calls on traced arrays | Compiling a model with Reactant | [Reactant](@ref extension-reactant) |
+| Load | Adds | Page |
+|:--|:--|:--|
+| `Distributions` | Discrete distributions as kernels | [Distributions](@ref extension-distributions) |
+| `CensoredDistributions`, `Distributions` | Continuous distributions as kernels | [CensoredDistributions](@ref extension-censored-distributions) |
+| `Enzyme` | The rules of the operators for Enzyme | [Enzyme](@ref extension-enzyme) |
+| `Mooncake` | The rules of the operators for Mooncake | [Mooncake](@ref extension-mooncake) |
+| `ADTypes`, `Enzyme`, `EnzymeTestUtils` | `test_adjoint` for Enzyme | [EnzymeTestUtils](@ref extension-enzyme-test-utils) |
+| `ADTypes`, `DifferentiationInterface` | `gradient_routes`, the gradient time of a recurrence by route | [DifferentiationInterface](@ref extension-differentiation-interface) |
+| `FFTW` | Lag sums of a `Convolution` by fast Fourier transform | [FFTW](@ref extension-fftw) |
+| `Functors` | `convert_floats`, such as to `Float32` | [Functors](@ref extension-functors) |
+| `LogExpFunctions` | Derivatives of `logistic`, `logit` and `log1pexp` | [LogExpFunctions](@ref extension-log-exp-functions) |
+| `KernelAbstractions` | The `Parallel` executor | [KernelAbstractions](@ref extension-kernel-abstractions) |
+| `KernelAbstractions` and a GPU array package | Calls on GPU arrays | [GPUArrays](@ref extension-gpuarrays) |
+| `Reactant` | Compiled calls on traced arrays | [Reactant](@ref extension-reactant) |
+| `Reactant`, `KernelAbstractions` | Traced loops over strata as one kernel | [Reactant kernels](@ref extension-reactant-kernel-abstractions) |
 
 ## Getting help
 
-For usage questions, ask on the [Julia Discourse](https://discourse.julialang.org) or the [epinowcast community forum](https://community.epinowcast.org), our home for epidemiological modelling questions.
-Please use [GitHub issues](https://github.com/EpiAware/ComposableRecurrences.jl/issues) for bug reports and feature requests only.
+Usage questions go to the [Julia Discourse](https://discourse.julialang.org) or the [epinowcast community forum](https://community.epinowcast.org).
+Bug reports and feature requests go to [GitHub issues](https://github.com/EpiAware/ComposableRecurrences.jl/issues).

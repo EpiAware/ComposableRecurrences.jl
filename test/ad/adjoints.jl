@@ -92,7 +92,7 @@
         "Recurrence trace of a protected pool",
         "Recurrence coupling from change points",
         "Recurrence parameters from change points",
-        "Convolution long kernel by the automatic method",
+        "Convolution long kernel by the transform",
         "Kernel weights of a survival against a delay and calendar hazard",
         "Recurrence per-stratum modifier without a pullback",
         "Recurrence Redistribute, Transform(+) and Transform(clamp)",
@@ -433,7 +433,7 @@
     function test_adjoint_case(name, backend, case; kwargs...)
         label, op, args = case
         scenario_testset(name, label) do
-            CR.test_adjoint(backend, op, CR.Run(), args...; kwargs...)
+            CR.test_adjoint(backend, op, args...; kwargs...)
         end
         return nothing
     end
@@ -661,7 +661,7 @@ end
     test_adjoint_slice("Mooncake reverse", AutoMooncake(; config = nothing), 2)
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.11.
+# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.12.
 @testitem "Enzyme: test_adjoint on one operator of each kind (slice 1 of 2)" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [AdjointCases] begin
     using ADTypes: AutoEnzyme
     import Enzyme, EnzymeTestUtils
@@ -936,10 +936,7 @@ end
         @test all(!iszero, ref)
         for backend in backends
             n0 = CR._PULLBACK_CALLS[]
-            # Plain Enzyme on Julia 1.11 finds no shadow for a vector index.
-            broken = w === NoAdjoint && m(0.8) isa Pick{<:Vector} &&
-                backend isa AutoEnzyme && VERSION < v"1.12"
-            @test gradient(f, backend, θ) ≈ ref rtol = 1.0e-6 broken = broken
+            @test gradient(f, backend, θ) ≈ ref rtol = 1.0e-6
             @test (CR._PULLBACK_CALLS[] > n0) == (fires && w === identity)
         end
     end
@@ -977,7 +974,7 @@ end
     ) == [Val{:plain}]
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.11.
+# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.12.
 @testitem "User-defined types: test_adjoint" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse, :compat_floor] setup = [UserTypes, JobBackends] begin
     using ADTypes: AutoMooncake, AutoEnzyme
     import Mooncake, Enzyme, EnzymeTestUtils
@@ -996,7 +993,7 @@ end
                 :enzyme_reverse => AutoEnzyme(),
             )
         @testset "$(typeof(op).name.name) $(nameof(typeof(backend)))" begin
-            CR.test_adjoint(backend, op, CR.Run(), xs...)
+            CR.test_adjoint(backend, op, xs...)
         end
     end
 end
@@ -1177,7 +1174,7 @@ end
     @test ḡ.coupling.λ ≈ (fλ(0.7001) - fλ(0.6999)) / 0.0002 rtol = 1.0e-6
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.11.
+# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.12.
 @testitem "Enzyme reverse: a scalar modifier field next to an array-field modifier" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR
@@ -1214,45 +1211,10 @@ end
     end
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.11.
-@testitem "Enzyme reverse on Julia 1.11 warns once per operator type of lost scalar gradients" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
-    using Logging: Warn
-    import Enzyme
-    ext = Base.get_extension(CR, :ComposableRecurrencesEnzymeExt)
-    empty!(ext._SCALAR_LOSS_CHECKED)
-    empty!(ext._SCALAR_LOSS_WARNED)
-    mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
-    let R = fill(1.1, 4), h = ones(2)
-        op(b) = Recurrence([0.3, 0.2]; modifiers = (CR.Transform(+, b),))
-        op2(b) = Recurrence(
-            [0.3, 0.2]; modifiers = (CR.Transform(+, b), CR.Transform(+, b))
-        )
-        msg = (:warn, r"On Julia 1\.11, Enzyme reverse mode can return a zero")
-        grad(f, x) = Enzyme.gradient(mode, Enzyme.Const(f), x)[1]
-        # The rule, plain AD of a `NoAdjoint`, a scalar field that is not
-        # differentiated, and a second operator type after the first warned.
-        for (f, x, warns) in (
-                (b -> sum(op(b[1])(R; history = h)), [0.5], true),
-                (b -> sum(NoAdjoint(op(b[1]))(R; history = h)), [0.5], true),
-                (x -> sum(op(0.5)(x; history = h)), R, false),
-                (b -> sum(op2(b[1])(R; history = h)), [0.5], true),
-            )
-            if warns && VERSION < v"1.12"
-                @test_logs msg min_level = Warn grad(f, x)
-            else
-                @test_logs min_level = Warn grad(f, x)
-            end
-            @test_logs min_level = Warn grad(f, x)
-        end
-    end
-end
-
 # Guards the gradient of a scalar field of an operator built by a call Enzyme
 # cannot infer, here a `Depletion` inside a `NoAdjoint` called through a
 # global that is not constant. Tagged `compat_floor`, so the Threads workflow
-# runs it on Julia 1.11.
+# runs it on Julia 1.12.
 @testitem "Enzyme reverse keeps a Depletion scalar's gradient through an uninferred NoAdjoint" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
@@ -1281,7 +1243,10 @@ end
         "Recurrence protected pool in Float32",
         "NoAdjoint Recurrence protected pool in Float32",
     )
-    scens = filter(s -> s.name in names, ADFixtures.scenarios(; precision = :single))
+    scens = filter(
+        s -> s.name in names,
+        ADFixtures.scenarios(; precision = :single, dynamic = true)
+    )
     @test length(scens) == length(names)
     backends = job_backends(
         :forwarddiff => AutoForwardDiff(),
@@ -1416,15 +1381,7 @@ end
     )
     n0 = CR._PULLBACK_CALLS[]
     ḡ = gradient(f, backend, θ)
-    if VERSION < v"1.12"
-        # Enzyme reverse on Julia 1.11 loses the gradient of the scalar in
-        # `ε`, built by a call it cannot infer, though it keeps a `Depletion`
-        # scalar's in the same setting; the kernel's gradient is right.
-        @test ḡ[1:9] ≈ ref[1:9]
-        @test_broken ḡ ≈ ref
-    else
-        @test ḡ ≈ ref
-    end
+    @test ḡ ≈ ref
     @test CR._PULLBACK_CALLS[] > n0
     @test ref[10] != 0
 end
@@ -2513,14 +2470,7 @@ end
         return sum(abs2, y) + sum(sin, y)
     end
     modes = (Reverse, set_runtime_activity(Reverse))
-    # On Julia 1.11 with threads, plain reverse mode of a `NoAdjoint`
-    # operator can crash in the garbage collector, so there its
-    # reference takes runtime activity alone; the rule takes both modes.
-    plain_modes = VERSION < v"1.12" ? (set_runtime_activity(Reverse),) : modes
-    arms = (
-        (mode, wrap) for wrap in (identity, CR.NoAdjoint)
-            for mode in (wrap === identity ? modes : plain_modes)
-    )
+    arms = ((mode, wrap) for wrap in (identity, CR.NoAdjoint) for mode in modes)
     for T in (6, 7), row in (false, true)
         θ = vcat(0.8, 1 .+ 0.1 .* sin.(1:T), 0.3, cos.(1:T))
         ref = ForwardDiff.gradient(θ -> loss(θ, T, row, CR.NoAdjoint, 2), θ)
@@ -2813,4 +2763,88 @@ end
         @test DI.gradient(z -> loss(z, bare, unbounded), b, θ) ≈ expected
         @test _PULLBACK_CALLS[] > n0
     end
+end
+
+@testitem "Lazy host arrays take the rule; other containers are named once" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
+    using ComposableRecurrences, LinearAlgebra, SparseArrays
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using ADTypes: AutoMooncake, AutoEnzyme
+    using DifferentiationInterface: gradient
+    import Enzyme, Mooncake, ForwardDiff
+    # An array type the rule does not know; one per backend, as the note is
+    # logged once per message.
+    struct WrappedM{T} <: AbstractVector{T}
+        x::Vector{T}
+    end
+    struct WrappedE{T} <: AbstractVector{T}
+        x::Vector{T}
+    end
+    for W in (WrappedM, WrappedE)
+        @eval Base.size(v::$W) = size(v.x)
+        @eval Base.getindex(v::$W, i::Int) = v.x[i]
+    end
+    struct Loss{F}
+        model::F
+    end
+    function (l::Loss)(θ)
+        r, x, h = l.model(θ)
+        return sum(abs2, r(x; history = h))
+    end
+    g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
+    span(θ, n) = range(θ[1], θ[2]; length = n)
+    depletion(N) = CR.Depletion(PerStratum(N))
+    # Each model holds θ in a range or a lazy wrapper, as a kernel, a
+    # parameter, an input, a history or a coupling.
+    lazy = (
+        θ -> (Recurrence(span(θ, 3)), R, h),
+        θ -> (Recurrence(LinRange(θ[1], θ[2], 3)), R, h),
+        θ -> (Recurrence(g; modifiers = (depletion(span(80 .* θ, 2)),)), R, h),
+        θ -> (Recurrence(g), span(θ, 6), ones(3)),
+        θ -> (Recurrence(g), reshape(span(θ, 12), 2, 6), h),
+        θ -> (Recurrence(g), PermutedDimsArray(θ[1] .* fill(θ[2], 6, 2), (2, 1)), h),
+        θ -> (Recurrence(g), fill(1.1, 6), span(θ, 3)),
+        θ -> (Recurrence(g; coupling = Diagonal(span(θ, 2))), R, h),
+        θ -> (Recurrence(g; coupling = Symmetric([θ[1] 0.1; 0.3 θ[2]])), R, h),
+    )
+    θ = [0.4, 0.7]
+    for (W, backend) in job_backends(
+            :mooncake_reverse => (WrappedM, AutoMooncake(; config = nothing)),
+            :enzyme_reverse => (
+                WrappedE,
+                AutoEnzyme(;
+                    mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
+                    function_annotation = Enzyme.Const
+                ),
+            ),
+        )
+        @testset "lazy model $i" for (i, model) in enumerate(lazy)
+            l = Loss(model)
+            calls = CR._PULLBACK_CALLS[]
+            got = @test_logs gradient(l, backend, θ)
+            @test got ≈ ForwardDiff.gradient(l, θ) rtol = 1.0e-8
+            @test CR._PULLBACK_CALLS[] > calls
+        end
+        # A container the rule does not take: plain AD, with its field and
+        # type named once.
+        told = (
+            θ -> (Recurrence(W([θ[1], θ[2], 0.1])), R, h),
+            θ -> (
+                Recurrence(g; coupling = Symmetric(sparse([θ[1] 0.1; 0.1 θ[2]]))),
+                R, h,
+            ),
+        )
+        names = (Regex("kernel is a .*$(nameof(W))"), r"coupling is a .*Symmetric")
+        empty!(CR._PLAIN_NOTED)
+        empty!(CR._PLAIN_SEEN)
+        @testset "named container $i" for (i, model) in enumerate(told)
+            l = Loss(model)
+            calls = CR._PULLBACK_CALLS[]
+            got = @test_logs (:info, names[i]) match_mode = :any gradient(l, backend, θ)
+            @test got ≈ ForwardDiff.gradient(l, θ) rtol = 1.0e-8
+            @test CR._PULLBACK_CALLS[] == calls
+            @test_logs gradient(l, backend, θ)
+        end
+    end
+    # Dual numbers take plain AD by design, with nothing logged.
+    @test_logs ForwardDiff.gradient(Loss(first(lazy)), θ)
 end

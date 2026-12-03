@@ -1,7 +1,7 @@
 # [Parameters and gradients](@id extending-parameters)
 
 A parameter is a field of a modifier or coupling that a step reads through [`param`](@ref ComposableRecurrences.param): a number, a [`PerStratum`](@ref), a [`TimeVarying`](@ref) or a derived form.
-The gradient with respect to a parameter is accumulated in the mirror of the type that holds it, and a map can declare its own derivative.
+The gradient with respect to a parameter is accumulated in the mirror of the type that holds it.
 
 ```@example extending-parameters
 using ComposableRecurrences
@@ -69,6 +69,47 @@ gradient(loss, AutoMooncake(; config = nothing), [0.1, 0.2]) ≈
 A pure step reads each parameter at its own stratum, or group, and time, and `init` reads it at the call's first time, its `start`.
 A call checks the `PerStratum` parameters of a pointwise or blockwise modifier against the number of strata, or of groups.
 
+## [A parameter of your own](@id extending-own-param)
+
+A parameter of your own is a subtype of [`AbstractParameter`](@ref ComposableRecurrences.AbstractParameter) with a method of [`param`](@ref ComposableRecurrences.param) and, for its gradient, of [`add_param!`](@ref ComposableRecurrences.add_param!).
+It then goes wherever a modifier takes a parameter, and arithmetic with it builds a [`Derived`](@ref ComposableRecurrences.Derived).
+The example interpolates a value linearly between values at knot times,
+
+```math
+u_t = (1 - w_t)\, a_i + w_t\, a_{i+1}, \qquad
+w_t = \frac{t - \tau_i}{\tau_{i+1} - \tau_i},
+```
+
+where ``a_i`` is the value at knot time ``\tau_i`` and ``\tau_i \le t \le \tau_{i+1}``.
+
+```@example extending-parameters
+struct Knots{V} <: CR.AbstractParameter
+    times::Vector{Int}
+    values::V
+end
+function knot_weight(x::Knots, t)
+    i = clamp(searchsortedlast(x.times, t), 1, length(x.times) - 1)
+    return i, clamp((t - x.times[i]) / (x.times[i + 1] - x.times[i]), 0, 1)
+end
+function CR.param(x::Knots, k, t)
+    i, w = knot_weight(x, t)
+    return (1 - w) * x.values[i] + w * x.values[i + 1]
+end
+function CR.add_param!(x̄, x::Knots, v, k, t)
+    i, w = knot_weight(x, t)
+    CR.add_cotangent!(CR.cotangent(x̄, :values), (1 - w) * v, i)
+    CR.add_cotangent!(CR.cotangent(x̄, :values), w * v, i + 1)
+    return nothing
+end
+
+scaled(a) = CR.Transform(*, 0.9 * Knots([1, 4, 8], a))
+simulate(a) = Recurrence([0.5, 0.3]; modifiers = (scaled(a),))(
+    fill(1.2, 8); history = ones(2)
+)
+a = [0.9, 1.3, 0.7]
+gradient(a -> sum(simulate(a)), AutoMooncake(; config = nothing), a)
+```
+
 ## [In a whole-step pullback](@id extending-param-whole-step)
 
 A whole-step modifier, written with [the roles](@ref extending-roles), reads a parameter with [`param`](@ref ComposableRecurrences.param) and adds its cotangent with `add_param!`, which accept every parameter form, including [`Derived`](@ref ComposableRecurrences.Derived), [`Gather`](@ref ComposableRecurrences.Gather) and [`Recent`](@ref ComposableRecurrences.Recent).
@@ -113,30 +154,41 @@ CR.pullback!(grads, m, CR.Step(), [2.0, 1.0], zeros(2), 1)
 grads.piece.b.x
 ```
 
-## [Local rules for maps](@id extending-local-rules)
+## [Closed-form derivatives of maps](@id extending-map-derivatives)
 
 The map of a [`Derived`](@ref ComposableRecurrences.Derived) parameter or a [`Transform`](@ref ComposableRecurrences.Transform) is differentiated one entry at a time.
-Without a rule of its own, each entry takes a local forward-mode derivative, which evaluates the map on dual numbers.
-A map whose derivative has a closed form declares it with a [`pullback!`](@ref ComposableRecurrences.pullback!) method in the [`Local`](@ref ComposableRecurrences.Local) role.
-It receives the map's value at the entry, as the forward pass computed it, before the map's arguments, and returns the partial derivatives, one per argument.
+Each entry takes a local forward-mode derivative, which evaluates the map on dual numbers.
+The functions `identity`, `+`, `-`, `*`, `/`, `exp`, `log`, `min` and `max` have closed-form derivatives already, and [LogExpFunctions](@ref extension-log-exp-functions) adds `logistic`, `log1pexp` and `logit`.
+A modifier whose map has a closed-form derivative of its own is written as a pure [`step`](@ref ComposableRecurrences.step) with a [`step_pullback`](@ref ComposableRecurrences.step_pullback), in place of a `Transform`.
 
-The map is a callable struct or a named function, so that the method is defined for a type the author owns.
-A reporting-delay hazard on the logit scale, ``h = \operatorname{logistic}(a + \gamma)``, has ``\partial h / \partial a = \partial h / \partial \gamma = h (1 - h)``:
+The example scales each value by a logistic share,
 
-```@example extending-parameters
-struct LogisticSum end
-(::LogisticSum)(a, γ) = inv(1 + exp(-(a + γ)))
-function CR.pullback!(grads, ::LogisticSum, ::CR.Local, y, a, γ)
-    d = y * (1 - y)
-    return d, d
-end
-
-hazard = CR.Derived(LogisticSum(), [-2.0, -1.5, -1.0], TimeVarying(zeros(6)))
-delay = TimeVarying(CR.Increments(1 - CR.Survival(hazard)), CR.Primary())
-round.(CR.kernel_weights(delay, 2); digits = 3)
+```math
+v' = h v, \qquad h = \operatorname{logistic}(a), \qquad
+\frac{\partial v'}{\partial v} = h, \qquad
+\frac{\partial v'}{\partial a} = v h (1 - h),
 ```
 
-The operators find the method from the types at compile time, so a map without one adds no cost per call.
-`identity`, `+`, `-`, `*`, `/`, `exp`, `log`, `min` and `max` have rules already, and [LogExpFunctions](@ref extension-log-exp-functions) adds `logistic`, `log1pexp` and `logit`.
-A `Transform` map `f(v, θ)` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as `θ`.
-A map with float fields of its own keeps taking plain AD, as the rule gives no gradient for those fields; pass them in `θ`.
+where ``v`` is the value of a stratum, ``v'`` the value passed on and ``a`` the parameter.
+
+```@example extending-parameters
+struct LogisticScale{A}
+    a::A
+end
+CR.isstateless(::LogisticScale) = true
+CR.step(::LogisticScale, θ, v, s) = (v * inv(1 + exp(-θ.a)), s)
+function CR.step_pullback(::LogisticScale, θ, v, s, v̄′, s̄′)
+    h = inv(1 + exp(-θ.a))
+    return h * v̄′, s̄′, (; a = v * h * (1 - h) * v̄′)
+end
+
+scaled_loss(a) = sum(
+    Recurrence([0.5, 0.5]; modifiers = (LogisticScale(PerStratum(a)),))(
+        fill(1.0, 2, 4); history = ones(2, 2)
+    )
+)
+gradient(scaled_loss, AutoMooncake(; config = nothing), [0.0, 1.0]) ≈
+    gradient(scaled_loss, AutoForwardDiff(), [0.0, 1.0])
+```
+
+A map with float fields of its own takes plain AD, as the rule gives no gradient for those fields; pass them in `θ`.

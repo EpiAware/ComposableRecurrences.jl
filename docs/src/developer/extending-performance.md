@@ -89,15 +89,16 @@ parity_table() # hide
 parity_summary() # hide
 ```
 
-A gradient through the trace costs a user's step more than the built-in, by the ratio in the table.
-The reverse pass evaluates a user's `step` once more at each stratum and time, for the outputs that `trace` takes, where the built-in's trace has a closed-form derivative that does not need them.
+A gradient through the trace is the row where a user's step differs most from the built-in, by the ratio in the table.
+The reverse pass differentiates a user's `trace` by one pass of dual numbers, and adds the cotangent of each parameter whether or not the trace reads it.
+The built-in's trace has a closed-form derivative.
 
 The tests in `test/unit/parity.jl` hold the agreement, and the cases `renewal_depletion` and `user_depletion_pullback` of the benchmark matrix hold the times.
 JLArrays runs each kernel on the CPU, so the two device rows compare the kernels' overhead and not times on a GPU.
 
 ## [Trimmed executables](@id trimming)
 
-On Julia 1.12 and later, `juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach.
+`juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach.
 The build fails on any call the compiler cannot resolve from the argument types.
 A build can pass and the executable still fail, for example on a call the runtime makes, so the check runs the app as well as building it.
 

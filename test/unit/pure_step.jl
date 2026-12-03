@@ -481,14 +481,20 @@ end
     @test_throws "types its arguments after the modifier" r(
         1.0; history = [1.0], stop = 2
     )
-    # A step that returns the value alone is said at the call too.
+    # A step that returns the value alone is said at the call too, for a
+    # stateless modifier and for one that keeps state.
     struct OnlyValue end
     CR.isstateless(::OnlyValue) = true
     CR.step(::OnlyValue, θ, v, s) = v / 2
-    r = Recurrence([0.5]; modifiers = (OnlyValue(),))
-    @test_throws "returns the new value and state" r(
-        1.0; history = [1.0], stop = 2
-    )
+    struct OnlyValueKept end
+    CR.init(::OnlyValueKept, θ, history) = 0
+    CR.step(::OnlyValueKept, θ, v, s) = v / 2
+    for m in (OnlyValue(), OnlyValueKept())
+        r = Recurrence([0.5]; modifiers = (m,))
+        @test_throws "returns the new value and state" r(
+            1.0; history = [1.0], stop = 2
+        )
+    end
 end
 
 @testitem "Pure step: a state needs an init the call can see" begin
@@ -756,4 +762,20 @@ end
         @test all(map((a, b) -> a === b || a ≈ b, ḡ1, ḡ0))
         @test agree(p̄1, p̄0)
     end
+end
+
+@testitem "Pure step: a non-finite cotangent reaches every input" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # The local derivative is the step on dual numbers, so it follows IEEE
+    # arithmetic as forward mode does: a zero partial times a `NaN` or
+    # infinite cotangent is `NaN`, and no such cotangent is dropped. A
+    # pullback written by hand, or a reverse-mode backend, leaves an input
+    # the output does not read untouched.
+    f(z) = (2 * z[1], 3 * z[2])
+    g = CR._dual_back(f, (1.0, 1.0), (Inf, 1.0))
+    @test first(g) == Inf
+    @test isnan(last(g))
+    # A partial that is zero at the point is the same.
+    @test all(isnan, CR._dual_back(z -> (z[1]^2, z[2]), (0.0, 1.0), (Inf, 1.0)))
 end

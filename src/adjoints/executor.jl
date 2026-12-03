@@ -436,29 +436,6 @@ function Parallel(backend::B; min_work = 0) where {B}
     return Parallel{B}(backend, Int(min_work))
 end
 
-@doc raw"""
-    Device(backend)
-
-Another name for the type [`Parallel`](@ref).
-
-# Arguments
-- `backend`: a `KernelAbstractions` backend, such as `CUDABackend()`.
-- `min_work`: the smallest loop `work` that runs as a kernel, as for
-  [`Parallel`](@ref); `0` by default.
-
-# Examples
-```jldoctest; setup = :(using KernelAbstractions)
-using ComposableRecurrences, KernelAbstractions
-const CR = ComposableRecurrences
-CR.Device(KernelAbstractions.CPU()) isa CR.Parallel
-
-# output
-
-true
-```
-"""
-const Device = Parallel
-
 # == Running operator loops ==
 
 # The work a loop of each kind passes for `w` multiply-adds on elements like

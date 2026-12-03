@@ -20,11 +20,13 @@ const HEAVY_TUTORIALS = [
     "imported-cases.jl",
     "clinical-outcomes.jl",
     "forecasting.jl",
+    "conjugate-reproduction-number.jl",
     "reproduction-number.jl",
     "latent-processes.jl",
     "spatial-strata.jl",
     "time-varying-delays.jl",
     "occupancy.jl",
+    "nowcasting.jl",
     "transform.jl",
     "backend-case-study.jl",
 ]
@@ -38,24 +40,31 @@ const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
 # my-anchor)"`) so cross-references still resolve in a fast build.
 const TUTORIAL_STUBS = [
     "renewal-then-delay.md" =>
-        "# [Renewal then delay](@id tutorial-renewal-delay)",
-    "vaccination.md" => "# [Vaccination](@id tutorial-vaccination)",
-    "imported-cases.md" => "# [Imported cases](@id tutorial-imports)",
+        "# [A renewal process with susceptible depletion and a reporting delay](@id tutorial-renewal-delay)",
+    "vaccination.md" =>
+        "# [All-or-nothing, leaky and waning vaccination](@id tutorial-vaccination)",
+    "imported-cases.md" =>
+        "# [Imported cases before or after susceptible depletion](@id tutorial-imports)",
     "clinical-outcomes.md" =>
-        "# [Clinical outcomes](@id tutorial-clinical-outcomes)",
-    "forecasting.md" => "# [Forecasting](@id tutorial-forecasting)",
+        "# [Symptom onsets, hospital admissions and deaths as a chain of delays](@id tutorial-clinical-outcomes)",
+    "forecasting.md" =>
+        "# [Forecasting by continuing a run from its state](@id tutorial-forecasting)",
+    "conjugate-reproduction-number.md" =>
+        "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
     "reproduction-number.md" =>
-        "# [The reproduction number from a run](@id tutorial-reproduction-number)",
+        "# [The instantaneous and effective reproduction numbers from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
         "# [Latent processes driving the reproduction number](@id tutorial-latent-rt)",
     "spatial-strata.md" =>
-        "# [Spatial models](@id tutorial-spatial-strata)",
+        "# [Renewal models of places that mix: couplings, movement, shared totals and routes](@id tutorial-spatial-strata)",
     "time-varying-delays.md" =>
-        "# [Time-varying delays and kernels](@id tutorial-time-varying-kernels)",
+        "# [Reporting delays and generation intervals that change over time](@id tutorial-time-varying-kernels)",
     "occupancy.md" =>
-        "# [Occupancy and capacity](@id tutorial-occupancy)",
+        "# [Hospital bed occupancy and bed capacity from admissions](@id tutorial-occupancy)",
+    "nowcasting.md" =>
+        "# [Nowcasting reported cases from a right-truncated reporting triangle](@id tutorial-nowcasting)",
     "transform.md" =>
-        "# [Branching processes](@id tutorial-branching)",
+        "# [Expected cases and the probability of extinction of a branching process](@id tutorial-branching)",
     "backend-case-study.md" =>
         "# [Porting a patch model from hand-written loops](@id tutorial-backend-case-study)\n\n" *
         "## [Porting from a hand-written loop](@id porting-hand-loops)",
@@ -171,14 +180,19 @@ const LINKCHECK_IGNORE = Regex[
 const INDEX_REWRITES = Pair{String, String}[
     # The README's figure, relative to the site root.
     "](docs/src/assets/" => "](assets/",
-    # The tagline's links, as in-site references.
+    # The README's links to pages of this site, as in-site references.
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/three-towns/)" =>
+        "](@ref tutorial-three-towns)",
+    "](https://composablerecurrences.epiaware.org/stable/getting-started/)" =>
+        "](@ref getting-started)",
     "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/)" =>
-        "](@ref adjoints-backends)",
-    # The extensions overview, as an in-site reference.
+    "](https://composablerecurrences.epiaware.org/stable/performance/)" =>
+        "](@ref performance-summary)",
     "](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview)" =>
         "](@ref extensions-overview)",
+    "](https://composablerecurrences.epiaware.org/stable/developer/)" =>
+        "](@ref developer)",
     # The README's model block prints nothing on the home page.
     "reports = delay(infections; gain = 0.4, history = seed)" =>
         "reports = delay(infections; gain = 0.4, history = seed)\nnothing # hide",
@@ -240,30 +254,42 @@ const HISTORY_REGRESSION_THRESHOLD = 1.1
 # in the nav; the kit itself writes no tutorial page.
 const PACKAGE_TUTORIALS = [
     "Three towns, step by step" => "getting-started/three-towns.md",
-    "Reporting triangle, case reproduction number and descendants" =>
-        "getting-started/three-towns-forward.md",
     "Time units" => "getting-started/time-units.md",
-    "Infectious disease models" =>
-        "domain-guides/infectious-disease-models.md",
-    "Renewal then delay" =>
-        "getting-started/tutorials/renewal-then-delay.md",
-    "Vaccination" => "getting-started/tutorials/vaccination.md",
-    "Imported cases" => "getting-started/tutorials/imported-cases.md",
-    "Clinical outcomes" =>
-        "getting-started/tutorials/clinical-outcomes.md",
-    "Forecasting" => "getting-started/tutorials/forecasting.md",
-    "Reproduction number from a run" =>
-        "getting-started/tutorials/reproduction-number.md",
-    "Latent processes driving the reproduction number" =>
-        "getting-started/tutorials/latent-processes.md",
-    "Spatial models" =>
-        "getting-started/tutorials/spatial-strata.md",
-    "Time-varying delays and kernels" =>
-        "getting-started/tutorials/time-varying-delays.md",
-    "Occupancy and capacity" =>
-        "getting-started/tutorials/occupancy.md",
-    "Branching processes" =>
-        "getting-started/tutorials/transform.md",
+    # Tutorial groups by theme. The Literate sources stay in one folder,
+    # `TUTORIALS_SUBDIR`, because an executed tutorial is written there
+    # whatever sub-folder its source is in.
+    "Transmission" => [
+        "Renewal then delay" =>
+            "getting-started/tutorials/renewal-then-delay.md",
+        "Imported cases" => "getting-started/tutorials/imported-cases.md",
+        "Reproduction number from a run" =>
+            "getting-started/tutorials/reproduction-number.md",
+        "Latent processes driving the reproduction number" =>
+            "getting-started/tutorials/latent-processes.md",
+        "Branching processes" =>
+            "getting-started/tutorials/transform.md",
+    ],
+    "Populations and places" => [
+        "Vaccination" => "getting-started/tutorials/vaccination.md",
+        "Spatial models" =>
+            "getting-started/tutorials/spatial-strata.md",
+    ],
+    "Delays and reporting" => [
+        "Reporting triangle, case reproduction number and descendants" =>
+            "getting-started/tutorials/three-towns-forward.md",
+        "Clinical outcomes" =>
+            "getting-started/tutorials/clinical-outcomes.md",
+        "Time-varying delays and kernels" =>
+            "getting-started/tutorials/time-varying-delays.md",
+        "Occupancy and capacity" =>
+            "getting-started/tutorials/occupancy.md",
+        "Nowcasting" => "getting-started/tutorials/nowcasting.md",
+    ],
+    "Forecasting and fitting" => [
+        "Forecasting" => "getting-started/tutorials/forecasting.md",
+        "Conjugate estimation of the reproduction number" =>
+            "getting-started/tutorials/conjugate-reproduction-number.md",
+    ],
 ]
 
 # Whole extra top-level nav groups the package owns (e.g. "Tools", "Guide",
@@ -273,15 +299,16 @@ const PACKAGE_TUTORIALS = [
 # Spliced in after "Benchmarks" and before "Development", in list order.
 const PACKAGE_SECTIONS = Pair{String, Any}[
     # Here rather than under "Benchmarks", whose entries the kit fixes.
-    "Performance summary" => "performance/summary.md",
+    "Performance" => "performance/index.md",
     "How it works" => [
         "API overview" => "explanation/api-overview.md",
         "Operators" => "explanation/operators.md",
         "Shapes and couplings" => "explanation/shapes-and-couplings.md",
         "Modifiers" => "explanation/modifiers.md",
-        "Adjoints and backends" =>
+        "Gradient rules, AD backends, executors and GPU arrays" =>
             "explanation/adjoints-and-backends.md",
     ],
+    "References" => "references.md",
 ]
 
 # The one package-specific leaf in the managed "Development" group's fixed
@@ -310,4 +337,4 @@ const DEVELOPMENT_EXTEND_PAGE = "Extending" => [
 
 # An optional Getting-started FAQ page, listed right after Overview, e.g.
 # `"getting-started/faq.md"`. Leave `nothing` to omit it.
-const GETTING_STARTED_FAQ = nothing
+const GETTING_STARTED_FAQ = "getting-started/faq.md"

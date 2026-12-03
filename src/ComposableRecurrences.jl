@@ -36,9 +36,12 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | strata | `PerStratum(x)`, `Pairwise(x)` |
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
+| shared across strata | `Gather(p, rows)` |
+| batches of strata | `Batched(K)`, an `S × h × B` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
 | seed and resume | `history =`, `state =` |
+| reorder, repeat or drop strata | `select(state, strata)` |
 | modifiers | `Depletion`, `Redistribute`, `Allocate`, `Transform` |
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
 | filling a pool | `Depletion(C, Truncate(; into = :O); pools)` |
@@ -87,8 +90,8 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ForwardDiff: ForwardDiff
 using Interfaces: Interfaces, Arguments, @interface, @implements
-using LinearAlgebra: Adjoint, Diagonal, I, Transpose, UniformScaling, dot,
-    mul!
+using LinearAlgebra: Adjoint, Diagonal, Hermitian, I, Symmetric, Transpose,
+    UniformScaling, dot, mul!
 using PrecompileTools: @compile_workload, @setup_workload
 using SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, nonzeros, nzrange,
     rowvals
@@ -103,12 +106,13 @@ export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     Allocate, Transform, Hazard, Floor, Truncate,
     Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
-    Local, blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
-    Parallel, Device, EXECUTOR, param, add_param!, Direct, FFTMethod,
+    blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
+    Parallel, EXECUTOR, param, add_param!, Direct, FFTMethod,
     delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
-    growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes
+    growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
+    State, Secondary, test_adjoint, select, Batched, AbstractParameter
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -116,9 +120,11 @@ include("shapes/wrappers.jl")
 # Shape and eltype helpers shared by the operators.
 include("shapes/utils.jl")
 
-# interface: roles, the pure step, the trace role and `PieceInterface`.
+# adjoints: the local derivatives the interface reads.
 # Local forward-mode derivatives and dual numbers in the primal helpers.
-include("interface/duals.jl")
+include("adjoints/duals.jl")
+
+# interface: roles, the pure step, the trace role and `PieceInterface`.
 # Roles, `forward!`, `pullback!` and the stage loop.
 include("interface/roles.jl")
 # The pure step: `step`, `init` and `step_pullback`.
@@ -126,11 +132,11 @@ include("interface/canonical.jl")
 # The trace role: what a call with `record = Trace()` records per modifier.
 include("interface/trace.jl")
 # `PieceInterface` and its checks; each type declares it beside its methods.
-include("interface/declarations.jl")
+include("interface/piece_interface.jl")
 
 # couplings: how strata mix.
-# The built-in couplings, `forward!` and `pullback!` on `Pressure()`.
-include("couplings/builtin.jl")
+# The couplings by matrix type, `forward!` and `pullback!` on `Pressure()`.
+include("couplings/matrices.jl")
 
 # adjoints: executors and the routing to the native rules.
 # How loops over independent strata, series or times run.
@@ -138,15 +144,10 @@ include("adjoints/executor.jl")
 # The operator supertype, `NoAdjoint` and the routing to the native rules.
 include("adjoints/adjoints.jl")
 
-# modifiers: the built-in modifiers.
-# The built-in modifiers and the exponent depletion forms.
-include("modifiers/builtin.jl")
-# Rescaling groups of strata to totals given from outside.
-include("modifiers/allocate.jl")
-# A pointwise map with parameters.
-include("modifiers/transform.jl")
-
-# parameters: computed, recent-output and change-point parameters.
+# parameters: how a modifier reads a parameter, and computed, recent-output
+# and change-point parameters.
+# `param` and `add_param!`: a parameter's value at a stratum and time.
+include("parameters/param.jl")
 # Parameters computed from other parameters.
 include("parameters/derived.jl")
 # Parameters read from the recurrence's own recent outputs.
@@ -156,9 +157,19 @@ include("parameters/piecewise.jl")
 # A parameter read at another row, such as a value given per group.
 include("parameters/gather.jl")
 
+# modifiers: the built-in modifiers other than `Depletion`.
+# Moving a share of each stratum's value to the others.
+include("modifiers/redistribute.jl")
+# A whole-step modifier declared linear, run as a matrix.
+include("modifiers/linear.jl")
+# Rescaling groups of strata to totals given from outside.
+include("modifiers/allocate.jl")
+# A pointwise map with parameters.
+include("modifiers/transform.jl")
+
 # depletion: `Depletion` forms, flows and pools.
-# Depletion forms that draw up to what the pool holds.
-include("depletion/truncate.jl")
+# Depletion forms: `Hazard`, `Floor` and `Truncate`.
+include("depletion/forms.jl")
 # Flows between the pools of a `Depletion`.
 include("depletion/flows.jl")
 # `Depletion`: pools drawn from by a depletion form and moved by flows.
@@ -167,10 +178,14 @@ include("depletion/pool.jl")
 # operators: `Recurrence` and `Convolution`, their loops and reverse passes.
 # The recurrence operator and its buffer loop.
 include("operators/recurrence.jl")
+# Strata of a state or of a parameter: reorder, repeat or drop them.
+include("operators/select.jl")
 # A call with its trace, built from the records after the run.
 include("operators/trace_run.jl")
 # The analytic reverse pass of the recurrence.
 include("operators/recurrence_adjoint.jl")
+# One coupling within each batch of strata, and a history with a batch axis.
+include("couplings/batched.jl")
 # The convolution operator and its reverse pass.
 include("operators/convolution.jl")
 # The transpose of a convolution, a sum that reads the series forward.
@@ -197,6 +212,8 @@ include("kernels/weights.jl")
 include("kernels/walk.jl")
 # Operators whose kernel is computed from coefficients, and `kernel_weights`.
 include("kernels/computed.jl")
+# A kernel shared by strata, read at each stratum's row of a smaller one.
+include("kernels/gathered.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")

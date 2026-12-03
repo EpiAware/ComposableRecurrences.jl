@@ -10,23 +10,25 @@
 | [![cov ForwardDiff](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-forwarddiff)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-forwarddiff) | [![cov ReverseDiff](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-reversediff)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-reversediff) | [![cov ReverseDiff compiled](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-reversediff-compiled)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-reversediff-compiled) | [![cov Enzyme forward](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-enzyme-forward)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-enzyme-forward) | [![cov Enzyme reverse](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-enzyme-reverse)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-enzyme-reverse) | [![cov Mooncake reverse](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-mooncake-reverse)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-mooncake-reverse) | [![cov Mooncake forward](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-mooncake-forward)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-mooncake-forward) | [![Reactant](https://github.com/EpiAware/ComposableRecurrences.jl/actions/workflows/reactant.yaml/badge.svg?branch=main)](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) |
 <!-- badges:end -->
 
-Fast, [composable](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/) and [differentiable](https://composablerecurrences.epiaware.org/stable/explanation/adjoints-and-backends/) recurrences and convolutions in Julia.
+Composable and differentiable recurrences and convolutions in Julia, for renewal and delay models.
 
 ## Why ComposableRecurrences?
 
-- Epidemic models are built from recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
-- These are usually hand-written loops, rewritten and re-debugged for each new model.
-- Here they are building blocks that combine, so adding groups such as ages or regions, mixing between them, a finite population or a time-varying delay does not mean starting again.
-- The aim is the speed of hand-written loops and hand-written gradients, without having to write them.
-- The same model code runs on CPU and GPU arrays, and under forward- and reverse-mode automatic differentiation.
+- Many models can be expressed as discrete-time recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
+- For example, a renewal process for infectious disease transmission is a recurrence, and the delay from infection to report is a convolution.
+- Instead of writing these by hand, we implement them as a set of composable operators.
+- These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
+- We focus heavily on [efficiency](https://composablerecurrences.epiaware.org/stable/performance/), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
+- We also aim to enable efficient computation on both CPU and GPU in a range of contexts.
 
 ## Getting started
 
-Three towns share an outbreak.
-Infections in each town come from earlier infections in that town and, through travel, in the other towns.
-Each town has a finite number of people who can be infected.
+The example is a renewal model of an outbreak in three towns.
+Infections in each town arise from earlier infections in that town and, through travel, in the other two.
+Each town has a finite population.
 A share of infections is reported after a delay.
-An intervention from day 50 lowers the reproduction number in every town.
+The reproduction number falls in every town between days 50 and 56.
+The model is
 
 ```math
 \begin{aligned}
@@ -70,19 +72,21 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 ![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](docs/src/assets/readme-example.png)
 
-[Getting started guide](https://composablerecurrences.epiaware.org/stable/getting-started/#overview-build)
+[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/getting-started/three-towns/) builds this model one part at a time.
 
 ## Related packages
 
-- [ComposableTuringIDModels.jl](https://composableturingidmodels.epiaware.org) builds infectious disease models from renewal, delay and latent process components.
-- [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org) builds convolutions of distributions, such as the total of two independent delays.
-- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org) discretises delay distributions into the probability mass functions these operators take as kernels.
+- [ComposableTuringIDModels.jl](https://composableturingidmodels.epiaware.org/stable/) builds infectious disease models from renewal, delay and latent process components.
+- [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/stable/) builds convolutions of distributions, such as the total of two independent delays.
+- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) discretises delay distributions into the probability mass functions these operators take as kernels.
 
 ## Where to learn more
 
-- [Developer documentation](https://composablerecurrences.epiaware.org/stable/developer/), including how to add your own modifiers and couplings
-- [Extensions](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview): what each optional package adds when loaded
-- [GitHub Repository](https://github.com/EpiAware/ComposableRecurrences.jl)
+- The [getting started pages](https://composablerecurrences.epiaware.org/stable/getting-started/) list the tutorials, each of which builds one model.
+- The [API overview](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/) defines each concept of the package.
+- The [performance page](https://composablerecurrences.epiaware.org/stable/performance/) gives timings against hand-written loops and gradients.
+- The [extensions table](https://composablerecurrences.epiaware.org/stable/getting-started/#extensions-overview) lists what each optional package adds.
+- The [developer documentation](https://composablerecurrences.epiaware.org/stable/developer/) shows how to write a new modifier or coupling.
 
 <!-- standard-sections:start -->
 <!-- MANAGED by EpiAwarePackageTools.scaffold — do not edit between the

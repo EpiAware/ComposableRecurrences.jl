@@ -1,9 +1,14 @@
-# # [Spatial models](@id tutorial-spatial-strata)
+# # [Renewal models of places that mix: couplings, movement, shared totals and routes](@id tutorial-spatial-strata)
 #
 # ## Introduction
 #
-# A model can run several [strata](@ref explanation-step) side by side, one per place, mixed within each step.
-# Strata can also be types, as for the case types of a [branching process](@ref tutorial-branching).
+# This tutorial builds renewal models of three patches, each a [stratum](@ref overview-stratum) with its own susceptible pool.
+# The patches mix in five ways:
+#
+# - a fixed coupling, a generation interval per pair of patches and a coupling that changes over time;
+# - infections moved between patches after they occur;
+# - districts that share the total of their patch, fixed by another model;
+# - two transmission routes, each with its own coupling and kernel.
 
 # ## Packages used
 
@@ -15,9 +20,29 @@ using SparseArrays
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
+## The rows of `x` as named series in a long table, one row per day, with
+## the column `label` set to `value` when one is given.
+function long(x, names; label = nothing)
+    table = DataFrame(permutedims(x), names)
+    table.day = axes(x, 2)
+    table = stack(table, Not(:day); variable_name = :patch)
+    label === nothing || (table[!, first(label)] .= last(label))
+    return table
+end
+
+## Lines of `:value` against `:day`, a panel a patch and a colour a value
+## of `colour`.
+function lines_by_patch(table, colour; ylabel)
+    layers = data(table) *
+        mapping(:day, :value, color = colour => "", layout = :patch) *
+        visual(Lines, linewidth = 2)
+    return draw(layers; axis = (; xlabel = "Day", ylabel))
+end
+nothing #hide
+
 # ## A gravity coupling
 #
-# The coupling is the [three-town example's](@ref overview-build) gravity coupling, with the same towns as patches and 5% mixing rather than 0.2%:
+# The coupling is the gravity coupling of [Three towns, step by step](@ref overview-build), with the towns as patches and 5% of the weight off the diagonal in place of 0.2%:
 #
 # ```math
 # K_{ij} = 0.95 \, \delta_{ij} + 0.05 \, \frac{G_{ij}}{\sum_{m} G_{im}}, \qquad
@@ -42,8 +67,7 @@ K = 0.95 * I(P) + 0.05 * gravity ./ sum(gravity; dims = 2)
     draw(_; axis = (xlabel = "From patch", ylabel = "To patch"))
 end
 
-# Most weight sits on the diagonal.
-# A and B, the closest pair, share the most, and C is the most isolated.
+# The largest weight off the diagonal is that of A in B, and the weights of C in A and in B are the smallest.
 
 # ## Three ways to mix
 #
@@ -82,29 +106,25 @@ Kt = TimeVarying([1 => K_travel(0.0), 30 => K_travel(0.8)])
 
 depletion = Depletion(PerStratum(pop))
 seed = [fill(10.0, 1, 6); zeros(2, 6)]
+modifiers = (depletion,)
 models = [
-    "Fixed coupling" => Recurrence(gi; coupling = K, modifiers = (depletion,)),
-    "Per-pair intervals" => Recurrence(Pairwise(A); modifiers = (depletion,)),
-    "Travel cut on day 30" => Recurrence(gi; coupling = Kt, modifiers = (depletion,)),
+    "Fixed coupling" => Recurrence(gi; coupling = K, modifiers),
+    "Per-pair intervals" => Recurrence(Pairwise(A); modifiers),
+    "Travel cut on day 30" => Recurrence(gi; coupling = Kt, modifiers),
 ]
-long(y) = @chain DataFrame(permutedims(y), patches) begin
-    @transform(:day = 1:size(y, 2))
-    stack(Not(:day); variable_name = :patch, value_name = :count)
-end
-@chain models begin
-    map(_) do (name, r)
-        @transform(long(r(1.6; history = seed, stop = T)), :model = name)
-    end
-    reduce(vcat, _)
-    data(_) * mapping(:day, :count, color = :model, layout = :patch) *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Infections"))
-end
 
-# All three patches take off together, because even 5% mixing gives B more than one infection a day by day 3 and C by day 4.
-# C, the smallest patch, peaks first, on day 36 with the fixed coupling, and A last, on day 40.
-# Longer intervals between patches delay the peaks in B and C by one day.
-# Cutting travel on day 30 lowers the peaks in A, B and C by 6%, 17% and 19%, because B and C depend most on A.
+## Infections of `renewal` by patch and day at a gain of `γ`.
+infections(renewal, γ, seed, T) = renewal(γ; history = seed, stop = T)
+
+runs = map(models) do (name, renewal)
+    long(infections(renewal, 1.6, seed, T), patches; label = :model => name)
+end
+lines_by_patch(reduce(vcat, runs), :model; ylabel = "Infections")
+
+# With the fixed coupling B has more than one infection a day from day 3 and C from day 4.
+# C, the smallest patch, peaks first, on day 36, and A last, on day 40.
+# The longer intervals between patches delay the peaks in B and C by one day.
+# The cut in travel on day 30 lowers the peaks in A, B and C by 6%, 17% and 19%.
 
 # ## Moving infections between patches
 #
@@ -130,30 +150,24 @@ end
 # It sits before the [`Depletion`](@ref ComposableRecurrences.Depletion), so each pool is depleted by what its patch receives.
 
 ε = [t < 40 ? e : e / 2 for e in [0.05, 0.03, 0.02], t in 1:T]
-patch = Recurrence(gi; modifiers = (Redistribute(K, ε), depletion))
-infections, tr = patch(1.6; history = seed, stop = T, record = Trace())
+moving = Recurrence(gi; modifiers = (Redistribute(K, ε), depletion))
+moved = moving(1.6; history = seed, stop = T, record = Trace())
 nothing #hide
 
-# The `Redistribute` records the arrivals ``u_{t,i}`` in patch ``i`` in its trace, `tr[1]`, one column per day:
+# The `Redistribute` records the arrivals ``u_{t,i}`` in patch ``i`` in its trace, the first entry of `moved.trace`, with one column per day:
 #
 # ```math
 # u_{t,i} = \sum_{j \ne i} K_{ij} \, \varepsilon_{t,j} \, v_{t,j}.
 # ```
 
-arrivals = tr[1]
-@chain long(arrivals) begin
-    @transform(:series = "Imported infections")
-    data(_) * mapping(:day, :count, color = :series, layout = :patch) *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Imported infections"))
-end
+arrivals = long(first(moved.trace), patches; label = :series => "Arrivals")
+lines_by_patch(arrivals, :series; ylabel = "Infections moved in")
 
-# B receives the most, 106 infections over the 120 days, from its large neighbour A.
-# A receives the least, 19 infections.
+# Over the 120 days B receives 106 infections from the other patches and A receives 19.
 
 # ## Sharing a total fixed elsewhere
 #
-# When each patch's infections are known, from the model above or an earlier fit, [`Allocate`](@ref ComposableRecurrences.Allocate) splits them among its districts by the districts' renewals:
+# When the infections of each patch are given, by another model or a fit, [`Allocate`](@ref ComposableRecurrences.Allocate) splits them among the districts of the patch in proportion to the renewal of each district:
 #
 # ```math
 # v_{t,i} = \gamma_i \sum_{l} g_l \, I_{t-l,i}, \qquad
@@ -168,33 +182,36 @@ end
 # C has C1 at 1.4 and C2 at 1.8, each with a seed of 1.
 
 districts = [1:3, 4:5, 6:7]
-totals = models[1].second(1.6; history = seed, stop = T)
+district_names = ["A1", "A2", "A3", "B1", "B2", "C1", "C2"]
+totals = infections(last(first(models)), 1.6, seed, T)
 district_seed = repeat([6.0, 3.0, 1.0, 2.0, 1.0, 1.0, 1.0], 1, 6)
-share = Allocate(districts, TimeVarying(PerStratum(totals)))
 R_district = repeat([1.5, 1.6, 1.8, 1.6, 1.6, 1.4, 1.8], 1, T)
-by_district = Recurrence(gi; modifiers = (share,))(R_district; history = district_seed)
-@chain DataFrame(permutedims(by_district), ["A1", "A2", "A3", "B1", "B2", "C1", "C2"]) begin
-    @transform(:day = 1:T)
-    stack(Not(:day); variable_name = :district, value_name = :count)
-    @transform(:patch = first.(:district, 1))
-    data(_) * mapping(:day, :count, color = :district, layout = :patch) *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Infections"))
+
+## Infections by district and day when the districts in each group of
+## `districts` share the row of `totals` of their patch.
+function shared_totals(gi, R, seed, districts, totals)
+    share = Allocate(districts, TimeVarying(PerStratum(totals)))
+    return Recurrence(gi; modifiers = (share,))(R; history = seed)
 end
 
-# B1 and B2 share a reproduction number, so B1 keeps twice B2's infections throughout.
-# A district with a higher reproduction number takes a growing share of its patch.
-# A3 overtakes A1 on day 26 despite starting with a sixth of its seed.
-# C2 leads C1 from the first day.
-# The districts still sum to their patch's infections:
+by_district = shared_totals(gi, R_district, district_seed, districts, totals)
 
-@assert reduce(vcat, [sum(by_district[zs, :]; dims = 1) for zs in districts]) ≈ totals
+table = rename(long(by_district, district_names), :patch => :district)
+table.patch = first.(table.district, 1)
+lines_by_patch(table, :district; ylabel = "Infections")
+
+# B1 and B2 have the same reproduction number, and B1 has twice the infections of B2 on every day, as in the seed.
+# A3, with the highest reproduction number of its patch and a sixth of the seed of A1, has more infections than A1 from day 26.
+# The districts of each patch sum to the total of the patch:
+
+patch_sums = [sum(by_district[zs, :]; dims = 1) for zs in districts]
+reduce(vcat, patch_sums) ≈ totals
 
 # ## Community and funeral transmission routes
 #
-# Some diseases spread by more than one route, each with its own timing and contacts.
-# Ebola spreads in the community while a case is ill and at the funeral after death.
-# [`Pairwise(K => k, ...)`](@ref Pairwise) pairs each route's kernel with its own coupling:
+# A model with two routes of transmission has a coupling and a kernel for each route.
+# The example is transmission in the community during illness and at the funeral after death.
+# [`Pairwise(K => k, ...)`](@ref Pairwise) pairs the kernel of each route with its coupling:
 #
 # ```math
 # \begin{aligned}
@@ -210,7 +227,7 @@ end
 # The funeral kernel on lag ``l`` is ``g^{\text{funeral}}_l``, built by a [`Convolution`](@ref) from the infection-to-death delay ``w_l``, with a mean of 7.3 days.
 # The funeral's weights on the day of death and the day after are ``f_0`` and ``f_1``, and ``c`` is the fatality ratio.
 # Here ``\gamma = 0.9``, ``f_0 = 0.6``, ``f_1 = 0.4`` and ``c = 0.5``.
-# Funerals draw mourners from the patch and its neighbours, so their coupling is sparse.
+# The funeral coupling links each patch with its neighbours only, so it is sparse.
 # The routes are the recurrence's kernel, so its coupling stays `I`.
 # They equal a [`Pairwise`](@ref) kernel ``A_{ij,l} = K_{ij} g_l + K^{\text{funeral}}_{ij} g^{\text{funeral}}_l``, held as two routes so the sparse coupling stays sparse.
 
@@ -220,8 +237,8 @@ cfr = 0.5
 gi_funeral = Convolution(funeral_days)(vcat(death, 0.0); gain = cfr)
 K_funeral = sparse([0.9 0.1 0.0; 0.1 0.8 0.1; 0.0 0.1 0.9])
 routes = Pairwise(K => gi, K_funeral => gi_funeral)
-ebola = Recurrence(routes; modifiers = (depletion,))
-ebola_cases = ebola(0.9; history = seed, stop = T);
+two_routes = Recurrence(routes; modifiers)
+cases = infections(two_routes, 0.9, seed, T);
 
 # The trace does not split the pressure by route, but the infections give each route's share:
 #
@@ -233,33 +250,36 @@ ebola_cases = ebola(0.9; history = seed, stop = T);
 # The kernel sum is a `Convolution` of the infections with the kernel, with a zero at lag 0.
 # This is the pressure before depletion, so the routes' shares sum to more than the infections.
 
-function route_force(K_r, g_r)
-    y = hcat(seed, ebola_cases)
-    return 0.9 .* (K_r * Convolution(vcat(0.0, g_r))(y)[:, (size(seed, 2) + 1):end])
-end
-@chain [("Community", K, gi), ("Funeral", K_funeral, gi_funeral)] begin
-    map(_) do (name, K_r, g_r)
-        @transform(long(route_force(K_r, g_r)), :route = name)
-    end
-    reduce(vcat, _)
-    data(_) * mapping(:day, :count, color = :route, layout = :patch) *
-        visual(Lines, linewidth = 2)
-    draw(_; axis = (xlabel = "Day", ylabel = "Force of infection"))
+## The pressure of one route on each patch and day, from the `cases` that
+## follow `seed`, at a gain of `γ`.
+function route_pressure(K_r, g_r, γ, seed, cases)
+    lagged = Convolution(vcat(0.0, g_r))(hcat(seed, cases))
+    return γ .* (K_r * lagged[:, (size(seed, 2) + 1):end])
 end
 
-# Neither route alone sustains spread: their reproduction numbers are 0.9 and 0.45.
-# Together they do, and 40% to 57% of each patch is infected.
+by_route = map(
+    ["Community" => (K, gi), "Funeral" => (K_funeral, gi_funeral)]
+) do (name, (K_r, g_r))
+    pressure = route_pressure(K_r, g_r, 0.9, seed, cases)
+    long(pressure, patches; label = :route => name)
+end
+lines_by_patch(reduce(vcat, by_route), :route; ylabel = "Pressure")
+
+# The reproduction numbers of the two routes are 0.9 and 0.45, each below 1, and their sum is 1.35.
+# Between 40% and 57% of each patch is infected over the 120 days.
 # The funeral pressure peaks five days after the community pressure in each patch.
-# Its mean lag is 7.7 days, against 2.9 days for the community route.
+# The mean lag of the funeral kernel is 7.7 days and that of the community kernel 2.9 days.
 
 # ## Performance
 #
-# Each bar times five strata with a dense route, a sparse route and floored depletion over 200 days with a 20-day kernel, against a preallocated hand-written loop.
+# The timed model is five strata with a dense route, a sparse route and floored depletion over 200 days, with kernels of 20 lags.
+# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("spatial strata")
 
 # ## Learning more
 #
-# - [API overview](@ref api-overview): a map of every operator, coupling and modifier.
-# - [Public API](@ref public-api): every public name with its docstring.
+# - [Where the coupling acts](@ref explanation-coupling) states which stratum each coefficient of a step belongs to.
+# - [Coupling or pairwise kernel](@ref explanation-pairwise) compares the two ways of mixing strata.
+# - [Branching processes](@ref tutorial-branching) uses strata as types of case.

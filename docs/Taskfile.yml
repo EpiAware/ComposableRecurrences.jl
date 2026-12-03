@@ -10,4 +10,4 @@ tasks:
     dir: '{{.TASKFILE_DIR}}/..'
     cmds:
       - julia --project=docs -e 'using Pkg; Pkg.instantiate()'
-      - julia --project=docs docs/readme_figure.jl
+      - julia --project=docs docs/helpers/readme_figure.jl

@@ -648,10 +648,39 @@ end
     @test CR._seeded(c2, c.H, ȳ, c.D) === c2.H̄
     # Any other cotangent is copied into a fresh buffer.
     @test CR._seeded(c2, c.H, copy(ȳ), c.D) !== c2.H̄
-    # Strata, and operators other than a Recurrence, get none.
-    Y, cS = CR._run_forward(r, recargs(1.0, rand(rng, 2, 5), rand(rng, 2, 3))...)
-    @test CR._shared_shadow(r, Y, cS) == (nothing, cS)
+    # Operators other than a Recurrence get none.
     @test CR._shared_shadow(nothing, y, c) == (nothing, c)
+end
+
+@testitem "Adjoint: a strata output's shadow is columns of a strata × time array" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    using LinearAlgebra: transpose
+    rng = Xoshiro(13)
+    # Three lags run strata × time, four time × strata: both give the shadow
+    # one type, and only the first reads it as the buffer's cotangent.
+    for (L, major) in ((3, true), (4, false))
+        r = Recurrence(rand(rng, L))
+        Y, c = CR._run_forward(
+            r, recargs(1.0, rand(rng, 2, 5), rand(rng, 2, L))...
+        )
+        @test c.major == major
+        @test size(c.H) == (major ? (2, L + 5) : (L + 5, 2))
+        Ȳ, c2 = @inferred CR._shared_shadow(r, Y, c)
+        @test Ȳ == zeros(2, 5)
+        # Only the shared layout holds the history columns.
+        o = major ? L : 0
+        @test size(c2.H̄) == (2, o + 5)
+        Ȳ .= reshape(1:10, 2, 5)
+        @test c2.H̄[:, (o + 1):end] == Ȳ
+        H = CR._cache_buffer(c2)
+        H̄ = CR._seeded(c2, H, Ȳ, c.D)
+        @test (parent(H̄) === c2.H̄) == major
+        @test H̄ == CR._seed_rows!(zeros(L + 5, 2), Ȳ, L)
+        # Any other cotangent is copied into a fresh buffer.
+        H̄2 = CR._seeded(c2, H, copy(Ȳ), c.D)
+        @test H̄2 == H̄
+        @test parent(H̄2) !== c2.H̄
+    end
 end
 
 @testitem "Adjoint: the buffer's cotangent starts as the output's" setup = [AdjointCheck] begin
@@ -1802,4 +1831,106 @@ end
         @test size(H) == (5, 2)
         @test all(iszero, H[1:2, :])
     end
+end
+
+@testitem "Adjoint: lazy host arrays reach the rule as arrays" setup = [AdjointCheck] begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra, SparseArrays
+    V, M = Vector{Float64}, Matrix{Float64}
+    span = typeof(range(0.1, 0.3; length = 3))
+    # A range or a wrapper of an array becomes the `Array` of its values;
+    # a struct follows its type parameters.
+    for (T, D) in (
+            (span, V), (typeof(LinRange(0.1, 0.3, 3)), V),
+            (typeof(reshape(range(0.0, 1.0; length = 4), 2, 2)), M),
+            (typeof(PermutedDimsArray(ones(2, 3), (2, 1))), M),
+            (typeof(Symmetric(ones(2, 2))), M), (typeof(Hermitian(ones(2, 2))), M),
+            (typeof(view(range(0.0, 1.0; length = 4), 2:3)), V),
+            (Diagonal{Float64, span}, Diagonal{Float64, V}),
+            (PerStratum{span}, PerStratum{V}), (Tuple{span, Int}, Tuple{V, Int}),
+        )
+        @test CR._dense_type(T) === D
+    end
+    # Unchanged: what the gate takes as it is, sparse storage and an abstract
+    # type.
+    D1 = ForwardDiff.Dual{Nothing, Float64, 1}
+    for T in (
+            V, typeof(view(ones(4), 2:3)), typeof(Symmetric(sparse(ones(2, 2)))),
+            BitVector, AbstractVector,
+        )
+        @test CR._dense_type(T) === T
+    end
+    # A struct that fixes its field's type cannot hold the array.
+    struct FixedSpan
+        x::typeof(range(0.1, 0.3; length = 3))
+    end
+    @test CR._dense_type(FixedSpan) === FixedSpan
+    g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
+    depletion(N) = CR.Depletion(PerStratum(N))
+    dense = Recurrence(g; coupling = [0.9 0.1; 0.1 0.9], modifiers = (depletion([80.0, 90.0]),))
+    lazy = Recurrence(
+        range(0.5, 0.2; length = 3);
+        coupling = Symmetric([0.9 0.1; 0.3 0.9]),
+        modifiers = (depletion(80.0:10.0:90.0),)
+    )
+    args = recargs(PermutedDimsArray(permutedims(R), (2, 1)), nothing, h)
+    @test (@inferred CR._route_val(lazy, args...)) === Val(:dense)
+    @test (@inferred CR._route_val(dense, recargs(R, nothing, h)...)) === Val(:rule)
+    op, rest... = @inferred CR._dense(lazy, args...)
+    @test op.kernel isa V && op.coupling isa M && first(rest) isa M
+    @test only(op.modifiers) isa typeof(only(dense.modifiers))
+    @test CR._gate(op, rest...)
+    @test CR.adjoint_call(lazy, args...) == CR.adjoint_call(op, rest...)
+    # Dual numbers in a range stay plain, with no copy.
+    dual = Recurrence(range(D1(0.5), D1(0.2); length = 3))
+    @test CR._route_val(dual, recargs(R, nothing, h)...) === Val(:plain)
+    @test !CR._hooked(dual, recargs(R, nothing, h)...)
+end
+
+@testitem "Adjoint: a call the gate stops names what stopped it" setup = [AdjointCheck] begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra, SparseArrays
+    struct Wrapped{T} <: AbstractVector{T}
+        x::Vector{T}
+    end
+    Base.size(v::Wrapped) = size(v.x)
+    Base.getindex(v::Wrapped, i::Int) = v.x[i]
+    g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
+    args = recargs(R, nothing, h)
+    r = Recurrence(Wrapped(g))
+    @test CR._route_val(r, args...) === Val(:plain)
+    @test CR._hooked(r, args...)
+    @test only(CR._stopped_whys(r, args...)) ==
+        "Recurrence.kernel is a $(Wrapped{Float64}), which the rule does not " *
+        "take: pass an Array"
+    # Once per signature, and once per message.
+    empty!(CR._PLAIN_NOTED)
+    empty!(CR._PLAIN_SEEN)
+    @test_logs (:info, r"plain AD of the whole operator: Recurrence.kernel") CR._note_stopped(r, args...)
+    @test_logs CR._note_stopped(r, args...)
+    @test_logs CR._note_stopped(CR.NoAdjoint(r), args...)
+    # An argument is named by its position, a nested field by its path.
+    lazy = recargs(Wrapped(fill(1.1, 6)), nothing, ones(3))
+    @test occursin("argument 1 is a", only(CR._stopped_whys(Recurrence(g), lazy...)))
+    sparse_c = Recurrence(g; coupling = Symmetric(sparse([0.9 0.1; 0.1 0.9])))
+    @test occursin(r"Recurrence\.coupling is a .*Symmetric", only(CR._stopped_whys(sparse_c, args...)))
+    nested = Recurrence(g; modifiers = (CR.Depletion(PerStratum(Wrapped([80.0, 90.0]))),))
+    @test occursin(r"Recurrence\.modifiers\.1\..*is a ", only(CR._stopped_whys(nested, args...)))
+    # A range beside it, which the rule would copy, is not named.
+    both = Recurrence(range(0.5, 0.2; length = 3); coupling = sparse_c.coupling)
+    @test CR._route_val(both, args...) === Val(:plain)
+    @test occursin("coupling", only(CR._stopped_whys(both, args...)))
+    # A field of abstract type is named as such.
+    struct Loose
+        x::AbstractVector{Float64}
+    end
+    out = CR._stopped!(String[], Loose, "Loose")
+    @test only(out) == "Loose.x is of type AbstractVector{Float64}, which is not concrete"
+    # A recurrence without a rule gives its construction-time reasons, and
+    # nothing is logged for a number type no rule runs.
+    struct Scaled
+        a::Float64
+    end
+    CR.forward!(m::Scaled, ::CR.Step, v, s, t) = (v .*= m.a; nothing)
+    plain = Recurrence(g; modifiers = (Scaled(0.9),))
+    @test CR._stopped_whys(plain, args...) == CR._plain_whys(plain)
+    @test !CR._hooked(Recurrence(g), recargs(big.(R), nothing, h)...)
 end

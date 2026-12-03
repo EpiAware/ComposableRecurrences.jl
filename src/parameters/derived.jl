@@ -59,8 +59,7 @@ The reverse pass, for the cotangent ``\bar u`` of a value read, is
 ```
 
 with the partial derivatives in closed form for `+`, `-`, `*` and `/` in a
-kernel, and otherwise from one local forward-mode derivative of `f`, which
-needs the dual-number extension loaded.
+kernel, and otherwise from one local forward-mode derivative of `f`.
 Values captured inside `f` (a closure, or a callable struct with float
 fields) are not arguments: an operator with such a map is differentiated by
 the AD backend instead, so they keep their gradients.
@@ -102,27 +101,8 @@ round.(r(; history = ones(2), stop = 10); digits = 3)
  0.381
  0.276
 ```
-
-A delay pmf whose mass is scaled down for cohorts from time 3 on:
-
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-p = [0.5, 0.3, 0.2]
-scale = TimeVarying([1.0, 1.0, 0.5, 0.5], CR.Primary())
-K = TimeVarying(CR.Derived(*, p, scale), CR.Primary())
-round.(Convolution(K)(ones(4)); digits = 3)
-
-# output
-
-4-element Vector{Float64}:
- 0.5
- 0.8
- 0.75
- 0.6
-```
 """
-struct Derived{F, A <: Tuple}
+struct Derived{F, A <: Tuple} <: AbstractParameter
     "The function, called on the arguments' values."
     f::F
     "The arguments."
@@ -141,7 +121,6 @@ Derived(f, args...) = Derived(f, args)
 
 # == Reads and cotangents ==
 
-_isparam_type(::Type{<:Derived}) = true
 param(x::Derived, k, t) = x.f(_params_at(x.args, k, t)...)
 
 function add_param!(x̄, x::Derived, v, k, t)
@@ -208,7 +187,6 @@ function _check_constant(name, x::Derived)
     foreach(a -> _check_constant(name, a), x.args)
     return x
 end
-_float_param(x::Derived) = x
 
 # == Local derivative ==
 
@@ -233,44 +211,19 @@ end
 # After its helpers: a generator sees only the methods defined before it.
 @generated _derived_local(x) = _derived_local_type(x)
 
-# The `Derived` maps a type holds, as (map type, argument count) pairs.
-# It sees only concretely typed fields: a map held in an abstractly typed
-# field or captured by a closure is not found, and its rule still asks for
-# `ForwardDiff` in the reverse pass.
-function _derived_maps_type!(acc, ::Type{T}) where {T}
-    if T <: Derived
-        A = fieldtype(T, :args)
-        push!(acc, (fieldtype(T, :f), fieldcount(A)))
-        _derived_maps_type!(acc, A)
-    elseif T <: Union{Real, Nothing, Symbol, AbstractString, Function}
-        nothing
-    elseif T <: AbstractArray
-        _derived_maps_type!(acc, eltype(T))
-    elseif isconcretetype(T) && isstructtype(T)
-        foreach(S -> _derived_maps_type!(acc, S), fieldtypes(T))
-    end
-    return acc
-end
-# Whether a type holds a `Derived` map without a local rule, so a rule takes
-# its partials with dual numbers. The generator finds the maps from the
-# type; the rule check runs in the caller's world, so it sees rules defined
-# after this method, and folds at compile time.
-@generated function _derived_duals(x)
-    maps = unique!(_derived_maps_type!(Any[], x))
-    isempty(maps) && return false
-    checks = [:(!_has_local_type($F, Val($N))) for (F, N) in maps]
-    return foldl((a, b) -> Expr(:||, a, b), checks)
-end
-
 # == Arithmetic ==
 
-# Arithmetic with a `Derived` on either side lowers to `Derived`; the other
-# side is any parameter, or a vector of lag weights for a kernel.
+# Arithmetic with a parameter on either side lowers to `Derived`; the other
+# side is a parameter, or a vector of lag weights for a kernel.
 const _Operand = Union{Real, AbstractVector{<:Real}, PerStratum, TimeVarying}
 for op in (:+, :-, :*, :/, :^)
     @eval begin
-        Base.$op(a::Derived, b::Union{_Operand, Derived}) = Derived($op, a, b)
-        Base.$op(a::_Operand, b::Derived) = Derived($op, a, b)
+        function Base.$op(
+                a::AbstractParameter, b::Union{_Operand, AbstractParameter}
+            )
+            return Derived($op, a, b)
+        end
+        Base.$op(a::_Operand, b::AbstractParameter) = Derived($op, a, b)
     end
 end
-Base.:-(a::Derived) = Derived(-, a)
+Base.:-(a::AbstractParameter) = Derived(-, a)

@@ -1,521 +1,9 @@
-# == Parameters ==
-
-# `grads.piece` mirrors fields: an array for a float array, a `Ref` for a
-# float scalar, a NamedTuple for a wrapper, `nothing` without a cotangent.
-# Every built-in modifier reads its parameters through `param`.
-
-
-@doc raw"""
-Return the value ``u_{t,k}`` of the modifier parameter `x` at stratum `k`
-and absolute time `t`.
-
-A parameter is one value ``x``, [`PerStratum`](@ref) giving ``x_k``,
-[`TimeVarying`](@ref) giving ``x_t``, `TimeVarying(PerStratum(x))` giving
-``x_{t,k}``, or a [`Derived`](@ref) parameter computed from these:
-
-```math
-u_{t,k} = \begin{cases}
-x & \text{one value} \\
-x_k & \text{per stratum} \\
-x_t & \text{per time} \\
-x_{t,k} & \text{per stratum and time} \\
-f\big(a_{1,t,k}, \dots, a_{n,t,k}\big) & \text{derived},
-\end{cases}
-```
-
-A [`Recent`](@ref) reads the recurrence's own recent outputs instead.
-A modifier reads every parameter through `param`, and writes its cotangent
-through [`ComposableRecurrences.add_param!`](@ref), so it accepts every
-parameter form, including forms added later.
-
-# Arguments
-- `x`: the parameter.
-- `k`: the stratum.
-- `t`: the absolute time.
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-x = TimeVarying(PerStratum([1.0 2.0; 3.0 4.0]))
-CR.param(x, 2, 1), round(CR.param(2 * CR.Derived(sqrt, x), 2, 1); digits = 3)
-
-# output
-
-(3.0, 3.464)
-```
-"""
-function param end
-
-@doc raw"""
-Add the cotangent `v` of the parameter `x`, read at stratum `k` and absolute
-time `t`, into its mirror `x̄`.
-
-For a scalar loss ``\ell`` and the value ``u_{t,k}`` read by
-[`ComposableRecurrences.param`](@ref),
-
-```math
-\bar x \mathrel{+}= v\, \frac{\partial u_{t,k}}{\partial x},
-\qquad v = \frac{\partial \ell}{\partial u_{t,k}},
-```
-
-so `v` lands in the entry `param` read, or, for a [`Derived`](@ref)
-parameter, in each of its arguments by the chain rule.
-A modifier's [`ComposableRecurrences.pullback!`](@ref) writes every
-parameter's cotangent through `add_param!`, with `x̄` from
-[`ComposableRecurrences.cotangent`](@ref), so it accepts every parameter
-form.
-A `nothing` mirror takes nothing for `x` itself, but a [`Recent`](@ref)
-parameter still sends its cotangent to the outputs it read, so a pullback
-calls `add_param!` for every parameter whatever its mirror.
-
-# Arguments
-- `x̄`: the mirror of `x`.
-- `x`: the parameter.
-- `v`: the cotangent of the value read.
-- `k`: the stratum.
-- `t`: the absolute time.
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-x̄ = (; x = zeros(3))
-CR.add_param!(x̄, TimeVarying([1.0, 2.0, 3.0]), 0.5, 1, 2)
-x̄.x
-
-# output
-
-3-element Vector{Float64}:
- 0.0
- 0.5
- 0.0
-```
-"""
-function add_param! end
-
-# A matrix has one reading as a parameter, strata × time, so it is wrapped
-# here; a vector has two, so `_check_param` rejects it.
-# Only the top-level entries of a tuple are wrapped.
-_as_param(x) = x
-_as_param(x::AbstractMatrix{<:Real}) = TimeVarying(PerStratum(x))
-_as_params(θ::Union{Tuple, NamedTuple}) = map(_as_param, θ)
-_as_params(θ) = _as_param(θ)
-
-param(x::Real, k, t) = x
-param(x::PerStratum, k, t) = x.x[k]
-param(x::TimeVarying{<:Any, <:AbstractVector}, k, t) = x.x[t]
-param(x::TimeVarying{<:Any, <:PerStratum}, k, t) = x.x.x[k, t]
-param(x::AbstractArray, k, t) = _bare_param_error(x)
-@noinline function _bare_param_error(x)
-    throw(
-        ArgumentError(
-            "param reads a parameter wrapped as PerStratum(x) with one " *
-                "value per stratum, TimeVarying(x) with one per time or " *
-                "TimeVarying(PerStratum(x)) strata × time; got a bare " *
-                _describe(x)
-        )
-    )
-end
-add_param!(x̄, ::Real, v, k, t) = add_cotangent!(x̄, v)
-add_param!(x̄, ::PerStratum, v, k, t) = add_cotangent!(x̄, v, k)
-function add_param!(x̄, ::TimeVarying{<:Any, <:AbstractVector}, v, k, t)
-    return add_cotangent!(x̄, v, t)
-end
-function add_param!(x̄, ::TimeVarying{<:Any, <:PerStratum}, v, k, t)
-    return add_cotangent!(x̄, v, k, t)
-end
-
-# Check a parameter's shape at construction.
-_check_param(name, x::Real) = x
-_check_param(name, x::PerStratum{<:AbstractVector}) = x
-_check_param(name, x::TimeVarying{Secondary, <:AbstractVector}) = x
-function _check_param(
-        name, x::TimeVarying{Secondary, <:PerStratum{<:AbstractMatrix}}
-    )
-    return x
-end
-_check_param(name, x::TimeVarying{Primary}) = _primary_error(name, x)
-# A bare vector could be one value per stratum or one per time, so the
-# error names both.
-_check_param(name, x::AbstractVector{<:Real}) = _vector_param_error(name, x)
-_check_param(name, x) = _param_error(name, x)
-@noinline function _vector_param_error(name, x)
-    throw(
-        ArgumentError(
-            "$name is a vector, which could hold one value per stratum or " *
-                "one per time: wrap it as PerStratum($name) or " *
-                "TimeVarying($name). $(_param_forms(name)); got " *
-                _describe(x)
-        )
-    )
-end
-@noinline function _param_error(name, x)
-    throw(ArgumentError("$(_param_forms(name)); got $(_describe(x))"))
-end
-function _param_forms(name)
-    return "$name is one value, PerStratum($name) with one per stratum, " *
-        "TimeVarying($name) with one per time, " *
-        "TimeVarying(PerStratum($name)) strata × time, or " *
-        "Derived(f, args...) computed from other parameters, " *
-        "Gather(p, rows) read at other rows of a parameter, or " *
-        "Recent(w) read from the recurrence's outputs"
-end
-
-# Check a parameter against `S` strata.
-_check_param_strata(name, x, S) = _check_rows(name, x, S, "strata")
-
-# Check a modifier's per-stratum fields against the call's strata
-# (pointwise), groups (blockwise) or declared rows (whole-step).
-_check_modifier_params(m, S) = _check_modifier_params(m, blocks(m), S)
-# A malformed `blocks` is reported where the state is sized.
-_check_modifier_params(m, b, S) = nothing
-function _check_modifier_params(m, ::Nothing, S)
-    n = param_rows(m, S)
-    n === nothing || _check_field_rows(m, n, "rows")
-    return nothing
-end
-function _check_modifier_params(m, b::Tuple{Int, Int}, S)
-    nv = first(b)
-    # A count that is not a multiple of the group size is reported later.
-    rem(S, nv) == 0 || return nothing
-    _check_field_rows(m, S ÷ nv, nv == 1 ? "strata" : "groups")
-    return nothing
-end
-
-# Each field against `n` rows, unrolled so fields with no wrapped parameter
-# fold away. Mutable objects are not walked.
-@generated function _check_field_rows(m, n, what)
-    ismutabletype(m) && return :(nothing)
-    calls = (
-        :(_check_rows($(QuoteNode(fieldname(m, i))), getfield(m, $i), n, what))
-            for i in 1:fieldcount(m)
-    )
-    return :($(calls...); nothing)
-end
-
-# == Hazard ==
-
-@doc raw"""
-The hazard depletion form: the value is drawn from the pool as a hazard, so
-the pool never goes negative.
-
-For one stratum at one step,
-
-```math
-\lambda = \frac{v}{N} \Big(\frac{s}{N}\Big)^{\alpha - 1}, \qquad
-v' = s\,\big(1 - e^{-\lambda}\big), \qquad
-s' = s\, e^{-\lambda},
-```
-
-where ``v`` is the value asked for, ``s`` the pool before the step, ``N`` the
-population, ``\alpha`` the heterogeneity exponent, ``\lambda`` the hazard,
-``v'`` the value drawn and ``s'`` the pool after the step.
-With `α > 1`, infections slow sooner as the pool shrinks, as when the most
-susceptible are infected first.
-
-The default draw of a [`ComposableRecurrences.Depletion`](@ref).
-As the form of a [`ComposableRecurrences.Flow`](@ref) it takes no
-exponent.
-
-# Arguments
-- `α`: the heterogeneity exponent; `nothing`, the default, or `true` for
-  an exponent of exactly one that is not a parameter, so the step skips
-  the power and its derivative.
-  `false` is a fixed exponent of zero.
-  In a `Depletion` any other integer takes the population's float type;
-  pass a float to differentiate the exponent.
-
-# Keyword Arguments
-- `weights`, `into`, `overflow`: make the form a draw in a
-  [`ComposableRecurrences.Depletion`](@ref), whose keyword arguments
-  define them.
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-v′, s′ = CR.step(CR.Hazard(), (; α = nothing, N = 100.0), 2.0, 80.0)
-round(v′; digits = 3), round(s′; digits = 3)
-
-# output
-
-(1.584, 78.416)
-```
-"""
-struct Hazard{A, W, I, O}
-    "The heterogeneity exponent α, or `nothing` for one."
-    α::A
-    "As a draw, each pool's weight by name, or `nothing`."
-    weights::W
-    "As a draw, the pool it fills, or `nothing`."
-    into::I
-    "As a draw, where what it leaves goes."
-    overflow::O
-    function Hazard{A, W, I, O}(α, weights, into, overflow) where {A, W, I, O}
-        return new{A, W, I, O}(α, weights, into, overflow)
-    end
-end
-
-@inline function step(::Hazard, θ, v, s)
-    x = _hazard(v, s, θ.N, _alpha_value(θ.α))
-    e, em = _exp_neg(x)
-    return -s * em, s * e
-end
-
-# Kept beside the local derivative for the empty pool: with an exponent
-# above one a dual pass multiplies the zero pool by the infinite slope of
-# its power, where this product form stays finite.
-@inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
-    α, N = _alpha_value(θ.α), θ.N
-    r = s / N
-    h = _power_m1(r, α)
-    x = v / N * h
-    e, em = _exp_neg(x)
-    x̄ = s * e * (ȳ - s̄′)
-    s̄ = -ȳ * em + s̄′ * e
-    α == 1 || (s̄ += e * (ȳ - s̄′) * (α - 1) * x)
-    ᾱ = _primal_value(r) <= 0 ? zero(x̄ * x) : _times_log(α, r, x̄ * x)
-    return x̄ * h / N, s̄, (; α = ᾱ, N = -x̄ * α * x / N)
-end
-
-@implements PieceInterface{(:pullback,)} Hazard [
-    Arguments(; piece = Hazard(), role = Step(), args = ([2.0], [80.0], 100.0)),
-]
-
-# == Floor ==
-
-@doc raw"""
-The floored depletion form: the value is scaled by the share of the pool
-left, with a floor.
-
-For one stratum at one step,
-
-```math
-f = \max\!\Big(\max\big(\tfrac{s}{N}, 0\big)^{\alpha},\ 10^{-6}\Big),
-\qquad v' = f\, v, \qquad s' = s - v',
-```
-
-where ``v`` is the value asked for, ``s`` the pool before the step, ``N`` the
-population, ``\alpha`` the heterogeneity exponent, ``f`` the scaling, ``v'``
-the value drawn and ``s'`` the pool after the step.
-The pool can go negative, and then the floor applies.
-
-# Arguments
-- `α`: the heterogeneity exponent, as for
-  [`ComposableRecurrences.Hazard`](@ref).
-
-# Keyword Arguments
-- `weights`, `into`, `overflow`: make the form a draw in a
-  [`ComposableRecurrences.Depletion`](@ref), whose keyword arguments
-  define them.
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-CR.step(CR.Floor(), (; α = nothing, N = 100.0), 2.0, 80.0)
-
-# output
-
-(1.6, 78.4)
-```
-"""
-struct Floor{A, W, I, O}
-    "The heterogeneity exponent α, or `nothing` for one."
-    α::A
-    "As a draw, each pool's weight by name, or `nothing`."
-    weights::W
-    "As a draw, the pool it fills, or `nothing`."
-    into::I
-    "As a draw, where what it leaves goes."
-    overflow::O
-    function Floor{A, W, I, O}(α, weights, into, overflow) where {A, W, I, O}
-        return new{A, W, I, O}(α, weights, into, overflow)
-    end
-end
-
-const _DEPLETION_FLOOR = 1.0e-6
-
-@inline function step(::Floor, θ, v, s)
-    r = s / θ.N
-    p = _floor_power(max(r, zero(r)), _alpha_value(θ.α))
-    y = max(p, oftype(r, _DEPLETION_FLOOR)) * v
-    return y, s - y
-end
-
-@implements PieceInterface{(:pullback,)} Floor [
-    Arguments(;
-        piece = Floor(1.5), role = Step(), args = ([2.0], [80.0], 100.0)
-    ),
-]
-
-# == Depletion forms: shared ==
-
-# Where what a draw leaves goes: nowhere, to the group's second value or
-# to a queue that joins its value at the next step.
-struct _Drop end
-struct _ToStratum end
-struct _Queue end
-_overflow(::Nothing) = _Drop()
-function _overflow(x::Symbol)
-    x === :stratum && return _ToStratum()
-    x === :queue && return _Queue()
-    return _bad_overflow(x)
-end
-_overflow(x) = _bad_overflow(x)
-@noinline function _bad_overflow(x)
-    throw(
-        ArgumentError(
-            "overflow is nothing, :queue or :stratum, got " * _describe(x)
-        )
-    )
-end
-_overflow_name(::_Drop) = nothing
-_overflow_name(::_ToStratum) = :stratum
-_overflow_name(::_Queue) = :queue
-
-# `true` is the default exponent of one.
-const _ExponentForm = Union{Hazard, Floor}
-for F in (:Hazard, :Floor)
-    @eval function $F(
-            α = nothing; weights = nothing, into = nothing, overflow = nothing
-        )
-        return $F(_unit_exponent(α), weights, into, _overflow(overflow))
-    end
-    @eval function $F(α::A, weights::W, into::I, overflow::O) where {A, W, I, O}
-        return $F{A, W, I, O}(_check_exponent(α), weights, into, overflow)
-    end
-end
-_unit_exponent(α) = α
-_unit_exponent(α::Bool) = α ? nothing : α
-_check_exponent(α::Union{Nothing, Real}) = α
-@noinline function _check_exponent(α)
-    throw(
-        ArgumentError(
-            "the heterogeneity exponent is a number or nothing, got " *
-                _describe(α)
-        )
-    )
-end
-
-# A built-in form's arguments as a draw, and the form without them, which
-# a draw holds; a form of another type is drawn from the first pool alone.
-_draw_args(form) = (nothing, nothing, _Drop())
-_draw_args(form::_ExponentForm) = (form.weights, form.into, form.overflow)
-_bare(form) = form
-_bare(form::_ExponentForm) = typeof(form).name.wrapper(form.α)
-
-# Printed as written.
-function Base.show(io::IO, form::_ExponentForm)
-    show(io, typeof(form).name.wrapper)
-    print(io, "(")
-    form.α === nothing || print(io, form.α)
-    _show_draw_args(io, form)
-    print(io, ")")
-    return nothing
-end
-function _show_draw_args(io, form)
-    w, i, o = _draw_args(form)
-    args = filter(
-        p -> p.second !== nothing,
-        (:weights => w, :into => i, :overflow => _overflow_name(o))
-    )
-    isempty(args) && return nothing
-    print(io, "; ", join(("$(k) = $(repr(v))" for (k, v) in args), ", "))
-    return nothing
-end
-
-# The population: any parameter, read at each step's stratum and time.
-_population(N) = _float_param(_check_param(:N, _as_param(N)))
-
-# A form is a pure step whose parameters hold the population as `θ.N`
-# beside its own fields.
-function _check_form(form::F) where {F}
-    _is_form(F) || throw(
-        ArgumentError(
-            "$(_describe(form)) is not a draw or a Flow: a draw's form " *
-                "implements step(form, θ, v, s), with the population in " *
-                "θ.N, and the population N comes first"
-        )
-    )
-    return nothing
-end
-_is_form(x) = _is_form(typeof(x))
-function _is_form(::Type{F}) where {F}
-    return Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any})
-end
-
-# The starting pool is per stratum, not over time.
-_check_constant(name, x) = _check_param(name, x)
-_check_constant(name, x::TimeVarying) = _not_constant_error(name, x)
-
-_float_param(x::Real) = float(x)
-_float_param(x::PerStratum) = PerStratum(float(x.x))
-function _float_param(x::TimeVarying{I, <:AbstractArray}) where {I}
-    return TimeVarying{I}(float(x.x))
-end
-function _float_param(x::TimeVarying{I, <:PerStratum}) where {I}
-    return TimeVarying{I}(_float_param(x.x))
-end
-
-# An integer takes the population's float type, so it has a cotangent and a
-# Float32 population stays Float32; a dual population gives its primal type,
-# avoiding `log(0) * 0 = NaN`. `nothing` and `false` stay fixed.
-_exponent_form(form, N) = form
-function _exponent_form(form::F, N) where {F <: _ExponentForm}
-    return typeof(form).name.wrapper(_exponent(form.α, N))
-end
-_exponent(α::Integer, N) = convert(float(_primal_type(param_eltype(N))), α)
-_exponent(α::Bool, N) = α
-_exponent(α, N) = α
-
-# `true` for `nothing`: an exponent of exactly one that the powers below
-# branch on, without a cotangent. A float exponent with an `isone` branch
-# would still take its `log` term in reverse, so this fixed form is faster.
-_alpha(form) = _alpha_value(form.α)
-_alpha_value(::Nothing) = true
-_alpha_value(α) = α
-
-# A `Bool` exponent is fixed, so each power is a branch on it with no log term.
-_share_power(r, α) = _pool_power(r, α - 1)
-_share_power(r, α::Bool) = _power_m1(r, α)
-_power_m1(r, α) = r^(α - 1)
-_power_m1(r, α::Bool) = α ? one(r) : inv(r)
-_floor_power(r, α) = r^α
-_floor_power(r, α::Bool) = α ? r : one(r)
-_times_log(α, r, c) = c * log(r)
-_times_log(::Bool, r, c) = zero(c)
-# The hazard's rate, `v / N` scaled by the share power. A `Bool` exponent
-# of `true` scales by one, which dual numbers would still multiply out.
-@inline _hazard(v, s, N, α) = v / N * _share_power(s / N, α)
-@inline _hazard(v, s, N, α::Bool) = α ? v / N : v / N * inv(s / N)
-
-# `expm1` below `1/2` keeps digits `1 - e^{-x}` would lose. A traced number
-# would fix the branch when its trace is recorded, or reject it, so takes both.
-_exp_neg(x) = (exp(-x), expm1(-x))
-_exp_neg(x::AbstractFloat) = _exp_neg_branch(x)
-function _exp_neg_branch(x)
-    if x < 0.5
-        em = expm1(-x)
-        return 1 + em, em
-    end
-    e = exp(-x)
-    return e, e - 1
-end
-
-# At an empty pool the exponent's tangent is `log(0) * ė`; the pullback zeroes
-# its cotangent there, and so does the power. With `e = 0` an empty share is
-# swapped for one, which leaves the value unchanged; a NaN share is kept.
-_pool_power(r, e) = ifelse(r <= 0, ifelse(iszero(e), one(r), r), r)^e
-
 # == Redistribute ==
 
 @doc raw"""
-A modifier that moves a share of each stratum's value to others through a
-movement matrix whose columns sum to one, so the total is conserved.
-
-For each [stratum](@ref PerStratum) ``i`` at absolute time ``t``,
+A modifier that moves a share of each [stratum](@ref PerStratum)'s value to
+others through a movement matrix whose columns sum to one, so the total is
+conserved:
 
 ```math
 \begin{aligned}
@@ -524,58 +12,21 @@ v'_i &= M_{t,ii}\, v_i + s'_i = \sum_j M_{t,ij}\, v_j,
 \end{aligned}
 ```
 
-where ``v_i`` is the value entering the modifier, ``v'_i`` the value it
-passes on, ``M_{t,ij}`` = `M[i, j]` the share of origin ``j``'s value that
-is realised in destination ``i`` and ``s'_i`` the arrivals, kept as the
-state.
-The columns of ``M`` sum to one, so summing ``v'_i`` over ``i`` gives
-``\sum_i v_i``; this is checked at `Init` to within the square root of the
-machine epsilon.
-With `leak = true` a column may sum to less than one, for a share lost on
-the way.
-`M` is an `S × S` matrix, or `TimeVarying` of an `S × S × T` array for
-movement that changes over time; its entries are its parameters, and a
-gradient with respect to anything they are built from flows through that
-construction.
-
+where ``v_i`` is the value entering the modifier at time ``t``, ``v'_i``
+the value it passes on, ``M_{t,ij}`` the share of origin ``j``'s value
+realised in destination ``i`` and ``s'_i`` the arrivals, kept as the state.
 `Redistribute(K, ε)` builds ``M`` from a kernel ``K`` and an origin
-intensity ``\varepsilon``: a share ``\varepsilon_q K_{pq}`` of origin ``q``'s
-value is realised in ``p \ne q``, and the rest stays,
+intensity ``\varepsilon``, a share ``\varepsilon_q K_{pq}`` of origin
+``q``'s value moving to ``p \ne q`` and the rest staying:
 
 ```math
 M = I - \operatorname{diag}(\varepsilon \odot o)
     + K \operatorname{diag}(\varepsilon),
-\qquad o_q = \sum_p K_{pq},
+\qquad o_q = \sum_p K_{pq}.
 ```
 
-so ``M_{qq} = 1 - \varepsilon_q \sum_{p \ne q} K_{pq}`` whatever the
-diagonal of ``K``, and every column of ``M`` sums to one.
-So the derivative in ``K`` includes that column sum: ``K_{pq}``, for
-``p \ne q``, moves ``M_{pq}`` by ``\varepsilon_q`` and ``M_{qq}`` by
-``-\varepsilon_q``.
-A movement written as ``M_{qq} = 1 - \varepsilon_q``, for a kernel whose
-columns are taken to sum to one, has the same values on such kernels but a
-gradient in ``K`` that differs by a constant down each column.
-The two agree once ``K`` is built so that its columns sum to one, for
-example by a softmax over each column.
-`ε` is one value or a vector over origins, which gives a matrix, or an
-origins × time matrix, which gives an `S × S × T` movement.
-`PerStratum(ε)` and `TimeVarying(PerStratum(E))` are read as the vector and
-the matrix they hold.
-Any other [parameter](@ref ComposableRecurrences.param), such as
-`TimeVarying(ε)` or one built with `Derived` or `Recent`, is read at each
-step as ``\varepsilon_{t,q}``.
-The movement is held as ``K`` and ``\varepsilon`` and read from them, so a
-step costs one product with ``K`` and its reverse pass gives the cotangents
-of ``K`` and ``\varepsilon`` without storing a matrix per time.
-
-Place it before a [`ComposableRecurrences.Depletion`](@ref) to deplete each
-stratum's pool by what it realises; a modifier sees
-``\gamma_t \odot q_t + a_t``, the gain times the coupled pressure plus the add
-input, so the `add` values move too.
-The step is the coupling product ``M_t v``, and its reverse pass the
-transposed product, ``\bar v = M_t^\top \bar v'`` and
-``\bar M_t \mathrel{+}= \bar v' v^\top``.
+The column sums are checked to within the square root of the machine
+epsilon.
 
 # Arguments
 - `M`: the movement matrix, `M[p, q]` the share of origin `q` realised in
@@ -589,10 +40,8 @@ transposed product, ``\bar v = M_t^\top \bar v'`` and
 # Keyword Arguments
 - `leak`: `false` (the default), or `true` to allow columns summing to less
   than one.
-  It sets the type parameter `L` of `Redistribute{L}`, so pass it as a
-  literal, which is folded at compile time.
-  For a flag read from a variable, `Redistribute{leak}(M)` names the type
-  directly.
+  It is the type parameter `L` of `Redistribute{L}`: pass a literal, or
+  call `Redistribute{leak}(M)` for a flag read from a variable.
 
 # Examples
 ```jldoctest
@@ -625,9 +74,7 @@ end
 function Redistribute(M; leak::Bool = false)
     return leak ? Redistribute{true}(M) : Redistribute{false}(M)
 end
-# Julia 1.11 carries the literal `leak` through only with aggressive constant
-# propagation.
-Base.@constprop :aggressive function Redistribute(K, ε; leak::Bool = false)
+function Redistribute(K, ε; leak::Bool = false)
     return Redistribute(_kernel_movement(K, ε); leak)
 end
 function ConstructionBase.constructorof(::Type{<:Redistribute{L}}) where {L}
@@ -1045,10 +492,7 @@ function pullback!(grads, m::Redistribute, ::Step, v, s, t)
     _on_gpu(v) && _device_modifier(m) &&
         return _device_redistribute_back!(M̄, M, v̄, s̄, v, t)
     for p in eachindex(v, v̄, s̄)
-        s̄p = s̄[p]
-        s̄[p] = v̄[p] + s̄p
-        v̄[p] = -_diag_at(M, p, t) * s̄p
-        _add_diag!(M̄, M, -s̄p * v[p], p, t)
+        _redistribute_back_body!(p, M̄, M, v̄, s̄, v, t)
     end
     pullback!((; piece = M̄, q = s̄, p = v̄), M, Pressure(), s̄, v, t)
     fill!(s̄, zero(eltype(s̄)))
@@ -1097,9 +541,7 @@ function pullback!(
     # `v̄` holds `s̄′` until its column is done, which reads it for the
     # diagonal.
     for p in eachindex(v, v̄, s̄)
-        d = s̄[p]
-        s̄[p] = v̄[p] + d
-        v̄[p] = d
+        _movement_swap!(p, v̄, s̄)
     end
     for b in axes(K, 2)
         e = _intensity(E, b, t)
@@ -1198,57 +640,6 @@ end
 @implements PieceInterface{(:nstate, :pullback)} Redistribute [
     Arguments(;
         piece = Redistribute([0.98 0.06; 0.02 0.94]),
-        role = Step(), args = ([2.0, 3.0], [0.0, 0.0], 1)
-    ),
-]
-
-# == Linear steps ==
-
-# The step keeps no state, so its state stays at the default zeros.
-function _step_matrix(m, S::Integer)
-    nstate(m, S) == S || throw(
-        ArgumentError(
-            "$(_describe(m)) is declared linear, so it keeps no state of its " *
-                "own and nstate is left at its default, S = $S; got " *
-                "$(nstate(m, S))"
-        )
-    )
-    T = float(param_eltype(m))
-    A = zeros(T, S, S)::AbstractMatrix
-    s = zeros(T, S)
-    for b in 1:S
-        A[b, b] = one(T)
-        _vector_step!(nothing, m, view(A, :, b), s, 1)
-    end
-    return A
-end
-
-# The step `v′ = A v` of a whole-step modifier declared linear, run in its
-# place. The state, zero, holds `A v` during the step.
-struct _LinearStep{M <: AbstractMatrix}
-    A::M
-end
-function forward!(m::_LinearStep, ::Step, v, s, t)
-    forward!(m.A, Pressure(), s, v, t)
-    copyto!(v, s)
-    fill!(s, zero(eltype(s)))
-    return nothing
-end
-# `v̄ = Aᵀ v̄′` and `Ā += v̄′ vᵀ`; the state after the step is zero whatever
-# came before, so its cotangent goes nowhere.
-function pullback!(grads, m::_LinearStep, ::Step, v, s, t)
-    v̄, s̄ = grads.v, grads.s
-    copyto!(s̄, v̄)
-    fill!(v̄, zero(eltype(v̄)))
-    piece = cotangent(grads.piece, :A)
-    pullback!((; piece, q = s̄, p = v̄), m.A, Pressure(), nothing, v, t)
-    fill!(s̄, zero(eltype(s̄)))
-    return nothing
-end
-
-@implements PieceInterface{(:nstate, :pullback)} _LinearStep [
-    Arguments(;
-        piece = _LinearStep([0.9 0.3; 0.2 1.1]),
         role = Step(), args = ([2.0, 3.0], [0.0, 0.0], 1)
     ),
 ]

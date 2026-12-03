@@ -84,6 +84,9 @@ end
     return _in_time_order(out)
 end
 
+@doc raw"""
+Throw an `ArgumentError` when a reversed call's `record` asks for `Resume()`.
+"""
 _check_reversed_record(::Val{false}) = nothing
 @noinline function _check_reversed_record(::Val{true})
     throw(
@@ -94,11 +97,17 @@ _check_reversed_record(::Val{false}) = nothing
     )
 end
 
+@doc raw"""
+Return the recurrence a `NoAdjoint` wraps, or the recurrence itself.
+"""
 _route_op(r::Recurrence) = r
 _route_op(n::NoAdjoint) = n.op
 
 # A `Primary()` kernel reads the column of each value's own time, and has
 # none for the times of a tail.
+@doc raw"""
+Throw an `ArgumentError` when a `Primary()` kernel is given a tail.
+"""
 _check_reversed_tail(kernel, tail) = nothing
 _check_reversed_tail(::TimeVarying{Primary}, ::Nothing) = nothing
 @noinline function _check_reversed_tail(::TimeVarying{Primary}, tail)
@@ -111,7 +120,10 @@ _check_reversed_tail(::TimeVarying{Primary}, ::Nothing) = nothing
     )
 end
 
-# The last time of a call without `stop`: the length of `gain` or `add`.
+@doc raw"""
+Return the last time of a reversed call: `stop` when given, else the length
+over time of `gain` or `add`.
+"""
 _reversed_stop(stop::Integer, gain, add) = Int(stop)
 function _reversed_stop(::Nothing, gain, add)
     n = _time_length(gain)
@@ -123,14 +135,20 @@ function _reversed_stop(::Nothing, gain, add)
     )
     return n
 end
+@doc raw"""
+Return the length over time of an array, or `nothing` for anything else.
+"""
 _time_length(x) = nothing
 _time_length(x::AbstractVecOrMat) = size(x, ndims(x))
 
 # == The reversed time axis ==
 
-# The columns `w` of an array over time, last first. Indexing by a reversed
-# range copies on a device as on the host, where `reverse` reads a device
-# array one entry at a time.
+# Indexing by a reversed range copies on a device as on the host, where
+# `reverse` reads a device array one entry at a time.
+@doc raw"""
+Return the columns `w` of an array over time, last first, all of them when
+`w` is left out.
+"""
 function _flip_array(A::AbstractArray, w)
     last(w) <= size(A, ndims(A)) || throw(
         DimensionMismatch(
@@ -141,26 +159,36 @@ function _flip_array(A::AbstractArray, w)
     return _time_slice(A, last(w):-1:first(w))
 end
 _flip_array(A::AbstractArray) = _flip_array(A, axes(A, ndims(A)))
+@doc raw"""
+Return the columns `w` of `A` along its last axis.
+"""
 _time_slice(A::AbstractVector, w) = A[w]
 _time_slice(A::AbstractMatrix, w) = A[:, w]
 _time_slice(A::AbstractArray{<:Any, 3}, w) = A[:, :, w]
 _time_slice(A::AbstractArray{<:Any, 4}, w) = A[:, :, :, w]
 
-# A call's `gain` or `add`: an array is over time, and anything else is a
-# parameter, read as the operator's are.
+@doc raw"""
+Return a call's `gain` or `add` on the reversed axis: an array is over
+time, and anything else is a parameter, read as the operator's are.
+"""
 _flip_input(x::AbstractVecOrMat, w) = _flip_array(x, w)
 _flip_input(x, w) = _flip(x, w)
 
-# The outputs after `stop`, nearest last, as the history of the run.
+@doc raw"""
+Return the outputs after `stop`, nearest last, as the history of the run.
+"""
 _flip_tail(tail::Union{Nothing, Number}) = tail
 _flip_tail(tail::AbstractVecOrMat) = _flip_array(tail)
 
-# `x` with every `TimeVarying` array it holds read on the reversed axis.
 # Arrays outside a `TimeVarying` are not over time and are kept.
 const _TimeFixed = Union{
     Number, AbstractArray, AbstractString, Symbol, Function, Type, Nothing,
     UniformScaling, Val,
 }
+@doc raw"""
+Return `x` with every `TimeVarying` array it holds read at its columns `w`,
+last first.
+"""
 _flip(x::_TimeFixed, w) = x
 _flip(x::Tuple, w) = map(y -> _flip(y, w), x)
 _flip(x::NamedTuple{K}, w) where {K} = NamedTuple{K}(_flip(Tuple(x), w))
@@ -194,6 +222,10 @@ end
 
 # == The outputs in time order ==
 
+@doc raw"""
+Return the outputs of a reversed run, or a tuple or named tuple of them, in
+time order.
+"""
 _in_time_order(y::AbstractArray) = _flip_array(y)
 _in_time_order(x::Tuple) = map(_in_time_order, x)
 function _in_time_order(x::NamedTuple{K}) where {K}

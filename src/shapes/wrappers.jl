@@ -202,22 +202,6 @@ Recurrence(Pairwise(P))(ones(2, 4); history = ones(2, 2))
  1.0  1.0  1.0  1.0
  1.0  1.0  1.0  1.0
 ```
-
-```jldoctest
-using ComposableRecurrences
-using SparseArrays: sparse
-community = [0.9 0.1; 0.1 0.9]
-funeral = sparse([0.0 0.4; 0.4 0.0])  # funerals in the other place
-routes = Pairwise(community => [0.5, 0.3, 0.2], funeral => [0.0, 0.0, 0.0, 1.0])
-y = Recurrence(routes)(fill(1.2, 2, 6); history = ones(2, 4))
-round.(y; digits = 3)
-
-# output
-
-2×6 Matrix{Float64}:
- 1.68  2.088  2.578  3.181  4.144  5.253
- 1.68  2.088  2.578  3.181  4.144  5.253
-```
 """
 struct Pairwise{A <: AbstractArray}
     "The pairwise kernels, lag on the last axis."
@@ -274,8 +258,8 @@ it.
 Values and gradients equal those of the dense array that repeats each
 value over its segment.
 Inside a differentiated function, build the pairs as
-`Pair.(starts, values)` or a comma-separated literal, not by `vcat`
-([one backend loses their derivatives](@ref adjoint-backends)).
+`Pair.(starts, values)` or a comma-separated literal, not by `vcat`,
+whose derivatives one backend loses.
 
 The indexing sets which time a kernel's column belongs to, and is held as
 a type parameter so nothing branches on it:
@@ -308,38 +292,6 @@ Recurrence(TimeVarying(G))(1.0; history = [1.0, 1.0], stop = 2)
  1.0
  1.0
 ```
-
-A delay pmf per input time, truncated at the horizon:
-
-```jldoctest
-using ComposableRecurrences
-ks = [[0.5, 0.5], [0.75, 0.25], [1.0]]
-Convolution(TimeVarying(ks, ComposableRecurrences.Primary()))(ones(3))
-
-# output
-
-3-element Vector{Float64}:
- 0.5
- 1.25
- 1.25
-```
-
-A generation interval that shortens from time 6, given by its change
-points, against the dense array that repeats each kernel:
-
-```jldoctest
-using ComposableRecurrences
-long_gi, short_gi = [0.2, 0.5, 0.3], [0.6, 0.4]
-r = Recurrence(TimeVarying([1 => long_gi, 6 => short_gi]))
-y = r(1.2; history = ones(3), start = 4, stop = 8)
-G = hcat([t < 6 ? long_gi : [short_gi; 0.0] for t in 1:8]...)
-dense = Recurrence(TimeVarying(G))(1.2; history = ones(3), start = 4, stop = 8)
-y ≈ dense, round.(y; digits = 3)
-
-# output
-
-(true, [1.2, 1.248, 1.475, 1.661, 1.904])
-```
 """
 struct TimeVarying{I, A}
     "The coefficients, time on the last axis."
@@ -351,6 +303,9 @@ struct TimeVarying{I, A}
     end
 end
 # The constructor's errors, kept out of line so the constructor stays small.
+@doc raw"""
+Throw the `ArgumentError` for a `TimeVarying` that wraps another.
+"""
 @noinline function _nested_time_error(x)
     throw(
         ArgumentError(
@@ -358,6 +313,9 @@ end
         )
     )
 end
+@doc raw"""
+Throw the `ArgumentError` for a value `TimeVarying` cannot wrap.
+"""
 @noinline function _over_time_error(x)
     throw(
         ArgumentError(
@@ -368,7 +326,9 @@ end
     )
 end
 
-# What `TimeVarying` can wrap.
+@doc raw"""
+Return whether `TimeVarying` can wrap `x`.
+"""
 function _over_time(x)
     return x isa
         Union{AbstractArray, PerStratum, Pairwise, _AnyRagged, _Piecewise}
@@ -426,15 +386,28 @@ function _Ragged(ks::AbstractVector{<:AbstractVector})
     end
     return _Ragged(values, offsets)
 end
+@doc raw"""
+Return the eltype of the columns `ks`, promoted over them when their type is
+not concrete.
+"""
 function _column_eltype(ks)
     isconcretetype(eltype(ks)) && return eltype(eltype(ks))
     return mapreduce(eltype, promote_type, ks; init = Bool)
 end
 
+@doc raw"""
+Return the number of columns of a column-form kernel.
+"""
 _ncols(g::_Ragged) = length(g.offsets) - 1
+@doc raw"""
+Return the range of `g.values` that holds column `τ`.
+"""
 Base.@propagate_inbounds function _colrange(g::_Ragged, τ)
     return (g.offsets[τ] + 1):g.offsets[τ + 1]
 end
+@doc raw"""
+Return the length of the longest column of a column-form kernel.
+"""
 function _maxlen(g::_Ragged)
     n = 0
     for τ in 1:_ncols(g)
@@ -474,16 +447,24 @@ param_eltype(g::_Columns) = eltype(eltype(g.columns))
 # Either form of a kernel given as columns.
 const _AnyRagged = Union{_Ragged, _Columns}
 
-# Column `τ` of a column-form kernel, and the same column of the mirror `m`
-# of its storage, or `nothing` without one.
+@doc raw"""
+Return column `τ` of a column-form kernel.
+"""
 Base.@propagate_inbounds function _colview(g::_Ragged, τ)
     return view(g.values, _colrange(g, τ))
 end
 Base.@propagate_inbounds _colview(g::_Columns, τ) = g.columns[τ]
+@doc raw"""
+Return column `τ` of the mirror `m` of a column-form kernel's storage, or
+`nothing` without one.
+"""
 function _column_mirror(m, g::_Ragged, τ)
     return _mirror_view(cotangent(m, :values), _colrange(g, τ))
 end
 _column_mirror(m, g::_Columns, τ) = _mirror_at(cotangent(m, :columns), τ)
+@doc raw"""
+Return entry `τ` of the mirror `m`, or `nothing` without one.
+"""
 _mirror_at(::Nothing, τ) = nothing
 _mirror_at(m, τ) = m[τ]
 
@@ -526,10 +507,16 @@ end
 _array(p::_Piecewise) = _array(p.x)
 param_eltype(p::_Piecewise) = param_eltype(p.x)
 
-# The segment of time `t`: the last whose start is at or before `t`, the
-# first for a time before 1. A linear scan from the last segment, as there
-# are few and a run reads them in time order.
+# A linear scan from the last segment, as there are few and a run reads
+# them in time order.
+@doc raw"""
+Return the segment of time `t`: the last whose start is at or before `t`, the
+first for a time before 1.
+"""
 Base.@propagate_inbounds _segment(p::_Piecewise, t) = _segment_of(p.starts, t)
+@doc raw"""
+Return the index of the last start in `s` at or before `t`, or 1 when none is.
+"""
 Base.@propagate_inbounds function _segment_of(s, t)
     j = length(s)
     while j > 1 && s[j] > t
@@ -538,8 +525,10 @@ Base.@propagate_inbounds function _segment_of(s, t)
     return j
 end
 
-# The values of `start => value` change points stacked along a new last
-# axis, kernels of different lengths padded with zero weights.
+@doc raw"""
+Return a `_Piecewise` of the values of `start => value` change points stacked
+along a new last axis, kernels of different lengths padded with zero weights.
+"""
 function _piecewise(ps::AbstractVector{<:Pair})
     Base.require_one_based_indexing(ps)
     isempty(ps) && throw(
@@ -549,7 +538,14 @@ function _piecewise(ps::AbstractVector{<:Pair})
     return _Piecewise(_stack_values(V, last, ps), _start_times(ps))
 end
 # Integers, so the AD extensions mark it as carrying no derivative.
+@doc raw"""
+Return the start times of the change points `ps`.
+"""
 _start_times(ps) = [_start_time(p) for p in ps]
+@doc raw"""
+Return the start time of the change point `p`, an `ArgumentError` when it is
+not an integer.
+"""
 _start_time(p::Pair{<:Integer}) = first(p)
 function _start_time(p::Pair)
     throw(
@@ -559,16 +555,25 @@ function _start_time(p::Pair)
         )
     )
 end
+@doc raw"""
+Return the value type of a `Pair` type.
+"""
 _value_type(::Type{<:Pair{<:Any, V}}) where {V} = V
-# The type that picks how the values `get(p)` stack: `V` when concrete, else
-# the join of the values' own types, as for pairs typed `Pair{Int, Any}`.
+@doc raw"""
+Return the type that picks how the values `get(p)` stack: `V` when concrete,
+else the join of the values' own types, as for pairs typed `Pair{Int, Any}`.
+"""
 function _values_type(::Type{V}, get, ps) where {V}
     isconcretetype(V) && return V
     return mapreduce(p -> typeof(get(p)), typejoin, ps)
 end
 
-# The values `get(p)` read from the pairs where they are: a vector of the
+# The values are read from the pairs where they are: a vector of the
 # values would be a copy that reverse-mode AD cannot always type.
+@doc raw"""
+Return the values `get(p)` of the pairs `ps` stacked along a new last axis, in
+the form the type `V` picks.
+"""
 _stack_values(::Type{<:Real}, get, ps) = [float(get(p)) for p in ps]
 function _stack_values(::Type{V}, get, ps) where {V <: AbstractVector}
     n = 0
@@ -604,9 +609,12 @@ function _stack_values(::Type, get, ps)
         )
     )
 end
-# Each value copied into its slice of one zeroed array, on its device, which
-# AD backends differentiate as block copies. The eltype is read off `V` when
-# it is concrete, so no inference runs at call time.
+# AD backends differentiate the slice copies as block copies. The eltype
+# is read off `V` when it is concrete, so no inference runs at call time.
+@doc raw"""
+Return the values `get(p)`, each of size `sz`, copied into the slices of one
+zeroed array on their device.
+"""
 function _stack(::Type{V}, get, ps, sz) where {V}
     T = _values_eltype(V, get, ps)
     A = _zeros(get(first(ps)), T, sz..., length(ps))
@@ -617,6 +625,10 @@ function _stack(::Type{V}, get, ps, sz) where {V}
     end
     return A
 end
+@doc raw"""
+Return the eltype of the stacked values: that of `V` when concrete, else
+promoted over the values.
+"""
 function _values_eltype(::Type{V}, get, ps) where {V}
     isconcretetype(V) && return eltype(V)
     T = Bool
@@ -658,6 +670,9 @@ function PerStratum(x::TimeVarying{I, <:_Piecewise}) where {I}
     return TimeVarying{I}(_Piecewise(_Flat(), PerStratum(x.x.x), x.x.starts))
 end
 Pairwise(x::TimeVarying{<:Any, <:_Piecewise}) = _pairwise_piecewise(x)
+@doc raw"""
+Throw the `ArgumentError` for `Pairwise` values given as change points.
+"""
 function _pairwise_piecewise(x)
     throw(
         ArgumentError(
@@ -667,6 +682,10 @@ function _pairwise_piecewise(x)
         )
     )
 end
+@doc raw"""
+Throw the `ArgumentError` for a per-stratum or pairwise kernel given as kernel
+columns.
+"""
 function _strata_ragged(x)
     throw(
         ArgumentError(
@@ -689,6 +708,8 @@ const _PairwiseKernel = Union{
     Pairwise, TimeVarying{<:Any, <:Pairwise}, _OldestFirstPairwise,
 }
 
-# The array under any wrappers.
+@doc raw"""
+Return the array under any wrappers.
+"""
 _array(x::AbstractArray) = x
 _array(x::Union{PerStratum, Pairwise, TimeVarying}) = _array(x.x)

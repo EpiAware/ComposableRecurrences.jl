@@ -9,8 +9,6 @@ const MATHS_ALLOW = (
     # Roles are singleton tags; each operator or modifier docstring states
     # what it computes in that role.
     :Run, :Step, :Init, :Pressure,
-    # The earlier name of `Parallel`, whose docstring states what it runs.
-    :Device,
 )
 
 # Public names still missing a ```math block or a runnable example, marked
@@ -33,22 +31,9 @@ const PENDING_SENTENCE_LENGTH = ()
 const PENDING_CODE_LENGTH = (
     "README.md",
     "docs/src/developer/testing.md",
-    "docs/src/explanation/adjoints-and-backends.md",
     "docs/src/getting-started/three-towns.md",
     "docs/src/getting-started/time-units.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
-    "docs/src/getting-started/tutorials/clinical-outcomes.jl",
-    "docs/src/getting-started/tutorials/forecasting.jl",
-    "docs/src/getting-started/tutorials/imported-cases.jl",
-    "docs/src/getting-started/tutorials/latent-processes.jl",
-    "docs/src/getting-started/tutorials/occupancy.jl",
-    "docs/src/getting-started/tutorials/renewal-then-delay.jl",
-    "docs/src/getting-started/tutorials/reproduction-number.jl",
-    "docs/src/getting-started/tutorials/spatial-strata.jl",
-    "docs/src/getting-started/tutorials/time-varying-delays.jl",
-    "docs/src/getting-started/tutorials/transform.jl",
-    "docs/src/getting-started/tutorials/vaccination.jl",
-    "docs/src/performance/summary.md",
     "docstring Direct",
     "docstring FFTMethod",
 )
@@ -97,9 +82,11 @@ const MATHS_FIRST_PAGES = (
     "docs/src/developer/extending-traces.md",
     "docs/src/getting-started/tutorials/backend-case-study.jl",
     "docs/src/getting-started/tutorials/clinical-outcomes.jl",
+    "docs/src/getting-started/tutorials/conjugate-reproduction-number.jl",
     "docs/src/getting-started/tutorials/forecasting.jl",
     "docs/src/getting-started/tutorials/imported-cases.jl",
     "docs/src/getting-started/tutorials/latent-processes.jl",
+    "docs/src/getting-started/tutorials/nowcasting.jl",
     "docs/src/getting-started/tutorials/occupancy.jl",
     "docs/src/getting-started/tutorials/renewal-then-delay.jl",
     "docs/src/getting-started/tutorials/reproduction-number.jl",
@@ -138,7 +125,7 @@ const ONE_HOME = (
     ),
     "adjoint-backends" => (
         "docs/src/explanation/adjoints-and-backends.md",
-        ("which is not a target",),
+        ("The supported backends are",),
     ),
     "extension-reactant" => (
         "docs/src/extensions/reactant.md",
