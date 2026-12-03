@@ -95,6 +95,14 @@ end
     @test buffer(again.state) !== buffer(state)
     @test (buffer(state), only(state.states)) == before
     @test r(R; state, stop = 3) == again.y
+    # `advance!` uses up the state it steps, so a copy taken through its
+    # vector resumes as the state did before the step.
+    owned = CR.advance!(r, next, R).state
+    kept = CR.State(owned, vec(owned))
+    want = r(R; state = owned, stop = owned.t + 1)
+    CR.advance!(r, owned, R; stop = owned.t + 1)
+    @test buffer(kept) !== buffer(owned)
+    @test r(R; state = kept, stop = kept.t + 1) == want
     # The state of a rule's forward pass shares its arrays with the cache
     # the reverse pass reads, so a step from it writes in neither.
     (_, shared), cache = CR._run_forward(
@@ -154,4 +162,22 @@ end
     d = ForwardDiff.Dual(1.0, 1.0)
     @test CR.advance!(r, state, d .* R).y ==
         r(d .* R; state, stop = 3)
+end
+
+@testitem "A rule's forward pass on a buffer held strata × time returns the plain run's state" setup = [SelectCases] begin
+    # A fixed kernel of few lags over strata, with no modifiers, keeps its
+    # cache's buffer strata × time, and the state reads that buffer.
+    r = Recurrence([0.5, 0.3])
+    h = H[:, 2:3]
+    (_, shared), cache = CR._run_forward(
+        CR._WithState(r), R, nothing, h, nothing, 1, 2
+    )
+    @test cache.major
+    plain = r(R; history = h, stop = 2, record = Resume()).state
+    @test shared.history == plain.history
+    @test shared.t == plain.t
+    kept = copy(cache.H)
+    @test CR.advance!(r, shared, R).y == r(R; history = h, stop = 3)[:, 3:3]
+    @test r(R; state = shared, stop = 4) == r(R; history = h, stop = 4)[:, 3:4]
+    @test cache.H == kept
 end

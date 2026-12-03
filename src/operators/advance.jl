@@ -9,6 +9,8 @@ y = (y_{t_0}, \dots, y_{t_1}), \qquad \mathrm{state}' = \mathrm{state}_{t_1},
 
 the values of `r(gain; state, add, stop, record = Resume())` with ``t_0``
 = `state.t` and ``t_1`` = `stop`; the `state` passed is used up.
+A call that resumes from it again returns wrong values, not an error, so
+keep a copy, `State(state, vec(state))`, to resume from it twice.
 
 # Arguments
 - `r`: the [`Recurrence`](@ref).

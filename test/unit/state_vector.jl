@@ -36,6 +36,7 @@
         on_device = move_state(state)
         xd = vec(on_device)
         @test xd isa JLArray
+        @test length(on_device) == length(xd) == length(x)
         @test Array(xd) == x
         @test Array(vec(CR.State(on_device, xd))) == x
     end
