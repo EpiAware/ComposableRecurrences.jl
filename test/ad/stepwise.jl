@@ -138,3 +138,51 @@ end
         @test gradient(loss, backend, θ) ≈ ref
     end
 end
+
+# A returned state's history is a window on the run's buffer, so a loss
+# that reads the series and the state takes the cotangents of both into the
+# one buffer. Short runs keep the whole buffer under the window and long
+# runs move its last rows, for one series and for strata.
+@testitem "A loss on the returned series and state matches finite differences under each rule" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using ComposableRecurrences: Depletion, Resume
+    using ADTypes: AutoEnzyme, AutoMooncake
+    using DifferentiationInterface: gradient
+    import Enzyme, Mooncake
+    backends = job_backends(
+        :mooncake_reverse => AutoMooncake(; config = nothing),
+        :enzyme_reverse => AutoEnzyme(;
+            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
+            function_annotation = Enzyme.Const
+        ),
+    )
+    L = 3
+    function central(f, θ; h = 1.0e-6)
+        return map(eachindex(θ)) do i
+            e = (1:length(θ)) .== i
+            (f(θ .+ h .* e) - f(θ .- h .* e)) / (2h)
+        end
+    end
+    for S in (1, 3), T in (4, 20)
+        shape(x) = S == 1 ? x : repeat(x', S)
+        Wy = [cos(0.4 * k + 0.3 * t) for k in 1:S, t in 1:T]
+        Wh = [sin(0.5 * k + 0.7 * l) for k in 1:S, l in 1:L]
+        function loss(θ)
+            r = Recurrence(θ[1:L]; modifiers = (Depletion(60.0),))
+            gain = shape(θ[(L + 1):(L + T)])
+            h = shape(θ[(L + T + 1):end])
+            (; y, state) = r(gain; history = h, record = Resume())
+            return sum(vec(Wy) .* vec(y)) +
+                sum(vec(Wh) .* vec(collect(state.history))) +
+                sum(state.states[1])
+        end
+        θ = [0.3; 0.4; 0.2; fill(1.1, T); 1.0; 2.0; 1.5]
+        ref = central(loss, θ)
+        for backend in backends
+            n0 = CR._PULLBACK_CALLS[]
+            @test gradient(loss, backend, θ) ≈ ref rtol = 1.0e-6
+            @test CR._PULLBACK_CALLS[] > n0
+        end
+    end
+end

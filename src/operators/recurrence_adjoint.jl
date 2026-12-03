@@ -97,7 +97,7 @@ function _reverse!(ex, c, modifiers, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, st̄
     (; r, kernel, gain, h, s0, τ0, L, D, S, T, H, pr, rec, init) = c
     coupling = r.coupling
     h̄end = cotangent(st̄, :history)
-    h̄end === nothing || _seed_rows!(H̄, h̄end, T)
+    h̄end === nothing || _seed_history!(H̄, h̄end, T)
     ḡ = cotangent(r̄, :kernel)
     C̄ = cotangent(r̄, :coupling)
     m̄s = _mirrors(cotangent(r̄, :modifiers), modifiers)
@@ -703,6 +703,26 @@ function _seed_rows!(H̄, x̄::AbstractVector, o)
 end
 function _seed_rows!(H̄, x̄::AbstractMatrix, o)
     view(H̄, (o + 1):(o + size(x̄, 2)), :) .+= transpose(x̄)
+    return H̄
+end
+
+# The cotangent of a returned state's history. On a host buffer the history
+# is a window on the run's buffer, which is then the returned value, so its
+# whole cotangent adds into `H̄`, aligned at the last row: the buffer is the
+# run's own, or its last rows moved to one of their own.
+_seed_history!(H̄, h̄, T) = _seed_rows!(H̄, h̄, T)
+function _seed_history!(H̄, h̄::Transpose{<:Any, <:SubArray{<:Any, 2}}, T)
+    return _seed_buffer!(H̄, parent(parent(h̄)))
+end
+_seed_history!(H̄, h̄::SubArray{<:Any, 1}, T) = _seed_buffer!(H̄, parent(h̄))
+function _seed_buffer!(H̄, B̄::AbstractMatrix)
+    n = size(H̄, 1)
+    view(H̄, (n - size(B̄, 1) + 1):n, :) .+= B̄
+    return H̄
+end
+function _seed_buffer!(H̄, B̄::AbstractVector)
+    n = size(H̄, 1)
+    view(H̄, (n - length(B̄) + 1):n, 1) .+= B̄
     return H̄
 end
 

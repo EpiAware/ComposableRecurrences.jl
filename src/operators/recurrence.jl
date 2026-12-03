@@ -1308,26 +1308,28 @@ function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(tr
     Y, H, states, cache, rows = _recur(
         w.r, gain, add, h, s0, τ0, stop, cache; stated = true
     )
-    return (Y, _state(w.r, Y, H, states, h, τ0, rows)), cache
+    # The state is the one the plain run returns; its modifier states are
+    # copies, as a later `advance!` steps them in place and the cache keeps
+    # the run's own.
+    return (Y, _state(w.r, Y, H, map(copy, states), h, τ0, rows)), cache
 end
 function _primal(w::_WithState, gain, add, h, s0, τ0, stop)
     Y, H, states, _, rows = _recur(
         w.r, gain, add, h, s0, τ0, stop, Val(false); stated = true,
         own = w.own
     )
-    return Y, _state(w.r, Y, H, states, h, τ0, rows, true)
+    return Y, _state(w.r, Y, H, states, h, τ0, rows)
 end
 
 # == Resuming: the returned state and its checks ==
 
 # The state after a run whose last `D` outputs are in the rows `rows` of
-# its buffer `H`, which are its history. With `own` the buffer and the
-# modifier states are the state's alone; a reverse pass shares them with
-# its cache, so its state owns neither.
-function _state(r, Y, H, states, h, τ0, rows, own = false)
+# its buffer `H`, which are its history. It owns a host buffer: a reverse
+# pass reads the run's rows, and `advance!` steps only in rows after them.
+function _state(r, Y, H, states, h, τ0, rows)
     history = _state_history(H, rows, h)
     t = τ0 + size(Y, ndims(Y))
-    owned = own && history isa _RowsHistory
+    owned = history isa _RowsHistory
     return State(history, states, t, _widths(r.modifiers), owned)
 end
 # Each modifier's values per group: the strata of a group share its state.
