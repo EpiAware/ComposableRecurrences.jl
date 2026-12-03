@@ -19,7 +19,7 @@ Composable and differentiable recurrences and convolutions in Julia, for renewal
 - Instead of writing these by hand, we implement them as a set of composable operators.
 - These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
 - We focus heavily on [efficiency](https://composablerecurrences.epiaware.org/stable/performance/), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written adjoints.
-- Our aim is to enable efficient computation on both CPU and GPU in a range of contexts.
+- We also aim to enable efficient computation on both CPU and GPU in a range of contexts.
 
 ## Getting started
 
