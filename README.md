@@ -19,9 +19,7 @@ Composable and differentiable recurrences and convolutions in Julia, for renewal
 - **Add a part, keep the model**: Age groups, travel between places, a finite population or a delay that changes over time are parts added to an operator.
   The rest of the model stays as it was.
 - **Gradients come with the model**: A model can be fitted without a gradient written by hand.
-  Mooncake and Enzyme use a reverse-mode rule written for each operator.
-  ForwardDiff, ReverseDiff and Reactant differentiate the operators directly.
-  All five are tested.
+  ForwardDiff, ReverseDiff, Mooncake, Enzyme and Reactant are tested.
 - **Built to match a hand-written loop**: A general tool replaces hand-written loops only if it is as fast.
   The [performance page](https://composablerecurrences.epiaware.org/stable/performance/) gives timings against them.
 - **No epidemiology built in**: The package takes kernels, gains and histories and returns series.
