@@ -14,8 +14,9 @@ Composable and differentiable recurrences and convolutions in Julia, for renewal
 
 ## Why ComposableRecurrences?
 
-- Epidemic models are built from recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
-- These are usually written by hand as loops, then rewritten and debugged for each new model.
+- A discrete-time recurrence builds each value of a series from earlier values, and a convolution spreads one series into another over a delay.
+- For example, these can represent infectious disease transmission as a renewal process and the delays from infection to report.
+- They are usually written by hand as loops, then rewritten and debugged for each new model.
 - Here they are two operators, so adding age groups, regions, a finite population or a delay that changes over time does not mean starting again.
 - All models have efficient gradients on all modern automatic differentiation backends.
 - The operators are built to [match the speed](https://composablerecurrences.epiaware.org/stable/performance/) of the code they replace.
