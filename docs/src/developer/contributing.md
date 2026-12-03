@@ -76,6 +76,9 @@ The reference page is `docs/src/explanation/operators.md`.
 16. A docstring has a summary sentence, maths with a "where" sentence, the arguments not obvious from the signature, one doctest and a link to the page that teaches the concept.
     The summary of a type is a noun phrase, and that of a function is imperative.
     It has no manual signature line.
+17. An introduction to the package states the general case first, then gives a field such as infectious disease as an example.
+    It then says what we implement and what we aim for, in the first person plural.
+    Write it as a person would say it: "all models have efficient gradients on all modern automatic differentiation backends", not a list of features or run times.
 
 #### Glossary
 
