@@ -340,12 +340,14 @@ end
 function _recur(
         r::Recurrence{<:_ComputedKernel}, gain, add, h, s0, τ0, stop,
         cache::Val;
-        picks = nothing
+        picks = nothing, share = Val(false)
     )
     n = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
     K, sc = _fill_kernel(r.kernel, 1, n, n, cache)
     rk = _with_kernel(r, K)
-    Y, H, states, inner = _recur(rk, gain, add, h, s0, τ0, stop, cache; picks)
+    Y, H, states, inner = _recur(
+        rk, gain, add, h, s0, τ0, stop, cache; picks, share
+    )
     return Y, H, states, _with_computed(inner, r.kernel, n, sc)
 end
 # A plain call keeps nothing: the weights are filled in blocks and the run

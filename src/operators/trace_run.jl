@@ -136,7 +136,8 @@ end
 
 # Only the parts a selection names are built; the others are empty.
 function _traces(r, c, sel)
-    (; H, rec, D, S, T, τ0) = c
+    (; rec, D, S, T, τ0) = c
+    H = _cache_buffer(c)
     ms = _bind(r.modifiers, H, nothing, D - τ0 + 1)
     modifiers = _traces(ms, rec, c.states, sel.modifiers, H, D, S, T, τ0)
     pressure = _pressure_trace(sel.pressure, r, c)
