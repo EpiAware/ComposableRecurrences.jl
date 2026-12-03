@@ -53,6 +53,7 @@ pages = [
         "Forecasting and fitting" => [
             "Forecasting" => "getting-started/tutorials/forecasting.md",
             "Conjugate estimation of the reproduction number" => "getting-started/tutorials/conjugate-reproduction-number.md",
+            "Particle filtering" => "getting-started/tutorials/particle-filter.md",
         ],
     ],
     "API reference" => [

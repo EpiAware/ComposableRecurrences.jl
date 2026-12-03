@@ -253,6 +253,8 @@ y, last_state = stepwise(r, R, start, 20)
 y ≈ r(R; history = ones(3, 3))
 ```
 
+[Particle filtering of a renewal model with LowLevelParticleFilters.jl](@ref tutorial-particle-filter) runs a particle filter on a recurrence, a particle at a time and with the particles as strata.
+
 ## [Seeding](@id explanation-seeding)
 
 A recurrence needs values before its first step, in one of two places.

@@ -21,6 +21,7 @@ const HEAVY_TUTORIALS = [
     "clinical-outcomes.jl",
     "forecasting.jl",
     "conjugate-reproduction-number.jl",
+    "particle-filter.jl",
     "reproduction-number.jl",
     "latent-processes.jl",
     "spatial-strata.jl",
@@ -51,6 +52,8 @@ const TUTORIAL_STUBS = [
         "# [Forecasting by continuing a run from its state](@id tutorial-forecasting)",
     "conjugate-reproduction-number.md" =>
         "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
+    "particle-filter.md" =>
+        "# [Particle filtering of a renewal model with LowLevelParticleFilters.jl](@id tutorial-particle-filter)",
     "reproduction-number.md" =>
         "# [The instantaneous and effective reproduction numbers from a run](@id tutorial-reproduction-number)",
     "latent-processes.md" =>
@@ -289,6 +292,8 @@ const PACKAGE_TUTORIALS = [
         "Forecasting" => "getting-started/tutorials/forecasting.md",
         "Conjugate estimation of the reproduction number" =>
             "getting-started/tutorials/conjugate-reproduction-number.md",
+        "Particle filtering" =>
+            "getting-started/tutorials/particle-filter.md",
     ],
 ]
 
