@@ -2865,3 +2865,19 @@ end
     @test ext._mc(x, dx) === dx
     @test ext._mc((x, [1.0]), (dx, [3.0])) == (dx, [3.0])
 end
+
+@testitem "Mooncake: the mirror of a device sparse matrix is its values' tangent" tags = [:ad, :mooncake_reverse] begin
+    # A device sparse matrix is a mutable struct, whose tangent Mooncake
+    # gives as a `MutableTangent`: on CUDA the values' tangent is a
+    # `CuArray`, here an `Array`, and the rest have none (#835).
+    using ComposableRecurrences, Mooncake, JLArrays, SparseArrays
+    using JLArrays: JLSparseMatrixCSR
+    ext = Base.get_extension(ComposableRecurrences, :ComposableRecurrencesMooncakeExt)
+    C = JLSparseMatrixCSR(sparse([1.0 0.0; 0.5 2.0]))
+    no = Mooncake.NoTangent()
+    nz = [0.1, 0.2, 0.3]
+    dC = Mooncake.MutableTangent(
+        (; rowPtr = no, colVal = no, nzVal = nz, dims = no, nnz = no)
+    )
+    @test ComposableRecurrences.cotangent(ext._mc(C, dC), :nzVal) === nz
+end
