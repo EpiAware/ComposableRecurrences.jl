@@ -178,7 +178,7 @@ end
         rev_job && test_reverse(f, BatchDuplicated, batch...; runtime_activity = ra)
         # A constant output buffer carries no tangent. The harness cannot
         # check the reverse pass of a constant mutated return.
-        fwd_job && fwd(true) && test_forward(
+        fwd_job && test_forward(
             f, Const, (copy(Y), Const), (k, Duplicated), (X, Duplicated),
             (m, Const), (start, Const); runtime_activity = ra
         )
