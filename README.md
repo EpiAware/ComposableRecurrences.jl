@@ -14,16 +14,11 @@ Composable and differentiable recurrences and convolutions in Julia, for renewal
 
 ## Why ComposableRecurrences?
 
-- **Two operators, many models**: `Recurrence` feeds a series back into itself and `Convolution` spreads one series into another.
-  Renewal processes, autoregressions and reporting delays are built from these two.
-- **Add a part, keep the model**: Age groups, travel between places, a finite population or a delay that changes over time are parts added to an operator.
-  The rest of the model stays as it was.
-- **Gradients come with the model**: A model can be fitted without a gradient written by hand.
-  ForwardDiff, ReverseDiff, Mooncake, Enzyme and Reactant are tested.
-- **Built to match a hand-written loop**: A general tool replaces hand-written loops only if it is as fast.
-  The [performance page](https://composablerecurrences.epiaware.org/stable/performance/) gives timings against them.
-- **No epidemiology built in**: The package takes kernels, gains and histories and returns series.
-  What they mean is set by the model that uses them.
+- **Two operators, many models**: Renewal processes, autoregressions and reporting delays all come from `Recurrence` and `Convolution`.
+- **Easy to extend**: Add age groups, travel, a finite population or a delay that changes over time without rewriting the model.
+- **Fast gradients everywhere**: All models have efficient gradients on all modern automatic differentiation backends.
+- **As fast as writing it by hand**: Built to match hand-written loops and gradients, with [benchmarks](https://composablerecurrences.epiaware.org/stable/performance/) to check.
+- **No epidemiology built in**: Numbers in, series out, and what they mean is up to your model.
 
 ## Getting started
 
