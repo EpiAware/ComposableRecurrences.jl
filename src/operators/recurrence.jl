@@ -171,9 +171,10 @@ _modifier_names(::NamedTuple{N}) where {N} = Val(N)
 # The modifiers' names as a `Val`, `Val(nothing)` when they have none.
 _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 
-# The identity coupling is stored with an integer scale: reverse AD on Julia
-# 1.11 loses a scalar field's gradient beside a field wrapping a `Bool` in
-# uninferred code. Route couplings in a `Pairwise` kernel are stored as given.
+# The identity coupling is stored with an integer scale, so integer and
+# `Bool` inputs give an output promoted with `Int`. A device extension stores
+# a coupling in the form its kernels take. Route couplings in a `Pairwise`
+# kernel are stored as given.
 _stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
 _stored_coupling(C) = C
 
@@ -579,7 +580,9 @@ end
 @inline _window_dot(g, H, t, L, a) = _window_dot(g, H, t, L, a, H)
 @inline function _window_dot(g, H, t, L, a, y)
     L >= 1 || return zero(promote_type(eltype(g), eltype(H)))
-    acc = _span_dot(g, H, t, 1, L - 1, a)
+    # One lag has no older ones: the test costs less than an empty loop.
+    acc = L > 1 ? _span_dot(g, H, t, 1, L - 1, a) :
+        zero(promote_type(eltype(g), eltype(H)))
     return @inbounds muladd(g[L], _newest(y, t + L - 1, a), acc)
 end
 # A carried run's window; a number type may keep it behind a call (see the
@@ -806,13 +809,17 @@ function _public(H::Array, rows::AbstractUnitRange, h::AbstractMatrix)
     return Y
 end
 
-# The rows of a buffer held strata × time are columns of its parent.
+# A buffer held strata × time is already in the public layout.
 function _public(
         H::Transpose{<:Any, <:Matrix}, rows::AbstractUnitRange,
         h::AbstractMatrix
     )
     P = parent(H)
-    return P[axes(P, 1), rows]
+    checkbounds(P, axes(P, 1), rows)
+    S = size(P, 1)
+    Y = similar(P, S, length(rows))
+    copyto!(Y, 1, P, (first(rows) - 1) * S + 1, length(Y))
+    return Y
 end
 
 # Nothing writes the buffer after the run, so the output takes over its memory
@@ -1303,6 +1310,17 @@ function _run_forward(r::Recurrence, gain, add, h, s0, τ0, stop, cache = Val(tr
     return Y, cache
 end
 _primal(r::Recurrence, args...) = first(_recur(r, args..., Val(:primal)))
+# The forward run for a backend whose reverse pass finds every array as the
+# forward pass left it: the output then shares the cache's buffer where the
+# layouts agree, and is not copied out of it. Any other backend copies, as
+# later code may overwrite the output before the reverse pass reads it.
+_run_forward_restored(op, args...) = _run_forward(op, args...)
+function _run_forward_restored(r::Recurrence, gain, add, h, s0, τ0, stop)
+    Y, _, _, cache = _recur(
+        r, gain, add, h, s0, τ0, stop, Val(true); share = Val(true)
+    )
+    return Y, cache
+end
 
 function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(true))
     Y, H, states, cache, rows = _recur(
@@ -1403,12 +1421,14 @@ end
 # may step on in the buffer of the state it resumes.
 function _recur(
         r::Recurrence, gain, add, h, s0, τ0, stop, cache::Val;
-        picks = nothing, stated = false, own = false
+        picks = nothing, share = Val(false), stated = false,
+        own = false
     )
     (; L, D, S, T) = _checked_call(r, gain, add, h, s0, τ0, stop)
     Tp = _buffer_eltype(param_eltype((r, gain, add, h, s0)), r.modifiers)
     return _run(
-        Tp, r, gain, add, h, s0, τ0, L, D, S, T, cache; picks, stated, own
+        Tp, r, gain, add, h, s0, τ0, L, D, S, T, cache; picks, share,
+        stated, own
     )
 end
 # The checks of a call against its recurrence, which the buffer run and the
@@ -1550,14 +1570,18 @@ _first(rec::Tuple) = first(rec)
 
 # `rec` holds records or trace sinks (see `_TraceSink`).
 @inline _thread(::Tuple{}, ::Tuple{}, rec, v, τ, t, k) = v
-@inline function _thread(ms::Tuple, states::Tuple, rec, v, τ, t, k)
+Base.@propagate_inbounds function _thread(
+        ms::Tuple, states::Tuple, rec, v, τ, t, k
+    )
     m = first(ms)
     v′ = _series_stage!(
         Val(_strata_loop(m)), m, first(states), _first(rec), v, τ, t, k
     )
     return _thread(Base.tail(ms), Base.tail(states), _tail(rec), v′, τ, t, k)
 end
-@inline function _series_stage!(::Val{true}, m, s, R, v, τ, t, k)
+Base.@propagate_inbounds function _series_stage!(
+        ::Val{true}, m, s, R, v, τ, t, k
+    )
     sk = s[k]
     R === nothing || _record!(R, v, sk, t, k)
     v′, s′ = _step(m, v, sk, τ, k)
@@ -1567,7 +1591,7 @@ end
 end
 # A blockwise modifier steps a group: its state entries are gathered and
 # stepped as the vector step's group body does.
-@inline function _series_stage!(
+Base.@propagate_inbounds function _series_stage!(
         ::Val{false}, m, s, R, v::Tuple, τ, t, u::_Group
     )
     ns = Val(_state_entries(_blocks(m)))
@@ -1578,17 +1602,19 @@ end
     return v′
 end
 # A pointwise modifier steps each stratum of a group.
-@inline function _series_stage!(
+Base.@propagate_inbounds function _series_stage!(
         ::Val{true}, m, s, R, v::Tuple, τ, t, u::_Group{n}
     ) where {n}
     ks = _strata(u)
     return ntuple(Val(n)) do i
-        @inline
+        Base.@_propagate_inbounds_meta
         return _series_stage!(Val(true), m, s, R, v[i], τ, t, ks[i])
     end
 end
 # One series, as the carried run steps it, is one group of one value.
-@inline function _series_stage!(::Val{false}, m, s, R, v, τ, t, k::Integer)
+Base.@propagate_inbounds function _series_stage!(
+        ::Val{false}, m, s, R, v, τ, t, k::Integer
+    )
     u = _Group{1}(k, 1)
     return only(_series_stage!(Val(false), m, s, R, (v,), τ, t, u))
 end
@@ -1596,26 +1622,32 @@ _state_entries(::Val{B}) where {B} = B[2]
 function _state_entries(::Nothing)
     throw(ArgumentError("a modifier without blocks has no group state entries"))
 end
-function _record_group!(R, v, s, t, u::_Group)
+Base.@propagate_inbounds function _record_group!(R, v, s, t, u::_Group)
     _scatter_column!(R.V, t, v, u.G, u.g)
     _record_group_state!(R.S, s, t, u)
     return nothing
 end
-function _record_group_state!(R::AbstractMatrix, s, t, u::_Group)
+Base.@propagate_inbounds function _record_group_state!(
+        R::AbstractMatrix, s, t, u::_Group
+    )
     _scatter_column!(R, t, s, u.G, u.g)
     return nothing
 end
 _record_group_state!(R::AbstractVector, s, t, u::_Group) = nothing
 # The recorded state of group `u` entering step `t`.
-function _group_state_at(R::AbstractMatrix, n::Val, u::_Group, t)
+Base.@propagate_inbounds function _group_state_at(
+        R::AbstractMatrix, n::Val, u::_Group, t
+    )
     return _gather_column(R, t, n, u.G, u.g)
 end
-function _group_state_at(R::AbstractVector, n::Val, u::_Group, t)
+Base.@propagate_inbounds function _group_state_at(
+        R::AbstractVector, n::Val, u::_Group, t
+    )
     return _gather(R, n, u.G, u.g)
 end
 _tail(::Nothing) = nothing
 _tail(rec::Tuple) = Base.tail(rec)
-function _record!(rec, v, s, t, k)
+Base.@propagate_inbounds function _record!(rec, v, s, t, k)
     rec.V[k, t] = v
     _record_state!(rec.S, s, t, k)
     return nothing
@@ -1626,9 +1658,9 @@ end
 # A modifier whose state never changes keeps only its starting state; one
 # that asks with `_keeps_after` also keeps its states after each step. Every
 # step writes its column of each record, so they start unset.
-function _records(h, ::Type{Tp}, m, s, S, T) where {Tp}
+function _records(h, ::Type{Tp}, m, s, S, T, TV = T) where {Tp}
     A = _keeps_after(m) ? _unset(h, Tp, length(s), T) : nothing
-    return (; V = _unset(h, Tp, S, T), S = _state_record(h, Tp, m, s, T), A)
+    return (; V = _unset(h, Tp, S, TV), S = _state_record(h, Tp, m, s, T), A)
 end
 # Whether a vector modifier's pullback reads its state after each step,
 # so the forward pass records it (see `_pass_buffer`).
@@ -1643,7 +1675,10 @@ function _state_record(h, ::Type{Tp}, m, s, T) where {Tp}
     keep = isstateless(m) || !_reads_state(m)
     return keep ? s : _unset(h, Tp, length(s), T)
 end
-_record_state!(R::AbstractMatrix, s, t, k) = (R[k, t] = s; nothing)
+Base.@propagate_inbounds function _record_state!(R::AbstractMatrix, s, t, k)
+    R[k, t] = s
+    return nothing
+end
 _record_state!(R::AbstractVector, s, t, k) = nothing
 _record_states!(R::AbstractMatrix, s, t) = _copy_column!(R, s, t)
 # By linear offset: `copyto!` into a column view takes a generic path whose
@@ -1670,8 +1705,8 @@ function _copy_row!(v::Vector, H::Matrix, r)
     return nothing
 end
 # The recorded state of stratum `k` entering step `t`, and of every stratum.
-_state_at(R::AbstractMatrix, k, t) = R[k, t]
-_state_at(R::AbstractVector, k, t) = R[k]
+Base.@propagate_inbounds _state_at(R::AbstractMatrix, k, t) = R[k, t]
+Base.@propagate_inbounds _state_at(R::AbstractVector, k, t) = R[k]
 _states_at(R::AbstractMatrix, t) = view(R, :, t)
 _states_at(R::AbstractVector, t) = R
 
@@ -1760,8 +1795,8 @@ _output_layout(q, h) = q
 
 # == Step loops ==
 
-# Time outermost: interleaving strata overlaps their waits on their own last
-# values; stratum outermost measured slower despite contiguous columns.
+# Time outermost, so the strata overlap their waits on their own last
+# values.
 function _series_body!(
         ks, ex, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec, τ0, L,
         D, T
@@ -1773,10 +1808,10 @@ function _series_body!(
                 c, _run_steps(ts, T), first(ks), H, pr, gain, add, coupling,
                 τ0, L, D
             )
-        elseif size(H, 2) == 1 && _carries(g, H)
+        elseif _one_unit(ms, H) && _carries(g, H)
             _carried_run!(
-                g, _run_steps(ts, T), first(ks), H, pr, gain, add, coupling,
-                ms, states, rec, τ0, L, D
+                g, _run_steps(ts, T), _unit(ms, size(H, 2), first(ks)), H, pr,
+                gain, add, coupling, ms, states, rec, τ0, L, D
             )
         else
             _steps_in!(
@@ -1805,26 +1840,148 @@ function _carried_run!(c, steps, k, H, pr, gain, add, coupling, τ0, L, D)
     return nothing
 end
 
-# Only a host `Array`, as the buffer is read without bounds checks, and a fixed
-# or per-stratum kernel.
+# Only a buffer in host memory, as it is read without bounds checks, and a
+# fixed or per-stratum kernel.
 _carries(g, H) = false
 _carries(::Union{AbstractVector, PerStratum}, ::Array) = true
-function _carried_run!(
-        g, steps, k, H, pr, gain, add, coupling, ms, states, rec, τ0, L, D
+function _carries(
+        ::Union{AbstractVector, PerStratum},
+        ::Transpose{<:_IEEEFloat, <:Matrix}
     )
-    row = D + first(steps) - 1
-    y = row >= 1 ? @inbounds(H[row, k]) : zero(eltype(H))
-    w = _stratum_weights(g, k)
+    return true
+end
+# Whether the buffer `H` holds one unit: one stratum, or on hardware floats
+# one group of a blockwise modifier. Other numbers, such as dual numbers,
+# step a group through the series step.
+function _one_unit(ms, H)
+    size(H, 2) == 1 && return true
+    return eltype(H) <: _IEEEFloat && _nunits(ms, size(H, 2)) == 1
+end
+
+# One unit's run carries its last values in registers, a stratum its value
+# and a group each of its strata's, so a step waits on no read of the buffer.
+# The run sizes the buffer, the states and the records, so the steps skip
+# their bounds checks.
+function _carried_run!(
+        g, steps, u, H, pr, gain, add, coupling, ms, states, rec, τ0, L, D
+    )
+    w = _unit_weights(g, u)
+    y = _unit_row(H, D + first(steps) - 1, u)
+    _valueless(rec) && return _carried_steps!(
+        w, y, steps, u, H, pr, gain, add, coupling, ms, states,
+        _given(rec, nothing), τ0, L, D
+    )
+    return _carried_steps!(
+        w, y, steps, u, H, pr, gain, add, coupling, ms, states, rec, τ0, L, D
+    )
+end
+function _carried_steps!(
+        w, y, steps, u, H, pr, gain, add, coupling, ms, states, rec, τ0, L, D
+    )
     for t in steps
         τ = τ0 + t - 1
-        pk = _carried_dot(w, H, t + D - L, L, k, y)
-        xk = _coef(coupling, k) * pk
-        _record_pressure!(pr, pk, xk, t, k)
-        x = @inbounds _core(coupling, gain, add, k, τ, pk, xk)
-        y = _thread(ms, states, rec, x, τ, t, k)
-        @inbounds H[D + t, k] = y
+        x = _carried_value(w, u, H, pr, gain, add, coupling, y, t, τ, L, D)
+        y = @inbounds _thread(ms, states, rec, x, τ, t, u)
+        _store_unit!(H, D + t, y, u)
     end
     return nothing
+end
+# With one lag and no add series a carried run's first values are one
+# multiply-add of its last outputs, so its first modifier records none: the
+# reverse pass takes them again from the buffer (`_given`), which costs less
+# than writing and reading them. A run whose cache is traced keeps them.
+function _retakes(add, coupling, kernel, modifiers, H, L)
+    return L == 1 && add isa Union{Nothing, Real} && _one_unit(modifiers, H) &&
+        _carries(kernel, H) &&
+        _independent(coupling, kernel, modifiers, nothing, H)
+end
+# Each modifier's records for a run of `T` steps, the first without values
+# when the run takes them again.
+_run_records(h, ::Type, ::Tuple{}, ::Tuple{}, S, T, retake) = ()
+function _run_records(
+        h, ::Type{Tp}, ms::Tuple, init::Tuple, S, T, retake
+    ) where {Tp}
+    R = _records(h, Tp, first(ms), first(init), S, T, retake ? 0 : T)
+    rest = map(
+        (m, s) -> _records(h, Tp, m, s, S, T), Base.tail(ms), Base.tail(init)
+    )
+    return (R, rest...)
+end
+# Whether the first modifier's records hold no values, for a run with steps.
+_valueless(rec) = false
+function _valueless(rec::Tuple{NamedTuple{(:V, :S, :A)}, Vararg})
+    return size(first(rec).V, 2) == 0
+end
+# A modifier's records with its values given, `x` at the step in hand, or
+# `nothing` in the forward run, which records only its state.
+struct _Given{R, X}
+    rec::R
+    x::X
+end
+_given(rec::Tuple, x) = (_Given(first(rec), x), Base.tail(rec)...)
+_plain_record(R::_Given) = _plain_record(R.rec)
+Base.@propagate_inbounds function _record!(R::_Given, v, s, t, k)
+    _record_state!(R.rec.S, s, t, k)
+    return nothing
+end
+Base.@propagate_inbounds function _record_group!(
+        R::_Given, v, s, t, u::_Group
+    )
+    _record_group_state!(R.rec.S, s, t, u)
+    return nothing
+end
+@inline _trace_step!(::_Given, m, v, s, v′, s′, τ, t, k) = nothing
+# A modifier's recorded value entering step `t`, of stratum `k` and of
+# group `u`, and its state records.
+Base.@propagate_inbounds _value_at(R, k, t) = R.V[k, t]
+@inline _value_at(R::_Given, k, t) = R.x
+Base.@propagate_inbounds _value_at(R::_Given{<:Any, <:Tuple}, k, t) = R.x[k]
+Base.@propagate_inbounds function _group_value_at(R, n::Val, u::_Group, t)
+    return _gather_column(R.V, t, n, u.G, u.g)
+end
+@inline _group_value_at(R::_Given, n::Val, u::_Group, t) = R.x
+@inline _state_records(R) = R.S
+@inline _state_records(R::_Given) = R.rec.S
+
+# Each stratum of unit `u`'s weights, oldest lag first.
+@inline _unit_weights(g, k::Integer) = _stratum_weights(g, k)
+@inline function _unit_weights(g, u::_Group{n}) where {n}
+    ks = _strata(u)
+    return ntuple(i -> _stratum_weights(g, ks[i]), Val(n))
+end
+# Buffer row `row` of unit `u`, zero before the first row, and its write.
+@inline function _unit_row(H, row, k::Integer)
+    return row >= 1 ? @inbounds(H[row, k]) : zero(eltype(H))
+end
+@inline function _unit_row(H, row, u::_Group{n}) where {n}
+    ks = _strata(u)
+    return ntuple(i -> _unit_row(H, row, ks[i]), Val(n))
+end
+@inline _store_unit!(H, row, y, k::Integer) = (@inbounds H[row, k] = y; nothing)
+@inline function _store_unit!(H, row, y::Tuple, u::_Group)
+    @inbounds _scatter_row!(H, row, y, u.G, u.g)
+    return nothing
+end
+# Unit `u`'s values at step `t` from its carried last values `y`.
+@inline function _carried_value(
+        w, k::Integer, H, pr, gain, add, coupling, y, t, τ, L, D
+    )
+    pk = _carried_dot(w, H, t + D - L, L, k, y)
+    xk = _coef(coupling, k) * pk
+    _record_pressure!(pr, pk, xk, t, k)
+    return @inbounds _core(coupling, gain, add, k, τ, pk, xk)
+end
+@inline function _carried_value(
+        w::Tuple, u::_Group{n}, H, pr, gain, add, coupling, y::Tuple, t, τ, L,
+        D
+    ) where {n}
+    ks = _strata(u)
+    return ntuple(Val(n)) do i
+        @inline
+        return _carried_value(
+            w[i], ks[i], H, pr, gain, add, coupling, y[i], t, τ, L, D
+        )
+    end
 end
 
 # Each run is `(steps, kernel, j)`: `nothing` steps means every step, and `j`
@@ -1942,12 +2099,12 @@ end
 # `τ0 + t - 1`; a threaded run splits independent strata once per call.
 function _run(
         ::Type{Tp}, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val;
-        picks = nothing, stated = false, own = false
+        picks = nothing, share = Val(false), stated = false, own = false
     ) where {Tp}
     return _with_executor() do ex
         _run(
             Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache; picks,
-            stated, own
+            share, stated, own
         )
     end
 end
@@ -1958,7 +2115,7 @@ end
 # strata-major (`_strata_major`); AD never does (see `_untraced`).
 function _run(
         ::Type{Tp}, ex, r, gain, add, h, s0, τ0, L, D, S, T, ::Val{:primal};
-        picks = nothing, stated = false, own = false
+        picks = nothing, share = Val(false), stated = false, own = false
     ) where {Tp}
     if _strata_major(Tp, ex, r, gain, add, h, s0, L, S) && _untraced()
         return (_strata_major_run(Tp, r, gain, add, h, τ0, L, D, S, T),)
@@ -2019,7 +2176,10 @@ end
 # The buffer as strata × time: the last `D` columns of the history, right
 # aligned after zeros, then the run's `T` columns, unset.
 function _strata_major_buffer(::Type{Tp}, h, D, T, S) where {Tp}
-    Hs = Matrix{Tp}(undef, S, D + T)
+    return _load_strata_major!(Matrix{Tp}(undef, S, D + T), h, D)
+end
+function _load_strata_major!(Hs::Matrix{Tp}, h, D) where {Tp}
+    S = size(Hs, 1)
     m = size(h, 2)
     n = min(m, D)
     @inbounds for j in 1:(D - n), k in 1:S
@@ -2056,18 +2216,83 @@ function _strata_major_steps!(Hs, r, ms::Tuple, gain, add, h, τ0, L, D, S, T)
     return nothing
 end
 
+# A run that keeps the reverse cache holds its buffer strata × time where
+# the plain call does (`_strata_major`), read through `transpose`: its
+# output and the cotangent it is seeded with are then copied in memory
+# order. The cache holds the array and the layout, so it has one type.
+# With `share` the output is the buffer's own memory after the history.
 function _run(
-        ::Type{Tp}, ex, r, gain, add, h, s0, τ0, L, D, S, T, ::Val{C};
-        picks = nothing, stated = false, own = false
+        ::Type{Tp}, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val{C};
+        picks = nothing, share = Val(false), stated = false, own = false
+    ) where {Tp, C}
+    keep = C === true || C === :traced
+    if C === true && _strata_major(Tp, ex, r, gain, add, h, s0, L, S)
+        P, Y = _major_buffers(Tp, h, D, T, S, share)
+        return _run_on(
+            transpose(P), D, Y, false, ex, r, gain, add, h, s0, τ0, L, D, S,
+            T, cache, picks, stated
+        )
+    end
+    if keep
+        H, Y = _minor_buffers(h, Tp, D, T, S, share)
+        return _run_on(
+            H, D, Y, false, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache,
+            picks, stated
+        )
+    end
+    # The reverse pass keeps a buffer of the run's rows alone, so only a run
+    # that keeps no cache steps on in its state's buffer.
+    room = own ? _room(h, _ROOM) : 0
+    H, o = _run_buffer(own, h, Tp, D, T, S, room)
+    return _run_on(
+        H, o, nothing, own, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache,
+        picks, stated
+    )
+end
+# A strata × time buffer with the history loaded and, with `share`, the
+# output as its columns after the history, on the same memory.
+function _major_buffers(::Type{Tp}, h, D, T, S, ::Val{false}) where {Tp}
+    return _strata_major_buffer(Tp, h, D, T, S), nothing
+end
+function _major_buffers(::Type{Tp}, h, D, T, S, ::Val{true}) where {Tp}
+    m = Memory{Tp}(undef, S * (D + T))
+    P = _load_strata_major!(Base.wrap(Array, m, (S, D + T)), h, D)
+    return P, _memory_tail(m, D * S, (S, T))
+end
+# The time × strata buffer with the history loaded and, with `share` for
+# one series on a host array, the output as its rows after the history.
+# Any other buffer is copied out, so this method ignores `share`.
+function _minor_buffers(h, ::Type{Tp}, D, T, S, share) where {Tp}
+    return _history_buffer(h, Tp, D, T, S), nothing
+end
+const _HostSeries = Union{
+    Vector, SubArray{<:Any, 1, <:Array},
+    Base.ReshapedArray{<:Any, 1, <:Array},
+}
+function _minor_buffers(
+        h::_HostSeries, ::Type{Tp}, D, T, S, ::Val{true}
+    ) where {Tp <: _IEEEFloat}
+    m = Memory{Tp}(undef, D + T)
+    H = Base.wrap(Array, m, (D + T, 1))
+    fill!(view(H, 1:D, 1), zero(Tp))
+    return _load_history!(H, h, D), _memory_tail(m, D, (T,))
+end
+# An array of size `dims` on the entries of `m` after its first `o`. An
+# empty one has no entry to start at, so it is its own.
+function _memory_tail(m::Memory{Tp}, o, dims::Dims{N}) where {Tp, N}
+    prod(dims) == 0 && return Array{Tp, N}(undef, dims)
+    return Base.wrap(Array, memoryref(m, o + 1), dims)
+end
+# The run on buffer `H`, whose row `o` holds the time before the first
+# step. `out` is the output where it shares the buffer's memory, and
+# `taken` whether the run steps the caller's modifier states in place.
+function _run_on(
+        H::AbstractMatrix{Tp}, o, out, taken, ex, r, gain, add, h, s0, τ0, L,
+        D, S, T, ::Val{C}, picks, stated
     ) where {Tp, C}
     keep = C === true || C === :traced
     coupling = r.coupling
     kernel = _kept_kernel(Val(keep), _run_kernel(Tp, r.kernel, h, S))
-    # The reverse pass keeps a buffer of the run's rows alone, so a run that
-    # caches steps in a new one with no rows free.
-    taken = own && !keep
-    room = taken ? _room(h, _ROOM) : 0
-    H, o = _run_buffer(taken, h, Tp, D, T, S, room)
     # Parameters that read the outputs are bound to this call's buffer.
     modifiers = _bind(r.modifiers, H, nothing, o - τ0 + 1)
     states = if s0 === nothing
@@ -2084,7 +2309,8 @@ function _run(
     else
         C === :trace ? _trace_pressures(h, Tp, S, T) : nothing
     end
-    rec = keep ? map((m, s) -> _records(h, Tp, m, s, S, T), modifiers, init) :
+    retake = C === true && _retakes(add, coupling, kernel, modifiers, H, L)
+    rec = keep ? _run_records(h, Tp, modifiers, init, S, T, retake) :
         _sinks(Val(C), h, Tp, modifiers, states, S, T, picks)
     work = S * _kwork(kernel, S, L)
     if _independent(coupling, kernel, modifiers, rec, H)
@@ -2113,18 +2339,33 @@ function _run(
         end
     end
     # The cache and a returned state keep the buffer, so their run's output
-    # copies its rows rather than taking them over.
-    Y = keep || stated ? _public(H, (o + 1):(o + T), h) : _output(H, o, T, h)
+    # copies its rows rather than taking them over, unless it shares them
+    # (`out`).
+    Y = if out !== nothing
+        out
+    elseif keep || stated
+        _public(H, (o + 1):(o + T), h)
+    else
+        _output(H, o, T, h)
+    end
     # The cache holds copies of the inputs whose values the reverse pass
     # reads, so a caller overwriting them after the call cannot change the
     # gradient.
     cache = keep ?
         (;
             r, kernel, gain = _tape(gain), add, h = _tape(h), s0, τ0, L, D, S,
-            T, H, pr, rec, init, states,
+            T, H = _buffer_array(H), major = _is_major(H), pr, rec, init,
+            states,
         ) : _sink_trace(rec, pr, h)
     return Y, H, states, cache, (o + T - D + 1):(o + T)
 end
+# The array a buffer is held in, and whether it is read strata × time.
+_buffer_array(H) = H
+_buffer_array(H::Transpose{<:Any, <:Matrix}) = parent(H)
+_is_major(H) = false
+_is_major(::Transpose{<:Any, <:Matrix}) = true
+# The buffer of cache `c` as its run read it.
+_cache_buffer(c) = c.major ? transpose(c.H) : c.H
 
 # The buffer of a run of `T` steps and the row `o` of the time before its
 # first. A new buffer holds the history in its first `D` rows, so `o = D`,
@@ -2148,7 +2389,6 @@ _run_state(taken, ::Type{Tp}, s) where {Tp} = _state_vector(Tp, s)
 function _run_state(taken, ::Type{Tp}, s::Vector{Tp}) where {Tp}
     return taken ? s : _state_vector(Tp, s)
 end
-
 
 # == exponential_history ==
 

@@ -13,7 +13,8 @@ using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _fft_convolve!, _fft_convolve_back!, _flat_groups,
     _join_history, _pad_front,
     _movement, _movement_back!, _note_stopped, _plain_hook, _run_forward,
-    _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
+    _run_forward_restored, _run_pullback!, _Scan, _scan_rule,
+    _shared_shadow, _stack_values, _start_times, _untraced
 using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
 using Random: Xoshiro
@@ -317,13 +318,21 @@ Mooncake.@is_primitive(
 
 function Mooncake.rrule!!(::CoDual{typeof(_ad)}, args::Vararg{CoDual, N}) where {N}
     ps = map(primal, args)
-    y, cache = _run_forward(ps...)
+    # Mooncake's reverse pass restores every array before this rule's
+    # pullback runs, so the output may share the cache's buffer.
+    y, cache = _run_forward_restored(ps...)
     # A scalar leaf in the output would carry rdata this rule drops.
     Mooncake.rdata_type(Mooncake.tangent_type(typeof(y))) === NoRData || throw(
         ArgumentError("an operator output with scalar float leaves is not supported")
     )
-    ydual = _zero_output(y)
+    ydual, cache = _output_codual(first(ps), y, cache)
     return ydual, _ad_closure(args, ps, y, ydual, cache)
+end
+# The output with a zero cotangent, which lies in the reverse pass's buffer
+# where the operator shares one.
+function _output_codual(op, y, cache)
+    ȳ, c = _shared_shadow(op, y, cache)
+    return ȳ === nothing ? (_zero_output(y), c) : (CoDual(y, ȳ), c)
 end
 # The pullback, built behind a call that the cache's concrete type picks, so
 # the closure holds a concrete cache rather than the union the forward run

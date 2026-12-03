@@ -206,7 +206,7 @@ _primal(op, args...) = first(_run_forward(op, args...))
 
 # The `Mooncake` rule passes each leaf to the `Enzyme` rule as its own
 # argument, so `Enzyme` never shadows a struct holding an array and an active
-# scalar: on Julia 1.11 it loses the scalar's cotangent there, a silent zero.
+# scalar.
 struct _ADLeaves{X} end
 function (::_ADLeaves{X})(leaves::Vararg{Any, N}) where {X, N}
     return _primal(_rebuild_leaves(X, leaves)...)

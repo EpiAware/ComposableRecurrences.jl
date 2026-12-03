@@ -648,10 +648,39 @@ end
     @test CR._seeded(c2, c.H, ȳ, c.D) === c2.H̄
     # Any other cotangent is copied into a fresh buffer.
     @test CR._seeded(c2, c.H, copy(ȳ), c.D) !== c2.H̄
-    # Strata, and operators other than a Recurrence, get none.
-    Y, cS = CR._run_forward(r, recargs(1.0, rand(rng, 2, 5), rand(rng, 2, 3))...)
-    @test CR._shared_shadow(r, Y, cS) == (nothing, cS)
+    # Operators other than a Recurrence get none.
     @test CR._shared_shadow(nothing, y, c) == (nothing, c)
+end
+
+@testitem "Adjoint: a strata output's shadow is columns of a strata × time array" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    using LinearAlgebra: transpose
+    rng = Xoshiro(13)
+    # Three lags run strata × time, four time × strata: both give the shadow
+    # one type, and only the first reads it as the buffer's cotangent.
+    for (L, major) in ((3, true), (4, false))
+        r = Recurrence(rand(rng, L))
+        Y, c = CR._run_forward(
+            r, recargs(1.0, rand(rng, 2, 5), rand(rng, 2, L))...
+        )
+        @test c.major == major
+        @test size(c.H) == (major ? (2, L + 5) : (L + 5, 2))
+        Ȳ, c2 = @inferred CR._shared_shadow(r, Y, c)
+        @test Ȳ == zeros(2, 5)
+        # Only the shared layout holds the history columns.
+        o = major ? L : 0
+        @test size(c2.H̄) == (2, o + 5)
+        Ȳ .= reshape(1:10, 2, 5)
+        @test c2.H̄[:, (o + 1):end] == Ȳ
+        H = CR._cache_buffer(c2)
+        H̄ = CR._seeded(c2, H, Ȳ, c.D)
+        @test (parent(H̄) === c2.H̄) == major
+        @test H̄ == CR._seed_rows!(zeros(L + 5, 2), Ȳ, L)
+        # Any other cotangent is copied into a fresh buffer.
+        H̄2 = CR._seeded(c2, H, copy(Ȳ), c.D)
+        @test H̄2 == H̄
+        @test parent(H̄2) !== c2.H̄
+    end
 end
 
 @testitem "Adjoint: the buffer's cotangent starts as the output's" setup = [AdjointCheck] begin

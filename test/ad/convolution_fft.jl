@@ -3,7 +3,7 @@
 # runs the transform both ways; forward mode and NoAdjoint calls they trace
 # take the direct method or the transform's own Enzyme rules.
 # The Enzyme items are tagged `compat_floor`, so the Threads workflow runs
-# them on Julia 1.11.
+# them on Julia 1.12.
 
 @testsnippet FFTAD begin
     using ComposableRecurrences, DifferentiationInterface, FFTW, ForwardDiff
@@ -158,9 +158,6 @@ end
     kernels = ((rand(rng, L), 1), (PerStratum(rand(rng, 2, L)), 2))
     for (k, S) in kernels, ra in (false, true)
         X, Y = rand(rng, m + T, S), zeros(T - start + 1, S)
-        # On Julia 1.11 the harness's own forward call needs runtime
-        # activity for a struct kernel next to a constant argument.
-        fwd(consts) = ra || k isa AbstractVector || !consts
         mixes = (
             (Duplicated, Duplicated), (Const, Duplicated), (Duplicated, Const),
         )
@@ -169,7 +166,7 @@ end
                 (copy(Y), Duplicated), (k, Tk), (X, TX),
                 (m, Const), (start, Const),
             )
-            fwd_job && fwd(Const in (Tk, TX)) &&
+            fwd_job &&
                 test_forward(f, Duplicated, args...; runtime_activity = ra)
             rev_job && test_reverse(f, Duplicated, args...; runtime_activity = ra)
         end
@@ -181,7 +178,7 @@ end
         rev_job && test_reverse(f, BatchDuplicated, batch...; runtime_activity = ra)
         # A constant output buffer carries no tangent. The harness cannot
         # check the reverse pass of a constant mutated return.
-        fwd_job && fwd(true) && test_forward(
+        fwd_job && test_forward(
             f, Const, (copy(Y), Const), (k, Duplicated), (X, Duplicated),
             (m, Const), (start, Const); runtime_activity = ra
         )

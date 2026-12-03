@@ -74,9 +74,7 @@ end
 function Redistribute(M; leak::Bool = false)
     return leak ? Redistribute{true}(M) : Redistribute{false}(M)
 end
-# Julia 1.11 carries the literal `leak` through only with aggressive constant
-# propagation.
-Base.@constprop :aggressive function Redistribute(K, ε; leak::Bool = false)
+function Redistribute(K, ε; leak::Bool = false)
     return Redistribute(_kernel_movement(K, ε); leak)
 end
 function ConstructionBase.constructorof(::Type{<:Redistribute{L}}) where {L}
