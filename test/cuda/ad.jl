@@ -1,0 +1,142 @@
+# Reverse-mode AD backends end to end on CUDA arrays: Enzyme reverse and
+# Mooncake reverse gradients of a loss through each case, on `CuArray`s,
+# against ForwardDiff on the host (#835). Prints a table of backend by case
+# and the first frame of each failure. Not part of `Pkg.test`.
+# From the repository root:
+#
+#   julia --project=test/cuda --startup-file=no test/cuda/ad.jl
+using CUDA, KernelAbstractions
+using CUDA.CUSPARSE: CuSparseMatrixCSR
+using ComposableRecurrences
+using ComposableRecurrences: ComposableRecurrences as CR
+using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
+using DifferentiationInterface: gradient
+using Enzyme: Enzyme
+using ForwardDiff: ForwardDiff
+using Mooncake: Mooncake
+using LinearAlgebra: I
+using SparseArrays: sparse
+
+CUDA.functional() || error("no functional CUDA GPU")
+CUDA.allowscalar(false)
+
+const S, T, L = 8, 40, 5
+
+# Each case is a loss of a parameter vector `θ`, built with arrays moved by
+# `A` (`identity` on the host, `CuArray` on the device) and sparse matrices
+# by `sp`.
+function cases(A, sp)
+    pmf = collect(range(1.0, 2.0; length = L)) ./ (1.5L)
+    R = A(1 .+ 0.5 .* abs.(sin.((1:S) .+ (1:T)')))
+    h = A(fill(1.0, S, L))
+    W = A(cos.(0.37 .* reshape(1:(S * T), S, T)))
+    C = Matrix(0.5I, S, S) .+ 0.5 / S
+    Cs = copy(C)
+    Cs[abs.(Cs) .< 0.1] .= 0
+    G = pmf .* (1 .+ 0.1 .* sin.((1:L) .+ (1:T)'))
+    hz = 0.1 .+ 0.05 .* sin.(1:T)
+    # `kernel_weights` reads the hazard up to `n + L - 1`.
+    n = T - L + 1
+    loss(y) = sum(W .* y)
+    # Built once: the backends differentiate the run, not the sparse type's
+    # construction.
+    Csp = sp(sparse(Cs))
+    rec(θ; kw...) = loss(Recurrence(θ; kw...)(R; history = h))
+    return [
+        "Recurrence, dense kernel" => (rec, pmf),
+        "Recurrence, TimeVarying kernel" =>
+            (θ -> rec(TimeVarying(reshape(θ, L, T))), vec(G)),
+        "Recurrence, dense coupling" =>
+            (θ -> rec(θ; coupling = A(C)), pmf),
+        "Recurrence, CSR coupling" =>
+            (θ -> rec(θ; coupling = Csp), pmf),
+        "Convolution, fixed kernel" =>
+            (θ -> loss(Convolution(θ)(R)), pmf),
+        "Convolution, computed kernel" => (
+            θ -> loss(
+                Convolution(
+                    TimeVarying(
+                        A(pmf) * CR.Survival(TimeVarying(θ)), CR.Primary()
+                    )
+                )(R)
+            ), hz,
+        ),
+        "pressure" => (
+            θ -> begin
+                r = Recurrence(θ; coupling = A(C))
+                loss(CR.pressure(r, r(R; history = h); history = h))
+            end, pmf,
+        ),
+        "kernel_weights" => (
+            θ -> sum(
+                A(cos.(0.37 .* reshape(1:(L * n), L, n))) .* CR.kernel_weights(
+                    TimeVarying(
+                        1 - CR.Survival(CR.Derived(*, A(pmf), TimeVarying(θ))),
+                        CR.Primary()
+                    ), n
+                )
+            ), hz,
+        ),
+        "Modifiers, Depletion and Redistribute" => (
+            θ -> rec(
+                θ; modifiers = (
+                    CR.Depletion(200.0, CR.Hazard()),
+                    CR.Redistribute(A(0.9 .* C); leak = true),
+                )
+            ), pmf,
+        ),
+    ]
+end
+
+const BACKENDS = [
+    "Enzyme reverse" => AutoEnzyme(;
+        mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
+        function_annotation = Enzyme.Const
+    ),
+    "Mooncake reverse" => AutoMooncake(; config = nothing),
+    "ForwardDiff on device" => AutoForwardDiff(),
+]
+
+# The first frame of an error inside a package, to say where it failed.
+function where_failed(e, bt)
+    for fr in stacktrace(bt)
+        file = string(fr.file)
+        occursin(r"ComposableRecurrences|Enzyme|Mooncake|GPUArrays|CUDA", file) &&
+            return "$(fr.func) at $(basename(file)):$(fr.line)"
+    end
+    return "?"
+end
+
+function run_all()
+    host = cases(identity, identity)
+    dev = cases(CuArray, CuSparseMatrixCSR)
+    rows = []
+    for ((name, (fh, θh)), (_, (fd, _))) in zip(host, dev)
+        ref = try
+            gradient(fh, AutoForwardDiff(), θh)
+        catch e
+            push!(rows, (name, "host reference", "error: $(sprint(showerror, e)[1:min(end, 120)])"))
+            continue
+        end
+        for (bname, b) in BACKENDS
+            θd = CuArray(θh)
+            result = try
+                g = gradient(fd, b, θd)
+                err = maximum(abs.(Array(g) .- ref)) / max(1, maximum(abs.(ref)))
+                err < 1.0e-8 ? "ok ($(round(err; sigdigits = 2)))" :
+                    "WRONG (rel err $(round(err; sigdigits = 3)))"
+            catch e
+                msg = first(split(sprint(showerror, e), '\n'))
+                "error: $(msg[1:min(end, 100)]) [$(where_failed(e, catch_backtrace()))]"
+            end
+            push!(rows, (name, bname, result))
+            println(rpad(name, 40), rpad(bname, 24), result)
+            flush(stdout)
+        end
+    end
+    return rows
+end
+
+rows = run_all()
+println("\n| Case | Backend | Result |\n|:--|:--|:--|")
+foreach(r -> println("| ", join(r, " | "), " |"), rows)
