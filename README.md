@@ -14,11 +14,11 @@ Composable and differentiable recurrences and convolutions in Julia, for renewal
 
 ## Why ComposableRecurrences?
 
-- **Two operators, many models**: Renewal processes, autoregressions and reporting delays all come from `Recurrence` and `Convolution`.
-- **Easy to extend**: Add age groups, travel, a finite population or a delay that changes over time without rewriting the model.
-- **Fast gradients everywhere**: All models have efficient gradients on all modern automatic differentiation backends.
-- **As fast as writing it by hand**: Built to match hand-written loops and gradients, with [benchmarks](https://composablerecurrences.epiaware.org/stable/performance/) to check.
-- **No epidemiology built in**: Numbers in, series out, and what they mean is up to your model.
+- Epidemic models are built from recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
+- These are usually written by hand as loops, then rewritten and debugged for each new model.
+- Here they are two operators, so adding age groups, regions, a finite population or a delay that changes over time does not mean starting again.
+- All models have efficient gradients on all modern automatic differentiation backends.
+- The operators are built to [match the speed](https://composablerecurrences.epiaware.org/stable/performance/) of the code they replace.
 
 ## Getting started
 
