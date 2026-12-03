@@ -55,7 +55,7 @@ end
 # One item per slice of the scenarios and backend; the fixtures item below
 # checks that there is one for each of `ADFixtures.REVERSE_SLICES` and that
 # the slices cover every scenario once.
-# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.11.
+# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.12.
 @testitem "Enzyme reverse gradients, and every scenario fires its rule and no twin does (slice 1 of 4)" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [ADHelpers, GradientChecks] begin
     test_reverse_slice("Enzyme reverse", 1)
 end
@@ -189,7 +189,7 @@ end
 # The registry leaves out scenarios and matrix cases whose features the loaded
 # version lacks, for the benchmark history on older releases. On the current
 # version nothing may be left out, so a misspelt requirement fails here. The
-# reverse-mode tags run it on Julia 1.11 and 1.12 in the AD versions workflow,
+# reverse-mode tags run it on Julia 1.12 in the AD versions workflow,
 # where a probe that throws there would drop its scenarios. No scenario is
 # skipped, and each broken or plain entry names a backend and a scenario that
 # exist, so a renamed scenario cannot leave an entry that no longer applies.

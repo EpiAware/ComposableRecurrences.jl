@@ -601,8 +601,8 @@ function _eigen_jacobian(
     )
     M = _primal_matrix(lin, gain, at, ρ, L, S)
     Dv = _fixed(_lagged(lin, gain, at, v, ρ, L))
-    # Filled block by block in an array like `M`, so that it infers on
-    # Julia 1.11 and takes the number type of the entries, tracked or not.
+    # Filled block by block in an array like `M`, so that it takes the
+    # number type of the entries, tracked or not.
     T = promote_type(eltype(M), eltype(Dv))
     J = similar(M, T, S + 1, S + 1)
     view(J, 1:S, 1:S) .= M - I

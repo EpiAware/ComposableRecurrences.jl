@@ -28,8 +28,7 @@ function _run_forward(w::_WithTrace, gain, add, h, s0, τ0, stop)
     y, cache = _run_forward(w.op, gain, add, h, s0, τ0, stop, Val(:traced))
     return (y, _traces(_traced_recurrence(w.op), cache, w.sel)), cache
 end
-# The modifiers are read from the operator, not the cache: plain reverse AD
-# on Julia 1.11 can lose a scalar field's cotangent read back from the cache.
+# The modifiers are read from the operator, not the cache.
 _traced_recurrence(r::Recurrence) = r
 _traced_recurrence(w::_WithState) = w.r
 # On host arrays a call writes each modifier's trace in its step

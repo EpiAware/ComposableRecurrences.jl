@@ -661,7 +661,7 @@ end
     test_adjoint_slice("Mooncake reverse", AutoMooncake(; config = nothing), 2)
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.11.
+# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.12.
 @testitem "Enzyme: test_adjoint on one operator of each kind (slice 1 of 2)" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [AdjointCases] begin
     using ADTypes: AutoEnzyme
     import Enzyme, EnzymeTestUtils
@@ -936,10 +936,7 @@ end
         @test all(!iszero, ref)
         for backend in backends
             n0 = CR._PULLBACK_CALLS[]
-            # Plain Enzyme on Julia 1.11 finds no shadow for a vector index.
-            broken = w === NoAdjoint && m(0.8) isa Pick{<:Vector} &&
-                backend isa AutoEnzyme && VERSION < v"1.12"
-            @test gradient(f, backend, θ) ≈ ref rtol = 1.0e-6 broken = broken
+            @test gradient(f, backend, θ) ≈ ref rtol = 1.0e-6
             @test (CR._PULLBACK_CALLS[] > n0) == (fires && w === identity)
         end
     end
@@ -977,7 +974,7 @@ end
     ) == [Val{:plain}]
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.11.
+# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.12.
 @testitem "User-defined types: test_adjoint" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse, :compat_floor] setup = [UserTypes, JobBackends] begin
     using ADTypes: AutoMooncake, AutoEnzyme
     import Mooncake, Enzyme, EnzymeTestUtils
@@ -1177,7 +1174,7 @@ end
     @test ḡ.coupling.λ ≈ (fλ(0.7001) - fλ(0.6999)) / 0.0002 rtol = 1.0e-6
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.11.
+# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.12.
 @testitem "Enzyme reverse: a scalar modifier field next to an array-field modifier" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR
@@ -1214,45 +1211,10 @@ end
     end
 end
 
-# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.11.
-@testitem "Enzyme reverse on Julia 1.11 warns once per operator type of lost scalar gradients" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
-    using Logging: Warn
-    import Enzyme
-    ext = Base.get_extension(CR, :ComposableRecurrencesEnzymeExt)
-    empty!(ext._SCALAR_LOSS_CHECKED)
-    empty!(ext._SCALAR_LOSS_WARNED)
-    mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
-    let R = fill(1.1, 4), h = ones(2)
-        op(b) = Recurrence([0.3, 0.2]; modifiers = (CR.Transform(+, b),))
-        op2(b) = Recurrence(
-            [0.3, 0.2]; modifiers = (CR.Transform(+, b), CR.Transform(+, b))
-        )
-        msg = (:warn, r"On Julia 1\.11, Enzyme reverse mode can return a zero")
-        grad(f, x) = Enzyme.gradient(mode, Enzyme.Const(f), x)[1]
-        # The rule, plain AD of a `NoAdjoint`, a scalar field that is not
-        # differentiated, and a second operator type after the first warned.
-        for (f, x, warns) in (
-                (b -> sum(op(b[1])(R; history = h)), [0.5], true),
-                (b -> sum(NoAdjoint(op(b[1]))(R; history = h)), [0.5], true),
-                (x -> sum(op(0.5)(x; history = h)), R, false),
-                (b -> sum(op2(b[1])(R; history = h)), [0.5], true),
-            )
-            if warns && VERSION < v"1.12"
-                @test_logs msg min_level = Warn grad(f, x)
-            else
-                @test_logs min_level = Warn grad(f, x)
-            end
-            @test_logs min_level = Warn grad(f, x)
-        end
-    end
-end
-
 # Guards the gradient of a scalar field of an operator built by a call Enzyme
 # cannot infer, here a `Depletion` inside a `NoAdjoint` called through a
 # global that is not constant. Tagged `compat_floor`, so the Threads workflow
-# runs it on Julia 1.11.
+# runs it on Julia 1.12.
 @testitem "Enzyme reverse keeps a Depletion scalar's gradient through an uninferred NoAdjoint" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
@@ -1419,15 +1381,7 @@ end
     )
     n0 = CR._PULLBACK_CALLS[]
     ḡ = gradient(f, backend, θ)
-    if VERSION < v"1.12"
-        # Enzyme reverse on Julia 1.11 loses the gradient of the scalar in
-        # `ε`, built by a call it cannot infer, though it keeps a `Depletion`
-        # scalar's in the same setting; the kernel's gradient is right.
-        @test ḡ[1:9] ≈ ref[1:9]
-        @test_broken ḡ ≈ ref
-    else
-        @test ḡ ≈ ref
-    end
+    @test ḡ ≈ ref
     @test CR._PULLBACK_CALLS[] > n0
     @test ref[10] != 0
 end
@@ -2516,14 +2470,7 @@ end
         return sum(abs2, y) + sum(sin, y)
     end
     modes = (Reverse, set_runtime_activity(Reverse))
-    # On Julia 1.11 with threads, plain reverse mode of a `NoAdjoint`
-    # operator can crash in the garbage collector, so there its
-    # reference takes runtime activity alone; the rule takes both modes.
-    plain_modes = VERSION < v"1.12" ? (set_runtime_activity(Reverse),) : modes
-    arms = (
-        (mode, wrap) for wrap in (identity, CR.NoAdjoint)
-            for mode in (wrap === identity ? modes : plain_modes)
-    )
+    arms = ((mode, wrap) for wrap in (identity, CR.NoAdjoint) for mode in modes)
     for T in (6, 7), row in (false, true)
         θ = vcat(0.8, 1 .+ 0.1 .* sin.(1:T), 0.3, cos.(1:T))
         ref = ForwardDiff.gradient(θ -> loss(θ, T, row, CR.NoAdjoint, 2), θ)
