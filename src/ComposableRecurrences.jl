@@ -112,7 +112,7 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
-    State, Secondary, test_adjoint, select, Batched
+    State, Secondary, test_adjoint, select, Batched, AbstractParameter
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.

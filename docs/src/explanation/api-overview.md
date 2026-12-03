@@ -116,6 +116,7 @@ The shape of a coefficient is how it varies across strata and steps.
 A plain array is shared by every stratum and step.
 [`PerStratum`](@ref) gives each stratum its own value, [`Pairwise`](@ref) each pair of strata and [`TimeVarying`](@ref) each step.
 [`Gather`](@ref ComposableRecurrences.Gather) reads one value for each group of strata, as [Parameters shared across strata](@ref explanation-shared-parameters) describes.
+A parameter of your own is a subtype of [`AbstractParameter`](@ref ComposableRecurrences.AbstractParameter), as [A parameter of your own](@ref extending-own-param) shows.
 [Slots and shapes](@ref explanation-slots) states which wrapper each coefficient takes.
 
 ## [Call](@id overview-calls)

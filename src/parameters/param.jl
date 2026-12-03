@@ -202,3 +202,45 @@ end
 function _float_param(x::TimeVarying{I, <:PerStratum}) where {I}
     return TimeVarying{I}(_float_param(x.x))
 end
+
+# == The parameter supertype ==
+
+@doc raw"""
+The supertype of a value read at each stratum ``k`` and absolute time ``t``,
+
+```math
+u_{t,k} = \mathrm{param}(x, k, t),
+```
+
+wherever a modifier, a [`Recurrence`](@ref)'s `gain` or `add`, or a
+[`Derived`](@ref) takes a parameter.
+
+A subtype implements [`ComposableRecurrences.param`](@ref)`(x, k, t)`, and
+[`ComposableRecurrences.add_param!`](@ref)`(x̄, x, v, k, t)` to take a
+cotangent.
+Arithmetic with one on either side builds a `Derived`.
+`PerStratum` and `TimeVarying` are parameters by their contents instead.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Ramp <: CR.AbstractParameter
+    slope::Float64
+end
+CR.param(x::Ramp, k, t) = x.slope * t
+round.(CR.param.(Ref(2 * Ramp(0.1)), 1, 1:3); digits = 2)
+
+# output
+
+3-element Vector{Float64}:
+ 0.2
+ 0.4
+ 0.6
+```
+"""
+abstract type AbstractParameter end
+
+_isparam_type(::Type{<:AbstractParameter}) = true
+_check_param(name, x::AbstractParameter) = x
+_float_param(x::AbstractParameter) = x

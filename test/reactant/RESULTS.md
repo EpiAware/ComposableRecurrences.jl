@@ -67,6 +67,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Convolution of a short series with gain, add and history | works (1.5 s / 7.1 µs) | works (1.5 s / 8.3 µs) |
 | Convolution lag contributions | works (5.4 s / 76.3 µs) | works (2.9 s / 103.9 µs) |
 | Convolution lag contributions by input time | works (3.0 s / 13.9 µs) | works (2.5 s / 57.5 µs) |
+| Convolution lag contributions of a table cut at a report day | works (38.6 s / 16.2 µs) | works (2.7 s / 31.4 µs) |
 | Recurrence reversed in time, with a coupling over time and depletion | works (7.9 s / 18.5 µs) | works (2.0 s / 81.8 µs) |
 | Recurrence reversed in time, then a transposed convolution | works (8.0 s / 11.6 µs) | works (2.0 s / 10.5 µs) |
 | Convolution transpose of a Primary kernel with a tail | works (3.9 s / 7.8 µs) | works (1.7 s / 64.0 µs) |
@@ -278,6 +279,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Convolution lag contributions | reverse | cpu | 12 | works | 2.4e-15 | 2.9 | 103.9 | 70.5 |  |  |
 | registry | Convolution lag contributions by input time | forward | cpu | 12 | works | 4.6e-15 | 3.0 | 13.9 | 1.6 |  |  |
 | registry | Convolution lag contributions by input time | reverse | cpu | 12 | works | 1.2e-14 | 2.5 | 57.5 | 98.5 |  |  |
+| registry | Convolution lag contributions of a table cut at a report day | forward | cpu | 12 | works | 1.9e-15 | 38.6 | 16.2 | 2.3 |  |  |
+| registry | Convolution lag contributions of a table cut at a report day | reverse | cpu | 12 | works | 3.8e-16 | 2.7 | 31.4 | 178.2 |  |  |
 | registry | Recurrence reversed in time, with a coupling over time and depletion | forward | cpu | 12 | works | 1.5e-16 | 7.9 | 18.5 | 3.6 |  |  |
 | registry | Recurrence reversed in time, with a coupling over time and depletion | reverse | cpu | 12 | works | 4.7e-14 | 2.0 | 81.8 | 316.5 |  |  |
 | registry | Recurrence reversed in time, then a transposed convolution | forward | cpu | 12 | works | 1.9e-16 | 8.0 | 11.6 | 1.2 |  |  |

@@ -69,6 +69,47 @@ gradient(loss, AutoMooncake(; config = nothing), [0.1, 0.2]) ≈
 A pure step reads each parameter at its own stratum, or group, and time, and `init` reads it at the call's first time, its `start`.
 A call checks the `PerStratum` parameters of a pointwise or blockwise modifier against the number of strata, or of groups.
 
+## [A parameter of your own](@id extending-own-param)
+
+A parameter of your own is a subtype of [`AbstractParameter`](@ref ComposableRecurrences.AbstractParameter) with a method of [`param`](@ref ComposableRecurrences.param) and, for its gradient, of [`add_param!`](@ref ComposableRecurrences.add_param!).
+It then goes wherever a modifier takes a parameter, and arithmetic with it builds a [`Derived`](@ref ComposableRecurrences.Derived).
+The example interpolates a value linearly between values at knot times,
+
+```math
+u_t = (1 - w_t)\, a_i + w_t\, a_{i+1}, \qquad
+w_t = \frac{t - \tau_i}{\tau_{i+1} - \tau_i},
+```
+
+where ``a_i`` is the value at knot time ``\tau_i`` and ``\tau_i \le t \le \tau_{i+1}``.
+
+```@example extending-parameters
+struct Knots{V} <: CR.AbstractParameter
+    times::Vector{Int}
+    values::V
+end
+function knot_weight(x::Knots, t)
+    i = clamp(searchsortedlast(x.times, t), 1, length(x.times) - 1)
+    return i, clamp((t - x.times[i]) / (x.times[i + 1] - x.times[i]), 0, 1)
+end
+function CR.param(x::Knots, k, t)
+    i, w = knot_weight(x, t)
+    return (1 - w) * x.values[i] + w * x.values[i + 1]
+end
+function CR.add_param!(x̄, x::Knots, v, k, t)
+    i, w = knot_weight(x, t)
+    CR.add_cotangent!(CR.cotangent(x̄, :values), (1 - w) * v, i)
+    CR.add_cotangent!(CR.cotangent(x̄, :values), w * v, i + 1)
+    return nothing
+end
+
+scaled(a) = CR.Transform(*, 0.9 * Knots([1, 4, 8], a))
+simulate(a) = Recurrence([0.5, 0.3]; modifiers = (scaled(a),))(
+    fill(1.2, 8); history = ones(2)
+)
+a = [0.9, 1.3, 0.7]
+gradient(a -> sum(simulate(a)), AutoMooncake(; config = nothing), a)
+```
+
 ## [In a whole-step pullback](@id extending-param-whole-step)
 
 A whole-step modifier, written with [the roles](@ref extending-roles), reads a parameter with [`param`](@ref ComposableRecurrences.param) and adds its cotangent with `add_param!`, which accept every parameter form, including [`Derived`](@ref ComposableRecurrences.Derived), [`Gather`](@ref ComposableRecurrences.Gather) and [`Recent`](@ref ComposableRecurrences.Recent).
