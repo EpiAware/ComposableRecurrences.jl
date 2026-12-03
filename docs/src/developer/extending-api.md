@@ -15,6 +15,7 @@ A modifier that acts on each stratum, or each group of strata, is defined by up 
 
 A modifier keeps state unless it is declared [`isstateless`](@ref ComposableRecurrences.isstateless) or its [`blocks`](@ref ComposableRecurrences.blocks) has no state entries.
 A call that needs a missing `init` or `trace` is an `ArgumentError`.
+[`ismodifier(m)`](@ref ComposableRecurrences.ismodifier) is `true` for a built-in modifier and for any type with a `step`, so code that takes modifiers accepts a new type without listing types.
 
 The parameters `θ` are a named tuple of the modifier's fields, each parameter read at the stratum, or group, and time.
 The method `init` gets `θ` read at the call's first time, its `start`, and the stratum's history as a vector.
@@ -36,7 +37,6 @@ The type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) me
 | [`Init()`](@ref ComposableRecurrences.Init) | a whole-step modifier's starting state | [The roles](@ref extending-roles) |
 | [`Trace()`](@ref ComposableRecurrences.Trace) | a whole-step modifier's record | [The roles](@ref extending-roles) |
 | [`Pressure()`](@ref ComposableRecurrences.Pressure) | a coupling's mixing, `forward!(C, Pressure(), q, p, t)`, and `pullback!(grads, C, Pressure(), nothing, p, t)` | [Couplings](@ref extending-coupling) |
-| [`Local()`](@ref ComposableRecurrences.Local) | a map's own derivative rule | [Local rules for maps](@ref extending-local-rules) |
 
 `Pressure()` and `Trace()` are also markers a call's `record` takes, for the pressure of each step and the modifiers' records, beside [`Resume()`](@ref ComposableRecurrences.Resume) for the [`State`](@ref ComposableRecurrences.State) to resume from.
 
@@ -78,13 +78,12 @@ It also requires that the step's result type is inferred and that the step reads
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by plain automatic differentiation and not by its [rule](@ref adjoints-backends).
 Its gradient is the reference for the rule's gradient, and the ratio of the two times is the gain from the rule.
 
-The names below are internal and may change without notice.
+The names below check a rule and say which route a call takes.
 
 | Name | What it does | Returns |
 |:--|:--|:--|
-| [`ComposableRecurrences.uses_adjoint(m, role)`](@ref ComposableRecurrences.uses_adjoint) | whether the rule calls `m`'s `pullback!` for `role` | `Bool` |
-| [`ComposableRecurrences.Run()`](@ref ComposableRecurrences.Run) | the role of an operator's whole call | a type with no fields |
-| [`ComposableRecurrences.test_adjoint(backend, op, ComposableRecurrences.Run(), args...)`](@ref ComposableRecurrences.test_adjoint) | runs the rule tester of an automatic differentiation package on an operator's rule | a test result |
+| [`ComposableRecurrences.gradient_routes(backend, r, x; history)`](@ref ComposableRecurrences.gradient_routes) | times the gradient by each route a recurrence can take, after checking that the routes agree | a vector of rows |
+| [`ComposableRecurrences.test_adjoint(backend, op, args...)`](@ref ComposableRecurrences.test_adjoint) | runs the rule tester of an automatic differentiation package on an operator's rule at its positional arguments | a test result |
 
-For an operator, pass `Run()` as the role to `uses_adjoint`, `PieceInterface` and `test_adjoint`.
+`gradient_routes` needs ADTypes and DifferentiationInterface loaded.
 `test_adjoint` needs Mooncake, or Enzyme with EnzymeTestUtils, loaded.

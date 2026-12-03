@@ -5,14 +5,14 @@
 module ComposableRecurrencesMooncakeExt
 
 using ADTypes: AutoMooncake
-using ComposableRecurrences: ComposableRecurrences, Run, Serial, _Current, _ad,
+using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_flow_parts, _check_form, _check_given, _check_nonnegative,
     _checked_call, _growth_root,
     _check_parts, _check_pieces, _check_secondary, _check_unit,
     _convolve_masses, _convolve_masses_back!, _current,
     _fft_convolve!, _fft_convolve_back!, _flat_groups,
     _join_history, _pad_front,
-    _movement, _movement_back!, _plain_hook, _run_forward,
+    _movement, _movement_back!, _note_stopped, _plain_hook, _run_forward,
     _run_pullback!, _Scan, _scan_rule, _stack_values, _start_times, _untraced
 using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
@@ -165,7 +165,8 @@ function Mooncake.rrule!!(
     end
     return CoDual(v, dv), stack_values_pb
 end
-# The plain-AD hook carries no derivative.
+# The plain-AD hook carries no derivative. In reverse mode, where the rule
+# would have run, it says once why the call takes plain AD.
 Mooncake.@is_primitive Mooncake.DefaultCtx Tuple{typeof(_plain_hook), Vararg}
 function Mooncake.frule!!(
         ::Mooncake.Dual{typeof(_plain_hook)}, args::Vararg{Mooncake.Dual, N}
@@ -175,6 +176,7 @@ end
 function Mooncake.rrule!!(
         f::CoDual{typeof(_plain_hook)}, op::CoDual, args::Vararg{CoDual, N}
     ) where {N}
+    _note_stopped(Mooncake.primal(op), map(Mooncake.primal, args)...)
     return Mooncake.zero_fcodual(nothing), Mooncake.NoPullback(f, op, args...)
 end
 
@@ -377,7 +379,7 @@ _scan_rdata(::NoRData) = (NoRData(), NoRData())
 _scan_rdata(op̄) = (op̄.data.kernel, op̄.data.coupling)
 
 function ComposableRecurrences.test_adjoint(
-        ::AutoMooncake, op, ::Run, args...; rng = Xoshiro(1), kwargs...
+        ::AutoMooncake, op, args...; rng = Xoshiro(1), kwargs...
     )
     return Mooncake.TestUtils.test_rule(
         rng, _ad, op, args...; is_primitive = true, perf_flag = :none,

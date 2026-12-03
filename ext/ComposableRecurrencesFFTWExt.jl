@@ -4,8 +4,8 @@
 # calls share no state.
 module ComposableRecurrencesFFTWExt
 
-using ComposableRecurrences: ComposableRecurrences, Auto, FFTMethod, PerStratum,
-    Serial, _CPUArray, _affine, _auto_fft, _convolve!, _convolve_back!, _nlags,
+using ComposableRecurrences: ComposableRecurrences, FFTMethod, PerStratum,
+    Serial, _CPUArray, _affine, _convolve!, _convolve_back!, _nlags,
     _untraced, add_cotangent!, cotangent
 using FFTW: FFTW, plan_brfft, plan_rfft
 using FFTW.AbstractFFTs: ScaledPlan, normalization
@@ -21,17 +21,6 @@ function ComposableRecurrences._fft_path(
         ::Type{<:_FFTFloat}, x::_CPUArray
     )
     return _untraced()
-end
-
-# `Auto()` takes the transform for a fixed kernel on `Float64` CPU arrays
-# once the kernel and the outputs are long enough. The sizes are integers,
-# so the check carries no derivative; traced calls take the method that
-# `_untraced` gives them, as for `FFTMethod()`.
-function ComposableRecurrences._fft_path(
-        ::Auto, kernel::Union{AbstractVector, PerStratum{<:AbstractMatrix}},
-        ::Type{Float64}, x::_CPUArray, T
-    )
-    return _auto_fft(_nlags(kernel), T) && _untraced()
 end
 
 # The transform size for `n` inputs and `L` lags: one block of the whole

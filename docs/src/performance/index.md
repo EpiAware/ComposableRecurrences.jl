@@ -7,7 +7,7 @@ Every figure is drawn by `benchmark/figures.jl` from recorded timings when the d
 ```@setup performance
 using ComposableRecurrences
 include(
-    joinpath(pkgdir(ComposableRecurrences), "docs", "performance_page.jl")
+    pkgdir(ComposableRecurrences, "docs/helpers/performance_page.jl")
 )
 loops_figure, loops_text = hand_loops()
 plain_figure, plain_text = plain_ad()

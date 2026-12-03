@@ -126,7 +126,7 @@ plot_infections("Leaky" => leaky, "Leaky, waning" => waning)
 # The timed model is leaky vaccination with waning protection over 200 days, with a generation interval of 20 lags.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("vaccination")
 
 # ## Learning more

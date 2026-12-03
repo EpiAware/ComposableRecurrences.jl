@@ -154,7 +154,7 @@ lines_by(long("Infections" => hazard, "Reports" => reports); ylabel = "Count")
 # The timed model is a seeded renewal process with hazard depletion over 200 days, with a generation interval of 20 lags.
 # The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
 
-include(joinpath(pkgdir(ComposableRecurrences), "docs", "performance.jl")) #hide
+include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
 performance_plot("renewal")
 
 # ## References

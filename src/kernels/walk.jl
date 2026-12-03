@@ -14,6 +14,10 @@ struct _WalkScratch{C, A <: AbstractArray, V <: AbstractArray, D}
 end
 # A scratch that keeps its hazard's partials.
 const _KeptPartials = _WalkScratch{<:Any, <:Any, <:Any, <:AbstractArray}
+@doc raw"""
+Return the scratch that the walks of coefficient `x` record into, its arrays of
+size `dims`, or `nothing` where `x` holds no `Survival` or lag map.
+"""
 _walk_scratch(x, ::Type, dims, keep) = nothing
 # Unrolled over the arguments, so a lag map over a nested `Derived` infers
 # its scratch inside the walk.
@@ -35,6 +39,10 @@ function _walk_scratch(x::Survival, ::Type{Tp}, dims, keep) where {Tp}
         _hazard_partials(x.hazard, Tp, dims, keep)
     )
 end
+@doc raw"""
+Return an array of size `dims` that keeps the partials of a costly hazard map
+`h` when every walk is kept, else `nothing`.
+"""
 _hazard_partials(h, ::Type, dims, keep) = nothing
 function _hazard_partials(
         h::Derived{F, A}, ::Type{Tp}, dims, ::Val{true}
@@ -47,9 +55,17 @@ end
 struct _NoRecord{C}
     hazard::C
 end
+@doc raw"""
+Return scratch `sc` with each `Survival`'s part replaced by one that records
+nothing.
+"""
 _no_record(sc) = sc
 _no_record(sc::Tuple) = map(_no_record, sc)
 _no_record(sc::_WalkScratch) = _NoRecord(_no_record(sc.hazard))
+@doc raw"""
+Record survival `s` and hazard `η` at lag index `i` in walk scratch `sc`, unless
+it records nothing.
+"""
 @inline _record!(::_NoRecord, i, s, η) = nothing
 @inline function _record!(sc::_WalkScratch, i, s, η)
     @inbounds sc.S[i] = s
@@ -57,7 +73,9 @@ _no_record(sc::_WalkScratch) = _NoRecord(_no_record(sc.hazard))
     return nothing
 end
 
-# The scratch of column `j`.
+@doc raw"""
+Return the scratch of column `j` of `sc`.
+"""
 _walk_column(sc, j) = sc
 _walk_column(sc::Tuple, j) = map(s -> _walk_column(s, j), sc)
 function _walk_column(sc::_WalkScratch{<:Any, <:AbstractMatrix}, j)
@@ -66,15 +84,23 @@ function _walk_column(sc::_WalkScratch{<:Any, <:AbstractMatrix}, j)
         _cotangent_column(sc.P, j), _partials_column(sc.D, j)
     )
 end
+@doc raw"""
+Return column `j` of the cotangent buffer `P`, or `P` when it has one column.
+"""
 _cotangent_column(P::AbstractVector, j) = P
 _cotangent_column(P::AbstractMatrix, j) = view(P, :, j)
+@doc raw"""
+Return column `j` of the kept partials `D`, or `nothing` when none are kept.
+"""
 _partials_column(::Nothing, j) = nothing
 _partials_column(D::AbstractMatrix, j) = view(D, :, j)
 
 # == Forward ==
 
-# The state of the walk: each `Survival`'s survival at the current lag and
-# its hazard's state, a tuple per `Derived`, `nothing` elsewhere.
+@doc raw"""
+Return the walk's starting state: each `Survival`'s survival at the current lag
+and its hazard's state, a tuple per `Derived`, `nothing` elsewhere.
+"""
 _walk_state(x, ::Type) = nothing
 function _walk_state(x::Derived, ::Type{T}) where {T}
     return map(a -> _walk_state(a, T), x.args)
@@ -83,8 +109,10 @@ function _walk_state(x::Survival, ::Type{T}) where {T}
     return (one(T), _walk_state(x.hazard, T))
 end
 
-# Walk cohort `τ` from lag index 1 to `imax`, lags from `o`, for stratum
-# `k`, calling `f(i, l, st)` with the state at each lag.
+@doc raw"""
+Walk cohort `τ` from lag index 1 to `imax`, lags from `o`, for stratum `k`,
+calling `f(i, l, st)` with the state at each lag.
+"""
 @inline function _walk_cohort!(
         f::F, x, sc, k, τ, o, imax, ::Type{T}
     ) where {F, T}
@@ -99,14 +127,22 @@ end
 function _walk_cohort!(x, sc, k, τ, o, imax, ::Type{T}) where {T}
     return _walk_cohort!(_skip, x, sc, k, τ, o, imax, T)
 end
+@doc raw"""
+Do nothing, as the callback of a walk that only records.
+"""
 _skip(i, l, st) = nothing
 
-# The state at lag index `i` (lag `l`) of cohort `τ`, stratum `k`, from the
-# state at the lag before, inner `Survival`s first.
+@doc raw"""
+Return the state at lag index `i` (lag `l`) of cohort `τ`, stratum `k`, from the
+state `st` at the lag before, inner `Survival`s first.
+"""
 @inline _walk(x, sc, st, k, i, τ, l) = st
 @inline function _walk(x::Derived, sc, st, k, i, τ, l)
     return _walk_args(x.args, sc, st, k, i, τ, l)
 end
+@doc raw"""
+Return the states of arguments `a` at an entry, each from its state in `st`.
+"""
 @inline _walk_args(::Tuple{}, ::Tuple{}, ::Tuple{}, k, i, τ, l) = ()
 @inline function _walk_args(a::Tuple, sc::Tuple, st::Tuple, k, i, τ, l)
     head = _walk(first(a), first(sc), first(st), k, i, τ, l)
@@ -122,8 +158,10 @@ end
     return (s, inner)
 end
 
-# A `Survival`'s hazard at an entry, keeping its partials where `sc` holds
-# them.
+@doc raw"""
+Return a `Survival`'s hazard at an entry, keeping its partials where `sc` holds
+them.
+"""
 @inline _walk_hazard!(sc, h, st, k, i, τ, l) = _walk_value(h, st, k, i, τ, l)
 @inline function _walk_hazard!(
         sc::_KeptPartials, h::Derived, st, k, i, τ, l
@@ -133,7 +171,9 @@ end
     return v
 end
 
-# The value of a coefficient at an entry, from the walk's state.
+@doc raw"""
+Return the value of coefficient `x` at an entry, from the walk's state `st`.
+"""
 @inline function _walk_value(x, st, k, i, τ, l)
     return @inbounds _value(x, nothing, k, i, τ, l, 1)
 end
@@ -143,6 +183,9 @@ end
 @inline function _walk_value(x::Derived, st, k, i, τ, l)
     return x.f(_walk_values(x.args, st, k, i, τ, l)...)
 end
+@doc raw"""
+Return the values of arguments `a` at an entry, from their walk states `st`.
+"""
 @inline _walk_values(::Tuple{}, ::Tuple{}, k, i, τ, l) = ()
 @inline function _walk_values(a::Tuple, st::Tuple, k, i, τ, l)
     v = _walk_value(first(a), first(st), k, i, τ, l)
@@ -156,8 +199,11 @@ Base.@propagate_inbounds function _value(
     return sc.S[i]
 end
 
-# Whether a `Survival` in a coefficient of type `T` has a strata axis, from
-# the type. Without one, every stratum shares each cohort's walk.
+# Without one, every stratum shares each cohort's walk.
+@doc raw"""
+Return whether a `Survival` in a coefficient of type `T` has a strata axis, from
+the type.
+"""
 _walks_strata_type(::Type) = false
 _walks_strata_type(::Type{<:Survival{H}}) where {H} = _stratified_type(H)
 # A lag map keeps the values of one stratum's walk.
@@ -166,11 +212,21 @@ _walks_strata_type(::Type{<:Normalised{X}}) where {X} = _stratified_type(X)
 function _walks_strata_type(::Type{<:Derived{F, A}}) where {F, A}
     return any(_walks_strata_type, fieldtypes(A))
 end
+@doc raw"""
+Return whether a `Survival` in coefficient `x` has a strata axis, fixed at
+compile time from its type.
+"""
 @generated _walks_strata(x) = _walks_strata_type(x)
 
-# The strata each walk serves: one walk for all of `ks` when no `Survival`
-# has strata, else one walk per stratum.
+@doc raw"""
+Return the first stratum of each walk: one walk for all of `ks` when no
+`Survival` has strata, else one walk per stratum.
+"""
 _walk_groups(x, ks) = _walks_strata(x) ? ks : (first(ks):first(ks))
+@doc raw"""
+Return the strata that the walk from stratum `k0` serves: all of `ks` when no
+`Survival` has strata, else `k0` alone.
+"""
 _walk_strata(x, ks, k0) = _walks_strata(x) ? (k0:k0) : ks
 
 # == Lag maps ==
@@ -185,7 +241,7 @@ struct _LagWalk{C, V <: AbstractVector}
     W::V
     W̄::V
 end
-function _walk_scratch(x::_LagMap, ::Type{Tp}, dims, keep) where {Tp}
+function _walk_scratch(x::LagMap, ::Type{Tp}, dims, keep) where {Tp}
     L = first(dims)
     inner = _walk_scratch(x.x, Tp, (L,), Val(true))
     return _LagWalk(inner, zeros(Tp, L), zeros(Tp, L), zeros(Tp, L))
@@ -212,6 +268,10 @@ _walk_state(x::Normalised, ::Type{T}) where {T} = (zero(T),)
     i == 1 && _walk_total!(x, sc, k, τ, l, typeof(first(st)))
     return (@inbounds(sc.W[i]),)
 end
+@doc raw"""
+Walk the kernel inside `x` through all of cohort `τ`'s lags into `U`, and write
+its normalised weights into `W`.
+"""
 function _walk_total!(x::Normalised, sc, k, τ, o, ::Type{T}) where {T}
     (; U, W) = sc
     L = length(U)
@@ -225,7 +285,7 @@ function _walk_total!(x::Normalised, sc, k, τ, o, ::Type{T}) where {T}
     return nothing
 end
 Base.@propagate_inbounds function _value(
-        x::_LagMap, sc::_LagWalk, k, i, τ, l, b
+        x::LagMap, sc::_LagWalk, k, i, τ, l, b
     )
     return sc.W[i]
 end
@@ -248,19 +308,21 @@ end
 
 # A lag map keeps the cotangents of its weights for its step back.
 function _add_value!(
-        ::Nothing, x::_LagMap, sc::_LagWalk, v, k, i, τ, l, b
+        ::Nothing, x::LagMap, sc::_LagWalk, v, k, i, τ, l, b
     )
     return nothing
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::_LagMap, sc::_LagWalk, v, k, i, τ, l, b
+        x̄, x::LagMap, sc::_LagWalk, v, k, i, τ, l, b
     )
     sc.W̄[i] += v
     return nothing
 end
 
-# The cotangents carried back: each `Survival`'s, of its survival from the
-# current lag on, and its hazard's, in the shape of the walk's state.
+@doc raw"""
+Return the starting cotangents carried back: each `Survival`'s, of its survival
+from the current lag on, and its hazard's, in the shape of the walk's state.
+"""
 _walk_cotangent(x, ::Type) = nothing
 function _walk_cotangent(x::Derived, ::Type{T}) where {T}
     return map(a -> _walk_cotangent(a, T), x.args)
@@ -275,8 +337,10 @@ function _walk_cotangent(x::Increments, ::Type{T}) where {T}
 end
 _walk_cotangent(x::Normalised, ::Type) = (true,)
 
-# Back along cohort `τ`'s lags from `imax`, once the cotangents of its
-# weights are added.
+@doc raw"""
+Walk back along cohort `τ`'s lags from `imax`, once the cotangents of its
+weights are added.
+"""
 function _walk_cohort_back!(x̄, x, sc, k, τ, o, imax, ::Type{T}) where {T}
     a = _walk_cotangent(x, T)
     for i in imax:-1:1
@@ -285,13 +349,19 @@ function _walk_cohort_back!(x̄, x, sc, k, τ, o, imax, ::Type{T}) where {T}
     return nothing
 end
 
-# One lag index back: `a` holds the carried cotangents, and the result
-# those at the lag before.
+@doc raw"""
+Return the carried cotangents at the lag index before `i`, from those `a` at
+`i`, adding to the mirror `x̄` on the way.
+"""
 @inline _walk_back(x̄, x, sc, a, k, i, τ, l) = a
 @inline function _walk_back(x̄, x::Derived, sc, a, k, i, τ, l)
     ā = _arg_mirrors(cotangent(x̄, :args), x.args)
     return _walk_back_args(ā, x.args, sc, a, k, i, τ, l)
 end
+@doc raw"""
+Return the carried cotangents of arguments `x` one lag index back, each from its
+own in `a`.
+"""
 @inline _walk_back_args(ā, ::Tuple{}, ::Tuple{}, ::Tuple{}, k, i, τ, l) = ()
 @inline function _walk_back_args(
         ā, x::Tuple, sc::Tuple, a::Tuple, k, i, τ, l
@@ -304,8 +374,10 @@ end
     )
     return (head, rest...)
 end
-# Add `v` to the cotangent of a `Survival`'s hazard at an entry, from its
-# kept partials where `sc` holds them.
+@doc raw"""
+Add `v` to the cotangent of a `Survival`'s hazard at an entry, from its kept
+partials where `sc` holds them.
+"""
 @inline function _add_hazard!(h̄, h, sc, v, k, i, τ, l)
     return _add_value!(h̄, h, sc.hazard, v, k, i, τ, l, 1)
 end
@@ -315,8 +387,15 @@ end
     ∂ = @inbounds sc.D[i]
     return _add_value_partials!(h̄, h, sc.hazard, v, ∂, k, i, τ, l, 1)
 end
+@doc raw"""
+Return the first of the argument mirrors `ā`, or `nothing` when there are none.
+"""
 _first_mirror(::Nothing) = nothing
 _first_mirror(ā::Tuple) = first(ā)
+@doc raw"""
+Return the argument mirrors `ā` after the first, or `nothing` when there are
+none.
+"""
 _tail_mirrors(::Nothing) = nothing
 _tail_mirrors(ā::Tuple) = Base.tail(ā)
 # The weight `w_i = u_i - u_{i-1}` sends `w̄_i - w̄_{i+1}` to the value
@@ -334,6 +413,10 @@ end
     first(a) && _walk_total_back!(x̄, x, sc, k, τ, l - i + 1)
     return (false,)
 end
+@doc raw"""
+Take the weight cotangents of `x` back through the map, then back along all of
+cohort `τ`'s lags of the kernel inside.
+"""
 function _walk_total_back!(x̄, x::Normalised, sc, k, τ, o)
     x̄x = cotangent(x̄, :x)
     (; U, W̄) = sc
@@ -374,6 +457,10 @@ end
 
 # Arithmetic maps are walked again in the reverse pass, which costs less than
 # keeping the walk; costlier ones keep every cohort's walk when `keep`.
+@doc raw"""
+Fill the weights `K` of `kernel` by walking each cohort's lags, and return them
+with the walk's scratch.
+"""
 function _walk_fill!(
         K, kernel::_ComputedKernel, o, last, keep::Val = Val(false)
     )
@@ -408,21 +495,36 @@ function _walk_fill!(
     end
     return K, sc
 end
+@doc raw"""
+Return whether every walk of `x` is kept: when `keep` is true and `x` keeps its
+fill.
+"""
 _walk_keeps(x, ::Val{keep}) where {keep} = keep && _keeps_fill(x)
-# The column of group `g` and cohort `τ`, when every walk is kept.
+@doc raw"""
+Return the column of group `g` and cohort `τ` when every walk is kept, else `1`.
+"""
 _walk_index(sc, g, τ, n) = _walk_kept(sc) ? (g - 1) * n + τ : 1
+@doc raw"""
+Return whether scratch `sc` keeps every cohort's walk.
+"""
 _walk_kept(sc) = false
 _walk_kept(sc::Tuple) = any(_walk_kept, sc)
 _walk_kept(sc::_WalkScratch) = size(sc.S, 2) > 1 || _walk_kept(sc.hazard)
 
-# Take the cotangent `K̄` of those weights back to the coefficients' mirror
-# `x̄`, walking each cohort again unless `sc` kept its walk.
+@doc raw"""
+Take the cotangent `K̄` of the weights back to the coefficients' mirror `x̄`,
+walking each cohort again unless `sc` kept its walk.
+"""
 function _walk_weights_back!(x̄, kernel::_ComputedKernel, K̄, o, last, sc)
     x̄d = _densified_mirror(x̄, kernel, last)
     _dense_walk_back!(x̄d, _densified(kernel, last).x, K̄, o, last, sc)
     _fold_dense!(x̄, kernel, x̄d)
     return nothing
 end
+@doc raw"""
+Take the cotangent `K̄` of the weights back to the mirror `x̄` of coefficients
+`x` with change points made dense.
+"""
 function _dense_walk_back!(x̄, x, K̄, o, last, sc)
     _on_gpu(K̄) && return _device_weights_back!(x̄, x, K̄, o, last)
     L = _coef_lags(x)
@@ -442,12 +544,19 @@ function _dense_walk_back!(x̄, x, K̄, o, last, sc)
     end
     return nothing
 end
+@doc raw"""
+Return the strata axis of weights array `K`, one stratum for a matrix.
+"""
 _weights_strata(K::AbstractMatrix) = Base.OneTo(1)
 _weights_strata(K::AbstractArray{<:Any, 3}) = axes(K, 1)
 Base.@propagate_inbounds _weight(K::AbstractMatrix, k, i, τ) = K[i, τ]
 Base.@propagate_inbounds function _weight(K::AbstractArray{<:Any, 3}, k, i, τ)
     return K[k, i, τ]
 end
+@doc raw"""
+Set the weight on lag index `i` of cohort `τ` in weights array `K`, for stratum
+`k` where it has a strata axis, to `v`.
+"""
 Base.@propagate_inbounds function _set_weight!(K::AbstractMatrix, v, k, i, τ)
     K[i, τ] = v
     return nothing
@@ -463,6 +572,10 @@ end
 
 # One thread per cohort (and stratum), so the weights fill in one launch; a
 # thread holds one walk, so a survival without strata is walked per stratum.
+@doc raw"""
+Return the weights of coefficients `x`, filled on the device of array `like`,
+and no scratch.
+"""
 function _device_fill(x, like, ::Type{Tp}, ns, L, n, o, last) where {Tp}
     K = _stratified(x) ? similar(like, Tp, ns, L, n) : similar(like, Tp, L, n)
     fill!(K, zero(Tp))
@@ -471,6 +584,10 @@ function _device_fill(x, like, ::Type{Tp}, ns, L, n, o, last) where {Tp}
     each!(_fill_cohort!, ex, nk * n, typemax(Int), K, x, o, last, nk)
     return K, nothing
 end
+@doc raw"""
+Fill the weights in `K` of item `j`, one stratum of one cohort, by walking its
+lags.
+"""
 function _fill_cohort!(j, K, x, o, last, nk)
     k, τ = _cohort_item(j, nk)
     T = eltype(K)
@@ -484,9 +601,13 @@ function _fill_cohort!(j, K, x, o, last, nk)
     end
     return nothing
 end
-# Item `j` is stratum `k` of cohort `τ`.
+@doc raw"""
+Return stratum `k` and cohort `τ` of item `j`, with `nk` strata per cohort.
+"""
 _cohort_item(j, nk) = ((j - 1) % nk + 1, (j - 1) ÷ nk + 1)
-# The scratch of a walk that records nothing, built inside a kernel.
+@doc raw"""
+Return the scratch of a walk that records nothing, built inside a kernel.
+"""
 _no_walk(x) = nothing
 _no_walk(x::Derived) = map(_no_walk, x.args)
 _no_walk(x::Survival) = _NoRecord(_no_walk(x.hazard))
@@ -494,6 +615,10 @@ _no_walk(x::Survival) = _NoRecord(_no_walk(x.hazard))
 # With strata, blocks are blocks of strata and each writes a per-stratum
 # coefficient's cotangent only at its own rows, so it is shared
 # (`_param_slots`); other shared cotangents are copied per block and summed.
+@doc raw"""
+Take the cotangent `K̄` of the weights back to the mirror `x̄` on the device,
+walking each cohort again in blocks.
+"""
 function _device_weights_back!(x̄, x, K̄, o, last)
     n = size(K̄, ndims(K̄))
     strata = ndims(K̄) == 3
@@ -508,6 +633,10 @@ function _device_weights_back!(x̄, x, K̄, o, last)
     _reduce!(accs)
     return nothing
 end
+@doc raw"""
+Return the walk scratch for `m` blocks of walks of `L` lags on the device of
+array `like`, or `nothing` where `x` holds no `Survival`.
+"""
 _device_walk_scratch(x, ::Type, L, m, like) = nothing
 function _device_walk_scratch(x::Derived, ::Type{T}, L, m, like) where {T}
     return map(a -> _device_walk_scratch(a, T, L, m, like), x.args)
@@ -537,8 +666,10 @@ function (w::_WalkBack)(b, copies, sc, x, K̄, o, last)
     end
     return nothing
 end
-# Cohort `τ` of stratum `k`: walked again, its weights' cotangents added,
-# and walked back.
+@doc raw"""
+Walk cohort `τ` of stratum `k` again, add its weights' cotangents, and walk it
+back.
+"""
 function _walk_back_one!(x̄, x, sc, K̄, k, τ, o, last)
     T = eltype(K̄)
     imax = _imax(τ, size(K̄, ndims(K̄) - 1), o, last)

@@ -47,7 +47,6 @@ end
 function models(S; L = 20, T = 200, history = L)
     g = exp.(-0.2 .* (1:L))
     g ./= sum(g)
-    # A vector: a range here would send both models to plain AD.
     N = [1.0e5 * (1 + 0.1 * k) for k in 1:S]
     h = [10.0 + k + 0.1 * i for k in 1:S, i in 1:history]
     pool = N .- vec(sum(h; dims = 2))

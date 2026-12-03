@@ -31,7 +31,7 @@ The values of `gi`, `K`, `pop`, `seed`, `R`, `towns` and `T` are those of [Three
 ```@setup forward
 using ComposableRecurrences
 include(
-    joinpath(pkgdir(ComposableRecurrences), "docs", "getting_started_model.jl")
+    pkgdir(ComposableRecurrences, "docs/helpers/getting_started_model.jl")
 )
 ```
 

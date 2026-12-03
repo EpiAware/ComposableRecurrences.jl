@@ -131,7 +131,7 @@ end
         e
     end
     @test occursin(":fft", sprint(showerror, err))
-    @test CR._method(Convolution(rand(3))) === CR.Auto()
+    @test CR._method(Convolution(rand(3))) === CR.Direct()
     @test fieldnames(typeof(Convolution(rand(3)))) == (:kernel,)
     c = Convolution(rand(3); method = CR.FFTMethod())
     k = rand(3)
@@ -287,83 +287,16 @@ end
     @test Array(Y) ≈ Convolution(PerStratum(K))(X; history = H)
 end
 
-@testitem "Convolution Auto: which method it picks with FFTW" begin
-    using ComposableRecurrences, FFTW, ForwardDiff, JLArrays
+@testitem "Convolution: the transform runs only on request" begin
+    using ComposableRecurrences, FFTW
     const CR = ComposableRecurrences
-    auto = CR.Auto()
-    picks(kernel, Tp, x, T) = CR._fft_path(auto, kernel, Tp, x, T)
-    # The transform from 300 lags and 1000 outputs, for a fixed kernel on
-    # `Float64` CPU arrays.
-    @test picks(rand(300), Float64, rand(1000), 1000)
-    @test picks(PerStratum(rand(2, 500)), Float64, rand(2, 2000), 2000)
-    @test picks(rand(300), Float64, view(rand(1200), 1:1000), 1000)
-    @test !picks(rand(299), Float64, rand(2000), 2000)
-    @test !picks(rand(500), Float64, rand(2000), 999)
-    # Other kernels, numbers and arrays take the direct method at any size.
-    @test !picks(TimeVarying(rand(300, 1000)), Float64, rand(1000), 1000)
-    @test !picks(rand(Float32, 500), Float32, rand(Float32, 2000), 2000)
-    @test !picks(rand(500), BigFloat, rand(2000), 2000)
-    D = ForwardDiff.Dual{Nothing, Float64, 1}
-    @test !picks(rand(500), D, rand(2000), 2000)
-    @test !picks(JLArray(rand(500)), Float64, JLArray(rand(2000)), 2000)
-    # The number of outputs is the call's, not the input's length.
-    ran(c, x; start = 1, stop = nothing) = last(
-        CR._run_forward(c, x, true, nothing, nothing, start, stop)
-    ).fft
-    x = rand(1200)
-    @test ran(Convolution(rand(300)), x)
-    @test ran(Convolution(rand(300)), x; start = 201)
-    @test !ran(Convolution(rand(300)), x; start = 202)
-    @test !ran(Convolution(rand(300)), x; stop = 999)
-    @test !ran(Convolution(rand(299)), x)
-    @test !ran(Convolution(rand(Float32, 300)), rand(Float32, 1200))
-end
-
-@testitem "Convolution Auto: matches direct" begin
-    using ComposableRecurrences, FFTW, Random
-    const CR = ComposableRecurrences
-    rng = Xoshiro(45)
-    # Sizes either side of the switch, for a shared and a per-stratum
-    # kernel, with history, gain and add.
-    for (T, L) in ((999, 300), (1000, 300), (1500, 400), (400, 20), (2000, 500))
-        S = 2
-        g = exp.(-0.05 .* (0:(L - 1)))
-        G = rand(rng, S, L)
-        x, X = rand(rng, T), rand(rng, S, T)
-        h, H = rand(rng, 4), rand(rng, S, 4)
-        for (k, u, hu) in ((g, x, h), (g, X, H), (PerStratum(G), X, H))
-            auto = Convolution(k)
-            direct = Convolution(k; method = CR.Direct())
-            y = auto(u; history = hu, gain = 0.5, add = 1.0)
-            @test y isa typeof(direct(u; history = hu))
-            @test y ≈ direct(u; history = hu, gain = 0.5, add = 1.0)
-        end
-    end
-    # `Float32` matches the direct method exactly, as it never takes the
-    # transform.
-    k, x = rand(rng, Float32, 500), rand(rng, Float32, 2000)
-    @test Convolution(k)(x) == Convolution(k; method = CR.Direct())(x)
-end
-
-@testitem "Convolution Auto: direct without FFTW" begin
-    using ComposableRecurrences
-    const CR = ComposableRecurrences
-    # A fresh process that loads the package but not FFTW.
-    code = """
-    using ComposableRecurrences
-    const CR = ComposableRecurrences
+    ran(c, x) = last(CR._run_forward(c, x, true, nothing, nothing, 1, nothing)).fft
+    # With FFTW loaded, a long kernel over a long series takes the direct
+    # method unless the call asks for the transform.
     k, x = rand(500), rand(2000)
-    c = Convolution(k)
-    print(
-        CR._fft_path(CR.Auto(), k, Float64, x, 2000), " ",
-        last(CR._run_forward(c, x, true, nothing, nothing, 1, nothing)).fft, " ",
-        c(x) == Convolution(k; method = CR.Direct())(x)
-    )
-    """
-    julia = Base.julia_cmd()
-    project = Base.active_project()
-    out = read(`$julia --startup-file=no --project=$project -e $code`, String)
-    @test out == "false false true"
+    @test !ran(Convolution(k), x)
+    @test ran(Convolution(k; method = CR.FFTMethod()), x)
+    @test Convolution(k)(x) == Convolution(k; method = CR.Direct())(x)
 end
 
 @testsnippet WideRange begin
@@ -432,11 +365,9 @@ end
         x = wide(span, dir)
         @test 4 * ninexact(GW, x) > TW
         yd = Convolution(GW; method = CR.Direct())(x)
-        for method in (CR.Auto(), CR.FFTMethod())
-            y = Convolution(GW; method)(x)
-            @test within(y, yd)
-            @test all(>(0), y)
-        end
+        y = Convolution(GW; method = CR.FFTMethod())(x)
+        @test within(y, yd)
+        @test all(>(0), y)
     end
     # An epidemic curve recomputes its few inexact outputs one by one, per
     # stratum and with history.

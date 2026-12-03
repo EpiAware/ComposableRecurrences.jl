@@ -2,7 +2,7 @@
 # uses `Threaded`, `EXECUTOR` or `Threads.` carries the `:threads` tag, so
 # the Threads workflow runs it with four threads on the current release,
 # where it runs only the tagged items (`threads_only`). Setting `EXECUTOR`
-# to a `Device` runs on an array backend, not on threads, so it does not
+# to a `Parallel` runs on an array backend, not on threads, so it does not
 # count.
 
 @testitem "Test tags: items that use threads carry the threads tag" tags = [:quality] begin
@@ -20,11 +20,11 @@
             stop === nothing && (push!(names, m.captures[1] * " (no begin)"); continue)
             header = chunk[1:last(stop)]
             # Code only: comments may name the executors without using them,
-            # and setting `EXECUTOR` to a `Device` or `Parallel` does not use
+            # and setting `EXECUTOR` to a `Parallel` does not use
             # threads.
             body = replace(chunk[(last(stop) + 1):end], r"#[^\n]*" => "")
             body = replace(
-                body, r"\bEXECUTOR\s*=>\s*(\w+\.)*(Device|Parallel)\(" => ""
+                body, r"\bEXECUTOR\s*=>\s*(\w+\.)*Parallel\(" => ""
             )
             uses = occursin(r"\bThreaded\b|\bEXECUTOR\b|\bThreads\.", body)
             uses && !occursin(":threads", header) && push!(names, m.captures[1])
@@ -43,12 +43,12 @@
         NonThreaded = 1
     end
     @testitem "device" begin
-        with(CR.EXECUTOR => CR.Device(backend)) do
+        with(CR.EXECUTOR => CR.Parallel(backend)) do
             run()
         end
     end
     @testitem "device then threads" begin
-        with(CR.EXECUTOR => CR.Device(backend)) do
+        with(CR.EXECUTOR => CR.Parallel(backend)) do
             run()
         end
         with(CR.EXECUTOR => CR.Threaded()) do
