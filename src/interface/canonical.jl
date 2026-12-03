@@ -21,6 +21,10 @@ field is passed as it is.
 Read parameters from `θ`, where the derivative is taken: inside the step a
 float parameter field of `m` holds no value, and arithmetic on it is an
 `ArgumentError`.
+Two kinds of modifier cannot hold that marker.
+A float field declared with a concrete type, such as `a::Float64`, reads
+as `NaN`, so a misread gives `NaN` output.
+A mutable modifier is passed as it is, and a misread there is not caught.
 The method takes `θ`, `v` and `s` untyped, allocates nothing and writes
 nothing, so the same method runs in the host loops, under
 [`ComposableRecurrences.Threaded`](@ref) and inside a device kernel.
@@ -298,9 +302,8 @@ for f in (:+, :-, :zero, :one, :inv, :abs)
     @eval Base.$f(::_InTheta) = _read_from_modifier()
 end
 
-# A field as a step sees it: a float parameter, alone or in a tuple, is
-# `_InTheta()`, and any other field is as it is. Where the modifier's type
-# cannot hold `_InTheta()`, a float is `NaN` in its own type.
+# A field as a step sees it. `_nan` is for a type that cannot hold
+# `_InTheta()`.
 @inline _in_theta(x) = x
 @inline _in_theta(::Real) = _InTheta()
 @inline _in_theta(x::Integer) = x
@@ -338,11 +341,8 @@ function _in_theta_struct(::Type{M}) where {M}
     return fieldtypes(N) == new ? N : nothing
 end
 
-# The modifier its `step`, `init`, `step_pullback` and `trace` are given:
-# `m` with each float parameter field replaced, so a method that reads one
-# from `m` fails where it would otherwise lose that parameter's derivative.
-# Non-float fields, such as a `Bool` or a function, are those of `m`. A
-# mutable modifier is passed as it is. After its helpers: a generator sees
+# The modifier its `step`, `init`, `step_pullback` and `trace` are given.
+# A mutable modifier is passed as it is. After its helpers: a generator sees
 # only the methods defined before it.
 @generated function _in_step(m)
     n = fieldcount(m)

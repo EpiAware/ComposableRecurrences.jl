@@ -277,6 +277,12 @@ end
     CR.isstateless(::StepReads) = true
     CR.step(m::StepReads, θ, v, s) = (m.a * v, nothing)
     @test_throws misread run(StepReads(0.9))
+    struct KeptReads{A}
+        a::A
+    end
+    CR.init(::KeptReads, θ, history) = 0.0
+    CR.step(m::KeptReads, θ, v, s) = (m.a * v, s)
+    @test_throws misread run(KeptReads(0.9))
     struct TupleReads{A}
         a::A
     end
@@ -308,6 +314,38 @@ end
     grads = (; piece = (; a = Ref(0.0)), v = 1.0, s = nothing)
     back() = CR._step_pullback(grads, BackReads(0.9), 2.0, nothing, 1, 1)
     @test_throws misread back()
+    # The local-derivative route and a depletion form's draw too.
+    struct RouteReads{A}
+        a::A
+    end
+    CR.isstateless(::RouteReads) = true
+    CR.step(m::RouteReads, θ, v, s) = (m.a * v, nothing)
+    function CR.step_pullback(::RouteReads, θ, v, s, v̄′, s̄′)
+        return θ.a * v̄′, nothing, (; a = v * v̄′)
+    end
+    route = CR._local_route(Recurrence(g; modifiers = (RouteReads(0.9),)))
+    @test first(route.modifiers) isa CR._LocalRoute
+    @test_throws misread route(R; history = h)
+    struct FormReads{P}
+        p::P
+    end
+    function CR.step(m::FormReads, θ, v, s)
+        y = min(m.p * v * s / θ.N, s)
+        return y, s - y
+    end
+    @test_throws misread run(CR.Depletion(100.0, FormReads(0.5)))
+    # Each operation on the marker says so.
+    for op in (+, -, *, /, ^, <, <=)
+        @test_throws misread op(CR._InTheta(), CR._InTheta())
+    end
+    for op in (+, -, zero, one, inv, abs)
+        @test_throws misread op(CR._InTheta())
+    end
+    # A mutable modifier is passed as it is.
+    mutable struct MutableReads{A}
+        a::A
+    end
+    @test CR._in_step(MutableReads(0.9)).a === 0.9
     # A field declared with a concrete float type cannot hold the marker,
     # so it reads as NaN.
     struct FixedReads
@@ -339,7 +377,7 @@ end
     @test seen.a isa CR._InTheta
     @test (seen.flag, seen.n, seen.f) === (true, 2, sqrt)
     allocated(m) = @allocated CR._in_step(m)
-    allocated(m)
+    allocated(m) # compiles it first
     @test allocated(m) == 0
 end
 
