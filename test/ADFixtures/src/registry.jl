@@ -692,11 +692,13 @@ function _triangle_by_input(w, θ)
 end
 
 # An observed table cut at a report day (`table_cut`), for strata and for
-# one series. The table's method takes no operator, so `w` is not used.
+# one series. The table's method takes no operator, so `w` wraps the
+# convolution it builds; with `w = identity` this is `contributions(K; stop)`.
 function _table_cut(w, θ)
     K = exp.(reshape(θ, S, L, T))
-    Y = ComposableRecurrences.contributions(K; stop = T - 2)
-    Y1 = ComposableRecurrences.contributions(K[1, :, :]; stop = T - 2)
+    cut(K) = ComposableRecurrences._table_contributions(w, K; stop = T - 2)
+    Y = cut(K)
+    Y1 = cut(K[1, :, :])
     return sum(WTI .* Y) + sum(WTI[1, :, :] .* Y1)
 end
 
@@ -2848,8 +2850,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     # Gain and add on a convolution came with `contributions`.
     "Convolution with gain and add" => (:contributions,),
     "Convolution lag contributions" => (:contributions,),
+    # Its twin wraps the table's convolution through `_table_contributions`.
     "Convolution lag contributions of a table cut at a report day" =>
-        (:table_terms,),
+        (:table_terms, :_table_contributions),
     # A series shorter than the call came with `_summed_inputs`.
     "Convolution of a series that ends before the outputs" => (:_summed_inputs,),
     "Convolution of a short series with gain, add and history" =>
