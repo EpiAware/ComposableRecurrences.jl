@@ -1181,6 +1181,22 @@ end
     @test (@inferred route(op, args)) === Val(:rule)
     steps = TimeVarying([1 => pmf, 15 => reverse(pmf)])
     @test !CR._device_ready(Convolution(steps))
+    # A device call runs the direct method, so an `FFTMethod()` convolution
+    # there keeps plain AD and is named by its method, once; a change-point
+    # kernel is named by its kernel.
+    fft = Convolution(JLArray(pmf); method = CR.FFTMethod())
+    fargs = (JLArray(inputs(S)), true, nothing, nothing, 1, nothing)
+    @test (@inferred route(fft, fargs)) === Val(:plain)
+    @test CR._stopped_whys(fft, fargs...) == [
+        "the method, FFTMethod(), has no rule on device arrays: " *
+            "pass Direct(), the method a device call runs",
+    ]
+    @test_logs (:info, r"Convolution gradients use plain AD.*FFTMethod") (
+        CR._note_stopped(fft, fargs...)
+    )
+    @test_logs CR._note_stopped(fft, fargs...)
+    @test CR._stopped_whys(Convolution(steps), fargs...) ==
+        ["the kernel, a TimeVarying, has no rule on device arrays"]
     # Numbers other than IEEE floats keep plain AD.
     xq, cq = JLArray(fill(1 // 2, S, T)), Convolution(JLArray(fill(1 // 5, L)))
     @test route(cq, (xq, true, nothing, nothing, 1, nothing)) === Val(:plain)
