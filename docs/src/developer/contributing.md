@@ -52,7 +52,8 @@ The reference page is `docs/src/explanation/operators.md`.
 2. Write plain expository prose: each sentence says one thing and follows from the last.
    Join short sentences about one thing with "and", "so" or "because".
    Do not write lists of fragments.
-3. Start with the content: no "This page lists", "This page covers" or "This tutorial gets", and no closing questions such as `Want X? See Y.`
+3. Open with what the page is for and who it is for, in a sentence or two, then go straight to the content.
+   Do not list the page's sections, and do not close with questions such as `Want X? See Y.`
 4. Say each thing once per page; a summary points back and does not restate.
 5. State what is true now: no "was timed", "used to" or issue numbers.
    Measurement conditions go in table columns or one sentence.

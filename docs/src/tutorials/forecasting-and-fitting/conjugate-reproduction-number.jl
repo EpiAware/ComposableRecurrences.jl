@@ -84,7 +84,7 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 #
 # The posterior is not exact in the following cases.
 #
-# - The generation interval is uncertain. The posterior is then a mixture of gamma distributions over the distribution of ``g``.
+# - When the generation interval is uncertain, the posterior is a mixture of gamma distributions over the distribution of ``g``.
 # - Cases are reported with a delay or with a probability below one. ``\Lambda_t`` then depends on infections that are not observed.
 # - The most recent counts are incomplete. ``\sum_{t \in w} I_t`` is then too small in the last windows, and the posterior is biased downwards.
 # - The incidence before day 1 is not known. ``\Lambda_t`` is then too small on the first ``L`` days, and the posterior is biased upwards.
@@ -179,7 +179,15 @@ nothing #hide
 # ### Simulation
 #
 # The simulation draws from the model of [the first section](@ref conjugate-model).
-# Each count is the Poisson quantile at a uniform draw ``u_t``, so the recurrence is deterministic once the draws are made.
+# Each count is the Poisson quantile at a uniform draw ``u_t``,
+#
+# ```math
+# I_t = F^{-1}_{\operatorname{Poisson}(R_t \Lambda_t)}(u_t), \qquad
+# u_t \sim \operatorname{Uniform}(0, 1),
+# ```
+#
+# where ``F^{-1}`` is the quantile function.
+# The recurrence is deterministic once the draws are made.
 # The count is a [`Transform`](@ref ComposableRecurrences.Transform) modifier that reads ``u_t`` as a [`TimeVarying`](@ref) parameter.
 
 poisson_count(v, u) = float(quantile(Poisson(v), u))
@@ -240,7 +248,13 @@ plot_posterior(summarise(posterior[week_of_day], 1:T), truth)
 # ### Calibration
 #
 # Before using the estimate on data, you can check the whole set-up by simulation.
-# Draw ``R`` from the prior, simulate data from the model, and count how often the 95% interval contains the drawn ``R``.
+# Draw ``R`` from the prior, simulate data from the model, and count how often the 95% interval contains the drawn ``R``,
+#
+# ```math
+# R^{(i)} \sim \operatorname{Gamma}(1, 0.2), \qquad
+# I^{(i)}_t \sim \operatorname{Poisson}\big(R^{(i)} \Lambda^{(i)}_t\big), \qquad i = 1, \dots, 2000.
+# ```
+#
 # If the posterior is exact, the share is 0.95.
 # The replicates are the [strata](@ref explanation-step) of one recurrence, so one call simulates 2000 runs of 10 days and one call returns their pressures.
 
@@ -613,9 +627,9 @@ plot_posterior(case, case_truth)
 #
 # In each of the following the mean of a count is not ``R_w`` times a quantity fixed by the earlier counts, so the posterior is not gamma.
 #
-# - A reporting delay or a reporting probability. The infections are then latent.
-# - A reproduction number for each infecting stratum under a coupling. The mean is then a sum over several unknowns.
-# - Depletion by a hazard. The mean is then not linear in ``R_w``.
+# - With a reporting delay or a reporting probability, the infections are latent.
+# - With a reproduction number for each infecting stratum under a coupling, the mean is a sum over several unknowns.
+# - With depletion by a hazard, the mean is not linear in ``R_w``.
 # - A prior that links the ``R_w`` of different windows, such as a random walk on ``\log R_t``. The joint prior is then not a product of gamma densities.
 # - An unknown generation interval.
 #
