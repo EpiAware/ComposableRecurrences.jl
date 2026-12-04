@@ -1,5 +1,6 @@
 # [Rules for every type](@id extending-rules)
 
+This page is for a reader whose new type fails a check, or who wants to know what a method may and may not do.
 These requirements apply to every [`step`](@ref ComposableRecurrences.step), [`init`](@ref ComposableRecurrences.init), [`step_pullback`](@ref ComposableRecurrences.step_pullback) and [`trace`](@ref ComposableRecurrences.trace) method, and to every `forward!` and `pullback!` of a coupling or of a modifier written with [the roles](@ref extending-roles).
 
 ## [Untyped arguments](@id extending-untyped)

@@ -2,12 +2,14 @@
 #
 # ## Introduction
 #
-# This tutorial adds vaccination to a renewal process with susceptible depletion.
+# This tutorial is for a user who wants to model vaccination in a renewal process with susceptible depletion.
 # Vaccine doses move people from the susceptible pool to a protected pool, in three models:
 #
 # - an all-or-nothing vaccine, which fully protects a share of the vaccinated;
 # - a leaky vaccine, which lowers the risk of every vaccinated person;
 # - a leaky vaccine whose protection wanes.
+#
+# It assumes you have read [A renewal process with susceptible depletion and a reporting delay](@ref tutorial-renewal-delay).
 
 # ## Packages used
 
@@ -52,7 +54,7 @@ nothing #hide
 # Its [`Hazard`](@ref ComposableRecurrences.Hazard) form with `weights = (S = 1, V = σ)` draws from ``S + \sigma V``.
 # A [`Flow`](@ref ComposableRecurrences.Flow) of a count from `:S` to `:V` gives the doses, and [`Truncate`](@ref ComposableRecurrences.Truncate) caps it at the pool.
 #
-# With efficacy ``\eta``, the two vaccines are:
+# With efficacy ``\eta``, the two vaccines are as follows.
 #
 # - all-or-nothing: ``\sigma = 0`` with ``\eta \, d_t`` doses moved;
 # - leaky: ``\sigma = 1 - \eta`` with all ``d_t`` doses moved.
@@ -95,14 +97,28 @@ plot_infections(
 # The all-or-nothing vaccine gives a peak of 65 on day 22 and a total of 1032, and the leaky vaccine a peak of 66 and a total of 1058.
 # At equal efficacy the leaky vaccine prevents fewer infections, as every vaccinated person keeps a share ``1 - \eta`` of the risk on every day.
 #
-# The final sizes of both vaccine models agree with stochastic SIR simulations from [EpiBranch.jl](https://github.com/epiforecasts/EpiBranch.jl), which the [vaccination use case](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/usecases/vaccination.jl) of the tests checks.
 # A delay from dose to protection is a [`Convolution`](@ref) of the doses, passed as the demand of the flow.
+#
+# ::: details Checked against simulation
+#
+# The final sizes of both vaccine models agree with stochastic SIR simulations from [EpiBranch.jl](https://github.com/epiforecasts/EpiBranch.jl), which the [vaccination use case](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/usecases/vaccination.jl) of the tests checks.
+#
+# :::
 
 # ## Waning protection
 #
 # Waning at rate ``\omega`` per day moves people from ``V`` back to ``S``.
 # It is a hazard flow, `Flow(:V => :S, ω)`.
-# The flows of a `Depletion` act after the infections of the day, and hazard flows act before count flows, so waning acts before the doses of the day:
+# Waning acts after the infections of the day and before its doses.
+#
+# ::: details Order of flows in a `Depletion`
+#
+# The flows of a `Depletion` act after the infections of the day, and hazard flows act before count flows.
+# So a hazard flow for waning acts before the count flow of the doses.
+#
+# :::
+#
+# The pools after waning are
 #
 # ```math
 # V'_t = e^{-\omega} V_t, \qquad

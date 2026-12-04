@@ -1,7 +1,7 @@
 # [Shapes and couplings](@id explanation-shapes-couplings)
 
 This page states which [shape](@ref overview-shapes) each coefficient takes, how a delay distribution becomes a kernel, and where a [coupling](@ref overview-couplings) acts in a step.
-The [API overview](@ref api-overview) defines the terms used.
+It is for a reader choosing how a coefficient varies over strata and time, and the [API overview](@ref api-overview) defines the terms used.
 
 ```@example shapes
 using ComposableRecurrences
@@ -89,9 +89,12 @@ Inside a differentiated function, build them as [`TimeVarying`](@ref) says.
 
 Most wrappers hold the stored array without copying it.
 Where a bare array's shape has one reading, the wrapper can be left out: a coupling's third axis can only be time, and a modifier parameter's matrix can only be strata × time.
-The same holds for a `Depletion`'s population and a `Flow`'s demand, and for an `Allocate`'s total and import fraction, whose rows are groups.
+
+::: details Shapes with one reading and shapes with two
+
+A bare array also needs no wrapper as a `Depletion`'s population, a `Flow`'s demand, or an `Allocate`'s total and import fraction, whose rows are groups.
 An `Allocate`'s import pattern is a coupling, so its bare third axis is time too.
-Where it has two, the wrapper names the reading, and a bare array is an error that names both.
+Where a shape has two readings, the wrapper names the reading, and a bare array is an error that names both.
 These shapes have two readings:
 
 - a modifier parameter's vector: one value per stratum, or one per time;
@@ -100,11 +103,15 @@ These shapes have two readings:
 
 A `Derived` argument always takes its wrapper, as it can feed a kernel or a modifier.
 
+:::
+
 ```@example shapes
 rate = fill(0.1, 2, 10)
 imports = ComposableRecurrences.Transform(+, rate)
 imports.θ isa TimeVarying
 ```
+
+The bare strata × time matrix `rate` is stored as a `TimeVarying` parameter.
 
 ## [Data shapes](@id explanation-data-shapes)
 
@@ -218,13 +225,21 @@ round.(r([2.0 2.0 2.0; 1.0 1.0 1.0]; history = ones(2, 3)); digits = 3)
  0.861  0.795  0.691
 ```
 
+::: details Arguments of a `Derived` kernel
+
 A `Derived` kernel's arguments may also be vectors of lag weights, `Primary()` coefficients and [`Survival`](@ref ComposableRecurrences.Survival).
 A time-varying argument, or a `Survival`'s hazard, may be given by change points, whose last value holds past the data.
 Change points run on the host, as they do in every other slot.
 
+:::
+
+::: details How a modifier reads a parameter
+
 Every modifier reads a parameter through [`param`](@ref ComposableRecurrences.param), which takes every form.
 A new wrapper or parameter form therefore works with every modifier that reads through `param`.
 A parameter's cotangent goes back through [`add_param!`](@ref ComposableRecurrences.add_param!), which also takes every form.
+
+:::
 
 ## [Delay distributions as kernels](@id explanation-delays)
 
@@ -355,4 +370,4 @@ Use a coupling when one lag shape fits, `Pairwise` routes for a few shapes, and 
 
 Write your own coupling type when the mixing has structure a matrix wastes, such as low rank or a formula in time.
 The type needs a [`forward!`](@ref ComposableRecurrences.forward!) method that writes the [pressure](@ref extending-coupling) `q` on each stratum from each stratum's kernel-weighted past `p`, and may add a `pullback!` for a hand-written gradient.
-A [rank-one coupling](@ref specialising) ``K = u w^\top`` mixes the strata in ``2S`` operations, where a dense matrix takes ``S^2``.
+[Specialising for speed](@ref specialising) writes a rank-one coupling this way.

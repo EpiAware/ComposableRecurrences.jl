@@ -2,10 +2,11 @@
 #
 # ## Introduction
 #
-# Cases are counted by their reference day, here the day of infection, and each is reported some days later.
+# This tutorial is for a user who needs to estimate recent counts that are still incomplete because of reporting delays.
+# Cases are counted by their *reference day*, here the day of infection, and each is reported some days later.
 # On a given day the counts of recent reference days are incomplete, because many of their reports have not yet been made.
-# A nowcast estimates the eventual count of each reference day from the reports made so far [Lawless1994, Hohle2014](@cite).
-# This page simulates daily infections and their reports, truncates the reports at day ``\tau`` and computes, in order:
+# A *nowcast* estimates the eventual count of each reference day from the reports made so far [Lawless1994, Hohle2014](@cite).
+# The tutorial simulates daily infections and their reports, truncates the reports at day ``\tau`` and computes the following, in order.
 #
 # - the share of each reference day's reports made by day ``\tau``, from the transpose of the delay convolution;
 # - the nowcast of each eventual count as the reports to date over that share;
@@ -14,6 +15,9 @@
 # - the gradient of the log-likelihood of the observed reports with respect to the parameters of that delay.
 #
 # The delay is known in each section except the last, which differentiates the likelihood that an estimate of the delay would maximise.
+#
+# It assumes you have read [Reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward).
+# The posterior section uses the result of [Conjugate gamma–Poisson estimation](@ref tutorial-conjugate-rt).
 
 # ## Packages used
 
@@ -69,8 +73,13 @@ nothing #hide
 # The expected triangle ``\lambda_s w_d`` is the terms of the delay convolution before its sum over delays.
 # [`contributions`](@ref ComposableRecurrences.contributions) returns them, with one column per reference day when `indexing = Primary()`, and leaves out every term that arrives after `stop`.
 # Given a table by reference day in place of a convolution, it leaves out the cells reported after `stop` in the same way, which truncates the simulated triangle at day ``\tau``.
+#
+# ::: details How the counts are drawn
+#
 # A Poisson count with mean ``m`` is drawn as the Poisson quantile function at a uniform draw ``u``, ``n = F^{-1}_{\operatorname{Poisson}(m)}(u)``.
-# The uniform draws are made apart from the functions that use them.
+# The uniform draws are made apart from the functions that use them, so later sections can reuse the same draws.
+#
+# :::
 
 ## Poisson counts with means `m`, drawn at the uniforms `u`.
 poisson_counts(m, u) = float.(quantile.(Poisson.(m), u))
@@ -93,7 +102,7 @@ Int.(to_date[(τ - 4):τ]), Int.(eventual[(τ - 4):τ])
 #
 # ## [Nowcast with a known delay](@id nowcasting-known-delay)
 #
-# The expected count reported by day ``\tau`` is the expected eventual count times the share of the delay distribution that falls by ``\tau``:
+# The expected count reported by day ``\tau`` is the expected eventual count times the share of the delay distribution that falls by ``\tau``.
 #
 # ```math
 # \operatorname{E}[N_s(\tau)] = \lambda_s F_s, \qquad
@@ -121,13 +130,17 @@ round.(F[(τ - 4):τ]; digits = 3)
 #
 # ## [Exact posterior of the eventual count](@id nowcasting-posterior)
 #
-# With a gamma prior on ``\lambda_s``, the reports to date have the gamma posterior of [Conjugate gamma–Poisson estimation](@ref tutorial-conjugate-rt), with the share ``F_s`` in place of the infection pressure:
+# With a gamma prior on ``\lambda_s``, the reports to date have the gamma posterior of [Conjugate gamma–Poisson estimation](@ref tutorial-conjugate-rt), with the share ``F_s`` in place of the infection pressure.
 #
 # ```math
 # \lambda_s \sim \operatorname{Gamma}(\alpha, \beta)
 # \quad \Longrightarrow \quad
 # \lambda_s \mid N_s(\tau) \sim \operatorname{Gamma}\big(\alpha + N_s(\tau),\ \beta + F_s\big).
 # ```
+#
+# The reports still to come are then negative binomial, so the posterior predictive distribution of the eventual count is exact and needs no sampler.
+#
+# ::: details The posterior predictive distribution
 #
 # The reports still to come, ``N_s - N_s(\tau)``, are Poisson with mean ``\lambda_s (1 - F_s)`` and independent of those already made given ``\lambda_s``.
 # Over the gamma posterior they are negative binomial,
@@ -137,7 +150,10 @@ round.(F[(τ - 4):τ]; digits = 3)
 # \operatorname{NegBin}\Big(\text{size} = \alpha + N_s(\tau),\ p = \frac{\beta + F_s}{\beta + 1}\Big),
 # ```
 #
-# so the posterior predictive distribution of the eventual count is exact and needs no sampler.
+# and the eventual count is the reports to date plus this count.
+#
+# :::
+#
 # The prior has shape ``\alpha = 1`` and rate ``\beta = 0.01``, a mean of 100 reports a day.
 
 ## The posterior predictive distribution of the reports still to come on
@@ -209,7 +225,8 @@ round.(extrema(recent_coverage); digits = 3)
 # ## [A delay whose hazard depends on the reporting day](@id nowcasting-hazard)
 #
 # Reports are often made less often on some days of the week.
-# A discrete-time hazard expresses this: the probability of a report at delay ``d`` given none before it depends on the day the report would be made [Hohle2014, Gunther2021](@cite).
+# A discrete-time hazard expresses this.
+# The probability of a report at delay ``d`` given none before it depends on the day the report would be made [Hohle2014, Gunther2021](@cite).
 # With a baseline ``\beta_d`` by delay and an effect ``\eta_t`` of reporting day ``t``,
 #
 # ```math
@@ -222,9 +239,15 @@ round.(extrema(recent_coverage); digits = 3)
 # n_{s,d} \sim \operatorname{Poisson}(\lambda_s w_{s,d}).
 # ```
 #
+# The delay distribution ``w_{s,\cdot}`` depends on the reference day, and so does the share ``F_s = \sum_{d \le \tau - s} w_{s,d}``.
+#
+# ::: details Normalising the masses and the operators that build them
+#
 # The masses ``m_{s,d}`` sum to one less the share of reports made after delay ``D``, so ``w_{s,d}`` divides them by their sum and each ``w_{s,\cdot}`` sums to one over ``d = 0, \dots, D``.
-# The delay distribution ``w_{s,\cdot}`` now depends on the reference day, and so does the share ``F_s = \sum_{d \le \tau - s} w_{s,d}``.
 # [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay, and [`Normalised`](@ref ComposableRecurrences.Normalised) the masses over their sum.
+#
+# :::
+#
 # A [`TimeVarying`](@ref) kernel with [`Primary()`](@ref ComposableRecurrences.Primary) indexing gives each reference day its own column of masses, and the same transpose returns ``F_s``.
 # Here ``\eta_t = -1.5`` on days 6 and 7 of each week and 0 otherwise.
 
@@ -285,7 +308,7 @@ draw(
 )
 
 # The error of one report set is noisy, so the comparison uses the 1000 report sets of the previous section.
-# The mean absolute error of the posterior median over the last 14 reference days is, for the shares with and without the weekly effect,
+# The next result is the mean absolute error of the posterior median over the last 14 reference days, for the shares with and then without the weekly effect.
 
 ## The mean absolute error of the posterior median of the last `n`
 ## reference days, over the report sets `draws` from `expected`.
@@ -306,6 +329,8 @@ errors = map(
 )
 @assert errors[1] < errors[2] #hide
 round.(errors; digits = 2)
+
+# The shares with the weekly effect give the smaller error.
 
 # ## [The gradient with respect to the delay](@id nowcasting-gradient)
 #

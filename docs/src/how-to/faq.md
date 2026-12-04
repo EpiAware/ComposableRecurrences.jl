@@ -1,5 +1,7 @@
 # [FAQ](@id getting-started-faq)
 
+This page is for readers who know the model they want and need the page that builds it.
+
 ## [Which page builds a given model feature?](@id infectious-disease-models)
 
 Each table lists model features with the types that build them and the page that gives the equations and the code.
@@ -77,3 +79,14 @@ The [API overview](@ref api-overview) defines the terms used.
 | Case reproduction number | the transpose of a `Convolution` | [Case reproduction number](@ref forward-sum) |
 | Expected descendants of one infection | the reverse of a `Recurrence` | [Expected descendants](@ref forward-recurrence) |
 | Forecast that continues a run | [`Resume`](@ref ComposableRecurrences.Resume) | [Forecasting](@ref tutorial-forecasting) |
+| Sample paths stepped forward from a state | [`advance!`](@ref ComposableRecurrences.advance!) | [Forecasting](@ref tutorial-forecasting) |
+
+### [Fitting](@id domain-fitting)
+
+Any fitting tool works, as the operators are ordinary differentiable Julia functions.
+These pages show two that need no gradients.
+
+| Model feature | Built with | Page |
+|:--|:--|:--|
+| Closed-form posterior of the reproduction number by window | [`pressure`](@ref ComposableRecurrences.pressure), [`window_sums`](@ref ComposableRecurrences.window_sums) | [Conjugate estimation](@ref tutorial-conjugate-rt) |
+| Particle filter of a stochastic renewal model | [`advance!`](@ref ComposableRecurrences.advance!), [`select`](@ref ComposableRecurrences.select) | [Particle filtering](@ref tutorial-particle-filter) |

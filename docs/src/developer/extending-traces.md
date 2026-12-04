@@ -1,5 +1,6 @@
 # [Traces](@id extending-trace)
 
+This page is for a reader who wants a new modifier to record a series that a loss or a plot can read.
 The trace of a modifier is the series it records at each step of a call with `record = Trace()`.
 The examples use the smoothing modifier `Smooth` of [Writing new types](@ref extending).
 
@@ -48,6 +49,8 @@ r = Recurrence([0.5, 0.5]; modifiers = (Smooth(0.5),))
 run = r(2.0; history = [1.0, 2.0], stop = 4, record = CR.Trace())
 only(run.trace)
 ```
+
+The single stratum gives two rows, the smoothed value and then the difference.
 
 A loss may depend on the trace.
 The rule differentiates `trace` with one forward-mode pass over `(v, s, v′, s′, θ)`, as it does `step`.

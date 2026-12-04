@@ -2,13 +2,16 @@
 #
 # ## Introduction
 #
-# A latent process is a series that is not observed, built from random innovations.
-# This tutorial writes latent processes as operators and uses them in a renewal process:
+# This tutorial is for a user who wants the reproduction number, or transmission itself, to follow a random or feedback process.
+# A *latent process* is a series that is not observed, built from random innovations.
+# The tutorial writes latent processes as operators and uses them in a renewal process:
 #
 # - a random walk, an autoregression (AR) and a moving average (MA) from one set of innovations;
 # - an AR(1) process with a coefficient that changes over time;
 # - an AR(1) process as the logarithm of the reproduction number;
 # - transmission that falls with current incidence, and with the incidence of the last week.
+#
+# It assumes you have read [A renewal process with susceptible depletion and a reporting delay](@ref tutorial-renewal-delay).
 
 # ## Packages used
 
@@ -83,7 +86,14 @@ plot_series("Random walk" => rw, "AR(2)" => ar, "MA(2)" => ma; ylabel = "Value")
 # where ``\phi_t`` is the AR coefficient on day ``t`` and ``\epsilon_t`` the innovations above.
 # Here ``\phi_t`` falls linearly from 0.95 on day 1 to 0.5 on day 100.
 # The coefficient is a [`TimeVarying`](@ref) kernel with one column per day.
-# With one lag it is also the gain on a kernel of one weight of 1, as the gain multiplies the lag sum before the `add` input is added.
+# With one lag it can also be the gain on a kernel of one weight of 1.
+#
+# ::: details Why the gain form matches
+#
+# The gain multiplies the lag sum before the `add` input is added.
+# With a kernel of one weight of 1 the lag sum is ``z_{t-1}``, so a gain of ``\phi_t`` gives ``\phi_t z_{t-1} + \epsilon_t``.
+#
+# :::
 
 φ = range(0.95, 0.5; length = T)
 φ_by_day = TimeVarying(reshape(collect(φ), 1, :))
@@ -283,7 +293,6 @@ plot_series(
 
 # With depletion alone infections peak at 111 on day 37, and the response lowers the peak to 23, ring vaccination to 36 and both together to 16.
 #
-# The [rule](@ref adjoint-routing) of the recurrence propagates cotangents through the outputs that `Recent` reads, so reverse-mode gradients include the feedback.
 # ForwardDiff gives the gradient of the total infections ``C(\lambda, R)`` of the response-and-depletion model at ``\lambda = 10`` and ``R = 1.5``.
 
 ## Total infections at `x = [λ, R]`.
@@ -299,6 +308,12 @@ plot_tangents(
 )
 
 # The derivative of the total is negative in ``\lambda`` and positive in ``R`` at this point.
+#
+# ::: details Reverse-mode gradients through `Recent`
+#
+# The [rule](@ref adjoint-routing) of the recurrence propagates cotangents through the outputs that `Recent` reads, so reverse-mode gradients include the feedback.
+#
+# :::
 
 # ## Performance
 #

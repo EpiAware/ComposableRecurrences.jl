@@ -1,6 +1,7 @@
 # [Performance against hand-written loops and gradients](@id performance-summary)
 
 This page compares the run time of the package with hand-written code for the same models, and gives the cost of a gradient relative to a forward run.
+It is for a reader deciding whether the package is fast enough to replace a hand-written model.
 Every figure is drawn by `benchmark/figures.jl` from recorded timings when the docs are built, and each states the machine and revision of its timings.
 [Performance over time](@ref benchmarks) follows the tracked suite from commit to commit, and the [AD comparison](@ref ad-comparison) times each backend on every scenario of the AD tests.
 

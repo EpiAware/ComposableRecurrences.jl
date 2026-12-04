@@ -22,6 +22,11 @@ A loop over many strata runs as one kernel, which compiles through CUDA.jl, so l
 An Enzyme gradient through the loop's kernels compiles once Reactant raises them to array operations, so pass `raise = true raise_first = true` to `@compile`, as above.
 A user modifier follows the rules for [traced values](@ref extending-traced).
 
+::: details Executors, rules and `growth` under Reactant
+
 A traced call ignores the set [executor](@ref executors), and Enzyme differentiates the traced program rather than the package's rules.
 [`growth`](@ref ComposableRecurrences.growth) solves for its root inside the compiled program, in a loop that stops when the root has settled.
+
+:::
+
 The [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) records which scenarios compile and match.

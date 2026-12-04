@@ -1,5 +1,7 @@
 # [Parameters and gradients](@id extending-parameters)
 
+This page is for a reader who writes a `step_pullback` or `pullback!`, or a parameter form of their own.
+It assumes [Writing new types](@ref extending).
 A parameter is a field of a modifier or coupling that a step reads through [`param`](@ref ComposableRecurrences.param): a number, a [`PerStratum`](@ref), a [`TimeVarying`](@ref) or a derived form.
 The gradient with respect to a parameter is accumulated in the mirror of the type that holds it.
 
@@ -110,6 +112,8 @@ a = [0.9, 1.3, 0.7]
 gradient(a -> sum(simulate(a)), AutoMooncake(; config = nothing), a)
 ```
 
+The gradient has one entry for each knot value.
+
 ## [In a whole-step pullback](@id extending-param-whole-step)
 
 A whole-step modifier, written with [the roles](@ref extending-roles), reads a parameter with [`param`](@ref ComposableRecurrences.param) and adds its cotangent with `add_param!`, which accept every parameter form, including [`Derived`](@ref ComposableRecurrences.Derived), [`Gather`](@ref ComposableRecurrences.Gather) and [`Recent`](@ref ComposableRecurrences.Recent).
@@ -153,6 +157,8 @@ grads = (; piece = (; b = (; x = zeros(2))), v = [1.5, 0.5], s = zeros(2))
 CR.pullback!(grads, m, CR.Step(), [2.0, 1.0], zeros(2), 1)
 grads.piece.b.x
 ```
+
+After the call, the mirror entry `grads.piece.b.x` holds the cotangent of each stratum's share.
 
 ## [Closed-form derivatives of maps](@id extending-map-derivatives)
 

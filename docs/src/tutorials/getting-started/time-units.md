@@ -1,6 +1,8 @@
 # [Time units](@id time-units)
 
-A model has one time unit, its step.
+This page is for anyone whose delays, parameters or data are not on the same time unit as the model.
+It shows how to match them to the model's one time unit, its step.
+It assumes you have worked through [Three towns, step by step](@ref tutorial-three-towns).
 
 ```@example time-units
 using ComposableRecurrences, Distributions, CensoredDistributions
@@ -34,8 +36,14 @@ It is 1 by default, so a delay in days gives masses on days.
 Recurrence(gi; lags = 15).kernel ≈ ComposableRecurrences.delay_masses(gi, 15)[2:end]
 ```
 
+The kernel of a renewal process is these masses from lag 1.
+
+::: details Discrete and continuous delays
+
 A [discrete distribution](@ref extension-distributions) sums the masses of the whole units in each step, as in the formula above.
 A [continuous one](@ref extension-censored-distributions) also takes the delay's start as uniform within its step and censors its end to whole steps, so four quarter-day masses do not sum to the daily mass.
+
+:::
 
 ## [Delays in sequence](@id time-units-chained)
 
@@ -57,12 +65,13 @@ When the delays add in continuous time, the sum ``D = D_1 + D_2`` is one continu
 p_l = P\big(l \Delta \le D_1 + D_2 < (l + 1) \Delta\big), \qquad l = 0, \dots, L - 1.
 ```
 
-Compose the distributions as distributions, for example with ConvolvedDistributions, and pass the sum as one delay, whose masses come from the [CensoredDistributions](@ref extension-censored-distributions) extension.
+Compose the distributions as distributions, for example with ConvolvedDistributions, and pass the sum as one delay.
+Its masses come from the [CensoredDistributions](@ref extension-censored-distributions) extension.
 
-A tuple of two continuous delays is the first form: each delay is censored on its own, then the masses are convolved.
-The two forms give different masses, since each censored delay carries its own rounding.
+A tuple of two continuous delays is the first form.
+Each delay is censored on its own, then the masses are convolved.
 
-Two gamma delays with the same scale sum to a gamma delay, so the two forms can be compared directly:
+Two gamma delays with the same scale sum to a gamma delay, so the two forms can be compared directly.
 
 ```@example time-units
 chained = Convolution((Gamma(5.0, 1.0), Gamma(2.0, 1.0)); lags = 20).kernel
@@ -80,7 +89,7 @@ A weekly reproduction number in a daily model holds each week's value over the d
 R_t = R^{\text{week}}_j, \qquad 7 (j - 1) < t \le 7 j.
 ```
 
-The gain is data, one value per step, so it is the weekly values repeated:
+The gain is data, one value per step, so it is the weekly values repeated.
 
 ```@example time-units
 Rw = [1.4, 1.1, 0.8]
@@ -90,7 +99,7 @@ R[6:9]
 
 A kernel, coupling or modifier parameter that changes at a few times is given by its change points, `[t => value]` in [`TimeVarying`](@ref).
 Each value holds from its start until the next.
-Here imports fall each week:
+Here imports fall each week.
 
 ```@example time-units
 imports = Transform(+, TimeVarying([1 => 2.0, 8 => 0.5, 15 => 0.0]))
@@ -107,7 +116,7 @@ Weekly counts of a daily model are the sums of its days:
 C^{\text{week}}_j = \sum_{t = 7 (j - 1) + 1}^{7 j} C_t.
 ```
 
-Keep the model daily and sum its outputs in the likelihood:
+Keep the model daily and sum its outputs in the likelihood.
 
 ```@example time-units
 weekly = vec(sum(reshape(y, 7, :); dims = 1))
@@ -130,7 +139,7 @@ There are three choices.
 3. Step at the data's cadence, with the delays censored on weeks through `width`.
    This needs no daily series, but loses the timing within a week.
 
-The first is one line:
+The first is one line.
 
 ```@example time-units
 w = [70.0, 140.0, 210.0]
@@ -138,7 +147,7 @@ x = repeat(w ./ 7; inner = 7)
 x[6:9]
 ```
 
-The third steps by week, with the delays censored on weeks:
+The third steps by week, with the delays censored on weeks.
 
 ```@example time-units
 weekly_renewal = Recurrence(gi; lags = 4, width = 7)
@@ -153,7 +162,7 @@ Here the kernel sums to about 0.6, so the weekly model drops the 40% of transmis
 ## [Steps finer than the data's unit](@id time-units-finer)
 
 A model on quarter days with delays in days has ``\Delta = 0.25``.
-The kernel's `lags` count steps, not days, so 10 days of a delay are 40 lags:
+The kernel's `lags` count steps, not days, so 10 days of a delay are 40 lags.
 
 ```@example time-units
 delay = Convolution(LogNormal(1.5, 0.75); lags = 40, width = 0.25)

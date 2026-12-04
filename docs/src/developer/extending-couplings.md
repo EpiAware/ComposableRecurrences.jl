@@ -1,5 +1,7 @@
 # [Couplings](@id extending-coupling)
 
+This page is for a reader whose mixing of strata has structure that a matrix wastes or cannot hold.
+It assumes [Writing new types](@ref extending).
 A coupling maps the kernel-weighted past of every stratum to the pressure on every stratum.
 A matrix is a coupling; a type with a [`forward!`](@ref ComposableRecurrences.forward!) method for the role [`Pressure()`](@ref ComposableRecurrences.Pressure) is one that needs no matrix.
 
@@ -44,6 +46,8 @@ r = Recurrence([0.5, 0.5]; coupling = ToFirst(0.2))
 r(1.0; history = ones(2, 2), stop = 4)
 ```
 
+The first stratum receives the share of pressure that the second gives up, so its values are the larger.
+
 ## [A linear coupling](@id extending-linear)
 
 A coupling whose `forward!` is linear in `p` and does not depend on `t` is a matrix, which [`islinear`](@ref ComposableRecurrences.islinear) declares.
@@ -72,6 +76,8 @@ K = [0.9 0.2; 0.1 0.8]
 r = Recurrence([0.5, 0.5]; coupling = Mixing(K))
 r(1.0; history = ones(2, 2), stop = 4)
 ```
+
+The call runs as if the matrix `K` were passed as the coupling.
 
 The gradient of a declared linear coupling costs about as much as that of the built-in dense coupling.
 A coupling that is not linear, or that changes in time, takes the rule only with a `pullback!`.

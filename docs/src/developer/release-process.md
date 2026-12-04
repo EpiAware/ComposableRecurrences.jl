@@ -1,5 +1,6 @@
 # [Release process](@id release-process)
 
+This page is for maintainers who choose a version number and register a release.
 Releases follow semantic versioning and are driven by the shared EpiAwarePackageTools workflows.
 
 ## Versions

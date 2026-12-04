@@ -1,5 +1,7 @@
 # [Depletion forms](@id extending-form)
 
+This page is for a reader whose pool gives up its value by a rule the built-in forms lack.
+It assumes [Writing new types](@ref extending).
 A depletion form is the function by which a pool of a [`Depletion`](@ref ComposableRecurrences.Depletion) meets the value a step asks of it: it returns the value drawn and the pool after the draw.
 [Depletion forms](@ref explanation-depletion-forms) lists the built-in forms.
 
@@ -44,6 +46,8 @@ end
 d = CR.Depletion(10.0, Capped(0.9))
 Recurrence([0.5, 0.5]; modifiers = (d,))(2.0; history = [1.0, 2.0], stop = 8)
 ```
+
+The draws fall to zero once the pool of 10 is spent.
 
 The gradient with respect to the share and to every input of the recurrence needs no further method.
 

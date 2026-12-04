@@ -1,5 +1,6 @@
 # [Contributing](@id contributing)
 
+This page is for anyone proposing a change to the package, from a typo to a new modifier.
 Contributions are welcome as issues and pull requests on [GitHub](https://github.com/EpiAware/ComposableRecurrences.jl).
 The package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
@@ -51,7 +52,8 @@ The reference page is `docs/src/explanation/operators.md`.
 2. Write plain expository prose: each sentence says one thing and follows from the last.
    Join short sentences about one thing with "and", "so" or "because".
    Do not write lists of fragments.
-3. Start with the content: no "This page lists", "This page covers" or "This tutorial gets", and no closing questions such as `Want X? See Y.`
+3. Open with what the page is for and who it is for, in a sentence or two, then go straight to the content.
+   Do not list the page's sections, and do not close with questions such as `Want X? See Y.`
 4. Say each thing once per page; a summary points back and does not restate.
 5. State what is true now: no "was timed", "used to" or issue numbers.
    Measurement conditions go in table columns or one sentence.
@@ -84,6 +86,8 @@ The reference page is `docs/src/explanation/operators.md`.
 
 Each term has one meaning.
 
+::: details Terms and their meanings
+
 - stratum, strata: series run side by side, such as towns or patches.
 - kernel: weights on lags.
 - movement matrix: strata × strata weights.
@@ -101,7 +105,13 @@ Each term has one meaning.
 - seed: a history built to start an outbreak.
 - innovations (``\epsilon_t``): not `noise`.
 
+:::
+
 #### Symbols
+
+Each symbol has one meaning across the pages and docstrings.
+
+::: details Symbols and their meanings
 
 - ``t`` is time from 1, ``l`` a lag and ``L`` a length.
 - ``i`` and ``j`` are the receiving and giving stratum, and ``\tau`` the input or cohort time.
@@ -109,6 +119,8 @@ Each term has one meaning.
 - ``K`` is a coupling, ``S_t`` the susceptible pool and ``N`` a population.
 - ``\rho`` is a reporting share and ``\iota`` the imports.
 - ``S`` is a count of strata only in array shapes, as in ``S \times T``.
+
+:::
 
 ### Maths before code
 

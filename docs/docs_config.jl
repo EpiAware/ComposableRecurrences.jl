@@ -187,11 +187,11 @@ const INDEX_REWRITES = Pair{String, String}[
     # The README's figure, relative to the site root.
     "](docs/src/assets/" => "](assets/",
     # The README's links to pages of this site, as in-site references.
-    "](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns)" =>
         "](@ref tutorial-three-towns)",
     "](https://composablerecurrences.epiaware.org/stable/tutorials/)" =>
         "](@ref getting-started)",
-    "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview)" =>
         "](@ref api-overview)",
     "](https://composablerecurrences.epiaware.org/stable/performance/)" =>
         "](@ref performance-summary)",

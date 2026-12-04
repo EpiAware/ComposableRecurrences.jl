@@ -2,13 +2,17 @@
 #
 # ## Introduction
 #
-# A branching process follows the offspring of each case.
-# Its expectations are recurrences, and this tutorial computes four of them without simulating chains:
+# This tutorial is for a user who wants the expectations of a branching process, such as the effect of isolation or tracing, without simulating chains.
+# A *branching process* follows the offspring of each case.
+# Its expectations are recurrences, and the tutorial computes four of them:
 #
 # - the mean cases of each type by generation, and the reproduction number as a spectral radius;
 # - the reproduction number under isolation, with a delay to isolation that is shared or set by type;
 # - the mean cases under contact tracing, with traced and untraced cases as two types;
 # - the probability of extinction by generation, with its derivative.
+#
+# It assumes you have read [Three towns, step by step](@ref tutorial-three-towns).
+# The extinction section also writes a custom modifier, which [Closed-form derivatives of maps](@ref extending-map-derivatives) explains.
 
 # ## Packages used
 
@@ -111,7 +115,12 @@ draw(
 
 # The reproduction number falls from 1.6 to 0.886.
 # The weight on lag 5 falls by 72% and that on lag 1 by 7%.
+#
+# ::: details Checked against simulation
+#
 # The mean offspring with and without isolation agree with branching-process simulations from [EpiBranch.jl](https://github.com/epiforecasts/EpiBranch.jl), which the [isolation use case](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/usecases/expectation.jl) of the tests checks.
+#
+# :::
 #
 # ## Isolation delay by type
 #
@@ -201,6 +210,9 @@ plot_mean_cases(1:60, traced...; xlabel = "Day", legend = "Traced share")
 # Here ``R = 1.5``, and the history is ``q_0 = 0``.
 #
 # The modifier is written as a pure [`step`](@ref ComposableRecurrences.step), so it can carry its partial derivatives in ``s``, ``R`` and ``\kappa`` as a [`step_pullback`](@ref ComposableRecurrences.step_pullback).
+#
+# ::: details The partial derivatives of the offspring generating function
+#
 # With ``u = 1 + R (1 - s) / \kappa``, they are
 #
 # ```math
@@ -212,6 +224,8 @@ plot_mean_cases(1:60, traced...; xlabel = "Day", legend = "Traced share")
 # The reverse pass of a gradient evaluates these closed forms in place of ``G`` on dual numbers.
 # Each partial derivative contains ``G``, so the `step_pullback` computes ``G`` once and reuses it.
 # The step receives ``s`` as `q`, and `step_pullback` returns the cotangents of `q`, the state and the parameters, each a partial derivative times the cotangent ``\bar y`` of the output.
+#
+# :::
 
 struct OffspringPGF{R, K}
     R::R
@@ -255,13 +269,13 @@ draw(
 )
 
 # By generation 30 the probability of extinction is 0.93 with ``\kappa = 0.1`` and 0.46 with ``\kappa = 10``.
-# ForwardDiff gives the derivative of ``q_{30}`` with respect to ``\kappa`` from the same function:
+# ForwardDiff gives the derivative of ``q_{30}`` with respect to ``\kappa`` from the same function.
 
 q30(κ) = last(extinction((; R = 1.5, κ), n_generations))
 dq30_dκ = ForwardDiff.derivative(q30, 0.5)
 round(dq30_dκ; digits = 2)
 
-# The derivative at ``\kappa = 0.5`` is negative: the probability of extinction falls as ``\kappa`` rises.
+# The derivative at ``\kappa = 0.5`` is negative, so the probability of extinction falls as ``\kappa`` rises.
 
 # ## Performance
 #

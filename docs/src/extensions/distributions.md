@@ -19,3 +19,5 @@ round.(delay([10.0, 20.0, 40.0, 80.0]); digits = 3)
  18.129
  37.514
 ```
+
+Each output sums the counts so far, weighted by the Poisson masses on lags 0 to 3.
