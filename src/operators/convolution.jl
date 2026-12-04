@@ -1032,6 +1032,20 @@ const _DeviceReadyConvolution = Convolution{
     <:_DeviceKernel, Direct,
 }
 _device_ready(::_DeviceReadyConvolution) = true
+# Names what keeps a convolution from the rule on device arrays. A device
+# call runs the direct method whatever was asked, so `FFTMethod()` there
+# takes plain AD and says so.
+function _device_whys(c::Convolution{K, M}) where {K, M}
+    out = String[]
+    M === Direct || push!(
+        out,
+        "the method, $(nameof(M))(), has no rule on device arrays: " *
+            "pass Direct(), the method a device call runs"
+    )
+    _device_ready(Convolution(c.kernel)) ||
+        push!(out, "the kernel, a $(nameof(K)), has no rule on device arrays")
+    return out
+end
 
 # Whether each output of kernel `c` is one dot of its weights with the
 # window it reads, so an output can run on its own.
