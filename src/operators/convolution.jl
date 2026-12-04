@@ -1431,9 +1431,29 @@ CR.contributions(K; stop = 3)
 function contributions(
         K::AbstractArray{<:Number}; start::Integer = 1, stop = nothing
     )
+    return _table_contributions(identity, K; start, stop)
+end
+
+@doc raw"""
+The entries of the table `K` held by input time, as
+[`contributions`](@ref ComposableRecurrences.contributions)`(K; start, stop)`
+gives them, from the convolution `wrap(c)`.
+`wrap = identity` takes the rule of `c`, and `wrap = NoAdjoint` takes plain
+AD of the same convolution.
+
+# Arguments
+- `wrap`: applied to the convolution of the table, `identity` or
+  [`ComposableRecurrences.NoAdjoint`](@ref).
+- `K`: the table, `L × n` or `S × L × n` for `S` strata, lag 0 first.
+
+# Keyword Arguments
+- `start`: the first input time kept.
+- `stop`: the last time a term may be reported, or `nothing` for `n`.
+"""
+function _table_contributions(wrap, K; start::Integer = 1, stop = nothing)
     x = _table_inputs(K)
     covered = _table_covers(K, stop)
-    c = Convolution(TimeVarying(_table_kernel(covered), Primary()))
+    c = wrap(Convolution(TimeVarying(_table_kernel(covered), Primary())))
     return contributions(c, x; indexing = Primary(), start, stop)
 end
 
