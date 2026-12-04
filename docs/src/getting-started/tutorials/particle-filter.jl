@@ -82,7 +82,7 @@ end
 # LowLevelParticleFilters.jl holds each particle as a static vector and asks the model for three functions: the transition of one particle, the expected observation and the log density of an observation.
 # Its `AdvancedParticleFilter` takes a transition that draws its own noise, which this model needs because the noise is not additive.
 #
-# A [`State`](@ref ComposableRecurrences.State) holds what the next step of a recurrence reads, and [`vec`](@ref Base.vec(::ComposableRecurrences.State)) returns it as one vector: the last ``L`` infections, oldest first, then the susceptible pool.
+# A [`State`](@ref ComposableRecurrences.State) holds what the next step of a recurrence reads, and `vec` returns it as one vector: the last ``L`` infections, oldest first, then the susceptible pool.
 # That vector is ``x_t``.
 # `before` is the state before day 1, which a call with `stop = 0` returns without running a step.
 
