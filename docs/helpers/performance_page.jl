@@ -86,7 +86,10 @@ module PerformancePage
     function cost_lines(file)
         times = tracked_times(file)
         primal = Dict(r.case => r.min_us for r in times if r.target == "primal")
-        targets = unique(r.target for r in times if r.target != "primal")
+        targets = unique(
+            r.target for r in times
+                if r.target != "primal" && haskey(primal, r.case)
+        )
         return map(targets) do target
             x = [
                 r.min_us / primal[r.case] for r in times
@@ -102,14 +105,26 @@ module PerformancePage
 
     # The figure of the tracked suite and the sentences that give its
     # revision and the range of each backend.
+    # The history workflow names the revision it ran for in
+    # `history/README.md` and publishes that revision's results as
+    # `history/results/results_<package>@<revision>.json`, which only it
+    # writes. `latest.json` beside it is also replaced by
+    # `ad-benchmarks.yaml` with the AD gradients alone, so it is read only
+    # when the revision's own file is missing.
     function tracked()
-        text = published("history/results/latest.json")
+        readme = something(published("history/README.md"), "")
+        m = match(r"Revisions:.*?([0-9a-f]{40})\s*$"m, readme)
+        own = m === nothing ? "latest" : "results_ComposableRecurrences@$(m[1])"
+        text = published("history/results/$own.json")
+        text === nothing && (text = published("history/results/latest.json"))
         text === nothing && return unavailable(), unavailable()
         file = joinpath(mktempdir(), "latest.json")
         write(file, text)
-        fig = with_theme(() -> tracked_figure(tracked_times(file)), theme())
-        readme = something(published("history/README.md"), "")
-        m = match(r"Revisions:.*?([0-9a-f]{40})\s*$"m, readme)
+        times = tracked_times(file)
+        primal = Set(r.case for r in times if r.target == "primal")
+        any(r -> r.target != "primal" && r.case in primal, times) ||
+            return unavailable(), unavailable()
+        fig = with_theme(() -> tracked_figure(times), theme())
         revision = m === nothing ? "the latest commit on `main`" :
             "revision `$(first(m[1], 8))`"
         note = "Timed at $revision by the benchmark history workflow, on a " *
