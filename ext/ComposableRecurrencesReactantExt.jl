@@ -140,7 +140,12 @@ function ComposableRecurrences._zeros(x, ::Type{T}, dims...) where {T <: TracedR
     return Reactant.Ops.fill(zero(unwrapped_eltype(T)), dims)
 end
 function ComposableRecurrences._zeros(
-        x::Union{_CPUArray, _HostRows}, ::Type{T}, dims...
+        x::_CPUArray, ::Type{T}, dims...
+    ) where {T <: TracedRNumber}
+    return Reactant.Ops.fill(zero(unwrapped_eltype(T)), dims)
+end
+function ComposableRecurrences._zeros(
+        x::_HostRows, ::Type{T}, dims...
     ) where {T <: TracedRNumber}
     return Reactant.Ops.fill(zero(unwrapped_eltype(T)), dims)
 end
