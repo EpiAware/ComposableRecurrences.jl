@@ -167,16 +167,25 @@ end
         :enzyme_reverse => "Enzyme reverse",
     )
     stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
+    # With code coverage on Julia 1.13, Enzyme fails type analysis on the
+    # chunked and stepped runs of this scenario: item 7 of #931, as for
+    # its NoAdjoint twin in `ADFixtures.backend_broken_scenarios` (#1042).
+    coverage_broken(name, s) = name == "Enzyme reverse" &&
+        s.name == "Recurrence two draws on one pool with a flow between" &&
+        ADFixtures._coverage() && VERSION >= v"1.13"
     @testset "$name: $(s.name)" for name in backends,
             s in losses()[1:stride:end]
 
         backend = named(name)
         rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8
+        broken = coverage_broken(name, s)
         whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)
-        parts = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
-        @test parts ≈ whole rtol = rtol
+        # Each gradient is taken inside its test, so an error counts as
+        # broken where that is expected.
+        parts() = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
+        @test parts() ≈ whole rtol = rtol broken = broken
         through = stepped(; between = flat)
-        steps = gradient(θ -> s.loss(through, θ), backend, s.θ)
-        @test steps ≈ whole rtol = rtol
+        steps() = gradient(θ -> s.loss(through, θ), backend, s.θ)
+        @test steps() ≈ whole rtol = rtol broken = broken
     end
 end
