@@ -168,6 +168,13 @@ const BENCHMARK_STUBS = Pair{String, String}[
 # run covered only some backends renders those and names the rest.
 const AD_BENCHMARK_RESULTS = nothing
 
+# The benchmark tier whose published results the AD comparison page reads from
+# the `benchmarks` branch, when `AD_BENCHMARK_RESULTS` is `nothing`. `nothing`
+# reads the tier every push times. `"ad"` is the registry gradient grid on
+# every benchmarked backend, which `benchmark-history.yaml` times once a day
+# (see `BENCHMARK_TIER` in `benchmark/benchmarks.jl`).
+const AD_BENCHMARK_TIER = "ad"
+
 # Whether this package advertises itself as part of the EpiAware ecosystem: a
 # "Part of the EpiAware ecosystem" README section, and the EpiAware logo + org
 # links in the docs footer. Opt-in, off by default (the kit also scaffolds
@@ -339,3 +346,9 @@ const DEVELOPMENT_EXTEND_PAGE = "Extending" => [
     "Testing and benchmarking" => "developer/testing.md",
     "Case study: a backend model" => "tutorials/backend-case-study.md",
 ]
+
+# The managed developer pages this package writes itself, by file name under
+# `docs/src/developer/`. A listed page is seeded once if missing and then
+# never re-rendered. Both pages carry this package's own workflow, checks
+# and release steps.
+const DEVELOPMENT_OWNED_PAGES = ["contributing.md", "release-process.md"]

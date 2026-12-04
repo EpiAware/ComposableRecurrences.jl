@@ -6,8 +6,9 @@ name: Benchmark full
 # it as `full/latest.json` on the `benchmarks` branch, with the commit and
 # date in `full/README.md`. The grid is too large for one job: see
 # `benchmark/benchmarks.jl`. It runs weekly and on demand.
-# `ad-benchmarks.yaml` also times the registry grid daily; this run times it
-# again so that every group in `full/latest.json` comes from one commit.
+# The history workflow's daily `ad` tier also times the registry grid.
+# This run times it again so that every group in `full/latest.json` comes
+# from one commit.
 
 on:
   schedule:

@@ -34,7 +34,6 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
 ComposableRecurrences = {path = ".."}
-EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "4b34b77b836852b6ec2c3223c446a02a6168e438"}
 
 [compat]
 ADTypes = "1"
@@ -49,7 +48,7 @@ Documenter = "1"
 Distributions = "0.25"
 Enzyme = "0.13"
 EnzymeTestUtils = "0.2"
-EpiAwarePackageTools = "0.5"
+EpiAwarePackageTools = "0.5.2"
 ExplicitImports = "1.6"
 FFTA = "0.3.2"
 FFTW = "1.10"

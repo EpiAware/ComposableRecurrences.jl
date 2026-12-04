@@ -7,7 +7,6 @@
 2.9	5	A kernel-free recurrence is a cumulative sum
 2.0	23	A number history runs as its length-one history does
 0.2	8	A zero mirror has a concrete type and takes its cotangents
-12.1	16	AD benchmarks: the published file merges backends in the page's layout
 0.6	3	Adapting a flow does not read its demand on the host
 11.3	10	Adjoint: Allocate imports read the record and batch the same
 13.7	22	Adjoint: Convolution
