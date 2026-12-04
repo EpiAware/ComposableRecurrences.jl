@@ -87,7 +87,17 @@ const _SELECTED = let spec = strip(get(ENV, "BENCHMARK_BACKENDS", ""))
         names
     end
 end
-_selected(name) = _SELECTED === nothing || name in _SELECTED
+# `BENCHMARK_AD_BACKEND`, one backend name, is what the kit's benchmark
+# workflows set to give each AD backend its own runner. It keeps that
+# backend's gradients only and leaves out `primal`, on top of
+# `BENCHMARK_BACKENDS`.
+const _ONLY = let only = String(strip(get(ENV, "BENCHMARK_AD_BACKEND", "")))
+    isempty(only) || only in [e.name for e in _ALL_BACKENDS] ||
+        error("unknown BENCHMARK_AD_BACKEND $only")
+    only
+end
+_selected(name) = (isempty(_ONLY) || name == _ONLY) &&
+    (_SELECTED === nothing || name in _SELECTED)
 const BENCHMARK_BACKENDS = filter(e -> _selected(e.name), _ALL_BACKENDS)
 
 # The tag of an `"AD gradients"` group whose functions are all called
