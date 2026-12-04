@@ -2,11 +2,14 @@
 #
 # ## Introduction
 #
-# Imported cases are infections acquired outside the modelled population.
-# This tutorial adds imported cases to a renewal process with susceptible depletion in two ways and compares the infections each gives:
+# This tutorial is for a user whose population receives infections from outside.
+# *Imported cases* are infections acquired outside the modelled population.
+# The tutorial adds them to a renewal process with susceptible depletion in two ways and compares the infections each gives:
 #
 # - before the depletion, where an imported case is drawn from the susceptible pool;
 # - after the depletion, where it is not.
+#
+# It builds on [A renewal process with susceptible depletion and a reporting delay](@ref tutorial-renewal-delay).
 
 # ## Packages used
 

@@ -1,5 +1,6 @@
 # [Contributing](@id contributing)
 
+This page is for anyone proposing a change to the package, from a typo to a new modifier.
 Contributions are welcome as issues and pull requests on [GitHub](https://github.com/EpiAware/ComposableRecurrences.jl).
 The package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
@@ -84,6 +85,8 @@ The reference page is `docs/src/explanation/operators.md`.
 
 Each term has one meaning.
 
+::: details Terms and their meanings
+
 - stratum, strata: series run side by side, such as towns or patches.
 - kernel: weights on lags.
 - movement matrix: strata × strata weights.
@@ -101,7 +104,13 @@ Each term has one meaning.
 - seed: a history built to start an outbreak.
 - innovations (``\epsilon_t``): not `noise`.
 
+:::
+
 #### Symbols
+
+Each symbol has one meaning across the pages and docstrings.
+
+::: details Symbols and their meanings
 
 - ``t`` is time from 1, ``l`` a lag and ``L`` a length.
 - ``i`` and ``j`` are the receiving and giving stratum, and ``\tau`` the input or cohort time.
@@ -109,6 +118,8 @@ Each term has one meaning.
 - ``K`` is a coupling, ``S_t`` the susceptible pool and ``N`` a population.
 - ``\rho`` is a reporting share and ``\iota`` the imports.
 - ``S`` is a count of strata only in array shapes, as in ``S \times T``.
+
+:::
 
 ### Maths before code
 

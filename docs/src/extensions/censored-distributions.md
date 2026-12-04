@@ -15,4 +15,5 @@ delay.kernel ≈ [pdf(censored, l) for l in 0:29]
 true
 ```
 
+The kernel equals the double interval censored masses on each whole lag.
 For another censoring choice, build the masses with CensoredDistributions and pass the vector.

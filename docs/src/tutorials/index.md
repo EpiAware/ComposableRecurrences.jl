@@ -4,6 +4,8 @@ ComposableRecurrences builds discrete-time models from two operators.
 A [`Recurrence`](@ref) computes each value of a series from its own past values, as infections arise from earlier infections.
 A [`Convolution`](@ref) computes each value from the past values of another series, as reported cases follow infections after a delay.
 The [home page](../index.md) states one model built from both and lists the related packages.
+This page is for new users.
+It gives a reading order and lists the tutorials and extensions.
 
 ## Reading order
 
@@ -20,6 +22,11 @@ Each tutorial builds one model, states its equations before its code and can be 
 - Populations and places: [vaccination](@ref tutorial-vaccination) as flows between pools, and [spatial models](@ref tutorial-spatial-strata) of places that mix.
 - Delays and reporting: [the reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward), [clinical outcomes](@ref tutorial-clinical-outcomes), [time-varying delays and kernels](@ref tutorial-time-varying-kernels), [occupancy and capacity](@ref tutorial-occupancy) and [nowcasting](@ref tutorial-nowcasting).
 - Forecasting and fitting: [forecasting](@ref tutorial-forecasting) by continuing a run, [conjugate estimation of the reproduction number](@ref tutorial-conjugate-rt) and [particle filtering of a renewal model](@ref tutorial-particle-filter).
+
+The fitting tutorials are examples, not the only way to fit.
+The operators are ordinary differentiable Julia functions, so any fitting approach works with them.
+This includes conjugate updates, particle filters, optimisation, and MCMC with [Turing.jl](https://turinglang.org) or a similar package.
+For Bayesian fitting we recommend [Wren.jl](https://juliabayes.org/Wren.jl/).
 
 ## Other sections
 

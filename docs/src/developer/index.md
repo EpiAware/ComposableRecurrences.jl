@@ -1,5 +1,8 @@
 # [Developer documentation](@id developer)
 
+These pages are for contributors to the package and for authors of new modifiers, couplings and depletion forms.
+Users of the package start from the tutorials instead.
+
 - [Contributing guide](@ref contributing): how to propose and test a change.
 - [Writing new types](@ref extending): the roles, gradients and checks for a new modifier, coupling or depletion form.
 - [Testing and benchmarking](@ref testing): conformance tests, comparing with plain automatic differentiation, and the benchmark matrix.

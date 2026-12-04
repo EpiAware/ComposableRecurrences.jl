@@ -2,9 +2,12 @@
 #
 # ## Introduction
 #
-# A clinical outcome follows an earlier event after a delay and with a probability.
-# This tutorial computes symptom onsets from infections, hospital admissions from onsets and deaths from admissions, each as a delay with a probability.
+# This tutorial is for a user who wants to model onsets, admissions or deaths from infections.
+# A *clinical outcome* follows an earlier event after a delay and with a probability.
+# The tutorial computes symptom onsets from infections, hospital admissions from onsets and deaths from admissions, each as a delay with a probability.
 # It then replaces the two delays from onset to death by one delay.
+#
+# It assumes you have read [A renewal process with susceptible depletion and a reporting delay](@ref tutorial-renewal-delay).
 
 # ## Packages used
 
@@ -39,7 +42,7 @@ nothing #hide
 
 # ## A chain of delays
 #
-# Onsets ``O_t`` follow infections, admissions ``A_t`` follow onsets with probability ``h``, and deaths ``D_t`` follow admissions with probability ``f``:
+# Onsets ``O_t`` follow infections, admissions ``A_t`` follow onsets with probability ``h``, and deaths ``D_t`` follow admissions with probability ``f``.
 #
 # ```math
 # O_t = \sum_{l=0}^{3} w^O_l \, I_{t-l}, \qquad
@@ -81,7 +84,7 @@ draw(
 
 # ## One delay from onset to death
 #
-# Two delays in sequence are one delay whose weights are the convolution of theirs:
+# Two delays in sequence are one delay whose weights are the convolution of theirs.
 #
 # ```math
 # D_t = h f \sum_{l=0}^{7} \big(w^A \circledast w^D\big)_l \, O_{t-l}, \qquad

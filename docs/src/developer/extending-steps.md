@@ -1,5 +1,7 @@
 # [Steps across strata](@id extending-steps)
 
+This page is for a reader whose modifier reads more than one stratum at a step.
+It assumes [Writing new types](@ref extending).
 The scope of a modifier's step is one stratum, one group of a fixed number of strata, or every stratum at once.
 The first two are written as a pure [`step`](@ref ComposableRecurrences.step), introduced in [Writing new types](@ref extending); the third is written with the roles.
 
@@ -92,10 +94,15 @@ Every argument after the role is untyped, and each method returns `nothing`.
 | [`Trace()`](@ref ComposableRecurrences.Trace) | `forward!(m, Trace(), r, v, s, v′, s′, t)` writes the column `r`; the state without it | `pullback!(grads, m, Trace(), v, s, t)` | `(; piece, trace, v, s, v′, s′)`: read `trace`, add into the others |
 
 `grads.piece` is the [mirror](@ref extending-mirror) of the modifier's parameters.
+
+::: details Defaults and checks of the roles
+
 A modifier with a `forward!` for `Init()` takes the rule only if it also has the `pullback!` for `Init()`.
 [`param_rows(m, S)`](@ref ComposableRecurrences.param_rows) declares the number of rows of its `PerStratum` parameters, which each call then checks.
 Unlike a pure step, a whole-step modifier without a method for `Init()` starts from a zero state, and one without a method for `Trace()` records its state.
 A method for either role that types its arguments after the role is not called, so the default applies without an error; the `:step` check of [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) fails such a method.
+
+:::
 
 The example moves each value towards the mean over strata by a share ``a``,
 
@@ -132,5 +139,7 @@ end
 r = Recurrence([0.5, 0.5]; modifiers = (ToMean(0.5),))
 r(1.0; history = [1.0 2.0; 3.0 1.0], stop = 3)
 ```
+
+Each value moves halfway to the mean of the two strata.
 
 The `:pullback` check of [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) compares the `pullback!` with the ForwardDiff Jacobian of `forward!`.

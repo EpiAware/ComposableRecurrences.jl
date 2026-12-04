@@ -1,5 +1,6 @@
 # [Testing and benchmarking](@id testing)
 
+This page is for contributors who add a type, a rule or a benchmark case and need to check or time it.
 A new modifier, coupling or depletion form is [checked](@ref extending-checks) against [`PieceInterface`](@ref ComposableRecurrences.PieceInterface), and its gradient against ForwardDiff and against plain automatic differentiation (AD) of the operator's code.
 The benchmark matrix times every operator on each backend, and `benchmark/ab.jl` compares two revisions.
 
@@ -21,11 +22,11 @@ R = fill(1.4, 60)
 )
 ```
 
-A rule is timed on a reverse-mode backend, as forward-mode [backends](@ref adjoint-backends) do not take it.
+Neither arm takes a rule under ForwardDiff, so a rule is timed on a reverse-mode [backend](@ref adjoint-backends).
 
 ## [Rule timings](@id rule-timings)
 
-A rule is [kept](@ref rule-policy) only where it beats plain AD by about 10% in reverse mode on Mooncake or Enzyme.
+These timings decide which rules are [kept](@ref rule-policy).
 The table gives the rule time over the `NoAdjoint` time, from benchmark matrix cases at `T` 200 and `L` 20 where one covers it, else from the small CI scenarios (marked ¹).
 
 | Rule switched on by | Mooncake reverse | Enzyme reverse | Decision |
@@ -52,14 +53,18 @@ The table gives the rule time over the `NoAdjoint` time, from benchmark matrix c
 | `Convolution` | 0.48 | 0.64 | keep |
 | a sparse route coupling under plain AD | plain AD | 0.48 to 0.57⁶ | keep on Enzyme |
 
+Every rule is faster than plain AD on each backend that takes it; where the decision names one backend, the other takes plain AD.
+
+::: details Notes on the timings
+
 ¹ The scenario's function and its `NoAdjoint` twin's, each called directly.
 
 ³ A local timing, not a matrix case: 5 strata, a dense coupling, `T` 200 and `L` 20.
 
 ⁶ A local timing, not a matrix case: a `NoAdjoint` call of the `strata_routes` routes without the depletion, at `T` 200 and `L` 20, timed with and without the rule.
-It was timed at 5 and 50 strata, with the sparse route coupling constant and as a parameter.
+The range covers 5 and 50 strata, with the sparse route coupling constant and as a parameter.
 
-Every rule is faster than plain AD on each backend that takes it; where the decision names one backend, the other takes plain AD.
+:::
 
 A [`step_pullback`](@ref ComposableRecurrences.step_pullback) is held to the same policy against the local derivative of its step.
 The script `benchmark/step_pullback_ab.jl` times a matrix case with the `step_pullback` of named types hidden, one arm per process.
@@ -75,7 +80,12 @@ The table gives the fastest of two or three alternating runs with the local deri
 
 Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
 The form `Hazard` keeps its `step_pullback` for the empty pool.
+
+::: details Why `Hazard` keeps its `step_pullback`
+
 With an exponent above one, the dual numbers multiply the zero pool by an infinite slope there, and its product form stays finite.
+
+:::
 
 ## Comparing two revisions
 
@@ -105,6 +115,8 @@ task -t benchmark/Taskfile.yml matrix-report -- matrix-results
 The report lists the median time of every cell, and the gain of each hand-written gradient as the `NoAdjoint` median over the operator's median.
 A new case is a `Case` entry in `matrix_cases.jl` whose loss takes a `wrap` argument (`identity` or `NoAdjoint`), so the matrix times both arms.
 
+::: details Cases with extra arms
+
 Some cases add arms:
 
 - Cases in `LOCAL_CASES` run a `local` arm, which hides the `step_pullback` of each modifier that has one, so the rule takes its local derivative.
@@ -116,9 +128,11 @@ Some cases add arms:
 The `handrule` arm runs on Mooncake reverse only, since on any other target it is the `loop` arm.
 A test item in `test/ad/handrules.jl` checks that each of these rules is a Mooncake primitive and that its gradient matches `ForwardDiff` on the case's hand loop.
 
+:::
+
 `--executor` and `--threads` time the operators under an executor.
-`--threads=1,2,4` runs each target once per thread count, and `--executor=threaded` runs the `rule` arm under [`Threaded()`](@ref ComposableRecurrences.Threaded) (the default is `serial`).
-Each run writes `<tier>-<run>.tsv` and `<tier>-<run>.log`, where `<run>` is the target with the thread count and any executor other than serial appended, such as `primal_t4` or `primal_Threaded_t4`.
+`--threads=1,2,4` runs each target once per thread count, and `--executor=threaded` runs the `rule` arm under [`Threaded()`](@ref ComposableRecurrences.Threaded).
+The default executor is `serial`.
 
 ```bash
 task -t benchmark/Taskfile.yml matrix -- --tier=realistic --targets=primal
@@ -128,13 +142,22 @@ task -t benchmark/Taskfile.yml matrix -- --tier=realistic --targets=primal \
 
 The report adds an executor table with each threaded run's speed-up over the serial one-thread run of the same target.
 Write the serial one-thread run to the same directory first, or the report leaves the table out and says why.
+
+::: details Output files and labels
+
+Each run writes `<tier>-<run>.tsv` and `<tier>-<run>.log`, where `<run>` is the target with the thread count and any executor other than serial appended, such as `primal_t4` or `primal_Threaded_t4`.
 Serial runs on more than one thread are labelled `<target> @ t<n>` and stay out of the executor table.
 Under the `Threaded()` [executor](@ref executors), ForwardDiff gradients run threaded, and Mooncake and Enzyme thread only a rule's forward and reverse passes.
 Each row records the load average when its cell started, so a busy machine shows in the results.
 
+:::
+
 ## Gradient tests and use-case tests
 
 `test/ADFixtures` holds the scenarios the gradient tests run on every backend, each checked against a ForwardDiff reference.
+
+::: details Tolerances
+
 The tolerances are:
 
 - Each gradient entry matches its reference to a relative `1e-8`, or `1e-4` for a scenario with single-precision parameters.
@@ -144,15 +167,22 @@ The tolerances are:
   Each entry may also differ by the rounding of its central difference, `100 eps |f| / h` for a step `h`.
   Each entry is tried at a step relative to it and at a step of at least `cbrt(eps())`; a wrong reference misses by far more.
 - The rule testers that [`test_adjoint`](@ref ComposableRecurrences.test_adjoint) runs use a relative and absolute `1e-8`, or `1e-3` in single precision, where their finite differences lose more.
+
+:::
+
 A scenario is a name, a scalar loss of a flat parameter vector and its starting value, added to `_SCENARIOS`.
 
 ```julia
 ("Recurrence renewal", _renewal, () -> _flat(G0, zeros(L), LOGR[1, :]))
 ```
 
+::: details Direct and dynamic calls of a scenario
+
 `ADFixtures.scenarios()` gives each scenario's function as written, which is what the benchmarks time.
 `ADFixtures.scenarios(; dynamic = true)` gives it behind one dynamic call, which the gradient tests use so that Enzyme compiles a scenario once for every call a test makes.
 A backend pays a run-time lookup at that call, of a microsecond or more, so no benchmark takes it: `ADFixtures.direct_call` stops a timing run that does.
+
+:::
 
 Run one backend with `TAG=mooncake_reverse task test-ad-backend`.
 
@@ -209,7 +239,12 @@ julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
 ```
 
 Then commit `results.tsv` and `RESULTS.md`, and update `expected.jl` or the registry's Reactant lists.
+
+::: details Versions, other backends and the checks on the results
+
 The environment resolves the current releases of Reactant, and `RESULTS.md` names the versions its results were recorded with.
 `REACTANT_BACKENDS` picks the backends that run, and `REACTANT_RESULTS` only names the results files.
 A run on another backend, such as a GPU, sets both: `REACTANT_BACKENDS=gpu` runs it, and `REACTANT_RESULTS=gpu` writes `results-gpu.tsv` and `RESULTS-gpu.md`, so it leaves the CPU results the weekly job compares against unchanged.
 The main tests check that the hand-written cases' rows agree with `expected.jl`, which lists CPU cells only; the Reactant workflow checks the registry rows against the registry.
+
+:::

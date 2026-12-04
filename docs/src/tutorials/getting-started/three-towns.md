@@ -2,7 +2,8 @@
 
 ## [Building the model](@id overview-build)
 
-This page builds the model of the [home page](../../index.md), a renewal model of an outbreak in three towns, one part at a time:
+This page is for a first-time user who wants to see how the model on the [home page](../../index.md) is put together.
+It builds a renewal model of an outbreak in three towns one part at a time:
 
 - a renewal process in one town;
 - a reporting delay;
@@ -11,6 +12,8 @@ This page builds the model of the [home page](../../index.md), a renewal model o
 - a fall in the reproduction number from day 50.
 
 It then takes the gradient of the reports with respect to the reproduction number, and compares the run time with hand-written loops.
+
+You need the package installed and some familiarity with Julia arrays.
 The [API overview](@ref api-overview) defines the terms used.
 
 ```@example overview
@@ -97,10 +100,15 @@ G_{ij} = \frac{N_j}{d_{ij}^2} \text{ for } i \neq j,
 ```
 
 where ``K_{ij}`` weights town ``j`` in town ``i``.
+The towns are [strata](@ref explanation-step), and the history has infections in town A only.
+
+::: details The symbols of the coupling
+
 ``\delta_{ij}`` is 1 when ``i = j`` and 0 otherwise.
 ``N_j`` is the population of town ``j`` and ``d_{ij}`` the distance between towns ``i`` and ``j``.
 The gravity weight ``G_{ij}`` rises with the population of town ``j`` and falls with its distance, and ``G_{ii} = 0``.
-The towns are [strata](@ref explanation-step), and the history has infections in town A only.
+
+:::
 
 ```@example overview
 towns = ["A", "B", "C"]
@@ -231,14 +239,14 @@ I_{t,i} = D_{t,i} + \iota_{t,i},
 
 where ``D_{t,i}`` is the number drawn from the pool and ``\iota_{t,i}`` the imported infections.
 Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](@ref tutorial-imports).
-The change is one line of the model:
+The change is one line of the model.
 
 ```diff
 -renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
 +renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop), Floor()), Transform(+, TimeVarying(PerStratum(ι)))))
 ```
 
-A hand-written loop of the changed model gives the same infections:
+A hand-written loop of the changed model gives the same infections.
 
 ::: details The hand-written loop
 
@@ -282,7 +290,8 @@ maximum(abs, extended(R; history = seed) .- loop_renewal(R, seed, gi, K, pop, ι
 The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day.
 Each backend is called through DifferentiationInterface.
 Mooncake and Enzyme run the [rule](@ref adjoint-routing) of each operator, and ForwardDiff differentiates the forward code.
-Enzyme needs runtime activity here, as the depletion holds the global array `pop`; the [Enzyme extension page](@ref extension-enzyme) states when it is needed.
+Enzyme needs runtime activity here, as the depletion holds the global array `pop`.
+The [Enzyme extension page](@ref extension-enzyme) states when it is needed.
 
 ```@example overview
 using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake

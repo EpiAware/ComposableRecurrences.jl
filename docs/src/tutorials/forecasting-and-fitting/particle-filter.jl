@@ -2,11 +2,18 @@
 #
 # ## Introduction
 #
-# This page estimates the latent infections and two parameters of a stochastic renewal model from daily case counts.
+# This page is for readers who want to fit a stochastic renewal model to daily case counts with a particle filter.
+# It estimates the latent infections and two parameters of the model.
 # The filtering and the sampling are done by [LowLevelParticleFilters.jl](https://github.com/baggepinnen/LowLevelParticleFilters.jl), and a [`Recurrence`](@ref) supplies the one-step dynamics of each particle.
 # The first part runs a bootstrap particle filter [Gordon1993](@cite) for fixed parameters.
 # The second part samples the posterior distribution of the parameters by particle marginal Metropolis–Hastings [Andrieu2010](@cite).
 # The third part runs the same filter with the particles as [strata](@ref explanation-step) of one recurrence, which is faster and also runs on a device array.
+#
+# A particle filter is one choice among many.
+# The operators are ordinary differentiable Julia functions, so any fitting approach works with them, from conjugate updates to optimisation and MCMC with [Turing.jl](https://turinglang.org) or a similar package.
+# For Bayesian fitting we recommend [Wren.jl](https://juliabayes.org/Wren.jl/).
+#
+# It assumes you have read [Three towns, step by step](@ref tutorial-three-towns) and [Forecasting](@ref tutorial-forecasting), which introduces a [`State`](@ref ComposableRecurrences.State).
 
 # ## Packages used
 
@@ -120,7 +127,9 @@ nothing #hide
 
 # ## Part 1: bootstrap particle filter
 #
-# ### Algorithm
+# The filter keeps a weighted set of particles, each a guess of ``x_t``, and reweights them by how well they predict each day's count.
+#
+# ::: details How the bootstrap filter works
 #
 # The filter approximates the distribution of ``x_t`` given ``C_{1:t}`` by ``P`` particles ``x^{(p)}_t`` with weights ``w^{(p)}_t`` [Gordon1993](@cite).
 # On each day it draws ``x^{(p)}_t`` from the transition density given ``x^{(p)}_{t-1}`` and multiplies each weight by the observation density:
@@ -133,6 +142,8 @@ nothing #hide
 # When it falls below ``P / 2``, the particles are resampled in proportion to their weights and the weights are reset to ``1 / P`` [Liu1998](@cite).
 # These are the defaults of `AdvancedParticleFilter`, which uses systematic resampling [Carpenter1999](@cite).
 # The product over days of the weighted mean of the observation densities is an unbiased estimate of the likelihood ``p(C_{1:T} \mid \theta)`` [Andrieu2010](@cite).
+#
+# :::
 #
 # ### Filtered infections
 #
@@ -183,9 +194,11 @@ summary(by_particle)
 
 # ## Part 2: particle marginal Metropolis–Hastings
 #
-# ### Algorithm
-#
 # Particle marginal Metropolis–Hastings is a Metropolis–Hastings sampler of ``\theta`` in which the likelihood is replaced by the estimate of a particle filter [Andrieu2010](@cite).
+# It samples the parameters that part 1 held fixed.
+#
+# ::: details How the sampler works
+#
 # From the current value ``\theta`` with estimate ``\hat p(C_{1:T} \mid \theta)``, a proposal ``\theta'`` is drawn from a symmetric random walk, a new filter is run for it, and it is accepted with probability
 #
 # ```math
@@ -195,6 +208,8 @@ summary(by_particle)
 # where ``\pi`` is the prior density.
 # The estimate of an accepted proposal is kept with it.
 # Because the estimate is unbiased, the chain targets the posterior distribution ``p(\theta \mid C_{1:T})`` for any number of particles.
+#
+# :::
 #
 # ### Prior
 #

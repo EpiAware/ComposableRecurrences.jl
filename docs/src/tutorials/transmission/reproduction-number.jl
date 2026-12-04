@@ -2,11 +2,14 @@
 #
 # ## Introduction
 #
-# The infections of a renewal process on a day are the reproduction number times the pressure, a weighted sum of earlier infections.
-# This tutorial computes the reproduction number of each day of a run as the ratio of the infections to the pressure [Fraser2007, Cori2013](@cite):
+# This tutorial is for a user who wants the reproduction number that a run implies, for example to report it alongside infections.
+# The infections of a renewal process on a day are the reproduction number times the *pressure*, a weighted sum of earlier infections.
+# The tutorial computes the reproduction number of each day of a run as the ratio of the infections to the pressure [Fraser2007, Cori2013](@cite):
 #
 # - without depletion, where the ratio is the instantaneous reproduction number given as the gain;
 # - with susceptible depletion, where the ratio is the effective reproduction number.
+#
+# It assumes you have read [Three towns, step by step](@ref tutorial-three-towns).
 
 # ## Packages used
 
@@ -70,9 +73,14 @@ R_hat, q = reproduction_number(Recurrence(gi), R, seed)
 maximum(abs, R_hat .- R)
 
 # The ratio equals ``R_t`` to rounding error on every day.
+#
+# ::: details Zero pressure, strata and unrecorded pressure
+#
 # On a day with ``q_t = 0`` the ratio is `NaN` when ``I_t = 0`` and `Inf` otherwise.
 # With strata the pressure includes the coupling, and the ratio is taken stratum by stratum.
 # [`pressure`](@ref ComposableRecurrences.pressure) recomputes the pressure from infections and their `history` when a call did not record it.
+#
+# :::
 
 # ## The effective reproduction number
 #
@@ -111,9 +119,15 @@ S_before = pool_before(only(traced.trace), N)
 λ = R .* q_depleted ./ N
 R_eff ≈ R .* S_before ./ N .* -expm1.(-λ) ./ λ
 
+# The check holds to rounding error.
+#
+# ::: details Imports and the ratio
+#
 # The ratio counts all of ``I_t``, including values that the gain does not multiply.
 # Imports ``\iota_t`` added after the depletion by a [`Transform`](@ref ComposableRecurrences.Transform) are such values, and the effective reproduction number is then ``(I_t - \iota_t) / q_t``.
 # An `add` input enters before the depletion and is drawn from the pool, so the ratio then includes its share of the infections.
+#
+# :::
 
 # ## Performance
 #
@@ -132,5 +146,5 @@ performance_plot("reproduction number")
 #
 # ## Learning more
 #
-# - [Imported cases](@ref tutorial-imports) gives the two ways of adding imports that the last paragraph refers to.
+# - [Imported cases](@ref tutorial-imports) gives the two ways of adding imports that the dropdown on imports refers to.
 # - [Case reproduction number](@ref forward-sum) computes the reproduction number indexed by the day of infection.

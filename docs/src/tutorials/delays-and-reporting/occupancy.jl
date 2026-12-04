@@ -2,12 +2,15 @@
 #
 # ## Introduction
 #
-# Bed occupancy is the sum of earlier admissions, each weighted by the probability that the patient is still in a bed.
-# This tutorial computes:
+# This tutorial is for a user who needs hospital bed occupancy, with or without a limit on beds.
+# *Bed occupancy* is the sum of earlier admissions, each weighted by the probability that the patient is still in a bed.
+# The tutorial computes the following.
 #
 # - occupancy from admissions, for a geometric and a log-normal length of stay;
 # - occupancy under a cap on the number of beds, for the geometric stay and for any stay;
 # - the occupancy of a ward with a pool of suspected and a pool of confirmed patients.
+#
+# It assumes you have read [Symptom onsets, hospital admissions and deaths as a chain of delays](@ref tutorial-clinical-outcomes).
 
 # ## Packages used
 
@@ -46,7 +49,7 @@ nothing #hide
 # where ``O_t`` is the occupancy and ``A_t`` the admissions on day ``t``.
 # The survival ``\bar F_l`` is the kernel of a [`Convolution`](@ref), lag 0 first.
 # For a geometric stay each patient leaves with probability ``\delta`` on each day, and ``\bar F_l = (1 - \delta)^l``.
-# The geometric distribution is memoryless, so for this stay alone the sum is a recurrence of one lag:
+# The geometric distribution is memoryless, so for this stay alone the sum is a recurrence of one lag.
 #
 # ```math
 # O_t = (1 - \delta) \, O_{t-1} + A_t, \qquad O_0 = 0.
@@ -148,7 +151,7 @@ plot_series(
 # ## A bed cap with any stay
 #
 # A cap on the admissions holds for any stay and counts the patients turned away.
-# Each day admits the demand up to the free beds:
+# Each day admits the demand up to the free beds.
 #
 # ```math
 # x_t = \min\Big(A_t,\ \frac{B - h_t}{\bar F_0}\Big), \qquad
@@ -159,9 +162,14 @@ plot_series(
 # where ``A_t`` is the demand for beds, ``x_t`` the admissions and ``h_t`` the beds still held by earlier admissions.
 # The held beds ``h_t`` are a weighted sum of the recurrence's own past outputs, which [`Recent`](@ref ComposableRecurrences.Recent) reads.
 # The cap is `Transform(min, (B - Recent(S[2:end])) / S[1])` on a recurrence with a zero kernel and the demand as `add`.
+#
+# ::: details Why the cap divides by ``\bar F_0``
+#
 # Of the day's admissions a share ``\bar F_0`` is still in a bed at the end of the day.
 # The cap therefore divides the free beds by ``\bar F_0``, and ``O_t = B`` on the days it binds.
 # The survival is non-increasing, so ``h_t \le O_{t-1} \le B`` and the bound is not negative.
+#
+# :::
 
 ## The admissions of each day when `demand` arrives at a ward of `beds`
 ## beds whose length of stay has the given `survival`.
@@ -245,10 +253,15 @@ plot_series(
 
 # Suspected patients peak on day 36 and confirmed patients on day 42.
 #
+# ::: details Other flow forms and several wards
+#
 # A flow with `form = Share()` moves a share, like the daily discharge probability ``\delta`` above, except that the day's admissions can also leave that day.
-# A share must lie between 0 and 1; `form = Share(; bounded = false)` takes any share, such as a rate whose prior has no upper bound.
+# A share must lie between 0 and 1.
+# `form = Share(; bounded = false)` takes any share, such as a rate whose prior has no upper bound.
 # A flow with `form = Truncate()` moves a count capped by what the pool holds, such as a fixed number of transfers a day.
 # With ``G`` wards the strata are the ``G`` suspected pools, then the ``G`` confirmed ones.
+#
+# :::
 
 # ## Performance
 #
@@ -262,4 +275,4 @@ performance_plot("occupancy")
 #
 # - [Clinical outcomes](@ref tutorial-clinical-outcomes) computes the admissions that this page starts from.
 # - [A step on groups](@ref extending-blockwise) writes a new step that moves values between pools.
-# - [Public API](@ref public-api): every public name with its docstring.
+# - [Public API](@ref public-api) lists every public name with its docstring.

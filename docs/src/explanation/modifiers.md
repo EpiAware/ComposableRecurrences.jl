@@ -1,7 +1,7 @@
 # [Modifiers](@id explanation-modifiers)
 
 This page describes each built-in [modifier](@ref overview-modifiers), the depletion forms and pools, and how the order, state and scope of modifiers set what a step computes.
-The [API overview](@ref api-overview) defines the terms used.
+It is for a reader choosing modifiers for a model or placing them in order, and the [API overview](@ref api-overview) defines the terms used.
 
 ```@example modifiers
 using ComposableRecurrences
@@ -29,9 +29,14 @@ total(depleted)
 - [`Transform(f, θ)`](@ref ComposableRecurrences.Transform) maps each value through ``f(v, \theta)``, such as `Transform(+, b)` or `Transform(clamp, lo, hi)`.
 
 Each modifier here has its own [hand-written gradient](@ref adjoint-routing).
+
+::: details Gradients of a `Transform`
+
 A `Transform` has one when `f` holds no numbers of its own: from `f`'s [closed-form derivative](@ref extending-map-derivatives) when it has one, or else from a local forward-mode derivative.
 The gradient of `Transform(clamp, lo, hi)` goes to the active bound, or to the value when neither bound is active.
 A plain number `γ` in `Transform(*, γ)` is fixed and has no gradient.
+
+:::
 
 ## [Movement from a kernel](@id explanation-redistribute-kernel)
 
@@ -40,6 +45,8 @@ A step costs one product with ``K``, and no matrix is stored per time.
 An intensity `ε` of one value or a vector over origins gives one matrix, and an origins × time matrix gives an `S × S × T` movement.
 An intensity `PerStratum(ε)` or `TimeVarying(PerStratum(E))` is read as the vector or the matrix it holds.
 Any other [parameter](@ref ComposableRecurrences.param) is read at each step as ``\varepsilon_{t,q}``.
+
+::: details The gradient in the kernel
 
 The diagonal of ``M`` is ``M_{qq} = 1 - \varepsilon_q \sum_{p \ne q} K_{pq}`` whatever the diagonal of ``K``, so the derivative in ``K`` includes that column sum:
 
@@ -51,6 +58,8 @@ The diagonal of ``M`` is ``M_{qq} = 1 - \varepsilon_q \sum_{p \ne q} K_{pq}`` wh
 A movement written as ``M_{qq} = 1 - \varepsilon_q``, for a kernel whose columns are taken to sum to one, has the same values on such kernels.
 Its gradient in ``K`` differs by a constant down each column.
 The two agree once ``K`` is built so that its columns sum to one, for example by a softmax over each column.
+
+:::
 
 ## [Depletion forms](@id explanation-depletion-forms)
 
@@ -94,6 +103,8 @@ Its docstring gives the formula of a draw from one pool, from several pools and 
   Hazard and share flows given one after another act together, then each count flow acts in the order given.
   A count flow from `0` brings its demand in from outside.
 
+::: details How the strata and state are laid out
+
 One pool, with draws that leave nothing over, is a pointwise step whose state is the pool.
 Any other `Depletion` is [blockwise](@ref ComposableRecurrences.blocks).
 Each group has one value, or two with `overflow = :stratum`, and value ``(j - 1) G + g`` is value ``j`` of group ``g`` for ``G`` groups.
@@ -105,6 +116,8 @@ Groups that share one overflow stratum take a `Redistribute` after the `Depletio
 Without a draw the pools are the step's values, pool by pool, so value ``(i - 1) G + g`` is pool ``i`` of group ``g``.
 On a [`Recurrence`](@ref) with kernel `[1.0]` the core carries the previous step's pools forward, and the `Depletion` applies the step's flows, ``v' = \Phi_t(v)``.
 The state then holds what flowed into each pool at the step, where a negative count adds nothing.
+
+:::
 
 ## [Order](@id explanation-modifier-order)
 
@@ -223,8 +236,6 @@ round.(y; digits = 3)
 
 Its trace is its state after each step.
 With `trace_imports = Val(true)` it also holds `imports`, the part of each stratum's value the import term placed, and names its rows ([`trace_rows`](@ref ComposableRecurrences.trace_rows)): `spilled`, `pattern` and `imports`.
-The imports cost a little more to record, so they are built only when asked for.
-The keyword `trace_imports` takes a `Val`, not a `Bool`, so the choice is part of the type even when the model is built inside a gradient.
 Named in the modifiers, it is read by name:
 
 ```jldoctest
@@ -249,6 +260,17 @@ round.(out.trace.split.imports; digits = 3)
  0.0
 ```
 
+The imports of the first group are its fifth of the total, 2, split by the pattern as 0.4 and 1.6.
+
+::: details Why `trace_imports` takes a `Val`
+
+The imports cost a little more to record, so they are built only when asked for.
+The keyword `trace_imports` takes a `Val`, not a `Bool`, so the choice is part of the type even when the model is built inside a gradient.
+
+:::
+
+::: details How the imports are placed
+
 A group's imports sum to ``\phi_{t,p} T_{t,p}``.
 The pattern places ``r_p`` of them and, while the pattern sums to less than ``\epsilon``, the spilled values place the rest:
 
@@ -260,6 +282,8 @@ The pattern places ``r_p`` of them and, while the pattern sums to less than ``\e
 Below ``\epsilon`` the pattern places the share ``\phi_{t,p} r_p`` of the total, so the split changes continuously.
 A group whose pattern sums to zero takes all of its total by ``u``.
 An `Allocate` is meant for non-negative values: a group sum at or below zero is floored to ``\epsilon``.
+
+:::
 
 ## [Choosing a modifier](@id explanation-choosing-modifier)
 
@@ -279,11 +303,16 @@ A [`Depletion`](@ref ComposableRecurrences.Depletion) builds each model below fr
 | an allowance granted ``b_t`` at each period start | `Flow(0 => :B, TimeVarying(b); form = Truncate())`, then `Truncate()` |
 | the same without carry over | as above, with `Flow(:B => 0, starts; form = Share())` before the grant |
 
-The step reads `N` at its own time, and a pool is not rescaled when `N` changes: arrivals enter it only through the flows.
 Here `starts` is a `TimeVarying` share of one at each period start and zero otherwise, and a lifetime allowance is a starting pool alone.
 A second pool gives [leaky, all-or-nothing and waning protection](@ref tutorial-vaccination); a delay from dose to protection is a [`Convolution`](@ref) of the doses before the call.
+
+::: details Changing populations and lengths of stay
+
+The step reads `N` at its own time, and a pool is not rescaled when `N` changes: arrivals enter it only through the flows.
 A share ``\delta`` leaving the beds is a geometric length of stay, with survival ``(1 - \delta)^k`` after ``k`` steps.
 For another stay, convolve the admissions with its survival, as a [`ComposableRecurrences.Primary`](@ref) indexed [`TimeVarying`](@ref) kernel for cohorts, and bound the sum with `Transform(clamp, lo, hi)` or a `Depletion` that fills a pool.
+
+:::
 
 A herd of 100 with 3 births a step: `N` grows by the births, and the births enter the pool as a count from outside after the draw.
 
