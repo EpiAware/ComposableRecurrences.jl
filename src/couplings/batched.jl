@@ -25,14 +25,14 @@ of strata of the call over ``S``.
 using ComposableRecurrences
 CR = ComposableRecurrences
 K = [0.9 0.1; 0.2 0.8]
-h = ones(2, 2, 3) .* reshape([1.0, 2.0, 3.0], 1, 1, 3)  # S × h × B
+h = ones(2, 3, 2) .* [1.0 2.0 3.0]  # S × B × h
 y = Recurrence([0.5, 0.5]; coupling = CR.Batched(K))(1.2; history = h, stop = 4)
 each = Recurrence([0.5, 0.5]; coupling = K)
-size(y), y[:, :, 3] ≈ each(1.2; history = h[:, :, 3], stop = 4)
+size(y), y[:, 3, :] ≈ each(1.2; history = h[:, 3, :], stop = 4)
 
 # output
 
-((2, 4, 3), true)
+((2, 3, 4), true)
 ```
 """
 struct Batched{M <: AbstractMatrix}
@@ -89,18 +89,18 @@ end
 
 # == A history with a batch axis ==
 
-# An `S × h × B` history runs as `B S` strata, batch by batch, and the
-# output and pressure come back `S × T × B`. Gain and add inputs with a
-# batch axis are laid out alike.
+# An `S × B × h` history runs as `B S` strata, batch by batch, and the
+# output and pressure come back `S × B × T`. Gain and add inputs with a
+# batch axis are laid out alike. Time is last, so each is a reshape.
 const _BatchArray = AbstractArray{<:Any, 3}
 _flat_batches(x) = x
-function _flat_batches(x::_BatchArray)
-    S, n, B = size(x)
-    return reshape(permutedims(x, (1, 3, 2)), S * B, n)
-end
+_flat_batches(x::_BatchArray) = reshape(x, size(x, 1) * size(x, 2), size(x, 3))
+# The strata per batch of the first input with a batch axis, if any.
+_batch_strata() = nothing
+_batch_strata(x::_BatchArray, rest...) = size(x, 1)
+_batch_strata(x, rest...) = _batch_strata(rest...)
 function _unflat_batches(y::AbstractMatrix, S)
-    B, T = size(y, 1) ÷ S, size(y, 2)
-    return permutedims(reshape(y, S, B, T), (1, 3, 2))
+    return reshape(y, S, size(y, 1) ÷ S, size(y, 2))
 end
 _batched_out(y::AbstractMatrix, S) = _unflat_batches(y, S)
 function _batched_out(out::NamedTuple, S)

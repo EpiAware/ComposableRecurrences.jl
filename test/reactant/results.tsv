@@ -10,6 +10,10 @@ works	2.2e-16	2.4	9.7	0.5				Recurrence one-lag scan with a number as its histor
 works	7.8e-15	1.4	9.3	4.2				Recurrence one-lag scan with a number as its history	reverse	registry	cpu	12	0.0
 works	0.0e+00	9.1	8.6	0.6				Convolution with a number as its history	forward	registry	cpu	12	0.0
 works	1.4e-16	1.2	7.6	3.5				Convolution with a number as its history	reverse	registry	cpu	12	0.0
+works	1.1e-15	50.1	12.7	2.2				Recurrence with a value for each stratum as its history	forward	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	CompilationError	-	CompilationError: MLIR pass pipeline "post_op_transpose_reshape" failed error: 'stablehlo.multiply' op requires compatible types for all operands and results	Recurrence with a value for each stratum as its history	reverse	registry	cpu	12	0.0
+works	1.2e-16	46.9	10.8	0.5				Convolution with a value for each stratum as its history	forward	registry	cpu	12	0.0
+works	7.9e-16	3.8	9.7	24.1				Convolution with a value for each stratum as its history	reverse	registry	cpu	12	0.0
 works	2.8e-16	12.9	9.3	1.6				Recurrence gain per stratum and add read per group (Gather)	forward	registry	cpu	12	0.0
 works	1.8e-15	1.5	46.2	22.8				Recurrence gain per stratum and add read per group (Gather)	reverse	registry	cpu	12	0.0
 works	0.0e+00	6.2	9.6	2.2				Recurrence strata, coupling and depletion	forward	registry	cpu	12	0.0

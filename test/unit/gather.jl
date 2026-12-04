@@ -120,3 +120,20 @@ end
         matches_host(host..., device..., S)
     end
 end
+
+@testitem "JLArrays: the cotangent of a shared kernel is summed on the device" begin
+    using ComposableRecurrences
+    using JLArrays
+    const CR = ComposableRecurrences
+    JLArrays.allowscalar(false)
+    rows = [2, 1, 2, 3, 2]
+    for dims in ((5, 4), (5, 4, 3))
+        K̄ = reshape(collect(1.0:prod(dims)), dims)
+        G = zeros(3, Base.tail(dims)...)
+        CR._add_rows!(G, K̄, rows)
+        device = JLArray(zeros(3, Base.tail(dims)...))
+        CR._add_rows!(device, JLArray(K̄), JLArray(rows))
+        @test device isa JLArray
+        @test Array(device) == G
+    end
+end

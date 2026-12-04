@@ -604,7 +604,7 @@ round(maximum(abs, std(case_draws; dims = 2) .- case_sd); digits = 4)
 # - A prior that links the ``R_w`` of different windows, such as a random walk on ``\log R_t``: the joint prior is not a product of gamma densities.
 # - An unknown generation interval.
 #
-# The page *A particle filter and SMC² for a renewal model* estimates a model with the first, third and fourth of these.
+# [Particle filtering of a renewal model with LowLevelParticleFilters.jl](@ref tutorial-particle-filter) estimates a model with the first and third of these.
 #
 # ## [Count distributions other than the Poisson](@id conjugate-beyond-poisson)
 #

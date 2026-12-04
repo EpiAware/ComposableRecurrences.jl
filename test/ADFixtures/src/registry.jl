@@ -282,6 +282,19 @@ function _delay_number_history(w, θ)
     return sum(W1 .* w(Convolution(g))(ϵ; history = only(w0)))
 end
 
+# One value before time 1 for each stratum, as `PerStratum` of a vector:
+# coupled strata of a recurrence, and a delay.
+function _strata_history(w, θ)
+    logh, logR = _unpack(θ, (S,), (S, T))
+    r = Recurrence([0.9]; coupling = K0)
+    y = w(r)(exp.(logR); history = PerStratum(exp.(logh)))
+    return sum(WS .* log.(y))
+end
+function _delay_strata_history(w, θ)
+    g, w0, ϵ = _unpack(θ, (2,), (S,), (S, T))
+    return sum(WS .* w(Convolution(g))(ϵ; history = PerStratum(w0)))
+end
+
 # Strata with a gain per stratum and an add read from a per-group force,
 # itself a `Derived`, by each stratum of its group, as parameters, with no
 # modifiers, so the traced step of Reactant reads them too.
@@ -1856,6 +1869,14 @@ const _SCENARIOS = [
         () -> _flat([0.4, 0.6], [1.5], W1),
     ),
     (
+        "Recurrence with a value for each stratum as its history",
+        _strata_history, () -> _flat(zeros(S), LOGR),
+    ),
+    (
+        "Convolution with a value for each stratum as its history",
+        _delay_strata_history, () -> _flat([0.4, 0.6], [1.5, 0.5, 1.0], WS),
+    ),
+    (
         "Recurrence gain per stratum and add read per group (Gather)",
         _param_gather,
         () -> _flat(
@@ -2665,6 +2686,12 @@ const _PROBES = Dict{Symbol, Function}(
             1.0, ComposableRecurrences.Hazard(), ComposableRecurrences.Floor()
         )
     ),
+    # A history of one value for each stratum, `PerStratum(x)`.
+    :strata_history => () -> _accepts(
+        () -> Recurrence([0.5])(
+            ones(2, 2); history = PerStratum([1.0, 2.0])
+        )
+    ),
     # An `Allocate` group with no strata.
     :allocate_empty_group => () -> _accepts(
         () -> ComposableRecurrences.Allocate([1:1, 2:1], PerStratum([1.0, 1.0]))
@@ -2751,6 +2778,10 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:table_lag_map,),
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
+    "Recurrence with a value for each stratum as its history" =>
+        (:strata_history,),
+    "Convolution with a value for each stratum as its history" =>
+        (:strata_history,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
     "Recurrence grouped totals with time-varying imports (Allocate)" =>
@@ -3684,6 +3715,7 @@ const REACTANT_BROKEN_REVERSE = Dict(
         "Recurrence capacity, beds with overflow",
         "Recurrence capacity, weekly budget with a queue",
         "Recurrence trace of a weekly budget with a queue",
+        "Recurrence with a value for each stratum as its history",
     ],
 )
 

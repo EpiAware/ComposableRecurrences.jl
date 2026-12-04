@@ -418,7 +418,7 @@ end
     h1 = rand(rng, 4)
     full1 = r1(R[1, :]; history = h1)
     y, st = r1(R[1, :]; history = h1, stop = 6, record = CR.Resume())
-    @test st.history isa Vector
+    @test st.history isa AbstractVector
     @test st.history ≈ full1[3:6]
     @test r1(R[1, :]; state = st) ≈ full1[7:end]
 end
@@ -942,16 +942,18 @@ end
     using ComposableRecurrences, Random
     CR = ComposableRecurrences
     # A history whose `similar` is filled with NaN: the run's buffer zeroes
-    # only its history rows, so a row read before its step writes it shows
-    # as NaN in the output.
+    # only the history rows that the history does not load, so a row read
+    # before its step writes it shows as NaN in the output.
     struct Poison{T, N} <: AbstractArray{T, N}
         x::Array{T, N}
     end
     Base.size(p::Poison) = size(p.x)
     Base.getindex(p::Poison, i::Int...) = p.x[i...]
     Base.similar(::Poison, ::Type{T}, dims::Dims) where {T} = fill(T(NaN), dims)
-    H = CR._buffer(Poison(ones(3, 2)), Float64, 2, 4, 3)
-    @test all(iszero, H[1:2, :]) && all(isnan, H[3:end, :])
+    H = CR._buffer(Poison(ones(3, 1)), Float64, 2, 4, 3)
+    @test all(iszero, H[1:1, :]) && all(isnan, H[2:end, :])
+    H = CR._history_buffer(Poison(ones(3, 1)), Float64, 2, 4, 3)
+    @test H[1:2, :] == [zeros(1, 3); ones(1, 3)] && all(isnan, H[3:end, :])
 
     rng = Xoshiro(2)
     S, L, T = 3, 4, 10
@@ -996,7 +998,7 @@ end
     # A resumed call loads its history from the state.
     r = Recurrence(g; coupling = K, modifiers = (pool,))
     _, st = r(R; history = Poison(h), stop = 5, record = CR.Resume())
-    st = CR.State(Poison(st.history), st.states, st.t, st.widths)
+    st = CR.State(Poison(Matrix(st.history)), st.states, st.t, st.widths)
     @test r(R; state = st) ≈ r(R; history = h)[:, 6:end]
 end
 
@@ -1028,8 +1030,9 @@ end
     seeds(x, j) = map(v -> ForwardDiff.Dual{Nothing}(v, j / (1 + v)), x)
     wide(x) = map(v -> ForwardDiff.Dual{Nothing}(v, ntuple(j -> j / (1 + v), 12)...), x)
     R, h = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:8], [1.0 + 0.2 * k * t for k in 1:3, t in 1:2]
+    MIX3 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
     runs = (
-        Recurrence([0.4, 0.6]; coupling = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]),
+        Recurrence([0.4, 0.6]; coupling = MIX3),
         Recurrence(PerStratum([0.5 0.5; 0.3 0.7; 0.6 0.4])),
         Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(50.0),)),
     )
@@ -1055,6 +1058,36 @@ end
                     ForwardDiff.partials.(one.state.history, 1)
             end
         end
+    end
+end
+
+@testitem "Recurrence: a run on wide dual numbers resumes from its buffer's columns" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    wide(x) = map(
+        v -> ForwardDiff.Dual{Nothing}(v, ntuple(j -> j / (1 + v), 12)...), x
+    )
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:8]
+    h = [1.0 + 0.2 * k * t for k in 1:3, t in 1:2]
+    MIX3 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
+    runs = (
+        Recurrence([0.4, 0.6]; coupling = MIX3),
+        Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(50.0),)),
+    )
+    for r in runs, stop in (1, 3, 7)
+        whole = r(wide(R); history = wide(h))
+        a = r(wide(R); history = wide(h), stop, record = CR.Resume())
+        # The buffer is strata × time, so the state's history is columns of
+        # it, with no copy, and the state does not keep a long buffer.
+        @test a.state.history isa SubArray
+        @test size(parent(a.state.history), 2) <= 2 * 2 + CR._SLACK
+        joined = hcat(a.y, r(wide(R); state = a.state))
+        @test ForwardDiff.value.(joined) ≈ ForwardDiff.value.(whole)
+        dual(x) = ForwardDiff.partials.(x, 12)
+        @test dual(joined) ≈ dual(whole)
+        picked = CR.select(a.state, [3, 1])
+        @test ForwardDiff.value.(picked.history) ==
+            ForwardDiff.value.(a.state.history)[[3, 1], :]
     end
 end
 

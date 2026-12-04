@@ -155,7 +155,8 @@ call covers the absolute times `start:stop`:
   - `add`: `nothing`, a scalar, length `T` or `S × T`, read at time `t`.
   - `history`: the inputs before `t = 1`, oldest first (any length `m`, or
     `S × m`, or a number for the one input of a single series before
-    `t = 1`); earlier inputs are zero.
+    `t = 1`, or `PerStratum(x)` of a length-`S` vector for one input of
+    each stratum); earlier inputs are zero.
     Not with a `Primary()` kernel, which has no column for them.
   - `start`: the first time; `1` by default.
   - `stop`: the last time; by default the common length of the

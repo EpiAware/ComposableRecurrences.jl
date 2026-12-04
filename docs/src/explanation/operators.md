@@ -66,6 +66,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`renewal(gain; history, add, start, stop)`](@ref Recurrence) | the run, a vector or strata × time |
 | [`delay(x; gain, add, history, start, stop)`](@ref Convolution) | an array shaped like `x` |
 | [`renewal(gain; history, record = (Resume(), Pressure(), Trace()))`](@ref Recurrence) | `(; y, state, pressure, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
+| [`ComposableRecurrences.advance!(renewal, state, gain; add, stop, record)`](@ref ComposableRecurrences.advance!) | `(; y, state)` as `renewal(gain; state, record = Resume())` returns, run in the buffer of `state`, which it uses up |
 | [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum, with a column per output time |
 | [`ComposableRecurrences.contributions(delay, x; indexing = Primary(), ...)`](@ref ComposableRecurrences.contributions) | the same terms with a column per input time, zero where they arrive after `stop` |
 | [`ComposableRecurrences.contributions(K; start, stop)`](@ref ComposableRecurrences.contributions) | the entries of a table `K` held by input time, cut at `stop` as those terms are |
@@ -164,6 +165,7 @@ Without a history the run starts from zeros.
 Their strata are those of a strata × time input, or else those of one group of the first modifier whose groups hold more than one value.
 A `Depletion` whose flows move between named pools is such a modifier.
 For a single stratum a number is one value before `start`, so `history = 1.0` is `history = [1.0]`.
+A vector is the values of one series, so one value before `start` for each of ``S`` strata is `history = PerStratum(x)`, which is `history = reshape(x, S, 1)`.
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
 
 A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.
@@ -217,6 +219,41 @@ r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
 rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
 rest ≈ r(R; state = first_part.state)[kept, :]
 ```
+
+A method that keeps its own state vector, such as a filter from another package, reads a `State` as one vector and builds one back.
+The vector [`vec(state)`](@ref Base.vec(::ComposableRecurrences.State)) holds each stratum's outputs, oldest first, then each modifier's state.
+The call [`State(like, x; t)`](@ref ComposableRecurrences.State(::ComposableRecurrences.State, ::AbstractVector)) returns the state of that shape whose next step is at time `t`.
+Time is absolute in every call and the vector holds none, so the method passes it.
+
+```@example operators
+state = first_part.state
+x = vec(state)
+again = ComposableRecurrences.State(state, x; t = state.t)
+length(state), vec(again) == x
+```
+
+A resumed call leaves the state it is given as it was: it copies the state's outputs into a new buffer, runs there and returns a new state.
+The call [`advance!(r, state, gain)`](@ref ComposableRecurrences.advance!) runs the same steps in the buffer the state already has and returns the same outputs and state.
+A loop of single steps then copies no history.
+The state passed is used up, and the loop carries on from the one returned.
+
+```@example operators
+using ComposableRecurrences: advance!
+function stepwise(r, R, state, n)
+    y = zeros(size(R, 1), n)
+    for t in 1:n
+        out = advance!(r, state, R)
+        y[:, t] = out.y
+        state = out.state
+    end
+    return y, state
+end
+start = r(R; history = ones(3, 3), stop = 0, record = Resume()).state
+y, last_state = stepwise(r, R, start, 20)
+y ≈ r(R; history = ones(3, 3))
+```
+
+[Particle filtering of a renewal model with LowLevelParticleFilters.jl](@ref tutorial-particle-filter) runs a particle filter on a recurrence, a particle at a time and with the particles as strata.
 
 ## [Seeding](@id explanation-seeding)
 

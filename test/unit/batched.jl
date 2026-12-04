@@ -9,8 +9,8 @@
     S, B, T = 3, 4, 8
     K = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]
     g = [0.5, 0.3, 0.2]
-    h = [1.0 + 0.1 * s + 0.2 * b + 0.05 * i for s in 1:S, i in 1:3, b in 1:B]
-    R = [1.0 + 0.1 * sin(s + t + b) for s in 1:S, t in 1:T, b in 1:B]
+    h = [1.0 + 0.1 * s + 0.2 * b + 0.05 * i for s in 1:S, b in 1:B, i in 1:3]
+    R = [1.0 + 0.1 * sin(s + t + b) for s in 1:S, b in 1:B, t in 1:T]
     pop = [50.0, 80.0, 60.0]
     # The population is stored once and read by each batch.
     rows = repeat(1:S, B)
@@ -23,27 +23,26 @@
     )
     rec = (Resume(), Pressure())
     out = @inferred batched(R; history = h, record = rec)
-    @test size(out.y) == size(out.pressure) == (S, T, B)
+    @test size(out.y) == size(out.pressure) == (S, B, T)
     for b in 1:B
-        one = each(R[:, :, b]; history = h[:, :, b], record = rec)
-        @test out.y[:, :, b] ≈ one.y
-        @test out.pressure[:, :, b] ≈ one.pressure
+        one = each(R[:, b, :]; history = h[:, b, :], record = rec)
+        @test out.y[:, b, :] ≈ one.y
+        @test out.pressure[:, b, :] ≈ one.pressure
         rows_b = ((b - 1) * S + 1):(b * S)
         @test out.state.history[rows_b, :] ≈ one.state.history
     end
     # The same coupling written out, and a scalar gain with an add input.
-    flat(x) = reshape(permutedims(x, (1, 3, 2)), S * B, :)
+    flat(x) = reshape(x, S * B, :)
     dense = Recurrence(
         g; coupling = kron(Matrix(I, B, B), K), modifiers = batched.modifiers
     )
     @test flat(out.y) ≈ dense(flat(R); history = flat(h))
     @test batched(flat(R); history = flat(h)) ≈ flat(out.y)
     @test (@inferred batched(1.1; history = h, add = 0.1 .* R)) ≈
-        permutedims(
-        reshape(
-            dense(1.1; history = flat(h), add = 0.1 .* flat(R)), S, B, T
-        ), (1, 3, 2)
-    )
+        reshape(dense(1.1; history = flat(h), add = 0.1 .* flat(R)), S, B, T)
+    # A resumed call takes inputs with a batch axis too.
+    first_part = batched(R; history = h, stop = 3, record = Resume())
+    @test batched(R; state = first_part.state) ≈ out.y[:, :, 4:end]
     # Dual numbers take the same product.
     using ForwardDiff: Dual, value
     @test value.(batched(Dual.(R, 1.0); history = h)) ≈ out.y

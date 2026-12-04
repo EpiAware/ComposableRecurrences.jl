@@ -188,8 +188,14 @@ _summary(n::NoAdjoint) = string("NoAdjoint(", _summary(n.op), ")")
 
 function _summary(s::State)
     parts = String[
-        string("t = ", s.t), "history " * _brief(s.history),
+        string("t = ", s.t), "history " * _history_brief(s.history),
         _count(length(s.states), "modifier state"),
     ]
     return _summary_string(:State, parts)
+end
+# A history that reads the state's own buffer, as the array it reads like.
+_history_brief(h) = _brief(h)
+function _history_brief(h::_RowsHistory{T}) where {T}
+    kind = h isa AbstractVector ? "Vector" : "Matrix"
+    return string(Base.dims2string(size(h)), " ", kind, "{", T, "}")
 end
