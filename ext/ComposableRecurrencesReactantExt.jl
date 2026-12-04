@@ -4,7 +4,7 @@ using ComposableRecurrences: ComposableRecurrences, Executor, Parallel, PerStrat
     Secondary, Serial, TimeVarying, _BoundRecent, _CPUArray, _OldestFirstPiecewise, _Piecewise,
     _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
     _seg_weights, _steps!, _weight
-using LinearAlgebra: Diagonal, UniformScaling
+using LinearAlgebra: Diagonal, Transpose, UniformScaling
 using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatrix,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
 
@@ -130,13 +130,17 @@ function ComposableRecurrences._steps!(
     return nothing
 end
 
+# A state's history on the rows of a host buffer, read transposed.
+const _HostRows = Transpose{
+    <:Any, <:SubArray{<:Any, 2, <:Array},
+}
 # Buffers at a traced eltype are traced arrays, which the loop carries and
 # updates in place, rather than arrays of traced numbers.
 function ComposableRecurrences._zeros(x, ::Type{T}, dims...) where {T <: TracedRNumber}
     return Reactant.Ops.fill(zero(unwrapped_eltype(T)), dims)
 end
 function ComposableRecurrences._zeros(
-        x::_CPUArray, ::Type{T}, dims...
+        x::Union{_CPUArray, _HostRows}, ::Type{T}, dims...
     ) where {T <: TracedRNumber}
     return Reactant.Ops.fill(zero(unwrapped_eltype(T)), dims)
 end
@@ -154,7 +158,7 @@ function ComposableRecurrences._buffer(
     return ComposableRecurrences._zeros(h, Tp, D + T, S)
 end
 function ComposableRecurrences._buffer(
-        h::_CPUArray, ::Type{Tp}, D, T, S
+        h::ComposableRecurrences._HostHistory, ::Type{Tp}, D, T, S
     ) where {Tp <: TracedRNumber}
     return ComposableRecurrences._zeros(h, Tp, D + T, S)
 end
