@@ -15,3 +15,5 @@ eltype(r32(fill(1.2f0, 4); history = Float32[1, 1]))
 
 Float32
 ```
+
+The run on the converted operator stays in `Float32`.

@@ -1,6 +1,7 @@
 # [Extension API](@id overview-extending)
 
-A new type is written with the functions, roles and checks below; [Writing new types](@ref extending) shows them in use.
+This page is a reference for authors of new types who need the exact form of a method, a role or a check.
+[Writing new types](@ref extending) shows them in use.
 
 ## [The pure step](@id extending-pure-step)
 
@@ -70,10 +71,15 @@ The type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) me
 A modifier written as a pure step is checked through the same roles: its `Step()` runs `step` at each stratum or group, and its `Init()` runs `init`.
 The test also checks that the rule finds any `pullback!` the type has.
 The optional checks are `:nstate`, `:stateless`, `:pullback` and `:step`.
+
+::: details What each optional check does
+
 The `:nstate` check compares the state length with `nstate`, and the `:stateless` check asks that a modifier declared `isstateless` leaves its state unchanged.
 The `:pullback` check compares the pullback the rule takes for `Step()` or `Pressure()` with the ForwardDiff Jacobian of the step on the same inputs.
 The `:step` check requires that each `step`, `init`, `step_pullback` and `trace` method takes its arguments after the modifier untyped, and each `forward!` for `Init()` and `Trace()` its arguments after the role.
 It also requires that the step's result type is inferred and that the step reads its parameters from `θ`, and it compares the `step_pullback` with the forward-mode pass.
+
+:::
 
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by plain automatic differentiation and not by its [rule](@ref adjoints-backends).
 Its gradient is the reference for the rule's gradient, and the ratio of the two times is the gain from the rule.

@@ -2,18 +2,17 @@
 
 Every call of an operator is differentiable by automatic differentiation (AD).
 This page states how the gradient of a call is computed, which AD backends are supported, and how the executors run a call on CPU threads and on GPU arrays.
+It is for a reader choosing a backend or an executor, or writing a type that should take the rule.
 The [API overview](@ref api-overview) defines the terms used, and [Performance](@ref performance-summary) gives the timings.
 
 ## [Rules and plain AD](@id adjoint-routing)
 
 Each operator call is differentiated in one of two ways.
 
-- The rule is a reverse pass written for the operator, which the [Mooncake](@ref extension-mooncake) and [Enzyme](@ref extension-enzyme) extensions register.
-- Under plain AD the backend differentiates the operator's forward loop.
+- The *rule* is a reverse pass written for the operator, which the [Mooncake](@ref extension-mooncake) and [Enzyme](@ref extension-enzyme) extensions register.
+- Under *plain AD* the backend differentiates the operator's forward loop.
 
 A call takes the rule when each of its components takes it, as in the table below, and every float it holds is a `Float16`, `Float32` or `Float64`.
-These floats may sit in an `Array`, a view or reshape of one, a sparse matrix or a `Diagonal`.
-Dual numbers, tracked values, `BigFloat`, abstractly typed fields and other array types take plain AD.
 The choice depends only on these types.
 
 The rule of a [`Recurrence`](@ref) runs [the step](@ref explanation-step) backwards in time, with the symbols defined there.
@@ -44,12 +43,19 @@ A user-written coupling, modifier or depletion form takes the rule in one of two
 
 The package finds a component's `pullback!` from its methods, so writing the method is enough.
 [`gradient_routes`](@ref ComposableRecurrences.gradient_routes) gives the routes a recurrence can take, with the gradient time of each.
+
+::: details Linear components, `Init` and `Derived` maps
+
 A component declared linear runs as the matrix its `forward!` gives, built once per call outside the rule.
 A modifier that sets its starting state with `forward!` for [`Init()`](@ref ComposableRecurrences.Init) needs a `pullback!` for it too.
 A [`Derived`](@ref ComposableRecurrences.Derived) parameter or kernel whose map holds floats sends the operator to plain AD, as no pullback reaches those floats.
 
+:::
+
 The `Recurrence` constructor logs an `@info` when a component sends the operator to plain AD, naming the component and the reason.
 It logs each message once per session.
+
+::: details Numbers and arrays the rule reads
 
 The rule also needs the call's numbers and arrays to be ones it can read and write.
 It takes IEEE floats and integers, held in an `Array`, a sparse matrix, a `Diagonal`, or a view, reshape, transpose or adjoint of an `Array`.
@@ -59,7 +65,9 @@ This holds for the kernel, the coupling, a modifier's parameters, the input and 
 A call with any other array type, such as a static array or a symmetric wrapper of a sparse matrix, takes plain AD.
 So does a call with a field of abstract type.
 A reverse-mode backend that would have run the rule then logs the same `@info` once, naming the field or argument and its type.
-A call on dual numbers or another number type that no rule runs takes plain AD by design and logs nothing.
+A call on dual numbers, tracked values, `BigFloat` or another number type that no rule runs takes plain AD by design and logs nothing.
+
+:::
 
 ### [The local derivative of a pure step](@id adjoint-local-step)
 
@@ -76,15 +84,23 @@ where a bar marks a cotangent and a prime the step's output.
 It takes that product from one evaluation of `step` on dual numbers, each float of ``(v, s, \theta)`` seeded with a partial of its own.
 A group step seeds its group's values and state in the same pass, and more than 24 floats take further passes.
 
+::: details Fields the local derivative reaches
+
 The local derivative reaches every field that is a [parameter](@ref ComposableRecurrences.param), or a tuple or named tuple of parameters.
 Integer fields, index ranges, integer arrays and functions without fields are structure, and reach the step unchanged.
 A float array that is not a parameter, or a closure that captures a float, is out of its reach, so such a modifier sends the operator to plain AD.
 Wrap an array in [`PerStratum`](@ref) or [`TimeVarying`](@ref) to make it a parameter.
 
+:::
+
+::: details Derivatives at a tie
+
 The dual numbers compare by value only, as plain floats do.
 So at a tie, such as `x > 0 ? y / x : zero(x)` at `x = 0`, the derivative is that of the branch the step takes.
 A backend's own rule for a function with a kink can pick the other side, as for `abs` at zero and, on Mooncake, `clamp` at a bound.
 The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose map has no [closed-form derivative](@ref extending-map-derivatives).
+
+:::
 
 ## [Backends](@id adjoint-backends)
 
@@ -104,16 +120,22 @@ Forward-mode backends run the same forward code with or without the rule, so a r
 Forward mode costs one pass per parameter and reverse mode one pass per output, so forward mode is the cheaper for a model with few parameters.
 The [AD comparison](@ref ad-backends) times every backend on the same scenarios.
 
+::: details Reactant
+
 Reactant traces a call into one compiled program and Enzyme differentiates that program, so the package's rules never run under it.
 Its [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) gives the result of every scenario of the AD tests, forward and reverse.
 Most scenarios that do not run build components from traced values, such as sparse couplings and delay distributions, or branch with `if` on traced values in a modifier.
 A model that does not run under Reactant runs unchanged on the other backends.
+
+:::
 
 ## [Which rules are kept](@id rule-policy)
 
 A rule is kept only where it beats plain AD by about 10% in reverse mode on Mooncake or Enzyme.
 [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) wraps an operator so that its rules are turned off, which gives the plain AD time to compare with.
 The [rule timings](@ref rule-timings) give each rule's time over that of plain AD.
+
+::: details Rules that stay on under `NoAdjoint`
 
 Two rules stay on inside a `NoAdjoint` call.
 
@@ -122,9 +144,15 @@ Two rules stay on inside a `NoAdjoint` call.
 
 Rules for building components before the call also stay: the masses of a chain of delays and the movement matrix of `Redistribute(K, ε)`.
 
+:::
+
+::: details The scan for one fixed lag
+
 A recurrence of one stratum with one fixed lag, an `I` or `λ * I` coupling and no modifiers runs as a scan that keeps its running value in a register.
 Random walks, cumulative sums from a seed and AR(1) series take it.
 Mooncake takes the operator's rule for the scan, and Enzyme a rule on the scan alone.
+
+:::
 
 ## [Checking a rule](@id adjoint-checks)
 
@@ -163,11 +191,15 @@ The executors support the backends as follows.
 | `Threaded()` | yes | yes, threaded | not tested | yes, serial | the rule's passes threaded, plain AD serial |
 | `Parallel(backend)` | yes | dual-number inputs | not tested | not tested | not tested on a GPU |
 
+::: details Threads under reverse mode
+
 Mooncake and Enzyme do not differentiate tasks, so code they trace runs serially whatever executor is set.
 A rule's forward pass is not traced, so it uses the set executor, and its reverse pass splits the strata the same way.
 A coupling that mixes strata, a pairwise kernel, routes and modifiers that read across strata run their reverse steps on the calling task.
 Cotangents of parameters shared between threads are summed after the loop, so they agree with `Serial()` up to rounding.
 Cotangents of the inputs, the history and an `S × T` gain or `add` match exactly.
+
+:::
 
 ## [GPU arrays](@id gpu-arrays)
 
@@ -196,6 +228,8 @@ Three restrictions apply.
   Their `forward!` must use array operations, such as broadcasts and `mul!`, as a loop over entries stops with a scalar-indexing error.
   A pointwise or blockwise modifier's step runs inside a kernel, so it may loop over its entries.
 
+::: details Calls that take the rule on a device
+
 The package's rules run on device arrays for these calls.
 
 - A convolution whose kernel is fixed, time-varying or computed from coefficients (a `Survival` or `Derived` kernel).
@@ -204,12 +238,18 @@ The package's rules run on device arrays for these calls.
 - A user-written modifier that is a pure `step`, or that runs per stratum or on fixed groups of strata with scalar parameters.
 - `pressure`, `window_sums`, `kernel_weights`, a convolution's transpose and a run that returns its modifiers' traces.
 
+:::
+
+::: details Calls that take plain AD on a device
+
 These calls take plain AD on device arrays.
 
 - A kernel given by change points.
 - Routes with a coupling that is not a matrix, or with a time-varying kernel.
 - A `Redistribute` whose moves are a time-varying array.
 - A user-written modifier that works on the whole step, holds an array or has a `pullback!` for the whole step.
+
+:::
 
 The forward run and the rules' passes are tested on JLArrays, which run kernels on the CPU.
 The reverse-mode backends are not tested on device arrays, and forward-mode derivatives there take dual-number inputs.

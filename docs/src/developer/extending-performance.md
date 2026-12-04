@@ -1,7 +1,7 @@
 # [Performance and trimming](@id extending-performance)
 
+This page is for a reader who has a working new type and wants it fast, or wants it in a trimmed executable.
 The speed of a new type depends on its methods allocating nothing and on its field types being concrete.
-The sections below give those requirements, the measured cost of a modifier's gradient by route, the check for trimmed executables and the way to specialise a method for one type.
 
 ```@setup extending-performance
 using ComposableRecurrences
@@ -90,11 +90,16 @@ parity_summary() # hide
 ```
 
 A gradient through the trace is the row where a user's step differs most from the built-in, by the ratio in the table.
+
+::: details Why the trace gradient differs, and where the checks live
+
 The reverse pass differentiates a user's `trace` by one pass of dual numbers, and adds the cotangent of each parameter whether or not the trace reads it.
 The built-in's trace has a closed-form derivative.
 
 The tests in `test/unit/parity.jl` hold the agreement, and the cases `renewal_depletion` and `user_depletion_pullback` of the benchmark matrix hold the times.
 JLArrays runs each kernel on the CPU, so the two device rows compare the kernels' overhead and not times on a GPU.
+
+:::
 
 ## [Trimmed executables](@id trimming)
 
@@ -160,5 +165,7 @@ low = Recurrence([0.5, 0.5]; coupling = RankOne(u, w))(R; history = h)
 dense = Recurrence([0.5, 0.5]; coupling = u * w')(R; history = h)
 low ≈ dense
 ```
+
+The rank-one coupling gives the same run as the dense matrix `u * w'`.
 
 The package specialises its own internal code the same way, in `_kdot`, `_independent`, `_series_body!`, `_convolve_series!` and `_public`, which may change without notice.

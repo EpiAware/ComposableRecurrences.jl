@@ -2,13 +2,17 @@
 #
 # ## Introduction
 #
-# A forecast continues a renewal process past the last day with data.
-# This tutorial runs a renewal process to day 50, keeps the [state](@ref explanation-history-state) of the run, and continues from it to day 80 in a second call.
+# This tutorial is for readers who have a model run up to the last day with data and want to forecast past that day.
+# It runs a renewal process to the last day with data, keeps the [state](@ref explanation-history-state) of the run, and continues from that state.
+# It then steps sample paths forward from the same state, each with its own future reproduction number.
+#
+# It assumes you have read [Three towns, step by step](@ref tutorial-three-towns).
 
 # ## Packages used
 
 using ComposableRecurrences
-using ComposableRecurrences: Resume
+using ComposableRecurrences: Resume, State, advance!
+using Random
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
@@ -23,18 +27,38 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # ```
 #
 # where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``, with ``L = 5`` lags.
+# Day ``\tau = 50`` is the last day with data.
+#
 # Day ``t`` depends on the past only through ``I_{t-L}, \dots, I_{t-1}``.
 # A run to day ``\tau`` therefore continues from its last ``L`` infections and the index of the next day, ``\tau + 1``.
 # A [`State`](@ref ComposableRecurrences.State) holds both.
-#
-# A call with `stop = τ` and `record = Resume()` returns the infections to day ``\tau`` and the state.
-# A call with that `state` returns the infections from day ``\tau + 1``.
-# Both calls take the whole of ``R``, as every call reads its inputs at the day of the model, counted from 1.
 
 gi = [0.1, 0.3, 0.3, 0.2, 0.1]
 T = 80
 R = [t <= 30 ? 1.4 : t <= 50 ? 0.9 : 1.2 for t in 1:T]
 τ = 50
+renewal = Recurrence(gi)
+nothing #hide
+
+# ## The run to the last day with data
+#
+# A call with `stop = τ` and `record = Resume()` returns the infections to day ``\tau`` and the state.
+
+observed, state = renewal(R; history = [5.0], stop = τ, record = Resume())
+round(observed[end])
+
+# Infections are 27 on day 50, the last day of the run.
+#
+# Here ``R_t`` is known up to day ``\tau``.
+# With data, you would first estimate it up to that day.
+# [Conjugate estimation of the reproduction number](@ref tutorial-conjugate-rt) does this in closed form.
+# [Particle filtering](@ref tutorial-particle-filter) does it for a stochastic model with depletion.
+# Either gives the ``R_t`` and the state that the forecast below continues from.
+
+# ## The forecast from the state
+#
+# A call with `state` returns the infections from day ``\tau + 1``.
+# It takes the whole of ``R``, as every call reads its inputs at the day of the model, counted from 1.
 
 ## The run of `renewal` to day `τ` and its continuation to the end of `R`.
 function run_then_forecast(renewal, R, history, τ)
@@ -42,7 +66,6 @@ function run_then_forecast(renewal, R, history, τ)
     return observed, renewal(R; state)
 end
 
-renewal = Recurrence(gi)
 observed, forecast = run_then_forecast(renewal, R, [5.0], τ)
 vcat(observed, forecast) ≈ renewal(R; history = [5.0])
 
@@ -59,7 +82,41 @@ draw(
     axis = (xlabel = "Day", ylabel = "Infections")
 )
 
-# Infections are 27 on day 50, the last day of the first call, and the forecast rises from 34 on day 51 to 203 on day 80.
+# The forecast rises from 34 on day 51 to 203 on day 80.
+
+# ## Sample paths from the state
+#
+# A forecast usually carries uncertainty in the future reproduction number.
+# Each sample path below draws its own ``R_t`` after day ``\tau``, as a random walk on ``\log R_t`` that starts at 1.2.
+# [`advance!`](@ref ComposableRecurrences.advance!) continues a state to `stop` in the buffer the state already holds, without copying the history.
+# It uses up the state it is given, so each path starts from a copy, `State(state, vec(state))`.
+
+## A random walk on the log scale after `τ`, so paths drift apart over time.
+function future_R(rng, R, τ; sd = 0.05)
+    steps = sd .* randn(rng, length(R) - τ)
+    return vcat(R[1:τ], R[τ + 1] .* exp.(cumsum(steps)))
+end
+
+rng = Xoshiro(1)
+paths = map(1:50) do path
+    start = State(state, vec(state))
+    (; y) = advance!(renewal, start, future_R(rng, R, τ); stop = T)
+    DataFrame(day = (τ + 1):T, value = y, path = path)
+end
+
+draw(
+    data(reduce(vcat, paths)) *
+        mapping(:day, :value, group = :path => nonnumeric) *
+        visual(Lines, color = (:grey, 0.3)) +
+        data(table) * mapping(:day, :value, color = :part => "") *
+        visual(Lines, linewidth = 2);
+    axis = (xlabel = "Day", ylabel = "Infections")
+)
+
+# The grey lines are the sample paths, which all continue the same run and spread out as their random walks move apart.
+#
+# The same function steps a state one day at a time as new data arrive.
+# Without `stop`, `advance!` runs one step and returns `(; y, state)`, and the loop keeps the returned state for the next day.
 
 # ## Performance
 #
@@ -72,3 +129,4 @@ performance_plot("forecasting")
 # ## Learning more
 #
 # - [History and state](@ref explanation-history-state) lists what a `State` holds when the recurrence has modifiers.
+# - [Particle filtering of a renewal model](@ref tutorial-particle-filter) steps a state one day at a time with `advance!` inside a filter.

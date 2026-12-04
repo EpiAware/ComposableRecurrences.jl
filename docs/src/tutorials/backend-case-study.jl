@@ -2,9 +2,12 @@
 #
 # ## Introduction
 #
-# The [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize) model covers an outbreak across 11 patches.
-# It writes its renewal, movement between patches and reporting delay as loops with hand-written Mooncake rules.
+# This tutorial is for a user with an existing model written as hand-written loops who wants to move it onto the package.
+# It ports the [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize) model, which covers an outbreak across 11 patches.
+# That model writes its renewal, movement between patches and reporting delay as loops with hand-written Mooncake rules.
 # The inputs here are invented.
+#
+# It assumes you have read [Renewal models of places that mix](@ref tutorial-spatial-strata), which introduces `Redistribute`.
 
 # ## Packages used
 
@@ -23,7 +26,7 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # Its value on day ``t`` is ``G_{p,t} = R_{p,t} \sum_{l=1}^{L} g_l I_{p,t-l}``.
 # A share ``\varepsilon_{q,t} K_{pq}`` of what origin ``q`` generates is realised in patch ``p`` instead.
 # Each patch then draws its infections from its own pool by the hazard form of depletion.
-# Reports follow a delay ``w_l`` over ``L_w`` lags, lag 0 first:
+# Reports follow a delay ``w_l`` over ``L_w`` lags, lag 0 first.
 #
 # ```math
 # \begin{aligned}
@@ -36,7 +39,7 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # ```
 #
 # Here ``N_p`` is patch ``p``'s population, and its pool starts at ``S_{p,0} = \max(N_p - \sum \text{seed}_p, 0)``.
-# The model runs at the source model's size: 11 patches, 200 days, a 20-day generation interval and a 30-day delay.
+# The model runs at the source model's size, with 11 patches, 200 days, a 20-day generation interval and a 30-day delay.
 
 S, T, L, L_w = 11, 200, 20, 30
 gi = let w = [l^2 * exp(-l / 2.5) for l in 1:L]
@@ -108,13 +111,14 @@ z = loop_model(R, ε, N, inputs)
 report_error = maximum(abs, y.reports .- z.reports) / maximum(z.reports)
 nothing #hide
 
-# The two agree to rounding: the largest difference in reports is ``2 \times 10^{-15}`` of the largest report.
+# The two agree to rounding.
+# The largest difference in reports is ``2 \times 10^{-15}`` of the largest report.
 # The use-case tests check each kernel against the code of BVDOutbreakSize, one test per row of the [porting tables](@ref porting-hand-loops).
 #
 # ## Gradients
 #
 # The loss is a Poisson log-likelihood of fixed counts given the reports.
-# Its parameters are the log reproduction numbers, the importation shares and the populations:
+# Its parameters are the log reproduction numbers, the importation shares and the populations.
 #
 # ```math
 # \ell(\theta) = \sum_{p,t} \big(c_{p,t} \log C_{p,t} - C_{p,t}\big),
@@ -137,7 +141,7 @@ loop_loss = make_loss(loop_model, inputs, counts)
 θ0 = vcat(vec(log.(R)), vec(ε), N)
 nothing #hide
 
-# The parameter vector ``\theta`` has 4411 entries: 2200 log reproduction numbers, 2200 importation shares and 11 populations.
+# The parameter vector ``\theta`` has 4411 entries, which are 2200 log reproduction numbers, 2200 importation shares and 11 populations.
 # Mooncake and Enzyme differentiate the model in reverse mode, ForwardDiff in forward mode as the reference.
 # Mooncake also differentiates the loops through their hand-written rules.
 
@@ -163,7 +167,7 @@ end
 #
 # ## Performance
 #
-# The [benchmark matrix](@ref testing) times the gradient of each BVDOutbreakSize kernel in four arms:
+# The [benchmark matrix](@ref testing) times the gradient of each BVDOutbreakSize kernel in four arms.
 #
 # - the package as written here, `ComposableRecurrences`;
 # - the package with its rules turned off, `plain AD`;
@@ -171,7 +175,7 @@ end
 # - the same loop with its hand-written Mooncake rules, `hand rules`.
 #
 # The bars are the minimum times in microseconds, read from `benchmark/results/docs.csv`, so this page times nothing itself.
-# Each case names the kernel and its size: the days `T`, the kernel length `L` and the patches `S`.
+# Each case names the kernel and its size, as the days `T`, the kernel length `L` and the patches `S`.
 # The hand rules are Mooncake rules, so Enzyme has no time for them.
 
 results = joinpath(pkgdir(ComposableRecurrences), "benchmark", "results", "docs.csv")
@@ -198,7 +202,7 @@ end
 # A hand-written loop maps to one operator call per kernel.
 # Each use-case test in the tables matches values and ForwardDiff gradients against a verbatim copy of the loop in `test/usecases/references/`.
 #
-# The model `BVDOutbreakSize` writes its kernels as functions over the whole series:
+# The model `BVDOutbreakSize` writes its kernels as functions over the whole series.
 #
 # | Loop | Package | Test |
 # |:--|:--|:--|
@@ -206,7 +210,7 @@ end
 # | `patch_infections(Rt, g, seeds, K, ε, N)` | `Recurrence(g; modifiers = (Redistribute(K, ε), Depletion(PerStratum(N); pools = (; S))))`, with `S = PerStratum(max.(N .- vec(sum(seeds; dims = 2)), 0))`, called as `hcat(seeds, r(Rt; history = seeds, start = size(seeds, 2) + 1))` | `BVD patch model` |
 # | `convolve_delay(x, delay)` | `Convolution(delay)(x)` | `BVD convolve_delay` |
 #
-# The package `ComposableTuringIDModels` writes each step for an `accumulate_scan`:
+# The package `ComposableTuringIDModels` writes each step for an `accumulate_scan`.
 #
 # | Step | Package | Test |
 # |:--|:--|:--|
@@ -216,15 +220,19 @@ end
 # | `LDStep` in `LatentDelay` | `Convolution(pmf)(Y)[d:end]` | `fixed reporting delay (LatentDelay)` |
 # | `TimeVaryingLDStep` in `LatentDelay` | `Convolution(TimeVarying(P))(Y)[d:end]`, one pmf per column | `time-varying reporting delay` |
 #
-# Four conventions differ between the loops and the package:
+# Four conventions differ between the loops and the package.
+#
+# ::: details The four conventions
 #
 # - Generation interval: `ComposableTuringIDModels` stores it reversed, and the package takes it lag 1 first, as a recurrence's first weight is on the [previous value](@ref explanation-lag-origin).
 # - Seed days: `BVDOutbreakSize` reads `Rt` on them and returns them first, and `start` skips them and `vcat` joins them in front.
 # - Seeding: `ComposableTuringIDModels` seeds on a growth path, and [`exponential_history`](@ref ComposableRecurrences.exponential_history) builds the same window.
 # - Reporting window: `ComposableTuringIDModels` reports only the days with a full delay window, `d:n`, so the call keeps those days.
+#
+# :::
 
 # ## Learning more
 #
-# - [Gradient rules, AD backends, executors and GPU arrays](@ref adjoints-backends): which code each backend runs.
-# - [Testing and benchmarking](@ref testing): the use-case tests and the benchmark matrix.
-# - [Public API](@ref public-api): every public name with its docstring.
+# - [Gradient rules, AD backends, executors and GPU arrays](@ref adjoints-backends) states which code each backend runs.
+# - [Testing and benchmarking](@ref testing) covers the use-case tests and the benchmark matrix.
+# - [Public API](@ref public-api) lists every public name with its docstring.

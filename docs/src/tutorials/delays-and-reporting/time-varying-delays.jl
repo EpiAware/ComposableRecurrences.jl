@@ -2,13 +2,16 @@
 #
 # ## Introduction
 #
+# This tutorial is for a user whose delays or generation intervals change over the course of an outbreak.
 # A [`TimeVarying`](@ref) kernel has one column of weights per day.
-# This tutorial uses it for:
+# The tutorial uses it for the following.
 #
 # - a reporting delay that changes over time, indexed by report day and by infection day;
 # - a generation interval that shortens on a set day;
 # - isolation that starts on a set day, as a cohort effect and as a period effect;
 # - a kernel computed from a hazard that changes over time.
+#
+# It assumes you have read [Symptom onsets, hospital admissions and deaths as a chain of delays](@ref tutorial-clinical-outcomes).
 
 # ## Packages used
 
@@ -91,6 +94,11 @@ plot_series(reports...; ylabel = "Count")
 
 # ## Which indexing conserves cases
 #
+# Indexed by infection day, each infection is reported once.
+# Indexed by report day, the weights that one infection receives come from several columns and need not sum to one.
+#
+# ::: details The sums of reports under each indexing
+#
 # Summing the reports over all days, while the window is long enough to hold every delay, gives
 #
 # ```math
@@ -99,9 +107,11 @@ plot_series(reports...; ylabel = "Count")
 # ```
 #
 # where ``\tau`` is the infection day.
-# Indexed by infection day, the delay ``P(\tau)`` of each infection sums to one, so each infection is reported once.
+# Indexed by infection day, the delay ``P(\tau)`` of each infection sums to one.
 # Indexed by report day, the weights of each report day sum to one.
-# The weights that one infection receives then come from several columns, and their sum ``\sum_l P_l(\tau + l)`` differs from one when the delay changes.
+# The sum ``\sum_l P_l(\tau + l)`` for one infection then differs from one when the delay changes.
+#
+# :::
 
 cumulative = [name => cumsum(count) for (name, count) in reports]
 plot_series(cumulative...; ylabel = "Cumulative count")
@@ -112,7 +122,7 @@ plot_series(cumulative...; ylabel = "Cumulative count")
 
 # ## A generation interval that shortens
 #
-# The kernel of a [`Recurrence`](@ref) can change over time in the same way, with one generation interval per day:
+# The kernel of a [`Recurrence`](@ref) can change over time in the same way, with one generation interval per day.
 #
 # ```math
 # I_t = \gamma_t \sum_{l=1}^{L} g_l(t) \, I_{t-l}, \qquad
@@ -142,7 +152,8 @@ plot_series(
 # ## An isolation policy that starts on a set day
 #
 # A kernel indexed by infection day gives each case the generation interval of the day on which it was infected, a cohort effect.
-# The default indexing, by output day, is a period effect: every case that transmits on a day has the interval of that day.
+# The default indexing, by output day, is a period effect.
+# Every case that transmits on a day has the interval of that day.
 #
 # A case infected on day ``\tau`` is isolated with probability ``p`` after a delay ``D``.
 # Isolation blocks a share ``b`` of its later transmission.
@@ -155,7 +166,7 @@ plot_series(
 #
 # where ``g_l`` is `long_gi`, and ``p = 0.7``, ``b = 0.9`` and ``t_0 = 30``.
 # The delay ``D`` is 0, 1, 2 or 3 days, with probabilities `delay_iso`.
-# The period kernel applies the same thinning to every case from day ``t_0``:
+# The period kernel applies the same thinning to every case from day ``t_0``.
 #
 # ```math
 # g_l(t) = g_l \big(1 - p\, b\, P(D \le l)\, [t \ge t_0]\big),
@@ -163,8 +174,13 @@ plot_series(
 #
 # where ``[t \ge t_0]`` is one from day ``t_0`` and zero before.
 # Both runs use ``I_t = \gamma_t \sum_{l} g_l(\cdot) \, I_{t-l}``, with ``\gamma_t = 1.8``.
+#
+# ::: details How the two kernels are laid out
+#
 # With `Primary()` column ``\tau`` is cohort ``\tau``'s interval, read at lag ``l`` on day ``\tau + l``, and with the default indexing column ``t`` is the interval used on day ``t``.
 # The run starts at `start = 7` after six seed values, as a `Primary()` kernel has a column only for days from 1.
+#
+# :::
 
 p_iso, b_iso, t0 = 0.7, 0.9, 30
 delay_iso = [0.2, 0.3, 0.3, 0.2]
@@ -210,7 +226,7 @@ plot_series(
 #
 # A cohort kernel can be the product of a profile over the lags and the survival of the cohort against a hazard over calendar days.
 # Patients admitted on day ``\tau`` stay in care for at least ``l`` days with probability ``\bar F_l``, and are confirmed at a daily hazard ``h_t`` from the day after admission.
-# Cohort ``\tau``'s weight on lag ``l`` is the probability that it is in care and confirmed:
+# Cohort ``\tau``'s weight on lag ``l`` is the probability that it is in care and confirmed.
 #
 # ```math
 # w_l(\tau) = \bar F_l \Big(1 - \prod_{j=1}^{l} \big(1 - h_{\tau+j}\big)\Big).
@@ -218,7 +234,12 @@ plot_series(
 #
 # [`Survival`](@ref ComposableRecurrences.Survival) is the product, against `TimeVarying(h)`, which a cohort's lag ``j`` reads on the day ``\tau + j`` it lands, from lag `from = 1`.
 # Arithmetic with it builds a [`Derived`](@ref ComposableRecurrences.Derived), so the kernel is written as the formula.
+#
+# ::: details Why the kernel is not built entry by entry
+#
 # The operator computes the weights inside its call and its reverse pass, so the differentiated code does not build the kernel entry by entry.
+#
+# :::
 
 using ComposableRecurrences: Survival
 

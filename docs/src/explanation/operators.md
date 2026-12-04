@@ -1,7 +1,7 @@
 # [Operators](@id explanation-operators)
 
 This page gives the equations of a [step](@ref overview-step) of each operator, the forms of a call and how a run reads its inputs, its history and its state.
-The [API overview](@ref api-overview) defines the terms used.
+It is for a reader who needs the exact meaning of a call, and the [API overview](@ref api-overview) defines the terms used.
 
 ```@example operators
 using ComposableRecurrences
@@ -49,13 +49,18 @@ delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
 delay([10.0, 20.0, 30.0])
 ```
 
+The output has one entry for each input time.
+
 The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, step, method)`](@ref Convolution).
 `lags` and `width` apply when the kernel is a [delay distribution](@ref explanation-delays).
-The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform.
-The transform is worth asking for with a long kernel, of hundreds of lags, over a long series.
+The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform, with the [FFTW extension](@ref extension-fftw) loaded.
+
+::: details How an operator displays
 
 An operator, modifier or shape wrapper displays in the REPL as one line with its size and parts, such as `Convolution(7 lags)` for `delay`.
 `repr` and `string` keep the constructor form.
+
+:::
 
 ## [Calls](@id explanation-calls)
 
@@ -66,6 +71,7 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`renewal(gain; history, add, start, stop)`](@ref Recurrence) | the run, a vector or strata × time |
 | [`delay(x; gain, add, history, start, stop)`](@ref Convolution) | an array shaped like `x` |
 | [`renewal(gain; history, record = (Resume(), Pressure(), Trace()))`](@ref Recurrence) | `(; y, state, pressure, trace)`, with the `State` to [resume from](@ref explanation-history-state) |
+| [`ComposableRecurrences.advance!(renewal, state, gain; add, stop, record)`](@ref ComposableRecurrences.advance!) | `(; y, state)` as `renewal(gain; state, record = Resume())` returns, run in the buffer of `state`, which it uses up |
 | [`ComposableRecurrences.contributions(delay, x; ...)`](@ref ComposableRecurrences.contributions) | each lag's term before the sum, with a column per output time |
 | [`ComposableRecurrences.contributions(delay, x; indexing = Primary(), ...)`](@ref ComposableRecurrences.contributions) | the same terms with a column per input time, zero where they arrive after `stop` |
 | [`ComposableRecurrences.contributions(K; start, stop)`](@ref ComposableRecurrences.contributions) | the entries of a table `K` held by input time, cut at `stop` as those terms are |
@@ -79,8 +85,6 @@ A recurrence `renewal` takes its gain first, and a convolution `delay` takes its
 | [`ComposableRecurrences.kernel_weights(TimeVarying(w, Primary()), n)`](@ref ComposableRecurrences.kernel_weights) | the weights a computed kernel `w` gives cohorts 1 to `n` |
 
 The keyword `stop` defaults to the common length of the time-indexed inputs, and inputs of different lengths without a `stop` are an error.
-An operator can be built inside a model, once for each draw of its parameters: its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
-A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
 Without a gain, a recurrence takes a gain of 1.
 A call's `record` takes the markers [`Resume()`](@ref ComposableRecurrences.Resume), [`Pressure()`](@ref ComposableRecurrences.Pressure) and [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple.
 The call then returns `y` and a field for each marker, always in the order `state`, `pressure`, `trace`.
@@ -88,7 +92,6 @@ The field `pressure` is the pressure of each step, shaped like `y`.
 The field `trace` holds one matrix per modifier that records something, with a column per step.
 A modifier whose state never changes records nothing and is left out.
 Pass the modifiers as a named tuple, as `modifiers = (; pool, imports)`, and `trace` is keyed by those names, as `trace.pool`.
-A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
 
 ```@example operators
 pool = Depletion(100.0)
@@ -96,6 +99,17 @@ named = Recurrence([0.2, 0.5, 0.3]; modifiers = (; pool))
 out = named(fill(1.3, 10); history = ones(3), record = (Pressure(), Trace()))
 size(out.trace.pool), size(out.pressure)
 ```
+
+The trace is read by the name `pool`, and both fields have an entry for each of the 10 steps.
+
+::: details Building an operator inside a model
+
+An operator can be built inside a model, once for each draw of its parameters.
+Its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
+A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
+A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
+
+:::
 
 The transpose sums forward in time from each ``t``.
 For a reporting delay ``w_l`` over ``L_w`` lags and data up to time ``T``, the share of the infections at time ``t`` reported by ``T`` is
@@ -161,10 +175,16 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 The `history` holds the values before `start`, oldest first.
 The recursion reads the last ``D`` of them, with ``D`` at least ``L`` and at least the [`depth`](@ref ComposableRecurrences.depth) of each part, and zeros stand for any that are missing.
 Without a history the run starts from zeros.
-Their strata are those of a strata × time input, or else those of one group of the first modifier whose groups hold more than one value.
+
+::: details The strata and shape of a history
+
+The strata of a history are those of a strata × time input, or else those of one group of the first modifier whose groups hold more than one value.
 A `Depletion` whose flows move between named pools is such a modifier.
 For a single stratum a number is one value before `start`, so `history = 1.0` is `history = [1.0]`.
+A vector is the values of one series, so one value before `start` for each of ``S`` strata is `history = PerStratum(x)`, which is `history = reshape(x, S, 1)`.
 A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than ``L`` values.
+
+:::
 
 A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.
 A call that resumes from a `State` therefore returns the values that one call over both ranges returns, which is how a forecast continues a run.
@@ -217,6 +237,41 @@ r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
 rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
 rest ≈ r(R; state = first_part.state)[kept, :]
 ```
+
+A method that keeps its own state vector, such as a filter from another package, reads a `State` as one vector and builds one back.
+The vector [`vec(state)`](@ref Base.vec(::ComposableRecurrences.State)) holds each stratum's outputs, oldest first, then each modifier's state.
+The call [`State(like, x; t)`](@ref ComposableRecurrences.State(::ComposableRecurrences.State, ::AbstractVector)) returns the state of that shape whose next step is at time `t`.
+Time is absolute in every call and the vector holds none, so the method passes it.
+
+```@example operators
+state = first_part.state
+x = vec(state)
+again = ComposableRecurrences.State(state, x; t = state.t)
+length(state), vec(again) == x
+```
+
+A resumed call leaves the state it is given as it was: it copies the state's outputs into a new buffer, runs there and returns a new state.
+The call [`advance!(r, state, gain)`](@ref ComposableRecurrences.advance!) runs the same steps in the buffer the state already has and returns the same outputs and state.
+A loop of single steps then copies no history.
+The state passed is used up, and the loop carries on from the one returned.
+
+```@example operators
+using ComposableRecurrences: advance!
+function stepwise(r, R, state, n)
+    y = zeros(size(R, 1), n)
+    for t in 1:n
+        out = advance!(r, state, R)
+        y[:, t] = out.y
+        state = out.state
+    end
+    return y, state
+end
+start = r(R; history = ones(3, 3), stop = 0, record = Resume()).state
+y, last_state = stepwise(r, R, start, 20)
+y ≈ r(R; history = ones(3, 3))
+```
+
+[Particle filtering of a renewal model with LowLevelParticleFilters.jl](@ref tutorial-particle-filter) runs a particle filter on a recurrence, a particle at a time and with the particles as strata.
 
 ## [Seeding](@id explanation-seeding)
 
@@ -274,13 +329,22 @@ The seed is passed as history when the reports cover the run only, and joined in
 
 The output's number type is the promotion of the number types of every input and field.
 So Float32 inputs give a Float32 output, and dual numbers pass through any slot.
+
+::: details Integer inputs
+
 With integer and `Bool` inputs and fields alone and no modifiers, the output keeps that integer type promoted with `Int`.
 A signed or `Bool` running total then has the eltype that `cumsum` gives.
 Otherwise it is the float type.
 A user coupling whose pressure is not an integer needs a float input.
 
+:::
+
+::: details Agreement between loops
+
 A call takes one of several loops, chosen from its kernel, coupling, modifiers and number of strata, and they add the same terms in different orders.
 A stratum computed alone and the same stratum computed among others therefore agree to rounding, a relative difference of about ``10^{-15}`` in `Float64`, and not bit for bit.
+
+:::
 
 ## [Time-series processes](@id explanation-time-series)
 
@@ -292,6 +356,8 @@ As a latent process, one that is not observed, it can drive a gain, such as the 
 ϵ = [0.5, -0.25, 0.125, 0.25, -0.5]
 Recurrence([1.0])(; history = [0.0], add = ϵ)
 ```
+
+The output is the running sum of `ϵ`, a random walk from 0.
 
 | Process | Maths | Code |
 |:--|:--|:--|

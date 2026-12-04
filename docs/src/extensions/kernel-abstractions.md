@@ -19,4 +19,5 @@ y ≈ r(R; history = h)
 true
 ```
 
+The run under `Parallel(CPU())` matches the default serial run.
 Executors are compared in [Executors](@ref executors); device arrays need the [GPUArrays extension](@ref extension-gpuarrays).

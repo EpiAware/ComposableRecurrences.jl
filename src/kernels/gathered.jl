@@ -49,18 +49,18 @@ struct _GatheredRows{R}
 end
 function _recur(
         r::Recurrence{<:_GatheredKernel}, gain, add, h, s0, τ0, stop,
-        cache::Val; picks = nothing, share = Val(false)
+        cache::Val; kwargs...
     )
-    Y, H, states, inner = _recur(
-        _with_rows(r), gain, add, h, s0, τ0, stop, cache; picks, share
+    Y, H, states, inner, rows = _recur(
+        _with_rows(r), gain, add, h, s0, τ0, stop, cache; kwargs...
     )
-    return Y, H, states, _with_gathered(inner, r.kernel.rows)
+    return Y, H, states, _with_gathered(inner, r.kernel.rows), rows
 end
 function _recur(
         r::Recurrence{<:_GatheredKernel}, gain, add, h, s0, τ0, stop,
-        cache::Union{Val{:primal}, Val{:trace}}; picks = nothing
+        cache::Union{Val{:primal}, Val{:trace}}; kwargs...
     )
-    return _recur(_with_rows(r), gain, add, h, s0, τ0, stop, cache; picks)
+    return _recur(_with_rows(r), gain, add, h, s0, τ0, stop, cache; kwargs...)
 end
 _with_gathered(::Nothing, rows) = nothing
 function _with_gathered(cache, rows)
@@ -87,8 +87,7 @@ _rows_mirror(::Nothing) = nothing
 _rows_mirror(K̄::AbstractMatrix) = (; x = K̄)
 _rows_mirror(K̄::AbstractArray{<:Any, 3}) = (; x = (; x = K̄))
 
-# `Ḡ[rows[k], ...] += K̄[k, ...]` for each stratum `k`. Rows repeat, so on
-# a device the sum is taken on the host and added in one broadcast.
+# `Ḡ[rows[k], ...] += K̄[k, ...]` for each stratum `k`.
 _add_rows!(::Nothing, K̄, rows) = nothing
 function _add_rows!(Ḡ::Array, K̄::Array, rows)
     for j in CartesianIndices(Base.tail(axes(K̄))), k in axes(K̄, 1)
@@ -96,9 +95,36 @@ function _add_rows!(Ḡ::Array, K̄::Array, rows)
     end
     return nothing
 end
+# Rows repeat, so a thread per entry of `Ḡ` sums the strata of its row,
+# found through the strata sorted by row (`order`, from `starts[g]`).
 function _add_rows!(Ḡ, K̄, rows)
-    sums = zeros(eltype(Ḡ), size(Ḡ))
-    _add_rows!(sums, Array(K̄), Array(rows))
-    Ḡ .+= copyto!(similar(Ḡ), sums)
+    G = size(Ḡ, 1)
+    order, starts = _row_index(Array(rows), G, Ḡ)
+    each!(
+        _add_row!, _resolve(Serial(), Ḡ), length(Ḡ), typemax(Int),
+        reshape(Ḡ, G, :), reshape(K̄, size(K̄, 1), :), order, starts
+    )
     return nothing
+end
+function _add_row!(e, Ḡ, K̄, order, starts)
+    g, j = _entry(e, size(Ḡ, 1))
+    acc = zero(eltype(Ḡ))
+    @inbounds for o in starts[g]:(starts[g + 1] - 1)
+        acc += K̄[order[o], j]
+    end
+    @inbounds Ḡ[g, j] += acc
+    return nothing
+end
+_entry(e, G) = (rem(e - 1, G) + 1, div(e - 1, G) + 1)
+# The strata sorted by row and where each of the `G` rows starts among
+# them, on the device of `like`.
+function _row_index(rows::Vector, G, like)
+    starts = zeros(Int, G + 1)
+    starts[1] = 1
+    for g in rows
+        starts[g + 1] += 1
+    end
+    cumsum!(starts, starts)
+    order = sortperm(rows; alg = Base.Sort.DEFAULT_STABLE)
+    return _like(like, order), _like(like, starts)
 end

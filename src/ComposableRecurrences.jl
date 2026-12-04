@@ -37,11 +37,13 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
 | shared across strata | `Gather(p, rows)` |
-| batches of strata | `Batched(K)`, an `S × h × B` history |
+| batches of strata | `Batched(K)`, an `S × B × h` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
 | seed and resume | `history =`, `state =` |
 | reorder, repeat or drop strata | `select(state, strata)` |
+| step a state in place | `advance!(r, state, gain)` |
+| a state as one vector | `vec(state)`, `State(like, x; t)` |
 | modifiers | `Depletion`, `Redistribute`, `Allocate`, `Transform` |
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
 | filling a pool | `Depletion(C, Truncate(; into = :O); pools)` |
@@ -112,7 +114,8 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
-    State, Secondary, test_adjoint, select, Batched, AbstractParameter
+    State, Secondary, test_adjoint, select, Batched, AbstractParameter,
+    advance!
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -180,6 +183,10 @@ include("depletion/pool.jl")
 include("operators/recurrence.jl")
 # Strata of a state or of a parameter: reorder, repeat or drop them.
 include("operators/select.jl")
+# A state as one flat vector, and back.
+include("operators/state_vector.jl")
+# A state advanced in its own buffer.
+include("operators/advance.jl")
 # A call with its trace, built from the records after the run.
 include("operators/trace_run.jl")
 # The analytic reverse pass of the recurrence.

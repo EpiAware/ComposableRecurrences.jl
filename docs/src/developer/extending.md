@@ -1,5 +1,7 @@
 # [Writing new types](@id extending)
 
+This page is for a reader who wants a modifier the package does not ship.
+It assumes the [operators](@ref explanation-operators) and [modifiers](@ref explanation-modifiers) pages are familiar.
 A modifier is a type with a [`step`](@ref ComposableRecurrences.step) method: a pure function that maps the value and state of one stratum at one time to the new value and state.
 One modifier is defined below, run in a model, differentiated and checked.
 Steps on groups of strata, traces, depletion forms, couplings and parameters each have [a page of their own](@ref extending-next).
@@ -37,13 +39,20 @@ show_snippet("smooth.jl") # hide
 The method `step` takes the parameters `θ`, the value `v` and the state `s`, and returns the new value and state.
 The named tuple `θ` has one entry per field of the type, each read at the stratum and time, so `θ.a` is the smoothing weight there.
 A step reads its parameters from `θ`, as the gradient is taken with respect to `θ`.
+
+::: details Fields read from the modifier
+
 Inside the step a float parameter field of the modifier holds no value, so `m.a * v` is an `ArgumentError`.
 Fields that are not floats, such as a `Bool` or a function, are read from the modifier.
+
+:::
 
 The method [`init`](@ref ComposableRecurrences.init) returns the state before the first step from the stratum's history, here its last value.
 A modifier that keeps state has an `init`: there is no default, and a call without one is an `ArgumentError`.
 `init(::Smooth, θ, history) = 0` starts the state at zero.
 A modifier that keeps no state declares [`isstateless`](@ref ComposableRecurrences.isstateless) in place of an `init`, and its `step` receives `nothing` as `s`.
+
+::: details Parameter forms and where the step runs
 
 A field may hold any [parameter](@ref ComposableRecurrences.param) with the same `step`: a number, a [`PerStratum`](@ref) for one value per stratum, a [`TimeVarying`](@ref) for one per time, or `TimeVarying(PerStratum(A))` for both.
 A field that is not a parameter, such as an integer or an index vector, reaches `step` unchanged.
@@ -51,6 +60,8 @@ A field that is not a parameter, such as an integer or an index vector, reaches 
 The same method runs in every loop of the package: serially, under [`Threaded()`](@ref ComposableRecurrences.Threaded) and inside a kernel on a device array.
 It therefore takes its arguments untyped, allocates nothing and writes nothing.
 [Rules for every type](@ref extending-rules) lists the full requirements.
+
+:::
 
 ## [In a model](@id extending-model)
 
@@ -106,8 +117,14 @@ The sum of the cotangents of the two outputs is ``\bar g``, and ``v`` and ``s`` 
 
 The method takes the arguments of `step`, then the cotangents of the new value and state.
 It returns the cotangents of the value and state before the step, and a named tuple of the cotangents of the parameters, named as in `θ`.
-A typed `step_pullback` is not called: the forward-mode pass is used in its place, so the gradient is unchanged and only the speed differs.
+
+::: details When a `step_pullback` is not called
+
+A typed `step_pullback` is not called.
+The forward-mode pass is used in its place, so the gradient is unchanged and only the speed differs.
 [`gradient_routes`](@ref ComposableRecurrences.gradient_routes) and the `:step` check below report which of the two a modifier takes.
+
+:::
 
 ```@example extending
 function CR.step_pullback(::Smooth, θ, v, s, v̄′, s̄′)
@@ -117,6 +134,8 @@ end
 
 CR.step_pullback(Smooth(0.5), (; a = 0.5), 2.0, 1.0, 1.0, 0.5)
 ```
+
+The result holds the cotangents of the value and the state, then the named tuple with the cotangent of `a`.
 
 ## [A step on a group of strata](@id extending-group-step)
 
@@ -153,9 +172,14 @@ A parameter is read at the group, so the `PerStratum` holds one entry per group.
 
 [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) is the conformance test for a new type.
 It takes one `Arguments` per role, and the optional checks named in braces; [Checking your type](@ref overview-gradients) lists every check.
+
+::: details What the `:step` check requires
+
 The `:step` check requires that the result type of `step` is inferred and that `step_pullback` agrees with the forward-mode pass.
 It also requires that no method of `step`, `init`, `step_pullback` or `trace` types its arguments after the modifier.
 The check fails a step that reads a parameter from the modifier's fields and not from `θ`, as the gradient with respect to that parameter would be zero.
+
+:::
 
 ```@example extending
 using Interfaces: Interfaces, Arguments
@@ -189,12 +213,16 @@ A call whose arrays are device arrays, such as GPU arrays, runs its loop over st
 The package calls `step`, `init`, `trace` and the local derivative or `step_pullback` inside that kernel, so the forward run, the rule's reverse pass and the trace need no method written for the device.
 The author of a modifier writes one method for it: `Adapt.adapt_structure`, which moves the arrays its parameters hold.
 
+::: details What a device compiler accepts
+
 A device compiler accepts a `step` under these conditions.
 
 - Each field is a bits type, such as a number or a `Val`, or a parameter that holds device arrays.
 - The method allocates nothing and captures no host array.
 - The method raises no error whose message interpolates a value.
 - The number type of the result follows the arguments, so that `Float32` inputs give `Float32` results.
+
+:::
 
 The example runs `Smooth` with one weight per stratum in single precision on a `JLArray`, and compares the output with the host run.
 
@@ -211,6 +239,8 @@ y = device(JLArray(x); history = JLArray(h))
 typeof(y), Array(y) ≈ host(x; history = h)
 ```
 
+The output stays a `JLArray` and matches the host run.
+
 [`gradient_routes`](@ref ComposableRecurrences.gradient_routes) with `devices` checks a modifier on a device.
 It runs the rule's forward and reverse pass on the host and on each device, and throws unless the cotangents agree.
 The rows with `rule passes` time those two passes.
@@ -221,13 +251,17 @@ CR.gradient_routes(backend, host, x; history = h, devices)
 nothing # hide
 ```
 
+::: details Limits of the device support
+
 The device support has these limits.
 
-- JLArrays runs each kernel as Julia code on the CPU, so it checks the kernel's result and not the four conditions above.
+- JLArrays runs each kernel as Julia code on the CPU, so it checks the kernel's result and not the conditions a device compiler sets.
   The OpenCL workflow compiles the pure steps of `test/device/rules.jl` as device code, on the CPU device of pocl.
   No user modifier has been run on a physical GPU.
 - A user's whole-step modifier does not take the rule on a device: the operator takes plain AD there.
 - [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) checks a modifier on host arrays.
+
+:::
 
 ## [Under Reactant](@id extending-reactant)
 
@@ -244,6 +278,8 @@ CR.step(::Cap, θ, v, s) = (ifelse(v > θ.c, θ.c, v), nothing)
 CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
 ```
 
+::: details Branches, ties and untested paths under Reactant
+
 A branch on a type, a size or an integer field is known when the model is built and is unaffected.
 Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected.
 Reactant differentiates the traced program, so a `step_pullback` is not called.
@@ -255,12 +291,11 @@ At an exact tie, where both arguments of `min` are equal, the reverse-mode gradi
 A user's `trace` method and a user's blockwise step have not been run under Reactant.
 The Reactant support matrix in `test/reactant` lists what else runs ([Testing and benchmarking](@ref testing)).
 
+:::
+
 ## [Steps that read every stratum](@id extending-every-stratum)
 
-A whole-step modifier is one whose step reads every stratum at once, such as a mean over strata or a library call on the whole vector.
-It has no pure form and is written with [the roles](@ref extending-roles): a [`forward!`](@ref ComposableRecurrences.forward!) method that updates the values `v` and the state `s` of every stratum in place.
-It runs on host arrays only, and takes the rule when it has a [`pullback!`](@ref ComposableRecurrences.pullback!) or is declared [linear](@ref ComposableRecurrences.islinear).
-Without either, the whole operator takes plain AD.
+A modifier whose step reads every stratum at once, such as a mean over strata, has no pure form and is written with [the roles](@ref extending-roles).
 
 ## [Where next](@id extending-next)
 

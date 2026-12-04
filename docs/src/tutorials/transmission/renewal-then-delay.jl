@@ -2,13 +2,16 @@
 #
 # ## Introduction
 #
-# This tutorial builds a model of one population in three parts:
+# This tutorial is for a user building their first model of one population.
+# It builds the model in three parts:
 #
 # - a renewal process for infections, with a reproduction number that changes over time [Fraser2007, Cori2013](@cite);
 # - depletion of a finite susceptible population, in two forms;
 # - reported cases as a share of infections after a delay.
 #
 # It also compares a seed of one day with a seed on an exponential growth path.
+#
+# It assumes you have read [Three towns, step by step](@ref tutorial-three-towns).
 
 # ## Packages used
 
@@ -72,7 +75,7 @@ lines_by(long("Infections" => single_seed); ylabel = "Infections")
 # where ``h_l`` is the seed on the ``l``-th of the ``L`` days before day 1 and ``I_0`` the seed on the last of them.
 # [`exponential_history`](@ref ComposableRecurrences.exponential_history) returns ``h``.
 # Here ``I_0 = 5`` and ``r = 0.12``, close to the growth rate of this renewal process at ``R_t = 1.4``.
-# The daily growth ratio ``I_t / I_{t-1}`` of a run on a growth path of rate ``r`` is ``e^{r}``.
+# A run on a growth path of rate ``r`` has a daily growth ratio ``I_t / I_{t-1}`` of ``e^{r}``.
 
 r0 = 0.12
 growing = exponential_history(5.0, r0, length(gi))
@@ -129,7 +132,13 @@ lines_by(
 
 # The hazard form peaks at 84 infections on day 24 and leaves 531 people susceptible on day 80.
 # The floored form peaks at 90 infections on the same day and leaves 494.
-# The hazard form draws less from the same pool because ``1 - e^{-x} < x`` for ``x > 0``.
+#
+# ::: details Why the hazard form draws less
+#
+# The hazard form draws ``S_{t-1} (1 - e^{-v_t / N})`` and the floored form about ``S_{t-1} v_t / N``.
+# Since ``1 - e^{-x} < x`` for ``x > 0``, the hazard form draws less from the same pool.
+#
+# :::
 
 # ## Reported cases
 #

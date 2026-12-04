@@ -223,9 +223,10 @@ const _CPUMatrix = Union{
 }
 _strata_major(::Type{Tp}) where {Tp} = sizeof(Tp) > _INPLACE_BYTES
 function _buffer(h::_CPUMatrix, ::Type{Tp}, D, T, S) where {Tp <: _FloatDual}
-    _strata_major(Tp) || return _cpu_buffer(Tp, D, T, S)
+    z = _unloaded(h, D)
+    _strata_major(Tp) || return _cpu_buffer(Tp, D, T, S, z)
     P = Matrix{Tp}(undef, S, D + T)
-    for i in 1:D, k in 1:S
+    for i in 1:z, k in 1:S
         P[k, i] = zero(Tp)
     end
     return transpose(P)

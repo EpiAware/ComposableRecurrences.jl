@@ -2,13 +2,16 @@
 #
 # ## Introduction
 #
-# This tutorial builds renewal models of three patches, each a [stratum](@ref overview-stratum) with its own susceptible pool.
-# The patches mix in five ways:
+# This tutorial is for a user modelling places that mix, such as towns or regions.
+# It builds renewal models of three patches, each a [stratum](@ref overview-stratum) with its own susceptible pool.
+# The patches mix in the following ways:
 #
 # - a fixed coupling, a generation interval per pair of patches and a coupling that changes over time;
 # - infections moved between patches after they occur;
 # - districts that share the total of their patch, fixed by another model;
 # - two transmission routes, each with its own coupling and kernel.
+#
+# It assumes you have read [Three towns, step by step](@ref tutorial-three-towns), whose gravity coupling it reuses.
 
 # ## Packages used
 
@@ -50,8 +53,13 @@ nothing #hide
 # ```
 #
 # where ``K_{ij}`` weights patch ``j``'s infections in patch ``i`` and ``G_{ij}`` is the gravity weight, so each row of ``K`` sums to one.
+#
+# ::: details The other symbols
+#
 # The term ``\delta_{ij}`` is one when ``i = j`` and zero otherwise.
 # The population of patch ``j`` is ``N_j``, and the distance between patches ``i`` and ``j`` is ``d_{ij}``.
+#
+# :::
 
 patches = ["A", "B", "C"]
 P, T = 3, 120
@@ -71,7 +79,7 @@ end
 
 # ## Three ways to mix
 #
-# The three models differ in the pressure ``q_{t,i}`` on patch ``i``, and share the draw from each patch's pool:
+# The three models differ in the pressure ``q_{t,i}`` on patch ``i``, and share the draw from each patch's pool.
 #
 # ```math
 # \begin{aligned}
@@ -128,7 +136,7 @@ lines_by_patch(reduce(vcat, runs), :model; ylabel = "Infections")
 
 # ## Moving infections between patches
 #
-# A movement matrix ``M_t`` moves infections between patches after they occur:
+# A movement matrix ``M_t`` moves infections between patches after they occur.
 #
 # ```math
 # \begin{aligned}
@@ -154,7 +162,7 @@ moving = Recurrence(gi; modifiers = (Redistribute(K, ε), depletion))
 moved = moving(1.6; history = seed, stop = T, record = Trace())
 nothing #hide
 
-# The `Redistribute` records the arrivals ``u_{t,i}`` in patch ``i`` in its trace, the first entry of `moved.trace`, with one column per day:
+# The `Redistribute` records the arrivals ``u_{t,i}`` in patch ``i`` in its trace, the first entry of `moved.trace`, with one column per day.
 #
 # ```math
 # u_{t,i} = \sum_{j \ne i} K_{ij} \, \varepsilon_{t,j} \, v_{t,j}.
@@ -167,7 +175,7 @@ lines_by_patch(arrivals, :series; ylabel = "Infections moved in")
 
 # ## Sharing a total fixed elsewhere
 #
-# When the infections of each patch are given, by another model or a fit, [`Allocate`](@ref ComposableRecurrences.Allocate) splits them among the districts of the patch in proportion to the renewal of each district:
+# When the infections of each patch are given, by another model or a fit, [`Allocate`](@ref ComposableRecurrences.Allocate) splits them among the districts of the patch in proportion to the renewal of each district.
 #
 # ```math
 # v_{t,i} = \gamma_i \sum_{l} g_l \, I_{t-l,i}, \qquad
@@ -202,7 +210,7 @@ lines_by_patch(table, :district; ylabel = "Infections")
 
 # B1 and B2 have the same reproduction number, and B1 has twice the infections of B2 on every day, as in the seed.
 # A3, with the highest reproduction number of its patch and a sixth of the seed of A1, has more infections than A1 from day 26.
-# The districts of each patch sum to the total of the patch:
+# The districts of each patch sum to the total of the patch.
 
 patch_sums = [sum(by_district[zs, :]; dims = 1) for zs in districts]
 reduce(vcat, patch_sums) ≈ totals
@@ -211,7 +219,7 @@ reduce(vcat, patch_sums) ≈ totals
 #
 # A model with two routes of transmission has a coupling and a kernel for each route.
 # The example is transmission in the community during illness and at the funeral after death.
-# [`Pairwise(K => k, ...)`](@ref Pairwise) pairs the kernel of each route with its coupling:
+# [`Pairwise(K => k, ...)`](@ref Pairwise) pairs the kernel of each route with its coupling.
 #
 # ```math
 # \begin{aligned}
@@ -229,7 +237,13 @@ reduce(vcat, patch_sums) ≈ totals
 # Here ``\gamma = 0.9``, ``f_0 = 0.6``, ``f_1 = 0.4`` and ``c = 0.5``.
 # The funeral coupling links each patch with its neighbours only, so it is sparse.
 # The routes are the recurrence's kernel, so its coupling stays `I`.
-# They equal a [`Pairwise`](@ref) kernel ``A_{ij,l} = K_{ij} g_l + K^{\text{funeral}}_{ij} g^{\text{funeral}}_l``, held as two routes so the sparse coupling stays sparse.
+#
+# ::: details Why two routes and not one pairwise kernel
+#
+# The routes equal a [`Pairwise`](@ref) kernel ``A_{ij,l} = K_{ij} g_l + K^{\text{funeral}}_{ij} g^{\text{funeral}}_l``.
+# Holding them as two routes keeps the sparse coupling sparse.
+#
+# :::
 
 death = [0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.3, 0.2, 0.1, 0.1]
 funeral_days = [0.6, 0.4]
@@ -240,7 +254,7 @@ routes = Pairwise(K => gi, K_funeral => gi_funeral)
 two_routes = Recurrence(routes; modifiers)
 cases = infections(two_routes, 0.9, seed, T);
 
-# The trace does not split the pressure by route, but the infections give each route's share:
+# The trace does not split the pressure by route, but the infections give each route's share.
 #
 # ```math
 # \gamma \, K^{(r)} \sum_{l} g^{(r)}_l \, I_{t-l},

@@ -1,6 +1,7 @@
 # [Reporting triangle, case reproduction number and expected descendants](@id tutorial-three-towns-forward)
 
-This page computes three quantities indexed by the day of infection from one run of the model of [Three towns, step by step](@ref tutorial-three-towns):
+This page is for a user who wants quantities indexed by the day of infection, such as for nowcasting or for reporting the case reproduction number.
+It computes three of them from one run of the model of [Three towns, step by step](@ref tutorial-three-towns), which you should read first.
 
 - the reporting triangle, the expected reports by infection day and reporting delay, and its right-truncated form at a given day [Hohle2014](@cite);
 - the case reproduction number, the expected number of infections caused by one infection on a given day [Wallinga2004, Fraser2007](@cite);
@@ -12,7 +13,8 @@ The third is a [`Recurrence`](@ref) run backwards in time.
 
 ## Model and notation
 
-Infections ``I_{t,i}`` in town ``i`` on day ``t`` follow a renewal equation with a coupling between towns and a finite susceptible pool, and reports ``C_{t,i}`` are a delayed share of infections:
+Infections ``I_{t,i}`` in town ``i`` on day ``t`` follow a renewal equation with a coupling between towns and a finite susceptible pool.
+Reports ``C_{t,i}`` are a delayed share of infections.
 
 ```math
 \begin{aligned}
@@ -53,7 +55,8 @@ infections = run.y
 size(infections)
 ```
 
-Two helpers draw every figure: one puts the rows of a matrix in a long table, and one draws lines from such a table.
+Two helpers draw every figure.
+One puts the rows of a matrix in a long table, and one draws lines from such a table.
 
 ```@example forward
 # The rows of `x` as named series in a long table, with `days` as its times.
@@ -199,6 +202,10 @@ Z_{s,j} = 1 + \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, e_{s+l,i} \, Z_{s+l,i}
 ```
 
 The value of ``Z`` on day ``s`` depends on its own values on later days, so it is a recurrence in decreasing ``s``.
+[`reverse`](@ref Base.reverse(::Recurrence)) of a recurrence runs it.
+
+::: details Writing the descendants as a reversed recurrence
+
 With ``W_{s,i} = e_{s,i} Z_{s,i}``,
 
 ```math
@@ -208,8 +215,10 @@ Z_{s,j} = 1 + \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, W_{s+l,i},
 ```
 
 which is the form of a [`Recurrence`](@ref) with kernel ``g``, coupling ``K^\top``, gain ``e`` and add input ``e``, read at times ``s + l`` in place of ``s - l``.
-[`reverse`](@ref Base.reverse(::Recurrence)) of a recurrence is that run.
+`reverse` of a recurrence is that run.
 Its `tail`, the values after the last day, is zero by default, which is the terminal condition above.
+
+:::
 
 ```@example forward
 # Expected descendants by stratum and infection day, up to the last day.
@@ -236,7 +245,7 @@ An infection on day 75 has 1, itself.
 
 The expected number of descendants is also a sensitivity.
 With ``e`` held fixed the renewal equation is linear in an added infection ``a_{s,j}``, and ``Z_{s,j}`` is the derivative of the total number of infections with respect to ``a_{s,j}``.
-The two computations agree:
+The two computations agree.
 
 ```@example forward
 linear = Recurrence(gi; coupling = K)

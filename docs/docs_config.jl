@@ -23,6 +23,7 @@ const HEAVY_TUTORIALS = [
     "delays-and-reporting/clinical-outcomes.jl",
     "forecasting-and-fitting/forecasting.jl",
     "forecasting-and-fitting/conjugate-reproduction-number.jl",
+    "forecasting-and-fitting/particle-filter.jl",
     "transmission/reproduction-number.jl",
     "transmission/latent-processes.jl",
     "populations-and-places/spatial-strata.jl",
@@ -54,6 +55,8 @@ const TUTORIAL_STUBS = [
         "# [Forecasting by continuing a run from its state](@id tutorial-forecasting)",
     "forecasting-and-fitting/conjugate-reproduction-number.md" =>
         "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
+    "forecasting-and-fitting/particle-filter.md" =>
+        "# [Particle filtering of a renewal model with LowLevelParticleFilters.jl](@id tutorial-particle-filter)",
     "transmission/reproduction-number.md" =>
         "# [The instantaneous and effective reproduction numbers from a run](@id tutorial-reproduction-number)",
     "transmission/latent-processes.md" =>
@@ -184,11 +187,11 @@ const INDEX_REWRITES = Pair{String, String}[
     # The README's figure, relative to the site root.
     "](docs/src/assets/" => "](assets/",
     # The README's links to pages of this site, as in-site references.
-    "](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns)" =>
         "](@ref tutorial-three-towns)",
     "](https://composablerecurrences.epiaware.org/stable/tutorials/)" =>
         "](@ref getting-started)",
-    "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview)" =>
         "](@ref api-overview)",
     "](https://composablerecurrences.epiaware.org/stable/performance/)" =>
         "](@ref performance-summary)",
@@ -284,6 +287,8 @@ const TUTORIALS = Pair{String, Any}[
         "Forecasting" => "forecasting-and-fitting/forecasting.md",
         "Conjugate estimation of the reproduction number" =>
             "forecasting-and-fitting/conjugate-reproduction-number.md",
+        "Particle filtering" =>
+            "forecasting-and-fitting/particle-filter.md",
     ],
 ]
 
