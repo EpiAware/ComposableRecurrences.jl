@@ -18,7 +18,13 @@ modifier's parameters there.
 [parameter](@ref ComposableRecurrences.param) is read at the stratum and
 time, a tuple or NamedTuple of parameters entry by entry, and any other
 field is passed as it is.
-Read parameters from `θ`, not from `m`, as the derivative is taken in `θ`.
+Read parameters from `θ`, where the derivative is taken: inside the step a
+float parameter field of `m` holds no value, and arithmetic on it is an
+`ArgumentError`.
+Two kinds of modifier cannot hold that marker.
+A float field declared with a concrete type, such as `a::Float64`, reads
+as `NaN`, so a misread gives `NaN` output.
+A mutable modifier is passed as it is, and a misread there is not caught.
 The method takes `θ`, `v` and `s` untyped, allocates nothing and writes
 nothing, so the same method runs in the host loops, under
 [`ComposableRecurrences.Threaded`](@ref) and inside a device kernel.
@@ -267,6 +273,85 @@ Base.@propagate_inbounds function _add_read!(x̄, x, g, k, t)
     return nothing
 end
 
+# == The modifier a step is given ==
+
+# What a float parameter of a modifier holds inside its `step`, `init`,
+# `step_pullback` and `trace`: no value, as the value is in `θ`, where the
+# derivative is taken. Arithmetic on it is an error that says so.
+struct _InTheta <: Real end
+@noinline function _read_from_modifier()
+    throw(
+        ArgumentError(
+            "a float parameter was read from the modifier inside its step; " *
+                "read it from θ, as θ.a for a field a: the derivative is " *
+                "taken in θ"
+        )
+    )
+end
+Base.promote_rule(::Type{_InTheta}, ::Type{<:Real}) = _read_from_modifier()
+function Base.promote_rule(
+        ::Type{_InTheta}, ::Type{Dual{T, V, N}}
+    ) where {T, V, N}
+    return _read_from_modifier()
+end
+Base.AbstractFloat(::_InTheta) = _read_from_modifier()
+for f in (:+, :-, :*, :/, :^, :<, :<=)
+    @eval Base.$f(::_InTheta, ::_InTheta) = _read_from_modifier()
+end
+for f in (:+, :-, :zero, :one, :inv, :abs)
+    @eval Base.$f(::_InTheta) = _read_from_modifier()
+end
+
+# A field as a step sees it. `_nan` is for a type that cannot hold
+# `_InTheta()`.
+@inline _in_theta(x) = x
+@inline _in_theta(::Real) = _InTheta()
+@inline _in_theta(x::Integer) = x
+@inline _in_theta(x::Union{Tuple, NamedTuple}) = map(_in_theta, x)
+@inline _nan(x) = x
+@inline _nan(x::AbstractFloat) = oftype(x, NaN)
+@inline _nan(x::Union{Tuple, NamedTuple}) = map(_nan, x)
+_in_theta_type(::Type{T}) where {T} = T
+_in_theta_type(::Type{<:Real}) = _InTheta
+_in_theta_type(::Type{T}) where {T <: Integer} = T
+function _in_theta_type(::Type{T}) where {T <: Tuple}
+    return Tuple{map(_in_theta_type, fieldtypes(T))...}
+end
+function _in_theta_type(::Type{NamedTuple{K, V}}) where {K, V}
+    return NamedTuple{K, _in_theta_type(V)}
+end
+
+# The type of `M` whose fields are those of `_in_theta`: each such field's
+# type is a type parameter of `M`, replaced here. `nothing` when a field is
+# declared with a concrete type or a bound `_InTheta` does not meet.
+function _in_theta_struct(::Type{M}) where {M}
+    new = map(_in_theta_type, fieldtypes(M))
+    W = Base.typename(M).wrapper
+    body = Base.unwrap_unionall(W)
+    params = Any[M.parameters...]
+    for (declared, T) in zip(fieldtypes(body), new)
+        j = findfirst(v -> v === declared, body.parameters)
+        j === nothing || (params[j] = T)
+    end
+    N = try
+        W{params...}
+    catch
+        return nothing
+    end
+    return fieldtypes(N) == new ? N : nothing
+end
+
+# The modifier its `step`, `init`, `step_pullback` and `trace` are given.
+# A mutable modifier is passed as it is. After its helpers: a generator sees
+# only the methods defined before it.
+@generated function _in_step(m)
+    n = fieldcount(m)
+    (isstructtype(m) && !ismutabletype(m) && n > 0) || return :m
+    N = _in_theta_struct(m)
+    f, T = N === nothing ? (:_nan, m) : (:_in_theta, N)
+    return Expr(:new, T, (:($f(getfield(m, $i))) for i in 1:n)...)
+end
+
 # == The step and its pullback on scalars ==
 
 # A step returns the pair `(v′, s′)`; any other result is said at the call.
@@ -286,10 +371,10 @@ end
 # type on either arm.
 @inline _pure_step(m, θ, v, s) = _pure_step(Val(isstateless(m)), m, θ, v, s)
 @inline function _pure_step(::Val{false}, m, θ, v, s)
-    return _step_pair(m, @inline step(m, θ, v, s))
+    return _step_pair(m, @inline step(_in_step(m), θ, v, s))
 end
 @inline function _pure_step(::Val{true}, m, θ, v, s)
-    v′, _ = _step_pair(m, @inline step(m, θ, v, nothing))
+    v′, _ = _step_pair(m, @inline step(_in_step(m), θ, v, nothing))
     return v′, s
 end
 
@@ -306,15 +391,18 @@ end
     return v̄0, s̄, θ̄
 end
 @inline function _pure_grads(m, θ, v, s, v̄, s̄, active::Val)
-    _has_step_pullback(m) && return @inline step_pullback(m, θ, v, s, v̄, s̄)
+    _has_step_pullback(m) &&
+        return @inline step_pullback(_in_step(m), θ, v, s, v̄, s̄)
     return _local_grads(m, θ, v, s, v̄, s̄, active)
 end
 @inline function _local_grads(m, θ, v, s, v̄, s̄, ::Val{true})
-    f = @inline z -> @inline step(m, z[3], z[1], z[2])
+    ms = _in_step(m)
+    f = @inline z -> @inline step(ms, z[3], z[1], z[2])
     return _dual_back(f, (v, s, θ), (v̄, s̄))
 end
 @inline function _local_grads(m, θ, v, s, v̄, s̄, ::Val{false})
-    f = @inline z -> @inline step(m, θ, z[1], z[2])
+    ms = _in_step(m)
+    f = @inline z -> @inline step(ms, θ, z[1], z[2])
     v̄0, s̄0 = _dual_back(f, (v, s), (v̄, s̄))
     return v̄0, s̄0, (;)
 end
@@ -359,7 +447,8 @@ function _init_states!(::Nothing, m, s, history, t0)
     return nothing
 end
 function _init_body!(k, s, m, history, t0)
-    @inbounds s[k] = init(m, _theta(m, k, t0), _history_row(history, k))
+    θ = @inbounds _theta(m, k, t0)
+    @inbounds s[k] = init(_in_step(m), θ, _history_row(history, k))
     return nothing
 end
 function _init_states!(::Val{B}, m, s, history, t0) where {B}
@@ -371,7 +460,8 @@ function _init_states!(::Val{B}, m, s, history, t0) where {B}
 end
 function _init_group_body!(g, s, m, history, ::Val{B}, G, t0) where {B}
     nv, ns = B
-    x = init(m, _theta(m, g, t0), _history_rows(history, Val(nv), G, g))
+    rows = _history_rows(history, Val(nv), G, g)
+    x = init(_in_step(m), _theta(m, g, t0), rows)
     _scatter!(s, _init_entries(x, Val(ns)), G, g)
     return nothing
 end

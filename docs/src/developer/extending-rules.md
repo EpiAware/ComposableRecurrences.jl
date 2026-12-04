@@ -35,7 +35,7 @@ A pure step is called at every stratum, or group, and time, in every loop of the
 
 - It allocates nothing and writes nothing, and returns the new value and state.
   The `:step` check asks that its result type is inferred from its arguments.
-- It reads its parameters from `θ`, not from the modifier's fields, as the gradient is taken in `θ`.
+- It reads its parameters from `θ`, as the gradient is taken in `θ`; a float parameter read from the modifier's fields is an `ArgumentError`.
   The `:step` check fails a step whose result changes with the modifier's fields when `θ` is held.
 - It has no time argument.
   A field read at each time is a parameter, such as [`TimeVarying`](@ref), so that it reaches `θ` read at the time.

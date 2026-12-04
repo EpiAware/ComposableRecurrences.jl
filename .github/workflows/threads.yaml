@@ -4,26 +4,23 @@ name: Threads
 # Runs the tests with four threads, so `Threaded` loops split across real
 # tasks on separate threads. The managed Test and AD workflows run on one
 # thread, where a split loop's tasks all share it.
-# On 1.11 `unit` runs the main suite without the quality checks, which the
+# On 1.12 `unit` runs the main suite without the quality checks, which the
 # Test workflow already runs; on the current release it runs only the items
 # tagged `threads`, as the Test workflow runs the rest there on one thread.
 # `ad` runs the threaded-executor gradient items (tag `executor`) on every
 # backend, and the allocation counts (tag `allocations`), which skip under
 # the coverage the managed AD workflow collects. Neither job here collects
 # coverage.
-# Both jobs run on the current release and on the compat floor (1.11),
-# which the managed Test and AD workflows do not cover. On 1.11
+# Both jobs run on the current release and on the compat floor (1.12),
+# which the managed Test and AD workflows do not cover. On 1.12
 # `ad` also runs the items tagged `compat_floor`: the registry gradients,
 # `test_adjoint` and the rule-fires check on every registry operator under
 # Enzyme reverse, and checks of the Enzyme rule, since Enzyme differs
-# between Julia versions. On 1.11 `ad` is two jobs that run side by side:
+# between Julia versions. On 1.12 `ad` is two jobs that run side by side:
 # `registry` runs the `compat_floor` items in `scenarios.jl`, and `rest`
 # runs the threaded-executor and allocation items and the other
 # `compat_floor` items. In one job they took about 65 to 90 minutes, past
 # the time limit, almost all of it in the `compat_floor` items.
-# On 1.11 `unit` drops Runic from the test environment first: JET for 1.11
-# needs a JuliaSyntax that Runic does not allow, and only the quality checks
-# use Runic.
 # The prerelease channel `pre` is dropped until a Mooncake release allows
 # Julia 1.14 (#310). To restore it, add 'pre' back to both matrices, where
 # `continue-on-error` already lets it fail.
@@ -58,9 +55,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.11', '1']
+        version: ['1.12', '1']
         include:
-          - version: '1.11'
+          - version: '1.12'
             mode: skip_quality
           - version: '1'
             mode: threads_only
@@ -72,8 +69,6 @@ jobs:
         with:
           version: ${{ matrix.version }}
       - uses: julia-actions/cache@v3
-      - if: matrix.version == '1.11'
-        run: sed -i '/^Runic = /d' test/Project.toml
       - run: julia --project=test -e 'using Pkg; Pkg.instantiate()'
       - run: julia --project=test -e 'println("threads = ", Threads.nthreads())'
       - run: julia --project=test test/runtests.jl ${{ matrix.mode }}
@@ -87,9 +82,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - version: '1.11'
+          - version: '1.12'
             part: registry
-          - version: '1.11'
+          - version: '1.12'
             part: rest
           - version: '1'
             part: ''
