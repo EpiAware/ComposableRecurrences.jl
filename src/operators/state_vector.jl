@@ -119,9 +119,12 @@ function _unflatten_history(h::AbstractMatrix, x, n)
 end
 function _unflatten_history(h::_HostHistory, x, n)
     D = size(h, ndims(h))
-    X = reshape(view(x, 1:n), D, n ÷ max(D, 1))
+    X = reshape(view(x, 1:n), D, _history_strata(h))
     return _window(_moved(X, 1:D, axes(X, 2), _STEP_ROOM), 1:D, h), true
 end
+# The strata of a history from its shape, as `x` holds none with no depth.
+_history_strata(h::AbstractVector) = 1
+_history_strata(h::AbstractMatrix) = size(h, 1)
 _unflatten_states(x, o) = ()
 function _unflatten_states(x, o, s, rest...)
     n = length(s)

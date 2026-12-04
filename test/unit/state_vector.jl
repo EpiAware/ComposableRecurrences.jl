@@ -41,3 +41,14 @@
         @test Array(vec(CR.State(on_device, xd))) == x
     end
 end
+
+@testitem "A state with no outputs keeps its strata through its vector" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    r = Recurrence(Float64[])
+    o = r(ones(2, 8); history = ones(2, 3), stop = 3, record = CR.Resume())
+    @test size(o.state.history) == (2, 0)
+    again = CR.State(o.state, vec(o.state))
+    @test size(again.history) == (2, 0)
+    @test r(ones(2, 8); state = again) == r(ones(2, 8); state = o.state)
+end
