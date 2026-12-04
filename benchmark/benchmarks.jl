@@ -48,15 +48,22 @@ using ADFixtures
 import DifferentiationInterface as DI
 
 # `BENCHMARK_TIER`: `pr`, the default when unset or empty, is small enough
-# for a pull request job; `full` times everything below, and is what
-# `ad-benchmarks.yaml` sets for the registry grid. `pr` leaves out the
+# for a pull request job; `full` times everything below. `pr` leaves out the
 # registry scenarios, the `NoAdjoint` and `loop` arms, the forward modes and
-# the convolution methods, FFT included.
-const _FULL = let tier = strip(get(ENV, "BENCHMARK_TIER", ""))
-    isempty(tier) || tier in ("pr", "full") ||
-        error("unknown BENCHMARK_TIER $tier; use pr or full")
-    tier == "full"
+# the convolution methods, FFT included. `ad` times the registry gradients
+# alone: it is the extra tier `benchmark-history.yaml` runs daily for the AD
+# comparison page.
+const _TIER = let tier = String(strip(get(ENV, "BENCHMARK_TIER", "")))
+    isempty(tier) || tier in ("pr", "full", "ad") ||
+        error("unknown BENCHMARK_TIER $tier; use pr, full or ad")
+    tier
 end
+const _FULL = _TIER == "full"
+const _AD_ONLY = _TIER == "ad"
+# `BENCHMARK_LIST_ONLY=true` is set by the history workflow when it only
+# reads the group and backend names, so each gradient gets a placeholder
+# rather than being prepared.
+const _LIST_ONLY = get(ENV, "BENCHMARK_LIST_ONLY", "") == "true"
 const _PR_BACKENDS = ("ForwardDiff", "Mooncake reverse", "Enzyme reverse")
 
 # The backends the package targets: ForwardDiff, and Enzyme and Mooncake in
@@ -96,7 +103,8 @@ const _ONLY = let only = String(strip(get(ENV, "BENCHMARK_AD_BACKEND", "")))
         error("unknown BENCHMARK_AD_BACKEND $only")
     only
 end
-_selected(name) = (isempty(_ONLY) || name == _ONLY) &&
+_selected(name) = !(_AD_ONLY && name == "primal") &&
+    (isempty(_ONLY) || name == _ONLY) &&
     (_SELECTED === nothing || name in _SELECTED)
 const BENCHMARK_BACKENDS = filter(e -> _selected(e.name), _ALL_BACKENDS)
 
@@ -107,10 +115,16 @@ const BENCHMARK_BACKENDS = filter(e -> _selected(e.name), _ALL_BACKENDS)
 const DIRECT_CALL_TAG = "direct call"
 
 let grad = BenchmarkGroup([DIRECT_CALL_TAG])
-    for entry in (_FULL ? BENCHMARK_BACKENDS : ())
+    for entry in (_FULL || _AD_ONLY ? BENCHMARK_BACKENDS : ())
         for scen in ADFixtures.scenarios()
             ADFixtures.exclusion_reason(scen.name, entry.name) === nothing ||
                 continue
+            if _LIST_ONLY
+                haskey(grad, scen.name) ||
+                    (grad[scen.name] = BenchmarkGroup())
+                grad[scen.name][entry.name] = @benchmarkable nothing
+                continue
+            end
             f = ADFixtures.direct_call(scen.f)
             prep = try
                 DI.prepare_gradient(f, entry.backend, scen.x, scen.contexts...)
@@ -152,8 +166,9 @@ end
 # to build or run is skipped with a warning.
 using ADFixtures: MatrixCases
 
-# Left out with `BENCHMARK_MATRIX=false` (see `BENCHMARK_BACKENDS` above).
-const _MATRIX = get(ENV, "BENCHMARK_MATRIX", "true") != "false"
+# Left out with `BENCHMARK_MATRIX=false` (see `BENCHMARK_BACKENDS` above)
+# and in the `ad` tier.
+const _MATRIX = get(ENV, "BENCHMARK_MATRIX", "true") != "false" && !_AD_ONLY
 # The `pr` tier times only the `rule` arm, on its three backends.
 const _MATRIX_ARMS = _FULL ? ("rule", "NoAdjoint", "loop") : ("rule",)
 const _MATRIX_BACKENDS = _FULL ? BENCHMARK_BACKENDS :
@@ -182,6 +197,13 @@ if _MATRIX
                 arm in MatrixCases.arms(c) && MatrixCases.available(c, arm) ||
                     continue
                 c.sparse && entry.name == "Enzyme reverse" && continue
+                name = arm == "rule" ? label :
+                    arm == "loop" ? "Loop $label" : "NoAdjoint $label"
+                if _LIST_ONLY
+                    haskey(grad, name) || (grad[name] = BenchmarkGroup())
+                    grad[name][entry.name] = @benchmarkable nothing
+                    continue
+                end
                 f, θ = MatrixCases.build(c, z, arm)
                 f = ADFixtures.direct_call(f)
                 prep = try
@@ -192,8 +214,6 @@ if _MATRIX
                     @warn "no gradient" label arm entry.name
                     continue
                 end
-                name = arm == "rule" ? label :
-                    arm == "loop" ? "Loop $label" : "NoAdjoint $label"
                 haskey(grad, name) || (grad[name] = BenchmarkGroup())
                 grad[name][entry.name] = @benchmarkable(
                     DI.gradient($f, $prep, $(entry.backend), $θ),
