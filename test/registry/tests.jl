@@ -20,6 +20,11 @@ const DEVICE_PLAIN = Set(
         "Convolution lag contributions of a kernel from a calendar hazard (call 2)",
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
+        # A device call runs the direct method whatever was asked, so these
+        # `FFTMethod()` scenarios keep plain AD there and say why.
+        "Convolution long kernel by the transform",
+        "Convolution wide-range series by the transform",
+        "Convolution epidemic curve by the transform",
     ]
 )
 # These refuse a device with the message given.

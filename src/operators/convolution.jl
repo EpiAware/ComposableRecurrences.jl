@@ -1032,6 +1032,20 @@ const _DeviceReadyConvolution = Convolution{
     <:_DeviceKernel, Direct,
 }
 _device_ready(::_DeviceReadyConvolution) = true
+# Names what keeps a convolution from the rule on device arrays. A device
+# call runs the direct method whatever was asked, so `FFTMethod()` there
+# takes plain AD and says so.
+function _device_whys(c::Convolution{K, M}) where {K, M}
+    out = String[]
+    M === Direct || push!(
+        out,
+        "the method, $(nameof(M))(), has no rule on device arrays: " *
+            "pass Direct(), the method a device call runs"
+    )
+    _device_ready(Convolution(c.kernel)) ||
+        push!(out, "the kernel, a $(nameof(K)), has no rule on device arrays")
+    return out
+end
 
 # Whether each output of kernel `c` is one dot of its weights with the
 # window it reads, so an output can run on its own.
@@ -1417,9 +1431,29 @@ CR.contributions(K; stop = 3)
 function contributions(
         K::AbstractArray{<:Number}; start::Integer = 1, stop = nothing
     )
+    return _table_contributions(identity, K; start, stop)
+end
+
+@doc raw"""
+The entries of the table `K` held by input time, as
+[`contributions`](@ref ComposableRecurrences.contributions)`(K; start, stop)`
+gives them, from the convolution `wrap(c)`.
+`wrap = identity` takes the rule of `c`, and `wrap = NoAdjoint` takes plain
+AD of the same convolution.
+
+# Arguments
+- `wrap`: applied to the convolution of the table, `identity` or
+  [`ComposableRecurrences.NoAdjoint`](@ref).
+- `K`: the table, `L × n` or `S × L × n` for `S` strata, lag 0 first.
+
+# Keyword Arguments
+- `start`: the first input time kept.
+- `stop`: the last time a term may be reported, or `nothing` for `n`.
+"""
+function _table_contributions(wrap, K; start::Integer = 1, stop = nothing)
     x = _table_inputs(K)
     covered = _table_covers(K, stop)
-    c = Convolution(TimeVarying(_table_kernel(covered), Primary()))
+    c = wrap(Convolution(TimeVarying(_table_kernel(covered), Primary())))
     return contributions(c, x; indexing = Primary(), start, stop)
 end
 
