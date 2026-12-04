@@ -1,11 +1,12 @@
 # [Getting started](@id getting-started)
 
+This page is for new users.
+It gives a reading order and lists the tutorials and extensions.
+
 ComposableRecurrences builds discrete-time models from two operators.
 A [`Recurrence`](@ref) computes each value of a series from its own past values, as infections arise from earlier infections.
 A [`Convolution`](@ref) computes each value from the past values of another series, as reported cases follow infections after a delay.
 The [home page](../index.md) states one model built from both and lists the related packages.
-This page is for new users.
-It gives a reading order and lists the tutorials and extensions.
 
 ## Reading order
 

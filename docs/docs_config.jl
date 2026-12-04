@@ -187,17 +187,17 @@ const INDEX_REWRITES = Pair{String, String}[
     # The README's figure, relative to the site root.
     "](docs/src/assets/" => "](assets/",
     # The README's links to pages of this site, as in-site references.
-    "](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns/)" =>
+    "](https://composablerecurrences.epiaware.org/dev/tutorials/getting-started/three-towns)" =>
         "](@ref tutorial-three-towns)",
-    "](https://composablerecurrences.epiaware.org/stable/tutorials/)" =>
+    "](https://composablerecurrences.epiaware.org/dev/tutorials/)" =>
         "](@ref getting-started)",
-    "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview/)" =>
+    "](https://composablerecurrences.epiaware.org/dev/explanation/api-overview)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/performance/)" =>
+    "](https://composablerecurrences.epiaware.org/dev/performance/)" =>
         "](@ref performance-summary)",
-    "](https://composablerecurrences.epiaware.org/stable/tutorials/#extensions-overview)" =>
+    "](https://composablerecurrences.epiaware.org/dev/tutorials/#extensions-overview)" =>
         "](@ref extensions-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/developer/)" =>
+    "](https://composablerecurrences.epiaware.org/dev/developer/)" =>
         "](@ref developer)",
     # The README's model block prints nothing on the home page.
     "reports = delay(infections; gain = 0.4, history = seed)" =>
