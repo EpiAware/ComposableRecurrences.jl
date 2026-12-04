@@ -263,6 +263,124 @@ end
     @test !step_ok(Unstable(), ([2.0], [1.0], 1))
 end
 
+@testitem "Pure step: a float read from the modifier is an error" begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+    g, R, h = [0.2, 0.3, 0.5], fill(1.1, 6), ones(3)
+    run(m; kw...) = Recurrence(g; modifiers = (m,))(R; history = h, kw...)
+    misread = r"read from the modifier"
+    # The step, the init, the pullback and the trace each get the modifier
+    # with its float parameters replaced.
+    struct StepReads{A}
+        a::A
+    end
+    CR.isstateless(::StepReads) = true
+    CR.step(m::StepReads, θ, v, s) = (m.a * v, nothing)
+    @test_throws misread run(StepReads(0.9))
+    struct KeptReads{A}
+        a::A
+    end
+    CR.init(::KeptReads, θ, history) = 0.0
+    CR.step(m::KeptReads, θ, v, s) = (m.a * v, s)
+    @test_throws misread run(KeptReads(0.9))
+    struct TupleReads{A}
+        a::A
+    end
+    CR.isstateless(::TupleReads) = true
+    CR.step(m::TupleReads, θ, v, s) = (exp(-m.a[1]) * v, nothing)
+    @test_throws misread run(TupleReads((0.9, 0.1)))
+    struct InitReads{A}
+        a::A
+    end
+    CR.init(m::InitReads, θ, history) = m.a + last(history)
+    CR.step(::InitReads, θ, v, s) = (θ.a * v + s, s)
+    @test_throws misread run(InitReads(0.9))
+    struct TraceReads{A}
+        a::A
+    end
+    CR.init(::TraceReads, θ, history) = 0
+    CR.step(::TraceReads, θ, v, s) = (θ.a * v, s)
+    CR.trace(m::TraceReads, θ, v, s, v′, s′) = (1 - m.a,)
+    @test run(TraceReads(0.9)) isa Vector{Float64}
+    @test_throws misread run(TraceReads(0.9); record = (CR.Trace(),))
+    struct BackReads{A}
+        a::A
+    end
+    CR.isstateless(::BackReads) = true
+    CR.step(::BackReads, θ, v, s) = (θ.a * v, nothing)
+    function CR.step_pullback(m::BackReads, θ, v, s, v̄′, s̄′)
+        return m.a * v̄′, nothing, (; a = v * v̄′)
+    end
+    grads = (; piece = (; a = Ref(0.0)), v = 1.0, s = nothing)
+    back() = CR._step_pullback(grads, BackReads(0.9), 2.0, nothing, 1, 1)
+    @test_throws misread back()
+    # The local-derivative route and a depletion form's draw too.
+    struct RouteReads{A}
+        a::A
+    end
+    CR.isstateless(::RouteReads) = true
+    CR.step(m::RouteReads, θ, v, s) = (m.a * v, nothing)
+    function CR.step_pullback(::RouteReads, θ, v, s, v̄′, s̄′)
+        return θ.a * v̄′, nothing, (; a = v * v̄′)
+    end
+    route = CR._local_route(Recurrence(g; modifiers = (RouteReads(0.9),)))
+    @test first(route.modifiers) isa CR._LocalRoute
+    @test_throws misread route(R; history = h)
+    struct FormReads{P}
+        p::P
+    end
+    function CR.step(m::FormReads, θ, v, s)
+        y = min(m.p * v * s / θ.N, s)
+        return y, s - y
+    end
+    @test_throws misread run(CR.Depletion(100.0, FormReads(0.5)))
+    # Each operation on the marker says so.
+    for op in (+, -, *, /, ^, <, <=)
+        @test_throws misread op(CR._InTheta(), CR._InTheta())
+    end
+    for op in (+, -, zero, one, inv, abs)
+        @test_throws misread op(CR._InTheta())
+    end
+    # A mutable modifier is passed as it is.
+    mutable struct MutableReads{A}
+        a::A
+    end
+    @test CR._in_step(MutableReads(0.9)).a === 0.9
+    # A field declared with a concrete float type cannot hold the marker,
+    # so it reads as NaN.
+    struct FixedReads
+        a::Float64
+    end
+    CR.isstateless(::FixedReads) = true
+    CR.step(m::FixedReads, θ, v, s) = (m.a * v, nothing)
+    @test all(isnan, run(FixedReads(0.9)))
+    # Fields that are not floats are those of the modifier, and the
+    # replaced copy costs nothing.
+    struct StepKeeps end
+    CR.isstateless(::StepKeeps) = true
+    CR.step(::StepKeeps, θ, v, s) = (v, nothing)
+    struct Mixed{A, F}
+        a::A
+        flag::Bool
+        n::Int
+        f::F
+    end
+    CR.isstateless(::Mixed) = true
+    function CR.step(m::Mixed, θ, v, s)
+        return (m.flag ? m.n * m.f(θ.a * v) : v, nothing)
+    end
+    twice = Mixed(0.9, true, 1, v -> 2sqrt(v))
+    @test run(Mixed(0.9, true, 2, sqrt)) ≈ run(twice)
+    @test run(Mixed(0.9, false, 2, sqrt)) == run(StepKeeps())
+    m = Mixed(0.9, true, 2, sqrt)
+    seen = @inferred CR._in_step(m)
+    @test seen.a isa CR._InTheta
+    @test (seen.flag, seen.n, seen.f) === (true, 2, sqrt)
+    allocated(m) = @allocated CR._in_step(m)
+    allocated(m) # compiles it first
+    @test allocated(m) == 0
+end
+
 @testitem "Pure step: ties take the branch of the values" setup = [AdjointCheck] begin
     using ComposableRecurrences
     # At `v == θ.c` the step takes the second branch, and so does its

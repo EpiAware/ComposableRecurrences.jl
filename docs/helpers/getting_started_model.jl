@@ -1,9 +1,11 @@
 # The three-town model of Getting started, for other docs pages.
-# `docs/src/getting-started/three-towns.md` is the source: this file evaluates
-# its assignments to the names below, so the definitions live in one place.
+# `docs/src/tutorials/getting-started/three-towns.md` is the source: this
+# file evaluates its assignments to the names below, so the definitions live
+# in one place.
 # A page includes this file in its `@setup` block.
 let page = joinpath(
-        dirname(@__DIR__), "src", "getting-started", "three-towns.md"
+        dirname(@__DIR__), "src", "tutorials", "getting-started",
+        "three-towns.md"
     ),
         names = ("gi", "T", "towns", "pop", "dist", "gravity", "K", "seed", "R")
     for line in eachline(page)

@@ -29,7 +29,7 @@ end
 
 # A draw from pool `s` of population `N`: the form's pure step.
 @inline function _draw(form, v, s, N)
-    return @inline step(form, _form_theta(form, N), v, s)
+    return @inline step(_in_step(form), _form_theta(form, N), v, s)
 end
 _form_adjoint(form) = _step_rule(form)
 # The cotangents `(v̄, s̄, N̄)` of a draw, with the form's own parameters'
@@ -175,7 +175,7 @@ function _init_pass!(
     xd = ntuple(i -> D(convert(T, xs[i]), _unit(T, i - o, Val(W))), Val(Q))
     θd = Q == 0 ? θ : first(_unflat(θ, xd))
     hd = _seeded_rows(h̄, D, rows, Q - o, L)
-    y = _init_value(m, init(m, θd, _only_row(m, hd)))
+    y = _init_value(m, init(_in_step(m), θd, _only_row(m, hd)))
     _has_partials(y, G) || return ḡ, false
     ḡ′ = _init_grads(ḡ, y, s̄, o, Val(W), G)
     h̄ === nothing && return ḡ′, true
@@ -379,6 +379,7 @@ end
 @inline function trace(w::_LocalRoute, θ, v, s, v′, s′)
     return @inline trace(w.m, θ, v, s, v′, s′)
 end
+_in_step(w::_LocalRoute) = _LocalRoute(_in_step(w.m))
 _has_init(w::_LocalRoute) = _has_init(w.m)
 _has_trace(w::_LocalRoute) = _has_trace(w.m)
 _no_method(w::_LocalRoute, f::Symbol) = _no_method(w.m, f)

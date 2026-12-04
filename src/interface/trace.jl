@@ -206,7 +206,7 @@ trace(::_NoModifier, θ, v, s, v′, s′) = ()
 # its fields has its own methods.
 Base.@propagate_inbounds function _unit_trace(m, v, s, v′, s′, t, k)
     _has_trace(m) || _no_method(m, :trace)
-    return @inline trace(m, _theta(m, k, t), v, s, v′, s′)
+    return @inline trace(_in_step(m), _theta(m, k, t), v, s, v′, s′)
 end
 
 # The cotangents `(v̄, s̄, v̄′, s̄′)` the trace's cotangent `r̄`, a tuple, adds
@@ -223,11 +223,13 @@ Base.@propagate_inbounds function _unit_trace_back(
     return v̄, s̄, v̄′, s̄′
 end
 @inline function _trace_grads(m, θ, v, s, v′, s′, r̄, ::Val{true})
-    f = @inline z -> @inline trace(m, z[5], z[1], z[2], z[3], z[4])
+    ms = _in_step(m)
+    f = @inline z -> @inline trace(ms, z[5], z[1], z[2], z[3], z[4])
     return _dual_back(f, (v, s, v′, s′, θ), r̄)
 end
 @inline function _trace_grads(m, θ, v, s, v′, s′, r̄, ::Val{false})
-    f = @inline z -> @inline trace(m, θ, z[1], z[2], z[3], z[4])
+    ms = _in_step(m)
+    f = @inline z -> @inline trace(ms, θ, z[1], z[2], z[3], z[4])
     v̄, s̄, v̄′, s̄′ = _dual_back(f, (v, s, v′, s′), r̄)
     return v̄, s̄, v̄′, s̄′, (;)
 end
