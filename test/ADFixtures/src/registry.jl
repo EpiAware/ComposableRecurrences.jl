@@ -694,11 +694,13 @@ end
 # An observed table cut at a report day (`table_cut`), for strata and for
 # one series. The table's method takes no operator, so `w` wraps the
 # convolution it builds; with `w = identity` this is `contributions(K; stop)`.
+# Each call passes `w` itself: a closure that captured the `NoAdjoint` type
+# would hold it as a `UnionAll` field, which Julia 1.13 does not infer through.
 function _table_cut(w, θ)
     K = exp.(reshape(θ, S, L, T))
-    cut(K) = ComposableRecurrences._table_contributions(w, K; stop = T - 2)
-    Y = cut(K)
-    Y1 = cut(K[1, :, :])
+    cut = ComposableRecurrences._table_contributions
+    Y = cut(w, K; stop = T - 2)
+    Y1 = cut(w, K[1, :, :]; stop = T - 2)
     return sum(WTI .* Y) + sum(WTI[1, :, :] .* Y1)
 end
 
