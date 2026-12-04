@@ -166,7 +166,8 @@ end
 
 @testitem "A rule's forward pass on a buffer held strata × time returns the plain run's state" setup = [SelectCases] begin
     # A fixed kernel of few lags over strata, with no modifiers, keeps its
-    # cache's buffer strata × time, and the state reads that buffer.
+    # cache's buffer strata × time; the state moves out of it, so it has the
+    # plain run's type, as an AD rule must return.
     r = Recurrence([0.5, 0.3])
     h = H[:, 2:3]
     (_, shared), cache = CR._run_forward(
@@ -175,6 +176,7 @@ end
     @test cache.major
     plain = r(R; history = h, stop = 2, record = Resume()).state
     @test shared.history == plain.history
+    @test typeof(shared) == typeof(plain)
     @test shared.t == plain.t
     kept = copy(cache.H)
     @test CR.advance!(r, shared, R).y == r(R; history = h, stop = 3)[:, 3:3]

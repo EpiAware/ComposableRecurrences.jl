@@ -1370,6 +1370,14 @@ function _state_history(
     size(P, 2) <= 2 * D + _SLACK && return view(P, axes(P, 1), rows)
     return view(P[axes(P, 1), rows], axes(P, 1), 1:D)
 end
+# On floats only a cached run holds its buffer strata × time
+# (`_strata_major`), so its state moves to a time × strata buffer of its
+# own and has the type of the plain run's state, which an AD rule returns.
+function _state_history(
+        H::Transpose{Tp, Matrix{Tp}}, rows, h::AbstractMatrix
+    ) where {Tp <: _IEEEFloat}
+    return _window(_moved(H, rows, axes(H, 2), 0), 1:length(rows), h)
+end
 # The buffer of a long run is not kept alive by the state: past twice its
 # history and `_SLACK` rows, the last rows move to a buffer of their own.
 function _trimmed(H::Matrix, rows)
