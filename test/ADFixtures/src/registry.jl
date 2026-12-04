@@ -3712,6 +3712,7 @@ const REACTANT_BROKEN_REVERSE = Dict(
         "Recurrence capacity, beds with overflow",
         "Recurrence capacity, weekly budget with a queue",
         "Recurrence trace of a weekly budget with a queue",
+        "Recurrence with a value for each stratum as its history",
     ],
 )
 
