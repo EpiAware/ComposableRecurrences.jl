@@ -30,7 +30,18 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  # The extra tiers (`benchmark_history_tiers`) run once a day.
+  schedule:
+    - cron: '23 2 * * *'
   workflow_dispatch:
+    inputs:
+      tier:
+        description: >-
+          An extra tier to time instead of the default one.
+          Leave empty to time the default tier.
+        required: false
+        default: ''
+        type: string
 
 # `contents: write` lets JamesIves/github-pages-deploy-action push the
 # generated plots to the `benchmarks` branch.
@@ -55,7 +66,7 @@ env:
   BENCHMARK_JULIA_VERSION: '1'
   JULIA_NUM_THREADS: '1'
   BENCHMARK_HISTORY_TAGS: 5
-  BENCHMARK_HISTORY_TIERS: default
+  BENCHMARK_HISTORY_TIERS: default,ad
   BENCHMARK_SPLIT: groups
   # Part of every cache key. Bump it to discard all cached results.
   BENCHMARK_CACHE_EPOCH: 1

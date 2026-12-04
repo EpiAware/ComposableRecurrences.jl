@@ -108,9 +108,8 @@ module PerformancePage
     # The history workflow names the revision it ran for in
     # `history/README.md` and publishes that revision's results as
     # `history/results/results_<package>@<revision>.json`, which only it
-    # writes. `latest.json` beside it is also replaced by
-    # `ad-benchmarks.yaml` with the AD gradients alone, so it is read only
-    # when the revision's own file is missing.
+    # writes. `latest.json` beside it is read only when the revision's own
+    # file is missing.
     function tracked()
         readme = something(published("history/README.md"), "")
         m = match(r"Revisions:.*?([0-9a-f]{40})\s*$"m, readme)
