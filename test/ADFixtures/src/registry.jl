@@ -2684,6 +2684,12 @@ const _PROBES = Dict{Symbol, Function}(
             1.0, ComposableRecurrences.Hazard(), ComposableRecurrences.Floor()
         )
     ),
+    # A history of one value for each stratum, `PerStratum(x)`.
+    :strata_history => () -> _accepts(
+        () -> Recurrence([0.5])(
+            ones(2, 2); history = PerStratum([1.0, 2.0])
+        )
+    ),
     # An `Allocate` group with no strata.
     :allocate_empty_group => () -> _accepts(
         () -> ComposableRecurrences.Allocate([1:1, 2:1], PerStratum([1.0, 1.0]))
@@ -2770,6 +2776,10 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:table_lag_map,),
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
+    "Recurrence with a value for each stratum as its history" =>
+        (:strata_history,),
+    "Convolution with a value for each stratum as its history" =>
+        (:strata_history,),
     "Recurrence grouped totals with imports and a spill (Allocate)" =>
         (:_AllocateImports,),
     "Recurrence grouped totals with time-varying imports (Allocate)" =>
