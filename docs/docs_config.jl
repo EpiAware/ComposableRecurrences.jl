@@ -334,3 +334,9 @@ const DEVELOPMENT_EXTEND_PAGE = "Extending" => [
     "Testing and benchmarking" => "developer/testing.md",
     "Case study: a backend model" => "tutorials/backend-case-study.md",
 ]
+
+# The managed developer pages this package writes itself, by file name under
+# `docs/src/developer/`. A listed page is seeded once if missing and then
+# never re-rendered. Both pages carry this package's own workflow, checks
+# and release steps.
+const DEVELOPMENT_OWNED_PAGES = ["contributing.md", "release-process.md"]
