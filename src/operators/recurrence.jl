@@ -140,7 +140,11 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
     end
 end
 
-function Recurrence(
+# Inlined, so that a loss which builds a recurrence from its constant data
+# never returns the operator from a call. Coverage counters stop the
+# compiler inlining it by itself, and Enzyme's static activity analysis then
+# rejects the constant kernel in the returned operator.
+@inline function Recurrence(
         kernel; coupling = I, modifiers = (), lags = nothing, width = 1
     )
     lags === nothing || return Recurrence(
