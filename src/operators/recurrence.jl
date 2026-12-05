@@ -142,8 +142,8 @@ end
 
 # Inlined, so that a loss which builds a recurrence from its constant data
 # never returns the operator from a call. Coverage counters stop the
-# compiler inlining it by itself, and Enzyme's static activity analysis then
-# rejects the constant kernel in the returned operator.
+# compiler inlining it by itself, and a reverse AD backend's static activity
+# analysis then rejects the constant kernel in the returned operator.
 @inline function Recurrence(
         kernel; coupling = I, modifiers = (), lags = nothing, width = 1
     )
