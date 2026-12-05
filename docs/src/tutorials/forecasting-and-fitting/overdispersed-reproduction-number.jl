@@ -205,7 +205,7 @@ plot_posterior(fits, truth)
 
 # The line is the posterior mean, the band the central 95% interval and the dashed line the simulating ``R_t``.
 # The two posteriors have nearly the same mean.
-# The gamma band is about half as wide, and it misses the simulating value in some weeks.
+# The gamma band is narrower, by about half while ``R_t`` is 1.6, and it misses the simulating value in three of the first four weeks.
 # The beta prime band allows for the extra variation in the counts.
 #
 # ## [An interval for unknown dispersion](@id overdispersion-quasi-poisson)
@@ -326,6 +326,7 @@ draw(
     axis = (
         xlabel = "Shape κ (smaller is more overdispersed)",
         ylabel = "Coverage of the 95% interval", xscale = log10,
+        xticks = (shapes, ["0.25", "0.5", "1", "2", "5", "20"]),
     ),
     figure = (size = (640, 320),)
 )
