@@ -602,13 +602,15 @@ function _eigen_jacobian(
     M = _primal_matrix(lin, gain, at, ρ, L, S)
     Dv = _fixed(_lagged(lin, gain, at, v, ρ, L))
     # Filled block by block in an array like `M`, so that it takes the
-    # number type of the entries, tracked or not.
+    # number type of the entries, tracked or not. The last row is a view
+    # with two ranges: Reactant cannot write a traced row through a view
+    # indexed by an integer.
     T = promote_type(eltype(M), eltype(Dv))
     J = similar(M, T, S + 1, S + 1)
     view(J, 1:S, 1:S) .= M - I
     view(J, 1:S, S + 1) .= .-Dv
-    view(J, S + 1, 1:S) .= one(T)
-    view(J, S + 1, (S + 1):(S + 1)) .= zero(T)
+    view(J, (S + 1):(S + 1), 1:S) .= one(T)
+    view(J, (S + 1):(S + 1), (S + 1):(S + 1)) .= zero(T)
     return ρ, v, _inverse(J)
 end
 
