@@ -88,6 +88,9 @@ jobs:
     timeout-minutes: 300
     env:
       REACTANT_BACKENDS: cpu
+      # Coverage slows compilation: the wide coupled reverse case at T = 400
+      # compiles in about 290 s without it and passes 600 s with it.
+      REACTANT_TIMEOUT: 1800
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
