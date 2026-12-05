@@ -1,6 +1,7 @@
 module ComposableRecurrencesReactantExt
 
-using ComposableRecurrences: ComposableRecurrences, Executor, Parallel, PerStratum, Primary,
+using ComposableRecurrences: ComposableRecurrences, Depletion, Executor, Parallel,
+    PerStratum, Primary, Recurrence,
     Secondary, Serial, TimeVarying, _BoundRecent, _CPUArray, _OldestFirstPiecewise, _Piecewise,
     _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
     _seg_weights, _steps!, _weight
@@ -16,12 +17,17 @@ using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatri
 # loop is written out, one block a stratum, whose forward pass runs faster
 # on the CPU than a kernel launch each step. The threshold is
 # `TRACED_MIN_STRATA`. Without KernelAbstractions loaded every strata loop
-# is written out.
+# is written out. With `kernels_only` a loop that would be written out
+# throws instead (see `_kernels_only` below).
 struct Traced <: Executor
     min_strata::Int
+    kernels_only::Bool
 end
-function Traced(; min_strata::Integer = ComposableRecurrences.TRACED_MIN_STRATA[])
-    return Traced(Int(min_strata))
+function Traced(;
+        min_strata::Integer = ComposableRecurrences.TRACED_MIN_STRATA[],
+        kernels_only::Bool = false
+    )
+    return Traced(Int(min_strata), kernels_only)
 end
 
 # Reactant compiles a KernelAbstractions kernel through CUDA.jl, on every
@@ -61,6 +67,7 @@ ComposableRecurrences._kernel_arg(::Traced) = Serial()
             @debug "traced loop written out" body n exception = e
         end
     end
+    ex.kernels_only && n > 0 && _written_out_gradient(backend)
     for k in 1:n
         @inline body(k, args...)
     end
@@ -514,8 +521,44 @@ function ComposableRecurrences._run(
         ::Type{Tp}, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val;
         kwargs...
     ) where {Tp <: TracedRNumber}
+    ex = _kernels_only(r) ? Traced(; min_strata = 1, kernels_only = true) :
+        Traced()
     return @allowscalar ComposableRecurrences._run(
-        Tp, Traced(), r, gain, add, h, s0, τ0, L, D, S, T, cache; kwargs...
+        Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache; kwargs...
+    )
+end
+
+# Under Reactant's AD, a recurrence with a kernel per stratum and a
+# `Depletion` among its modifiers gets a wrong gradient, or one that does
+# not compile, when its strata loops are written out one block a stratum;
+# run as kernels, they give the right one (#983). Such a call runs every
+# strata loop as a kernel, and a loop that cannot run as one throws rather
+# than give a wrong gradient. The primal call is right either way, so it
+# keeps the usual executor.
+function _kernels_only(r)
+    return Reactant.Enzyme.within_autodiff() && _per_stratum_depletion(r)
+end
+_per_stratum_depletion(r) = false
+function _per_stratum_depletion(r::Recurrence)
+    return r.kernel isa PerStratum && _any_depletion(r.modifiers)
+end
+_any_depletion(::Tuple{}) = false
+function _any_depletion(ms::Tuple)
+    return first(ms) isa Depletion || _any_depletion(Base.tail(ms))
+end
+@noinline function _written_out_gradient(backend)
+    why = backend === nothing ?
+        "load `KernelAbstractions` and `CUDA` with " *
+        "`using KernelAbstractions, CUDA`, so its strata loops run as kernels" :
+        "this loop could not run as a kernel"
+    throw(
+        ArgumentError(
+            "Reactant's AD gives a wrong gradient for a Recurrence with a " *
+                "kernel per stratum (PerStratum) and a Depletion modifier " *
+                "when its strata loops are written out: $why. A kernel " *
+                "shared by the strata, or a gradient taken outside " *
+                "Reactant, does not need them"
+        )
     )
 end
 

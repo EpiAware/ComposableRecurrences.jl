@@ -3722,19 +3722,13 @@ const REACTANT_BROKEN_FORWARD = Dict(
 )
 
 # The scenarios whose traced call compiles and is right under Reactant while
-# its gradient is wrong or does not compile, by cause. Each is a recurrence
-# with a capacity, and each gradient is right with ReactantCore 0.1.26.
+# its gradient does not compile, by cause. The capacity scenarios, a kernel
+# per stratum with a depletion, take the right gradient by running their
+# strata loops as kernels under Reactant's AD (#983).
 const REACTANT_BROKEN_REVERSE = Dict(
-    # The gradient compiles and runs, and its values are wrong.
-    "the gradient is wrong, with no error" => [
-        "Recurrence capacity, dropped overflow after a truncated draw",
-    ],
     # Reactant's optimisation passes turn the gradient's program into one
     # that does not verify: a product of arrays of two shapes.
     "an optimisation pass gives an invalid program for the gradient" => [
-        "Recurrence capacity, beds with overflow",
-        "Recurrence capacity, weekly budget with a queue",
-        "Recurrence trace of a weekly budget with a queue",
         "Recurrence with a value for each stratum as its history",
     ],
 )
