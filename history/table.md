@@ -1,67 +1,67 @@
-|                                                                                    | v0.1.0            | 687c75aaa99a53...  | v0.1.0 / 687c75aaa99a53... |
+|                                                                                    | v0.1.0            | f9e33274da4f9a...  | v0.1.0 / f9e33274da4f9a... |
 |:-----------------------------------------------------------------------------------|:-----------------:|:------------------:|:--------------------------:|
-| Convolution body/BLAS axpy per lag                                                 | 0.707 ± 0.0056 μs | 0.692 ± 0.0062 μs  | 1.02 ± 0.012               |
-| Convolution body/native axpy per lag                                               | 0.419 ± 0.0074 μs | 0.414 ± 0.0059 μs  | 1.01 ± 0.023               |
-| Convolution body/package                                                           | 0.707 ± 0.006 μs  | 0.319 ± 0.0073 μs  | 2.22 ± 0.054               |
-| AD gradients/Matrix bvd_renewal_call T200_L20_S1/Mooncake reverse                  |                   | 20 ± 0.7 μs        |                            |
-| Evaluation/Matrix delay_fixed T200_L20_S1                                          |                   | 1.06 ± 0.29 μs     |                            |
-| AD gradients/Matrix bvd_patches_call T200_L20_S1/ForwardDiff                       |                   | 1.22 ± 0.65 ms     |                            |
-| AD gradients/Matrix tv_piecewise_primary_k5 T200_L20_S1/Mooncake reverse           |                   | 21.8 ± 9.8 μs      |                            |
-| AD gradients/Matrix delay_fixed T200_L20_S1/ForwardDiff                            |                   | 0.269 ± 0.023 ms   |                            |
-| AD gradients/Matrix conv_fixed T200_L20_S1/ForwardDiff                             |                   | 0.25 ± 0.03 ms     |                            |
-| AD gradients/Matrix delay_fixed T200_L20_S1/Mooncake reverse                       |                   | 7.06 ± 4.7 μs      |                            |
-| AD gradients/Matrix random_walk T30_L1_S1/ForwardDiff                              |                   | 5.59 ± 4 μs        |                            |
-| AD gradients/Matrix overview T200_L20_S3/ForwardDiff                               |                   | 2.99 ± 0.6 ms      |                            |
-| AD gradients/Matrix bvd_patch T200_L20_S5/Mooncake reverse                         |                   | 0.104 ± 0.0049 ms  |                            |
-| AD gradients/Matrix tv_piecewise_secondary_k5 T200_L20_S1/Mooncake reverse         |                   | 20.1 ± 9.5 μs      |                            |
-| AD gradients/Matrix random_walk T30_L1_S1/Enzyme reverse                           |                   | 0.241 ± 0.1 μs     |                            |
-| AD gradients/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1/Enzyme reverse   |                   | 19 ± 11 μs         |                            |
-| AD gradients/Matrix bvd_patches_call T200_L20_S1/Mooncake reverse                  |                   | 0.047 ± 0.0021 ms  |                            |
-| AD gradients/Matrix bvd_renewal_call T200_L20_S1/Enzyme reverse                    |                   | 21.4 ± 1.1 μs      |                            |
-| AD gradients/Matrix renewal T200_L20_S1/Mooncake reverse                           |                   | 11.5 ± 3.6 μs      |                            |
-| AD gradients/Matrix bvd_patches_call T200_L20_S5/Enzyme reverse                    |                   | 0.14 ± 0.0097 ms   |                            |
-| Evaluation/Matrix bvd_patches_call T200_L20_S5                                     |                   | 0.0472 ± 0.0023 ms |                            |
-| AD gradients/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1/ForwardDiff        |                   | 0.513 ± 0.045 ms   |                            |
-| AD gradients/Matrix tv_piecewise_primary_k5 T200_L20_S1/ForwardDiff                |                   | 0.46 ± 0.046 ms    |                            |
-| Evaluation/Matrix strata_mixing T200_L20_S5                                        |                   | 24.3 ± 1.5 μs      |                            |
-| AD gradients/Matrix conv_fixed T200_L20_S1/Enzyme reverse                          |                   | 8.93 ± 6.5 μs      |                            |
-| Evaluation/Matrix overview T200_L20_S3                                             |                   | 16 ± 6.7 μs        |                            |
-| Evaluation/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1                      |                   | 5.5 ± 1.4 μs       |                            |
-| AD gradients/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1/ForwardDiff      |                   | 0.526 ± 0.034 ms   |                            |
-| AD gradients/Matrix bvd_patch T200_L20_S5/Enzyme reverse                           |                   | 0.11 ± 0.012 ms    |                            |
-| Evaluation/Matrix conv_fixed T200_L20_S1                                           |                   | 2.17 ± 1.5 μs      |                            |
-| Evaluation/Matrix tv_piecewise_secondary_k5 T200_L20_S1                            |                   | 2.42 ± 2.5 μs      |                            |
-| AD gradients/Matrix strata_mixing T200_L20_S5/Enzyme reverse                       |                   | 0.0815 ± 0.0045 ms |                            |
-| AD gradients/Matrix tv_piecewise_secondary_k5 T200_L20_S1/ForwardDiff              |                   | 0.451 ± 0.056 ms   |                            |
-| AD gradients/Matrix bvd_patch T200_L20_S5/ForwardDiff                              |                   | 11 ± 0.12 ms       |                            |
-| AD gradients/Matrix tv_piecewise_primary_k5 T200_L20_S1/Enzyme reverse             |                   | 18.6 ± 11 μs       |                            |
-| AD gradients/Matrix conv_fixed T200_L20_S1/Mooncake reverse                        |                   | 9.4 ± 5 μs         |                            |
-| AD gradients/Matrix bvd_renewal_call T200_L20_S1/ForwardDiff                       |                   | 0.493 ± 0.042 ms   |                            |
-| AD gradients/Matrix overview T200_L20_S3/Enzyme reverse                            |                   | 0.0479 ± 0.0058 ms |                            |
-| Evaluation/Matrix bvd_patch T200_L20_S5                                            |                   | 0.0358 ± 0.0022 ms |                            |
-| AD gradients/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1/Enzyme reverse     |                   | 27.4 ± 11 μs       |                            |
-| AD gradients/Matrix overview T200_L20_S3/Mooncake reverse                          |                   | 0.0485 ± 0.003 ms  |                            |
-| AD gradients/Matrix renewal T200_L20_S1/Enzyme reverse                             |                   | 9.54 ± 0.53 μs     |                            |
-| AD gradients/Matrix renewal T200_L20_S1/ForwardDiff                                |                   | 0.321 ± 0.026 ms   |                            |
-| AD gradients/Matrix strata_mixing T200_L20_S5/ForwardDiff                          |                   | 10.4 ± 0.14 ms     |                            |
-| Evaluation/Matrix bvd_patches_call T200_L20_S1                                     |                   | 16.7 ± 4.3 μs      |                            |
-| AD gradients/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1/Mooncake reverse   |                   | 27.8 ± 9.4 μs      |                            |
-| Evaluation/Matrix random_walk T30_L1_S1                                            |                   | 0.08 ± 0.02 μs     |                            |
-| AD gradients/Matrix bvd_patches_call T200_L20_S5/ForwardDiff                       |                   | 0.0341 ± 0.00048 s |                            |
-| AD gradients/Matrix bvd_patches_call T200_L20_S1/Enzyme reverse                    |                   | 0.0518 ± 0.0017 ms |                            |
-| Evaluation/Matrix bvd_renewal_call T200_L20_S1                                     |                   | 7.51 ± 0.3 μs      |                            |
-| Evaluation/Matrix renewal T200_L20_S1                                              |                   | 3.2 ± 1.7 μs       |                            |
-| AD gradients/Matrix strata_mixing T200_L20_S5/Mooncake reverse                     |                   | 0.0833 ± 0.0024 ms |                            |
-| Evaluation/Matrix tv_piecewise_primary_k5 T200_L20_S1                              |                   | 2.79 ± 2.8 μs      |                            |
-| Evaluation/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1                    |                   | 3.97 ± 2.9 μs      |                            |
-| AD gradients/Matrix delay_fixed T200_L20_S1/Enzyme reverse                         |                   | 4.52 ± 6.3 μs      |                            |
-| AD gradients/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1/Mooncake reverse |                   | 25.2 ± 9.9 μs      |                            |
-| AD gradients/Matrix random_walk T30_L1_S1/Mooncake reverse                         |                   | 0.911 ± 0.21 μs    |                            |
-| AD gradients/Matrix bvd_patches_call T200_L20_S5/Mooncake reverse                  |                   | 0.132 ± 0.0062 ms  |                            |
-| AD gradients/Matrix tv_piecewise_secondary_k5 T200_L20_S1/Enzyme reverse           |                   | 13.8 ± 10 μs       |                            |
-| time_to_load                                                                       | 0.242 ± 0.0019 s  | 0.397 ± 0.0037 s   | 0.608 ± 0.0074             |
+| Convolution body/BLAS axpy per lag                                                 | 0.784 ± 0.0084 μs | 0.782 ± 0.01 μs    | 1 ± 0.017                  |
+| Convolution body/native axpy per lag                                               | 0.496 ± 0.0047 μs | 0.501 ± 0.0065 μs  | 0.991 ± 0.016              |
+| Convolution body/package                                                           | 0.783 ± 0.0098 μs | 0.353 ± 0.0043 μs  | 2.22 ± 0.039               |
+| AD gradients/Matrix bvd_renewal_call T200_L20_S1/Mooncake reverse                  |                   | 19.9 ± 0.67 μs     |                            |
+| Evaluation/Matrix delay_fixed T200_L20_S1                                          |                   | 1.02 ± 0.31 μs     |                            |
+| AD gradients/Matrix bvd_patches_call T200_L20_S1/ForwardDiff                       |                   | 1.54 ± 0.7 ms      |                            |
+| AD gradients/Matrix tv_piecewise_primary_k5 T200_L20_S1/Mooncake reverse           |                   | 18.6 ± 7.6 μs      |                            |
+| AD gradients/Matrix delay_fixed T200_L20_S1/ForwardDiff                            |                   | 0.311 ± 0.05 ms    |                            |
+| AD gradients/Matrix conv_fixed T200_L20_S1/ForwardDiff                             |                   | 0.294 ± 0.049 ms   |                            |
+| AD gradients/Matrix delay_fixed T200_L20_S1/Mooncake reverse                       |                   | 9.25 ± 3.7 μs      |                            |
+| AD gradients/Matrix random_walk T30_L1_S1/ForwardDiff                              |                   | 6.84 ± 4 μs        |                            |
+| AD gradients/Matrix overview T200_L20_S3/ForwardDiff                               |                   | 3.13 ± 0.56 ms     |                            |
+| AD gradients/Matrix bvd_patch T200_L20_S5/Mooncake reverse                         |                   | 0.102 ± 0.0073 ms  |                            |
+| AD gradients/Matrix tv_piecewise_secondary_k5 T200_L20_S1/Mooncake reverse         |                   | 18.2 ± 7.6 μs      |                            |
+| AD gradients/Matrix random_walk T30_L1_S1/Enzyme reverse                           |                   | 0.296 ± 0.16 μs    |                            |
+| AD gradients/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1/Enzyme reverse   |                   | 17.8 ± 5.3 μs      |                            |
+| AD gradients/Matrix bvd_patches_call T200_L20_S1/Mooncake reverse                  |                   | 0.0452 ± 0.0024 ms |                            |
+| AD gradients/Matrix bvd_renewal_call T200_L20_S1/Enzyme reverse                    |                   | 15.4 ± 1.3 μs      |                            |
+| AD gradients/Matrix renewal T200_L20_S1/Mooncake reverse                           |                   | 11.6 ± 3.7 μs      |                            |
+| AD gradients/Matrix bvd_patches_call T200_L20_S5/Enzyme reverse                    |                   | 0.091 ± 0.017 ms   |                            |
+| Evaluation/Matrix bvd_patches_call T200_L20_S5                                     |                   | 0.0581 ± 0.0018 ms |                            |
+| AD gradients/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1/ForwardDiff        |                   | 0.592 ± 0.18 ms    |                            |
+| AD gradients/Matrix tv_piecewise_primary_k5 T200_L20_S1/ForwardDiff                |                   | 0.519 ± 0.17 ms    |                            |
+| Evaluation/Matrix strata_mixing T200_L20_S5                                        |                   | 31.2 ± 1.3 μs      |                            |
+| AD gradients/Matrix conv_fixed T200_L20_S1/Enzyme reverse                          |                   | 5.52 ± 3.1 μs      |                            |
+| Evaluation/Matrix overview T200_L20_S3                                             |                   | 19.3 ± 1.6 μs      |                            |
+| Evaluation/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1                      |                   | 6.85 ± 0.86 μs     |                            |
+| AD gradients/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1/ForwardDiff      |                   | 0.683 ± 0.21 ms    |                            |
+| AD gradients/Matrix bvd_patch T200_L20_S5/Enzyme reverse                           |                   | 0.076 ± 0.015 ms   |                            |
+| Evaluation/Matrix conv_fixed T200_L20_S1                                           |                   | 2.29 ± 1.5 μs      |                            |
+| Evaluation/Matrix tv_piecewise_secondary_k5 T200_L20_S1                            |                   | 2.31 ± 2.8 μs      |                            |
+| AD gradients/Matrix strata_mixing T200_L20_S5/Enzyme reverse                       |                   | 0.0556 ± 0.0042 ms |                            |
+| AD gradients/Matrix tv_piecewise_secondary_k5 T200_L20_S1/ForwardDiff              |                   | 0.541 ± 0.19 ms    |                            |
+| AD gradients/Matrix bvd_patch T200_L20_S5/ForwardDiff                              |                   | 12.7 ± 1.7 ms      |                            |
+| AD gradients/Matrix tv_piecewise_primary_k5 T200_L20_S1/Enzyme reverse             |                   | 14.3 ± 4.8 μs      |                            |
+| AD gradients/Matrix conv_fixed T200_L20_S1/Mooncake reverse                        |                   | 9.82 ± 4.2 μs      |                            |
+| AD gradients/Matrix bvd_renewal_call T200_L20_S1/ForwardDiff                       |                   | 0.581 ± 0.095 ms   |                            |
+| AD gradients/Matrix overview T200_L20_S3/Enzyme reverse                            |                   | 0.0374 ± 0.013 ms  |                            |
+| Evaluation/Matrix bvd_patch T200_L20_S5                                            |                   | 0.0448 ± 0.0016 ms |                            |
+| AD gradients/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1/Enzyme reverse     |                   | 19.9 ± 4.9 μs      |                            |
+| AD gradients/Matrix overview T200_L20_S3/Mooncake reverse                          |                   | 0.0495 ± 0.0039 ms |                            |
+| AD gradients/Matrix renewal T200_L20_S1/Enzyme reverse                             |                   | 7.58 ± 0.56 μs     |                            |
+| AD gradients/Matrix renewal T200_L20_S1/ForwardDiff                                |                   | 0.358 ± 0.054 ms   |                            |
+| AD gradients/Matrix strata_mixing T200_L20_S5/ForwardDiff                          |                   | 12.3 ± 1.3 ms      |                            |
+| Evaluation/Matrix bvd_patches_call T200_L20_S1                                     |                   | 19.3 ± 4.6 μs      |                            |
+| AD gradients/Matrix tv_piecewise_renewal_primary_k5 T200_L20_S1/Mooncake reverse   |                   | 24.4 ± 7.2 μs      |                            |
+| Evaluation/Matrix random_walk T30_L1_S1                                            |                   | 0.11 ± 0.011 μs    |                            |
+| AD gradients/Matrix bvd_patches_call T200_L20_S5/ForwardDiff                       |                   | 0.0398 ± 0.003 s   |                            |
+| AD gradients/Matrix bvd_patches_call T200_L20_S1/Enzyme reverse                    |                   | 0.0379 ± 0.002 ms  |                            |
+| Evaluation/Matrix bvd_renewal_call T200_L20_S1                                     |                   | 8.95 ± 0.27 μs     |                            |
+| Evaluation/Matrix renewal T200_L20_S1                                              |                   | 3.68 ± 0.17 μs     |                            |
+| AD gradients/Matrix strata_mixing T200_L20_S5/Mooncake reverse                     |                   | 0.0881 ± 0.0036 ms |                            |
+| Evaluation/Matrix tv_piecewise_primary_k5 T200_L20_S1                              |                   | 2.79 ± 2.9 μs      |                            |
+| Evaluation/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1                    |                   | 4.92 ± 3.1 μs      |                            |
+| AD gradients/Matrix delay_fixed T200_L20_S1/Enzyme reverse                         |                   | 5.43 ± 3.2 μs      |                            |
+| AD gradients/Matrix tv_piecewise_renewal_secondary_k5 T200_L20_S1/Mooncake reverse |                   | 23.2 ± 7.7 μs      |                            |
+| AD gradients/Matrix random_walk T30_L1_S1/Mooncake reverse                         |                   | 0.883 ± 0.077 μs   |                            |
+| AD gradients/Matrix bvd_patches_call T200_L20_S5/Mooncake reverse                  |                   | 0.136 ± 0.0066 ms  |                            |
+| AD gradients/Matrix tv_piecewise_secondary_k5 T200_L20_S1/Enzyme reverse           |                   | 13.6 ± 5 μs        |                            |
+| time_to_load                                                                       | 0.202 ± 0.012 s   | 0.301 ± 0.0042 s   | 0.672 ± 0.04               |
 
-|                                                                                    | v0.1.0                | 687c75aaa99a53...         | v0.1.0 / 687c75aaa99a53... |
+|                                                                                    | v0.1.0                | f9e33274da4f9a...         | v0.1.0 / f9e33274da4f9a... |
 |:-----------------------------------------------------------------------------------|:---------------------:|:-------------------------:|:--------------------------:|
 | Convolution body/BLAS axpy per lag                                                 | 0  allocs: 0 B        | 0  allocs: 0 B            |                            |
 | Convolution body/native axpy per lag                                               | 0  allocs: 0 B        | 0  allocs: 0 B            |                            |
