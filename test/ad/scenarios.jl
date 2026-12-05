@@ -248,7 +248,9 @@ end
     # while the tests, which take one gradient, still run it: the skip
     # lists, which the tests read, are empty above.
     views = "Convolution ragged kernel of views into the parameters"
-    @test ADFixtures.exclusion_reason(views, "Enzyme forward") !== nothing
+    for name in (views, "NoAdjoint " * views)
+        @test ADFixtures.exclusion_reason(name, "Enzyme forward") !== nothing
+    end
     for list in lists
         for (backend, entries) in list
             @test backend in backends

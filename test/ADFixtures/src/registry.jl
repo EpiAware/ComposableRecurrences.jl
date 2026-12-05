@@ -3793,17 +3793,19 @@ end
 Per-backend scenario names the benchmarks cannot time, because the
 backend's gradient, repeated many times, crashes Julia.
 One gradient is right, so the tests still run them.
-Enzyme's batched forward mode, repeated over the vector of views that
-holds the ragged kernel, stops Julia with a segmentation fault in the
-garbage collector, which no `try` catches; one tangent at a time does not
+Enzyme's batched forward mode can leave a new array without a valid header
+while it allocates its tangents, so a garbage collection during a later
+gradient stops Julia with a segmentation fault, which no `try` catches
 (EnzymeAD/Enzyme.jl#3698, #1054).
+Any scenario that copies a view of its parameters can hit it; these are the
+ones that crashed the Enzyme forward cell of the grid, with their twins.
 """
 function benchmark_crashes()
-    return Dict(
-        "Enzyme forward" => Set(
-            ["Convolution ragged kernel of views into the parameters"]
-        ),
-    )
+    names = [
+        "Convolution ragged kernel of views into the parameters",
+        "Recurrence modifier with Bool and Int fields beside floats",
+    ]
+    return Dict("Enzyme forward" => Set([names; "NoAdjoint " .* names]))
 end
 
 """
