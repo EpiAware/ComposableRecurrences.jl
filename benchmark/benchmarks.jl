@@ -19,7 +19,8 @@ const SUITE = BenchmarkGroup()
 # estimating an evaluation count.
 # The pull request workflow also measures with `seconds = 1`. The entries
 # keep BenchmarkTools' default sample count: a lower cap raises the minimum
-# of the fastest entries and widens its spread between runs.
+# of the fastest entries and widens its spread between runs. The gradients
+# of the `ad` tier are the exception (see `_GRADIENT_SAMPLES`).
 # `gctrial = false` drops the full garbage collections before each entry.
 # With every AD backend loaded the heap is large and each collection takes
 # seconds. A full collection would not steady the entries that allocate,
@@ -68,6 +69,11 @@ const _TIER = let tier = String(strip(get(ENV, "BENCHMARK_TIER", "")))
 end
 const _FULL = _TIER == "full"
 const _AD_ONLY = _TIER == "ad"
+# The `ad` tier keeps at most 1000 samples a gradient. Most entries fill
+# BenchmarkTools' 10000, and the tier's merged results file then passes
+# GitHub's 100 MB file limit, so the tier cannot be deployed.
+const _GRADIENT_SAMPLES =
+    _AD_ONLY ? 1000 : BenchmarkTools.DEFAULT_PARAMETERS.samples
 # `BENCHMARK_LIST_ONLY=true` is set by the history workflow when it only
 # reads the group and backend names, so each gradient gets a placeholder
 # rather than being prepared.
@@ -148,7 +154,8 @@ let grad = BenchmarkGroup([DIRECT_CALL_TAG])
                     $f, $prep, $(entry.backend), $(scen.x),
                     $(scen.contexts)...
                 ),
-                evals = 1, seconds = 1, gctrial = false
+                evals = 1, seconds = 1, gctrial = false,
+                samples = _GRADIENT_SAMPLES
             )
         end
     end
