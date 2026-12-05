@@ -1,5 +1,9 @@
 # == A state as one vector ==
 
+# A comment between the docstring and the definition would detach it.
+# Behind its own function, as is `State(like, x)`: inlined together into a
+# loop, their integer slots share a stack slot with the loop's arrays, which
+# an AD backend cannot type.
 @doc raw"""
     vec(state::State)
 
@@ -36,9 +40,6 @@ length(state), round.(x; digits = 2), r(1.5; state = again, stop = 3) ≈
 (3, [2.0, 2.22, 97.78], true)
 ```
 """
-# Behind its own function, as is `State(like, x)`: inlined together into a
-# loop, their integer slots share a stack slot with the loop's arrays, which
-# an AD backend cannot type.
 @noinline function Base.vec(state::State)
     h = state.history
     T = promote_type(eltype(h), map(eltype, state.states)...)
