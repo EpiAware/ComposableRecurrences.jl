@@ -84,6 +84,7 @@ const MATHS_FIRST_PAGES = (
     "docs/src/tutorials/delays-and-reporting/clinical-outcomes.jl",
     "docs/src/tutorials/forecasting-and-fitting/conjugate-reproduction-number.jl",
     "docs/src/tutorials/forecasting-and-fitting/forecasting.jl",
+    "docs/src/tutorials/forecasting-and-fitting/overdispersed-reproduction-number.jl",
     "docs/src/tutorials/transmission/imported-cases.jl",
     "docs/src/tutorials/transmission/latent-processes.jl",
     "docs/src/tutorials/delays-and-reporting/nowcasting.jl",

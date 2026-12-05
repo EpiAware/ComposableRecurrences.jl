@@ -23,6 +23,7 @@ const HEAVY_TUTORIALS = [
     "delays-and-reporting/clinical-outcomes.jl",
     "forecasting-and-fitting/forecasting.jl",
     "forecasting-and-fitting/conjugate-reproduction-number.jl",
+    "forecasting-and-fitting/overdispersed-reproduction-number.jl",
     "forecasting-and-fitting/particle-filter.jl",
     "transmission/reproduction-number.jl",
     "transmission/latent-processes.jl",
@@ -55,6 +56,8 @@ const TUTORIAL_STUBS = [
         "# [Forecasting by continuing a run from its state](@id tutorial-forecasting)",
     "forecasting-and-fitting/conjugate-reproduction-number.md" =>
         "# [Conjugate gamma–Poisson estimation of the instantaneous reproduction number](@id tutorial-conjugate-rt)",
+    "forecasting-and-fitting/overdispersed-reproduction-number.md" =>
+        "# [Estimating the reproduction number from overdispersed counts](@id tutorial-conjugate-overdispersion)",
     "forecasting-and-fitting/particle-filter.md" =>
         "# [Particle filtering of a renewal model with LowLevelParticleFilters.jl](@id tutorial-particle-filter)",
     "transmission/reproduction-number.md" =>
@@ -294,6 +297,8 @@ const TUTORIALS = Pair{String, Any}[
         "Forecasting" => "forecasting-and-fitting/forecasting.md",
         "Conjugate estimation of the reproduction number" =>
             "forecasting-and-fitting/conjugate-reproduction-number.md",
+        "Overdispersed counts" =>
+            "forecasting-and-fitting/overdispersed-reproduction-number.md",
         "Particle filtering" =>
             "forecasting-and-fitting/particle-filter.md",
     ],
