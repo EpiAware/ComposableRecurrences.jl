@@ -3759,6 +3759,8 @@ function exclusion_reason(name, backend)
         return "skipped on this backend in the registry"
     name in get(direct_compile_failures(), backend, Set{String}()) &&
         return "this backend does not compile its direct call"
+    name in get(benchmark_crashes(), backend, Set{String}()) &&
+        return "this backend crashes when the gradient is repeated"
     return nothing
 end
 
@@ -3781,6 +3783,25 @@ function direct_compile_failures()
                 tuple, "NoAdjoint " * tuple,
                 "NoAdjoint Recurrence capacity, beds with overflow",
             ]
+        ),
+    )
+end
+
+@doc raw"""
+    benchmark_crashes()
+
+Per-backend scenario names the benchmarks cannot time, because the
+backend's gradient, repeated many times, crashes Julia.
+One gradient is right, so the tests still run them.
+Enzyme's batched forward mode, repeated over the vector of views that
+holds the ragged kernel, stops Julia with a segmentation fault in the
+garbage collector, which no `try` catches; one tangent at a time does not
+(EnzymeAD/Enzyme.jl#3698, #1054).
+"""
+function benchmark_crashes()
+    return Dict(
+        "Enzyme forward" => Set(
+            ["Convolution ragged kernel of views into the parameters"]
         ),
     )
 end
