@@ -173,8 +173,9 @@ end
     coverage_broken(name, s) = name == "Enzyme reverse" &&
         s.name == "Recurrence two draws on one pool with a flow between" &&
         ADFixtures._coverage() && VERSION >= v"1.13"
-    @testset "$name: $(s.name)" for name in backends,
-            s in losses()[1:stride:end]
+    # A job split by `AD_SHARD` runs its part of the scenarios.
+    picked = ADFixtures.take_slice(losses()[1:stride:end], ADFixtures.ad_shard())
+    @testset "$name: $(s.name)" for name in backends, s in picked
 
         backend = named(name)
         rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8

@@ -395,9 +395,11 @@
     end
 
     # Runs `test_adjoint` on slice `k` of `ADFixtures.ADJOINT_SLICES` of the
-    # operators, for the backend named `name`.
+    # operators, for the backend named `name`. A job split by `AD_SHARD`
+    # runs its part of the slice.
     function test_adjoint_slice(name, backend, k)
-        for case in adjoint_cases(; slice = (k, ADFixtures.ADJOINT_SLICES))
+        cases = adjoint_cases(; slice = (k, ADFixtures.ADJOINT_SLICES))
+        for case in ADFixtures.take_slice(cases, ADFixtures.ad_shard())
             rtol = last(case)
             test_adjoint_case(name, backend, case; rtol, atol = rtol)
         end
