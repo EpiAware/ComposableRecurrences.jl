@@ -110,13 +110,15 @@
     # own, unless the scenario is a `NoAdjoint` twin or takes plain AD there
     # by design (`plain`). A rule that stops firing fails here. A broken
     # scenario's gradient may throw before any pass runs, so the check that
-    # its rule fires is broken too; the check that none fires holds either
-    # way, so it stays a test.
+    # its rule fires is broken too when it does not fire. Whether it does
+    # can turn on the Julia version and on coverage, so a rule that fires
+    # passes there. The check that none fires holds either way, so it stays
+    # a test.
     function test_rule_fires(name, fired, plain, broken)
         rule = !startswith(name, "NoAdjoint") && !(name in plain)
         @testset "$name: $(rule ? "the rule fires" : "no rule fires")" begin
-            if broken && rule
-                @test_broken fired == rule
+            if broken && rule && !fired
+                @test_broken fired
             else
                 @test fired == rule
             end
