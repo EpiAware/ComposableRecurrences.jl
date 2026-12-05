@@ -22,7 +22,7 @@ Each tutorial builds one model, states its equations before its code and can be 
 - Transmission: a renewal process with depletion and a reporting delay ([Renewal then delay](@ref tutorial-renewal-delay)), [imported cases](@ref tutorial-imports), [the reproduction number from a run](@ref tutorial-reproduction-number), [latent processes driving the reproduction number](@ref tutorial-latent-rt) and [branching processes](@ref tutorial-branching).
 - Populations and places: [vaccination](@ref tutorial-vaccination) as flows between pools, and [spatial models](@ref tutorial-spatial-strata) of places that mix.
 - Delays and reporting: [the reporting triangle, case reproduction number and expected descendants](@ref tutorial-three-towns-forward), [clinical outcomes](@ref tutorial-clinical-outcomes), [time-varying delays and kernels](@ref tutorial-time-varying-kernels), [occupancy and capacity](@ref tutorial-occupancy) and [nowcasting](@ref tutorial-nowcasting).
-- Forecasting and fitting: [forecasting](@ref tutorial-forecasting) by continuing a run, [conjugate estimation of the reproduction number](@ref tutorial-conjugate-rt) and [particle filtering of a renewal model](@ref tutorial-particle-filter).
+- Forecasting and fitting: [forecasting](@ref tutorial-forecasting) by continuing a run, [conjugate estimation of the reproduction number](@ref tutorial-conjugate-rt), [estimation from overdispersed counts](@ref tutorial-conjugate-overdispersion) and [particle filtering of a renewal model](@ref tutorial-particle-filter).
 
 The fitting tutorials are examples, not the only way to fit.
 The operators are ordinary differentiable Julia functions, so any fitting approach works with them.

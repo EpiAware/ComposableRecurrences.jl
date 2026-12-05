@@ -56,6 +56,7 @@ pages = [
         "Forecasting and fitting" => [
             "Forecasting" => "tutorials/forecasting-and-fitting/forecasting.md",
             "Conjugate estimation of the reproduction number" => "tutorials/forecasting-and-fitting/conjugate-reproduction-number.md",
+            "Overdispersed counts" => "tutorials/forecasting-and-fitting/overdispersed-reproduction-number.md",
             "Particle filtering" => "tutorials/forecasting-and-fitting/particle-filter.md",
         ],
     ],

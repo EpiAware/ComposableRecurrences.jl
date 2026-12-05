@@ -89,4 +89,5 @@ These pages show two that need no gradients.
 | Model feature | Built with | Page |
 |:--|:--|:--|
 | Closed-form posterior of the reproduction number by window | [`pressure`](@ref ComposableRecurrences.pressure), [`window_sums`](@ref ComposableRecurrences.window_sums) | [Conjugate estimation](@ref tutorial-conjugate-rt) |
+| Intervals for the reproduction number from overdispersed counts | [`pressure`](@ref ComposableRecurrences.pressure), [`window_sums`](@ref ComposableRecurrences.window_sums) | [Overdispersed counts](@ref tutorial-conjugate-overdispersion) |
 | Particle filter of a stochastic renewal model | [`advance!`](@ref ComposableRecurrences.advance!), [`select`](@ref ComposableRecurrences.select) | [Particle filtering](@ref tutorial-particle-filter) |
