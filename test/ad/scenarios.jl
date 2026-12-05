@@ -242,7 +242,13 @@ end
         ADFixtures.backend_broken_scenarios(),
         ADFixtures.backend_plain_scenarios(),
         ADFixtures.direct_compile_failures(),
+        ADFixtures.benchmark_crashes(),
     )
+    # The benchmarks leave out a scenario whose repeated gradients crash,
+    # while the tests, which take one gradient, still run it: the skip
+    # lists, which the tests read, are empty above.
+    views = "Convolution ragged kernel of views into the parameters"
+    @test ADFixtures.exclusion_reason(views, "Enzyme forward") !== nothing
     for list in lists
         for (backend, entries) in list
             @test backend in backends
