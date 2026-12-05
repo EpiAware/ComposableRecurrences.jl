@@ -2,7 +2,9 @@
 # the package's Reactant extension, that it adds no method ambiguities, and
 # that it still checks a traced coefficient's shape, says CUDA.jl is needed
 # when it is not loaded, compiles a program that does not grow with the
-# number of strata, and launches kernels from `TRACED_MIN_STRATA` strata.
+# number of strata, launches kernels from `TRACED_MIN_STRATA` strata, and
+# takes a right gradient, or says why it cannot, of a kernel per stratum
+# with a depletion.
 # Run by `runtests.jl` in its own process, as the probes are, so the runner
 # does not load Reactant.
 using ComposableRecurrences, Reactant, KernelAbstractions, CUDA, Enzyme, Test
@@ -268,4 +270,56 @@ ComposableRecurrences.step(::CapMin, θ, v, s) = (min(v, θ.c), nothing)
     end
     f = loss(CapBranch)
     @test_throws TypeError Reactant.@compile f(x)
+end
+
+# Under Reactant's AD, the strata loops of a recurrence with a kernel per
+# stratum and a depletion, written out one block a stratum, give a wrong
+# gradient (#983); they run as kernels instead, which give the right one,
+# while the primal call keeps the usual executor.
+@testset "Reactant gradient of a kernel per stratum with a depletion" begin
+    G = [0.3 0.2 0.1; 0.5 0.1 0.1; 0.4 0.3 0.1]
+    h = [1.0 + k + 0.1 * i for k in 1:3, i in 1:3]
+    d = ComposableRecurrences.Depletion(PerStratum([40.0, 60.0, 80.0]))
+    r = Recurrence(PerStratum(G); modifiers = (d,))
+    f(θ) = sum(log.(r(exp.(θ); history = h)))
+    θ = [0.5 + 0.1 * k + 0.02 * t for k in 1:3, t in 1:8]
+    x = Reactant.to_rarray(θ)
+    grad(θ) = Enzyme.gradient(Enzyme.Reverse, f, θ)[1]
+    @test Reactant.@compile(f(x))(x) ≈ f(θ)
+    c = Reactant.@compile raise = true raise_first = true grad(x)
+    @test Array(c(x)) ≈ Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(f), θ)[1]
+end
+
+# Without KernelAbstractions the strata loops cannot run as kernels, so the
+# gradient of such a call says what it needs rather than give a wrong one;
+# the primal call compiles as before.
+@testset "Reactant gradient of a kernel per stratum without kernels" begin
+    code = """
+    using ComposableRecurrences, Reactant, Enzyme
+    name = :ComposableRecurrencesReactantKernelAbstractionsExt
+    Base.get_extension(ComposableRecurrences, name) === nothing ||
+        error("KernelAbstractions is loaded")
+    G = [0.3 0.2 0.1; 0.5 0.1 0.1; 0.4 0.3 0.1]
+    h = [1.0 + k + 0.1 * i for k in 1:3, i in 1:3]
+    d = ComposableRecurrences.Depletion(PerStratum([40.0, 60.0, 80.0]))
+    r = Recurrence(PerStratum(G); modifiers = (d,))
+    f(θ) = sum(log.(r(exp.(θ); history = h)))
+    θ = [0.5 + 0.1 * k + 0.02 * t for k in 1:3, t in 1:8]
+    x = Reactant.to_rarray(θ)
+    isapprox(Reactant.@compile(f(x))(x), f(θ)) || error("wrong primal")
+    grad(θ) = Enzyme.gradient(Enzyme.Reverse, f, θ)[1]
+    err = try
+        Reactant.@compile raise = true raise_first = true grad(x)
+        nothing
+    catch e
+        e
+    end
+    msg = err === nothing ? "" : sprint(showerror, err)
+    occursin("PerStratum", msg) && occursin("Depletion", msg) &&
+        occursin("using KernelAbstractions, CUDA", msg) ||
+        error("the gradient did not name what it needs: \$msg")
+    """
+    project = dirname(Base.active_project())
+    cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no -e $code`
+    @test success(pipeline(cmd; stdout = devnull, stderr = stderr))
 end
