@@ -3587,6 +3587,24 @@ function take_slice(xs, slice::Tuple{Int, Int})
     return xs[k:n:end]
 end
 
+"""
+    ad_shard(env = ENV)
+
+The part `(k, n)` of a backend's job that this process runs, from the
+`AD_SHARD=k/n` the AD workflow sets on a job split in `n`; `nothing` when
+the job is not split. The kit splits only the registry scenarios, so the
+package's own items take their part with `take_slice(xs, ad_shard())`.
+"""
+function ad_shard(env = ENV)
+    raw = strip(get(env, "AD_SHARD", ""))
+    isempty(raw) && return nothing
+    m = match(r"^(\d+)\s*/\s*(\d+)$", raw)
+    m === nothing &&
+        throw(ArgumentError("AD_SHARD must look like \"k/n\", got \"$raw\""))
+    k, n = parse(Int, m[1]), parse(Int, m[2])
+    return n == 1 ? nothing : (k, n)
+end
+
 # The slices of the reverse-mode gradient items and of the `test_adjoint`
 # items, one `@testitem` per slice and backend (see `slice_items`).
 const REVERSE_SLICES = 4
