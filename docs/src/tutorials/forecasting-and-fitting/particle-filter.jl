@@ -381,7 +381,7 @@ round(on_device; digits = 2)
 # ```
 #
 # This page is built without a GPU, so the block above does not run here.
-# [`test/cuda/particle_filter.jl`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/cuda/particle_filter.jl) runs it, checks the estimate against the host's and times one pass.
+# [`test/cuda/particle_filter.jl`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/cuda/particle_filter.jl) runs it and checks the estimate against the host's, and [`test/cuda/particle_filter_timings.jl`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/cuda/particle_filter_timings.jl) times one pass.
 # On an NVIDIA RTX 2070, in milliseconds:
 #
 # | Particles | Host | GPU, resampling on the host | GPU `Float64` | GPU `Float32` |
