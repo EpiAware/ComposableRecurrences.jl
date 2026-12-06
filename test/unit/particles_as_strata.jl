@@ -114,7 +114,8 @@ end
     function direct(w, u)
         c = cumsum(w) ./ sum(w)
         point(i) = (u + i - 1) / length(w)
-        return [min(length(w), searchsortedfirst(c, point(i))) for i in eachindex(w)]
+        first_at(i) = min(length(w), searchsortedfirst(c, point(i)))
+        return map(first_at, eachindex(w))
     end
     rng = Xoshiro(3)
     for P in (1, 7, 100), _ in 1:5

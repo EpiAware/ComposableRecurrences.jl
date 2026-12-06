@@ -269,9 +269,12 @@ estimates = (R = interval(draws.R), ρ = interval(draws.ρ))
 #
 # `batched_filter` is the bootstrap filter of part 1 with resampling on every day, and returns the log likelihood estimate.
 # It uses the same `transmission` and `count_logpdf`, and takes the noise draw and the resampler as arguments.
-# The weights stay where the particles are: on a device, only two numbers a day, the largest log weight and the sum of the weights, return to the host.
+# The weights stay where the particles are, so on a device only two numbers a day return to the host.
+# These are the largest log weight and the sum of the weights.
 #
-# The resampler is systematic resampling [Kitagawa1996](@cite): one uniform draw ``u`` places the points ``(u + i - 1) / P`` for ``i = 1, \ldots, P``, and particle ``i`` takes the first ancestor whose cumulative weight reaches its point.
+# The resampler is systematic resampling [Kitagawa1996](@cite).
+# One uniform draw ``u`` places the points ``(u + i - 1) / P`` for ``i = 1, \ldots, P``.
+# Particle ``i`` then takes the first ancestor whose cumulative weight reaches its point.
 # Each point is found by a binary search, written so that it runs inside a kernel on a device.
 
 function first_reaching(cumulative, point)
@@ -354,7 +357,8 @@ end
 #
 # `batched_filter` indexes no array outside a kernel, so it runs unchanged when the recurrence and the history are on a device.
 # [JLArrays.jl](https://github.com/JuliaGPU/GPUArrays.jl) provides a reference device array that runs on the CPU.
-# It has no cumulative sum on the device, so here the weights come to the host for the resampling; on a GPU they stay on the device.
+# It has no cumulative sum on the device, so here the weights come to the host for the resampling.
+# On a GPU they stay on the device.
 
 on_device = batched_filter(
     adapt(JLArray, renewal), truth, cases, JLArray(history);
@@ -381,7 +385,7 @@ round(on_device; digits = 2)
 # ```
 #
 # This page is built without a GPU, so the block above does not run here.
-# [`test/cuda/particle_filter.jl`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/cuda/particle_filter.jl) runs it and checks the estimate against the host's, and [`test/cuda/particle_filter_timings.jl`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/cuda/particle_filter_timings.jl) times one pass.
+# In the [GPU tests](https://github.com/EpiAware/ComposableRecurrences.jl/tree/main/test/cuda), `particle_filter.jl` checks the estimate against the host's and `particle_filter_timings.jl` times one pass.
 # On an NVIDIA RTX 2070, in milliseconds:
 #
 # | Particles | Host | GPU, resampling on the host | GPU `Float64` | GPU `Float32` |
@@ -391,12 +395,12 @@ round(on_device; digits = 2)
 # | 100,000 | 882 | 483 | 46 | 37 |
 # | 1,000,000 | – | 4,330 | 951 | 747 |
 #
-# Each time is for one pass over 60 days, the best of five on the GPU and of two on the host.
-# The GPU was shared with another job for this run, so its times are an upper bound.
-# The starred time is out of line with its neighbours and is likely that job's.
+# Each time is one pass over 60 days, the best of five runs on the GPU and of two on the host, with the GPU shared with another job.
+# That job most likely slowed the starred time, which is out of line with its neighbours.
 #
 # Below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles.
-# Above it the GPU is faster, and resampling on the device matters: copying the weights to the host each day makes the GPU run up to ten times slower.
+# Above it the GPU is faster, and resampling on the device matters.
+# Copying the weights to the host each day makes the GPU run up to ten times slower.
 #
 # ## References
 #

@@ -23,7 +23,10 @@ function ms(f; runs = 5)
 end
 
 function timings()
-    println("\n| P | host | GPU, resampling on the host | GPU Float64 | GPU Float32 |")
+    println(
+        "\n| P | host | GPU, resampling on the host |",
+        " GPU Float64 | GPU Float32 |"
+    )
     println("|--:|--:|--:|--:|--:|")
     for P in (1_000, 10_000, 100_000, 1_000_000)
         cpu = if P > 100_000
