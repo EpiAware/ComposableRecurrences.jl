@@ -47,7 +47,7 @@ end
 # `adapt(CuArray, r)` moves every parameter of `r` to a device.
 const _Adapted = Union{
     PerStratum, Pairwise, TimeVarying, _OldestFirstPairwise, Depletion,
-    Redistribute, Transform, Derived, Recurrence, _AllocateImports,
+    Redistribute, Transform, Recurrence, _AllocateImports,
     _Movement, Convolution, Flow, _DrawFrom, _DrawInto, _Routes,
     _RouteKernels, _RouteBuffers, _TransposedConvolution, Recent, Survival,
     _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather, Increments,
@@ -55,6 +55,12 @@ const _Adapted = Union{
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(map(f -> adapt(to, f), Tuple(getfields(x)))...)
+end
+# A `Derived` was checked when it was built, and its checks would read
+# device arrays on the host (a `Gather`'s rows), so it is rebuilt unchecked.
+function Adapt.adapt_structure(to, x::Derived)
+    args = map(a -> adapt(to, a), x.args)
+    return Derived(adapt(to, x.f), args, ComposableRecurrences._Checked())
 end
 
 # A `Recent` bound to a call's buffer, as the strata's kernels read it: its

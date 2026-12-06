@@ -2854,3 +2854,33 @@ end
     # Dual numbers take plain AD by design, with nothing logged.
     @test_logs ForwardDiff.gradient(Loss(first(lazy)), θ)
 end
+
+@testitem "Mooncake: the mirror of a device array is its tangent" tags = [:ad, :mooncake_reverse] begin
+    # Mooncake's tangent of a device array is an array of the same type, as
+    # of an `Array`, so the rule's mirror is that array.
+    using ComposableRecurrences, Mooncake, JLArrays
+    ext = Base.get_extension(
+        ComposableRecurrences, :ComposableRecurrencesMooncakeExt
+    )
+    x, dx = JLArray([1.0, 2.0]), JLArray([0.5, 0.25])
+    @test ext._mc(x, dx) === dx
+    @test ext._mc((x, [1.0]), (dx, [3.0])) == (dx, [3.0])
+end
+
+@testitem "Mooncake: the mirror of a device sparse matrix is its values' tangent" tags = [:ad, :mooncake_reverse] begin
+    # A device sparse matrix is a mutable struct, whose tangent Mooncake
+    # gives as a `MutableTangent`: on CUDA the values' tangent is a
+    # `CuArray`, here an `Array`, and the rest have none.
+    using ComposableRecurrences, Mooncake, JLArrays, SparseArrays
+    using JLArrays: JLSparseMatrixCSR
+    ext = Base.get_extension(
+        ComposableRecurrences, :ComposableRecurrencesMooncakeExt
+    )
+    C = JLSparseMatrixCSR(sparse([1.0 0.0; 0.5 2.0]))
+    no = Mooncake.NoTangent()
+    nz = [0.1, 0.2, 0.3]
+    dC = Mooncake.MutableTangent(
+        (; rowPtr = no, colVal = no, nzVal = nz, dims = no, nnz = no)
+    )
+    @test ComposableRecurrences.cotangent(ext._mc(C, dC), :nzVal) === nz
+end

@@ -18,6 +18,7 @@ using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
 using LinearAlgebra: Adjoint, Transpose, axpy!
 using Mooncake: Mooncake, CoDual, NoFData, NoRData, primal, tangent
 using Random: Xoshiro
+using SparseArrays: AbstractSparseMatrix
 
 const _IEEEFloat = Union{Float16, Float32, Float64}
 const _Inert = Union{
@@ -32,7 +33,7 @@ _mc(x::_IEEEFloat, ::Mooncake.FData) = Ref(zero(x))
 _mc(::_Inert, dx) = nothing
 _mc(::_Inert, ::NoFData) = nothing
 _mc(::_Inert, ::Mooncake.FData) = nothing
-_mc(x::Array{<:_IEEEFloat}, dx::Array) = dx
+_mc(x::DenseArray{<:_IEEEFloat}, dx::DenseArray) = dx
 _mc(x::SubArray, dx::Mooncake.FData) = _view(_mc(parent(x), dx.data.parent), x)
 function _mc(x::Base.ReshapedArray, dx::Mooncake.FData)
     return _reshape(_mc(parent(x), dx.data.parent), x)
@@ -49,6 +50,13 @@ _mc(x::SubArray{<:_IEEEFloat}, dx::Mooncake.Tangent) = _mc(x, Mooncake.fdata(dx)
 _mc(x::Union{Tuple, NamedTuple}, ::NoFData) = map(xi -> _mc(xi, NoFData()), x)
 _mc(x, dx::Mooncake.FData) = _mc_struct(x, n -> getfield(dx.data, n))
 _mc(x, ::NoFData) = _mc_struct(x, _ -> NoFData())
+# A device sparse matrix is mutable, so its tangent is a `MutableTangent`.
+function _mc(x::AbstractSparseMatrix{<:_IEEEFloat}, dx::Mooncake.MutableTangent)
+    return _mc_struct(x, n -> getfield(dx.fields, n))
+end
+# Its `dims` field, a tuple of integers, has a `NoTangent` there. This is the
+# only route by which an integer tuple meets a `NoTangent`.
+_mc(::Tuple{Vararg{Integer}}, ::Mooncake.NoTangent) = nothing
 # Unrolled over the field names, so each field is read with a constant name
 # and a struct whose fields differ in type builds its mirror without boxing.
 @generated function _mc_struct(x, df)
