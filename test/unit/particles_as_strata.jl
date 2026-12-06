@@ -20,21 +20,7 @@
     log_factorial(c) = sum(log, 1:c; init = 0.0)
     count_logpdf(c, I, θ) = c * log(θ.ρ * I) - θ.ρ * I - log_factorial(c)
 
-    # The page's resampler and filter.
-    function first_reaching(cumulative, point)
-        lo, hi = 1, length(cumulative)
-        while lo < hi
-            mid = (lo + hi) >>> 1
-            @inbounds cumulative[mid] < point ? (lo = mid + 1) : (hi = mid)
-        end
-        return lo
-    end
-    function systematic(w, u = rand())
-        cumulative = cumsum(w)
-        points = similar(w)
-        points .= (u .+ (0:(length(w) - 1))) ./ length(w) .* sum(w)
-        return map(point -> first_reaching(cumulative, point), points)
-    end
+    # The page's filter.
     function batched_filter(renewal, θ, cases, history; noise!, resample)
         state = renewal(; history, stop = 0, record = Resume()).state
         P = size(history, 1)
