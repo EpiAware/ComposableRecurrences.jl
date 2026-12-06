@@ -10,7 +10,7 @@
 using CUDA, KernelAbstractions, Functors
 using Adapt: adapt
 using ComposableRecurrences
-using ComposableRecurrences: Depletion, Resume, advance!, select
+using ComposableRecurrences: Depletion, Resume, advance!, convert_floats, select
 using Distributions: Poisson
 using SpecialFunctions: loggamma
 using Random: Random, randn!
