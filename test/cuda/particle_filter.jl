@@ -75,11 +75,15 @@ on_gpu(P, F) = (
 host(P) = (renewal, truth, repeat(permutedims(seed), P))
 
 @testset "CUDA particle filter" begin
-    # The resampler gives the host's ancestors on the GPU.
+    # The resampler gives the host's ancestors on the GPU. The device sums in
+    # another order, so a point within rounding of a boundary may take the
+    # neighbouring ancestor.
     for P in (1, 7, 1_000, 100_000)
         w = rand(P) .^ 3
         u = rand()
-        @test Array(systematic(CuArray(w), u)) == systematic(w, u)
+        a = Array(systematic(CuArray(w), u))
+        @test issorted(a)
+        @test mean(a .== systematic(w, u)) >= 0.999
     end
 
     # The estimates on the host and the GPU agree in distribution: the means
