@@ -19,7 +19,7 @@ import ForwardDiff, ReverseDiff, Enzyme, Mooncake
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_plain_scenarios, backend_skip_scenarios,
-    direct_compile_failures,
+    direct_compile_failures, benchmark_crashes,
     benchmarked_backends, exclusion_reason,
     FlooredDepletion,
     supports, unsupported_scenarios
