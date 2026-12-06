@@ -31,11 +31,13 @@
 # times recorded in `item_times.tsv`; each line of a worker's output is
 # printed as it comes, prefixed with the worker. `CR_TEST_WORKERS` sets the
 # number of workers; the default is one per core, at most four, and one per
-# 2.5 GiB of memory. `record_times` writes the measured item times to
-# `item_times.tsv` with their assertion counts, keeping those of items the
-# run did not select. The run
-# warns when its wall time exceeds the budget the standards tests hold the
-# recorded times to (`TEST_BUDGET` in `item_times.jl`).
+# 2.5 GiB of memory. Where memory is short a worker runs its share in several
+# fresh processes, one after another (see `nprocesses`);
+# `CR_TEST_PROCESSES` sets how many. `record_times` writes the measured item
+# times to `item_times.tsv` with their assertion counts, keeping those of
+# items the run did not select. The run warns when its wall time exceeds
+# the budget the standards tests hold the recorded times to (`TEST_BUDGET`
+# in `item_times.jl`).
 
 using TestItemRunner
 
@@ -115,8 +117,31 @@ function nworkers()
     return clamp(min(Sys.CPU_THREADS, by_memory), 1, 4)
 end
 
+# A worker process keeps the code it compiles, so its memory grows with the
+# items it runs: from 0.45 GiB once loaded to 5.1 GiB after the 60 slowest
+# items (43 minutes of recorded item time) in one process, so about
+# `GIB_PER_MINUTE` for each minute of recorded item time. Each worker runs
+# its share of the items in as many processes, one after another, as keep
+# each process within its part of the memory (`memory / (n + 1)`, the
+# parent's part included). Two workers on a 7 GiB machine each ran half the
+# suite in one process and swapped until the job's time limit; there each
+# worker now runs its half in three processes.
+# `CR_TEST_PROCESSES` sets the number of processes per worker.
+const GIB_PER_MINUTE = 0.11
+const BASE_GIB = 0.5
+
+function nprocesses(n, minutes = sum(values(read_times()); init = 0.0) / 60)
+    haskey(ENV, "CR_TEST_PROCESSES") &&
+        return parse(Int, ENV["CR_TEST_PROCESSES"])
+    part = Sys.total_memory() / (n + 1) / 2^30 - BASE_GIB
+    per_process = max(part, 0.5) / GIB_PER_MINUTE
+    return max(1, ceil(Int, minutes / n / per_process))
+end
+
 function run_parallel(args, n)
     budget = TEST_BUDGET.minutes
+    per = nprocesses(n)
+    m = n * per
     dir = mktempdir()
     cmd = Base.julia_cmd()
     project = Base.active_project()
@@ -126,10 +151,12 @@ function run_parallel(args, n)
     heap = Sys.total_memory() ÷ (n + 1)
     start = time()
     printing = ReentrantLock()
+    # Worker `i` runs parts `i`, `i + n`, ... of the `m` parts of the items,
+    # each in a fresh process.
     tasks = map(1:n) do i
-        out = joinpath(dir, "worker$i.tsv")
-        worker = `$cmd --project=$project --threads=$threads --heap-size-hint=$heap $(@__FILE__) $args worker=$i/$n out=$out`
-        Threads.@spawn begin
+        Threads.@spawn map(i:n:m) do j
+            out = joinpath(dir, "part$j.tsv")
+            worker = `$cmd --project=$project --threads=$threads --heap-size-hint=$heap $(@__FILE__) $args worker=$j/$m out=$out`
             pipe = Pipe()
             p = run(pipeline(ignorestatus(worker); stdout = pipe, stderr = pipe); wait = false)
             close(pipe.in)
@@ -138,11 +165,12 @@ function run_parallel(args, n)
             end
             wait(p)
             t = round((time() - start) / 60; digits = 1)
-            @lock printing println("──── worker $i of $n: $(success(p) ? "passed" : "FAILED") after $t min ────")
+            part = per == 1 ? "" : " (part $(cld(j, n)) of $per)"
+            @lock printing println("──── worker $i of $n$part: $(success(p) ? "passed" : "FAILED") after $t min ────")
             (success(p), out)
         end
     end
-    results = fetch.(tasks)
+    results = reduce(vcat, fetch.(tasks))
     wall = (time() - start) / 60
     times = Dict{String, Float64}()
     counts = Dict{String, Int}()
@@ -159,7 +187,8 @@ function run_parallel(args, n)
         println(
             "items: $(length(times)), summed item time ",
             round(sum(values(times)) / 60; digits = 1), " min, wall time ",
-            round(wall; digits = 1), " min on $n workers"
+            round(wall; digits = 1), " min on $n workers, ",
+            per, per == 1 ? " process" : " processes", " each"
         )
     end
     passed = all(first, results)
