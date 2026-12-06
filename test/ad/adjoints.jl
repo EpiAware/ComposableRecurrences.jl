@@ -2857,8 +2857,7 @@ end
 
 @testitem "Mooncake: the mirror of a device array is its tangent" tags = [:ad, :mooncake_reverse] begin
     # Mooncake's tangent of a device array is an array of the same type, as
-    # of an `Array`, so the rule's mirror is that array: on CUDA a missing
-    # method failed every Mooncake reverse gradient through the rule (#835).
+    # of an `Array`, so the rule's mirror is that array.
     using ComposableRecurrences, Mooncake, JLArrays
     ext = Base.get_extension(ComposableRecurrences, :ComposableRecurrencesMooncakeExt)
     x, dx = JLArray([1.0, 2.0]), JLArray([0.5, 0.25])
@@ -2869,7 +2868,7 @@ end
 @testitem "Mooncake: the mirror of a device sparse matrix is its values' tangent" tags = [:ad, :mooncake_reverse] begin
     # A device sparse matrix is a mutable struct, whose tangent Mooncake
     # gives as a `MutableTangent`: on CUDA the values' tangent is a
-    # `CuArray`, here an `Array`, and the rest have none (#835).
+    # `CuArray`, here an `Array`, and the rest have none.
     using ComposableRecurrences, Mooncake, JLArrays, SparseArrays
     using JLArrays: JLSparseMatrixCSR
     ext = Base.get_extension(ComposableRecurrences, :ComposableRecurrencesMooncakeExt)

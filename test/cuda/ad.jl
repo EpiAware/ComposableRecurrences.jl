@@ -1,6 +1,6 @@
 # Reverse-mode AD backends end to end on CUDA arrays: Enzyme reverse and
 # Mooncake reverse gradients of a loss through each case, on `CuArray`s,
-# against ForwardDiff on the host (#835). Prints a table of backend by case
+# against ForwardDiff on the host. Prints a table of backend by case
 # and the first frame of each failure. Not part of `Pkg.test`.
 # From the repository root:
 #
@@ -98,7 +98,7 @@ const BACKENDS = [
 ]
 
 # The first frame of an error inside a package, to say where it failed.
-function where_failed(e, bt)
+function where_failed(bt)
     for fr in stacktrace(bt)
         file = string(fr.file)
         occursin(r"ComposableRecurrences|Enzyme|Mooncake|GPUArrays|CUDA", file) &&
@@ -115,7 +115,7 @@ function run_all()
         ref = try
             gradient(fh, AutoForwardDiff(), θh)
         catch e
-            push!(rows, (name, "host reference", "error: $(sprint(showerror, e)[1:min(end, 120)])"))
+            push!(rows, (name, "host reference", "error: $(first(sprint(showerror, e), 120))"))
             continue
         end
         for (bname, b) in BACKENDS
@@ -127,7 +127,7 @@ function run_all()
                     "WRONG (rel err $(round(err; sigdigits = 3)))"
             catch e
                 msg = first(split(sprint(showerror, e), '\n'))
-                "error: $(msg[1:min(end, 100)]) [$(where_failed(e, catch_backtrace()))]"
+                "error: $(first(msg, 100)) [$(where_failed(catch_backtrace()))]"
             end
             push!(rows, (name, bname, result))
             println(rpad(name, 40), rpad(bname, 24), result)
