@@ -1,12 +1,7 @@
-# The bootstrap filter of the particle filtering page, with the particles as
-# strata, on an NVIDIA GPU: its estimate against the host's, and the time of
-# one pass against the host and against resampling on the host. The model,
-# `systematic` and `batched_filter` are the page's
+# The particle filtering page's model, resampler and filter
 # (docs/src/tutorials/forecasting-and-fitting/particle-filter.jl), copied so
-# the run needs no docs environment. Not part of `Pkg.test`. From the
-# repository root:
-#
-#   julia --project=test/cuda --startup-file=no test/cuda/particle_filter.jl
+# the run needs no docs environment, checked against the host on an NVIDIA
+# GPU. `runtests.jl` includes it; `particle_filter_timings.jl` times it.
 using CUDA, KernelAbstractions, Functors
 using Adapt: adapt
 using ComposableRecurrences
@@ -15,6 +10,7 @@ using Distributions: Poisson
 using SpecialFunctions: loggamma
 using Random: Random, randn!
 using Statistics: mean, std
+using Test
 
 CUDA.functional() || error("no functional CUDA GPU")
 CUDA.allowscalar(false)
@@ -69,11 +65,7 @@ function batched_filter(
     return loglik
 end
 
-# Resampling on the host, as the page did before: the weights go to the host
-# each day and the ancestors come back.
-on_host(w) = systematic(Array(w))
-
-# == Checks and timings ==
+# == Checks ==
 
 on_gpu(P, F) = (
     adapt(CuArray, convert_floats(F, renewal)),
@@ -82,65 +74,26 @@ on_gpu(P, F) = (
 )
 host(P) = (renewal, truth, repeat(permutedims(seed), P))
 
-function ms(f; runs = 5)
-    f()
-    CUDA.synchronize()
-    best = Inf
-    for _ in 1:runs
-        t0 = time_ns()
-        f()
-        CUDA.synchronize()
-        best = min(best, (time_ns() - t0) / 1.0e6)
+@testset "CUDA particle filter" begin
+    # The resampler gives the host's ancestors on the GPU.
+    for P in (1, 7, 1_000, 100_000)
+        w = rand(P) .^ 3
+        u = rand()
+        @test Array(systematic(CuArray(w), u)) == systematic(w, u)
     end
-    return round(best; sigdigits = 3)
+
+    # The estimates on the host and the GPU agree in distribution: the means
+    # of 50 runs each at P = 10,000, with their standard errors.
+    P = 10_000
+    r, θ, h = host(P)
+    a = [batched_filter(r, θ, cases, h) for _ in 1:50]
+    r, θ, h = on_gpu(P, Float64)
+    b = [batched_filter(r, θ, cases, h) for _ in 1:50]
+    se(x) = std(x) / sqrt(length(x))
+    println(
+        "mean log likelihood at P = $P: host ", round(mean(a); digits = 3),
+        " (", round(se(a); digits = 3), "), GPU ", round(mean(b); digits = 3),
+        " (", round(se(b); digits = 3), ")"
+    )
+    @test abs(mean(a) - mean(b)) < 4 * hypot(se(a), se(b))
 end
-
-# The resampler gives the host's ancestors on the GPU.
-for P in (1, 7, 1_000, 100_000)
-    w = rand(P) .^ 3
-    u = rand()
-    @assert Array(systematic(CuArray(w), u)) == systematic(w, u)
-end
-println("systematic: the GPU's ancestors match the host's")
-
-# The estimates on the host and the GPU agree in distribution: the means of
-# 50 runs each at P = 10,000, with their standard errors.
-P = 10_000
-r, θ, h = host(P)
-a = [batched_filter(r, θ, cases, h) for _ in 1:50]
-r, θ, h = on_gpu(P, Float64)
-b = [batched_filter(r, θ, cases, h) for _ in 1:50]
-se(x) = std(x) / sqrt(length(x))
-println(
-    "mean log likelihood at P = $P: host ", round(mean(a); digits = 3),
-    " (", round(se(a); digits = 3), "), GPU ", round(mean(b); digits = 3),
-    " (", round(se(b); digits = 3), ")"
-)
-@assert abs(mean(a) - mean(b)) < 4 * hypot(se(a), se(b))
-
-function timings()
-    println("\n| P | host | GPU, resampling on the host | GPU Float64 | GPU Float32 |")
-    println("|--:|--:|--:|--:|--:|")
-    for P in (1_000, 10_000, 100_000, 1_000_000)
-        cpu = if P > 100_000
-            "–"
-        else
-            r, θ, h = host(P)
-            ms(() -> batched_filter(r, θ, cases, h); runs = 2)
-        end
-        r, θ, h = on_gpu(P, Float64)
-        via_host = ms(() -> batched_filter(r, θ, cases, h; resample = on_host))
-        g64 = ms(() -> batched_filter(r, θ, cases, h))
-        r, θ, h = on_gpu(P, Float32)
-        g32 = ms(() -> batched_filter(r, θ, cases, h))
-        println("| $P | $cpu | $via_host | $g64 | $g32 |")
-        flush(stdout)
-    end
-    return nothing
-end
-timings()
-
-println("\nCUDA.@profile of one pass at P = 100,000, Float32:")
-r, θ, h = on_gpu(100_000, Float32)
-batched_filter(r, θ, cases, h)
-display(CUDA.@profile batched_filter(r, θ, cases, h))
