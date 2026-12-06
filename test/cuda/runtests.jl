@@ -33,3 +33,9 @@ device_registry_tests(
     "CUDA registry, sparse matrices in CSC form",
     ToDevice(CuArray, CuSparseMatrixCSC); sparse_only = true
 )
+
+# The particle filtering page's filter, in its own module as it defines its
+# model at the top level.
+module ParticleFilterGPU
+    include(joinpath(@__DIR__, "particle_filter.jl"))
+end
