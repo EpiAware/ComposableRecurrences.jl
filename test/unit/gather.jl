@@ -48,7 +48,8 @@ end
     struct ToKernel end
     Adapt.adapt_storage(::ToKernel, x::Array) = NoHostRead(x)
     rows = [1, 2, 2]
-    a = Derived(*, PerStratum([0.5, 0.6, 0.7]), Gather(PerStratum([2.0, 3.0]), rows))
+    gathered = Gather(PerStratum([2.0, 3.0]), rows)
+    a = Derived(*, PerStratum([0.5, 0.6, 0.7]), gathered)
     b = adapt(ToKernel(), a)
     @test b isa Derived
     @test b.args[2].rows isa NoHostRead && b.args[2].rows.x == rows

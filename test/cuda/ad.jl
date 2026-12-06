@@ -101,7 +101,8 @@ const BACKENDS = [
 function where_failed(bt)
     for fr in stacktrace(bt)
         file = string(fr.file)
-        occursin(r"ComposableRecurrences|Enzyme|Mooncake|GPUArrays|CUDA", file) &&
+        packages = r"ComposableRecurrences|Enzyme|Mooncake|GPUArrays|CUDA"
+        occursin(packages, file) &&
             return "$(fr.func) at $(basename(file)):$(fr.line)"
     end
     return "?"
@@ -115,14 +116,16 @@ function run_all()
         ref = try
             gradient(fh, AutoForwardDiff(), θh)
         catch e
-            push!(rows, (name, "host reference", "error: $(first(sprint(showerror, e), 120))"))
+            msg = first(sprint(showerror, e), 120)
+            push!(rows, (name, "host reference", "error: $msg"))
             continue
         end
         for (bname, b) in BACKENDS
             θd = CuArray(θh)
             result = try
                 g = gradient(fd, b, θd)
-                err = maximum(abs.(Array(g) .- ref)) / max(1, maximum(abs.(ref)))
+                scale = max(1, maximum(abs.(ref)))
+                err = maximum(abs.(Array(g) .- ref)) / scale
                 err < 1.0e-8 ? "ok ($(round(err; sigdigits = 2)))" :
                     "WRONG (rel err $(round(err; sigdigits = 3)))"
             catch e

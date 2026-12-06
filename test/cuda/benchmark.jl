@@ -58,8 +58,8 @@ const PROBLEMS = [
             [(100, 10_000), (1_000, 10_000)],
     ),
     (
-        "SIR-like Depletion + Transform(+)", depletion, QUICK ? [(1_000, 1_000)] :
-            [(1_000, 10_000), (10_000, 5_000)],
+        "SIR-like Depletion + Transform(+)", depletion,
+        QUICK ? [(1_000, 1_000)] : [(1_000, 10_000), (10_000, 5_000)],
     ),
     (
         "Delay convolution, 60 lags", delay, QUICK ? [(1_000, 1_000)] :
@@ -85,21 +85,29 @@ end
 fmt(x) = x >= 100 ? string(round(Int, x)) : string(round(x; sigdigits = 3))
 
 function main()
-    println("| Problem | S × T | CPU F64 | GPU F64 | GPU F32 | speed-up F64 / F32 | max rel err F64 / F32 |")
+    println(
+        "| Problem | S × T | CPU F64 | GPU F64 | GPU F32 |",
+        " speed-up F64 / F32 | max rel err F64 / F32 |"
+    )
     println("|:--|:--|--:|--:|--:|:--|:--|")
     for (name, make, sizes) in PROBLEMS, (S, T) in sizes
-        cpu, ycpu = best_ms(make(identity, Float64, S, T), () -> nothing; runs = 1)
+        on_cpu = make(identity, Float64, S, T)
+        cpu, ycpu = best_ms(on_cpu, () -> nothing; runs = 1)
         g64, y64 = best_ms(make(CuArray, Float64, S, T), CUDA.synchronize)
         g32, y32 = best_ms(make(CuArray, Float32, S, T), CUDA.synchronize)
         rel(y) = maximum(abs.(y .- ycpu)) / maximum(abs.(ycpu))
         println(
             "| $name | $S × $T | $(fmt(cpu)) | $(fmt(g64)) | $(fmt(g32)) | ",
             "$(fmt(cpu / g64)) / $(fmt(cpu / g32)) | ",
-            "$(round(rel(y64); sigdigits = 2)) / $(round(rel(y32); sigdigits = 2)) |"
+            "$(round(rel(y64); sigdigits = 2)) / ",
+            "$(round(rel(y32); sigdigits = 2)) |"
         )
         flush(stdout)
     end
-    println("\nCUDA.@profile of a renewal at 1,000 strata, 10,000 steps (Float64):")
+    println(
+        "\nCUDA.@profile of a renewal at 1,000 strata, ",
+        "10,000 steps (Float64):"
+    )
     f = renewal(CuArray, Float64, 1_000, QUICK ? 1_000 : 10_000)
     f()
     CUDA.synchronize()
