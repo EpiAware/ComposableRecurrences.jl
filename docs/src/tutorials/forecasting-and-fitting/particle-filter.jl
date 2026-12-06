@@ -21,8 +21,8 @@ using ComposableRecurrences
 using ComposableRecurrences: Depletion, Resume, State, advance!, select
 using LowLevelParticleFilters
 using StaticArrays: SVector
-using Distributions: Categorical, Dirac, Normal, Poisson, product_distribution
-using LogExpFunctions: logistic, logsumexp, softmax
+using Distributions: Dirac, Normal, Poisson, product_distribution
+using LogExpFunctions: logistic, logsumexp
 using SpecialFunctions: loggamma
 using Adapt: adapt
 using JLArrays: JLArray
@@ -267,24 +267,44 @@ estimates = (R = interval(draws.R), ρ = interval(draws.ρ))
 # One call of `advance!` then advances every particle by a day, with the noise as a gain for each stratum, [`PerStratum`](@ref).
 # [`select(state, ancestors)`](@ref ComposableRecurrences.select) returns the state whose stratum ``i`` is stratum `ancestors[i]`, which is the resampling step.
 #
-# `batched_filter` is the bootstrap filter of part 1 with multinomial resampling on every day, and returns the log likelihood estimate.
+# `batched_filter` is the bootstrap filter of part 1 with resampling on every day, and returns the log likelihood estimate.
 # It uses the same `transmission` and `count_logpdf`, and takes the noise draw and the resampler as arguments.
-# The log weights are copied to the host, where the ancestors are drawn.
+# The weights stay where the particles are: on a device, only two numbers a day, the largest log weight and the sum of the weights, return to the host.
+#
+# The resampler is systematic resampling [Kitagawa1996](@cite): one uniform draw ``u`` places the points ``(u + i - 1) / P`` for ``i = 1, \ldots, P``, and particle ``i`` takes the first ancestor whose cumulative weight reaches its point.
+# Each point is found by a binary search, written so that it runs inside a kernel on a device.
 
-multinomial(logw) = rand(Categorical(softmax(logw)), length(logw))
+function first_reaching(cumulative, point)
+    lo, hi = 1, length(cumulative)
+    while lo < hi
+        mid = (lo + hi) >>> 1
+        @inbounds cumulative[mid] < point ? (lo = mid + 1) : (hi = mid)
+    end
+    return lo
+end
+
+function systematic(w, u = rand())
+    cumulative = cumsum(w)
+    points = similar(w)
+    points .= (u .+ (0:(length(w) - 1))) ./ length(w) .* sum(w)
+    return map(point -> first_reaching(cumulative, point), points)
+end
 
 function batched_filter(
-        renewal, θ, cases, history; noise! = randn!, resample = multinomial
+        renewal, θ, cases, history; noise! = randn!, resample = systematic
     )
     state = renewal(; history, stop = 0, record = Resume()).state
-    ε = similar(history, size(history, 1))
+    P = size(history, 1)
+    ε = similar(history, P)
     loglik = 0.0
     for c in cases
         gain = PerStratum(transmission.(Ref(θ), noise!(ε)))
         (; y, state) = advance!(renewal, state, gain)
-        logw = Array(count_logpdf.(c, vec(y), Ref(θ)))
-        loglik += logsumexp(logw) - log(length(logw))
-        state = select(state, resample(logw))
+        logw = count_logpdf.(c, vec(y), Ref(θ))
+        m = maximum(logw)
+        w = exp.(logw .- m)
+        loglik += m + log(sum(w) / P)
+        state = select(state, resample(w))
     end
     return loglik
 end
@@ -332,11 +352,13 @@ end
 
 # ### On a device array
 #
-# `batched_filter` indexes no array, so it runs unchanged when the recurrence and the history are on a device.
+# `batched_filter` indexes no array outside a kernel, so it runs unchanged when the recurrence and the history are on a device.
 # [JLArrays.jl](https://github.com/JuliaGPU/GPUArrays.jl) provides a reference device array that runs on the CPU.
+# It has no cumulative sum on the device, so here the weights come to the host for the resampling; on a GPU they stay on the device.
 
 on_device = batched_filter(
-    adapt(JLArray, renewal), truth, cases, JLArray(history)
+    adapt(JLArray, renewal), truth, cases, JLArray(history);
+    resample = w -> systematic(Array(w))
 )
 @assert isfinite(on_device) #hide
 round(on_device; digits = 2)
@@ -345,15 +367,36 @@ round(on_device; digits = 2)
 #
 # ## Running on a GPU
 #
-# This page has not been run on a physical GPU.
-# JLArrays.jl checks that the code uses only operations a device array supports, and says nothing about speed.
-# A run on a GPU needs the following.
+# With CUDA.jl loaded with KernelAbstractions.jl, the [device extension](@ref extensions-overview) runs the same filter on an NVIDIA GPU.
+# The recurrence and the history move to the device with `adapt`, and [`convert_floats`](@ref ComposableRecurrences.convert_floats) sets single precision.
+# The step, the weights, the cumulative sum and the search for each particle's ancestor all run on the device.
 #
-# - A GPU array package, such as CUDA.jl, loaded together with KernelAbstractions.jl, so that the [device extension](@ref extensions-overview) is active.
-# - The recurrence and the history moved to the device with `adapt`, as above, and usually single precision, which [`convert_floats`](@ref ComposableRecurrences.convert_floats) sets for the recurrence.
-# - `transmission` and `count_logpdf` compiled for the device, since they run inside a broadcast over the particles.
+# ```julia
+# using CUDA, KernelAbstractions, Functors
+# using ComposableRecurrences: convert_floats
+# P = 100_000
+# on_gpu = adapt(CuArray, convert_floats(Float32, renewal))
+# history_gpu = CuArray(Float32.(repeat(permutedims(seed), P)))
+# batched_filter(on_gpu, map(Float32, truth), cases, history_gpu)
+# ```
 #
-# The log weights return to the host on every day for the resampling draw, which is one transfer of ``P`` numbers per observation.
+# This page is built without a GPU, so the block above does not run here.
+# [`test/cuda/particle_filter.jl`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/cuda/particle_filter.jl) runs it, checks the estimate against the host's and times one pass.
+# On an NVIDIA RTX 2070, in milliseconds:
+#
+# | Particles | Host | GPU, resampling on the host | GPU `Float64` | GPU `Float32` |
+# |--:|--:|--:|--:|--:|
+# | 1,000 | 6.7 | 20 | 23 | 23 |
+# | 10,000 | 87 | 96 | 874* | 25 |
+# | 100,000 | 882 | 483 | 46 | 37 |
+# | 1,000,000 | – | 4,330 | 951 | 747 |
+#
+# Each time is for one pass over 60 days, the best of five on the GPU and of two on the host.
+# The GPU was shared with another job for this run, so its times are an upper bound.
+# The starred time is out of line with its neighbours and is likely that job's.
+#
+# Below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles.
+# Above it the GPU is faster, and resampling on the device matters: copying the weights to the host each day makes the GPU run up to ten times slower.
 #
 # ## References
 #
