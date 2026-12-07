@@ -130,14 +130,15 @@ true
 uses_adjoint(piece, role) = _has_pullback(piece, role)
 
 # A `pullback!` method with untyped cotangents and arguments fits every call.
-# `Core._hasmethod` folds at compile time, and a new method invalidates it.
+# `hasmethod` folds at compile time, and a new method invalidates it.
 _has_pullback(piece, role) = false
 function _has_pullback(x, ::Run)
-    return Core._hasmethod(Tuple{typeof(pullback!), Any, typeof(x), Run, Any})
+    return hasmethod(pullback!, Tuple{Any, typeof(x), Run, Any})
 end
+# A coupling with its own `pullback!`, or a `couple` the rule reverses, by
+# its `couple_pullback` or by dual numbers when its fields are parameters.
 function _has_pullback(x, ::Pressure)
-    sig = Tuple{typeof(pullback!), Any, typeof(x), Pressure, Any, Any, Any}
-    return Core._hasmethod(sig)
+    return _has_pressure_pullback(x) || (_has_couple(x) && _rule_fields(x))
 end
 # A pure step the local derivative reaches, or a whole-step modifier with a
 # `pullback!` for its step and, when it starts its own state, for that too.

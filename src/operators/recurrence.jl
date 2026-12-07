@@ -1259,7 +1259,7 @@ end
 function _part_why(m)
     name = nameof(typeof(m))
     _derived_local(m) || return "$name has a Derived map that holds floats"
-    _canonical(m) &&
+    (_canonical(m) || _has_couple(m)) &&
         return "$name holds floats in a field that is not a parameter"
     _has_whole_pullback(m) &&
         return "$name has a forward! for Init() and no pullback! for it"
@@ -1284,9 +1284,13 @@ end
 
 # == Linear parts ==
 
-# A coupling or whole-step modifier declared linear, without a `pullback!`
-# of its own for the role.
-_linear_coupling(C) = islinear(C) && !uses_adjoint(C, Pressure())
+# A coupling or whole-step modifier declared linear, without a pullback of
+# its own for the role: a declared matrix beats the dual pass of a `couple`.
+function _linear_coupling(C)
+    islinear(C) || return false
+    _has_couple(C) && return !_written_coupling_pullback(C)
+    return !uses_adjoint(C, Pressure())
+end
 _linear_step(m) = islinear(m) && _whole_step(m) && !uses_adjoint(m, Step())
 _any_linear_step(::Tuple{}) = false
 function _any_linear_step(ms::Tuple)

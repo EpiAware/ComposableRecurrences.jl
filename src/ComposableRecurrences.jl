@@ -47,14 +47,16 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | modifiers | `Depletion`, `Redistribute`, `Allocate`, `Transform` |
 | pools and flows | `Depletion(N, Hazard(), Flow(from => to, d); pools)` |
 | filling a pool | `Depletion(C, Truncate(; into = :O); pools)` |
-| options | structs such as `Hazard()`, `Floor()`, `Primary()` |
-| extension | a type with a `step`, or a `forward!` for a role |
+| options | structs such as `Hazard()`, `Floor()`, `ToQueue()`, `Primary()` |
+| extension | a type with a `step` or a `couple`, or a `forward!` for a role |
 
 To extend the package with a modifier, define a type and add a
 [`ComposableRecurrences.step`](@ref) method, and optionally a
 [`ComposableRecurrences.step_pullback`](@ref) method.
-A coupling, or a modifier whose step reads every stratum at once, adds a
-[`ComposableRecurrences.forward!`](@ref) method, and optionally a
+A coupling adds a [`ComposableRecurrences.couple`](@ref) method, and
+optionally a [`ComposableRecurrences.couple_pullback`](@ref) method.
+A coupling written in place, or a modifier whose step reads every stratum at
+once, adds a [`ComposableRecurrences.forward!`](@ref) method, and optionally a
 [`ComposableRecurrences.pullback!`](@ref) method, for its role
 ([`ComposableRecurrences.Step`](@ref), [`ComposableRecurrences.Init`](@ref),
 [`ComposableRecurrences.Pressure`](@ref) or
@@ -115,7 +117,7 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
-    advance!
+    advance!, couple, couple_pullback
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -159,6 +161,8 @@ include("parameters/recent.jl")
 include("parameters/piecewise.jl")
 # A parameter read at another row, such as a value given per group.
 include("parameters/gather.jl")
+# A coupling as the pure function `couple`, and its pullback.
+include("couplings/couple.jl")
 
 # modifiers: the built-in modifiers other than `Depletion`.
 # Moving a share of each stratum's value to the others.

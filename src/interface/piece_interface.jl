@@ -381,7 +381,7 @@ function _pullback_matches(C, ::Pressure, args)
     end
     w = _probe_cotangent(length(q))
     grads = (; piece = _zero_mirror(C), q = w, p = zero(p))
-    pullback!(grads, C, Pressure(), nothing, p, t)
+    _coupling_back!(grads, C, p, t)
     return _close(J, w, [_mirror_params(grads.piece, C); grads.p])
 end
 

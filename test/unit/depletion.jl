@@ -542,7 +542,8 @@ end
 @testitem "Depletion: the decided spellings infer" begin
     using ComposableRecurrences, Test
     # Imported by name: a global alias of the module would not infer.
-    using ComposableRecurrences: Depletion, Flow, Hazard, Truncate, blocks, _DrawInto
+    using ComposableRecurrences: Depletion, Flow, Hazard, Truncate, ToStratum,
+        blocks, _DrawInto
     function leaky(N, σ)
         return Depletion(N, Hazard(; weights = (S = 1, V = σ)); pools = (S = N, V = 0.0))
     end
@@ -556,7 +557,7 @@ end
     d = @inferred protected(1000.0, 0.3, 5.0)
     @test d.pieces[1].weights === (S = 1, V = 0.3)
     @test @inferred(blocks(d)) === (1, 2)
-    beds(C) = Depletion(C, Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,))
+    beds(C) = Depletion(C, Truncate(; into = :O, overflow = ToStratum()); pools = (:O,))
     @test (@inferred beds(10.0)).pieces[1] isa _DrawInto
     ward() = Depletion(Flow(:U => :C, 0.3); pools = (:U, :C))
     @test (@inferred ward()).pieces[1][1].to == 2
@@ -846,9 +847,9 @@ end
     @test repr(CR.Truncate()) == "ComposableRecurrences.Truncate()"
     @test repr(CR.Truncate(0.1)) == "ComposableRecurrences.Truncate(0.1)"
     @test repr(CR.Truncate(; into = :B, overflow = CR.ToQueue())) ==
-        "ComposableRecurrences.Truncate(; into = :B, overflow = CR.ToQueue())"
+        "ComposableRecurrences.Truncate(; into = :B, overflow = ComposableRecurrences.ToQueue())"
     @test repr(CR.Hazard(2.0; weights = (S = 1, V = 0.3))) ==
         "ComposableRecurrences.Hazard(2.0; weights = (S = 1, V = 0.3))"
     @test repr(CR.Truncate(0.1; overflow = CR.ToStratum())) ==
-        "ComposableRecurrences.Truncate(0.1; overflow = CR.ToStratum())"
+        "ComposableRecurrences.Truncate(0.1; overflow = ComposableRecurrences.ToStratum())"
 end

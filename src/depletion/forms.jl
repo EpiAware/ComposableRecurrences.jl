@@ -189,9 +189,6 @@ See also [`ComposableRecurrences.ToStratum`](@ref).
 """
 struct ToQueue end
 
-Base.show(io::IO, ::ToStratum) = print(io, "ToStratum()")
-Base.show(io::IO, ::ToQueue) = print(io, "ToQueue()")
-
 _overflow(::Nothing) = _Drop()
 _overflow(x::Union{ToStratum, ToQueue}) = x
 _overflow(x) = _bad_overflow(x)
@@ -278,7 +275,7 @@ function _check_form(form::F) where {F}
 end
 _is_form(x) = _is_form(typeof(x))
 function _is_form(::Type{F}) where {F}
-    return Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any})
+    return hasmethod(step, Tuple{F, Any, Any, Any})
 end
 
 # The starting pool is per stratum, not over time.

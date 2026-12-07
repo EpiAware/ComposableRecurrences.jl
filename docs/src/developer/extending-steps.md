@@ -77,7 +77,7 @@ A whole-step modifier is one whose step reads every stratum at once, such as a m
 It has no pure form.
 It is written with the roles: a [`forward!`](@ref ComposableRecurrences.forward!) method that updates whole vectors in place, and an optional [`pullback!`](@ref ComposableRecurrences.pullback!).
 A role is a type with no fields that names one job of the modifier.
-Couplings use the same two functions ([Couplings](@ref extending-coupling)).
+A coupling written in place uses the same two functions ([Couplings](@ref extending-coupling-in-place)).
 
 A whole-step modifier has three limits.
 It runs on host arrays only.

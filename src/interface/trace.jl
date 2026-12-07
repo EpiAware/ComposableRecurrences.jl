@@ -249,9 +249,9 @@ end
 # step is (`_has_whole_step`).
 function _has_whole_trace(m)
     sig = Tuple{
-        typeof(forward!), typeof(m), Trace, Any, Any, Any, Any, Any, Any,
+        typeof(m), Trace, Any, Any, Any, Any, Any, Any,
     }
-    return Core._hasmethod(sig)
+    return hasmethod(forward!, sig)
 end
 
 # A modifier's trace at one step into its column `col`: per stratum, per

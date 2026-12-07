@@ -537,7 +537,10 @@ end
         @test yt ≈ y
         # Without imports the split keeps no state, so records nothing.
         @test length(tr) == length(tr0) == (case === :plain ? 0 : 1)
-        @test all(map(≈, tr, tr0))
+        # With imports a trace is named rows.
+        same(a, b) = a ≈ b
+        same(a::NamedTuple, b::NamedTuple) = all(map(≈, a, b))
+        @test all(map(same, tr, tr0))
         # The pullback of a step against a local Jacobian; the empty groups'
         # totals and fractions get zero cotangents.
         θ = case === :plain ? vec(pad(TT)) : vcat(vec(pad(TT)), vec(pad(FF)))
@@ -662,12 +665,12 @@ end
         @test imports ≈ 30 .* (pattern ./ eps() .+ (1 - r) .* [0.4, 0.6])
         @test sum(o.y) ≈ 100
     end
-    # Without imports the trace stays one matrix, the state after each step.
+    # Without imports the split keeps no state, so records nothing.
     plain = CR.Allocate(groups, 5.0)
     @test CR.trace_rows(plain, S) === nothing
     r = Recurrence([0.5, 0.3]; modifiers = (; split = plain))
-    out = r(R; history = h, start = 3, record = (CR.Resume(), CR.Trace()))
-    @test size(out.trace.split) == (CR.nstate(plain, S), T)
+    out = r(R; history = h, start = 3, record = CR.Trace())
+    @test isempty(out.trace)
     # A rebuild keeps the imports' type, and a model built per draw infers.
     for spill in (nothing, CR.Redistribute(M, 0.3))
         im = split(fr, spill).imports
