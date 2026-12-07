@@ -24,6 +24,11 @@
 # Test workflow's Linux cell already runs them, so the macOS cell would only
 # repeat them. Locally they run on every system.
 #
+# The JLArrays device items (`DEVICE_FILES`, and any item named
+# "JLArrays: ...") also run only on Linux on CI. JLArrays emulates a device
+# in plain Julia on the host, so these items do not depend on the operating
+# system. The OpenCL workflow covers a real device backend.
+#
 # `:usecase_pending` items need API that has not landed yet, so only
 # `usecase_only` runs them; drop the tag once they pass.
 #
@@ -46,16 +51,35 @@ const PKG_DIR = dirname(TEST_DIR)
 
 include(joinpath(TEST_DIR, "item_times.jl"))
 
-_quality_here() = !(get(ENV, "CI", "") == "true" && !Sys.islinux())
+_linux_or_local() = !(get(ENV, "CI", "") == "true" && !Sys.islinux())
+
+const DEVICE_FILES = ("device_rules.jl", "gpu_arrays.jl")
+
+_device_item(ti) = startswith(ti.name, "JLArrays") ||
+    basename(ti.filename) in DEVICE_FILES
 
 function mode_filter(args)
     "quality_only" in args && return ti -> :quality in ti.tags
     "readme_only" in args && return ti -> :readme in ti.tags
     "usecase_only" in args && return ti -> :usecase in ti.tags
     "threads_only" in args && return ti -> :threads in ti.tags
-    quality = !("skip_quality" in args) && _quality_here()
+    here = _linux_or_local()
+    quality = !("skip_quality" in args) && here
     return ti -> (quality || !(:quality in ti.tags)) && !(:ad in ti.tags) &&
-        !(:usecase_pending in ti.tags)
+        !(:usecase_pending in ti.tags) && (here || !_device_item(ti))
+end
+
+# The names of the items a run with `args` selects. Discovery only: no item
+# runs, and the empty summary is not printed.
+function selected_items(args)
+    keep = mode_filter(args)
+    names = String[]
+    redirect_stdout(devnull) do
+        TestItemRunner.run_tests(
+            PKG_DIR; filter = ti -> (keep(ti) && push!(names, ti.name); false)
+        )
+    end
+    return names
 end
 
 # The item testsets of a finished run, found by name below its root: each
@@ -82,19 +106,20 @@ end
 
 # A worker runs the items assigned to it and writes their times to `out`,
 # whether or not they pass.
+# Each item's name is printed as it starts, so a job stopped at its time
+# limit names the item it was in.
 function run_worker(args, i, n, out)
-    keep = mode_filter(args)
-    names = String[]
-    # Discovery only: no item runs, and the empty summary is not printed.
-    redirect_stdout(devnull) do
-        TestItemRunner.run_tests(PKG_DIR; filter = ti -> (keep(ti) && push!(names, ti.name); false))
-    end
+    names = selected_items(args)
     shard, _ = assign(names, read_times(), n)
     mine = Set(k for k in names if shard[k] == i)
     root = Ref{Any}(nothing)
     function testset(name; kw...)
         ts = TestItemRunner.Test.DefaultTestSet(name; kw...)
         root[] === nothing && (root[] = ts)
+        if name in mine
+            println("▶ ", name)
+            flush(stdout)
+        end
         return ts
     end
     try
@@ -125,12 +150,18 @@ end
 # each process within its part of the memory (`memory / (n + 1)`, the
 # parent's part included). Two workers on a 7 GiB machine each ran half the
 # suite in one process and swapped until the job's time limit; there each
-# worker now runs its half in three processes.
+# worker now runs its half in three processes. `minutes` is the recorded
+# time of the items the run selects, not of every recorded item.
 # `CR_TEST_PROCESSES` sets the number of processes per worker.
 const GIB_PER_MINUTE = 0.11
 const BASE_GIB = 0.5
 
-function nprocesses(n, minutes = sum(values(read_times()); init = 0.0) / 60)
+function selected_minutes(args)
+    times = read_times()
+    return sum(k -> get(times, k, 0.0), selected_items(args); init = 0.0) / 60
+end
+
+function nprocesses(n, minutes)
     haskey(ENV, "CR_TEST_PROCESSES") &&
         return parse(Int, ENV["CR_TEST_PROCESSES"])
     part = Sys.total_memory() / (n + 1) / 2^30 - BASE_GIB
@@ -140,7 +171,7 @@ end
 
 function run_parallel(args, n)
     budget = TEST_BUDGET.minutes
-    per = nprocesses(n)
+    per = nprocesses(n, selected_minutes(args))
     m = n * per
     dir = mktempdir()
     cmd = Base.julia_cmd()

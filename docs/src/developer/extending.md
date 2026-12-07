@@ -150,17 +150,17 @@ x = a \, v_1, \qquad v'_1 = v_1 - x, \qquad v'_2 = v_2 + x, \qquad s' = x,
 where ``v_1`` and ``v_2`` are the pair's values and ``x`` the amount moved.
 
 ```@example extending
-struct Shift{A}
+struct Transfer{A}
     a::A
 end
-CR.blocks(::Shift) = (2, 1)
-CR.init(::Shift, θ, history) = 0
-function CR.step(::Shift, θ, v, s)
+CR.blocks(::Transfer) = (2, 1)
+CR.init(::Transfer, θ, history) = 0
+function CR.step(::Transfer, θ, v, s)
     x = θ.a * v[1]
     return (v[1] - x, v[2] + x), (x,)
 end
 
-r = Recurrence([0.6, 0.4]; modifiers = (Shift(PerStratum([0.1, 0.3])),))
+r = Recurrence([0.6, 0.4]; modifiers = (Transfer(PerStratum([0.1, 0.3])),))
 r(fill(1.1, 4, 3); history = ones(4, 2))
 ```
 
