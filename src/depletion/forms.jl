@@ -167,25 +167,78 @@ end
 # at the next step (`ToQueue`).
 struct _Drop end
 
-"""
+@doc raw"""
     ToStratum()
 
 The `overflow` of a draw in a [`ComposableRecurrences.Depletion`](@ref)
 that sends what the draw leaves to a second stratum of its group, which the
 step returns beside the first.
 
+For a draw that fills a pool with room ``f_t`` from the value ``d_t``,
+
+```math
+y_{1,t} = \min(d_t, f_t), \qquad y_{2,t} = d_t - y_{1,t},
+```
+
+where ``y_{1,t}`` is the value of the first stratum and ``y_{2,t}`` that of
+the second.
+
 See also [`ComposableRecurrences.ToQueue`](@ref).
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+beds = CR.Depletion(
+    2.0, CR.Flow(:O => 0, 0.5; form = CR.Share()),
+    CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
+)
+r = Recurrence(Float64[]; modifiers = (beds,))
+r(; history = zeros(2, 0), add = [3.0 1.0 0.5; 0.0 0.0 0.0])
+
+# output
+
+2×3 Matrix{Float64}:
+ 2.0  1.0  0.5
+ 1.0  0.0  0.0
+```
 """
 struct ToStratum end
 
-"""
+@doc raw"""
     ToQueue()
 
 The `overflow` of a draw in a [`ComposableRecurrences.Depletion`](@ref)
-that holds what the draw leaves in a queue, which joins the draw's demand
-at the next step. One draw at most has a queue.
+that holds what the draw leaves in a queue, which joins the draw's value at
+the next step.
+
+For a draw that fills a pool with room ``f_t`` from the value ``d_t``,
+
+```math
+y_t = \min(d_t + Q_{t-1}, f_t), \qquad Q_t = d_t + Q_{t-1} - y_t,
+```
+
+where ``Q_t`` is the queue, which the state holds after the pools.
+One draw at most has a queue.
 
 See also [`ComposableRecurrences.ToStratum`](@ref).
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+beds = CR.Depletion(
+    2.0, CR.Flow(:O => 0, 0.5; form = CR.Share()),
+    CR.Truncate(; into = :O, overflow = CR.ToQueue()); pools = (:O,)
+)
+r = Recurrence(Float64[]; modifiers = (beds,))
+r(; history = zeros(1, 0), add = [3.0 1.0 0.5])
+
+# output
+
+1×3 Matrix{Float64}:
+ 2.0  1.0  1.0
+```
 """
 struct ToQueue end
 

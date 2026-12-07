@@ -45,10 +45,11 @@ import pattern and a spill.
 - `imports`: `nothing` (the default), or `(fraction, pattern)` with
   `fraction` the share of each group's total placed by the import pattern
   and `pattern` an `S × S` coupling, or `TimeVarying` of an `S × S × T`
-  array; a bare `S × S × T` array is read as the latter. With imports the
-  trace of a call with `record = Trace()` holds the state and then the
-  imports, in rows named as [`ComposableRecurrences.trace_rows`](@ref)
-  gives; without them the split keeps no state and records nothing.
+  array; a bare `S × S × T` array is read as the latter.
+  With imports the trace of a call with `record = Trace()` holds the state
+  and then the imports, in rows named as
+  [`ComposableRecurrences.trace_rows`](@ref) gives; without them the split
+  keeps no state and records nothing.
 - `spill`: `nothing` (the default), or a
   [`ComposableRecurrences.Redistribute`](@ref) applied after the pattern
   reads the values; it needs `imports`.

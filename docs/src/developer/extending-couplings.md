@@ -98,7 +98,8 @@ r(1.0; history = ones(2, 2), stop = 4)
 ```
 
 The three forms give the same run.
-On 5 strata and 100 steps the forward pass of `couple` took about twice as long as the in-place form, and its gradient about three times as long; with a `couple_pullback` the gradient took a fifth longer.
+On 5 strata and 100 steps the forward pass of `couple` took about twice as long as the in-place form, and its gradient about three times as long.
+With a `couple_pullback` the gradient took a fifth longer.
 On 50 strata the gradient of `couple` took twenty times as long as the in-place form, and with a `couple_pullback` about twice as long.
 Start with `couple`, add a `couple_pullback` when gradients matter, and write the in-place form where the coupling runs many strata.
 
