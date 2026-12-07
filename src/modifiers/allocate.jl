@@ -45,15 +45,13 @@ import pattern and a spill.
 - `imports`: `nothing` (the default), or `(fraction, pattern)` with
   `fraction` the share of each group's total placed by the import pattern
   and `pattern` an `S × S` coupling, or `TimeVarying` of an `S × S × T`
-  array; a bare `S × S × T` array is read as the latter.
+  array; a bare `S × S × T` array is read as the latter. With imports the
+  trace of a call with `record = Trace()` holds the state and then the
+  imports, in rows named as [`ComposableRecurrences.trace_rows`](@ref)
+  gives; without them the split keeps no state and records nothing.
 - `spill`: `nothing` (the default), or a
   [`ComposableRecurrences.Redistribute`](@ref) applied after the pattern
   reads the values; it needs `imports`.
-
-With `imports`, a call with `record = Trace()` traces the imports, the
-part of each stratum's value the import term placed, after the state. Its
-rows are named `pattern` and `imports`, after `spilled` with `spill` (see
-[`ComposableRecurrences.trace_rows`](@ref)).
 
 # Examples
 ```jldoctest
@@ -262,9 +260,8 @@ end
 # With imports the state holds the import pattern, after the spilled values
 # when there is a spill.
 nstate(m::Allocate{<:Any, <:_AllocateImports}, S) = _nslots(m) * S
-# Its trace is its state after each step, then the imports: the part of each stratum's value placed by the import term, all
-# of `φ T`, whether by the pattern or, below the floor, by the spilled
-# values. A call then names the rows (`trace_rows`).
+# Its trace is its state after each step, then the imports: all of `φ T`,
+# whether placed by the pattern or, below the floor, by the spilled values.
 ntrace(m::_TracedImports, S) = nstate(m, S) + S
 function trace_rows(m::_TracedImports, S)
     m.imports.spill === nothing && return (; pattern = S, imports = S)

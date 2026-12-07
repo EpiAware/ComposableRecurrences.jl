@@ -819,13 +819,6 @@ end
     @test_throws "the heterogeneity exponent is a number" CR.Hazard("2")
     @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(; overflow = :spill)
     @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(; overflow = 1)
-    # The old Symbol spellings name the struct that replaced them.
-    @test_throws "overflow = :queue is now overflow = ToQueue()" CR.Truncate(;
-        overflow = :queue
-    )
-    @test_throws "overflow = :stratum is now overflow = ToStratum()" CR.Hazard(;
-        overflow = :stratum
-    )
     @test_throws "a draw fills a pool or takes from weighted pools" CR.Depletion(
         10.0, CR.Truncate(; into = :S, weights = (S = 1,))
     )

@@ -200,13 +200,8 @@ _overflow(x) = _bad_overflow(x)
         )
     )
 end
-@noinline function _bad_overflow(x::Symbol)
-    to = x === :queue ? "ToQueue()" : x === :stratum ? "ToStratum()" : nothing
-    to === nothing && return invoke(_bad_overflow, Tuple{Any}, x)
-    throw(ArgumentError("overflow = :$(x) is now overflow = $(to)"))
-end
-_overflow_name(::_Drop) = nothing
-_overflow_name(o) = o
+_overflow_value(::_Drop) = nothing
+_overflow_value(o) = o
 
 # `true` is the default exponent of one.
 for F in (:Hazard, :Floor)
@@ -251,7 +246,7 @@ function _show_draw_args(io, form)
     w, i, o = _draw_args(form)
     args = filter(
         p -> p.second !== nothing,
-        (:weights => w, :into => i, :overflow => _overflow_name(o))
+        (:weights => w, :into => i, :overflow => _overflow_value(o))
     )
     isempty(args) && return nothing
     print(io, "; ", join(("$(k) = $(repr(v))" for (k, v) in args), ", "))
