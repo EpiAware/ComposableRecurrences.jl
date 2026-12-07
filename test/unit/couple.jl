@@ -118,6 +118,45 @@ end
     @test !CR.uses_adjoint(CoupleCases.Hidden([0.5 0.5; 0.5 0.5]), CR.Pressure())
 end
 
+@testitem "couple: parameters in tuples and derived forms" begin
+    using ComposableRecurrences
+    # Loaded so the pullback component compares with a Jacobian.
+    using ForwardDiff
+    CR = ComposableRecurrences
+    # Fields that hold parameters in a tuple and a named tuple, a derived
+    # parameter over strata, and a field that holds no float.
+    struct Nested{A, B, D, N}
+        shares::A
+        scales::B
+        boost::D
+        name::N
+    end
+    function CR.couple(::Nested, θ, p, t)
+        a, b = θ.shares
+        return θ.scales.lo .* p .+ a * sum(p) .+ b .* θ.boost .* p
+    end
+    C = Nested(
+        (0.1, TimeVarying([0.2, 0.3])), (; lo = PerStratum([1.0, 0.5, 2.0])),
+        2 * CR.Derived(exp, PerStratum([0.1, 0.2, 0.3])), :mix
+    )
+    θ = CR._coupling_theta(C, 2, 3)
+    @test θ.shares == (0.1, 0.3)
+    @test θ.scales.lo == [1.0, 0.5, 2.0]
+    @test θ.boost ≈ 2 .* exp.([0.1, 0.2, 0.3])
+    @test θ.name === :mix
+    @test CR.uses_adjoint(C, CR.Pressure())
+    args = (zeros(3), [1.0, 2.0, 3.0], 2)
+    @test CR._pullback_matches(C, CR.Pressure(), args)
+    # The rule adds each cotangent where its parameter was read.
+    grads = (; piece = CR._zero_mirror(C), q = [1.0, 0.0, 0.0], p = zeros(3))
+    CR._coupling_back!(grads, C, [1.0, 2.0, 3.0], 2)
+    @test grads.p ≈ ForwardDiff.gradient(
+        p -> CR.couple(C, θ, p, 2)[1], [1.0, 2.0, 3.0]
+    )
+    r = Recurrence([0.6, 0.4]; coupling = C)
+    @test all(isfinite, r(fill(1.1, 3, 2); history = ones(3, 2)))
+end
+
 @testitem "couple: gradients through the rule" setup = [CoupleCases] begin
     using ComposableRecurrences, ADTypes, DifferentiationInterface, Mooncake
     using ForwardDiff
