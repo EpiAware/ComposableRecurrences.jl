@@ -113,14 +113,14 @@ couple_pullback(::_NoModifier, θ, p, t, q̄) = (q̄, (;))
 
 # Whether a coupling has a `couple` method, has its own `couple_pullback`,
 # and has its own `pullback!` for `Pressure()`: read from the method tables
-# with `hasmethod`, so each folds at compile time and a new method
+# with `_hasmethod`, so each folds at compile time and a new method
 # invalidates it.
-_has_couple(C) = hasmethod(couple, Tuple{typeof(C), Any, Any, Any})
+_has_couple(C) = _hasmethod(couple, Tuple{typeof(C), Any, Any, Any})
 function _has_couple_pullback(C)
-    return hasmethod(couple_pullback, Tuple{typeof(C), Any, Any, Any, Any})
+    return _hasmethod(couple_pullback, Tuple{typeof(C), Any, Any, Any, Any})
 end
 function _has_pressure_pullback(C)
-    return hasmethod(pullback!, Tuple{Any, typeof(C), Pressure, Any, Any, Any})
+    return _hasmethod(pullback!, Tuple{Any, typeof(C), Pressure, Any, Any, Any})
 end
 # Whether the gradient of a coupling comes from a method the author wrote,
 # rather than from the dual pass or a declared matrix.

@@ -130,10 +130,10 @@ true
 uses_adjoint(piece, role) = _has_pullback(piece, role)
 
 # A `pullback!` method with untyped cotangents and arguments fits every call.
-# `hasmethod` folds at compile time, and a new method invalidates it.
+# `_hasmethod` folds at compile time, and a new method invalidates it.
 _has_pullback(piece, role) = false
 function _has_pullback(x, ::Run)
-    return hasmethod(pullback!, Tuple{Any, typeof(x), Run, Any})
+    return _hasmethod(pullback!, Tuple{Any, typeof(x), Run, Any})
 end
 # A coupling with its own `pullback!`, or a `couple` the rule reverses, by
 # its `couple_pullback` or by dual numbers when its fields are parameters.

@@ -188,20 +188,20 @@ forward!(::_NoModifier, ::Init, s, history) = nothing
 pullback!(grads, ::_NoModifier, ::Init, s, history) = nothing
 
 # Whether `m` is a pure step, has an `init`, has its own step pullback and
-# has a `trace`: read from the method tables with `hasmethod`, so each folds
-# at compile time and a new method invalidates it. A method counts when its
+# has a `trace`: read from the method tables with `_hasmethod`, so each
+# folds at compile time and a new method invalidates it. A method counts when its
 # arguments after the modifier are untyped.
 function _canonical(m)
-    return hasmethod(step, Tuple{typeof(m), Any, Any, Any})
+    return _hasmethod(step, Tuple{typeof(m), Any, Any, Any})
 end
-_has_init(m) = hasmethod(init, Tuple{typeof(m), Any, Any})
+_has_init(m) = _hasmethod(init, Tuple{typeof(m), Any, Any})
 function _has_step_pullback(m)
     sig = Tuple{typeof(m), Any, Any, Any, Any, Any}
-    return hasmethod(step_pullback, sig)
+    return _hasmethod(step_pullback, sig)
 end
 function _has_trace(m)
     sig = Tuple{typeof(m), Any, Any, Any, Any, Any}
-    return hasmethod(trace, sig)
+    return _hasmethod(trace, sig)
 end
 
 # == Parameters at a stratum and time ==

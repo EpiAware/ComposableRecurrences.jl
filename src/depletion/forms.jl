@@ -270,7 +270,7 @@ function _check_form(form::F) where {F}
 end
 _is_form(x) = _is_form(typeof(x))
 function _is_form(::Type{F}) where {F}
-    return hasmethod(step, Tuple{F, Any, Any, Any})
+    return _hasmethod(step, Tuple{F, Any, Any, Any})
 end
 
 # The starting pool is per stratum, not over time.
