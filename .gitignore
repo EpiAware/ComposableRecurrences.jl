@@ -29,6 +29,7 @@ docs/src/tutorials/delays-and-reporting/occupancy.md
 docs/src/tutorials/delays-and-reporting/time-varying-delays.md
 docs/src/tutorials/forecasting-and-fitting/conjugate-reproduction-number.md
 docs/src/tutorials/forecasting-and-fitting/forecasting.md
+docs/src/tutorials/forecasting-and-fitting/overdispersed-reproduction-number.md
 docs/src/tutorials/forecasting-and-fitting/particle-filter.md
 docs/src/tutorials/populations-and-places/spatial-strata.md
 docs/src/tutorials/populations-and-places/vaccination.md
