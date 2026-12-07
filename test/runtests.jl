@@ -27,8 +27,7 @@
 # The JLArrays device items (`DEVICE_FILES`, and any item named
 # "JLArrays: ...") also run only on Linux on CI. JLArrays emulates a device
 # in plain Julia on the host, so these items do not depend on the operating
-# system, and they are about a sixth of the recorded item time. The OpenCL
-# workflow covers a real device backend.
+# system. The OpenCL workflow covers a real device backend.
 #
 # `:usecase_pending` items need API that has not landed yet, so only
 # `usecase_only` runs them; drop the tag once they pass.
