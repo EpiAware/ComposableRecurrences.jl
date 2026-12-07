@@ -27,7 +27,7 @@
     Recurrence([1.0]; modifiers = (ward,))(; history = zeros(2, 1), add)
     beds = CR.Depletion(
         10.0, CR.Flow(:O => 0, 0.2; form = CR.Share()),
-        CR.Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+        CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
     )
     Recurrence([1.0]; modifiers = (beds,))(fill(3.0, 2, 4); history = zeros(2, 1))
     print(Recurrence([0.5])(ones(3); history = [1.0]))

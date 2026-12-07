@@ -162,28 +162,54 @@ end
 
 # == Depletion forms: shared ==
 
-# Where what a draw leaves goes: nowhere, to the group's second value or
-# to a queue that joins its value at the next step.
+# Where what a draw leaves goes: nowhere (`nothing`, held as `_Drop`), to
+# the group's second value (`ToStratum`) or to a queue that joins its value
+# at the next step (`ToQueue`).
 struct _Drop end
-struct _ToStratum end
-struct _Queue end
+
+"""
+    ToStratum()
+
+The `overflow` of a draw in a [`ComposableRecurrences.Depletion`](@ref)
+that sends what the draw leaves to a second stratum of its group, which the
+step returns beside the first.
+
+See also [`ComposableRecurrences.ToQueue`](@ref).
+"""
+struct ToStratum end
+
+"""
+    ToQueue()
+
+The `overflow` of a draw in a [`ComposableRecurrences.Depletion`](@ref)
+that holds what the draw leaves in a queue, which joins the draw's demand
+at the next step. One draw at most has a queue.
+
+See also [`ComposableRecurrences.ToStratum`](@ref).
+"""
+struct ToQueue end
+
+Base.show(io::IO, ::ToStratum) = print(io, "ToStratum()")
+Base.show(io::IO, ::ToQueue) = print(io, "ToQueue()")
+
 _overflow(::Nothing) = _Drop()
-function _overflow(x::Symbol)
-    x === :stratum && return _ToStratum()
-    x === :queue && return _Queue()
-    return _bad_overflow(x)
-end
+_overflow(x::Union{ToStratum, ToQueue}) = x
 _overflow(x) = _bad_overflow(x)
 @noinline function _bad_overflow(x)
     throw(
         ArgumentError(
-            "overflow is nothing, :queue or :stratum, got " * _describe(x)
+            "overflow is nothing, ToStratum() or ToQueue(), got " *
+                _describe(x)
         )
     )
 end
+@noinline function _bad_overflow(x::Symbol)
+    to = x === :queue ? "ToQueue()" : x === :stratum ? "ToStratum()" : nothing
+    to === nothing && return invoke(_bad_overflow, Tuple{Any}, x)
+    throw(ArgumentError("overflow = :$(x) is now overflow = $(to)"))
+end
 _overflow_name(::_Drop) = nothing
-_overflow_name(::_ToStratum) = :stratum
-_overflow_name(::_Queue) = :queue
+_overflow_name(o) = o
 
 # `true` is the default exponent of one.
 for F in (:Hazard, :Floor)

@@ -103,13 +103,13 @@ end
             CR.Transform(clamp, 0.0f0, 5.0f0),
             CR.Depletion(
                 0.8f0, CR.Flow(:O => 0, 0.1f0; form = CR.Share()),
-                CR.Truncate(0.1f0; into = :O, overflow = :stratum); pools = (:O,)
+                CR.Truncate(0.1f0; into = :O, overflow = CR.ToStratum()); pools = (:O,)
             ),
             CR.Depletion(
                 CR.Flow(
                     0 => :B, TimeVarying(repeat(Float32[0.8, 0.0], 5)); form = CR.Truncate()
                 ),
-                CR.Truncate(; overflow = :queue); pools = (:B,)
+                CR.Truncate(; overflow = CR.ToQueue()); pools = (:B,)
             ),
             CR.Depletion(0.8f0, CR.Truncate(; into = :O); pools = (:O,)),
             CR.Depletion(5.0f0, CR.Truncate(0.1f0)),
@@ -126,7 +126,7 @@ end
     @test (@inferred floor_depletion()) isa CR.Depletion
     beds() = ComposableRecurrences.Depletion(
         1.0, ComposableRecurrences.Flow(:O => 0, 0.1; form = ComposableRecurrences.Share()),
-        ComposableRecurrences.Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+        ComposableRecurrences.Truncate(; into = :O, overflow = ComposableRecurrences.ToStratum()); pools = (:O,)
     )
     @test (@inferred beds()) isa CR.Depletion
 end

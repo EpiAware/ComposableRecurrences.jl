@@ -106,7 +106,7 @@ include("docstrings.jl")
 export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 
 public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
-    Allocate, Transform, Hazard, Floor, Truncate,
+    Allocate, Transform, Hazard, Floor, Truncate, ToStratum, ToQueue,
     Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
     blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
     Parallel, EXECUTOR, param, add_param!, Direct, FFTMethod,

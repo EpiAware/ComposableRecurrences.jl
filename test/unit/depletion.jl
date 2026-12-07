@@ -438,8 +438,8 @@ end
     @test_throws "a draw fills a pool or takes from weighted pools, not both" CR.Depletion(
         10.0, CR.Truncate(; into = :S, weights = (S = 1, V = 0.3)); pools = (:S, :V)
     )
-    @test_throws "one draw at most has overflow = :queue" CR.Depletion(
-        100.0, CR.Hazard(; overflow = :queue), CR.Truncate(; overflow = :queue)
+    @test_throws "one draw at most has overflow = ToQueue()" CR.Depletion(
+        100.0, CR.Hazard(; overflow = CR.ToQueue()), CR.Truncate(; overflow = CR.ToQueue())
     )
     @test_throws "weights is a named tuple of weights of the pools (:S,)" CR.Depletion(
         100.0, CR.Hazard(; weights = (S = 1, V = 0.3)); pools = (S = 90.0,)
@@ -454,10 +454,10 @@ end
     @test_throws "the history gives their start, not pools" CR.Depletion(
         CR.Flow(:S => 0, 0.1); pools = (S = 1.0,)
     )
-    @test_throws "overflow is nothing, :queue or :stratum, got :x" CR.Depletion(
+    @test_throws "overflow is nothing, ToStratum() or ToQueue(), got :x" CR.Depletion(
         100.0, CR.Hazard(; overflow = :x)
     )
-    @test_throws "overflow is nothing, :queue or :stratum" CR.Depletion(
+    @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Depletion(
         100.0, CR.Hazard(; overflow = 1)
     )
     @test_throws "1 is not a draw or a Flow" CR.Depletion(100.0, CR.Hazard(), 1)
@@ -523,16 +523,16 @@ end
     @test only(d.pieces[2]).from == 1 && only(d.pieces[2]).to == 2
     d = CR.Depletion(
         10.0, CR.Flow(:O => 0, 0.1; form = CR.Share()),
-        CR.Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+        CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
     )
     @test !hasproperty(d.pieces[2], :weights)
     @test d.pieces[2] isa CR._DrawInto && d.pieces[2].pool == 1
     @test d.pieces[1] isa Tuple
-    @test d.pieces[2].overflow === CR._ToStratum()
+    @test d.pieces[2].overflow === CR.ToStratum()
     @test CR.blocks(d) === (2, 1)
-    @test CR.blocks(CR.Depletion(10.0, CR.Hazard(; overflow = :queue))) === (1, 2)
-    @test CR.Depletion(10.0, CR.Hazard(; overflow = :queue)).pieces[1].overflow ===
-        CR._Queue()
+    @test CR.blocks(CR.Depletion(10.0, CR.Hazard(; overflow = CR.ToQueue()))) === (1, 2)
+    @test CR.Depletion(10.0, CR.Hazard(; overflow = CR.ToQueue())).pieces[1].overflow ===
+        CR.ToQueue()
     # Without a draw.
     d = CR.Depletion(CR.Flow(:A => :B, 0.3); pools = (:A, :B))
     @test !CR._draws(d) && d.pieces isa Tuple{Tuple} && CR._forms(d.pieces) === ()
@@ -556,7 +556,7 @@ end
     d = @inferred protected(1000.0, 0.3, 5.0)
     @test d.pieces[1].weights === (S = 1, V = 0.3)
     @test @inferred(blocks(d)) === (1, 2)
-    beds(C) = Depletion(C, Truncate(; into = :O, overflow = :stratum); pools = (:O,))
+    beds(C) = Depletion(C, Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,))
     @test (@inferred beds(10.0)).pieces[1] isa _DrawInto
     ward() = Depletion(Flow(:U => :C, 0.3); pools = (:U, :C))
     @test (@inferred ward()).pieces[1][1].to == 2
@@ -609,7 +609,7 @@ end
         (
             CR.Depletion(
                 10.0, CR.Flow(:O => 0, 0.1; form = CR.Share()),
-                CR.Truncate(0.1; into = :O, overflow = :stratum); pools = (:O,)
+                CR.Truncate(0.1; into = :O, overflow = CR.ToStratum()); pools = (:O,)
             ),
             [4.0, 1.0], [7.0],
         ),
@@ -617,7 +617,7 @@ end
         (
             CR.Depletion(
                 10.0, CR.Flow(:O => 0, 0.2; form = CR.Share()),
-                CR.Truncate(; into = :O, overflow = :queue); pools = (:O,)
+                CR.Truncate(; into = :O, overflow = CR.ToQueue()); pools = (:O,)
             ),
             [4.0], [7.0, 1.5],
         ),
@@ -625,7 +625,7 @@ end
         (
             CR.Depletion(
                 CR.Flow(0 => :B, 2.0; form = CR.Truncate()),
-                CR.Truncate(; overflow = :queue); pools = (:B,)
+                CR.Truncate(; overflow = CR.ToQueue()); pools = (:B,)
             ),
             [3.0], [1.0, 0.5],
         ),
@@ -635,7 +635,7 @@ end
         (
             CR.Depletion(
                 100.0, CR.Hazard(; weights = (S = 1, V = 0.5)), CR.Flow(:S => :V, 0.2),
-                CR.Truncate(; weights = (V = 1,), overflow = :stratum); pools = (:S, :V)
+                CR.Truncate(; weights = (V = 1,), overflow = CR.ToStratum()); pools = (:S, :V)
             ),
             [4.0, 0.5], [60.0, 10.0],
         ),
@@ -658,7 +658,7 @@ end
         # The trace records the pools after the step, the value passed on
         # and what the draws leave of the value and the queue.
         n = CR._npools(m)
-        Q = CR._queue_of(m) isa CR._Queue ? last(s) : 0.0
+        Q = CR._queue_of(m) isa CR.ToQueue ? last(s) : 0.0
         col = zeros(CR.ntrace(m, nv))
         CR._trace!(col, m, v, s, vm, sm, t)
         @test col ≈ [sm[1:n]; vm[1]; v[1] + Q - vm[1]]
@@ -799,7 +799,7 @@ end
     # against forward mode.
     q = CR.Depletion(
         CR.Flow(0 => :B, 2.0; form = CR.Truncate()), CR.Flow(:B => 0, 0.1),
-        CR.Truncate(; overflow = :queue); pools = (:B,)
+        CR.Truncate(; overflow = CR.ToQueue()); pools = (:B,)
     )
     r = Recurrence([0.4, 0.3]; modifiers = (q,))
     R, h = [1.2 + 0.1 * j for _ in 1:1, j in 1:5], [1.0 2.0]
@@ -816,8 +816,15 @@ end
     @test_throws "pools is a named tuple" CR.Depletion(100.0; pools = (:S, :S))
     @test_throws "pools is a named tuple" CR.Depletion(100.0; pools = [:S])
     @test_throws "the heterogeneity exponent is a number" CR.Hazard("2")
-    @test_throws "overflow is nothing, :queue or :stratum" CR.Truncate(; overflow = :spill)
-    @test_throws "overflow is nothing, :queue or :stratum" CR.Truncate(; overflow = 1)
+    @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(; overflow = :spill)
+    @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(; overflow = 1)
+    # The old Symbol spellings name the struct that replaced them.
+    @test_throws "overflow = :queue is now overflow = ToQueue()" CR.Truncate(;
+        overflow = :queue
+    )
+    @test_throws "overflow = :stratum is now overflow = ToStratum()" CR.Hazard(;
+        overflow = :stratum
+    )
     @test_throws "a draw fills a pool or takes from weighted pools" CR.Depletion(
         10.0, CR.Truncate(; into = :S, weights = (S = 1,))
     )
@@ -838,10 +845,10 @@ end
     @test repr(CR.Floor(1.5)) == "ComposableRecurrences.Floor(1.5)"
     @test repr(CR.Truncate()) == "ComposableRecurrences.Truncate()"
     @test repr(CR.Truncate(0.1)) == "ComposableRecurrences.Truncate(0.1)"
-    @test repr(CR.Truncate(; into = :B, overflow = :queue)) ==
-        "ComposableRecurrences.Truncate(; into = :B, overflow = :queue)"
+    @test repr(CR.Truncate(; into = :B, overflow = CR.ToQueue())) ==
+        "ComposableRecurrences.Truncate(; into = :B, overflow = CR.ToQueue())"
     @test repr(CR.Hazard(2.0; weights = (S = 1, V = 0.3))) ==
         "ComposableRecurrences.Hazard(2.0; weights = (S = 1, V = 0.3))"
-    @test repr(CR.Truncate(0.1; overflow = :stratum)) ==
-        "ComposableRecurrences.Truncate(0.1; overflow = :stratum)"
+    @test repr(CR.Truncate(0.1; overflow = CR.ToStratum())) ==
+        "ComposableRecurrences.Truncate(0.1; overflow = CR.ToStratum())"
 end

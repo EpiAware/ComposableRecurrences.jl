@@ -101,8 +101,8 @@ end
 # A part of a `Depletion` among its pools `names`: a draw by its form and
 # the arguments the draw holds, a run of flows by the pools each joins.
 _overflow_summary(::_Drop) = nothing
-_overflow_summary(::_Queue) = "overflow = :queue"
-_overflow_summary(::_ToStratum) = "overflow = :stratum"
+_overflow_summary(::ToQueue) = "overflow = ToQueue()"
+_overflow_summary(::ToStratum) = "overflow = ToStratum()"
 function _draw_parts(d::_DrawFrom, names)
     return (
         d.first == 1 ? nothing : "from = " * repr(names[d.first]),

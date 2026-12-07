@@ -1053,14 +1053,14 @@ function _beds(C, δ, κ)
     CR = ComposableRecurrences
     return CR.Depletion(
         C, CR.Flow(:O => 0, δ; form = CR.Share()),
-        CR.Truncate(κ; into = :O, overflow = :stratum); pools = (:O,)
+        CR.Truncate(κ; into = :O, overflow = CR.ToStratum()); pools = (:O,)
     )
 end
 function _budget(init, grants)
     CR = ComposableRecurrences
     return CR.Depletion(
         CR.Flow(0 => :B, TimeVarying(PerStratum(grants)); form = CR.Truncate()),
-        CR.Truncate(; overflow = :queue); pools = (B = PerStratum(init),)
+        CR.Truncate(; overflow = CR.ToQueue()); pools = (B = PerStratum(init),)
     )
 end
 
@@ -1740,7 +1740,7 @@ function _trace_budget(w, θ)
     grants = WEEKS .* exp.(logb)
     doses = CR.Depletion(
         CR.Flow(0 => :B, TimeVarying(PerStratum(grants)); form = CR.Truncate()),
-        CR.Truncate(; overflow = :queue); pools = (B = PerStratum(collect(init)),)
+        CR.Truncate(; overflow = CR.ToQueue()); pools = (B = PerStratum(collect(init)),)
     )
     r = Recurrence(PerStratum(GCAP); modifiers = (doses,))
     y, tr = returning_trace(w(r), exp.(logR); history = exp.(logh))

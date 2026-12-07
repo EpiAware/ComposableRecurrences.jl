@@ -115,9 +115,7 @@ per name; `nothing`, the default, returns one matrix.
 using ComposableRecurrences
 CR = ComposableRecurrences
 P = [0.0 1.0 0.0; 1.0 0.0 0.0; 0.0 0.0 1.0]
-m = CR.Allocate(
-    [1:2, 3:3], 10.0; imports = (0.2, P), trace_imports = Val(true)
-)
+m = CR.Allocate([1:2, 3:3], 10.0; imports = (0.2, P))
 CR.trace_rows(m, 3)
 
 # output

@@ -176,7 +176,7 @@ end
     CR = ComposableRecurrences
     # Each was then a `Pool` with the draw `form => :O`, then the keywords
     # `fill`, `flows_first` and `overflow`.
-    function beds(C, δ; overflow = :stratum, form = CR.Truncate, initial = nothing)
+    function beds(C, δ; overflow = CR.ToStratum(), form = CR.Truncate, initial = nothing)
         return CR.Depletion(
             C, CR.Flow(:O => 0, δ; form = CR.Share()), form(; into = :O, overflow);
             pools = (O = initial,)
@@ -188,7 +188,7 @@ end
     y = r(; history = zeros(2, 1), add = demand)
     @test y ≈ [4.0 3.0 4.06 1.0 1.0; 0.0 0.0 0.94 5.0 1.0] rtol = 1.0e-12
     # Was `Capacity(2.0, Beds(0.5); pairs = [1], overflow = Hold())`.
-    r = Recurrence([0.0]; modifiers = (beds(2.0, 0.5; overflow = :queue),))
+    r = Recurrence([0.0]; modifiers = (beds(2.0, 0.5; overflow = CR.ToQueue()),))
     y, st = r(; history = [0.0], add = [3.0, 1.0, 4.0, 0.0, 0.5, 0.0], record = CR.Resume())
     @test y ≈ [2.0, 1.0, 1.0, 1.0, 1.0, 1.0] rtol = 1.0e-12
     @test st.states[1] ≈ [2.0, 1.5] rtol = 1.0e-12
@@ -260,7 +260,7 @@ end
     # Each was then a `Pool` with the draw `:B => Truncate()`, then the
     # keywords `flows_first` and `overflow`.
     budget(flows...; pools = (:B,)) = CR.Depletion(
-        flows..., CR.Truncate(; overflow = :stratum); pools
+        flows..., CR.Truncate(; overflow = CR.ToStratum()); pools
     )
     demand = [fill(0.5, 1, 7) fill(2.0, 1, 7); zeros(1, 14)]
     run(m) = Recurrence([0.0]; modifiers = (m,))(; history = zeros(2, 1), add = demand)

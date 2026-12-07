@@ -43,8 +43,8 @@
         "Depletion(pools (:S,), draw Hazard(), population PerStratum(3 strata))"
     @test plain(CR.Depletion(10.0, CR.Floor(0.5))) ==
         "Depletion(pools (:S,), draw Floor(0.5), population 10.0)"
-    @test plain(CR.Depletion(10.0, CR.Truncate(; overflow = :queue))) ==
-        "Depletion(pools (:S,), draw Truncate() with overflow = :queue, " *
+    @test plain(CR.Depletion(10.0, CR.Truncate(; overflow = CR.ToQueue()))) ==
+        "Depletion(pools (:S,), draw Truncate() with overflow = ToQueue(), " *
         "population 10.0)"
     @test plain(
         CR.Depletion(
@@ -93,8 +93,8 @@
     ) == "Convolution(15 lags, kernel TimeVarying(15-element " *
         "Vector{Float64} * (1 - Survival(TimeVarying(40 times); from = 1)), " *
         "Primary()))"
-    @test plain(CR.Depletion(10.0, CR.Truncate(; overflow = :stratum))) ==
-        "Depletion(pools (:S,), draw Truncate() with overflow = :stratum, " *
+    @test plain(CR.Depletion(10.0, CR.Truncate(; overflow = CR.ToStratum()))) ==
+        "Depletion(pools (:S,), draw Truncate() with overflow = ToStratum(), " *
         "population 10.0)"
     @test plain(
         CR.Depletion(10.0, CR.Truncate(; into = :B); pools = (A = 10.0, B = 0.0))

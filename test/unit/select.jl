@@ -5,7 +5,7 @@
 @testsnippet SelectCases begin
     using ComposableRecurrences
     using ComposableRecurrences: Depletion, Flow, Gather, Hazard, Resume,
-        Truncate, select
+        Truncate, ToQueue, ToStratum, select
     using Adapt: Adapt
     const CR = ComposableRecurrences
     const S, T, A = 4, 9, 4
@@ -102,7 +102,7 @@ end
     # overflows into, and one pool: strata 1 and 3 are a group, 2 and 4 the
     # other.
     beds(C) = Depletion(
-        C, Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+        C, Truncate(; into = :O, overflow = ToStratum()); pools = (:O,)
     )
     r = Recurrence(G0; modifiers = (beds(PerStratum([3.0, 5.0])),))
     a = r(R; history = H, stop = A, record = Resume())
@@ -209,7 +209,7 @@ end
     # Groups of two strata stay together when states are joined: the
     # strata of the first values, then those of the second.
     beds(C) = Depletion(
-        C, Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+        C, Truncate(; into = :O, overflow = ToStratum()); pools = (:O,)
     )
     rb = Recurrence(G0; modifiers = (beds(3.0), Depletion(1000.0)))
     a = rb(R; history = H, stop = A, record = Resume()).state

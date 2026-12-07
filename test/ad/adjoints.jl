@@ -1732,13 +1732,14 @@ end
         a = weigh(first(trace))
         return both ? a + sum(W .* y) : a
     end
-    # Allocate with imports, whose state is longer than the strata.
+    # Allocate with imports, whose state is longer than the strata and
+    # whose trace holds the imports after it, as named rows.
     function allocated(θ)
         m = CR.Allocate(groups, θ[end]; imports = (0.2, P))
         (; y, trace) = Recurrence(g; modifiers = (m,))(
             rates(θ); history = h, record = CR.Trace()
         )
-        return sum(W .* y) + weigh(only(trace))
+        return sum(W .* y) + weigh(vcat(values(only(trace))...))
     end
     # Depletion's trace alone, so Redistribute's trace has a zero
     # cotangent and Depletion's takes the general pullback.
@@ -2633,8 +2634,7 @@ end
         # The module by its name: `CR` is a global the loss must not read.
         split = ComposableRecurrences.Allocate(
             groups, TimeVarying(PerStratum(tot));
-            imports = (TimeVarying(PerStratum(f)), P), spill,
-            trace_imports = Val(true)
+            imports = (TimeVarying(PerStratum(f)), P), spill
         )
         q = wrap(Recurrence([0.5, 0.3]; modifiers = (; split)))
         rec = ComposableRecurrences.Trace()
