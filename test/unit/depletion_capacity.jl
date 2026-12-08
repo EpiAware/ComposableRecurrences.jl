@@ -74,7 +74,7 @@
 
     # Beds: the pool is the occupancy, a share `δ` leaves before the draw
     # and the admissions fill it up to `C`.
-    function beds(C, δ; overflow = :stratum, form = CR.Truncate(), initial = nothing)
+    function beds(C, δ; overflow = CR.ToStratum(), form = CR.Truncate(), initial = nothing)
         return CR.Depletion(
             C, CR.Flow(:O => 0, δ; form = CR.Share()),
             drawn(form; into = :O, overflow); pools = (O = initial,)
@@ -86,7 +86,7 @@
     # carry over a share flow empties it first.
     granted(c, start) = ifelse(start > 0, c, zero(c))
     function budget(
-            C, period, T; carry_over = true, overflow = :stratum,
+            C, period, T; carry_over = true, overflow = CR.ToStratum(),
             form = CR.Truncate(), initial = nothing
         )
         starts = TimeVarying(
@@ -113,7 +113,7 @@ end
         ),
         beds_hold = (
             θ -> beds(
-                PerStratum(θ[1:4]), PerStratum(θ[5:8]); overflow = :queue,
+                PerStratum(θ[1:4]), PerStratum(θ[5:8]); overflow = CR.ToQueue(),
                 initial = PerStratum(θ[9:12])
             ),
             θ -> (;
@@ -144,7 +144,7 @@ end
             collect(range(6.0, 12.0; length = 12)),
         ),
         lifetime_hold = (
-            θ -> budget(PerStratum(θ), nothing, 12; overflow = :queue),
+            θ -> budget(PerStratum(θ), nothing, 12; overflow = CR.ToQueue()),
             θ -> (; mode = :budget, cap = (p, t) -> θ[p], hold = true),
             [30.0, 20.0, 25.0, 15.0],
         ),
@@ -164,7 +164,7 @@ end
     )
     for (build, kw, θ) in values(cases)
         r(θ, R) = Recurrence(PerStratum(G); modifiers = (build(θ),))(R; history = h)
-        pairs = CR._stratum_of(build(θ)) isa CR._ToStratum ? ROUTE : collect(1:4)
+        pairs = CR._stratum_of(build(θ)) isa CR.ToStratum ? ROUTE : collect(1:4)
         ref(θ, R) = first(naive(G, R, h, pairs; kw(θ)...))
         @test r(θ, R) ≈ ref(θ, R)
         @test ReferenceAD.gradient(θ -> sum(W .* r(θ, R)), θ) ≈
@@ -182,7 +182,7 @@ end
     (; G, R, h, beds, budget) = CapacityChecks
     free = Recurrence(PerStratum(G))(R; history = h)
     for m in (
-            beds(Inf, 0.1), budget(Inf, 3, 12), beds(Inf, false; overflow = :queue),
+            beds(Inf, 0.1), budget(Inf, 3, 12), beds(Inf, false; overflow = CR.ToQueue()),
             budget(Inf, nothing, 12; overflow = nothing),
             beds(Inf, 0.1; form = CR.Truncate(0.1)),
         )
@@ -201,11 +201,11 @@ end
         o -> budget(4.0, 3, 8; carry_over = false, overflow = o),
     )
     for mode in modes
-        m = mode(:stratum)
+        m = mode(CR.ToStratum())
         y = Recurrence([0.0]; modifiers = (m,))(; history = zeros(2, 1), add = demand)
         @test vec(sum(y; dims = 1)) ≈ d
         @test all(>=(0), y)
-        r = Recurrence([0.0]; modifiers = (mode(:queue),))
+        r = Recurrence([0.0]; modifiers = (mode(CR.ToQueue()),))
         y, st = r(; history = zeros(1, 1), add = reshape(d, 1, :), record = CR.Resume())
         queue = st.states[1][2]
         @test sum(y) + queue ≈ sum(d)
@@ -258,7 +258,7 @@ end
     using ComposableRecurrences
     CR = ComposableRecurrences
     (; G, R, h, beds, budget) = CapacityChecks
-    for cap in (beds(5.0, 0.2), budget(5.0, 5, 12; overflow = :queue))
+    for cap in (beds(5.0, 0.2), budget(5.0, 5, 12; overflow = CR.ToQueue()))
         r = Recurrence(PerStratum(G); modifiers = (cap,))
         whole = r(R; history = h)
         first7, st = r(R; history = h, stop = 7, record = CR.Resume())
@@ -302,7 +302,7 @@ end
         (
             x -> CR.Depletion(
                 CR.Flow(0 => :B, TimeVarying(x[2:7]); form = CR.Truncate()),
-                CR.Truncate(; overflow = :queue); pools = (B = x[1],)
+                CR.Truncate(; overflow = CR.ToQueue()); pools = (B = x[1],)
             ),
             [0.0; collect(range(2.0, 4.0; length = 6))],
             [1.2, 0.5, 1.0, 2.0, 0.3, 0.0, 1.0, 0.4], (1, 3, 4),
@@ -311,7 +311,7 @@ end
             x -> CR.Depletion(
                 CR.Flow(:B => 0, TimeVarying(x[3:5]); form = CR.Share()),
                 CR.Flow(0 => :B, x[6]; form = CR.Truncate()),
-                CR.Truncate(x[1]; overflow = :stratum); pools = (B = x[2],)
+                CR.Truncate(x[1]; overflow = CR.ToStratum()); pools = (B = x[2],)
             ),
             [0.1, 0.0, 1.0, 0.0, 1.0, 2.5], [1.0, 0.4], (1, 2),
         ),
@@ -329,7 +329,7 @@ end
         (
             x -> CR.Depletion(
                 CR.Flow(0 => :B, x[1]; form = CR.Truncate()),
-                CR.Truncate(; overflow = :queue); pools = (:B,)
+                CR.Truncate(; overflow = CR.ToQueue()); pools = (:B,)
             ),
             [0.3], [0.6, 0.1, 0.0, 0.2, 1.0, 0.0, 0.5, 0.0], (1, 2),
         ),
@@ -345,7 +345,7 @@ end
         # second and a hazard flow between them after it.
         (
             x -> CR.Depletion(
-                x[1], CR.Truncate(; into = :O, overflow = :stratum),
+                x[1], CR.Truncate(; into = :O, overflow = CR.ToStratum()),
                 CR.Flow(:O => :A, x[4]);
                 pools = (A = x[2], O = x[3])
             ),
@@ -367,7 +367,7 @@ end
     CR = ComposableRecurrences
     # Wards 1 and 2 overflow into strata 3 and 4, and the Redistribute moves
     # all of stratum 4 into stratum 3, as two pairs `1 => 3, 2 => 3` did.
-    beds = CR.Depletion(1.0, CR.Truncate(; into = :O, overflow = :stratum); pools = (:O,))
+    beds = CR.Depletion(1.0, CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,))
     K = zeros(4, 4)
     K[3, 4] = 1.0
     shared = CR.Redistribute(K, PerStratum([0.0, 0.0, 0.0, 1.0]))
@@ -384,10 +384,10 @@ end
     function fill_into(o; pools = (:O,), overflow = nothing, flows = ())
         return CR.Depletion(1.0, CR.Truncate(; into = o, overflow), flows...; pools)
     end
-    @test_throws "overflow is nothing, :queue or :stratum, got :hold" fill_into(
+    @test_throws "overflow is nothing, ToStratum() or ToQueue(), got :hold" fill_into(
         :O; overflow = :hold
     )
-    @test_throws "overflow is nothing, :queue or :stratum, got 2" fill_into(
+    @test_throws "overflow is nothing, ToStratum() or ToQueue(), got 2" fill_into(
         :O; overflow = 2
     )
     @test_throws "the draw names pool :X, but the pools are (:O,)" fill_into(:X)
@@ -416,13 +416,13 @@ end
     )
     # The overflow shapes a draw, not a flow.
     @test_throws "a draw's arguments, which a flow does not take" CR.Flow(
-        :S => 0, 0.1; form = CR.Truncate(; overflow = :queue)
+        :S => 0, 0.1; form = CR.Truncate(; overflow = CR.ToQueue())
     )
     @test_throws "from is a pool from 1, or 0 for outside the Depletion, got from = -1" CR.Flow(
         -1 => 1, 0.1
     )
     @test_throws "two different pools, got 0 => 0" CR.Flow(0 => 0, 0.1)
-    m = fill_into(:O; overflow = :stratum)
+    m = fill_into(:O; overflow = CR.ToStratum())
     @test_throws "multiple of 2 strata, got 3" Recurrence([0.5]; modifiers = (m,))(
         ones(3, 3); history = ones(3, 1)
     )
@@ -433,7 +433,7 @@ end
     )
     @test CR.blocks(m) == (2, 1)
     @test CR.nstate(m, 6) == 3
-    queued = fill_into(:O; overflow = :queue)
+    queued = fill_into(:O; overflow = CR.ToQueue())
     @test CR.blocks(queued) == (1, 2)
     @test CR.nstate(queued, 5) == 10
     dropped = fill_into(:O)

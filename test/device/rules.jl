@@ -156,7 +156,7 @@ function _rule_cases(S)
     )
     queued = CR.Depletion(
         CR.Flow(0 => :B, 2.0; form = CR.Truncate()),
-        CR.Truncate(; overflow = :queue); pools = (B = 50.0,)
+        CR.Truncate(; overflow = CR.ToQueue()); pools = (B = 50.0,)
     )
     totals = CR.Allocate([1:(S ÷ 2), (S ÷ 2 + 1):S], PerStratum(fill(1.0, 2)))
     # The same totals importing by a pattern, with a spill in the first group.

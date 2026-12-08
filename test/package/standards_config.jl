@@ -107,6 +107,9 @@ const MATHS_FIRST_REUSE = (
     "docs/src/developer/extending.md" => "Checking a new type",
     # Runs the same modifier on a device array.
     "docs/src/developer/extending.md" => "On a device array",
+    # Write the `ToFirst` coupling again, with a pullback and in place.
+    "docs/src/developer/extending-couplings.md" => "A coupling with a pullback",
+    "docs/src/developer/extending-couplings.md" => "A coupling in place",
 )
 # Sections still giving prose before their code, as `page => heading`,
 # marked broken until they gain a ```math block.

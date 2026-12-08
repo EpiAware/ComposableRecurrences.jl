@@ -115,9 +115,7 @@ per name; `nothing`, the default, returns one matrix.
 using ComposableRecurrences
 CR = ComposableRecurrences
 P = [0.0 1.0 0.0; 1.0 0.0 0.0; 0.0 0.0 1.0]
-m = CR.Allocate(
-    [1:2, 3:3], 10.0; imports = (0.2, P), trace_imports = Val(true)
-)
+m = CR.Allocate([1:2, 3:3], 10.0; imports = (0.2, P))
 CR.trace_rows(m, 3)
 
 # output
@@ -251,9 +249,9 @@ end
 # step is (`_has_whole_step`).
 function _has_whole_trace(m)
     sig = Tuple{
-        typeof(forward!), typeof(m), Trace, Any, Any, Any, Any, Any, Any,
+        typeof(m), Trace, Any, Any, Any, Any, Any, Any,
     }
-    return Core._hasmethod(sig)
+    return _hasmethod(forward!, sig)
 end
 
 # A modifier's trace at one step into its column `col`: per stratum, per

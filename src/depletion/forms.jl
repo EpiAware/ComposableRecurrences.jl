@@ -162,28 +162,99 @@ end
 
 # == Depletion forms: shared ==
 
-# Where what a draw leaves goes: nowhere, to the group's second value or
-# to a queue that joins its value at the next step.
+# Where what a draw leaves goes: nowhere (`nothing`, held as `_Drop`), to
+# the group's second value (`ToStratum`) or to a queue that joins its value
+# at the next step (`ToQueue`).
 struct _Drop end
-struct _ToStratum end
-struct _Queue end
+
+@doc raw"""
+    ToStratum()
+
+The `overflow` of a draw in a [`ComposableRecurrences.Depletion`](@ref)
+that sends what the draw leaves to a second stratum of its group, which the
+step returns beside the first.
+
+For a draw that fills a pool with room ``f_t`` from the value ``d_t``,
+
+```math
+y_{1,t} = \min(d_t, f_t), \qquad y_{2,t} = d_t - y_{1,t},
+```
+
+where ``y_{1,t}`` is the value of the first stratum and ``y_{2,t}`` that of
+the second.
+
+See also [`ComposableRecurrences.ToQueue`](@ref).
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+beds = CR.Depletion(
+    2.0, CR.Flow(:O => 0, 0.5; form = CR.Share()),
+    CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
+)
+r = Recurrence(Float64[]; modifiers = (beds,))
+r(; history = zeros(2, 0), add = [3.0 1.0 0.5; 0.0 0.0 0.0])
+
+# output
+
+2×3 Matrix{Float64}:
+ 2.0  1.0  0.5
+ 1.0  0.0  0.0
+```
+"""
+struct ToStratum end
+
+@doc raw"""
+    ToQueue()
+
+The `overflow` of a draw in a [`ComposableRecurrences.Depletion`](@ref)
+that holds what the draw leaves in a queue, which joins the draw's value at
+the next step.
+
+For a draw that fills a pool with room ``f_t`` from the value ``d_t``,
+
+```math
+y_t = \min(d_t + Q_{t-1}, f_t), \qquad Q_t = d_t + Q_{t-1} - y_t,
+```
+
+where ``Q_t`` is the queue, which the state holds after the pools.
+One draw at most has a queue.
+
+See also [`ComposableRecurrences.ToStratum`](@ref).
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+beds = CR.Depletion(
+    2.0, CR.Flow(:O => 0, 0.5; form = CR.Share()),
+    CR.Truncate(; into = :O, overflow = CR.ToQueue()); pools = (:O,)
+)
+r = Recurrence(Float64[]; modifiers = (beds,))
+r(; history = zeros(1, 0), add = [3.0 1.0 0.5])
+
+# output
+
+1×3 Matrix{Float64}:
+ 2.0  1.0  1.0
+```
+"""
+struct ToQueue end
+
 _overflow(::Nothing) = _Drop()
-function _overflow(x::Symbol)
-    x === :stratum && return _ToStratum()
-    x === :queue && return _Queue()
-    return _bad_overflow(x)
-end
+_overflow(x::Union{ToStratum, ToQueue}) = x
 _overflow(x) = _bad_overflow(x)
 @noinline function _bad_overflow(x)
     throw(
         ArgumentError(
-            "overflow is nothing, :queue or :stratum, got " * _describe(x)
+            "overflow is nothing, ToStratum() or ToQueue(), got " *
+                _describe(x)
         )
     )
 end
-_overflow_name(::_Drop) = nothing
-_overflow_name(::_ToStratum) = :stratum
-_overflow_name(::_Queue) = :queue
+_overflow_value(::_Drop) = nothing
+_overflow_value(o) = o
 
 # `true` is the default exponent of one.
 for F in (:Hazard, :Floor)
@@ -228,7 +299,7 @@ function _show_draw_args(io, form)
     w, i, o = _draw_args(form)
     args = filter(
         p -> p.second !== nothing,
-        (:weights => w, :into => i, :overflow => _overflow_name(o))
+        (:weights => w, :into => i, :overflow => _overflow_value(o))
     )
     isempty(args) && return nothing
     print(io, "; ", join(("$(k) = $(repr(v))" for (k, v) in args), ", "))
@@ -252,7 +323,7 @@ function _check_form(form::F) where {F}
 end
 _is_form(x) = _is_form(typeof(x))
 function _is_form(::Type{F}) where {F}
-    return Core._hasmethod(Tuple{typeof(step), F, Any, Any, Any})
+    return _hasmethod(step, Tuple{F, Any, Any, Any})
 end
 
 # The starting pool is per stratum, not over time.

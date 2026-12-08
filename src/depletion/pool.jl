@@ -82,7 +82,8 @@ A draw takes these keywords on its form:
 - `into`: the name of the pool the draw fills, in place of `weights`, or
   `nothing`.
 - `overflow`: where what the draw leaves goes: `nothing` (the default),
-  `:stratum` or `:queue`; one draw at most has a queue.
+  [`ComposableRecurrences.ToStratum`](@ref)`()` or
+  [`ComposableRecurrences.ToQueue`](@ref)`()`; one draw at most has a queue.
 
 # Examples
 
@@ -184,7 +185,7 @@ function _check_pieces(pieces::Tuple, n)
     _tuple_foreach(p -> _check_piece_pools(p, n), pieces)
     _check_flow_names(_flow_names(pieces))
     _nqueues(pieces) <= 1 || throw(
-        ArgumentError("one draw at most has overflow = :queue")
+        ArgumentError("one draw at most has overflow = ToQueue()")
     )
     return nothing
 end
@@ -241,7 +242,7 @@ _overflow_of(p) = _Drop()
 _overflow_of(d::_Drawing) = d.overflow
 _nqueues(::Tuple{}) = 0
 function _nqueues(ps::Tuple)
-    return (_overflow_of(first(ps)) isa _Queue) + _nqueues(Base.tail(ps))
+    return (_overflow_of(first(ps)) isa ToQueue) + _nqueues(Base.tail(ps))
 end
 _either(::_Drop, b) = b
 _either(a, b) = a
@@ -522,7 +523,7 @@ _flow_run_next(run, p, rest) = (run, p, _runs_any(rest)...)
     Arguments(;
         piece = Depletion(
             4.0, Flow(:O => 0, 0.2; form = Share()),
-            Truncate(0.1; into = :O, overflow = :stratum); pools = (:O,)
+            Truncate(0.1; into = :O, overflow = ToStratum()); pools = (:O,)
         ),
         role = Step(), args = ([2.0, 3.0, 1.0, 0.5], [1.0, 3.5], 2),
         pullback = false
@@ -534,7 +535,7 @@ _flow_run_next(run, p, rest) = (run, p, _runs_any(rest)...)
                 0 => :B, TimeVarying(PerStratum([3.0 0.0 0.0; 2.0 0.0 0.0]));
                 form = Truncate()
             ),
-            Truncate(; overflow = :queue); pools = (:B,)
+            Truncate(; overflow = ToQueue()); pools = (:B,)
         ),
         role = Step(), args = ([2.0, 3.0], [1.0, 0.5, 0.0, 1.0], 1),
         pullback = false
@@ -546,7 +547,7 @@ _flow_run_next(run, p, rest) = (run, p, _runs_any(rest)...)
     ),
     Arguments(;
         piece = Depletion(
-            2.0, Truncate(; into = :O, overflow = :queue); pools = (O = 1.0,)
+            2.0, Truncate(; into = :O, overflow = ToQueue()); pools = (O = 1.0,)
         ),
         role = Init(), args = (zeros(4), ones(2, 2))
     ),
@@ -573,15 +574,15 @@ _add_pop!(N̄, ::Nothing, x, k, t) = nothing
 
 _draws(m::Depletion) = _ndraws(m.pieces) > 0
 _npools(m::Depletion) = length(m.pools)
-_queue_of(m::Depletion) = _kind_of(m.pieces, _Queue)
-_stratum_of(m::Depletion) = _kind_of(m.pieces, _ToStratum)
+_queue_of(m::Depletion) = _kind_of(m.pieces, ToQueue)
+_stratum_of(m::Depletion) = _kind_of(m.pieces, ToStratum)
 
 # With a draw, one value (two with an overflow into a stratum) and one entry
 # per pool (and the queue); without, the pools are both.
 function blocks(m::Depletion)
     n = _npools(m)
     _draws(m) || return (n, n)
-    return (1 + (_stratum_of(m) isa _ToStratum), n + (_queue_of(m) isa _Queue))
+    return (1 + (_stratum_of(m) isa ToStratum), n + (_queue_of(m) isa ToQueue))
 end
 # One pool drawn from once, then flows or none, with nothing left over, steps
 # per stratum; any other runs the group kernel, as a per-stratum loop through
@@ -669,7 +670,7 @@ _pool_mirrors(::Nothing, xs) = map(_ -> nothing, xs)
 _pool_mirrors(x̄::NamedTuple, xs) = values(x̄)
 
 # The state entries of each group: the pools, then the queue.
-_nentries(m::Depletion) = _npools(m) + (_queue_of(m) isa _Queue)
+_nentries(m::Depletion) = _npools(m) + (_queue_of(m) isa ToQueue)
 
 # The pools start at their values and the queue empty; without a draw the
 # pools are the values, and the state holds nothing before the first step.
@@ -771,15 +772,15 @@ end
 # The pools and the queue in a group's state, `nothing` without a queue,
 # and the second value with an overflow into a stratum.
 _pools_queue(q, s, ::Val{n}) where {n} = s, nothing
-function _pools_queue(::_Queue, s, ::Val{n}) where {n}
+function _pools_queue(::ToQueue, s, ::Val{n}) where {n}
     return ntuple(i -> s[i], Val(n)), s[n + 1]
 end
 _with_queue(q, x, u) = x
-_with_queue(::_Queue, x, u) = (x..., u)
+_with_queue(::ToQueue, x, u) = (x..., u)
 _second(st, v) = nothing
-_second(::_ToStratum, v) = v[2]
+_second(::ToStratum, v) = v[2]
 _out_values(st, a, b) = (a,)
-_out_values(::_ToStratum, a, b) = (a, b)
+_out_values(::ToStratum, a, b) = (a, b)
 
 # Each part on `(a, b, x, Q)` in turn.
 @inline _pieces_step(::Tuple{}, c, t, g) = c
@@ -804,11 +805,11 @@ end
     return y, _to_stratum(o, b, u), x′, _to_queue(o, Q, u)
 end
 _demand(o, a, Q) = a
-_demand(::_Queue, a, Q) = a + Q
+_demand(::ToQueue, a, Q) = a + Q
 _to_stratum(o, b, u) = b
-_to_stratum(::_ToStratum, b, u) = b + u
+_to_stratum(::ToStratum, b, u) = b + u
 _to_queue(o, Q, u) = Q
-_to_queue(::_Queue, Q, u) = u
+_to_queue(::ToQueue, Q, u) = u
 
 # Promoted to one type so `_take_back` indexes them without a union; a fixed
 # weight of one promotes to an exact one.
@@ -921,10 +922,10 @@ end
 
 # The cotangent of what the draw leaves, and of the queue before it.
 _left_back(o, ā, b̄, Q̄) = zero(ā)
-_left_back(::_ToStratum, ā, b̄, Q̄) = b̄
-_left_back(::_Queue, ā, b̄, Q̄) = Q̄
+_left_back(::ToStratum, ā, b̄, Q̄) = b̄
+_left_back(::ToQueue, ā, b̄, Q̄) = Q̄
 _queue_back(o, Q̄, d̄) = Q̄
-_queue_back(::_Queue, Q̄, d̄) = d̄
+_queue_back(::ToQueue, Q̄, d̄) = d̄
 
 # The value drawn, where the draw's pullback reads it: from several pools.
 # The last part's is drawn again.

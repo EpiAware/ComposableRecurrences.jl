@@ -56,7 +56,7 @@ end
     w = range(0.5, 1.5; length = T)
     # The beds are a pool filled by the admissions up to `θ[2]`, after a
     # share `θ[3]` leaves; the demand left goes to the second stratum.
-    beds(θ; overflow = :stratum) = CR.Depletion(
+    beds(θ; overflow = CR.ToStratum()) = CR.Depletion(
         θ[2], CR.Flow(:O => 0, θ[3]; form = CR.Share()),
         CR.Truncate(; into = :O, overflow); pools = (:O,)
     )
@@ -88,7 +88,7 @@ end
     @test ReferenceAD.gradient(θ -> sum(run(R, θ)), θ)[2] < 0
 
     # A queue for the next free bed instead: cases wait in the state.
-    queued(θ) = beds(θ; overflow = :queue)
+    queued(θ) = beds(θ; overflow = CR.ToQueue())
     Yq = model(R, θ[1], queued(θ))
     @test Yq ≈ naive(R, θ[1], admit(θ); hold = true)
     @test all(iszero, Yq[2, :])
@@ -119,7 +119,7 @@ end
         reset = CR.Flow(:B => 0, TimeVarying(float.(starts)); form = CR.Share())
         flows = carry ? (grant,) : (reset, grant)
         return CR.Depletion(
-            flows..., CR.Truncate(; overflow = :stratum); pools = (:B,)
+            flows..., CR.Truncate(; overflow = CR.ToStratum()); pools = (:B,)
         )
     end
     e = 0.4

@@ -151,6 +151,8 @@ struct Init end
 The role of a coupling: `forward!(C, Pressure(), q, p, t)` writes into `q`
 the mixing of the per-stratum kernel convolutions `p` at absolute time `t`,
 and returns `nothing`.
+A coupling with a [`ComposableRecurrences.couple`](@ref) method has this
+`forward!` from it.
 
 For the built-in couplings
 
@@ -883,6 +885,20 @@ function _check_blocks(::Val{B}) where {B}
     return B[1]
 end
 
+# == Method lookups ==
+
+# Whether `f` has a method for arguments of the types `T`: the routes read
+# this, so each must fold to a constant from the types, including inside a
+# device kernel's compiler, and a method defined later must invalidate it.
+# The signature is built when the method is generated, from types alone, and
+# the lookup is the builtin `Core._hasmethod`, whose result the compiler
+# folds and records a backedge for. The public `hasmethod(f, T)` builds the
+# signature at run time, which a device kernel's compiler does not fold.
+@generated function _hasmethod(f, ::Type{T}) where {T <: Tuple}
+    sig = Tuple{f, fieldtypes(T)...}
+    return :(Core._hasmethod($sig))
+end
+
 # == Steps by scope ==
 
 # A modifier's shape checks against `S` strata, run once per call before its
@@ -894,19 +910,19 @@ _check_modifier_strata(m, S) = nothing
 # method invalidates it. A method counts when its arguments after the role
 # are untyped.
 function _has_whole_step(m)
-    sig = Tuple{typeof(forward!), typeof(m), Step, Any, Any, Any}
-    return Core._hasmethod(sig)
+    sig = Tuple{typeof(m), Step, Any, Any, Any}
+    return _hasmethod(forward!, sig)
 end
 function _has_whole_pullback(m)
-    sig = Tuple{typeof(pullback!), Any, typeof(m), Step, Any, Any, Any}
-    return Core._hasmethod(sig)
+    sig = Tuple{Any, typeof(m), Step, Any, Any, Any}
+    return _hasmethod(pullback!, sig)
 end
 function _has_whole_init(m)
-    return Core._hasmethod(Tuple{typeof(forward!), typeof(m), Init, Any, Any})
+    return _hasmethod(forward!, Tuple{typeof(m), Init, Any, Any})
 end
 function _has_whole_init_pullback(m)
-    sig = Tuple{typeof(pullback!), Any, typeof(m), Init, Any, Any}
-    return Core._hasmethod(sig)
+    sig = Tuple{Any, typeof(m), Init, Any, Any}
+    return _hasmethod(pullback!, sig)
 end
 
 # A modifier's starting state before the first step, at absolute time `t0`:

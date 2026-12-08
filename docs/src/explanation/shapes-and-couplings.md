@@ -369,5 +369,6 @@ Use a coupling when one lag shape fits, `Pairwise` routes for a few shapes, and 
 ## [Your own coupling](@id explanation-own-coupling)
 
 Write your own coupling type when the mixing has structure a matrix wastes, such as low rank or a formula in time.
-The type needs a [`forward!`](@ref ComposableRecurrences.forward!) method that writes the [pressure](@ref extending-coupling) `q` on each stratum from each stratum's kernel-weighted past `p`, and may add a `pullback!` for a hand-written gradient.
+The type needs a [`couple`](@ref ComposableRecurrences.couple) method that returns the [pressure](@ref extending-coupling) `q` on each stratum from each stratum's kernel-weighted past `p`, and may add a [`couple_pullback`](@ref ComposableRecurrences.couple_pullback) for a hand-written gradient.
+A coupling that must not allocate writes the pressure in place with `forward!` and `pullback!` instead.
 [Specialising for speed](@ref specialising) writes a rank-one coupling this way.

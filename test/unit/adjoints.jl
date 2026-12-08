@@ -314,7 +314,7 @@ end
             (
                 CR.Depletion(
                     1.5, CR.Flow(:O => 0, 0.3; form = CR.Share()),
-                    CR.Truncate(0.1; into = :O, overflow = :queue); pools = (:O,)
+                    CR.Truncate(0.1; into = :O, overflow = CR.ToQueue()); pools = (:O,)
                 ),
             ),
             (
@@ -323,7 +323,7 @@ end
                         0 => :B, TimeVarying(repeat([1.2, 0.0, 0.0], T));
                         form = CR.Truncate()
                     ),
-                    CR.Truncate(; overflow = :queue);
+                    CR.Truncate(; overflow = CR.ToQueue());
                     pools = (B = PerStratum([0.5, 0.0, 1.0]),)
                 ),
                 CR.Transform(+, 0.2),
@@ -351,7 +351,7 @@ end
     # Beds with the overflow in a second stratum, resumed.
     beds = CR.Depletion(
         2.0, CR.Flow(:O => 0, 0.2; form = CR.Share()),
-        CR.Truncate(; into = :O, overflow = :stratum); pools = (:O,)
+        CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
     )
     r = Recurrence(g; coupling = K[1:2, 1:2], modifiers = (beds,))
     @test pullback_matches(r, recargs(R[1:2, :], nothing, h[1:2, :]; states = ([1.0],))...)
@@ -748,8 +748,8 @@ end
         (CR.Depletion(5.0, CR.Floor()), (1.3,), (4.0,)),
         (out_of(CR.Hazard), (1.3,), (3.0, 1.0)),
         (into(nothing), (1.3,), (0.5,)),
-        (into(:stratum), (1.3, 0.2), (0.5,)),
-        (into(:queue), (1.3,), (0.5, 0.4)),
+        (into(CR.ToStratum()), (1.3, 0.2), (0.5,)),
+        (into(CR.ToQueue()), (1.3,), (0.5, 0.4)),
     )
     for (m, v, s) in cases
         n = CR._npools(m)
@@ -793,8 +793,8 @@ end
     # The queue's cotangent is the state's last entry; the pools' are the
     # rest.
     @test (
-        CR._left_back(CR._Queue(), 1.0, nothing, 4.0),
-        first(CR._pools_queue(CR._Queue(), (2.0, 3.0, 4.0), Val(2))),
+        CR._left_back(CR.ToQueue(), 1.0, nothing, 4.0),
+        first(CR._pools_queue(CR.ToQueue(), (2.0, 3.0, 4.0), Val(2))),
     ) == (4.0, (2.0, 3.0))
 end
 

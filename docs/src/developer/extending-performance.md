@@ -130,7 +130,8 @@ A method for a narrower type replaces the general one for that type alone, so a 
 
 | To speed up | Add a method |
 |---|---|
-| a coupling with structure, such as low rank or banded | `forward!(C::MyCoupling, Pressure(), q, p, t)`, and its `pullback!` |
+| a coupling with structure, such as low rank or banded | `forward!(C::MyCoupling, Pressure(), q, p, t)`, and its `pullback!`, in place of `couple` |
+| the derivative of a coupling written with `couple` | `couple_pullback(C::MyCoupling, θ, p, t, q̄)` |
 | a modifier or depletion form at one parameter form | `step(m::MyModifier{<:PerStratum}, θ, v, s)`, typed in the modifier only |
 | the derivative of a pure step | `step_pullback(m::MyModifier, θ, v, s, v̄′, s̄′)`, where timing shows it is faster |
 

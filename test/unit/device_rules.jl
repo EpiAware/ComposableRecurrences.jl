@@ -96,7 +96,7 @@
     function queued()
         flow = CR.Flow(0 => :B, 2.0; form = CR.Truncate())
         return CR.Depletion(
-            flow, CR.Truncate(; overflow = :queue); pools = (B = 50.0,)
+            flow, CR.Truncate(; overflow = CR.ToQueue()); pools = (B = 50.0,)
         )
     end
     # Movement between every pair of strata from a kernel whose columns sum

@@ -96,8 +96,8 @@ Its docstring gives the formula of a draw from one pool, from several pools and 
 - A draw into a pool (`into`) fills it up to the capacity ``N_t``, as admissions fill beds.
   Its form is `Truncate()` or `Truncate(κ)`, and its capacity is not negative.
 - What a draw leaves of the value it takes, ``u = v - v'``, goes nowhere by default.
-  With `overflow = :stratum` it goes to the group's second value, ``v'_2 = v_2 + u``.
-  With `overflow = :queue` it goes to a queue held after the pools in the state, and joins the draw's value at the next step.
+  With `overflow = ToStratum()` it goes to the group's second value, ``v'_2 = v_2 + u``.
+  With `overflow = ToQueue()` it goes to a queue held after the pools in the state, and joins the draw's value at the next step.
 - Each draw takes the value the parts before it pass on.
 - Flows act on the pools where they stand among the parts, as when patients leave before the step's admissions.
   Hazard and share flows given one after another act together, then each count flow acts in the order given.
@@ -107,10 +107,10 @@ Its docstring gives the formula of a draw from one pool, from several pools and 
 
 One pool, with draws that leave nothing over, is a pointwise step whose state is the pool.
 Any other `Depletion` is [blockwise](@ref ComposableRecurrences.blocks).
-Each group has one value, or two with `overflow = :stratum`, and value ``(j - 1) G + g`` is value ``j`` of group ``g`` for ``G`` groups.
+Each group has one value, or two with `overflow = ToStratum()`, and value ``(j - 1) G + g`` is value ``j`` of group ``g`` for ``G`` groups.
 The state holds pool 1 of every group, then pool 2, and so on, then the queue.
 A `Depletion` covers every stratum, so a stratum without a cap takes an infinite `N`.
-With `overflow = :stratum` group ``g`` overflows into stratum ``G + g``, so another pairing permutes the strata.
+With `overflow = ToStratum()` group ``g`` overflows into stratum ``G + g``, so another pairing permutes the strata.
 Groups that share one overflow stratum take a `Redistribute` after the `Depletion`, with ``\varepsilon = 1`` on the other overflow strata and `K` sending each to the shared one.
 
 Without a draw the pools are the step's values, pool by pool, so value ``(i - 1) G + g`` is pool ``i`` of group ``g``.
@@ -196,7 +196,7 @@ The scope sets how much the step can do, and how well it runs under [`Threaded`]
 
 | Built-in | Step reads | State holds | Place it |
 |---|---|---|---|
-| [`Depletion`](@ref ComposableRecurrences.Depletion) | one stratum with its pools | each pool, then the queue with `overflow = :queue` | after anything that should draw from the pool |
+| [`Depletion`](@ref ComposableRecurrences.Depletion) | one stratum with its pools | each pool, then the queue with `overflow = ToQueue()` | after anything that should draw from the pool |
 | [`Redistribute`](@ref ComposableRecurrences.Redistribute) | every stratum | what each stratum received | before a `Depletion` that should deplete where values are realised |
 | [`Allocate`](@ref ComposableRecurrences.Allocate) | one group of strata, or every stratum with `imports` | nothing, or the import pattern after the spilled values | after what it rescales |
 | [`Transform`](@ref ComposableRecurrences.Transform) | one stratum | nothing | where the map applies |
@@ -235,7 +235,7 @@ round.(y; digits = 3)
 ```
 
 Its trace is its state after each step.
-With `trace_imports = Val(true)` it also holds `imports`, the part of each stratum's value the import term placed, and names its rows ([`trace_rows`](@ref ComposableRecurrences.trace_rows)): `spilled`, `pattern` and `imports`.
+With `imports` it also holds `imports`, the part of each stratum's value the import term placed, and names its rows ([`trace_rows`](@ref ComposableRecurrences.trace_rows)): `spilled`, `pattern` and `imports`.
 Named in the modifiers, it is read by name:
 
 ```jldoctest
@@ -245,8 +245,7 @@ P = [0.0 0.0 0.2; 0.0 0.0 0.8; 0.0 0.0 0.0]
 within = CR.Redistribute([0.9 0.1 0.0; 0.1 0.9 0.0; 0.0 0.0 1.0])
 split = CR.Allocate(
     [1:2, 3:3], PerStratum([10.0, 2.0]);
-    imports = (PerStratum([0.2, 0.0]), P), spill = within,
-    trace_imports = Val(true)
+    imports = (PerStratum([0.2, 0.0]), P), spill = within
 )
 r = Recurrence([1.0]; modifiers = (; split))
 out = r(ones(3, 1); history = [3.0; 1.0; 1.0;;], record = CR.Trace())
@@ -261,13 +260,6 @@ round.(out.trace.split.imports; digits = 3)
 ```
 
 The imports of the first group are its fifth of the total, 2, split by the pattern as 0.4 and 1.6.
-
-::: details Why `trace_imports` takes a `Val`
-
-The imports cost a little more to record, so they are built only when asked for.
-The keyword `trace_imports` takes a `Val`, not a `Bool`, so the choice is part of the type even when the model is built inside a gradient.
-
-:::
 
 ::: details How the imports are placed
 
@@ -374,7 +366,7 @@ using ComposableRecurrences
 CR = ComposableRecurrences
 beds = CR.Depletion(
     10.0, CR.Flow(:O => 0, 0.1; form = CR.Share()),
-    CR.Truncate(; into = :O, overflow = :stratum); pools = (O = 0.0,)
+    CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (O = 0.0,)
 )
 demand = [4.0 3.0 5.0 6.0 2.0; 0.0 0.0 0.0 0.0 0.0]
 r = Recurrence([0.0]; modifiers = (beds,))
@@ -396,7 +388,7 @@ CR = ComposableRecurrences
 grants = TimeVarying([rem(t - 1, 7) == 0 ? 5.0 : 0.0 for t in 1:14])
 doses = CR.Depletion(
     CR.Flow(0 => :B, grants; form = CR.Truncate()),
-    CR.Truncate(; overflow = :stratum); pools = (:B,)
+    CR.Truncate(; overflow = CR.ToStratum()); pools = (:B,)
 )
 demand = [fill(0.5, 1, 7) fill(2.0, 1, 7); zeros(1, 14)]
 r = Recurrence([0.0]; modifiers = (doses,))

@@ -14,6 +14,10 @@
     struct Whole end
     CR.forward!(::Whole, ::CR.Step, v, s, t) = nothing
     struct Bare end
+    struct Coupled{A}
+        a::A
+    end
+    CR.couple(::Coupled, θ, p, t) = θ.a .* p
 
     # A branch that changes the return type: it infers only when the lookup
     # folds.
@@ -23,11 +27,13 @@
         CR._has_whole_step, CR._has_whole_pullback, CR._has_whole_init,
         CR._has_whole_init_pullback, CR._has_whole_trace,
         m -> CR.uses_adjoint(m, CR.Step()), m -> CR.blocks(m) === nothing,
-        m -> CR.uses_adjoint(m, CR.Pressure()),
+        m -> CR.uses_adjoint(m, CR.Pressure()), CR._has_couple,
+        CR._has_couple_pullback, CR._has_pressure_pullback,
+        CR._linear_coupling,
     )
     const PIECES = (
         Pure(0.5), Whole(), Bare(), CR.Transform(*, 2.0), CR.Depletion(10.0),
-        CR.Redistribute([0.9 0.1; 0.1 0.9]),
+        CR.Redistribute([0.9 0.1; 0.1 0.9]), Coupled(0.5), [0.9 0.1; 0.1 0.9],
     )
 end
 

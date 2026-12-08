@@ -26,6 +26,19 @@ Every argument after the modifier is untyped ([Untyped arguments](@ref extending
 The operator calls these functions in every loop, so the type needs no `forward!`.
 A [depletion form](@ref extending-form) is a `step` and an optional `step_pullback`, with the population in `θ.N`.
 
+## [The pure coupling](@id extending-pure-coupling)
+
+A coupling that is not a matrix is defined by up to two pure functions.
+
+| Function | Returns | Needed |
+|:--|:--|:--|
+| [`couple(C, θ, p, t)`](@ref ComposableRecurrences.couple) | the pressure `q` on every stratum | always, unless the coupling is written in place |
+| [`couple_pullback(C, θ, p, t, q̄)`](@ref ComposableRecurrences.couple_pullback) | the cotangents `(p̄, θ̄)` | never: dual numbers are used without it |
+
+The parameters `θ` are a named tuple of the coupling's fields, each parameter read at time `t`, as a vector for one that varies over strata.
+Every argument after the coupling is untyped.
+A coupling written in place has a `forward!` and an optional `pullback!` for the role `Pressure()` instead ([Couplings](@ref extending-coupling-in-place)).
+
 ## [Roles](@id extending-api-roles)
 
 A role is one job of a coupling or of a whole-step modifier, a modifier whose `blocks` is `nothing`, named by a type with no fields.
@@ -37,7 +50,7 @@ The type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) me
 | [`Step()`](@ref ComposableRecurrences.Step) | a whole-step modifier's step | [The roles](@ref extending-roles) |
 | [`Init()`](@ref ComposableRecurrences.Init) | a whole-step modifier's starting state | [The roles](@ref extending-roles) |
 | [`Trace()`](@ref ComposableRecurrences.Trace) | a whole-step modifier's record | [The roles](@ref extending-roles) |
-| [`Pressure()`](@ref ComposableRecurrences.Pressure) | a coupling's mixing, `forward!(C, Pressure(), q, p, t)`, and `pullback!(grads, C, Pressure(), nothing, p, t)` | [Couplings](@ref extending-coupling) |
+| [`Pressure()`](@ref ComposableRecurrences.Pressure) | a coupling's mixing in place, `forward!(C, Pressure(), q, p, t)`, and `pullback!(grads, C, Pressure(), nothing, p, t)` | [Couplings](@ref extending-coupling-in-place) |
 
 `Pressure()` and `Trace()` are also markers a call's `record` takes, for the pressure of each step and the modifiers' records, beside [`Resume()`](@ref ComposableRecurrences.Resume) for the [`State`](@ref ComposableRecurrences.State) to resume from.
 

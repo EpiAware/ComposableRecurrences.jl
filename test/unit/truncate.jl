@@ -118,12 +118,12 @@ end
         @inferred CR._draw(form, 0.0f0, 1.5, 1.0)
     end
     # Each form's constructor infers, with its symbols as literals.
-    using ComposableRecurrences: Truncate
+    using ComposableRecurrences: Truncate, ToQueue, ToStratum
     for make in (
             () -> Truncate(), () -> Truncate(0.1), () -> Truncate(0.1f0),
             () -> Truncate(0.0), () -> Truncate(; into = :O),
-            () -> Truncate(; into = :O, overflow = :stratum),
-            () -> Truncate(; into = :O, overflow = :queue),
+            () -> Truncate(; into = :O, overflow = ToStratum()),
+            () -> Truncate(; into = :O, overflow = ToQueue()),
             () -> Truncate(; weights = (S = 1, V = 0.5)),
             () -> Truncate(0.1; into = :S),
         )

@@ -313,8 +313,8 @@ end
             CR.Flow(:A => :B, 0.1), CR.Flow(:B => 0, 2.0; form = CR.Truncate());
             pools = (:A, :B)
         ),
-        CR.Depletion(5.0, CR.Truncate(; into = :O, overflow = :queue); pools = (:O,)),
-        CR.Depletion(5.0, CR.Truncate(; into = :O, overflow = :stratum); pools = (:O,)),
+        CR.Depletion(5.0, CR.Truncate(; into = :O, overflow = CR.ToQueue()); pools = (:O,)),
+        CR.Depletion(5.0, CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)),
         CR.Depletion(
             100.0, CR.Hazard(; weights = (S = 1, V = 0.3)),
             CR.Flow(:S => :V, 2.0; form = CR.Truncate()); pools = (:S, :V)

@@ -46,14 +46,13 @@ import pattern and a spill.
   `fraction` the share of each group's total placed by the import pattern
   and `pattern` an `S × S` coupling, or `TimeVarying` of an `S × S × T`
   array; a bare `S × S × T` array is read as the latter.
+  With imports the trace of a call with `record = Trace()` holds the state
+  and then the imports, in rows named as
+  [`ComposableRecurrences.trace_rows`](@ref) gives; without them the split
+  keeps no state and records nothing.
 - `spill`: `nothing` (the default), or a
   [`ComposableRecurrences.Redistribute`](@ref) applied after the pattern
   reads the values; it needs `imports`.
-- `trace_imports`: `Val(false)` (the default), or `Val(true)` for the
-  trace to hold the imports, the part of each stratum's value the import
-  term placed, after the state, with its rows named `pattern` and
-  `imports`, after `spilled` with `spill` (see
-  [`ComposableRecurrences.trace_rows`](@ref)); it needs `imports`.
 
 # Examples
 ```jldoctest
@@ -83,12 +82,12 @@ struct Allocate{T, I}
     imports::I
     function Allocate(
             groups::AbstractVector, total;
-            imports = nothing, spill = nothing, trace_imports = Val(false)
+            imports = nothing, spill = nothing
         )
         strata, offsets = _flat_groups(groups)
         p = _as_param(total)
         _check_group_param(:total, p, length(groups))
-        im = _imports(imports, spill, length(groups), trace_imports)
+        im = _imports(imports, spill, length(groups))
         return new{typeof(p), typeof(im)}(strata, offsets, p, im)
     end
     function Allocate(
@@ -99,29 +98,14 @@ struct Allocate{T, I}
 end
 
 # The import fraction over groups, the pattern, a coupling read before the
-# spill, and the spill, a `Redistribute` or `nothing`. `W` is whether the
-# trace holds the imports as well as the state.
-struct _AllocateImports{F, P, R, W}
+# spill, and the spill, a `Redistribute` or `nothing`.
+struct _AllocateImports{F, P, R}
     fraction::F
     pattern::P
     spill::R
-    function _AllocateImports{W}(fraction::F, pattern::P, spill::R) where {
-            W, F, P, R,
-        }
-        return new{F, P, R, W}(fraction, pattern, spill)
-    end
 end
-_AllocateImports(fraction, pattern, spill) =
-    _AllocateImports{false}(fraction, pattern, spill)
-function ConstructionBase.constructorof(
-        ::Type{<:_AllocateImports{<:Any, <:Any, <:Any, W}}
-    ) where {W}
-    return _AllocateImports{W}
-end
-# An `Allocate` whose trace holds the imports.
-const _TracedImports = Allocate{
-    <:Any, <:_AllocateImports{<:Any, <:Any, <:Any, true},
-}
+# An `Allocate` with imports, whose trace holds them after the state.
+const _TracedImports = Allocate{<:Any, <:_AllocateImports}
 
 # An `Allocate` rebuilt from its fields, for the local derivatives and the
 # adjoint tests.
@@ -144,10 +128,7 @@ function _check_group_param(name, x, P)
     return nothing
 end
 
-function _imports(::Nothing, spill, P, traced)
-    _traced(traced) && throw(
-        ArgumentError("trace_imports needs imports, got imports = nothing")
-    )
+function _imports(::Nothing, spill, P)
     spill === nothing || throw(
         ArgumentError(
             "spill needs imports; without them use " *
@@ -157,7 +138,7 @@ function _imports(::Nothing, spill, P, traced)
     )
     return nothing
 end
-function _imports(imports, spill, P, traced)
+function _imports(imports, spill, P)
     imports isa Tuple{Any, Any} || throw(
         ArgumentError(
             "imports is (fraction, pattern), got $(_describe(imports))"
@@ -171,17 +152,7 @@ function _imports(imports, spill, P, traced)
             "spill is a Redistribute or nothing, got $(_describe(spill))"
         )
     )
-    return _AllocateImports{_traced(traced)}(fraction, pattern, spill)
-end
-# The choice is a `Val`, so the type follows from the type of the keyword
-# and not its value, which an AD backend need not propagate.
-_traced(::Val{W}) where {W} = W::Bool
-@noinline function _traced(x)
-    throw(
-        ArgumentError(
-            "trace_imports is Val(true) or Val(false), got $(_describe(x))"
-        )
-    )
+    return _AllocateImports(fraction, pattern, spill)
 end
 
 # The pattern is a coupling of the strata at the step's time.
@@ -290,10 +261,8 @@ end
 # With imports the state holds the import pattern, after the spilled values
 # when there is a spill.
 nstate(m::Allocate{<:Any, <:_AllocateImports}, S) = _nslots(m) * S
-# Its trace is its state after each step. With `trace_imports` the imports
-# follow: the part of each stratum's value placed by the import term, all
-# of `φ T`, whether by the pattern or, below the floor, by the spilled
-# values. A call then names the rows (`trace_rows`).
+# Its trace is its state after each step, then the imports: all of `φ T`,
+# whether placed by the pattern or, below the floor, by the spilled values.
 ntrace(m::_TracedImports, S) = nstate(m, S) + S
 function trace_rows(m::_TracedImports, S)
     m.imports.spill === nothing && return (; pattern = S, imports = S)
