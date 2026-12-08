@@ -203,7 +203,7 @@ const INDEX_REWRITES = Pair{String, String}[
         "](@ref getting-started)",
     "](https://composablerecurrences.epiaware.org/stable/explanation/api-overview)" =>
         "](@ref api-overview)",
-    "](https://composablerecurrences.epiaware.org/stable/performance/)" =>
+    "](https://composablerecurrences.epiaware.org/stable/benchmarks/performance)" =>
         "](@ref performance-summary)",
     "](https://composablerecurrences.epiaware.org/stable/tutorials/#extensions-overview)" =>
         "](@ref extensions-overview)",
@@ -321,19 +321,19 @@ const EXPLANATION = Pair{String, Any}[
 
 # Reference pages after the generated API pages and Extensions, under
 # `docs/src/reference/`.
-const REFERENCE = Pair{String, Any}[]
+const REFERENCE = Pair{String, Any}[
+    "References" => "references.md",
+]
 
 # Benchmark pages after the kit's own, under `docs/src/benchmarks/`.
-const BENCHMARK_PAGES = Pair{String, Any}[]
+const BENCHMARK_PAGES = Pair{String, Any}[
+    "Performance" => "performance.md",
+]
 
 # Whole extra top-level groups for anything outside the skeleton, as
 # `"Title" => content` pairs naming pages relative to `docs/src`. Placed after
 # Benchmarks and before Development, in list order.
-const PACKAGE_SECTIONS = Pair{String, Any}[
-    # Here rather than under "Benchmarks", whose entries the kit fixes.
-    "Performance" => "performance/index.md",
-    "References" => "references.md",
-]
+const PACKAGE_SECTIONS = Pair{String, Any}[]
 
 # The one package-specific leaf in the managed "Development" group's fixed
 # skeleton (Overview, Contributing, this leaf, Release process, Developer

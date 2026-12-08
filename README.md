@@ -18,7 +18,7 @@ Composable and differentiable recurrences and convolutions in Julia.
 - For example, a renewal process for infectious disease transmission is a recurrence, and the delay from infection to report is a convolution.
 - Instead of writing these by hand, we implement them as a set of composable operators.
 - These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
-- We focus on [efficiency](https://composablerecurrences.epiaware.org/stable/performance/), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
+- We focus on [efficiency](https://composablerecurrences.epiaware.org/stable/benchmarks/performance), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
 - We also aim to enable efficient computation on both CPU and GPU in a range of contexts.
 
 ## Getting started
@@ -84,7 +84,7 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 - The [tutorials overview](https://composablerecurrences.epiaware.org/stable/tutorials/) lists the tutorials, each of which builds one model.
 - The [API overview](https://composablerecurrences.epiaware.org/stable/explanation/api-overview) defines each concept of the package.
-- The [performance page](https://composablerecurrences.epiaware.org/stable/performance/) gives timings against hand-written loops and gradients.
+- The [performance page](https://composablerecurrences.epiaware.org/stable/benchmarks/performance) gives timings against hand-written loops and gradients.
 - The [extensions table](https://composablerecurrences.epiaware.org/stable/tutorials/#extensions-overview) lists what each optional package adds.
 - The [developer documentation](https://composablerecurrences.epiaware.org/stable/developer/) shows how to write a new modifier or coupling.
 

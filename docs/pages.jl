@@ -88,13 +88,13 @@ pages = [
             "LogExpFunctions" => "extensions/log-exp-functions.md",
             "Reactant" => "extensions/reactant.md",
         ],
+        "References" => "reference/references.md",
     ],
     "Benchmarks" => [
         "Performance over time" => "benchmarks/over-time.md",
         "AD comparison" => "benchmarks/ad-comparison.md",
+        "Performance" => "benchmarks/performance.md",
     ],
-    "Performance" => "performance/index.md",
-    "References" => "references.md",
     "Development" => [
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",
