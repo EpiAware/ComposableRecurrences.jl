@@ -155,6 +155,11 @@ end
     )
     r = Recurrence([0.6, 0.4]; coupling = C)
     @test all(isfinite, r(fill(1.1, 3, 2); history = ones(3, 2)))
+    # A cotangent from the host is copied over before it is added into an
+    # array that is not a host `Array`, as on a device.
+    p̄ = view(ones(4), 1:3)
+    CR._add_into!(p̄, [1.0, 2.0, 3.0])
+    @test p̄ == [2.0, 3.0, 4.0]
 end
 
 @testitem "couple: gradients through the rule" setup = [CoupleCases] begin
