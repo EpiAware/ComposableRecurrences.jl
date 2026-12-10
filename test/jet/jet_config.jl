@@ -100,3 +100,18 @@ let CR = ComposableRecurrences
     isempty(reports) || error("runtime dispatch in a lag map's reverse pass: $rep")
     println("JET: a lag map over a nested Derived walks back on one path")
 end
+
+# Transposed convolution under a split block accumulator specialises on its
+# trailing arguments with no runtime dispatch.
+let CR = ComposableRecurrences
+    c = Convolution(PerStratum([0.2 0.5 0.3; 0.4 0.4 0.2]))
+    X = ones(2, 6)
+    ex = CR._Current(CR.Threaded(; min_work = 0, ntasks = 2))
+    rep = JET.@report_opt target_modules = (CR,) CR._convolve_back!(
+        ex, zero(X), nothing, c.kernel, X, ones(2, 6), 0, 1
+    )
+    reports = JET.get_reports(rep)
+    isempty(reports) ||
+        error("runtime dispatch in threaded transposed convolution: $rep")
+    println("JET: threaded transposed convolution specialises on block arguments")
+end
