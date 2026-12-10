@@ -142,7 +142,7 @@ int rc = fn(inf, rep, gi, 3, delay, 3, r_t, 6, hist, 3, 500.0, 0.4);
 
 ## [Prebuilt C library](@id prebuilt-c-library)
 
-For callers in C, C++, Python, R or Rust who do not define custom Julia types, `clib/` compiles a shared library (`libcomposablerecurrences`) with a C99 header (`composablerecurrences.h`).
+For callers in C, C++, Python, R or Rust who do not define custom Julia types, the project in `clib/` builds into a shared library (`libcomposablerecurrences`) with a C99 header (`clib/include/composablerecurrences.h`).
 The C library workflow builds, tests and packages relocatable archives for Linux (`x86_64` and `aarch64`), macOS (`aarch64`) and Windows (`x86_64`), and attaches them to GitHub Releases.
 
 Every function takes caller-allocated buffers and returns a `cr_status_t` status code (`CR_OK = 0`), with no opaque handles to allocate or free.

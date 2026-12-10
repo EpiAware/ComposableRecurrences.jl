@@ -107,7 +107,11 @@ typedef struct {
     cr_param_t demand;
 } cr_flow_t;
 
-/* Composable step modifiers run in array order at each recurrence step. */
+/* Composable step modifiers run in array order at each recurrence step.
+   - CR_MOD_DEPLETION: when `into_pool > 0`, flows run before the draw fills
+     `into_pool`; when `into_pool == 0`, the draw runs before flows.
+   - CR_MOD_RECENT_EXP: multiplies by `exp(coeff * sum_l w_l y_{t-l})` and
+     records the final post-modifier step output `y_t` after all stages run. */
 typedef enum {
     CR_MOD_DEPLETION = 0,
     CR_MOD_REDISTRIBUTE = 1,
@@ -147,7 +151,9 @@ int32_t cr_abi_version(void);
 
 /* Compute state and trace buffer sizes for a pipeline recurrence call:
    - state_len_out receives the flat state vector length (history + modifier states)
-   - trace_rows_out receives the number of rows in trace_out (trace_rows * n_times) */
+   - trace_rows_out receives the number of rows in trace_out (trace_rows * n_times)
+   Data pointers on kernel, parameters, and modifiers may be NULL when querying
+   sizes before buffer allocation. */
 int32_t cr_recurrence_sizes(
     int32_t *state_len_out,
     int32_t *trace_rows_out,
@@ -222,10 +228,12 @@ int32_t cr_recurrence_depletion(
    `input` is indexed at 1-based absolute time and must have at least
    `start_time + n_times - 1` columns (`column-major S x (start_time + n_times - 1)`);
    `out` receives the `n_times` outputs for `start_time .. start_time + n_times - 1`
-   (`column-major S x n_times`). */
+   (`column-major S x n_times`). For `CR_KERNEL_TIME_SECONDARY` with `transpose == 1`
+   and `history != NULL`, `kernel->n_times` must also cover the tail look-ahead
+   `min(stop_t + n_lags - 1, stop_t + n_history)`. */
 int32_t cr_convolve(
     double *out,
-    const double *input,          /* column-major S x T */
+    const double *input,          /* column-major S x (start_time + n_times - 1) */
     const cr_kernel_t *kernel,
     const cr_param_t *gain,       /* NULL for 1.0 (ignored when transpose == 1) */
     const double *history,        /* NULL, or column-major S x n_history */

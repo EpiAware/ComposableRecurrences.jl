@@ -7,13 +7,28 @@
 #ifdef _WIN32
 #include <windows.h>
 typedef HMODULE lib_t;
-static lib_t open_lib(const char *p) { return LoadLibraryA(p); }
+static lib_t open_lib(const char *p) {
+    char buf[4096];
+    size_t i = 0;
+    for (; p[i] != '\0' && i + 1 < sizeof(buf); ++i) {
+        buf[i] = (p[i] == '/') ? '\\' : p[i];
+    }
+    buf[i] = '\0';
+    return LoadLibraryA(buf);
+}
 static void *sym_lib(lib_t h, const char *n) { return (void *)GetProcAddress(h, n); }
+static void print_open_err(const char *p) {
+    fprintf(stderr, "failed to load %s (win32 err %lu)\n", p, (unsigned long)GetLastError());
+}
 #else
 #include <dlfcn.h>
 typedef void *lib_t;
 static lib_t open_lib(const char *p) { return dlopen(p, RTLD_NOW | RTLD_LOCAL); }
 static void *sym_lib(lib_t h, const char *n) { return dlsym(h, n); }
+static void print_open_err(const char *p) {
+    const char *e = dlerror();
+    fprintf(stderr, "failed to load %s: %s\n", p, e ? e : "unknown error");
+}
 #endif
 
 static int g_failures = 0;
@@ -72,7 +87,7 @@ int main(int argc, char **argv) {
     }
     lib_t lib = open_lib(argv[1]);
     if (!lib) {
-        fprintf(stderr, "failed to load %s\n", argv[1]);
+        print_open_err(argv[1]);
         return 3;
     }
 
@@ -260,6 +275,25 @@ int main(int argc, char **argv) {
         f_sizes(&state_len, &trace_rows, &k_rec, 3, mods, 2),
         CR_OK
     );
+    /* state_len = S*L + S*n_pools + S = 2*2 + 2*2 + 2 = 10; trace_rows = 6 */
+    expect_eq_int("pipeline_state_len", state_len, 10);
+    expect_eq_int("pipeline_trace_rows", trace_rows, 6);
+
+    /* cr_recurrence_sizes accepts NULL parameter data pointers before alloc */
+    cr_modifier_t unalloc_mod;
+    memset(&unalloc_mod, 0, sizeof(unalloc_mod));
+    unalloc_mod.kind = CR_MOD_DEPLETION;
+    unalloc_mod.n_pools = 1;
+    unalloc_mod.draw_form = CR_FORM_HAZARD;
+    unalloc_mod.form_param = 1.0;
+    unalloc_mod.param1 = cr_param_per_stratum(NULL);
+    int32_t sl2 = 0, tr2 = 0;
+    expect_eq_int(
+        "sizes_null_param_data",
+        f_sizes(&sl2, &tr2, &k_rec, 1, &unalloc_mod, 2),
+        CR_OK
+    );
+    expect_eq_int("sizes_null_param_sl", sl2, 6);
 
     const double r2[12] = {
         1.4, 1.2, 1.4, 1.2, 1.3, 1.1, 1.3, 1.1, 1.0, 0.9, 1.0, 0.9
@@ -337,17 +371,94 @@ int main(int argc, char **argv) {
         );
     }
 
-    /* 5. Window sums */
+    /* Non-monotonic group_offsets must be rejected cleanly with INVALID_ARG */
+    const int32_t bad_off[3] = {0, 1000, 1};
+    cr_modifier_t bad_alloc = alloc_mod;
+    bad_alloc.n_groups = 2;
+    bad_alloc.group_offsets = bad_off;
+    expect_eq_int(
+        "bad_alloc_offsets_rejected",
+        f_run(
+            y_alloc, NULL, NULL, NULL, &k_rec, &c_dense,
+            1, &bad_alloc, &gain2, NULL, seed2, 2, NULL, 1, 2, 3
+        ),
+        CR_ERR_INVALID_ARG
+    );
+
+    /* CR_MOD_RECENT_EXP chained BEFORE CR_MOD_DEPLETION records post-depletion y */
+    cr_modifier_t rec_dep[2];
+    memset(rec_dep, 0, sizeof(rec_dep));
+    rec_dep[0].kind = CR_MOD_RECENT_EXP;
+    rec_dep[0].n_groups = 1;
+    rec_dep[0].param1 = cr_param_scalar(-0.05);
+    rec_dep[1].kind = CR_MOD_DEPLETION;
+    rec_dep[1].n_pools = 1;
+    rec_dep[1].draw_form = CR_FORM_HAZARD;
+    rec_dep[1].form_param = 1.0;
+    rec_dep[1].param1 = cr_param_scalar(50.0);
+    const double h_rd[2] = {2.0, 4.0};
+    double y_rd[2] = {0};
+    cr_param_t g_rd = cr_param_scalar(1.5);
+    expect_eq_int(
+        "recent_before_depletion",
+        f_run(
+            y_rd, NULL, NULL, NULL, &k_rec, NULL,
+            2, rec_dep, &g_rd, NULL, h_rd, 2, NULL, 1, 1, 2
+        ),
+        CR_OK
+    );
+    /* Step 1: p1 = 0.6*4 + 0.4*2 = 3.2, v1 = 1.5*3.2*exp(-0.05*4.0),
+       y1 = 50*(1 - exp(-v1/50)); Step 2 uses y1 (not v1!) in exp(-0.05*y1). */
+    double v1_want = 1.5 * 3.2 * exp(-0.05 * 4.0);
+    double y1_want = 50.0 * (1.0 - exp(-v1_want / 50.0));
+    double p2_want = 0.6 * y1_want + 0.4 * 4.0;
+    double v2_want = 1.5 * p2_want * exp(-0.05 * y1_want);
+    double s1_rem = 50.0 - y1_want;
+    double y2_want = s1_rem * (1.0 - exp(-v2_want / 50.0));
+    expect_near("recent_dep_y1", y_rd[0], y1_want, 1e-12);
+    expect_near("recent_dep_y2", y_rd[1], y2_want, 1e-12);
+
+    /* CR_MOD_DEPLETION with start_time = 3 reads time-varying pop at t = 3 */
+    const double pop_tv[4] = {10.0, 20.0, 200.0, 200.0};
+    cr_modifier_t dep_tv;
+    memset(&dep_tv, 0, sizeof(dep_tv));
+    dep_tv.kind = CR_MOD_DEPLETION;
+    dep_tv.n_pools = 1;
+    dep_tv.draw_form = CR_FORM_HAZARD;
+    dep_tv.form_param = 1.0;
+    dep_tv.param1 = cr_param_time_varying(pop_tv);
+    double y_dtv[2] = {0}, tr_dtv[2] = {0};
+    expect_eq_int(
+        "depletion_late_start_tv_pop",
+        f_run(
+            y_dtv, NULL, NULL, tr_dtv, &k_rec, NULL,
+            1, &dep_tv, &g_rd, NULL, h_rd, 2, NULL, 3, 1, 2
+        ),
+        CR_OK
+    );
+    expect_near("depletion_init_at_start_t", tr_dtv[0] + y_dtv[0], 200.0, 1e-12);
+
+    /* 5. Window sums (cumulative and explicit firsts..ends) */
     const int32_t ends[2] = {3, 6};
-    double w_out[4] = {0};
+    const int32_t firsts[2] = {2, 5};
+    double w_out[4] = {0}, w_out2[4] = {0};
     expect_eq_int(
         "window_sums",
         f_win(w_out, y_full_dense, NULL, ends, 2, 2, 6),
         CR_OK
     );
+    expect_eq_int(
+        "window_sums_explicit",
+        f_win(w_out2, y_full_dense, firsts, ends, 2, 2, 6),
+        CR_OK
+    );
     expect_near(
         "win1_stratum1",
         w_out[0], y_full_dense[0] + y_full_dense[2] + y_full_dense[4], 1e-12
+    );
+    expect_near(
+        "win_explicit_stratum1",
+        w_out2[0], y_full_dense[2] + y_full_dense[4], 1e-12
     );
 
     /* 6. Growth rate & exponential history steady growth check */

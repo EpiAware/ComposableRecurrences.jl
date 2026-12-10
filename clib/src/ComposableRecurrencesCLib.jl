@@ -130,20 +130,23 @@ end
 const _NULL_PARAM = _ParamVal(Int32(0), 0.0, _EMPTY_VEC, _EMPTY_MAT)
 
 function _build_param(
-        d::CParamDesc, rows::Int, min_times::Int
+        d::CParamDesc, rows::Int, min_times::Int; sizes_only::Bool = false
     )::Tuple{Int32, _ParamVal}
     if d.kind == CR_PARAM_SCALAR
         p = _ParamVal(CR_PARAM_SCALAR, d.value, _EMPTY_VEC, _EMPTY_MAT)
         return CR_OK, p
     elseif d.kind == CR_PARAM_PER_STRATUM
+        sizes_only && d.data == C_NULL && return CR_OK, _NULL_PARAM
         d.data == C_NULL && return CR_ERR_NULL_PTR, _NULL_PARAM
         v = unsafe_wrap(Array, d.data, rows)
         return CR_OK, _ParamVal(CR_PARAM_PER_STRATUM, 0.0, v, _EMPTY_MAT)
     elseif d.kind == CR_PARAM_TIME_VARYING
+        sizes_only && d.data == C_NULL && return CR_OK, _NULL_PARAM
         d.data == C_NULL && return CR_ERR_NULL_PTR, _NULL_PARAM
         v = unsafe_wrap(Array, d.data, min_times)
         return CR_OK, _ParamVal(CR_PARAM_TIME_VARYING, 0.0, v, _EMPTY_MAT)
     elseif d.kind == CR_PARAM_STRATA_TIME
+        sizes_only && d.data == C_NULL && return CR_OK, _NULL_PARAM
         d.data == C_NULL && return CR_ERR_NULL_PTR, _NULL_PARAM
         m = unsafe_wrap(Array, d.data, (rows, min_times))
         return CR_OK, _ParamVal(CR_PARAM_STRATA_TIME, 0.0, _EMPTY_VEC, m)
@@ -288,11 +291,16 @@ struct _StageVal
     group_offsets::Vector{Int32}
     group_strata::Vector{Int32}
     scratch::Vector{Float64}
+    first_drawn::Int
+    delta::Vector{Float64}
+    rates::Vector{Float64}
 end
 
 struct _PipelineMod
     stages::Vector{_StageVal}
     total_state::Int
+    start_t::Int
+    has_recent::Bool
 end
 Base.show(io::IO, ::_PipelineMod) = print(io, "_PipelineMod()")
 CR.param_eltype(::_PipelineMod) = Float64
@@ -347,7 +355,7 @@ function _apply_flows!(
                 s_sum += d
             end
         end
-        if h_sum > 0.0 && x > 0.0
+        if h_sum > 0.0
             leaving = -x * expm1(-h_sum)
             for idx in eachindex(flows)
                 f = flows[idx]
@@ -380,7 +388,7 @@ function _apply_flows!(
             avail = pools_s[k, f.from_pool]
             amt, _ = _draw_step(CR_FORM_TRUNCATE, f.kappa, d, avail, 1.0)
             pools_s[k, f.from_pool] -= amt
-            f.to_pool > 0 && (pools_s[k, f.to_pool] += amt)
+            f.to_pool > 0 && (pools_s[k, f.to_pool] += max(amt, 0.0))
         end
     end
     return nothing
@@ -398,15 +406,8 @@ function CR.forward!(p::_PipelineMod, ::Init, s, history)
             if st.has_init_pools
                 copyto!(pools_s, st.init_pools)
             elseif st.draw_form != CR_FORM_NONE && st.into_pool == 0
-                first_drawn = 1
-                for j in 1:np
-                    if st.weights[j] > 0.0
-                        first_drawn = j
-                        break
-                    end
-                end
                 for k in 1:S
-                    pools_s[k, first_drawn] = param(st.param1, k, 1)
+                    pools_s[k, st.first_drawn] = param(st.param1, k, p.start_t)
                 end
             end
         elseif st.kind == CR_MOD_RECENT_EXP
@@ -437,8 +438,8 @@ function CR.forward!(p::_PipelineMod, ::Step, v, s, t)
                 view(s, (st.state_offset + 1):(st.state_offset + S * np)), S, np
             )
             q_off = st.state_offset + S * np
-            delta = Vector{Float64}(undef, np)
-            rates = Vector{Float64}(undef, length(st.flows))
+            delta = st.delta
+            rates = st.rates
             # If filling an occupancy pool, flows (discharges) run before draw,
             # otherwise draw runs before flows, matching common Depletion usage.
             if st.into_pool > 0 && !isempty(st.flows)
@@ -478,6 +479,8 @@ function CR.forward!(p::_PipelineMod, ::Step, v, s, t)
                                 share = wj * pools_s[k, j] / P
                                 pools_s[k, j] -= drawn * share
                             end
+                        else
+                            pools_s[k, st.first_drawn] -= drawn
                         end
                         v[k] = drawn
                         if st.queue_overflow
@@ -564,6 +567,17 @@ function CR.forward!(p::_PipelineMod, ::Step, v, s, t)
                 end
                 coeff = param(st.param1, k, t)
                 v[k] *= exp(coeff * acc)
+            end
+        end
+    end
+    if p.has_recent
+        for st in p.stages
+            st.kind == CR_MOD_RECENT_EXP || continue
+            W = st.n_groups
+            win = reshape(
+                view(s, (st.state_offset + 1):(st.state_offset + S * W)), S, W
+            )
+            @inbounds for k in 1:S
                 for l in W:-1:2
                     win[k, l] = win[k, l - 1]
                 end
@@ -579,139 +593,206 @@ function CR.forward!(::_PipelineMod, ::Trace, col, v, s, v′, s′, t)
     return nothing
 end
 
+function _empty_pipe(start_t::Int = 1)
+    return _PipelineMod(_StageVal[], 0, start_t, false)
+end
+
+function _valid_draw_param(df::Int32, fp::Float64)::Bool
+    isnan(fp) && return false
+    df == CR_FORM_NONE && return true
+    df == CR_FORM_TRUNCATE && return 0.0 <= fp < 1.0
+    (df == CR_FORM_HAZARD || df == CR_FORM_FLOOR) && return fp > 0.0
+    return false
+end
+
 function _build_pipeline(
-        n_mods::Int, mods_ptr::Ptr{CModifierDesc}, S::Int, min_times::Int
+        n_mods::Int, mods_ptr::Ptr{CModifierDesc}, S::Int, min_times::Int,
+        start_t::Int = 1; sizes_only::Bool = false
     )::Tuple{Int32, _PipelineMod}
-    n_mods == 0 && return CR_OK, _PipelineMod(_StageVal[], 0)
-    (n_mods < 0 || mods_ptr == C_NULL) &&
-        return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
+    n_mods == 0 && return CR_OK, _empty_pipe(start_t)
+    n_mods < 0 && return CR_ERR_INVALID_DIM, _empty_pipe(start_t)
+    mods_ptr == C_NULL && return CR_ERR_NULL_PTR, _empty_pipe(start_t)
     stages = Vector{_StageVal}(undef, n_mods)
     offset = 0
+    has_recent = false
     dummy_p = _ParamVal(CR_PARAM_SCALAR, 0.0, _EMPTY_VEC, _EMPTY_MAT)
     for idx in 1:n_mods
         m = unsafe_load(mods_ptr, idx)
         if m.kind == CR_MOD_DEPLETION
             np = Int(m.n_pools)
-            np < 1 && return CR_ERR_INVALID_DIM, _PipelineMod(_StageVal[], 0)
+            np < 1 && return CR_ERR_INVALID_DIM, _empty_pipe(start_t)
             df = m.draw_form
             (df < CR_FORM_NONE || df > CR_FORM_TRUNCATE) &&
-                return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
+                return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+            _valid_draw_param(df, m.form_param) ||
+                return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
             into = Int(m.into_pool)
             (into < 0 || into > np) &&
-                return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
-            rc, p1 = _build_param(m.param1, S, min_times)
-            rc != CR_OK && return rc, _PipelineMod(_StageVal[], 0)
+                return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+            if into > 0
+                (df == CR_FORM_HAZARD || df == CR_FORM_FLOOR) &&
+                    return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                m.weights != C_NULL &&
+                    return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+            end
+            rc, p1 = _build_param(m.param1, S, min_times; sizes_only)
+            rc != CR_OK && return rc, _empty_pipe(start_t)
             ws = zeros(Float64, np)
-            if m.weights != C_NULL
+            first_drawn = 1
+            if !sizes_only && m.weights != C_NULL
                 copyto!(ws, unsafe_wrap(Array, m.weights, np))
+                for j in 1:np
+                    (isnan(ws[j]) || ws[j] < 0.0) &&
+                        return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                end
+                if into == 0 && df != CR_FORM_NONE
+                    found = false
+                    for j in 1:np
+                        if ws[j] > 0.0
+                            first_drawn = j
+                            found = true
+                            break
+                        end
+                    end
+                    found || return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                end
             elseif into == 0
                 ws[1] = 1.0
             end
-            has_ip = m.init_pools != C_NULL
+            has_ip = !sizes_only && m.init_pools != C_NULL
             ip = has_ip ? unsafe_wrap(Array, m.init_pools, (S, np)) : _EMPTY_MAT
             nf = Int(m.n_flows)
-            nf < 0 && return CR_ERR_INVALID_DIM, _PipelineMod(_StageVal[], 0)
-            (nf > 0 && m.flows == C_NULL) &&
-                return CR_ERR_NULL_PTR, _PipelineMod(_StageVal[], 0)
-            fls = Vector{_FlowVal}(undef, nf)
-            for fi in 1:nf
-                fd = unsafe_load(m.flows, fi)
-                fp, tp = Int(fd.from_pool), Int(fd.to_pool)
-                (fp < 0 || fp > np || tp < 0 || tp > np || fp == tp) &&
-                    return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
-                (
-                    fd.form != CR_FORM_HAZARD && fd.form != CR_FORM_SHARE &&
-                        fd.form != CR_FORM_TRUNCATE
-                ) &&
-                    return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
-                rcf, dem = _build_param(fd.demand, S, min_times)
-                rcf != CR_OK && return rcf, _PipelineMod(_StageVal[], 0)
-                fls[fi] = _FlowVal(fp, tp, fd.form, fd.kappa, dem)
+            nf < 0 && return CR_ERR_INVALID_DIM, _empty_pipe(start_t)
+            (!sizes_only && nf > 0 && m.flows == C_NULL) &&
+                return CR_ERR_NULL_PTR, _empty_pipe(start_t)
+            nf_alloc = sizes_only && m.flows == C_NULL ? 0 : nf
+            fls = Vector{_FlowVal}(undef, nf_alloc)
+            if !(sizes_only && m.flows == C_NULL)
+                for fi in 1:nf
+                    fd = unsafe_load(m.flows, fi)
+                    fp, tp = Int(fd.from_pool), Int(fd.to_pool)
+                    (fp < 0 || fp > np || tp < 0 || tp > np || fp == tp) &&
+                        return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                    (
+                        fd.form != CR_FORM_HAZARD && fd.form != CR_FORM_SHARE &&
+                            fd.form != CR_FORM_TRUNCATE
+                    ) &&
+                        return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                    (fp == 0 && fd.form != CR_FORM_TRUNCATE) &&
+                        return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                    if fd.form == CR_FORM_TRUNCATE
+                        (isnan(fd.kappa) || !(0.0 <= fd.kappa < 1.0)) &&
+                            return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                    end
+                    rcf, dem = _build_param(fd.demand, S, min_times; sizes_only)
+                    rcf != CR_OK && return rcf, _empty_pipe(start_t)
+                    fls[fi] = _FlowVal(fp, tp, fd.form, fd.kappa, dem)
+                end
             end
             q_flag = m.queue_overflow != 0
             slen = S * np + (q_flag ? S : 0)
+            delta_buf = sizes_only ? _EMPTY_VEC : zeros(Float64, np)
+            rates_buf = sizes_only ? _EMPTY_VEC : zeros(Float64, length(fls))
             stages[idx] = _StageVal(
                 CR_MOD_DEPLETION, offset, slen, np, df, into, q_flag,
                 m.form_param, p1, dummy_p, -Inf, Inf, ws, has_ip, ip,
                 _EMPTY_MAT, false, _EMPTY_VEC, fls, 0, _EMPTY_I32, _EMPTY_I32,
-                _EMPTY_VEC
+                _EMPTY_VEC, first_drawn, delta_buf, rates_buf
             )
             offset += slen
         elseif m.kind == CR_MOD_REDISTRIBUTE
-            m.matrix == C_NULL &&
-                return CR_ERR_NULL_PTR, _PipelineMod(_StageVal[], 0)
-            mat = unsafe_wrap(Array, m.matrix, (S, S))
+            (!sizes_only && m.matrix == C_NULL) &&
+                return CR_ERR_NULL_PTR, _empty_pipe(start_t)
+            mat = (!sizes_only && m.matrix != C_NULL) ?
+                unsafe_wrap(Array, m.matrix, (S, S)) : _EMPTY_MAT
             isk = m.is_kernel != 0
             p1 = dummy_p
             csums = _EMPTY_VEC
             if isk
-                rc, p1 = _build_param(m.param1, S, min_times)
-                rc != CR_OK && return rc, _PipelineMod(_StageVal[], 0)
-                csums = [sum(view(mat, :, j)) for j in 1:S]
+                rc, p1 = _build_param(m.param1, S, min_times; sizes_only)
+                rc != CR_OK && return rc, _empty_pipe(start_t)
+                if !sizes_only
+                    csums = [sum(view(mat, :, j)) for j in 1:S]
+                end
             end
+            scr = sizes_only ? _EMPTY_VEC : zeros(Float64, S)
             stages[idx] = _StageVal(
                 CR_MOD_REDISTRIBUTE, offset, S, 0, Int32(0), 0, false, 0.0,
                 p1, dummy_p, -Inf, Inf, _EMPTY_VEC, false, _EMPTY_MAT, mat,
-                isk, csums, _FlowVal[], 0, _EMPTY_I32, _EMPTY_I32,
-                zeros(Float64, S)
+                isk, csums, _FlowVal[], 0, _EMPTY_I32, _EMPTY_I32, scr, 1,
+                _EMPTY_VEC, _EMPTY_VEC
             )
             offset += S
         elseif m.kind == CR_MOD_ALLOCATE
             ng = Int(m.n_groups)
-            ng < 1 && return CR_ERR_INVALID_DIM, _PipelineMod(_StageVal[], 0)
-            (m.group_offsets == C_NULL || m.group_strata == C_NULL) &&
-                return CR_ERR_NULL_PTR, _PipelineMod(_StageVal[], 0)
-            goff = unsafe_wrap(Array, m.group_offsets, ng + 1)
-            ntot = Int(goff[ng + 1])
-            (goff[1] != 0 || ntot < 0 || ntot > S) &&
-                return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
-            gstr = ntot > 0 ?
-                unsafe_wrap(Array, m.group_strata, ntot) : _EMPTY_I32
-            for si in 1:ntot
-                (0 <= gstr[si] < S) ||
-                    return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
+            ng < 1 && return CR_ERR_INVALID_DIM, _empty_pipe(start_t)
+            goff = _EMPTY_I32
+            gstr = _EMPTY_I32
+            if !sizes_only
+                (m.group_offsets == C_NULL || m.group_strata == C_NULL) &&
+                    return CR_ERR_NULL_PTR, _empty_pipe(start_t)
+                goff = unsafe_wrap(Array, m.group_offsets, ng + 1)
+                ntot = Int(goff[ng + 1])
+                (goff[1] != 0 || ntot < 0 || ntot > S) &&
+                    return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                for g in 1:ng
+                    (0 <= goff[g] <= goff[g + 1]) ||
+                        return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                end
+                gstr = ntot > 0 ?
+                    unsafe_wrap(Array, m.group_strata, ntot) : _EMPTY_I32
+                for si in 1:ntot
+                    (0 <= gstr[si] < S) ||
+                        return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+                end
             end
-            rc, p1 = _build_param(m.param1, ng, min_times)
-            rc != CR_OK && return rc, _PipelineMod(_StageVal[], 0)
+            rc, p1 = _build_param(m.param1, ng, min_times; sizes_only)
+            rc != CR_OK && return rc, _empty_pipe(start_t)
             stages[idx] = _StageVal(
                 CR_MOD_ALLOCATE, offset, 0, 0, Int32(0), 0, false, 0.0,
                 p1, dummy_p, -Inf, Inf, _EMPTY_VEC, false, _EMPTY_MAT,
                 _EMPTY_MAT, false, _EMPTY_VEC, _FlowVal[], ng, goff, gstr,
-                _EMPTY_VEC
+                _EMPTY_VEC, 1, _EMPTY_VEC, _EMPTY_VEC
             )
         elseif m.kind == CR_MOD_SCALE_CLAMP
-            rc1, p1 = _build_param(m.param1, S, min_times)
-            rc1 != CR_OK && return rc1, _PipelineMod(_StageVal[], 0)
-            rc2, p2 = _build_param(m.param2, S, min_times)
-            rc2 != CR_OK && return rc2, _PipelineMod(_StageVal[], 0)
+            (
+                isnan(m.form_param) || m.form_param < 0.0 ||
+                    isnan(m.clamp_lo) || isnan(m.clamp_hi) ||
+                    m.clamp_lo > m.clamp_hi
+            ) && return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
+            rc1, p1 = _build_param(m.param1, S, min_times; sizes_only)
+            rc1 != CR_OK && return rc1, _empty_pipe(start_t)
+            rc2, p2 = _build_param(m.param2, S, min_times; sizes_only)
+            rc2 != CR_OK && return rc2, _empty_pipe(start_t)
             stages[idx] = _StageVal(
                 CR_MOD_SCALE_CLAMP, offset, 0, 0, Int32(0), 0, false,
                 m.form_param, p1, p2, m.clamp_lo, m.clamp_hi, _EMPTY_VEC,
                 false, _EMPTY_MAT, _EMPTY_MAT, false, _EMPTY_VEC, _FlowVal[],
-                0, _EMPTY_I32, _EMPTY_I32, _EMPTY_VEC
+                0, _EMPTY_I32, _EMPTY_I32, _EMPTY_VEC, 1, _EMPTY_VEC, _EMPTY_VEC
             )
         elseif m.kind == CR_MOD_RECENT_EXP
             W = Int(m.n_groups)
-            W < 1 && return CR_ERR_INVALID_DIM, _PipelineMod(_StageVal[], 0)
-            ws = ones(Float64, W)
-            if m.weights != C_NULL
+            W < 1 && return CR_ERR_INVALID_DIM, _empty_pipe(start_t)
+            ws = sizes_only ? _EMPTY_VEC : ones(Float64, W)
+            if !sizes_only && m.weights != C_NULL
                 copyto!(ws, unsafe_wrap(Array, m.weights, W))
             end
-            rc, p1 = _build_param(m.param1, S, min_times)
-            rc != CR_OK && return rc, _PipelineMod(_StageVal[], 0)
+            rc, p1 = _build_param(m.param1, S, min_times; sizes_only)
+            rc != CR_OK && return rc, _empty_pipe(start_t)
             slen = S * W
+            has_recent = true
             stages[idx] = _StageVal(
                 CR_MOD_RECENT_EXP, offset, slen, 0, Int32(0), 0, false, 0.0,
                 p1, dummy_p, -Inf, Inf, ws, false, _EMPTY_MAT, _EMPTY_MAT,
                 false, _EMPTY_VEC, _FlowVal[], W, _EMPTY_I32, _EMPTY_I32,
-                _EMPTY_VEC
+                _EMPTY_VEC, 1, _EMPTY_VEC, _EMPTY_VEC
             )
             offset += slen
         else
-            return CR_ERR_INVALID_ARG, _PipelineMod(_StageVal[], 0)
+            return CR_ERR_INVALID_ARG, _empty_pipe(start_t)
         end
     end
-    return CR_OK, _PipelineMod(stages, offset)
+    return CR_OK, _PipelineMod(stages, offset, start_t, has_recent)
 end
 
 # == Execution helpers ==
@@ -733,8 +814,8 @@ function _exec_pipeline(
     if state_in_ptr != C_NULL
         dummy_h = zeros(Float64, S, 0)
         tmpl = r(
-            ones(Float64, S, start_t); history = dummy_h, start = start_t,
-            stop = start_t, record = Resume()
+            1.0; history = dummy_h, start = start_t,
+            stop = start_t - 1, record = Resume()
         )
         slen = length(tmpl.state)
         state_vec = copy(unsafe_wrap(Array, state_in_ptr, slen))
@@ -812,14 +893,24 @@ Base.@ccallable function cr_recurrence_sizes(
     ) && return CR_ERR_NULL_PTR
     S = Int(n_strata)
     S < 1 && return CR_ERR_INVALID_DIM
-    kd = unsafe_load(kernel_ptr)
-    L = Int(kd.n_lags)
-    L < 1 && return CR_ERR_INVALID_DIM
-    rc, pipe = _build_pipeline(Int(n_modifiers), modifiers_ptr, S, 1)
-    rc != CR_OK && return rc
-    unsafe_store!(state_len_out, Int32(S * L + pipe.total_state))
-    unsafe_store!(trace_rows_out, Int32(pipe.total_state))
-    return CR_OK
+    try
+        kd = unsafe_load(kernel_ptr)
+        (kd.kind < CR_KERNEL_FIXED || kd.kind > CR_KERNEL_TIME_PRIMARY) &&
+            return CR_ERR_INVALID_ARG
+        L = Int(kd.n_lags)
+        L < 1 && return CR_ERR_INVALID_DIM
+        rc, pipe = _build_pipeline(
+            Int(n_modifiers), modifiers_ptr, S, 1, 1; sizes_only = true
+        )
+        rc != CR_OK && return rc
+        tot_state = S * L + pipe.total_state
+        tot_state > Int(typemax(Int32)) && return CR_ERR_INVALID_DIM
+        unsafe_store!(state_len_out, Int32(tot_state))
+        unsafe_store!(trace_rows_out, Int32(pipe.total_state))
+        return CR_OK
+    catch
+        return CR_ERR_RUNTIME
+    end
 end
 
 Base.@ccallable function cr_recurrence_run(
@@ -842,46 +933,50 @@ Base.@ccallable function cr_recurrence_run(
     )::Int32
     (out_ptr == C_NULL || kernel_ptr == C_NULL) && return CR_ERR_NULL_PTR
     S, T, start_t = Int(n_strata), Int(n_times), Int(start_time)
-    (S < 1 || T < 1 || start_t < 1 || n_history < 0) &&
-        return CR_ERR_INVALID_DIM
-    (history_ptr != C_NULL && n_history < 1) && return CR_ERR_INVALID_DIM
+    nh = Int(n_history)
+    (S < 1 || T < 1 || start_t < 1 || nh < 0) && return CR_ERR_INVALID_DIM
+    (history_ptr != C_NULL && nh < 1) && return CR_ERR_INVALID_DIM
+    (history_ptr == C_NULL && nh != 0) && return CR_ERR_INVALID_DIM
+    (state_in_ptr != C_NULL && history_ptr != C_NULL) &&
+        return CR_ERR_INVALID_ARG
     stop_t = start_t + T - 1
 
-    kd = unsafe_load(kernel_ptr)
-    L = Int(kd.n_lags)
-    L < 1 && return CR_ERR_INVALID_DIM
-    kd.data == C_NULL && return CR_ERR_NULL_PTR
-    (
-        kd.kind == CR_KERNEL_TIME_PRIMARY && state_in_ptr == C_NULL &&
-            Int(n_history) > 0 && start_t <= Int(n_history)
-    ) &&
-        return CR_ERR_INVALID_ARG
-
-    rc_c, coup = _build_coupling(coupling_ptr, S, stop_t)
-    rc_c != CR_OK && return rc_c
-    rc_p, pipe = _build_pipeline(Int(n_modifiers), modifiers_ptr, S, stop_t)
-    rc_p != CR_OK && return rc_p
-
-    if gain_ptr == C_NULL
-        gain_p = _ParamVal(CR_PARAM_SCALAR, 1.0, _EMPTY_VEC, _EMPTY_MAT)
-    else
-        rc_g, gain_p = _build_param(unsafe_load(gain_ptr), S, stop_t)
-        rc_g != CR_OK && return rc_g
-    end
-
-    has_add = add_ptr != C_NULL
-    if has_add
-        rc_a, add_p = _build_param(unsafe_load(add_ptr), S, stop_t)
-        rc_a != CR_OK && return rc_a
-    else
-        add_p = _ParamVal(CR_PARAM_SCALAR, 0.0, _EMPTY_VEC, _EMPTY_MAT)
-    end
-
-    out = unsafe_wrap(Array, out_ptr, (S, T))
-    nh = Int(n_history)
-    ps = kd.per_stratum != 0
-
     try
+        kd = unsafe_load(kernel_ptr)
+        L = Int(kd.n_lags)
+        L < 1 && return CR_ERR_INVALID_DIM
+        kd.data == C_NULL && return CR_ERR_NULL_PTR
+        (
+            kd.kind == CR_KERNEL_TIME_PRIMARY && state_in_ptr == C_NULL &&
+                nh > 0 && start_t <= nh
+        ) &&
+            return CR_ERR_INVALID_ARG
+
+        rc_c, coup = _build_coupling(coupling_ptr, S, stop_t)
+        rc_c != CR_OK && return rc_c
+        rc_p, pipe = _build_pipeline(
+            Int(n_modifiers), modifiers_ptr, S, stop_t, start_t
+        )
+        rc_p != CR_OK && return rc_p
+
+        if gain_ptr == C_NULL
+            gain_p = _ParamVal(CR_PARAM_SCALAR, 1.0, _EMPTY_VEC, _EMPTY_MAT)
+        else
+            rc_g, gain_p = _build_param(unsafe_load(gain_ptr), S, stop_t)
+            rc_g != CR_OK && return rc_g
+        end
+
+        has_add = add_ptr != C_NULL
+        if has_add
+            rc_a, add_p = _build_param(unsafe_load(add_ptr), S, stop_t)
+            rc_a != CR_OK && return rc_a
+        else
+            add_p = _ParamVal(CR_PARAM_SCALAR, 0.0, _EMPTY_VEC, _EMPTY_MAT)
+        end
+
+        out = unsafe_wrap(Array, out_ptr, (S, T))
+        ps = kd.per_stratum != 0
+
         if kd.kind == CR_KERNEL_FIXED
             if !ps
                 k = unsafe_wrap(Array, kd.data, L)
@@ -965,13 +1060,14 @@ Base.@ccallable function cr_recurrence_simple(
     S, T, L, H = Int(n_strata), Int(n_times), Int(n_lags), Int(n_history)
     (S < 1 || T < 1 || L < 1 || H < 0) && return CR_ERR_INVALID_DIM
     (history_ptr != C_NULL && H < 1) && return CR_ERR_INVALID_DIM
+    (history_ptr == C_NULL && H != 0) && return CR_ERR_INVALID_DIM
 
-    out = unsafe_wrap(Array, out_ptr, (S, T))
-    gi = unsafe_wrap(Array, gi_ptr, L)
-    R = unsafe_wrap(Array, r_ptr, (S, T))
-    h = history_ptr == C_NULL ?
-        zeros(Float64, S, L) : unsafe_wrap(Array, history_ptr, (S, H))
     try
+        out = unsafe_wrap(Array, out_ptr, (S, T))
+        gi = unsafe_wrap(Array, gi_ptr, L)
+        R = unsafe_wrap(Array, r_ptr, (S, T))
+        h = history_ptr == C_NULL ?
+            zeros(Float64, S, L) : unsafe_wrap(Array, history_ptr, (S, H))
         if coupling_dense == C_NULL
             r = Recurrence(gi)
             y = add_ptr == C_NULL ?
@@ -1047,18 +1143,27 @@ Base.@ccallable function cr_recurrence_depletion(
     S, T, L, H = Int(n_strata), Int(n_times), Int(n_lags), Int(n_history)
     (S < 1 || T < 1 || L < 1 || H < 0) && return CR_ERR_INVALID_DIM
     (history_ptr != C_NULL && H < 1) && return CR_ERR_INVALID_DIM
-
-    out = unsafe_wrap(Array, out_ptr, (S, T))
-    gi = unsafe_wrap(Array, gi_ptr, L)
-    R = unsafe_wrap(Array, r_ptr, (S, T))
-    h = history_ptr == C_NULL ?
-        zeros(Float64, S, L) : unsafe_wrap(Array, history_ptr, (S, H))
-    pop_vec = pop_per_stratum == 0 ?
-        fill(unsafe_load(pop_ptr), S) :
-        unsafe_wrap(Array, pop_ptr, S)
-    pop_ps = PerStratum(pop_vec)
+    (history_ptr == C_NULL && H != 0) && return CR_ERR_INVALID_DIM
+    (
+        draw_form != CR_FORM_HAZARD && draw_form != CR_FORM_FLOOR &&
+            draw_form != CR_FORM_TRUNCATE
+    ) && return CR_ERR_INVALID_ARG
+    _valid_draw_param(draw_form, form_param) || return CR_ERR_INVALID_ARG
 
     try
+        out = unsafe_wrap(Array, out_ptr, (S, T))
+        gi = unsafe_wrap(Array, gi_ptr, L)
+        R = unsafe_wrap(Array, r_ptr, (S, T))
+        h = history_ptr == C_NULL ?
+            zeros(Float64, S, L) : unsafe_wrap(Array, history_ptr, (S, H))
+        pop_vec = pop_per_stratum == 0 ?
+            fill(unsafe_load(pop_ptr), S) :
+            unsafe_wrap(Array, pop_ptr, S)
+        for pk in pop_vec
+            (isfinite(pk) && pk >= 0.0) || return CR_ERR_INVALID_ARG
+        end
+        pop_ps = PerStratum(pop_vec)
+
         if draw_form == CR_FORM_HAZARD
             if form_param == 1.0
                 return _run_single_depletion(
@@ -1149,7 +1254,9 @@ function _dispatch_conv_kernel(
         end
     elseif kd.kind == CR_KERNEL_TIME_SECONDARY
         nt = Int(kd.n_times)
-        nt < stop_t && return CR_ERR_INVALID_DIM
+        req_t = (tr && history_ptr != C_NULL) ?
+            min(stop_t + L - 1, stop_t + H) : stop_t
+        nt < req_t && return CR_ERR_INVALID_DIM
         if !ps
             k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Secondary())
             return _exec_conv(
@@ -1203,19 +1310,22 @@ Base.@ccallable function cr_convolve(
     start_t, H = Int(start_time), Int(n_history)
     (S < 1 || T < 1 || start_t < 1 || H < 0) && return CR_ERR_INVALID_DIM
     (history_ptr != C_NULL && H < 1) && return CR_ERR_INVALID_DIM
+    (history_ptr == C_NULL && H != 0) && return CR_ERR_INVALID_DIM
     stop_t = start_t + T - 1
 
-    kd = unsafe_load(kernel_ptr)
-    L = Int(kd.n_lags)
-    L < 1 && return CR_ERR_INVALID_DIM
-    kd.data == C_NULL && return CR_ERR_NULL_PTR
-
-    out = unsafe_wrap(Array, out_ptr, (S, T))
-    X = unsafe_wrap(Array, input_ptr, (S, stop_t))
-    tr = transpose_flag != 0
-    ps = kd.per_stratum != 0
-
     try
+        kd = unsafe_load(kernel_ptr)
+        L = Int(kd.n_lags)
+        L < 1 && return CR_ERR_INVALID_DIM
+        kd.data == C_NULL && return CR_ERR_NULL_PTR
+        tr = transpose_flag != 0
+        (!tr && kd.kind == CR_KERNEL_TIME_PRIMARY && history_ptr != C_NULL) &&
+            return CR_ERR_INVALID_ARG
+
+        out = unsafe_wrap(Array, out_ptr, (S, T))
+        X = unsafe_wrap(Array, input_ptr, (S, stop_t))
+        ps = kd.per_stratum != 0
+
         if gain_ptr == C_NULL || tr
             return _dispatch_conv_kernel(
                 kd, L, ps, out, X, true, history_ptr, H, start_t, stop_t, S, tr
@@ -1251,10 +1361,10 @@ Base.@ccallable function cr_window_sums(
     W, S, T = Int(n_windows), Int(n_strata), Int(n_times)
     (W < 1 || S < 1 || T < 1) && return CR_ERR_INVALID_DIM
 
-    out = unsafe_wrap(Array, out_ptr, (S, W))
-    X = unsafe_wrap(Array, input_ptr, (S, T))
-    ends = unsafe_wrap(Array, ends_ptr, W)
     try
+        out = unsafe_wrap(Array, out_ptr, (S, W))
+        X = unsafe_wrap(Array, input_ptr, (S, T))
+        ends = unsafe_wrap(Array, ends_ptr, W)
         if firsts_ptr == C_NULL
             y = window_sums(X, ends; dims = 2)
         else
@@ -1283,12 +1393,12 @@ Base.@ccallable function cr_growth(
     (rate_out == C_NULL || gi_ptr == C_NULL || gain_ptr == C_NULL) &&
         return CR_ERR_NULL_PTR
     L, S, H = Int(n_lags), Int(n_strata), Int(n_history)
-    (L < 1 || S < 1 || (history_out != C_NULL && H < 1)) &&
+    (L < 1 || S < 1 || H < 0 || (history_out != C_NULL && H < 1)) &&
         return CR_ERR_INVALID_DIM
 
-    gi = unsafe_wrap(Array, gi_ptr, L)
-    gains = unsafe_wrap(Array, gain_ptr, S)
     try
+        gi = unsafe_wrap(Array, gi_ptr, L)
+        gains = unsafe_wrap(Array, gain_ptr, S)
         if coupling_dense == C_NULL
             r = Recurrence(gi)
             g = growth(r, PerStratum(gains))
