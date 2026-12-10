@@ -155,6 +155,56 @@ int main(int argc, char **argv) {
     }
     expect_near("conv_adjoint_identity", dot1, dot2, 1e-12);
 
+    /* Sub-window convolution with start_time = 3 matches columns 3..5 of full */
+    double cx_late[3] = {0};
+    expect_eq_int(
+        "conv_late_start",
+        f_conv(cx_late, x_in, &k_conv, NULL, NULL, 0, 3, 1, 3, 0),
+        CR_OK
+    );
+    for (int i = 0; i < 3; ++i) {
+        expect_near("conv_late_val", cx_late[i], cx[2 + i], 1e-12);
+    }
+
+    /* Primary time-varying kernel recurrence from start_time = 1 + resume at t = 2 */
+    const double k_pri_data[8] = {
+        0.6, 0.4, 0.5, 0.5, 0.7, 0.3, 0.55, 0.45
+    }; /* 2 lags x 4 times */
+    cr_kernel_t k_pri = {CR_KERNEL_TIME_PRIMARY, 2, 4, 0, k_pri_data};
+    const double add_pri[4] = {2.0, 0.5, 0.0, 0.0};
+    cr_param_t p_add_pri = cr_param_time_varying(add_pri);
+    cr_param_t p_gain_pri = cr_param_scalar(1.2);
+    double y_pri_full[4] = {0}, y_pri_a[1] = {0}, y_pri_b[3] = {0};
+    double st_pri[8] = {0};
+    expect_eq_int(
+        "pri_full",
+        f_run(
+            y_pri_full, NULL, NULL, NULL, &k_pri, NULL, 0, NULL,
+            &p_gain_pri, &p_add_pri, NULL, 0, NULL, 1, 1, 4
+        ),
+        CR_OK
+    );
+    expect_eq_int(
+        "pri_step1",
+        f_run(
+            y_pri_a, st_pri, NULL, NULL, &k_pri, NULL, 0, NULL,
+            &p_gain_pri, &p_add_pri, NULL, 0, NULL, 1, 1, 1
+        ),
+        CR_OK
+    );
+    expect_eq_int(
+        "pri_resume_t2",
+        f_run(
+            y_pri_b, st_pri, NULL, NULL, &k_pri, NULL, 0, NULL,
+            &p_gain_pri, &p_add_pri, NULL, 0, st_pri, 2, 1, 3
+        ),
+        CR_OK
+    );
+    expect_near("pri_match_1", y_pri_a[0], y_pri_full[0], 1e-12);
+    for (int i = 0; i < 3; ++i) {
+        expect_near("pri_match_rest", y_pri_b[i], y_pri_full[1 + i], 1e-12);
+    }
+
     /* 4. Sparse 0-based CSC coupling == Dense coupling + State split/resume */
     /* K = [0.9 0.1; 0.2 0.8] in column-major: {0.9, 0.2, 0.1, 0.8} */
     const double K_dense[4] = {0.9, 0.2, 0.1, 0.8};

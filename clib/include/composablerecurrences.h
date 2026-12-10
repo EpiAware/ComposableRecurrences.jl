@@ -18,8 +18,9 @@ typedef enum {
     CR_ERR_RUNTIME = 4
 } cr_status_t;
 
-/* Parameter shapes: scalar, per-stratum (length S or G), time-varying (T),
-   or column-major strata x time (S x T or G x T). */
+/* Parameter shapes: scalar, per-stratum (length S or G), time-varying
+   (length >= start_time + n_times - 1, indexed by 1-based absolute time), or
+   column-major strata x time (S x T_abs or G x T_abs, T_abs >= start_time + n_times - 1). */
 typedef enum {
     CR_PARAM_SCALAR = 0,
     CR_PARAM_PER_STRATUM = 1,
@@ -217,7 +218,11 @@ int32_t cr_recurrence_depletion(
 );
 
 /* Forward convolution (`transpose == 0`) or transposed forward-reading
-   convolution (`transpose == 1`, where `history` acts as `tail`). */
+   convolution (`transpose == 1`, where `history` acts as `tail`).
+   `input` is indexed at 1-based absolute time and must have at least
+   `start_time + n_times - 1` columns (`column-major S x (start_time + n_times - 1)`);
+   `out` receives the `n_times` outputs for `start_time .. start_time + n_times - 1`
+   (`column-major S x n_times`). */
 int32_t cr_convolve(
     double *out,
     const double *input,          /* column-major S x T */

@@ -6,6 +6,7 @@ name: C library
 on:
   push:
     branches: [main]
+    tags: ['v*']
     paths:
       - 'src/**'
       - 'clib/**'
@@ -39,21 +40,25 @@ jobs:
         include:
           - target: linux-x86_64
             runner: ubuntu-latest
+            cc: cc
             lib_rel: lib/libcomposablerecurrences.so
             cc_libs: -ldl -lm
             archive_ext: tar.gz
           - target: linux-aarch64
             runner: ubuntu-24.04-arm
+            cc: cc
             lib_rel: lib/libcomposablerecurrences.so
             cc_libs: -ldl -lm
             archive_ext: tar.gz
           - target: macos-aarch64
             runner: macos-latest
+            cc: cc
             lib_rel: lib/libcomposablerecurrences.dylib
             cc_libs: -lm
             archive_ext: tar.gz
           - target: windows-x86_64
             runner: windows-latest
+            cc: gcc
             lib_rel: bin/libcomposablerecurrences.dll
             cc_libs: ""
             archive_ext: zip
@@ -74,10 +79,11 @@ jobs:
       - name: Build trimmed shared library bundle
         shell: bash
         run: |
+          STAGE="$RUNNER_TEMP/clib-stage"
           BUNDLE="$RUNNER_TEMP/libcomposablerecurrences-${{ matrix.target }}"
-          mkdir -p "$BUNDLE/include"
+          mkdir -p "$STAGE" "$BUNDLE/include"
           julia --project="$RUNNER_TEMP/juliac" -e 'using JuliaC; JuliaC.main(ARGS)' -- \
-            --output-lib "$BUNDLE/libcomposablerecurrences" \
+            --output-lib "$STAGE/libcomposablerecurrences" \
             --compile-ccallable \
             --jl-option handle-signals=no \
             --bundle "$BUNDLE" \
@@ -88,7 +94,11 @@ jobs:
         shell: bash
         run: |
           BUNDLE="$RUNNER_TEMP/libcomposablerecurrences-${{ matrix.target }}"
-          cc -O2 -Wall -Wextra -o "$RUNNER_TEMP/test_clib" clib/test/test_clib.c ${{ matrix.cc_libs }}
+          ${{ matrix.cc }} -O2 -Wall -Wextra -o "$RUNNER_TEMP/test_clib" \
+            clib/test/test_clib.c ${{ matrix.cc_libs }}
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="$(cygpath -u "$BUNDLE/bin"):$PATH"
+          fi
           "$RUNNER_TEMP/test_clib" "$BUNDLE/${{ matrix.lib_rel }}"
       - name: Package archive (Unix)
         if: runner.os != 'Windows'
@@ -113,7 +123,7 @@ jobs:
 
   release:
     name: Attach C libraries to GitHub Release
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -126,4 +136,13 @@ jobs:
       - name: Upload archives to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+              gh release upload "$TAG" dist/* --clobber -R "${{ github.repository }}"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Release $TAG not yet created; skipping upload"

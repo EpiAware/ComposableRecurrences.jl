@@ -731,8 +731,7 @@ function _exec_pipeline(
     ]
 
     if state_in_ptr != C_NULL
-        L = Int(CR._nlags(r.kernel))
-        dummy_h = zeros(Float64, S, L)
+        dummy_h = zeros(Float64, S, 0)
         tmpl = r(
             ones(Float64, S, start_t); history = dummy_h, start = start_t,
             stop = start_t, record = Resume()
@@ -757,7 +756,7 @@ function _exec_pipeline(
         end
     else
         h_mat = history_ptr == C_NULL ?
-            zeros(Float64, S, max(n_history, 1)) :
+            zeros(Float64, S, 0) :
             unsafe_wrap(Array, history_ptr, (S, n_history))
         if has_add
             add_mat = [
@@ -1212,7 +1211,7 @@ Base.@ccallable function cr_convolve(
     kd.data == C_NULL && return CR_ERR_NULL_PTR
 
     out = unsafe_wrap(Array, out_ptr, (S, T))
-    X = unsafe_wrap(Array, input_ptr, (S, T))
+    X = unsafe_wrap(Array, input_ptr, (S, stop_t))
     tr = transpose_flag != 0
     ps = kd.per_stratum != 0
 
