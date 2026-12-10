@@ -140,6 +140,41 @@ renewal_reports_fn fn = (renewal_reports_fn)dlsym(h, "renewal_reports");
 int rc = fn(inf, rep, gi, 3, delay, 3, r_t, 6, hist, 3, 500.0, 0.4);
 ```
 
+## [Prebuilt C library](@id prebuilt-c-library)
+
+For callers in C, C++, Python, R or Rust who do not need custom Julia types, the subproject in `clib/` compiles a ready-made shared library (`libcomposablerecurrences`) with a C99 header (`clib/include/composablerecurrences.h`).
+The C library workflow builds, tests and packages relocatable archives for Linux (`x86_64` and `aarch64`), macOS (`aarch64`) and Windows (`x86_64`), and attaches them to GitHub Releases.
+
+Every function takes caller-allocated buffers and returns a `cr_status_t` status code (`CR_OK = 0`), with no opaque handles to allocate or free.
+
+| Entrypoint | Purpose |
+|---|---|
+| `cr_recurrence_simple` | 1D or `S × T` linear or densely coupled recurrence |
+| `cr_recurrence_depletion` | Single-pool susceptible depletion (`Hazard`, `Floor` or `Truncate`) with optional final pool output |
+| `cr_recurrence_sizes`, `cr_recurrence_run` | General composable recurrence with fixed or time-varying kernels, dense/diagonal/0-based CSC sparse couplings, a runtime array of modifiers, flat `double*` state resumption, pressure and traces |
+| `cr_convolve` | Forward or transposed (`c'`) 1D and stratified convolutions |
+| `cr_window_sums` | Aggregation over consecutive or arbitrary `[first, end]` time windows |
+| `cr_growth` | Euler–Lotka and stratified growth rate, profile and exponential seed history |
+
+The runtime modifier array (`cr_modifier_t`) chains standard step stages in any order at run time.
+It covers multi-pool `Depletion` with flows and queue overflow, `Redistribute`, `Allocate`, affine or saturating `ScaleClamp`, and recent-output exponential feedback (`RecentExp`).
+
+```c
+#include "composablerecurrences.h"
+
+const double gi[2] = {0.6, 0.4};
+const double r_t[4] = {1.5, 1.4, 1.2, 1.0};
+const double seed[2] = {2.0, 3.0};
+const double pop = 1000.0;
+double infections[4] = {0};
+double final_pool = 0.0;
+
+int32_t rc = cr_recurrence_depletion(
+    infections, &final_pool, gi, 2, NULL, &pop, 0,
+    CR_FORM_HAZARD, 1.0, r_t, NULL, seed, 2, 1, 4
+);
+```
+
 ## [Standalone executables and CI checks](@id trimming-checks)
 
 Defining `function (@main)(args::Vector{String})::Cint` and building with `--output-exe` produces a standalone command-line binary in `build/bin/`.
