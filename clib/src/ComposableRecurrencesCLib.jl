@@ -242,7 +242,7 @@ function CR.forward!(c::_CouplingVal, ::Pressure, q, p, t)
     elseif c.kind == CR_COUPLING_DENSE
         mul!(q, c.dense, p)
     elseif c.kind == CR_COUPLING_DENSE_TIME
-        mul!(q, view(c.dense_tv, :, :, t), p)
+        mul!(q, @inbounds(view(c.dense_tv, :, :, t)), p)
     else
         fill!(q, 0.0)
         @inbounds for j in eachindex(p)
