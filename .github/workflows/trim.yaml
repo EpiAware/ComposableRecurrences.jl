@@ -1,9 +1,12 @@
 # Package-owned: not part of the kit's managed workflows.
 name: Trim
 
-# Builds the app in test/trim with JuliaC (`--trim=safe`) and runs it. The
-# build fails on any call the compiler cannot resolve, and the app exits
-# non-zero when an output differs from its expected value. Nightly may fail.
+# Builds `test/trim` with JuliaC (`--trim=safe`) both as a standalone
+# executable (`--output-exe`) across the forward public API and as a C-callable
+# shared library (`--output-lib --compile-ccallable`) loaded from C via
+# `dlopen`. The build fails on any call the compiler cannot resolve, and each
+# binary exits non-zero when an output differs from its expected value. Nightly
+# may fail.
 
 on:
   push:
@@ -29,14 +32,26 @@ concurrency:
 
 jobs:
   trim:
-    name: Trim (Julia ${{ matrix.version }})
-    runs-on: ubuntu-latest
+    name: Trim (${{ matrix.os }}, Julia ${{ matrix.version }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     continue-on-error: ${{ matrix.version == 'nightly' }}
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.12', 'nightly']
+        include:
+          - os: ubuntu-latest
+            version: '1.12'
+            ext: so
+            libs: -ldl -lm
+          - os: macos-latest
+            version: '1.12'
+            ext: dylib
+            libs: -lm
+          - os: ubuntu-latest
+            version: 'nightly'
+            ext: so
+            libs: -ldl -lm
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -47,11 +62,23 @@ jobs:
         run: julia --project="$RUNNER_TEMP/juliac" -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
       - name: Instantiate the app
         run: julia --project=test/trim -e 'using Pkg; Pkg.instantiate()'
-      - name: Build the trimmed app
+      - name: Build the trimmed executable
         working-directory: test/trim
         run: >-
           julia --project="$RUNNER_TEMP/juliac" -e 'using JuliaC; JuliaC.main(ARGS)' --
           --output-exe trimapp --bundle "$RUNNER_TEMP/trimapp"
           --trim=safe --experimental .
-      - name: Run the trimmed app
+      - name: Run the trimmed executable
         run: '"$RUNNER_TEMP/trimapp/bin/trimapp"'
+      - name: Build the trimmed shared library
+        working-directory: test/trim
+        run: >-
+          julia --project="$RUNNER_TEMP/juliac" -e 'using JuliaC; JuliaC.main(ARGS)' --
+          --output-lib "$RUNNER_TEMP/trimlib/libtrim"
+          --compile-ccallable --jl-option handle-signals=no
+          --bundle "$RUNNER_TEMP/trimlib"
+          --trim=safe --experimental .
+      - name: Compile and run the C loader check
+        run: |
+          cc -O2 -Wall -Wextra -o "$RUNNER_TEMP/check_lib" test/trim/check_lib.c ${{ matrix.libs }}
+          "$RUNNER_TEMP/check_lib" "$RUNNER_TEMP/trimlib/lib/libtrim.${{ matrix.ext }}"
