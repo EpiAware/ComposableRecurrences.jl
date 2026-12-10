@@ -1,0 +1,169 @@
+# [Trimmed builds and shared libraries](@id trimming)
+
+`JuliaC` with `--trim=safe` compiles a Julia project into a native executable or a C-callable shared library containing only the code reachable from its entrypoints.
+The bundle runs without a Julia installation and starts with no JIT compilation delay.
+The build fails on any call that the compiler cannot resolve from the argument types alone.
+
+## [What trims](@id trimming-scope)
+
+- The forward path of the public API trims on Julia 1.12 and later, including [`Recurrence`](@ref), [`Convolution`](@ref), couplings, modifiers, [`State`](@ref ComposableRecurrences.State) resumption, traces, computed kernels, [`window_sums`](@ref ComposableRecurrences.window_sums) and [`growth`](@ref ComposableRecurrences.growth).
+- User-defined modifiers, couplings and parameters trim when every struct field has a concrete type and every method call resolves from its argument types.
+- Build a sparse coupling matrix as a module `const` or from `SparseMatrixCSC` column pointers, because `SparseArrays.sparse` triplet assembly does not trim on Julia 1.12.
+- Operator calls run serially on Julia 1.12, because setting [`EXECUTOR`](@ref ComposableRecurrences.EXECUTOR) with `ScopedValues.with` does not trim.
+- Automatic differentiation backends and optional package extensions are not trim-tested.
+
+## [Building a shared library](@id trimming-shared-library)
+
+Any language with a C foreign function interface can load a trimmed shared library built with `--output-lib` and `--compile-ccallable`.
+Because the Julia compiler is stripped from a trimmed bundle, the Julia code defines concrete model entrypoints and exposes flat C types across the boundary.
+
+Consider a renewal model with susceptible depletion followed by a reporting delay,
+
+```math
+\begin{aligned}
+v_t &= R_t \sum_{l=1}^{L_g} g_l \, I_{t-l}, \\
+I_t &= S_{t-1} \big(1 - e^{-v_t / N}\big), \qquad S_t = S_{t-1} \, e^{-v_t / N}, \\
+C_t &= \rho \sum_{l=0}^{L_w - 1} w_l \, I_{t-l},
+\end{aligned}
+```
+
+where ``I_t`` is infections at time ``t``, ``S_t`` is the remaining susceptible pool of population ``N``, ``C_t`` is reported cases and ``R_t`` is the reproduction number.
+The weights ``g_l`` and ``w_l`` are the generation interval and reporting delay, and ``\rho`` is the reporting share.
+
+Create a small Julia package `RenewalLib` that depends on `ComposableRecurrences` and defines a `Base.@ccallable` entrypoint in `src/RenewalLib.jl`:
+
+```julia
+module RenewalLib
+
+using ComposableRecurrences
+using ComposableRecurrences: Depletion
+
+Base.@ccallable function renewal_reports(
+        infections_ptr::Ptr{Float64},
+        reports_ptr::Ptr{Float64},
+        gi_ptr::Ptr{Float64},
+        n_gi::Cint,
+        delay_ptr::Ptr{Float64},
+        n_delay::Cint,
+        r_ptr::Ptr{Float64},
+        n_times::Cint,
+        history_ptr::Ptr{Float64},
+        n_history::Cint,
+        pop::Float64,
+        ascertainment::Float64
+    )::Cint
+    (n_gi <= 0 || n_delay <= 0 || n_times <= 0 || n_history <= 0) &&
+        return Cint(1)
+    infections_out = unsafe_wrap(Array, infections_ptr, Int(n_times))
+    reports_out = unsafe_wrap(Array, reports_ptr, Int(n_times))
+    gi = unsafe_wrap(Array, gi_ptr, Int(n_gi))
+    delay_pmf = unsafe_wrap(Array, delay_ptr, Int(n_delay))
+    R = unsafe_wrap(Array, r_ptr, Int(n_times))
+    history = unsafe_wrap(Array, history_ptr, Int(n_history))
+
+    renewal = Recurrence(gi; modifiers = (Depletion(pop),))
+    delay = Convolution(delay_pmf)
+    inf = renewal(R; history)
+    rep = delay(inf; gain = ascertainment, history)
+    copyto!(infections_out, inf)
+    copyto!(reports_out, rep)
+    return Cint(0)
+end
+
+end
+```
+
+Keep three memory rules in mind when writing `@ccallable` wrappers.
+
+- Allocate input and output buffers in the caller and wrap them with `unsafe_wrap(Array, ptr, dims)` so no Julia-allocated array is returned across the C boundary.
+- Multi-stratum arrays are column-major (`strata × time`), so stratum entries at one time step are contiguous in memory.
+- To pause and resume a run across C calls without holding a Julia object handle, copy `vec(state)` into a caller `Float64` buffer and rebuild [`State`](@ref ComposableRecurrences.State)`(like, buf)` on the next call.
+
+Compile and bundle the shared library with `JuliaC`, passing `--jl-option handle-signals=no` so an embedding runtime such as Python or R keeps its own signal handlers:
+
+```bash
+julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
+julia --project=RenewalLib -e 'using Pkg; Pkg.instantiate()'
+julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
+    --output-lib build/librenewal \
+    --compile-ccallable \
+    --jl-option handle-signals=no \
+    --bundle build \
+    --trim=safe \
+    --experimental \
+    RenewalLib
+```
+
+The relocatable bundle in `build/` places `librenewal.so` (Linux) or `librenewal.dylib` (macOS) under `build/lib/`, and `librenewal.dll` under `build/bin/` on Windows, alongside the trimmed runtime libraries.
+
+## [Calling the library from Python or C](@id trimming-calling)
+
+`JuliaC` adds a library constructor that initialises the bundled Julia runtime automatically when the library is loaded.
+
+From Python, load the library with `ctypes` and pass contiguous `double` buffers (or `numpy.float64` arrays via `.ctypes.data_as`):
+
+```python
+import ctypes
+
+lib = ctypes.CDLL("./build/lib/librenewal.so")  # .dylib on macOS
+dbl_ptr = ctypes.POINTER(ctypes.c_double)
+lib.renewal_reports.argtypes = [
+    dbl_ptr, dbl_ptr,
+    dbl_ptr, ctypes.c_int,
+    dbl_ptr, ctypes.c_int,
+    dbl_ptr, ctypes.c_int,
+    dbl_ptr, ctypes.c_int,
+    ctypes.c_double, ctypes.c_double,
+]
+lib.renewal_reports.restype = ctypes.c_int
+
+gi = (ctypes.c_double * 3)(0.2, 0.5, 0.3)
+delay = (ctypes.c_double * 3)(0.1, 0.6, 0.3)
+r_t = (ctypes.c_double * 6)(1.5, 1.5, 1.4, 1.2, 1.0, 0.9)
+hist = (ctypes.c_double * 3)(4.0, 5.0, 6.0)
+inf = (ctypes.c_double * 6)()
+rep = (ctypes.c_double * 6)()
+
+rc = lib.renewal_reports(
+    inf, rep, gi, 3, delay, 3, r_t, 6, hist, 3, 500.0, 0.4
+)
+assert rc == 0
+print(list(rep))
+```
+
+From C (or from an R `.Call` / C++ wrapper), load the symbol with `dlopen` and `dlsym`, or link directly against `librenewal`:
+
+```c
+void *h = dlopen("./build/lib/librenewal.so", RTLD_NOW | RTLD_LOCAL);
+renewal_reports_fn fn = (renewal_reports_fn)dlsym(h, "renewal_reports");
+int rc = fn(inf, rep, gi, 3, delay, 3, r_t, 6, hist, 3, 500.0, 0.4);
+```
+
+## [Standalone executables and CI checks](@id trimming-checks)
+
+Defining `function (@main)(args::Vector{String})::Cint` and building with `--output-exe` produces a standalone command-line binary in `build/bin/`.
+A build can pass static verification and still fail at run time on a call made by the runtime, so every trimmed target should be executed as well as compiled.
+
+The project in `test/trim` checks both build modes in the Trim workflow whenever `src` or `test/trim` changes:
+
+- `test/trim/src/TrimApp.jl` exercises the forward path across the public API and user-defined extension types as a trimmed executable (`--output-exe`).
+- `test/trim/src/c_api.jl` exports `Base.@ccallable` functions, and `test/trim/check_lib.c` loads the resulting `--output-lib` shared library from C with `dlopen` and checks its outputs, including [`State`](@ref ComposableRecurrences.State) resumption across calls.
+
+To run both checks locally (using `.dylib` and `-lm` on macOS, or `.so` and `-ldl -lm` on Linux):
+
+```bash
+julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
+julia --project=test/trim -e 'using Pkg; Pkg.instantiate()'
+
+julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
+    --output-exe trimapp --bundle test/trim/build-exe \
+    --trim=safe --experimental test/trim
+test/trim/build-exe/bin/trimapp
+
+julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
+    --output-lib test/trim/build-lib/libtrim --compile-ccallable \
+    --jl-option handle-signals=no --bundle test/trim/build-lib \
+    --trim=safe --experimental test/trim
+cc -O2 -o test/trim/build-lib/check_lib test/trim/check_lib.c -lm
+test/trim/build-lib/check_lib test/trim/build-lib/lib/libtrim.dylib
+```
