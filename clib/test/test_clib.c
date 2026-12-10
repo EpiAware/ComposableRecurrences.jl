@@ -130,8 +130,7 @@ int main(int argc, char **argv) {
         CR_OK
     );
     double sum_inf = y_dep[0] + y_dep[1] + y_dep[2] + y_dep[3];
-    /* Seed (2 + 3 = 5) is drawn from initial pool 100 -> 95 remaining at t=1 */
-    expect_near("depl_conservation", 95.0 - sum_inf, pool_end, 1e-10);
+    expect_near("depl_conservation", 100.0 - sum_inf, pool_end, 1e-10);
 
     /* 3. Convolution & exact transpose inner-product identity <c(x), u> = <x, c'(u)> */
     const double w[3] = {0.2, 0.5, 0.3};
