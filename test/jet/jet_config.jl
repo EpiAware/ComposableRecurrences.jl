@@ -113,5 +113,5 @@ let CR = ComposableRecurrences
     reports = JET.get_reports(rep)
     isempty(reports) ||
         error("runtime dispatch in threaded transposed convolution: $rep")
-    println("JET: threaded transposed convolution specialises on block arguments")
+    println("JET: threaded transposed convolution specialises on block args")
 end

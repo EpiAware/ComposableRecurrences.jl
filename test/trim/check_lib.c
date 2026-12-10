@@ -33,7 +33,9 @@ typedef int (*coupled_resume_fn)(
 static int check_approx(const char *label, double got, double want) {
     double scale = fabs(want) > 1.0 ? fabs(want) : 1.0;
     int ok = fabs(got - want) <= 1.0e-8 * scale;
-    printf("%s %s %.12f (want %.12f)\n", ok ? "ok  " : "FAIL", label, got, want);
+    printf(
+        "%s %s %.12f (want %.12f)\n", ok ? "ok  " : "FAIL", label, got, want
+    );
     return ok;
 }
 
@@ -68,7 +70,7 @@ int main(int argc, char **argv) {
         return 5;
     }
 
-    /* Column-major 2x2 coupling, 2 strata, 2 history lags, 6 steps split at 3 */
+    /* Column-major 2x2 coupling, 2 strata, 2 history lags, 6 steps split */
     const double gi2[2] = {0.6, 0.4};
     const double K[4] = {0.9, 0.15, 0.1, 0.85};
     const double pop[2] = {400.0, 600.0};

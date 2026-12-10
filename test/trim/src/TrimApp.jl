@@ -306,10 +306,8 @@ function user_extensions()
     m2 = CarryWhole(PerStratum([0.4, 0.5]))
     c1 = RankOneCouple([0.8, 0.4], [0.6, 0.4])
     c2 = InPlaceCouple(0.2)
-    r1 = Recurrence(
-        [0.5, 0.5]; coupling = c1,
-        modifiers = (smooth = m1, carry = m2, ramp = Transform(*, RampParam(0.02)))
-    )
+    mods = (smooth = m1, carry = m2, ramp = Transform(*, RampParam(0.02)))
+    r1 = Recurrence([0.5, 0.5]; coupling = c1, modifiers = mods)
     res1 = r1(fill(1.1, 2, 12); history = [1.0 2.0; 0.5 1.5], record = Trace())
     r2 = Recurrence([0.6, 0.4]; coupling = c2)
     y2 = r2(fill(1.05, 2, 12); history = [1.0 1.0; 2.0 2.0])

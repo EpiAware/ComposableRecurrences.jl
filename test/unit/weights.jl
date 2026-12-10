@@ -1007,16 +1007,15 @@ end
     end
 end
 
-@testitem "Weights: walk scratch infers concretely for Derived survival hazards" begin
+@testitem "Weights: walk scratch infers for Derived survival hazards" begin
     using ComposableRecurrences
     const CR = ComposableRecurrences
     lag_h = [0.15, 0.2, 0.25, 0.3]
     tv = TimeVarying([0.8, 0.9, 1.0, 1.1])
-    arith = CR.Normalised(
-        CR.Increments(1 - CR.Survival(CR.Derived(*, lag_h, tv)))
-    )
+    base = CR.Derived(*, lag_h, tv)
+    arith = CR.Normalised(CR.Increments(1 - CR.Survival(base)))
     nonlin = CR.Normalised(
-        CR.Increments(1 - CR.Survival(CR.Derived(exp, CR.Derived(*, lag_h, tv))))
+        CR.Increments(1 - CR.Survival(CR.Derived(exp, base)))
     )
     sc_arith = @inferred CR._walk_scratch(arith, Float64, (4,), Val(false))
     sc_nonlin = @inferred CR._walk_scratch(nonlin, Float64, (4,), Val(false))
