@@ -6,8 +6,8 @@ module ComposableRecurrencesCLib
 using ComposableRecurrences
 using ComposableRecurrences: AbstractParameter, Depletion, Derived, Floor,
     Hazard, Init, NoAdjoint, Pressure, Primary, Resume, Secondary, State, Step,
-    Trace, Truncate, exponential_history, forward!, growth, nstate, ntrace,
-    param, step, window_sums
+    Trace, Truncate, contributions, exponential_history, forward!, growth,
+    nstate, ntrace, param, step, window_sums
 using LinearAlgebra: I, mul!
 
 const CR = ComposableRecurrences
@@ -1705,6 +1705,193 @@ Base.@ccallable function cr_convolve(
                 S, tr
             )
         end
+    catch
+        return CR_ERR_RUNTIME
+    end
+end
+
+function _exec_contrib(
+        out::Array{Float64, 3}, kernel, X::Matrix{Float64}, gain_arg,
+        hist_ptr::Ptr{Float64}, H::Int, start_t::Int, stop_t::Int,
+        S::Int, pri::Bool
+    )::Int32
+    c = Convolution(kernel)
+    if !pri
+        if hist_ptr == C_NULL
+            y = contributions(
+                c, X; gain = gain_arg, start = start_t, stop = stop_t,
+                indexing = Secondary()
+            )
+        else
+            h_mat = unsafe_wrap(Array, hist_ptr, (S, H))
+            y = contributions(
+                c, X; gain = gain_arg, history = h_mat, start = start_t,
+                stop = stop_t, indexing = Secondary()
+            )
+        end
+    else
+        if hist_ptr == C_NULL
+            y = contributions(
+                c, X; gain = gain_arg, start = start_t, stop = stop_t,
+                indexing = Primary()
+            )
+        else
+            h_mat = unsafe_wrap(Array, hist_ptr, (S, H))
+            y = contributions(
+                c, X; gain = gain_arg, history = h_mat, start = start_t,
+                stop = stop_t, indexing = Primary()
+            )
+        end
+    end
+    copyto!(out, y)
+    return CR_OK
+end
+
+function _dispatch_contrib_kernel(
+        kd::CKernelDesc, L::Int, ps::Bool, out::Array{Float64, 3},
+        X::Matrix{Float64}, g_val, history_ptr::Ptr{Float64}, H::Int,
+        start_t::Int, stop_t::Int, S::Int, pri::Bool
+    )::Int32
+    if kd.kind == CR_KERNEL_FIXED
+        if !ps
+            k = unsafe_wrap(Array, kd.data, L)
+            return _exec_contrib(
+                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
+            )
+        else
+            k = PerStratum(unsafe_wrap(Array, kd.data, (S, L)))
+            return _exec_contrib(
+                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
+            )
+        end
+    elseif kd.kind == CR_KERNEL_TIME_SECONDARY
+        nt = Int(kd.n_times)
+        nt < stop_t && return CR_ERR_INVALID_DIM
+        if !ps
+            raw_k = unsafe_wrap(Array, kd.data, (L, nt))
+            k = TimeVarying(raw_k, Secondary())
+            return _exec_contrib(
+                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
+            )
+        else
+            k = TimeVarying(
+                PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
+                Secondary()
+            )
+            return _exec_contrib(
+                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
+            )
+        end
+    elseif kd.kind == CR_KERNEL_TIME_PRIMARY
+        nt = Int(kd.n_times)
+        nt < stop_t && return CR_ERR_INVALID_DIM
+        if !ps
+            k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary())
+            return _exec_contrib(
+                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
+            )
+        else
+            k = TimeVarying(
+                PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
+                Primary()
+            )
+            return _exec_contrib(
+                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
+            )
+        end
+    end
+    return CR_ERR_INVALID_ARG
+end
+
+Base.@ccallable function cr_contributions(
+        out_ptr::Ptr{Float64},
+        input_ptr::Ptr{Float64},
+        n_input_times::Int32,
+        kernel_ptr::Ptr{CKernelDesc},
+        gain_ptr::Ptr{CParamDesc},
+        history_ptr::Ptr{Float64},
+        n_history::Int32,
+        start_time::Int32,
+        stop_time::Int32,
+        n_strata::Int32,
+        primary_indexing::Int32
+    )::Int32
+    (out_ptr == C_NULL || input_ptr == C_NULL || kernel_ptr == C_NULL) &&
+        return CR_ERR_NULL_PTR
+    S, n_in, H = Int(n_strata), Int(n_input_times), Int(n_history)
+    start_t, stop_t = Int(start_time), Int(stop_time)
+    (S < 1 || n_in < 1 || start_t < 1 || stop_t < start_t || H < 0) &&
+        return CR_ERR_INVALID_DIM
+    (history_ptr != C_NULL && H < 1) && return CR_ERR_INVALID_DIM
+    (history_ptr == C_NULL && H != 0) && return CR_ERR_INVALID_DIM
+    pri = primary_indexing != 0
+    (pri && n_in < start_t) && return CR_ERR_INVALID_DIM
+    n_cols = pri ? (min(stop_t, n_in) - start_t + 1) : (stop_t - start_t + 1)
+
+    try
+        kd = unsafe_load(kernel_ptr)
+        L = Int(kd.n_lags)
+        L < 1 && return CR_ERR_INVALID_DIM
+        kd.data == C_NULL && return CR_ERR_NULL_PTR
+        (kd.kind == CR_KERNEL_TIME_PRIMARY && history_ptr != C_NULL) &&
+            return CR_ERR_INVALID_ARG
+
+        out = unsafe_wrap(Array, out_ptr, (S, L, n_cols))
+        X = unsafe_wrap(Array, input_ptr, (S, n_in))
+        ps = kd.per_stratum != 0
+
+        if gain_ptr == C_NULL
+            return _dispatch_contrib_kernel(
+                kd, L, ps, out, X, true, history_ptr, H, start_t, stop_t,
+                S, pri
+            )
+        else
+            gd = unsafe_load(gain_ptr)
+            rc_g, gp = _build_param(gd, S, stop_t)
+            rc_g != CR_OK && return rc_g
+            if gp.kind == CR_PARAM_SCALAR
+                return _dispatch_contrib_kernel(
+                    kd, L, ps, out, X, gp.value, history_ptr, H, start_t,
+                    stop_t, S, pri
+                )
+            end
+            gain_mat = [
+                t < start_t ? 0.0 : param(gp, k, t) for k in 1:S, t in 1:stop_t
+            ]
+            return _dispatch_contrib_kernel(
+                kd, L, ps, out, X, gain_mat, history_ptr, H, start_t, stop_t,
+                S, pri
+            )
+        end
+    catch
+        return CR_ERR_RUNTIME
+    end
+end
+
+Base.@ccallable function cr_table_contributions(
+        out_ptr::Ptr{Float64},
+        table_ptr::Ptr{Float64},
+        n_lags::Int32,
+        n_input_times::Int32,
+        start_time::Int32,
+        stop_time::Int32,
+        n_strata::Int32
+    )::Int32
+    (out_ptr == C_NULL || table_ptr == C_NULL) && return CR_ERR_NULL_PTR
+    S, L, n_in = Int(n_strata), Int(n_lags), Int(n_input_times)
+    start_t, stop_t = Int(start_time), Int(stop_time)
+    (
+        S < 1 || L < 1 || n_in < 1 || start_t < 1 || stop_t < start_t ||
+            n_in < start_t
+    ) && return CR_ERR_INVALID_DIM
+    n_cols = min(stop_t, n_in) - start_t + 1
+
+    try
+        out = unsafe_wrap(Array, out_ptr, (S, L, n_cols))
+        K = unsafe_wrap(Array, table_ptr, (S, L, n_in))
+        y = contributions(K; start = start_t, stop = stop_t)
+        copyto!(out, y)
+        return CR_OK
     catch
         return CR_ERR_RUNTIME
     end

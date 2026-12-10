@@ -21,7 +21,7 @@ typedef enum {
 /* Parameter shapes:
    - CR_PARAM_SCALAR..CR_PARAM_STRATA_TIME apply to all entrypoints (time-varying
      shapes index 1-based absolute time and require >= start_time + n_times - 1
-     time columns).
+     time columns, or >= stop_time in cr_contributions).
    - CR_PARAM_PARTICLE_* apply to `gain` and `add` in
      `cr_recurrence_step_particles`: `PARTICLE_SCALAR` has length `n_particles`,
      `PARTICLE_STRATA` is column-major `S x n_particles`, and
@@ -298,6 +298,56 @@ int32_t cr_convolve(
     int32_t n_strata,
     int32_t n_times,
     int32_t transpose
+);
+
+/* Lag-by-lag convolution contributions (expected reporting triangle / nowcast):
+   - Requires `stop_time >= start_time >= 1` and `n_input_times >= 1`
+     (`n_input_times >= start_time` when `primary_indexing != 0`).
+   - `input`: column-major `S x n_input_times`.
+   - Time-varying `kernel` (`CR_KERNEL_TIME_SECONDARY` / `CR_KERNEL_TIME_PRIMARY`)
+     and time-varying `gain` (`CR_PARAM_TIME_VARYING` / `CR_PARAM_STRATA_TIME`)
+     must allocate at least `stop_time` time columns (even when
+     `stop_time > n_input_times`). `CR_KERNEL_TIME_PRIMARY` rejects non-NULL
+     `history` with `CR_ERR_INVALID_ARG`.
+   - When `primary_indexing == 0` (`Secondary()`), `out` has shape
+     `S x n_lags x (stop_time - start_time + 1)` indexed by report/output time,
+     whose sum across lags equals `cr_convolve` at each output time.
+   - When `primary_indexing != 0` (`Primary()`), `out` has shape
+     `S x n_lags x (min(stop_time, n_input_times) - start_time + 1)` indexed by
+     primary/onset time, right-truncating cells with `s + l > stop_time` to 0
+     (`stop_time = n_input_times` gives right-truncated expected reports up to
+     `n_input_times`; `stop_time = n_input_times + n_lags - 1` gives the full
+     untruncated reporting triangle). */
+int32_t cr_contributions(
+    double *out,
+    const double *input,
+    int32_t n_input_times,
+    const cr_kernel_t *kernel,
+    const cr_param_t *gain,
+    const double *history,
+    int32_t n_history,
+    int32_t start_time,
+    int32_t stop_time,
+    int32_t n_strata,
+    int32_t primary_indexing
+);
+
+/* Right-truncate an observed reporting triangle `table` (column-major
+   `S x n_lags x n_input_times`, lag 0 first, held by primary/onset time) to
+   keep cells reported by `stop_time` (`s + l <= stop_time`) over primary times
+   `start_time .. min(stop_time, n_input_times)`, matching the shape and cut of
+   `cr_contributions(..., primary_indexing = 1)`.
+   Requires `stop_time >= start_time >= 1` and `n_input_times >= start_time`.
+   `out` has shape
+   `S x n_lags x (min(stop_time, n_input_times) - start_time + 1)`. */
+int32_t cr_table_contributions(
+    double *out,
+    const double *table,
+    int32_t n_lags,
+    int32_t n_input_times,
+    int32_t start_time,
+    int32_t stop_time,
+    int32_t n_strata
 );
 
 /* Sum `input` (column-major S x T) over `n_windows` windows along time:

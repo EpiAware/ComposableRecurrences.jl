@@ -77,6 +77,13 @@ typedef int32_t (*conv_fn)(
     double *, const double *, const cr_kernel_t *, const cr_param_t *,
     const double *, int32_t, int32_t, int32_t, int32_t, int32_t
 );
+typedef int32_t (*contrib_fn)(
+    double *, const double *, int32_t, const cr_kernel_t *, const cr_param_t *,
+    const double *, int32_t, int32_t, int32_t, int32_t, int32_t
+);
+typedef int32_t (*table_contrib_fn)(
+    double *, const double *, int32_t, int32_t, int32_t, int32_t, int32_t
+);
 typedef int32_t (*win_fn)(
     double *, const double *, const int32_t *, const int32_t *, int32_t,
     int32_t, int32_t
@@ -105,11 +112,14 @@ int main(int argc, char **argv) {
     simple_fn f_simple = (simple_fn)sym_lib(lib, "cr_recurrence_simple");
     depl_fn f_depl = (depl_fn)sym_lib(lib, "cr_recurrence_depletion");
     conv_fn f_conv = (conv_fn)sym_lib(lib, "cr_convolve");
+    contrib_fn f_contrib = (contrib_fn)sym_lib(lib, "cr_contributions");
+    table_contrib_fn f_tab_contrib =
+        (table_contrib_fn)sym_lib(lib, "cr_table_contributions");
     win_fn f_win = (win_fn)sym_lib(lib, "cr_window_sums");
     growth_fn f_growth = (growth_fn)sym_lib(lib, "cr_growth");
 
     if (!f_abi || !f_sizes || !f_run || !f_particles || !f_simple || !f_depl ||
-        !f_conv || !f_win || !f_growth) {
+        !f_conv || !f_contrib || !f_tab_contrib || !f_win || !f_growth) {
         fprintf(stderr, "missing one or more C symbols\n");
         return 4;
     }
@@ -617,6 +627,92 @@ int main(int argc, char **argv) {
         expect_near("p1d_step1", y_1d_b[2 * p + 0], y1_w, 1e-12);
         expect_near("p1d_step2", y_1d_b[2 * p + 1], y2_w, 1e-12);
     }
+
+    /* 8. Right-truncated reporting triangles (`cr_contributions` and
+       `cr_table_contributions`): Secondary sum == cr_convolve, Primary stop = 5
+       right-truncates cells s + l > 5 to zero, stop = 7 recovers full triangle,
+       cr_table_contributions cuts an observed table identically (including
+       stop_time > n_input_times), and S = 2 time-varying Primary + gain works. */
+    double tri_sec[3 * 5] = {0};
+    double tri_pri_trunc[3 * 5] = {0};
+    double tri_pri_full[3 * 5] = {0};
+    double obs_trunc[3 * 5] = {0};
+    double obs_full[3 * 5] = {0};
+    expect_eq_int(
+        "contrib_secondary",
+        f_contrib(tri_sec, x_in, 5, &k_conv, NULL, NULL, 0, 1, 5, 1, 0),
+        CR_OK
+    );
+    for (int t = 0; t < 5; ++t) {
+        double col_sum =
+            tri_sec[3 * t + 0] + tri_sec[3 * t + 1] + tri_sec[3 * t + 2];
+        expect_near("contrib_sec_sum_eq_conv", col_sum, cx[t], 1e-12);
+    }
+    expect_eq_int(
+        "contrib_primary_trunc",
+        f_contrib(tri_pri_trunc, x_in, 5, &k_conv, NULL, NULL, 0, 1, 5, 1, 1),
+        CR_OK
+    );
+    expect_eq_int(
+        "contrib_primary_full",
+        f_contrib(tri_pri_full, x_in, 5, &k_conv, NULL, NULL, 0, 1, 7, 1, 1),
+        CR_OK
+    );
+    /* Cut full expected triangle at stop = 5 and stop = 7 > n_input_times */
+    expect_eq_int(
+        "table_contrib_trunc",
+        f_tab_contrib(obs_trunc, tri_pri_full, 3, 5, 1, 5, 1),
+        CR_OK
+    );
+    expect_eq_int(
+        "table_contrib_stop_gt_nin",
+        f_tab_contrib(obs_full, tri_pri_full, 3, 5, 1, 7, 1),
+        CR_OK
+    );
+    for (int i = 0; i < 15; ++i) {
+        expect_near(
+            "table_cut_matches_primary", obs_trunc[i], tri_pri_trunc[i], 1e-12
+        );
+        expect_near(
+            "table_stop_gt_nin_full", obs_full[i], tri_pri_full[i], 1e-12
+        );
+    }
+    /* Primary s = 5 (0-based 4): lag 1 and lag 2 land at t = 6, 7 (> 5) */
+    expect_near(
+        "right_trunc_s5_l0", tri_pri_trunc[3 * 4 + 0], x_in[4] * w[0], 1e-12
+    );
+    expect_near("right_trunc_s5_l1_zero", tri_pri_trunc[3 * 4 + 1], 0.0, 1e-12);
+    expect_near("right_trunc_s5_l2_zero", tri_pri_trunc[3 * 4 + 2], 0.0, 1e-12);
+    expect_near(
+        "full_nowcast_s5_l2", tri_pri_full[3 * 4 + 2], x_in[4] * w[2], 1e-12
+    );
+    /* S = 2, start = 2, stop = 5 > n_in = 4, CR_KERNEL_TIME_PRIMARY + gain */
+    double x2[2 * 4] = {10.0, 20.0, 12.0, 24.0, 15.0, 30.0, 18.0, 36.0};
+    double kp2[2 * 5] = {0.5, 0.5, 0.5, 0.5, 0.4, 0.6, 0.4, 0.6, 0.4, 0.6};
+    double g2[2 * 5] = {0.8, 0.5, 0.8, 0.5, 0.8, 0.5, 0.8, 0.5, 0.8, 0.5};
+    cr_kernel_t k_pri2 = {CR_KERNEL_TIME_PRIMARY, 2, 5, 0, kp2};
+    cr_param_t p_g2 = cr_param_strata_time(g2);
+    double tri2[2 * 2 * 3] = {0}; /* S=2, L=2, cols=min(5,4)-2+1=3 (s=2,3,4) */
+    expect_eq_int(
+        "contrib_s2_tv_pri",
+        f_contrib(tri2, x2, 4, &k_pri2, &p_g2, NULL, 0, 2, 5, 2, 1),
+        CR_OK
+    );
+    /* Stratum 2 (s_idx=1), s=4 (col=2), lag=1 (l_idx=1) lands at t=5 <= stop=5:
+       gain[1, t=5] * kp2[l=1, s=4] * x2[1, s=4] = 0.5 * 0.6 * 36.0 = 10.8 */
+    expect_near(
+        "contrib_s2_s4_l1", tri2[1 + 2 * (1 + 2 * 2)], 0.5 * 0.6 * 36.0, 1e-12
+    );
+    expect_eq_int(
+        "contrib_pri_hist_rejected",
+        f_contrib(tri2, x2, 4, &k_pri2, NULL, x2, 1, 1, 4, 2, 1),
+        CR_ERR_INVALID_ARG
+    );
+    expect_eq_int(
+        "contrib_bad_stop_lt_start",
+        f_contrib(tri2, x2, 4, &k_pri2, NULL, NULL, 0, 3, 2, 2, 1),
+        CR_ERR_INVALID_DIM
+    );
 
     if (g_failures == 0) {
         printf("ok   all C library checks passed\n");
