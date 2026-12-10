@@ -8,10 +8,11 @@ using ComposableRecurrences: AbstractParameter, Allocate, Batched, Depletion,
     Derived, Direct, Floor, Flow, Gather, Hazard, Increments, Init, NoAdjoint,
     Normalised, Pressure, Primary, Recent, Redistribute, Resume, Secondary,
     Serial, Share, Split, State, Step, Survival, Threaded, ToQueue, ToStratum,
-    Trace, Transform, Truncate, _Current, _each!, advance!, contributions,
-    couple, delay_masses, exponential_history, forward!, growth, growth_gain,
-    init, islinear, ismodifier, isstateless, kernel_weights, nstate, ntrace,
-    param, param_rows, pressure, select, step, trace, trace_rows, window_sums
+    Trace, Transform, Truncate, _Current, _each!, advance!, blocks,
+    contributions, couple, delay_masses, exponential_history, forward!, growth,
+    growth_gain, init, islinear, ismodifier, isstateless, kernel_weights,
+    nstate, ntrace, param, param_rows, pressure, select, step, trace,
+    trace_rows, window_sums
 using LinearAlgebra: Diagonal, I
 using SparseArrays: sparse
 
@@ -53,6 +54,35 @@ function CR.couple(c::RankOneCouple, θ, p, t)
     s = sum(c.w[j] * p[j] for j in eachindex(p))
     return [c.u[i] * s for i in eachindex(p)]
 end
+
+struct PairMixMod
+    mix::Float64
+end
+CR.ismodifier(::PairMixMod) = true
+CR.isstateless(::PairMixMod) = false
+CR.blocks(::PairMixMod) = (2, 1)
+CR.init(::PairMixMod, θ, h) = (0.5 * (h[1][end] + h[2][end]),)
+function CR.step(::PairMixMod, θ, v, s)
+    avg = 0.5 * (v[1] + v[2])
+    s1 = θ.mix * avg + (1 - θ.mix) * s[1]
+    y1 = v[1] + 0.1 * (s1 - avg)
+    y2 = v[2] + 0.1 * (s1 - avg)
+    return (y1, y2), (s1,)
+end
+CR.ntrace(::PairMixMod, S) = S ÷ 2
+CR.trace(::PairMixMod, θ, v, s, v′, s′) = s′
+
+struct EvenMix{B}
+    b::B
+end
+function CR.forward!(m::EvenMix, ::Step, v, s, t)
+    mean = sum(v) / length(v)
+    for k in eachindex(v)
+        v[k] = (1 - m.b) * v[k] + m.b * mean
+    end
+    return nothing
+end
+CR.islinear(::EvenMix) = true
 
 struct CarryWhole{A}
     decay::A
@@ -269,7 +299,30 @@ function computed_kernels_delays()
     x = [5.0 + 0.5 * t for t in 1:10]
     y1 = Convolution(k_pri)(x)
     y2 = Convolution(k_sec)(x; stop = 10)
-    return (sum(W) + sum(dm) + sum(y1) + sum(y2), y1[end] + y2[end])
+    ktv_c = TimeVarying(
+        [
+            i == j ? 0.9 - 0.01 * t : 0.1 + 0.01 * t
+                for i in 1:2, j in 1:2, t in 1:10
+        ]
+    )
+    dep_named = Depletion(
+        500.0, Hazard(; weights = (S = 1, V = 0.25)),
+        Flow(:S => :V, 5.0; name = :vax); pools = (:S, :V)
+    )
+    flow_only = Depletion(
+        Flow(:E => :I, 0.05; name = :move); pools = (:E, :I)
+    )
+    r_ck = Recurrence(
+        k_pri; coupling = ktv_c,
+        modifiers = (dep = dep_named, flow = flow_only)
+    )
+    res_ck = r_ck(
+        fill(1.2, 2, 10); add = fill(1.0, 2, 10),
+        history = zeros(2, 0), record = Trace()
+    )
+    total = sum(W) + sum(dm) + sum(y1) + sum(y2) + sum(res_ck.y) +
+        sum(res_ck.trace.dep) + sum(res_ck.trace.flow.move)
+    return (total, y1[end] + y2[end] + res_ck.y[end, end])
 end
 
 function operators_views_windows()
@@ -282,13 +335,17 @@ function operators_views_windows()
     c = Convolution(PerStratum([0.2 0.5 0.3; 0.4 0.4 0.2]))
     t1, t2 = c((y_plain[1, :], y_plain[2, :]))
     y_tr = c'(y_plain)
+    c_tv = Convolution(
+        TimeVarying([0.2 + 0.01 * t for _ in 1:3, t in 1:15], Primary())
+    )
+    y_tr_tv = c_tv'(y_plain[1, :])
     w1 = window_sums(y_plain, [5, 10, 15])
     w2 = window_sums(y_plain, [1, 4, 9], [5, 10, 15])
     ct1 = contributions(Convolution([0.3, 0.5, 0.2]), y_plain[1, :])
     table = reshape(collect(1.0:18.0), 3, 6)
     ct2 = contributions(table; stop = 5)
     total = sum(y_plain) + sum(p) + sum(y_rev) + sum(t1) + sum(t2) +
-        sum(y_tr) + sum(w1) + sum(w2) + sum(ct1) + sum(ct2)
+        sum(y_tr) + sum(y_tr_tv) + sum(w1) + sum(w2) + sum(ct1) + sum(ct2)
     return (total, w2[end, end] + y_rev[end, end])
 end
 
@@ -304,17 +361,23 @@ end
 function user_extensions()
     m1 = SmoothStep(0.65)
     m2 = CarryWhole(PerStratum([0.4, 0.5]))
+    m3 = PairMixMod(0.5)
+    m4 = EvenMix(0.2)
     c1 = RankOneCouple([0.8, 0.4], [0.6, 0.4])
     c2 = InPlaceCouple(0.2)
-    mods = (smooth = m1, carry = m2, ramp = Transform(*, RampParam(0.02)))
+    mods = (
+        smooth = m1, pair = m3, carry = m2, mix = m4,
+        ramp = Transform(*, RampParam(0.02)),
+    )
     r1 = Recurrence([0.5, 0.5]; coupling = c1, modifiers = mods)
     res1 = r1(fill(1.1, 2, 12); history = [1.0 2.0; 0.5 1.5], record = Trace())
     r2 = Recurrence([0.6, 0.4]; coupling = c2)
     y2 = r2(fill(1.05, 2, 12); history = [1.0 1.0; 2.0 2.0])
     flags = Int(ismodifier(m1)) + Int(!isstateless(m1)) + Int(!islinear(m1)) +
+        Int(islinear(m4)) + Int(blocks(m3) == (2, 1)) +
         Int(Serial() isa CR.Executor)
     total = sum(res1.y) + sum(res1.trace.smooth.smoothed) +
-        sum(res1.trace.carry) + sum(y2) + flags
+        sum(res1.trace.pair) + sum(res1.trace.carry) + sum(y2) + flags
     return (total, res1.y[end, end] + y2[end, end])
 end
 
@@ -333,10 +396,10 @@ const EXPECTED = (
     redistribute_allocate = (998.6934329304806, 23.000000000000004),
     couplings_batches = (311.75015536225544, 9.535976203223656),
     shapes_gather_piecewise = (164.129040929285, 6.741173549575491),
-    computed_kernels_delays = (185.3301639113057, 26.77549559835024),
-    operators_views_windows = (559.5943628098399, 16.89276714119771),
+    computed_kernels_delays = (10169.873666728326, 27.151493971133014),
+    operators_views_windows = (587.2756620601178, 16.89276714119771),
     growth_steady = (69.17036937153823, 6.390766395882188),
-    user_extensions = (107.3606368793563, 2.794082948796879),
+    user_extensions = (120.21682946057365, 2.837710582905201),
 )
 
 # A relative 1e-8 allows for BLAS and fused multiply-adds that differ in the

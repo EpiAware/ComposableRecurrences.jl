@@ -105,10 +105,10 @@ end
 # trailing arguments with no runtime dispatch.
 let CR = ComposableRecurrences
     c = Convolution(PerStratum([0.2 0.5 0.3; 0.4 0.4 0.2]))
-    X = ones(2, 6)
+    X = ones(6, 2)
     ex = CR._Current(CR.Threaded(; min_work = 0, ntasks = 2))
     rep = JET.@report_opt target_modules = (CR,) CR._convolve_back!(
-        ex, zero(X), nothing, c.kernel, X, ones(2, 6), 0, 1
+        ex, zero(X), nothing, c.kernel, X, ones(6, 2), 0, 1
     )
     reports = JET.get_reports(rep)
     isempty(reports) ||

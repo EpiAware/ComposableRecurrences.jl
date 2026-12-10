@@ -1,5 +1,4 @@
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
 
 #ifdef _WIN32
@@ -9,6 +8,7 @@ static lib_handle_t load_lib(const char *path) { return LoadLibraryA(path); }
 static void *load_sym(lib_handle_t h, const char *name) {
     return (void *)GetProcAddress(h, name);
 }
+static const char *load_err(void) { return "LoadLibraryA failed"; }
 #else
 #include <dlfcn.h>
 typedef void *lib_handle_t;
@@ -18,6 +18,10 @@ static lib_handle_t load_lib(const char *path) {
 static void *load_sym(lib_handle_t h, const char *name) {
     return dlsym(h, name);
 }
+static const char *load_err(void) {
+    const char *e = dlerror();
+    return e ? e : "unknown dlopen error";
+}
 #endif
 
 typedef int (*renewal_reports_fn)(
@@ -25,9 +29,9 @@ typedef int (*renewal_reports_fn)(
     const double *, int, const double *, int, double, double
 );
 
-typedef int (*coupled_resume_fn)(
+typedef int (*coupled_step_fn)(
     double *, double *, const double *, int, const double *, const double *,
-    const double *, const double *, int, int, int, int
+    const double *, const double *, int, const double *, int, int, int
 );
 
 static int check_approx(const char *label, double got, double want) {
@@ -46,14 +50,14 @@ int main(int argc, char **argv) {
     }
     lib_handle_t h = load_lib(argv[1]);
     if (!h) {
-        fprintf(stderr, "failed to load library: %s\n", argv[1]);
+        fprintf(stderr, "failed to load library %s: %s\n", argv[1], load_err());
         return 3;
     }
 
     renewal_reports_fn fn1 =
         (renewal_reports_fn)load_sym(h, "cr_trim_renewal_reports");
-    coupled_resume_fn fn2 =
-        (coupled_resume_fn)load_sym(h, "cr_trim_coupled_resume");
+    coupled_step_fn fn2 =
+        (coupled_step_fn)load_sym(h, "cr_trim_coupled_step");
     if (!fn1 || !fn2) {
         fprintf(stderr, "missing exported C symbols\n");
         return 4;
@@ -70,7 +74,8 @@ int main(int argc, char **argv) {
         return 5;
     }
 
-    /* Column-major 2x2 coupling, 2 strata, 2 history lags, 6 steps split */
+    /* Column-major 2x2 coupling, 2 strata, 2 history lags, 6 steps split
+       across two separate C-to-Julia calls using a flat caller state buffer. */
     const double gi2[2] = {0.6, 0.4};
     const double K[4] = {0.9, 0.15, 0.1, 0.85};
     const double pop[2] = {400.0, 600.0};
@@ -78,13 +83,18 @@ int main(int argc, char **argv) {
         1.3, 1.1, 1.3, 1.1, 1.2, 1.0, 1.2, 1.0, 0.9, 0.9, 0.9, 0.9
     };
     const double seed[4] = {2.0, 1.0, 3.0, 1.5};
+    double full[12] = {0};
     double part1[6] = {0};
     double part2[6] = {0};
-    double full1[10] = {0};
-    double full2[2] = {0};
-    if (fn2(part1, part2, gi2, 2, K, pop, r_mat, seed, 2, 2, 3, 6) != 0 ||
-        fn2(full1, full2, gi2, 2, K, pop, r_mat, seed, 2, 2, 5, 6) != 0) {
-        fprintf(stderr, "cr_trim_coupled_resume returned error\n");
+    double state_buf[6] = {0}; /* S * L + S = 2 * 2 + 2 = 6 */
+    if (fn2(full, NULL, gi2, 2, K, pop, r_mat, seed, 2, NULL, 1, 2, 6) != 0 ||
+        fn2(
+            part1, state_buf, gi2, 2, K, pop, r_mat, seed, 2, NULL, 1, 2, 3
+        ) != 0 ||
+        fn2(
+            part2, state_buf, gi2, 2, K, pop, r_mat, NULL, 0, state_buf, 4, 2, 3
+        ) != 0) {
+        fprintf(stderr, "cr_trim_coupled_step returned error\n");
         return 6;
     }
 
@@ -96,13 +106,9 @@ int main(int argc, char **argv) {
     }
     ok &= check_approx("renewal_inf_sum", inf_sum, 51.50725327618908);
     ok &= check_approx("renewal_rep_sum", rep_sum, 19.574097784701983);
-    /* Resumed steps 4..5 in part2[0..3] must match unsplit full1[6..9], and
-       step 6 in part2[4..5] must match full2[0..1]. */
-    for (int i = 0; i < 4; ++i) {
-        ok &= check_approx("resume_mid", part2[i], full1[6 + i]);
-    }
-    for (int i = 0; i < 2; ++i) {
-        ok &= check_approx("resume_end", part2[4 + i], full2[i]);
+    for (int i = 0; i < 6; ++i) {
+        ok &= check_approx("resume_part1", part1[i], full[i]);
+        ok &= check_approx("resume_part2", part2[i], full[6 + i]);
     }
     return ok ? 0 : 1;
 }

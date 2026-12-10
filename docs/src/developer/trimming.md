@@ -77,12 +77,13 @@ Keep three memory rules in mind when writing `@ccallable` wrappers.
 
 - Allocate input and output buffers in the caller and wrap them with `unsafe_wrap(Array, ptr, dims)` so no Julia-allocated array is returned across the C boundary.
 - Multi-stratum arrays are column-major (`strata × time`), so stratum entries at one time step are contiguous in memory.
-- To pause and resume a run across C calls without holding a Julia object handle, copy `vec(state)` into a caller `Float64` buffer and rebuild [`State`](@ref ComposableRecurrences.State)`(like, buf)` on the next call.
+- To pause and resume across C calls without holding a Julia handle, copy `vec(state)` into a caller `Float64` buffer.
+  On the next call at `next_t`, build a zero-step template with `stop = next_t - 1` and `record = Resume()`, then pass [`State`](@ref ComposableRecurrences.State)`(tmpl.state, buf; t = next_t)` to [`advance!`](@ref ComposableRecurrences.advance!).
 
 Compile and bundle the shared library with `JuliaC`, passing `--jl-option handle-signals=no` so an embedding runtime such as Python or R keeps its own signal handlers:
 
 ```bash
-julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
+julia --project=@juliac -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
 julia --project=RenewalLib -e 'using Pkg; Pkg.instantiate()'
 julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
     --output-lib build/librenewal \
@@ -100,7 +101,7 @@ The relocatable bundle in `build/` places `librenewal.so` (Linux) or `librenewal
 
 `JuliaC` adds a library constructor that initialises the bundled Julia runtime automatically when the library is loaded.
 
-From Python, load the library with `ctypes` and pass contiguous `double` buffers (or `numpy.float64` arrays via `.ctypes.data_as`):
+From Python, load the library with `ctypes` and pass contiguous `double` buffers (or `numpy.float64` arrays via `.ctypes.data_as(dbl_ptr)`):
 
 ```python
 import ctypes
@@ -152,7 +153,7 @@ The project in `test/trim` checks both build modes in the Trim workflow whenever
 To run both checks locally (using `.dylib` and `-lm` on macOS, or `.so` and `-ldl -lm` on Linux):
 
 ```bash
-julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
+julia --project=@juliac -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
 julia --project=test/trim -e 'using Pkg; Pkg.instantiate()'
 
 julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \

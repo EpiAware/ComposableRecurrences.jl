@@ -35,38 +35,50 @@ Base.@ccallable function cr_trim_renewal_reports(
     return Cint(0)
 end
 
-Base.@ccallable function cr_trim_coupled_resume(
-        out_part1_ptr::Ptr{Float64},
-        out_part2_ptr::Ptr{Float64},
+Base.@ccallable function cr_trim_coupled_step(
+        out_ptr::Ptr{Float64},
+        state_out_ptr::Ptr{Float64},
         gi_ptr::Ptr{Float64},
         n_gi::Cint,
         coupling_ptr::Ptr{Float64},
         pop_ptr::Ptr{Float64},
         r_ptr::Ptr{Float64},
         history_ptr::Ptr{Float64},
-        n_strata::Cint,
         n_history::Cint,
-        n_split::Cint,
-        n_total::Cint
+        state_in_ptr::Ptr{Float64},
+        start_time::Cint,
+        n_strata::Cint,
+        n_times::Cint
     )::Cint
     S, L, H = Int(n_strata), Int(n_gi), Int(n_history)
-    T1, T2 = Int(n_split), Int(n_total)
-    (S <= 0 || L <= 0 || H <= 0 || T1 <= 0 || T2 <= T1) && return Cint(1)
+    start_t, T = Int(start_time), Int(n_times)
+    (S <= 0 || L <= 0 || start_t <= 0 || T <= 0) && return Cint(1)
+    stop_t = start_t + T - 1
 
-    out1 = unsafe_wrap(Array, out_part1_ptr, (S, T1))
-    out2 = unsafe_wrap(Array, out_part2_ptr, (S, T2 - T1))
+    out = unsafe_wrap(Array, out_ptr, (S, T))
     gi = unsafe_wrap(Array, gi_ptr, L)
     K = unsafe_wrap(Array, coupling_ptr, (S, S))
     pop = unsafe_wrap(Array, pop_ptr, S)
-    R = unsafe_wrap(Array, r_ptr, (S, T2))
-    seed = unsafe_wrap(Array, history_ptr, (S, H))
+    R = unsafe_wrap(Array, r_ptr, (S, stop_t))
 
     r = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
-    first_half = r(R; history = seed, stop = T1, record = Resume())
-    flat_state = vec(first_half.state)
-    resumed_state = State(first_half.state, flat_state)
-    second_half = advance!(r, resumed_state, R; stop = T2)
-    copyto!(out1, first_half.y)
-    copyto!(out2, second_half.y)
+    if state_in_ptr == C_NULL
+        (history_ptr == C_NULL || H <= 0) && return Cint(1)
+        seed = unsafe_wrap(Array, history_ptr, (S, H))
+        res = r(R; history = seed, start = start_t, stop = stop_t, record = Resume())
+    else
+        tmpl = r(
+            1.0; history = zeros(Float64, S, 0), start = start_t,
+            stop = start_t - 1, record = Resume()
+        )
+        buf = copy(unsafe_wrap(Array, state_in_ptr, length(tmpl.state)))
+        st = State(tmpl.state, buf; t = start_t)
+        res = advance!(r, st, R; stop = stop_t)
+    end
+    copyto!(out, res.y)
+    if state_out_ptr != C_NULL
+        flat = vec(res.state)
+        copyto!(unsafe_wrap(Array, state_out_ptr, length(flat)), flat)
+    end
     return Cint(0)
 end
