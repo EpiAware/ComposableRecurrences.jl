@@ -1,0 +1,330 @@
+#include "../include/composablerecurrences.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+typedef HMODULE lib_t;
+static lib_t open_lib(const char *p) { return LoadLibraryA(p); }
+static void *sym_lib(lib_t h, const char *n) { return (void *)GetProcAddress(h, n); }
+#else
+#include <dlfcn.h>
+typedef void *lib_t;
+static lib_t open_lib(const char *p) { return dlopen(p, RTLD_NOW | RTLD_LOCAL); }
+static void *sym_lib(lib_t h, const char *n) { return dlsym(h, n); }
+#endif
+
+static int g_failures = 0;
+
+static void expect_eq_int(const char *name, int32_t got, int32_t want) {
+    if (got != want) {
+        fprintf(stderr, "FAIL %s: got %d, want %d\n", name, (int)got, (int)want);
+        g_failures++;
+    }
+}
+
+static void expect_near(const char *name, double got, double want, double tol) {
+    double scale = fabs(want) > 1.0 ? fabs(want) : 1.0;
+    if (!(fabs(got - want) <= tol * scale)) {
+        fprintf(stderr, "FAIL %s: got %.12f, want %.12f\n", name, got, want);
+        g_failures++;
+    }
+}
+
+typedef int32_t (*abi_fn)(void);
+typedef int32_t (*sizes_fn)(
+    int32_t *, int32_t *, const cr_kernel_t *, int32_t, const cr_modifier_t *, int32_t
+);
+typedef int32_t (*run_fn)(
+    double *, double *, double *, double *, const cr_kernel_t *,
+    const cr_coupling_t *, int32_t, const cr_modifier_t *, const cr_param_t *,
+    const cr_param_t *, const double *, int32_t, const double *, int32_t,
+    int32_t, int32_t
+);
+typedef int32_t (*simple_fn)(
+    double *, const double *, int32_t, const double *, const double *,
+    const double *, const double *, int32_t, int32_t, int32_t
+);
+typedef int32_t (*depl_fn)(
+    double *, double *, const double *, int32_t, const double *, const double *,
+    int32_t, int32_t, double, const double *, const double *, const double *,
+    int32_t, int32_t, int32_t
+);
+typedef int32_t (*conv_fn)(
+    double *, const double *, const cr_kernel_t *, const cr_param_t *,
+    const double *, int32_t, int32_t, int32_t, int32_t, int32_t
+);
+typedef int32_t (*win_fn)(
+    double *, const double *, const int32_t *, const int32_t *, int32_t,
+    int32_t, int32_t
+);
+typedef int32_t (*growth_fn)(
+    double *, double *, double *, const double *, int32_t, const double *,
+    const double *, double, int32_t, int32_t
+);
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s <path-to-libcomposablerecurrences>\n", argv[0]);
+        return 2;
+    }
+    lib_t lib = open_lib(argv[1]);
+    if (!lib) {
+        fprintf(stderr, "failed to load %s\n", argv[1]);
+        return 3;
+    }
+
+    abi_fn f_abi = (abi_fn)sym_lib(lib, "cr_abi_version");
+    sizes_fn f_sizes = (sizes_fn)sym_lib(lib, "cr_recurrence_sizes");
+    run_fn f_run = (run_fn)sym_lib(lib, "cr_recurrence_run");
+    simple_fn f_simple = (simple_fn)sym_lib(lib, "cr_recurrence_simple");
+    depl_fn f_depl = (depl_fn)sym_lib(lib, "cr_recurrence_depletion");
+    conv_fn f_conv = (conv_fn)sym_lib(lib, "cr_convolve");
+    win_fn f_win = (win_fn)sym_lib(lib, "cr_window_sums");
+    growth_fn f_growth = (growth_fn)sym_lib(lib, "cr_growth");
+
+    if (!f_abi || !f_sizes || !f_run || !f_simple || !f_depl || !f_conv ||
+        !f_win || !f_growth) {
+        fprintf(stderr, "missing one or more C symbols\n");
+        return 4;
+    }
+
+    /* 1. ABI & validation errors */
+    expect_eq_int("abi_version", f_abi(), CR_ABI_VERSION);
+    expect_eq_int(
+        "null_out_rejected",
+        f_simple(NULL, NULL, 2, NULL, NULL, NULL, NULL, 0, 1, 4),
+        CR_ERR_NULL_PTR
+    );
+    double dummy[4] = {0};
+    expect_eq_int(
+        "bad_dim_rejected",
+        f_simple(dummy, dummy, 0, NULL, dummy, NULL, NULL, 0, 1, 4),
+        CR_ERR_INVALID_DIM
+    );
+
+    /* 2. Simple recurrence & depletion conservation */
+    const double gi[2] = {0.6, 0.4};
+    const double r1[4] = {1.5, 1.4, 1.2, 1.0};
+    const double h1[2] = {2.0, 3.0};
+    double y_lin[4] = {0};
+    expect_eq_int(
+        "simple_1d",
+        f_simple(y_lin, gi, 2, NULL, r1, NULL, h1, 2, 1, 4),
+        CR_OK
+    );
+    /* Step 1: 1.5 * (0.6 * 3.0 + 0.4 * 2.0) = 1.5 * 2.6 = 3.9 */
+    expect_near("simple_step1", y_lin[0], 3.9, 1e-12);
+
+    const double pop1 = 100.0;
+    double y_dep[4] = {0};
+    double pool_end = 0.0;
+    expect_eq_int(
+        "depl_hazard",
+        f_depl(
+            y_dep, &pool_end, gi, 2, NULL, &pop1, 0, CR_FORM_HAZARD, 1.0,
+            r1, NULL, h1, 2, 1, 4
+        ),
+        CR_OK
+    );
+    double sum_inf = y_dep[0] + y_dep[1] + y_dep[2] + y_dep[3];
+    /* Seed (2 + 3 = 5) is drawn from initial pool 100 -> 95 remaining at t=1 */
+    expect_near("depl_conservation", 95.0 - sum_inf, pool_end, 1e-10);
+
+    /* 3. Convolution & exact transpose inner-product identity <c(x), u> = <x, c'(u)> */
+    const double w[3] = {0.2, 0.5, 0.3};
+    const double x_in[5] = {1.0, 2.5, 3.0, 1.5, 4.0};
+    const double u_in[5] = {0.7, 1.1, 0.4, 0.9, 1.3};
+    double cx[5] = {0}, ctu[5] = {0};
+    cr_kernel_t k_conv = {CR_KERNEL_FIXED, 3, 0, 0, w};
+    expect_eq_int(
+        "conv_fwd",
+        f_conv(cx, x_in, &k_conv, NULL, NULL, 0, 1, 1, 5, 0),
+        CR_OK
+    );
+    expect_eq_int(
+        "conv_tr",
+        f_conv(ctu, u_in, &k_conv, NULL, NULL, 0, 1, 1, 5, 1),
+        CR_OK
+    );
+    double dot1 = 0.0, dot2 = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        dot1 += cx[i] * u_in[i];
+        dot2 += x_in[i] * ctu[i];
+    }
+    expect_near("conv_adjoint_identity", dot1, dot2, 1e-12);
+
+    /* 4. Sparse 0-based CSC coupling == Dense coupling + State split/resume */
+    /* K = [0.9 0.1; 0.2 0.8] in column-major: {0.9, 0.2, 0.1, 0.8} */
+    const double K_dense[4] = {0.9, 0.2, 0.1, 0.8};
+    const int32_t colptr[3] = {0, 2, 4};
+    const int32_t rowind[4] = {0, 1, 0, 1};
+    cr_kernel_t k_rec = {CR_KERNEL_FIXED, 2, 0, 0, gi};
+    cr_coupling_t c_dense = {CR_COUPLING_DENSE, 0, 0, 0, K_dense, NULL, NULL};
+    cr_coupling_t c_csc = {CR_COUPLING_CSC, 0, 4, 0, K_dense, colptr, rowind};
+
+    const double pops[2] = {300.0, 500.0};
+    const double doses[6] = {0.0, 10.0, 10.0, 10.0, 5.0, 5.0};
+    cr_flow_t flows[2];
+    memset(flows, 0, sizeof(flows));
+    flows[0].from_pool = 1;
+    flows[0].to_pool = 2;
+    flows[0].form = CR_FORM_TRUNCATE;
+    flows[0].demand = cr_param_time_varying(doses);
+    flows[1].from_pool = 2;
+    flows[1].to_pool = 1;
+    flows[1].form = CR_FORM_HAZARD;
+    flows[1].demand = cr_param_scalar(0.05);
+
+    const double draw_w[2] = {1.0, 0.3};
+    const double M_move[4] = {0.95, 0.05, 0.08, 0.92};
+    const int32_t grp_off[2] = {0, 2};
+    const int32_t grp_str[2] = {0, 1};
+
+    cr_modifier_t mods[3];
+    memset(mods, 0, sizeof(mods));
+    /* Stage 1: 2-pool vaccination + waning depletion */
+    mods[0].kind = CR_MOD_DEPLETION;
+    mods[0].n_pools = 2;
+    mods[0].draw_form = CR_FORM_HAZARD;
+    mods[0].form_param = 1.0;
+    mods[0].param1 = cr_param_per_stratum(pops);
+    mods[0].weights = draw_w;
+    mods[0].n_flows = 2;
+    mods[0].flows = flows;
+    /* Stage 2: Spatial movement */
+    mods[1].kind = CR_MOD_REDISTRIBUTE;
+    mods[1].is_kernel = 0;
+    mods[1].matrix = M_move;
+    /* Stage 3: Scale + clamp */
+    mods[2].kind = CR_MOD_SCALE_CLAMP;
+    mods[2].param1 = cr_param_scalar(1.0);
+    mods[2].param2 = cr_param_scalar(0.0);
+    mods[2].clamp_lo = 0.0;
+    mods[2].clamp_hi = 1000.0;
+
+    int32_t state_len = 0, trace_rows = 0;
+    expect_eq_int(
+        "pipeline_sizes",
+        f_sizes(&state_len, &trace_rows, &k_rec, 3, mods, 2),
+        CR_OK
+    );
+
+    const double r2[12] = {
+        1.4, 1.2, 1.4, 1.2, 1.3, 1.1, 1.3, 1.1, 1.0, 0.9, 1.0, 0.9
+    };
+    const double seed2[4] = {3.0, 1.0, 4.0, 2.0};
+    cr_param_t gain2 = cr_param_strata_time(r2);
+
+    double y_full_dense[12] = {0}, y_full_csc[12] = {0};
+    double pressure_full[12] = {0}, trace_full[64] = {0};
+    expect_eq_int(
+        "run_full_dense",
+        f_run(
+            y_full_dense, NULL, pressure_full, trace_full, &k_rec, &c_dense,
+            3, mods, &gain2, NULL, seed2, 2, NULL, 1, 2, 6
+        ),
+        CR_OK
+    );
+    expect_eq_int(
+        "run_full_csc",
+        f_run(
+            y_full_csc, NULL, NULL, NULL, &k_rec, &c_csc,
+            3, mods, &gain2, NULL, seed2, 2, NULL, 1, 2, 6
+        ),
+        CR_OK
+    );
+    for (int i = 0; i < 12; ++i) {
+        expect_near("csc_matches_dense", y_full_csc[i], y_full_dense[i], 1e-12);
+    }
+
+    /* Split at t = 3 using caller-owned state buffer and resume t = 4..6 */
+    double state_buf[32] = {0};
+    double y_part1[6] = {0}, y_part2[6] = {0};
+    expect_eq_int(
+        "run_split_part1",
+        f_run(
+            y_part1, state_buf, NULL, NULL, &k_rec, &c_csc,
+            3, mods, &gain2, NULL, seed2, 2, NULL, 1, 2, 3
+        ),
+        CR_OK
+    );
+    expect_eq_int(
+        "run_split_part2",
+        f_run(
+            y_part2, state_buf, NULL, NULL, &k_rec, &c_csc,
+            3, mods, &gain2, NULL, NULL, 0, state_buf, 4, 2, 3
+        ),
+        CR_OK
+    );
+    for (int i = 0; i < 6; ++i) {
+        expect_near("resume_part1", y_part1[i], y_full_dense[i], 1e-12);
+        expect_near("resume_part2", y_part2[i], y_full_dense[6 + i], 1e-12);
+    }
+
+    /* Allocate stage check: group total forces sum across strata == 25.0 */
+    cr_modifier_t alloc_mod;
+    memset(&alloc_mod, 0, sizeof(alloc_mod));
+    alloc_mod.kind = CR_MOD_ALLOCATE;
+    alloc_mod.n_groups = 1;
+    alloc_mod.group_offsets = grp_off;
+    alloc_mod.group_strata = grp_str;
+    alloc_mod.param1 = cr_param_scalar(25.0);
+    double y_alloc[6] = {0};
+    expect_eq_int(
+        "run_allocate",
+        f_run(
+            y_alloc, NULL, NULL, NULL, &k_rec, &c_dense,
+            1, &alloc_mod, &gain2, NULL, seed2, 2, NULL, 1, 2, 3
+        ),
+        CR_OK
+    );
+    for (int t = 0; t < 3; ++t) {
+        expect_near(
+            "allocate_group_sum",
+            y_alloc[2 * t] + y_alloc[2 * t + 1], 25.0, 1e-12
+        );
+    }
+
+    /* 5. Window sums */
+    const int32_t ends[2] = {3, 6};
+    double w_out[4] = {0};
+    expect_eq_int(
+        "window_sums",
+        f_win(w_out, y_full_dense, NULL, ends, 2, 2, 6),
+        CR_OK
+    );
+    expect_near(
+        "win1_stratum1",
+        w_out[0], y_full_dense[0] + y_full_dense[2] + y_full_dense[4], 1e-12
+    );
+
+    /* 6. Growth rate & exponential history steady growth check */
+    const double g_gains[2] = {1.6, 1.1};
+    double g_rate = 0.0;
+    double g_prof[2] = {0};
+    double g_hist[4] = {0};
+    expect_eq_int(
+        "growth_coupled",
+        f_growth(&g_rate, g_prof, g_hist, gi, 2, K_dense, g_gains, 10.0, 2, 2),
+        CR_OK
+    );
+    expect_near("profile_sums_to_1", g_prof[0] + g_prof[1], 1.0, 1e-12);
+    const double r_const[4] = {1.6, 1.1, 1.6, 1.1};
+    double y_grow[4] = {0};
+    expect_eq_int(
+        "growth_continues",
+        f_simple(y_grow, gi, 2, K_dense, r_const, NULL, g_hist, 2, 2, 2),
+        CR_OK
+    );
+    expect_near("exp_growth_s1", y_grow[2] / y_grow[0], exp(g_rate), 1e-9);
+    expect_near("exp_growth_s2", y_grow[3] / y_grow[1], exp(g_rate), 1e-9);
+
+    if (g_failures == 0) {
+        printf("ok   all C library checks passed\n");
+        return 0;
+    }
+    return 1;
+}

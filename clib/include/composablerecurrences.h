@@ -1,0 +1,269 @@
+#ifndef COMPOSABLERECURRENCES_H
+#define COMPOSABLERECURRENCES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define CR_ABI_VERSION 1
+
+typedef enum {
+    CR_OK = 0,
+    CR_ERR_NULL_PTR = 1,
+    CR_ERR_INVALID_DIM = 2,
+    CR_ERR_INVALID_ARG = 3,
+    CR_ERR_RUNTIME = 4
+} cr_status_t;
+
+/* Parameter shapes: scalar, per-stratum (length S or G), time-varying (T),
+   or column-major strata x time (S x T or G x T). */
+typedef enum {
+    CR_PARAM_SCALAR = 0,
+    CR_PARAM_PER_STRATUM = 1,
+    CR_PARAM_TIME_VARYING = 2,
+    CR_PARAM_STRATA_TIME = 3
+} cr_param_kind_t;
+
+typedef struct {
+    int32_t kind;
+    int32_t _pad;
+    double value;
+    const double *data;
+} cr_param_t;
+
+static inline cr_param_t cr_param_scalar(double v) {
+    cr_param_t p = {CR_PARAM_SCALAR, 0, v, NULL};
+    return p;
+}
+static inline cr_param_t cr_param_per_stratum(const double *d) {
+    cr_param_t p = {CR_PARAM_PER_STRATUM, 0, 0.0, d};
+    return p;
+}
+static inline cr_param_t cr_param_time_varying(const double *d) {
+    cr_param_t p = {CR_PARAM_TIME_VARYING, 0, 0.0, d};
+    return p;
+}
+static inline cr_param_t cr_param_strata_time(const double *d) {
+    cr_param_t p = {CR_PARAM_STRATA_TIME, 0, 0.0, d};
+    return p;
+}
+
+/* Kernel shapes: lag 1 first for Recurrence, lag 0 first for Convolution.
+   When per_stratum == 1, the leading axis has length S. */
+typedef enum {
+    CR_KERNEL_FIXED = 0,
+    CR_KERNEL_TIME_SECONDARY = 1,
+    CR_KERNEL_TIME_PRIMARY = 2
+} cr_kernel_kind_t;
+
+typedef struct {
+    int32_t kind;
+    int32_t n_lags;
+    int32_t n_times;
+    int32_t per_stratum;
+    const double *data;
+} cr_kernel_t;
+
+/* Couplings: identity, diagonal (S), dense column-major (S x S),
+   time-varying dense (S x S x n_times), or 0-based CSC sparse. */
+typedef enum {
+    CR_COUPLING_IDENTITY = 0,
+    CR_COUPLING_DIAGONAL = 1,
+    CR_COUPLING_DENSE = 2,
+    CR_COUPLING_DENSE_TIME = 3,
+    CR_COUPLING_CSC = 4
+} cr_coupling_kind_t;
+
+typedef struct {
+    int32_t kind;
+    int32_t n_times;
+    int32_t nnz;
+    int32_t _pad;
+    const double *data;
+    const int32_t *colptr; /* length S + 1, 0-based offsets */
+    const int32_t *rowind; /* length nnz, 0-based row indices */
+} cr_coupling_t;
+
+/* Depletion and flow forms. */
+typedef enum {
+    CR_FORM_NONE = 0,
+    CR_FORM_HAZARD = 1,
+    CR_FORM_FLOOR = 2,
+    CR_FORM_TRUNCATE = 3,
+    CR_FORM_SHARE = 4
+} cr_form_kind_t;
+
+/* Flow between pools of a Depletion modifier (1-based pool index, 0 = outside). */
+typedef struct {
+    int32_t from_pool;
+    int32_t to_pool;
+    int32_t form; /* CR_FORM_HAZARD, CR_FORM_SHARE, or CR_FORM_TRUNCATE */
+    int32_t _pad;
+    double kappa; /* smoothing parameter for CR_FORM_TRUNCATE (0.0 = hard min) */
+    cr_param_t demand;
+} cr_flow_t;
+
+/* Composable step modifiers run in array order at each recurrence step. */
+typedef enum {
+    CR_MOD_DEPLETION = 0,
+    CR_MOD_REDISTRIBUTE = 1,
+    CR_MOD_ALLOCATE = 2,
+    CR_MOD_SCALE_CLAMP = 3,
+    CR_MOD_RECENT_EXP = 4
+} cr_modifier_kind_t;
+
+typedef struct {
+    int32_t kind;
+    int32_t n_pools;        /* DEPLETION: >= 1 */
+    int32_t draw_form;      /* DEPLETION: cr_form_kind_t */
+    int32_t into_pool;      /* DEPLETION: 0 = draw out, 1..n_pools = fill pool */
+    int32_t queue_overflow; /* DEPLETION: 1 = hold excess in a queue */
+    int32_t n_flows;        /* DEPLETION: number of cr_flow_t entries */
+    int32_t n_groups;       /* ALLOCATE: number of groups; RECENT_EXP: window W */
+    int32_t is_kernel;      /* REDISTRIBUTE: 0 = movement matrix M, 1 = kernel K */
+    double form_param;      /* DEPLETION: alpha (Hazard/Floor) or kappa (Truncate);
+                               SCALE_CLAMP: saturation cap (> 0) or 0 for affine */
+    cr_param_t param1;      /* DEPLETION: pop; REDISTRIBUTE: intensity eps;
+                               ALLOCATE: group totals; SCALE_CLAMP: scale;
+                               RECENT_EXP: feedback coefficient */
+    cr_param_t param2;      /* SCALE_CLAMP: shift */
+    double clamp_lo;        /* SCALE_CLAMP: lower bound (use -INFINITY for none) */
+    double clamp_hi;        /* SCALE_CLAMP: upper bound (use +INFINITY for none) */
+    const double *weights;  /* DEPLETION: optional length n_pools draw weights;
+                               RECENT_EXP: length n_groups lag weights */
+    const double *init_pools; /* DEPLETION: optional S x n_pools initial pools */
+    const double *matrix;   /* REDISTRIBUTE: column-major S x S matrix M or K */
+    const cr_flow_t *flows; /* DEPLETION: array of n_flows flows */
+    const int32_t *group_offsets; /* ALLOCATE: length n_groups + 1, 0-based */
+    const int32_t *group_strata;  /* ALLOCATE: length n_strata_grouped, 0-based */
+} cr_modifier_t;
+
+/* Return the ABI version (CR_ABI_VERSION). */
+int32_t cr_abi_version(void);
+
+/* Compute state and trace buffer sizes for a pipeline recurrence call:
+   - state_len_out receives the flat state vector length (history + modifier states)
+   - trace_rows_out receives the number of rows in trace_out (trace_rows * n_times) */
+int32_t cr_recurrence_sizes(
+    int32_t *state_len_out,
+    int32_t *trace_rows_out,
+    const cr_kernel_t *kernel,
+    int32_t n_modifiers,
+    const cr_modifier_t *modifiers,
+    int32_t n_strata
+);
+
+/* Run a general composable recurrence over `start .. start + n_times - 1`.
+   - `out`: caller buffer of length `n_strata * n_times` (column-major S x T)
+   - Either `history` (S x n_history, or NULL for zeros when state_in is NULL)
+     or `state_in` (length from cr_recurrence_sizes) seeds the run.
+   - `state_out` (optional, may alias `state_in`): receives flat state after run.
+   - `pressure_out` (optional): S x T pre-gain coupled pressure.
+   - `trace_out` (optional): trace_rows x T modifier states. */
+int32_t cr_recurrence_run(
+    double *out,
+    double *state_out,
+    double *pressure_out,
+    double *trace_out,
+    const cr_kernel_t *kernel,
+    const cr_coupling_t *coupling,
+    int32_t n_modifiers,
+    const cr_modifier_t *modifiers,
+    const cr_param_t *gain,
+    const cr_param_t *add,
+    const double *history,
+    int32_t n_history,
+    const double *state_in,
+    int32_t start_time,
+    int32_t n_strata,
+    int32_t n_times
+);
+
+/* Convenience: linear or densely coupled recurrence without modifiers. */
+int32_t cr_recurrence_simple(
+    double *out,
+    const double *gi,
+    int32_t n_lags,
+    const double *coupling_dense, /* NULL for identity, or column-major S x S */
+    const double *r_values,       /* column-major S x T */
+    const double *add_values,     /* NULL, or column-major S x T */
+    const double *history,        /* NULL for zeros, or column-major S x n_history */
+    int32_t n_history,
+    int32_t n_strata,
+    int32_t n_times
+);
+
+/* Convenience: single-pool susceptible depletion recurrence (Hazard, Floor, or
+   Truncate), optionally writing final susceptible pools to `final_pool_out`. */
+int32_t cr_recurrence_depletion(
+    double *out,
+    double *final_pool_out,       /* NULL, or length S */
+    const double *gi,
+    int32_t n_lags,
+    const double *coupling_dense, /* NULL for identity, or column-major S x S */
+    const double *pop,            /* length 1 (if pop_per_stratum == 0) or S */
+    int32_t pop_per_stratum,
+    int32_t draw_form,            /* CR_FORM_HAZARD, CR_FORM_FLOOR, CR_FORM_TRUNCATE */
+    double form_param,            /* 1.0 for standard Hazard/Floor, kappa for Truncate */
+    const double *r_values,       /* column-major S x T */
+    const double *add_values,     /* NULL, or column-major S x T */
+    const double *history,        /* NULL for zeros, or column-major S x n_history */
+    int32_t n_history,
+    int32_t n_strata,
+    int32_t n_times
+);
+
+/* Forward convolution (`transpose == 0`) or transposed forward-reading
+   convolution (`transpose == 1`, where `history` acts as `tail`). */
+int32_t cr_convolve(
+    double *out,
+    const double *input,          /* column-major S x T */
+    const cr_kernel_t *kernel,
+    const cr_param_t *gain,       /* NULL for 1.0 (ignored when transpose == 1) */
+    const double *history,        /* NULL, or column-major S x n_history */
+    int32_t n_history,
+    int32_t start_time,
+    int32_t n_strata,
+    int32_t n_times,
+    int32_t transpose
+);
+
+/* Sum `input` (column-major S x T) over `n_windows` windows along time:
+   - If `firsts == NULL`, `ends` gives 1-based inclusive window end times
+     (`1..ends[0]`, `ends[0]+1..ends[1]`, ...).
+   - Otherwise, window w sums `firsts[w] .. ends[w]` (1-based inclusive).
+   Writes `S x n_windows` into `out`. */
+int32_t cr_window_sums(
+    double *out,
+    const double *input,
+    const int32_t *firsts,
+    const int32_t *ends,
+    int32_t n_windows,
+    int32_t n_strata,
+    int32_t n_times
+);
+
+/* Solve the Euler-Lotka / stratified growth rate and profile (`sum == 1`) of a
+   linear or densely coupled fixed-kernel recurrence, and optionally fill an
+   `S x n_history` exponential seed `history_out` scaled by `seed_scale`. */
+int32_t cr_growth(
+    double *rate_out,             /* length S if coupling_dense == NULL, else 1 */
+    double *profile_out,          /* NULL, or length S when coupling_dense != NULL */
+    double *history_out,          /* NULL, or column-major S x n_history */
+    const double *gi,
+    int32_t n_lags,
+    const double *coupling_dense, /* NULL for independent strata, or S x S */
+    const double *gain_per_stratum, /* length S */
+    double seed_scale,
+    int32_t n_history,
+    int32_t n_strata
+);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* COMPOSABLERECURRENCES_H */
