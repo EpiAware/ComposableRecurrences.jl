@@ -1020,6 +1020,6 @@ end
     )
     sc_arith = @inferred CR._walk_scratch(arith, Float64, (4,), Val(false))
     sc_nonlin = @inferred CR._walk_scratch(nonlin, Float64, (4,), Val(false))
-    @test sc_arith.inner.inner[2].partials === nothing
-    @test sc_nonlin.inner.inner[2].partials isa Array{Tuple{Float64}, 1}
+    @test sc_arith.inner.inner[2].D === nothing
+    @test sc_nonlin.inner.inner[2].D isa Vector{Tuple{Float64}}
 end
