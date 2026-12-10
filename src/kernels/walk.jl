@@ -48,10 +48,10 @@ _hazard_partials(h, ::Type, dims, keep) = nothing
 function _hazard_partials(
         h::Derived, ::Type{Tp}, dims, ::Val{true}
     ) where {Tp}
-    return _hazard_partials(_costly_hazard(h), h, Tp, dims)
+    return _alloc_hazard_partials(_costly_hazard(h), h, Tp, dims)
 end
-_hazard_partials(::Val{false}, h, ::Type, dims) = nothing
-function _hazard_partials(
+_alloc_hazard_partials(::Val{false}, h, ::Type, dims) = nothing
+function _alloc_hazard_partials(
         ::Val{true}, ::Derived{F, A}, ::Type{Tp}, dims
     ) where {F, A, Tp}
     return Array{NTuple{fieldcount(A), Tp}}(undef, dims...)
