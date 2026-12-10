@@ -58,6 +58,12 @@ typedef int32_t (*run_fn)(
     const cr_param_t *, const double *, int32_t, const double *, int32_t,
     int32_t, int32_t
 );
+typedef int32_t (*particles_fn)(
+    double *, double *, double *, double *, const cr_kernel_t *,
+    const cr_coupling_t *, int32_t, const cr_modifier_t *, const cr_param_t *,
+    const cr_param_t *, const double *, int32_t, int32_t, const double *,
+    int32_t, int32_t, int32_t, int32_t
+);
 typedef int32_t (*simple_fn)(
     double *, const double *, int32_t, const double *, const double *,
     const double *, const double *, int32_t, int32_t, int32_t
@@ -94,14 +100,16 @@ int main(int argc, char **argv) {
     abi_fn f_abi = (abi_fn)sym_lib(lib, "cr_abi_version");
     sizes_fn f_sizes = (sizes_fn)sym_lib(lib, "cr_recurrence_sizes");
     run_fn f_run = (run_fn)sym_lib(lib, "cr_recurrence_run");
+    particles_fn f_particles =
+        (particles_fn)sym_lib(lib, "cr_recurrence_step_particles");
     simple_fn f_simple = (simple_fn)sym_lib(lib, "cr_recurrence_simple");
     depl_fn f_depl = (depl_fn)sym_lib(lib, "cr_recurrence_depletion");
     conv_fn f_conv = (conv_fn)sym_lib(lib, "cr_convolve");
     win_fn f_win = (win_fn)sym_lib(lib, "cr_window_sums");
     growth_fn f_growth = (growth_fn)sym_lib(lib, "cr_growth");
 
-    if (!f_abi || !f_sizes || !f_run || !f_simple || !f_depl || !f_conv ||
-        !f_win || !f_growth) {
+    if (!f_abi || !f_sizes || !f_run || !f_particles || !f_simple || !f_depl ||
+        !f_conv || !f_win || !f_growth) {
         fprintf(stderr, "missing one or more C symbols\n");
         return 4;
     }
@@ -481,6 +489,134 @@ int main(int argc, char **argv) {
     );
     expect_near("exp_growth_s1", y_grow[2] / y_grow[0], exp(g_rate), 1e-9);
     expect_near("exp_growth_s2", y_grow[3] / y_grow[1], exp(g_rate), 1e-9);
+
+    /* 7. Batched particle stepping (`cr_recurrence_step_particles`) for SMC:
+       4 particles x 2 strata, heterogeneous per-particle seed histories and
+       per-particle gains, stepped t = 1..3 then resumed in-place t = 4..6
+       with window-relative CR_PARAM_PARTICLE_STRATA_TIME gains. */
+    const int32_t P = 4;
+    double seeds_batch[4 * 4] = {0}; /* S=2 x H=2 x P=4 */
+    double gains_p1[2 * 4] = {0};    /* S=2 x P=4 for t = 1..3 */
+    double gains_p2[2 * 3 * 4] = {0}; /* S=2 x T=3 x P=4 for t = 4..6 */
+    for (int p = 0; p < P; ++p) {
+        double sc = 1.0 + 0.25 * p;
+        for (int i = 0; i < 4; ++i) {
+            seeds_batch[4 * p + i] = seed2[i] * sc;
+        }
+        gains_p1[2 * p + 0] = 1.35 + 0.08 * p;
+        gains_p1[2 * p + 1] = 1.10 + 0.05 * p;
+        for (int t = 0; t < 3; ++t) {
+            gains_p2[6 * p + 2 * t + 0] = 1.20 - 0.1 * t + 0.05 * p;
+            gains_p2[6 * p + 2 * t + 1] = 0.95 - 0.05 * t + 0.04 * p;
+        }
+    }
+    cr_param_t gp1 = cr_param_particle_strata(gains_p1);
+    cr_param_t gp2 = cr_param_particle_strata_time(gains_p2);
+
+    /* Particle param kind passed to single-run cr_recurrence_run -> INVALID_ARG */
+    expect_eq_int(
+        "particle_param_rejected_in_single_run",
+        f_run(
+            y_full_dense, NULL, NULL, NULL, &k_rec, &c_csc,
+            3, mods, &gp1, NULL, seed2, 2, NULL, 1, 2, 3
+        ),
+        CR_ERR_INVALID_ARG
+    );
+
+    double y_b1[6 * 4] = {0}, y_b2[6 * 4] = {0};
+    double pr_b1[6 * 4] = {0}, pr_b2[6 * 4] = {0};
+    double tr_b1[18 * 4] = {0}; /* trace_rows=6 x T=3 x P=4 */
+    double state_mat[10 * 4] = {0}; /* state_len=10 x P=4 */
+
+    expect_eq_int(
+        "particles_step_part1",
+        f_particles(
+            y_b1, state_mat, pr_b1, tr_b1, &k_rec, &c_csc,
+            3, mods, &gp1, NULL, seeds_batch, 2, 1, NULL, 1, 2, 3, P
+        ),
+        CR_OK
+    );
+    /* In-place state_out == state_in resumption at start_time = 4 */
+    expect_eq_int(
+        "particles_step_part2_inplace",
+        f_particles(
+            y_b2, state_mat, pr_b2, NULL, &k_rec, &c_csc,
+            3, mods, &gp2, NULL, NULL, 0, 0, state_mat, 4, 2, 3, P
+        ),
+        CR_OK
+    );
+
+    for (int p = 0; p < P; ++p) {
+        double r_single[12] = {0};
+        for (int t = 0; t < 3; ++t) {
+            r_single[2 * t + 0] = gains_p1[2 * p + 0];
+            r_single[2 * t + 1] = gains_p1[2 * p + 1];
+            r_single[6 + 2 * t + 0] = gains_p2[6 * p + 2 * t + 0];
+            r_single[6 + 2 * t + 1] = gains_p2[6 * p + 2 * t + 1];
+        }
+        cr_param_t g_single = cr_param_strata_time(r_single);
+        double y_ref[12] = {0}, pr_ref[12] = {0};
+        double tr_ref[36] = {0}, st_ref[10] = {0};
+        expect_eq_int(
+            "particle_ref_single",
+            f_run(
+                y_ref, st_ref, pr_ref, tr_ref, &k_rec, &c_csc,
+                3, mods, &g_single, NULL, &seeds_batch[4 * p], 2, NULL, 1, 2, 6
+            ),
+            CR_OK
+        );
+        for (int i = 0; i < 6; ++i) {
+            expect_near("batch_y_part1", y_b1[6 * p + i], y_ref[i], 1e-12);
+            expect_near("batch_y_part2", y_b2[6 * p + i], y_ref[6 + i], 1e-12);
+            expect_near("batch_pr_part1", pr_b1[6 * p + i], pr_ref[i], 1e-12);
+            expect_near("batch_pr_part2", pr_b2[6 * p + i], pr_ref[6 + i], 1e-12);
+        }
+        for (int i = 0; i < 18; ++i) {
+            expect_near("batch_tr_part1", tr_b1[18 * p + i], tr_ref[i], 1e-12);
+        }
+        for (int i = 0; i < 10; ++i) {
+            expect_near("batch_final_state", state_mat[10 * p + i], st_ref[i], 1e-12);
+        }
+    }
+
+    /* Edge cases: S = 1, 0 modifiers, NULL history + history_per_particle = 1,
+       CR_PARAM_PARTICLE_SCALAR gain + add, and invalid n_particles / both seeds */
+    const double p_scalars[3] = {1.1, 1.4, 1.8};
+    const double p_adds[3] = {2.0, 3.0, 5.0};
+    cr_param_t gp_sc = cr_param_particle_scalar(p_scalars);
+    cr_param_t ap_sc = cr_param_particle_scalar(p_adds);
+    double y_1d_b[2 * 3] = {0}, st_1d_b[2 * 3] = {0};
+    expect_eq_int(
+        "particles_bad_P_rejected",
+        f_particles(
+            y_1d_b, NULL, NULL, NULL, &k_rec, NULL,
+            0, NULL, &gp_sc, &ap_sc, NULL, 0, 1, NULL, 1, 1, 2, 0
+        ),
+        CR_ERR_INVALID_DIM
+    );
+    expect_eq_int(
+        "particles_both_seeds_rejected",
+        f_particles(
+            y_1d_b, NULL, NULL, NULL, &k_rec, NULL,
+            0, NULL, &gp_sc, NULL, h1, 2, 0, st_1d_b, 1, 1, 2, 3
+        ),
+        CR_ERR_INVALID_ARG
+    );
+    expect_eq_int(
+        "particles_null_hist_hpp1_1d",
+        f_particles(
+            y_1d_b, st_1d_b, NULL, tr_b1, &k_rec, NULL,
+            0, NULL, &gp_sc, &ap_sc, NULL, 0, 1, NULL, 1, 1, 2, 3
+        ),
+        CR_OK
+    );
+    for (int p = 0; p < 3; ++p) {
+        /* Step 1: 0 pressure + p_adds[p]; Step 2: p_scalars[p]*0.6*y1 + p_adds[p] */
+        double y1_w = p_adds[p];
+        double y2_w = p_scalars[p] * 0.6 * y1_w + p_adds[p];
+        expect_near("p1d_step1", y_1d_b[2 * p + 0], y1_w, 1e-12);
+        expect_near("p1d_step2", y_1d_b[2 * p + 1], y2_w, 1e-12);
+    }
 
     if (g_failures == 0) {
         printf("ok   all C library checks passed\n");

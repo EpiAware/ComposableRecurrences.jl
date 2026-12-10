@@ -152,6 +152,7 @@ Every function takes caller-allocated buffers and returns a `cr_status_t` status
 | `cr_recurrence_simple` | 1D or `S × T` linear or densely coupled recurrence |
 | `cr_recurrence_depletion` | Single-pool susceptible depletion (`Hazard`, `Floor` or `Truncate`) with optional final pool output |
 | `cr_recurrence_sizes`, `cr_recurrence_run` | General composable recurrence with fixed or time-varying kernels, dense/diagonal/0-based CSC sparse couplings, a runtime array of modifiers, flat `double*` state resumption, pressure and traces |
+| `cr_recurrence_step_particles` | Batched multi-particle step across `P` state columns and per-particle gains or additions, constructing the operator once for particle filters and ensemble rollouts |
 | `cr_convolve` | Forward or transposed (`c'`) 1D and stratified convolutions |
 | `cr_window_sums` | Aggregation over consecutive or arbitrary `[first, end]` time windows |
 | `cr_growth` | Euler–Lotka and stratified growth rate, profile and exponential seed history |

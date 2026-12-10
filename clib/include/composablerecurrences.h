@@ -18,14 +18,23 @@ typedef enum {
     CR_ERR_RUNTIME = 4
 } cr_status_t;
 
-/* Parameter shapes: scalar, per-stratum (length S or G), time-varying
-   (length >= start_time + n_times - 1, indexed by 1-based absolute time), or
-   column-major strata x time (S x T_abs or G x T_abs, T_abs >= start_time + n_times - 1). */
+/* Parameter shapes:
+   - CR_PARAM_SCALAR..CR_PARAM_STRATA_TIME apply to all entrypoints (time-varying
+     shapes index 1-based absolute time and require >= start_time + n_times - 1
+     time columns).
+   - CR_PARAM_PARTICLE_* apply to `gain` and `add` in
+     `cr_recurrence_step_particles`: `PARTICLE_SCALAR` has length `n_particles`,
+     `PARTICLE_STRATA` is column-major `S x n_particles`, and
+     `PARTICLE_STRATA_TIME` is column-major `S x n_times x n_particles` indexed by
+     1-based step within the current `n_times` window. */
 typedef enum {
     CR_PARAM_SCALAR = 0,
     CR_PARAM_PER_STRATUM = 1,
     CR_PARAM_TIME_VARYING = 2,
-    CR_PARAM_STRATA_TIME = 3
+    CR_PARAM_STRATA_TIME = 3,
+    CR_PARAM_PARTICLE_SCALAR = 4,
+    CR_PARAM_PARTICLE_STRATA = 5,
+    CR_PARAM_PARTICLE_STRATA_TIME = 6
 } cr_param_kind_t;
 
 typedef struct {
@@ -49,6 +58,18 @@ static inline cr_param_t cr_param_time_varying(const double *d) {
 }
 static inline cr_param_t cr_param_strata_time(const double *d) {
     cr_param_t p = {CR_PARAM_STRATA_TIME, 0, 0.0, d};
+    return p;
+}
+static inline cr_param_t cr_param_particle_scalar(const double *d) {
+    cr_param_t p = {CR_PARAM_PARTICLE_SCALAR, 0, 0.0, d};
+    return p;
+}
+static inline cr_param_t cr_param_particle_strata(const double *d) {
+    cr_param_t p = {CR_PARAM_PARTICLE_STRATA, 0, 0.0, d};
+    return p;
+}
+static inline cr_param_t cr_param_particle_strata_time(const double *d) {
+    cr_param_t p = {CR_PARAM_PARTICLE_STRATA_TIME, 0, 0.0, d};
     return p;
 }
 
@@ -187,6 +208,41 @@ int32_t cr_recurrence_run(
     int32_t start_time,
     int32_t n_strata,
     int32_t n_times
+);
+
+/* Advance `n_particles` independent particle trajectories over
+   `start_time .. start_time + n_times - 1` through a shared kernel, coupling,
+   and modifier pipeline, constructing the operator once for the entire batch:
+   - `out`: caller buffer of length `S * n_times * n_particles`
+     (column-major `S x n_times x n_particles`)
+   - `state_out` (optional, may alias `state_in`): `state_len x n_particles`
+   - `pressure_out` (optional): `S x n_times x n_particles` pre-gain pressure
+   - `trace_out` (optional): `trace_rows x n_times x n_particles` modifier traces
+   - `gain`, `add` (optional): any `cr_param_kind_t`, including
+     `CR_PARAM_PARTICLE_*` per-particle shapes.
+   - Either `state_in` (`state_len x n_particles`) or `history` (`NULL` for
+     zeros, `S x n_history` when `history_per_particle == 0`, or
+     `S x n_history x n_particles` when `history_per_particle != 0`) seeds each
+     particle. */
+int32_t cr_recurrence_step_particles(
+    double *out,
+    double *state_out,
+    double *pressure_out,
+    double *trace_out,
+    const cr_kernel_t *kernel,
+    const cr_coupling_t *coupling,
+    int32_t n_modifiers,
+    const cr_modifier_t *modifiers,
+    const cr_param_t *gain,
+    const cr_param_t *add,
+    const double *history,
+    int32_t n_history,
+    int32_t history_per_particle,
+    const double *state_in,
+    int32_t start_time,
+    int32_t n_strata,
+    int32_t n_times,
+    int32_t n_particles
 );
 
 /* Convenience: linear or densely coupled recurrence without modifiers. */

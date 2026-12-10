@@ -4,10 +4,10 @@
 module ComposableRecurrencesCLib
 
 using ComposableRecurrences
-using ComposableRecurrences: AbstractParameter, Depletion, Floor, Hazard, Init,
-    Pressure, Primary, Resume, Secondary, State, Step, Trace, Truncate,
-    exponential_history, forward!, growth, nstate, ntrace, param, step,
-    window_sums
+using ComposableRecurrences: AbstractParameter, Depletion, Derived, Floor,
+    Hazard, Init, NoAdjoint, Pressure, Primary, Resume, Secondary, State, Step,
+    Trace, Truncate, exponential_history, forward!, growth, nstate, ntrace,
+    param, step, window_sums
 using LinearAlgebra: I, mul!
 
 const CR = ComposableRecurrences
@@ -23,6 +23,9 @@ const CR_PARAM_SCALAR = Int32(0)
 const CR_PARAM_PER_STRATUM = Int32(1)
 const CR_PARAM_TIME_VARYING = Int32(2)
 const CR_PARAM_STRATA_TIME = Int32(3)
+const CR_PARAM_PARTICLE_SCALAR = Int32(4)
+const CR_PARAM_PARTICLE_STRATA = Int32(5)
+const CR_PARAM_PARTICLE_STRATA_TIME = Int32(6)
 
 const CR_KERNEL_FIXED = Int32(0)
 const CR_KERNEL_TIME_SECONDARY = Int32(1)
@@ -152,6 +155,93 @@ function _build_param(
         return CR_OK, _ParamVal(CR_PARAM_STRATA_TIME, 0.0, _EMPTY_VEC, m)
     end
     return CR_ERR_INVALID_ARG, _NULL_PARAM
+end
+
+mutable struct _BatchParam <: AbstractParameter
+    const kind::Int32
+    const value::Float64
+    p::Int
+    const start_t::Int
+    const vec::Vector{Float64}
+    const mat::Matrix{Float64}
+    const arr3::Array{Float64, 3}
+end
+Base.show(io::IO, ::_BatchParam) = print(io, "_BatchParam()")
+CR.param_eltype(::_BatchParam) = Float64
+
+@inline function CR.param(bp::_BatchParam, k, t)
+    bp.kind == CR_PARAM_SCALAR && return bp.value
+    bp.kind == CR_PARAM_PER_STRATUM && return @inbounds bp.vec[k]
+    bp.kind == CR_PARAM_TIME_VARYING && return @inbounds bp.vec[t]
+    bp.kind == CR_PARAM_STRATA_TIME && return @inbounds bp.mat[k, t]
+    bp.kind == CR_PARAM_PARTICLE_SCALAR && return @inbounds bp.vec[bp.p]
+    bp.kind == CR_PARAM_PARTICLE_STRATA && return @inbounds bp.mat[k, bp.p]
+    return @inbounds bp.arr3[k, t - bp.start_t + 1, bp.p]
+end
+
+function _null_batch_param(val::Float64 = 0.0, start_t::Int = 1)
+    return _BatchParam(
+        CR_PARAM_SCALAR, val, 1, start_t, _EMPTY_VEC, _EMPTY_MAT, _EMPTY_ARR3
+    )
+end
+
+function _build_batch_param(
+        d::CParamDesc, S::Int, T::Int, P::Int, start_t::Int, stop_t::Int
+    )::Tuple{Int32, _BatchParam}
+    if d.kind == CR_PARAM_SCALAR
+        return CR_OK, _null_batch_param(d.value, start_t)
+    elseif d.kind == CR_PARAM_PER_STRATUM
+        d.data == C_NULL && return CR_ERR_NULL_PTR, _null_batch_param()
+        v = unsafe_wrap(Array, d.data, S)
+        bp = _BatchParam(
+            d.kind, 0.0, 1, start_t, v, _EMPTY_MAT, _EMPTY_ARR3
+        )
+        return CR_OK, bp
+    elseif d.kind == CR_PARAM_TIME_VARYING
+        d.data == C_NULL && return CR_ERR_NULL_PTR, _null_batch_param()
+        v = unsafe_wrap(Array, d.data, stop_t)
+        bp = _BatchParam(
+            d.kind, 0.0, 1, start_t, v, _EMPTY_MAT, _EMPTY_ARR3
+        )
+        return CR_OK, bp
+    elseif d.kind == CR_PARAM_STRATA_TIME
+        d.data == C_NULL && return CR_ERR_NULL_PTR, _null_batch_param()
+        m = unsafe_wrap(Array, d.data, (S, stop_t))
+        bp = _BatchParam(
+            d.kind, 0.0, 1, start_t, _EMPTY_VEC, m, _EMPTY_ARR3
+        )
+        return CR_OK, bp
+    elseif d.kind == CR_PARAM_PARTICLE_SCALAR
+        d.data == C_NULL && return CR_ERR_NULL_PTR, _null_batch_param()
+        v = unsafe_wrap(Array, d.data, P)
+        bp = _BatchParam(
+            d.kind, 0.0, 1, start_t, v, _EMPTY_MAT, _EMPTY_ARR3
+        )
+        return CR_OK, bp
+    elseif d.kind == CR_PARAM_PARTICLE_STRATA
+        d.data == C_NULL && return CR_ERR_NULL_PTR, _null_batch_param()
+        m = unsafe_wrap(Array, d.data, (S, P))
+        bp = _BatchParam(
+            d.kind, 0.0, 1, start_t, _EMPTY_VEC, m, _EMPTY_ARR3
+        )
+        return CR_OK, bp
+    elseif d.kind == CR_PARAM_PARTICLE_STRATA_TIME
+        d.data == C_NULL && return CR_ERR_NULL_PTR, _null_batch_param()
+        a = unsafe_wrap(Array, d.data, (S, T, P))
+        bp = _BatchParam(
+            d.kind, 0.0, 1, start_t, _EMPTY_VEC, _EMPTY_MAT, a
+        )
+        return CR_OK, bp
+    end
+    return CR_ERR_INVALID_ARG, _null_batch_param()
+end
+
+@inline function _write_flat_state!(dest::AbstractVector{Float64}, state::State)
+    h = state.history
+    n = length(h)
+    copyto!(dest, 1, CR._stratum_major(h), 1, n)
+    CR._flatten_states!(dest, n, state.states...)
+    return nothing
 end
 
 # == Concrete runtime coupling ==
@@ -805,11 +895,10 @@ function _exec_pipeline(
         out::Matrix{Float64}, state_out_ptr::Ptr{Float64},
         pressure_out_ptr::Ptr{Float64}, trace_out_ptr::Ptr{Float64}
     )::Int32
-    r = Recurrence(kernel; coupling, modifiers = (pipe = pipe,))
+    r = NoAdjoint(Recurrence(kernel; coupling, modifiers = (pipe = pipe,)))
     stop_t = start_t + T - 1
-    gain_mat = [
-        t < start_t ? 0.0 : param(gain_p, k, t) for k in 1:S, t in 1:stop_t
-    ]
+    gain_arg = Derived(identity, gain_p)
+    add_arg = Derived(identity, add_p)
 
     if state_in_ptr != C_NULL
         dummy_h = zeros(Float64, S, 0)
@@ -818,20 +907,17 @@ function _exec_pipeline(
             stop = start_t - 1, record = Resume()
         )
         slen = length(tmpl.state)
-        state_vec = copy(unsafe_wrap(Array, state_in_ptr, slen))
-        st0 = State(tmpl.state, state_vec; t = start_t)
+        st0 = State(
+            tmpl.state, unsafe_wrap(Array, state_in_ptr, slen); t = start_t
+        )
         if has_add
-            add_mat = [
-                t < start_t ? 0.0 : param(add_p, k, t)
-                    for k in 1:S, t in 1:stop_t
-            ]
             res = r(
-                gain_mat; state = st0, add = add_mat, stop = stop_t,
+                gain_arg; state = st0, add = add_arg, stop = stop_t,
                 record = (Resume(), Pressure(), Trace())
             )
         else
             res = r(
-                gain_mat; state = st0, stop = stop_t,
+                gain_arg; state = st0, stop = stop_t,
                 record = (Resume(), Pressure(), Trace())
             )
         end
@@ -840,17 +926,13 @@ function _exec_pipeline(
             zeros(Float64, S, 0) :
             unsafe_wrap(Array, history_ptr, (S, n_history))
         if has_add
-            add_mat = [
-                t < start_t ? 0.0 : param(add_p, k, t)
-                    for k in 1:S, t in 1:stop_t
-            ]
             res = r(
-                gain_mat; history = h_mat, add = add_mat, start = start_t,
+                gain_arg; history = h_mat, add = add_arg, start = start_t,
                 stop = stop_t, record = (Resume(), Pressure(), Trace())
             )
         else
             res = r(
-                gain_mat; history = h_mat, start = start_t,
+                gain_arg; history = h_mat, start = start_t,
                 stop = stop_t, record = (Resume(), Pressure(), Trace())
             )
         end
@@ -858,8 +940,9 @@ function _exec_pipeline(
 
     copyto!(out, res.y)
     if state_out_ptr != C_NULL
-        flat = vec(res.state)
-        copyto!(unsafe_wrap(Array, state_out_ptr, length(flat)), flat)
+        _write_flat_state!(
+            unsafe_wrap(Array, state_out_ptr, length(res.state)), res.state
+        )
     end
     if pressure_out_ptr != C_NULL
         copyto!(unsafe_wrap(Array, pressure_out_ptr, (S, T)), res.pressure)
@@ -869,6 +952,147 @@ function _exec_pipeline(
             unsafe_wrap(Array, trace_out_ptr, (pipe.total_state, T)),
             res.trace.pipe
         )
+    end
+    return CR_OK
+end
+
+function _exec_particles(
+        kernel, coupling::_CouplingVal, pipe::_PipelineMod,
+        gain_bp::_BatchParam, has_add::Bool, add_bp::_BatchParam,
+        history_ptr::Ptr{Float64}, n_history::Int, hist_per_particle::Bool,
+        state_in_ptr::Ptr{Float64}, start_t::Int, S::Int, T::Int, P::Int,
+        out::Array{Float64, 3}, state_out_ptr::Ptr{Float64},
+        pressure_out_ptr::Ptr{Float64}, trace_out_ptr::Ptr{Float64}
+    )::Int32
+    r = NoAdjoint(Recurrence(kernel; coupling, modifiers = (pipe = pipe,)))
+    stop_t = start_t + T - 1
+    gain_arg = Derived(identity, gain_bp)
+    add_arg = Derived(identity, add_bp)
+    dummy_h = zeros(Float64, S, 0)
+    tmpl = r(
+        1.0; history = dummy_h, start = start_t,
+        stop = start_t - 1, record = Resume()
+    )
+    slen = length(tmpl.state)
+    want_state = state_out_ptr != C_NULL
+    want_press = pressure_out_ptr != C_NULL
+    want_trace = trace_out_ptr != C_NULL &&
+        pipe.total_state > 0 && !isempty(pipe.stages)
+
+    state_in_mat = state_in_ptr != C_NULL ?
+        unsafe_wrap(Array, state_in_ptr, (slen, P)) : _EMPTY_MAT
+    state_out_mat = want_state ?
+        unsafe_wrap(Array, state_out_ptr, (slen, P)) : _EMPTY_MAT
+    press_out = want_press ?
+        unsafe_wrap(Array, pressure_out_ptr, (S, T, P)) : _EMPTY_ARR3
+    tr_out = want_trace ?
+        unsafe_wrap(Array, trace_out_ptr, (pipe.total_state, T, P)) :
+        _EMPTY_ARR3
+    use_hist = state_in_ptr == C_NULL && history_ptr != C_NULL
+    h_arr3 = if !use_hist
+        zeros(Float64, S, 0, 1)
+    elseif hist_per_particle
+        unsafe_wrap(Array, history_ptr, (S, n_history, P))
+    else
+        unsafe_wrap(Array, history_ptr, (S, n_history, 1))
+    end
+
+    for p in 1:P
+        gain_bp.p = p
+        add_bp.p = p
+        if state_in_ptr != C_NULL
+            st0 = State(tmpl.state, view(state_in_mat, :, p); t = start_t)
+            if want_trace
+                res_t = has_add ?
+                    r(
+                        gain_arg; state = st0, add = add_arg, stop = stop_t,
+                        record = (Resume(), Pressure(), Trace())
+                    ) :
+                    r(
+                        gain_arg; state = st0, stop = stop_t,
+                        record = (Resume(), Pressure(), Trace())
+                    )
+                copyto!(view(out, :, :, p), res_t.y)
+                want_state &&
+                    _write_flat_state!(view(state_out_mat, :, p), res_t.state)
+                want_press && copyto!(view(press_out, :, :, p), res_t.pressure)
+                copyto!(view(tr_out, :, :, p), res_t.trace.pipe)
+            elseif want_press
+                res_n = has_add ?
+                    r(
+                        gain_arg; state = st0, add = add_arg, stop = stop_t,
+                        record = (Resume(), Pressure())
+                    ) :
+                    r(
+                        gain_arg; state = st0, stop = stop_t,
+                        record = (Resume(), Pressure())
+                    )
+                copyto!(view(out, :, :, p), res_n.y)
+                want_state &&
+                    _write_flat_state!(view(state_out_mat, :, p), res_n.state)
+                copyto!(view(press_out, :, :, p), res_n.pressure)
+            else
+                res_s = has_add ?
+                    r(
+                        gain_arg; state = st0, add = add_arg, stop = stop_t,
+                        record = Resume()
+                    ) :
+                    r(
+                        gain_arg; state = st0, stop = stop_t,
+                        record = Resume()
+                    )
+                copyto!(view(out, :, :, p), res_s.y)
+                want_state &&
+                    _write_flat_state!(view(state_out_mat, :, p), res_s.state)
+            end
+        else
+            h_p = view(h_arr3, :, :, (use_hist && hist_per_particle) ? p : 1)
+            if want_trace
+                res_ht = has_add ?
+                    r(
+                        gain_arg; history = h_p, add = add_arg,
+                        start = start_t, stop = stop_t,
+                        record = (Resume(), Pressure(), Trace())
+                    ) :
+                    r(
+                        gain_arg; history = h_p, start = start_t,
+                        stop = stop_t, record = (Resume(), Pressure(), Trace())
+                    )
+                copyto!(view(out, :, :, p), res_ht.y)
+                want_state &&
+                    _write_flat_state!(view(state_out_mat, :, p), res_ht.state)
+                want_press && copyto!(view(press_out, :, :, p), res_ht.pressure)
+                copyto!(view(tr_out, :, :, p), res_ht.trace.pipe)
+            elseif want_press
+                res_hn = has_add ?
+                    r(
+                        gain_arg; history = h_p, add = add_arg,
+                        start = start_t, stop = stop_t,
+                        record = (Resume(), Pressure())
+                    ) :
+                    r(
+                        gain_arg; history = h_p, start = start_t,
+                        stop = stop_t, record = (Resume(), Pressure())
+                    )
+                copyto!(view(out, :, :, p), res_hn.y)
+                want_state &&
+                    _write_flat_state!(view(state_out_mat, :, p), res_hn.state)
+                copyto!(view(press_out, :, :, p), res_hn.pressure)
+            else
+                res_hs = has_add ?
+                    r(
+                        gain_arg; history = h_p, add = add_arg,
+                        start = start_t, stop = stop_t, record = Resume()
+                    ) :
+                    r(
+                        gain_arg; history = h_p, start = start_t,
+                        stop = stop_t, record = Resume()
+                    )
+                copyto!(view(out, :, :, p), res_hs.y)
+                want_state &&
+                    _write_flat_state!(view(state_out_mat, :, p), res_hs.state)
+            end
+        end
     end
     return CR_OK
 end
@@ -1033,6 +1257,145 @@ Base.@ccallable function cr_recurrence_run(
                 return _exec_pipeline(
                     k, coup, pipe, gain_p, has_add, add_p, history_ptr, nh,
                     state_in_ptr, start_t, S, T, out, state_out_ptr,
+                    pressure_out_ptr, trace_out_ptr
+                )
+            end
+        end
+        return CR_ERR_INVALID_ARG
+    catch
+        return CR_ERR_RUNTIME
+    end
+end
+
+Base.@ccallable function cr_recurrence_step_particles(
+        out_ptr::Ptr{Float64},
+        state_out_ptr::Ptr{Float64},
+        pressure_out_ptr::Ptr{Float64},
+        trace_out_ptr::Ptr{Float64},
+        kernel_ptr::Ptr{CKernelDesc},
+        coupling_ptr::Ptr{CCouplingDesc},
+        n_modifiers::Int32,
+        modifiers_ptr::Ptr{CModifierDesc},
+        gain_ptr::Ptr{CParamDesc},
+        add_ptr::Ptr{CParamDesc},
+        history_ptr::Ptr{Float64},
+        n_history::Int32,
+        history_per_particle::Int32,
+        state_in_ptr::Ptr{Float64},
+        start_time::Int32,
+        n_strata::Int32,
+        n_times::Int32,
+        n_particles::Int32
+    )::Int32
+    (out_ptr == C_NULL || kernel_ptr == C_NULL) && return CR_ERR_NULL_PTR
+    S, T = Int(n_strata), Int(n_times)
+    start_t, P = Int(start_time), Int(n_particles)
+    nh = Int(n_history)
+    (S < 1 || T < 1 || start_t < 1 || P < 1 || nh < 0) &&
+        return CR_ERR_INVALID_DIM
+    (history_ptr != C_NULL && nh < 1) && return CR_ERR_INVALID_DIM
+    (history_ptr == C_NULL && nh != 0) && return CR_ERR_INVALID_DIM
+    (state_in_ptr != C_NULL && history_ptr != C_NULL) &&
+        return CR_ERR_INVALID_ARG
+    stop_t = start_t + T - 1
+
+    try
+        kd = unsafe_load(kernel_ptr)
+        L = Int(kd.n_lags)
+        L < 1 && return CR_ERR_INVALID_DIM
+        kd.data == C_NULL && return CR_ERR_NULL_PTR
+        (
+            kd.kind == CR_KERNEL_TIME_PRIMARY && state_in_ptr == C_NULL &&
+                nh > 0 && start_t <= nh
+        ) &&
+            return CR_ERR_INVALID_ARG
+
+        rc_c, coup = _build_coupling(coupling_ptr, S, stop_t)
+        rc_c != CR_OK && return rc_c
+        rc_p, pipe = _build_pipeline(
+            Int(n_modifiers), modifiers_ptr, S, stop_t, start_t
+        )
+        rc_p != CR_OK && return rc_p
+
+        if gain_ptr == C_NULL
+            gain_bp = _null_batch_param(1.0, start_t)
+        else
+            rc_g, gain_bp = _build_batch_param(
+                unsafe_load(gain_ptr), S, T, P, start_t, stop_t
+            )
+            rc_g != CR_OK && return rc_g
+        end
+
+        has_add = add_ptr != C_NULL
+        if has_add
+            rc_a, add_bp = _build_batch_param(
+                unsafe_load(add_ptr), S, T, P, start_t, stop_t
+            )
+            rc_a != CR_OK && return rc_a
+        else
+            add_bp = _null_batch_param(0.0, start_t)
+        end
+
+        out = unsafe_wrap(Array, out_ptr, (S, T, P))
+        ps = kd.per_stratum != 0
+        hpp = history_ptr != C_NULL && history_per_particle != 0
+
+        if kd.kind == CR_KERNEL_FIXED
+            if !ps
+                k = unsafe_wrap(Array, kd.data, L)
+                return _exec_particles(
+                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
+                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
+                    pressure_out_ptr, trace_out_ptr
+                )
+            else
+                k = PerStratum(unsafe_wrap(Array, kd.data, (S, L)))
+                return _exec_particles(
+                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
+                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
+                    pressure_out_ptr, trace_out_ptr
+                )
+            end
+        elseif kd.kind == CR_KERNEL_TIME_SECONDARY
+            nt = Int(kd.n_times)
+            nt < stop_t && return CR_ERR_INVALID_DIM
+            if !ps
+                raw_k = unsafe_wrap(Array, kd.data, (L, nt))
+                k = TimeVarying(raw_k, Secondary())
+                return _exec_particles(
+                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
+                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
+                    pressure_out_ptr, trace_out_ptr
+                )
+            else
+                k = TimeVarying(
+                    PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
+                    Secondary()
+                )
+                return _exec_particles(
+                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
+                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
+                    pressure_out_ptr, trace_out_ptr
+                )
+            end
+        elseif kd.kind == CR_KERNEL_TIME_PRIMARY
+            nt = Int(kd.n_times)
+            nt < stop_t && return CR_ERR_INVALID_DIM
+            if !ps
+                k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary())
+                return _exec_particles(
+                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
+                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
+                    pressure_out_ptr, trace_out_ptr
+                )
+            else
+                k = TimeVarying(
+                    PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
+                    Primary()
+                )
+                return _exec_particles(
+                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
+                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
                     pressure_out_ptr, trace_out_ptr
                 )
             end
