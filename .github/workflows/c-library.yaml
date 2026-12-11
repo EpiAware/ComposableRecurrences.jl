@@ -43,24 +43,28 @@ jobs:
             lib_rel: lib/libcomposablerecurrences.so
             cc_libs: -ldl -lm
             archive_ext: tar.gz
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
           - target: linux-aarch64
             runner: ubuntu-24.04-arm
             cc: cc
             lib_rel: lib/libcomposablerecurrences.so
             cc_libs: -ldl -lm
             archive_ext: tar.gz
+            cpu_target: "generic;cortex-a57;neoverse-n1,base(1)"
           - target: macos-aarch64
             runner: macos-latest
             cc: cc
             lib_rel: lib/libcomposablerecurrences.dylib
             cc_libs: -lm
             archive_ext: tar.gz
+            cpu_target: "generic;apple-m1,clone_all"
           - target: windows-x86_64
             runner: windows-latest
             cc: gcc
             lib_rel: bin/libcomposablerecurrences.dll
             cc_libs: ""
             archive_ext: zip
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -77,6 +81,8 @@ jobs:
         run: julia --project=clib -e 'using Pkg; Pkg.instantiate()'
       - name: Build trimmed shared library bundle
         shell: bash
+        env:
+          JULIA_CPU_TARGET: ${{ matrix.cpu_target }}
         run: |
           STAGE_DIR="$RUNNER_TEMP/clib-stage"
           BUNDLE_DIR="$RUNNER_TEMP/libcomposablerecurrences-${{ matrix.target }}"
