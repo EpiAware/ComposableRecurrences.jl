@@ -12,7 +12,7 @@ using LinearAlgebra: I, mul!
 
 const CR = ComposableRecurrences
 
-const CR_ABI_VERSION = Int32(1)
+const CR_ABI_VERSION = Int32(2)
 const CR_OK = Int32(0)
 const CR_ERR_NULL_PTR = Int32(1)
 const CR_ERR_INVALID_DIM = Int32(2)
@@ -1978,5 +1978,7 @@ Base.@ccallable function cr_growth(
         return CR_ERR_RUNTIME
     end
 end
+
+include("smc.jl")
 
 end

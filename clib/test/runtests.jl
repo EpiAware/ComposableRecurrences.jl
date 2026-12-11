@@ -87,9 +87,10 @@ end
         m1 = Float64[0.4 0.6; 0.8 0.2] # 2 x 2 col-major
         m2 = Float64[0.5 0.5; 0.25 0.75] # 2 x 2 col-major
         packed2 = vcat(vec(m1), vec(m2))
+        lens2 = Int32[2, 2]
         out2 = zeros(Float64, 2, 3)
-        rc2 = CLib.cr_compose_delays(
-            pointer(out2), pointer(packed2), Int32[2, 2], Int32(2), Int32(2)
+        rc2 = GC.@preserve out2 packed2 lens2 CLib.cr_compose_delays(
+            pointer(out2), pointer(packed2), pointer(lens2), Int32(2), Int32(2)
         )
         @test rc2 == CLib.CR_OK
         @test out2[1, :] ≈ [0.2, 0.5, 0.3] atol = 1e-12

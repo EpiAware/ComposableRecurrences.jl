@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define CR_ABI_VERSION 1
+#define CR_ABI_VERSION 2
 
 typedef enum {
     CR_OK = 0,
@@ -379,6 +379,130 @@ int32_t cr_growth(
     double seed_scale,
     int32_t n_history,
     int32_t n_strata
+);
+
+/* == Sequential Monte Carlo (SMC / SMC2) Negative Binomial Engine == */
+
+typedef enum {
+    CR_PROPOSAL_RW_COV = 0,
+    CR_PROPOSAL_INDEPENDENT = 1,
+    CR_PROPOSAL_RW_DIAG = 2
+} cr_smc_proposal_t;
+
+typedef struct {
+    const cr_kernel_t *gi_kernel;
+    const cr_coupling_t *coupling;
+    int32_t n_modifiers;
+    int32_t state_len;
+    const cr_modifier_t *modifiers;
+
+    int32_t n_strata;          /* S >= 1 */
+    int32_t n_times;           /* T >= 1 */
+    int32_t n_particles;       /* P >= 1 */
+    int32_t n_pre_delay;       /* L_pre >= 0 (0 = none; >= 1 = pre_delay_w S x L_pre) */
+    int32_t n_delay;           /* L_d >= 1 */
+    int32_t n_trunc;           /* L_trunc >= 0 (0 = none; >= 1 = trunc_w) */
+    int32_t start_time;        /* 1-based absolute start step */
+    int32_t n_init_hist;       /* >= 0 */
+    int32_t n_delay_tail;      /* >= 0 */
+    int32_t obs_mode;          /* 0 = cases (S x T), 1 = triangle (S x L_d x (tail + T)) */
+    int32_t ar_order;          /* p >= 1 */
+    int32_t dow_len;           /* W == 0 (none) or >= 2 */
+    int32_t start_dow;         /* 0-based initial report-day index in [0, W - 1] */
+    int32_t n_nowcast;         /* 0 to skip, > 0 for predictive nowcast draws */
+
+    uint64_t seed;
+    double sigma_global;
+    double sigma_local;
+    const double *phi;         /* length ar_order */
+    double dispersion;         /* strictly > 0.0 (Negative Binomial size) */
+    double init_sd;
+    double ess_thresh;         /* in (0, 1] */
+
+    const double *obs_cases;   /* S x T when obs_mode == 0 (NaN = missing/forecast) */
+    const double *obs_tri;     /* S x L_d x (n_delay_tail + T) when obs_mode == 1 */
+    const double *pre_delay_w; /* NULL or S x n_pre_delay */
+    const double *delay_w;     /* S x n_delay */
+    const double *trunc_w;     /* NULL or length n_trunc (obs_mode == 0 only) */
+    const double *dow_w;       /* NULL or length dow_len (normalised to mean 1) */
+    const double *rho;         /* length S */
+    const double *imports;     /* NULL or S x (start_time + T - 1) */
+    const double *init_hist;   /* NULL or S x n_init_hist */
+    const double *init_state;  /* NULL or state_len x P */
+    const double *init_lrt;    /* NULL or S x ar_order x P */
+    const double *init_dtail;  /* NULL or S x n_delay_tail x P */
+    const double *mu_log_r;    /* length S */
+} cr_smc_spec_t;
+
+typedef struct {
+    double log_lik;
+    int32_t keep_tail;         /* populated by cr_smc_run / cr_smc2_run */
+    int32_t _pad;
+    double *ess;               /* length T (optional NULL) */
+    double *rt_draws;          /* S x T x P */
+    double *inf_draws;         /* S x T x P */
+    double *rep_draws;         /* S x T x P */
+    double *nowcast_draws;     /* S x T x min(n_nowcast, P) when n_nowcast > 0 */
+    double *final_state;       /* state_len x P (optional NULL if state_len == 0) */
+    double *final_log_rt;      /* S x ar_order x P */
+    double *final_delay_tail;  /* S x keep_tail x P (optional NULL) */
+} cr_smc_out_t;
+
+typedef struct {
+    cr_smc_spec_t base;        /* base.n_particles = initial inner particles P_init */
+    int32_t max_particles;     /* >= base.n_particles */
+    int32_t n_param_particles; /* M >= 4 */
+    int32_t n_rejuvenate;      /* >= 0 */
+    int32_t proposal_mode;     /* cr_smc_proposal_t */
+    int32_t estimate_dow;      /* 0 = fixed base.dow_w, 1 = infer length base.dow_len DOW */
+    int32_t _pad;
+    double min_accept_rate;
+    double proposal_scale;     /* <= 0 => default 2.38 / sqrt(d_free) for RW_COV, 1.0 for INDEP */
+    double dow_prior_sd;       /* > 0 when estimate_dow != 0 */
+    const double *prior_lower; /* length 3 + ar_order */
+    const double *prior_upper; /* length 3 + ar_order */
+    const double *proposal_sd; /* NULL or length 3 + ar_order (for CR_PROPOSAL_RW_DIAG) */
+    const double *theta_init;  /* (3 + ar_order) x M */
+    const double *dow_init;    /* NULL or (dow_len - 1) x M when estimate_dow != 0 */
+} cr_smc2_spec_t;
+
+typedef struct {
+    cr_smc_out_t pf;           /* final smoothed PF buffers (capacity max_particles) */
+    double log_evidence;
+    double outer_ess;
+    double accept_rate;
+    int32_t final_n_particles;
+    int32_t n_expansions;
+    double *theta_draws;       /* (3 + ar_order) x M */
+    double *param_log_liks;    /* length M */
+    double *dow_draws;         /* NULL or dow_len x M when estimate_dow != 0 */
+} cr_smc2_out_t;
+
+/* Compose `n_delays` discrete delay PMFs stacked consecutively in `delays`
+   (entry k has column-major shape `S x lens[k]`) into `out` of shape
+   `S x (sum(lens) - n_delays + 1)`, normalised so each stratum sums to 1.0. */
+int32_t cr_compose_delays(
+    double *out,
+    const double *delays,
+    const int32_t *lens,
+    int32_t n_delays,
+    int32_t n_strata
+);
+
+/* Run Negative Binomial bootstrap SMC / online update for coupled multi-strata
+   renewals, delay chains, AR(p), day-of-week effects, and case/triangle
+   right-truncated nowcasting. */
+int32_t cr_smc_run(
+    const cr_smc_spec_t *spec,
+    cr_smc_out_t *out
+);
+
+/* Run adaptive Negative Binomial SMC2 with blocked PMMH rejuvenation (empirical
+   weighted covariance RW, Chopin independent proposal, or diagonal RW), optional
+   day-of-week inference, and Chopin et al. (2013) inner-particle expansion. */
+int32_t cr_smc2_run(
+    const cr_smc2_spec_t *spec,
+    cr_smc2_out_t *out
 );
 
 #ifdef __cplusplus
