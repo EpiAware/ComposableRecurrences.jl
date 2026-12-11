@@ -149,6 +149,7 @@ Every function takes caller-allocated buffers and returns a `cr_status_t` status
 
 | Entrypoint | Purpose |
 |---|---|
+| `cr_abi_version` | Query the compiled C ABI integer version (`CR_ABI_VERSION`) |
 | `cr_recurrence_simple` | 1D or `S × T` linear or densely coupled recurrence |
 | `cr_recurrence_depletion` | Single-pool susceptible depletion (`Hazard`, `Floor` or `Truncate`) with optional final pool output |
 | `cr_recurrence_sizes`, `cr_recurrence_run` | General composable recurrence with fixed or time-varying kernels, dense/diagonal/0-based CSC sparse couplings, a runtime array of modifiers, flat `double*` state resumption, pressure and traces |
@@ -157,6 +158,9 @@ Every function takes caller-allocated buffers and returns a `cr_status_t` status
 | `cr_contributions`, `cr_table_contributions` | Lag-by-lag convolution contributions and right-truncated reporting triangles by report or onset time |
 | `cr_window_sums` | Aggregation over consecutive or arbitrary `[first, end]` time windows |
 | `cr_growth` | Euler–Lotka and stratified growth rate, profile and exponential seed history |
+| `cr_compose_delays` | Discrete convolution chaining a sequence of delay PMFs per stratum |
+| `cr_smc_run` | Negative Binomial bootstrap SMC and online filter with delay chains, right-truncation nowcasting, AR(`p`) latent `R_t`, and day-of-week multipliers |
+| `cr_smc2_run` | Adaptive Negative Binomial SMC2 with weighted empirical-covariance RW, independent Gaussian, or diagonal MH proposals and optional day-of-week inference |
 
 The runtime modifier array (`cr_modifier_t`) chains standard step stages in any order at run time.
 It covers multi-pool `Depletion` with flows and queue overflow, `Redistribute`, `Allocate`, affine or saturating scaling (`CR_MOD_SCALE_CLAMP`), and recent-output exponential feedback (`CR_MOD_RECENT_EXP`).

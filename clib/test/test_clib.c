@@ -92,6 +92,11 @@ typedef int32_t (*growth_fn)(
     double *, double *, double *, const double *, int32_t, const double *,
     const double *, double, int32_t, int32_t
 );
+typedef int32_t (*compose_delays_fn)(
+    double *, const double *, const int32_t *, int32_t, int32_t
+);
+typedef int32_t (*smc_run_fn)(const cr_smc_spec_t *, cr_smc_out_t *);
+typedef int32_t (*smc2_run_fn)(const cr_smc2_spec_t *, cr_smc2_out_t *);
 
 int main(int argc, char **argv) {
     if (argc < 2) {
@@ -117,9 +122,14 @@ int main(int argc, char **argv) {
         (table_contrib_fn)sym_lib(lib, "cr_table_contributions");
     win_fn f_win = (win_fn)sym_lib(lib, "cr_window_sums");
     growth_fn f_growth = (growth_fn)sym_lib(lib, "cr_growth");
+    compose_delays_fn f_compose =
+        (compose_delays_fn)sym_lib(lib, "cr_compose_delays");
+    smc_run_fn f_smc = (smc_run_fn)sym_lib(lib, "cr_smc_run");
+    smc2_run_fn f_smc2 = (smc2_run_fn)sym_lib(lib, "cr_smc2_run");
 
     if (!f_abi || !f_sizes || !f_run || !f_particles || !f_simple || !f_depl ||
-        !f_conv || !f_contrib || !f_tab_contrib || !f_win || !f_growth) {
+        !f_conv || !f_contrib || !f_tab_contrib || !f_win || !f_growth ||
+        !f_compose || !f_smc || !f_smc2) {
         fprintf(stderr, "missing one or more C symbols\n");
         return 4;
     }
@@ -713,6 +723,161 @@ int main(int argc, char **argv) {
         f_contrib(tri2, x2, 4, &k_pri2, NULL, NULL, 0, 3, 2, 2, 1),
         CR_ERR_INVALID_DIM
     );
+
+    /* 7. Delay composition & NB SMC / SMC2 C ABI */
+    const double d_chain[5] = {0.4, 0.6, 0.3, 0.5, 0.2};
+    const int32_t d_lens[2] = {2, 3};
+    double d_comp[4] = {0};
+    expect_eq_int(
+        "compose_delays",
+        f_compose(d_comp, d_chain, d_lens, 2, 1),
+        CR_OK
+    );
+    expect_near("compose_0", d_comp[0], 0.12, 1e-12);
+    expect_near("compose_1", d_comp[1], 0.38, 1e-12);
+    expect_near("compose_2", d_comp[2], 0.38, 1e-12);
+    expect_near("compose_3", d_comp[3], 0.12, 1e-12);
+
+    double smc_gi[3] = {0.25, 0.50, 0.25};
+    double smc_h[3] = {20.0, 24.0, 28.0};
+    double smc_obs[12] = {
+        30, 36, 45, 42, 40, 52, 60, 58, 50, 46, 38, 28
+    };
+    double smc_phi2[2] = {1.15, -0.20};
+    double smc_rho[1] = {1.0};
+    double smc_mu[1] = {0.2};
+    double smc_trunc[3] = {0.3, 0.5, 0.2};
+    double smc_dow[7] = {1.1, 1.0, 1.0, 1.0, 1.1, 0.9, 0.9};
+    cr_kernel_t k_smc = {CR_KERNEL_FIXED, 3, 0, 0, smc_gi};
+    cr_coupling_t c_smc = {CR_COUPLING_IDENTITY, 0, 0, 0, NULL, NULL, NULL};
+
+    cr_smc_spec_t sp_zero = {
+        &k_smc, &c_smc, 0, 3, NULL,
+        1, 12, 48, 0, 4, 3,
+        1, 3, 0, 0, 2, 7, 0, 16,
+        42ULL, 0.0, 0.10, smc_phi2, 0.0, 0.2, 0.5,
+        smc_obs, NULL, NULL, d_comp, smc_trunc, smc_dow,
+        smc_rho, NULL, smc_h, NULL, NULL, NULL, smc_mu
+    };
+    double smc_ess[12], smc_rt[12 * 48], smc_inf[12 * 48], smc_rep[12 * 48];
+    double smc_nc[12 * 16], smc_st[3 * 48], smc_lrt[2 * 48], smc_tail[3 * 48];
+    cr_smc_out_t out_smc = {
+        0.0, 0, 0, smc_ess, smc_rt, smc_inf, smc_rep,
+        smc_nc, smc_st, smc_lrt, smc_tail
+    };
+    expect_eq_int("smc_zero_disp_rejected", f_smc(&sp_zero, &out_smc), CR_ERR_INVALID_ARG);
+
+    cr_smc_spec_t sp_nb = sp_zero;
+    sp_nb.dispersion = 12.0;
+    expect_eq_int("smc_nb_ar2_dow_trunc", f_smc(&sp_nb, &out_smc), CR_OK);
+    if (!isfinite(out_smc.log_lik)) {
+        fprintf(stderr, "FAIL smc_nb_ar2_dow_trunc: non-finite log_lik\n");
+        g_failures++;
+    }
+    expect_eq_int("smc_keep_tail", out_smc.keep_tail, 3);
+
+    /* Online resumption on days 13..16 using final_state, final_log_rt, final_delay_tail */
+    double obs_nxt[4] = {26, 24, 22, 20};
+    double ess_nxt[4], rt_nxt[4 * 48], inf_nxt[4 * 48], rep_nxt[4 * 48], nc_nxt[4 * 16];
+    double st_nxt[3 * 48], lrt_nxt[2 * 48], tail_nxt[3 * 48];
+    cr_smc_spec_t sp_res = sp_nb;
+    sp_res.n_times = 4;
+    sp_res.start_time = 13;
+    sp_res.n_init_hist = 0;
+    sp_res.init_hist = NULL;
+    sp_res.n_delay_tail = out_smc.keep_tail;
+    sp_res.init_state = smc_st;
+    sp_res.init_lrt = smc_lrt;
+    sp_res.init_dtail = smc_tail;
+    sp_res.obs_cases = obs_nxt;
+    sp_res.n_trunc = 0;
+    sp_res.trunc_w = NULL;
+    sp_res.start_dow = 12 % 7;
+    cr_smc_out_t out_res = {
+        0.0, 0, 0, ess_nxt, rt_nxt, inf_nxt, rep_nxt,
+        nc_nxt, st_nxt, lrt_nxt, tail_nxt
+    };
+    expect_eq_int("smc_online_resume", f_smc(&sp_res, &out_res), CR_OK);
+    if (!isfinite(out_res.log_lik)) {
+        fprintf(stderr, "FAIL smc_online_resume: non-finite log_lik\n");
+        g_failures++;
+    }
+
+    /* Reporting-triangle obs_mode = 1 with CR_KERNEL_FIXED + nowcast */
+    double tri_delay[3] = {0.3, 0.5, 0.2};
+    double tri_obs[1 * 3 * (2 + 6)];
+    for (int col = 0; col < 8; ++col) {
+        for (int lag = 0; lag < 3; ++lag) {
+            tri_obs[lag + 3 * col] = (col + lag < 8) ? (12.0 * tri_delay[lag]) : NAN;
+        }
+    }
+    double tri_ess[6], tri_rt[6 * 32], tri_inf[6 * 32], tri_rep[6 * 32];
+    double tri_nc[6 * 8], tri_st[3 * 32], tri_lrt[32], tri_tail[2 * 32];
+    double phi1[1] = {0.95};
+    cr_smc_spec_t sp_tri = sp_nb;
+    sp_tri.n_times = 6;
+    sp_tri.n_particles = 32;
+    sp_tri.n_pre_delay = 0;
+    sp_tri.pre_delay_w = NULL;
+    sp_tri.n_delay = 3;
+    sp_tri.delay_w = tri_delay;
+    sp_tri.n_trunc = 0;
+    sp_tri.trunc_w = NULL;
+    sp_tri.n_delay_tail = 2;
+    sp_tri.obs_mode = 1;
+    sp_tri.obs_cases = NULL;
+    sp_tri.obs_tri = tri_obs;
+    sp_tri.ar_order = 1;
+    sp_tri.phi = phi1;
+    sp_tri.dow_len = 0;
+    sp_tri.dow_w = NULL;
+    sp_tri.n_nowcast = 8;
+    cr_smc_out_t out_tri = {
+        0.0, 0, 0, tri_ess, tri_rt, tri_inf, tri_rep,
+        tri_nc, tri_st, tri_lrt, tri_tail
+    };
+    expect_eq_int("smc_triangle_nowcast", f_smc(&sp_tri, &out_tri), CR_OK);
+
+    double smc2_lo[4] = {0.0, 0.02, 0.85, 2.0};
+    double smc2_hi[4] = {0.08, 0.20, 1.00, 40.0};
+    double th_init[4 * 8], z_init[6 * 8];
+    for (int m = 0; m < 8; ++m) {
+        double frac = (m + 0.5) / 8.0;
+        for (int j = 0; j < 4; ++j) {
+            th_init[j + 4 * m] = smc2_lo[j] + (smc2_hi[j] - smc2_lo[j]) * frac;
+        }
+        for (int j = 0; j < 6; ++j) {
+            z_init[j + 6 * m] = 0.0;
+        }
+    }
+    cr_smc_spec_t sp2_base = sp_nb;
+    sp2_base.n_particles = 32;
+    sp2_base.ar_order = 1;
+    sp2_base.phi = phi1;
+    sp2_base.dow_w = NULL;
+    sp2_base.n_trunc = 0;
+    sp2_base.trunc_w = NULL;
+    sp2_base.n_nowcast = 8;
+    double s2_rt[12 * 64], s2_inf[12 * 64], s2_rep[12 * 64];
+    double s2_st[3 * 64], s2_lrt[64], s2_tail[3 * 64];
+    double s2_th[4 * 8], s2_pll[8], s2_dow[7 * 8];
+    int modes[3] = {CR_PROPOSAL_RW_COV, CR_PROPOSAL_INDEPENDENT, CR_PROPOSAL_RW_DIAG};
+    for (int mi = 0; mi < 3; ++mi) {
+        cr_smc2_spec_t sp2 = {
+            sp2_base, 64, 8, 1, modes[mi], 1, 0,
+            0.99, 0.0, 0.35, smc2_lo, smc2_hi, NULL, th_init, z_init
+        };
+        cr_smc2_out_t out2 = {
+            {0.0, 0, 0, smc_ess, s2_rt, s2_inf, s2_rep, smc_nc, s2_st, s2_lrt, s2_tail},
+            0.0, 0.0, 0.0, 0, 0, s2_th, s2_pll, s2_dow
+        };
+        expect_eq_int("smc2_mode_dow_expand", f_smc2(&sp2, &out2), CR_OK);
+        expect_eq_int("smc2_final_p", out2.final_n_particles, 64);
+        if (!isfinite(out2.log_evidence) || out2.n_expansions < 1) {
+            fprintf(stderr, "FAIL smc2_mode_%d evidence/expansion\n", modes[mi]);
+            g_failures++;
+        }
+    }
 
     if (g_failures == 0) {
         printf("ok   all C library checks passed\n");

@@ -368,4 +368,317 @@ end
             end
         end
     end
+
+    @testset "Pro audit regressions: exact log_lik, online expansion, AR(3), NB asymptotics, S=2" begin
+        # 1. Exact deterministic log_lik without resampling on intermediate steps
+        gi = Float64[0.25, 0.5, 0.25]
+        delay = Float64[0.4, 0.6]
+        hist0 = Float64[20.0, 24.0, 28.0]
+        rec = Recurrence(gi)
+        n_days = 6
+        rt_const = fill(1.2, n_days)
+        inf_det = rec(rt_const; history = reshape(hist0, 1, :))
+        inf_pad = vcat(hist0, vec(inf_det))
+        mu_rep = [
+            0.4 * inf_pad[3 + t] + 0.6 * inf_pad[2 + t] for t in 1:n_days
+        ]
+        obs_det = Float64[round(m) for m in mu_rep]
+        disp = 15.0
+        exact_ll = sum(
+            CLib._nb_logpmf(obs_det[t], mu_rep[t], disp) for t in 1:n_days
+        )
+
+        kd_ref = Ref(CLib.CKernelDesc(CLib.CR_KERNEL_FIXED, Int32(3), Int32(0), Int32(0), pointer(gi)))
+        coup_ref = Ref(
+            CLib.CCouplingDesc(
+                CLib.CR_COUPLING_IDENTITY, Int32(0), Int32(0), Int32(0),
+                Ptr{Float64}(C_NULL), Ptr{Int32}(C_NULL), Ptr{Int32}(C_NULL),
+            )
+        )
+        del_mat = reshape(copy(delay), 1, :)
+        obs_mat = reshape(copy(obs_det), 1, :)
+        h_mat = reshape(copy(hist0), 1, :)
+        phi1 = Float64[1.0]
+        rho1 = Float64[1.0]
+        mu_lr1 = Float64[log(1.2)]
+        GC.@preserve gi kd_ref coup_ref del_mat obs_mat h_mat phi1 rho1 mu_lr1 begin
+            # Note n_delay_tail = 0 with n_init_hist = 3 -> should auto-populate L_eff - 1 = 1 tail!
+            sp_det = CLib.CSmcSpec(
+                Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                Int32(1), Int32(n_days), Int32(16), Int32(0), Int32(2), Int32(0),
+                Int32(1), Int32(3), Int32(0), Int32(0), Int32(1), Int32(0), Int32(0), Int32(0),
+                UInt64(7), 0.0, 0.0, pointer(phi1), disp, 0.0, 0.5,
+                pointer(obs_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(del_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(rho1), Ptr{Float64}(C_NULL), pointer(h_mat),
+                Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(mu_lr1),
+            )
+            rc_det, out_det, res_det = make_smc_run(sp_det, 1, n_days, 16, 1, 3, 0, 2, 0)
+            @test rc_det == CLib.CR_OK
+            @test out_det.log_lik ≈ exact_ll atol = 1e-8
+            @test vec(res_det.rep[1, :, 1]) ≈ mu_rep atol = 1e-8
+
+            # Validation guards: n_init_hist > 0 with NULL init_hist must fail cleanly
+            sp_bad_ih = CLib.CSmcSpec(
+                Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                Int32(1), Int32(n_days), Int32(16), Int32(0), Int32(2), Int32(0),
+                Int32(1), Int32(3), Int32(0), Int32(0), Int32(1), Int32(0), Int32(0), Int32(0),
+                UInt64(7), 0.0, 0.0, pointer(phi1), disp, 0.0, 0.5,
+                pointer(obs_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(del_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(rho1), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(mu_lr1),
+            )
+            rc_bad_ih, _, _ = make_smc_run(sp_bad_ih, 1, n_days, 16, 1, 3, 0, 2, 0)
+            @test rc_bad_ih == CLib.CR_ERR_NULL_PTR
+
+            # Online resumption into cr_smc2_run with adaptive expansion P_init -> P_max
+            obs_next = obs_mat[:, 1:4]
+            lo_r = Float64[0.0, 0.01, 0.90, 5.0]
+            hi_r = Float64[0.05, 0.15, 0.99, 25.0]
+            th_r = zeros(Float64, 4, 8)
+            for m in 1:8, j in 1:4
+                th_r[j, m] = lo_r[j] + (hi_r[j] - lo_r[j]) * ((m - 0.5) / 8)
+            end
+            st_in = copy(res_det.final_state)
+            lrt_in = copy(res_det.final_lrt)
+            dt_in = copy(res_det.final_dtail)
+            GC.@preserve obs_next lo_r hi_r th_r st_in lrt_in dt_in begin
+                sp_res_base = CLib.CSmcSpec(
+                    Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                    Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                    Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                    Int32(1), Int32(4), Int32(16), Int32(0), Int32(2), Int32(0),
+                    Int32(n_days + 1), Int32(0), Int32(out_det.keep_tail), Int32(0), Int32(1), Int32(0), Int32(0), Int32(0),
+                    UInt64(19), 0.0, 0.05, pointer(phi1), 15.0, 0.1, 0.5,
+                    pointer(obs_next), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(del_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(rho1), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(st_in), pointer(lrt_in), pointer(dt_in),
+                    pointer(mu_lr1),
+                )
+                P_max_r = 48
+                spec2_r = CLib.CSmc2Spec(
+                    sp_res_base, Int32(P_max_r), Int32(8), Int32(1),
+                    CLib.CR_PROPOSAL_RW_DIAG, Int32(0), Int32(0),
+                    0.99, 0.0, 0.5, pointer(lo_r), pointer(hi_r),
+                    Ptr{Float64}(C_NULL), pointer(th_r), Ptr{Float64}(C_NULL),
+                )
+                ess_r = zeros(Float64, 4)
+                rt_r = zeros(Float64, 1, 4, P_max_r)
+                inf_r = zeros(Float64, 1, 4, P_max_r)
+                rep_r = zeros(Float64, 1, 4, P_max_r)
+                fst_r = zeros(Float64, 3, P_max_r)
+                flrt_r = zeros(Float64, 1, 1, P_max_r)
+                fdt_r = zeros(Float64, 1, 1, P_max_r)
+                th_out = zeros(Float64, 4, 8)
+                pll_out = zeros(Float64, 8)
+                out2_r = Ref(
+                    CLib.CSmc2Out(
+                        CLib.CSmcOut(
+                            0.0, Int32(0), Int32(0),
+                            pointer(ess_r), pointer(rt_r), pointer(inf_r),
+                            pointer(rep_r), Ptr{Float64}(C_NULL),
+                            pointer(fst_r), pointer(flrt_r), pointer(fdt_r),
+                        ),
+                        0.0, 0.0, 0.0, Int32(0), Int32(0),
+                        pointer(th_out), pointer(pll_out), Ptr{Float64}(C_NULL),
+                    )
+                )
+                sp2_ref = Ref(spec2_r)
+                rc_res = GC.@preserve ess_r rt_r inf_r rep_r fst_r flrt_r fdt_r th_out pll_out sp2_ref begin
+                    CLib.cr_smc2_run(
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Spec}, sp2_ref),
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Out}, out2_r),
+                    )
+                end
+                @test rc_res == CLib.CR_OK
+                @test out2_r[].final_n_particles == Int32(P_max_r)
+                @test isfinite(out2_r[].log_evidence)
+            end
+
+            # AR(3) with non-convex posterior mean safety + DOW-only d_free == 0 accounting
+            obs_ar3 = reshape(vcat(obs_det, reverse(obs_det)), 1, 12)
+            # Construct AR(3) particles whose mean can leave stationary region:
+            # z_1 = 0.9*exp(i*0.2), z_3 = -0.8 -> polynomial 1 - phi1 z - phi2 z^2 - phi3 z^3
+            # Also mix near positive and negative unit-root boundaries
+            lo3 = Float64[0.0, 0.02, -0.5, -0.5, -0.5, 5.0]
+            hi3 = Float64[0.05, 0.10, 1.5, 0.8, 0.6, 20.0]
+            th3 = zeros(Float64, 6, 8)
+            for m in 1:8
+                th3[1, m] = 0.02
+                th3[2, m] = 0.05
+                th3[6, m] = 10.0
+                if m <= 4
+                    th3[3, m] = 1.4
+                    th3[4, m] = -0.3
+                    th3[5, m] = -0.15
+                else
+                    th3[3, m] = -0.3
+                    th3[4, m] = 0.7
+                    th3[5, m] = 0.55
+                end
+            end
+            phi3 = Float64[0.8, 0.1, 0.0]
+            GC.@preserve obs_ar3 lo3 hi3 th3 phi3 begin
+                sp3_base = CLib.CSmcSpec(
+                    Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                    Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                    Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                    Int32(1), Int32(12), Int32(16), Int32(0), Int32(2), Int32(0),
+                    Int32(1), Int32(3), Int32(0), Int32(0), Int32(3), Int32(0), Int32(0), Int32(0),
+                    UInt64(23), 0.0, 0.05, pointer(phi3), 10.0, 0.1, 0.5,
+                    pointer(obs_ar3), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(del_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(rho1), Ptr{Float64}(C_NULL), pointer(h_mat),
+                    Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(mu_lr1),
+                )
+                spec2_3 = CLib.CSmc2Spec(
+                    sp3_base, Int32(16), Int32(8), Int32(1),
+                    CLib.CR_PROPOSAL_RW_COV, Int32(0), Int32(0),
+                    0.15, 0.0, 0.5, pointer(lo3), pointer(hi3),
+                    Ptr{Float64}(C_NULL), pointer(th3), Ptr{Float64}(C_NULL),
+                )
+                ess3 = zeros(Float64, 12)
+                rt3 = zeros(Float64, 1, 12, 16)
+                inf3 = zeros(Float64, 1, 12, 16)
+                rep3 = zeros(Float64, 1, 12, 16)
+                flrt3 = zeros(Float64, 1, 3, 16)
+                th_out3 = zeros(Float64, 6, 8)
+                pll3 = zeros(Float64, 8)
+                out2_3 = Ref(
+                    CLib.CSmc2Out(
+                        CLib.CSmcOut(
+                            0.0, Int32(0), Int32(0),
+                            pointer(ess3), pointer(rt3), pointer(inf3),
+                            pointer(rep3), Ptr{Float64}(C_NULL),
+                            Ptr{Float64}(C_NULL), pointer(flrt3), Ptr{Float64}(C_NULL),
+                        ),
+                        0.0, 0.0, 0.0, Int32(0), Int32(0),
+                        pointer(th_out3), pointer(pll3), Ptr{Float64}(C_NULL),
+                    )
+                )
+                sp2_3_ref = Ref(spec2_3)
+                rc_3 = GC.@preserve ess3 rt3 inf3 rep3 flrt3 th_out3 pll3 sp2_3_ref begin
+                    CLib.cr_smc2_run(
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Spec}, sp2_3_ref),
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Out}, out2_3),
+                    )
+                end
+                @test rc_3 == CLib.CR_OK
+                @test isfinite(out2_3[].log_evidence)
+            end
+
+            # 2-strata coupled SMC + DOW-only d_free == 0 SMC2
+            S2, T2 = 2, 10
+            coup_mat2 = Float64[0.85 0.15; 0.15 0.85]
+            coup2_ref = Ref(
+                CLib.CCouplingDesc(
+                    CLib.CR_COUPLING_DENSE, Int32(0), Int32(0), Int32(0),
+                    pointer(coup_mat2), Ptr{Int32}(C_NULL), Ptr{Int32}(C_NULL),
+                )
+            )
+            obs_s2 = repeat(obs_ar3[:, 1:T2], 2, 1)
+            obs_s2[2, 5] = NaN
+            del_s2 = repeat(del_mat, 2, 1)
+            h_s2 = repeat(h_mat, 2, 1)
+            rho_s2 = Float64[1.0, 0.8]
+            mu_s2 = Float64[log(1.2), log(1.1)]
+            lo_fixed = Float64[0.0, 0.05, 0.95, 10.0]
+            hi_fixed = Float64[0.0, 0.05, 0.95, 10.0]
+            th_fixed = repeat(lo_fixed, 1, 8)
+            z_fixed = zeros(Float64, 6, 8)
+            dow_s2 = ones(Float64, 7)
+            GC.@preserve coup_mat2 coup2_ref obs_s2 del_s2 h_s2 rho_s2 mu_s2 lo_fixed hi_fixed th_fixed z_fixed dow_s2 begin
+                sp_s2 = CLib.CSmcSpec(
+                    Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                    Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup2_ref),
+                    Int32(0), Int32(6), Ptr{CLib.CModifierDesc}(C_NULL),
+                    Int32(S2), Int32(T2), Int32(24), Int32(0), Int32(2), Int32(0),
+                    Int32(1), Int32(3), Int32(0), Int32(0), Int32(1), Int32(7), Int32(0), Int32(0),
+                    UInt64(31), 0.02, 0.05, pointer(phi1), 10.0, 0.1, 0.5,
+                    pointer(obs_s2), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(del_s2), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(rho_s2), Ptr{Float64}(C_NULL), pointer(h_s2),
+                    Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(mu_s2),
+                )
+                # Notice dow_w is NULL above -> sp_s2 fixed DOW must be rejected with CR_ERR_NULL_PTR
+                rc_null_dw, _, _ = make_smc_run(sp_s2, S2, T2, 24, 1, 6, 0, 2, 0)
+                @test rc_null_dw == CLib.CR_ERR_NULL_PTR
+
+                sp_s2_ok = CLib.CSmcSpec(
+                    Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                    Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup2_ref),
+                    Int32(0), Int32(6), Ptr{CLib.CModifierDesc}(C_NULL),
+                    Int32(S2), Int32(T2), Int32(24), Int32(0), Int32(2), Int32(0),
+                    Int32(1), Int32(3), Int32(0), Int32(0), Int32(1), Int32(7), Int32(0), Int32(0),
+                    UInt64(31), 0.02, 0.05, pointer(phi1), 10.0, 0.1, 0.5,
+                    pointer(obs_s2), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(del_s2), Ptr{Float64}(C_NULL), pointer(dow_s2),
+                    pointer(rho_s2), Ptr{Float64}(C_NULL), pointer(h_s2),
+                    Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(mu_s2),
+                )
+                rc_s2, out_s2, _ = make_smc_run(sp_s2_ok, S2, T2, 24, 1, 6, 0, 2, 0)
+                @test rc_s2 == CLib.CR_OK
+                @test isfinite(out_s2.log_lik)
+
+                # DOW-only SMC2 (d_free == 0) must track acceptance rate > 0
+                sp2_df = CLib.CSmc2Spec(
+                    sp_s2, Int32(24), Int32(8), Int32(2),
+                    CLib.CR_PROPOSAL_RW_COV, Int32(1), Int32(0),
+                    0.0, 0.0, 0.08, pointer(lo_fixed), pointer(hi_fixed),
+                    Ptr{Float64}(C_NULL), pointer(th_fixed), pointer(z_fixed),
+                )
+                ess_d = zeros(Float64, T2)
+                rt_d = zeros(Float64, S2, T2, 24)
+                inf_d = zeros(Float64, S2, T2, 24)
+                rep_d = zeros(Float64, S2, T2, 24)
+                fst_d = zeros(Float64, 6, 24)
+                flrt_d = zeros(Float64, S2, 1, 24)
+                fdt_d = zeros(Float64, S2, 1, 24)
+                th_d = zeros(Float64, 4, 8)
+                pll_d = zeros(Float64, 8)
+                dow_d = zeros(Float64, 7, 8)
+                out2_d = Ref(
+                    CLib.CSmc2Out(
+                        CLib.CSmcOut(
+                            0.0, Int32(0), Int32(0),
+                            pointer(ess_d), pointer(rt_d), pointer(inf_d),
+                            pointer(rep_d), Ptr{Float64}(C_NULL),
+                            pointer(fst_d), pointer(flrt_d), pointer(fdt_d),
+                        ),
+                        0.0, 0.0, 0.0, Int32(0), Int32(0),
+                        pointer(th_d), pointer(pll_d), pointer(dow_d),
+                    )
+                )
+                sp2_d_ref = Ref(sp2_df)
+                rc_df = GC.@preserve ess_d rt_d inf_d rep_d fst_d flrt_d fdt_d th_d pll_d dow_d sp2_d_ref begin
+                    CLib.cr_smc2_run(
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Spec}, sp2_d_ref),
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Out}, out2_d),
+                    )
+                end
+                @test rc_df == CLib.CR_OK
+                @test 0.0 < out2_d[].accept_rate <= 1.0
+            end
+        end
+
+        # Negative Binomial asymptotic large-dispersion stability & mu < 0 rejection
+        @test CLib._nb_logpmf(5.0, -1.0, 10.0) == -Inf
+        @test CLib._nb_logpmf(5.0, NaN, 10.0) == -Inf
+        @test CLib._nb_logpmf(NaN, 5.0, 10.0) == 0.0
+        @test CLib._nb_logpmf(Inf, 5.0, 10.0) == -Inf
+        ll_huge_disp = CLib._nb_logpmf(12.0, 10.0, 1e16)
+        ll_pois_ref = 12.0 * log(10.0) - 10.0 - CLib._loggamma(13.0)
+        @test ll_huge_disp ≈ ll_pois_ref atol = 1e-10
+    end
 end

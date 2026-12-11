@@ -403,9 +403,9 @@ typedef struct {
     int32_t n_delay;           /* L_d >= 1 */
     int32_t n_trunc;           /* L_trunc >= 0 (0 = none; >= 1 = trunc_w) */
     int32_t start_time;        /* 1-based absolute start step */
-    int32_t n_init_hist;       /* >= 0 */
-    int32_t n_delay_tail;      /* >= 0 */
-    int32_t obs_mode;          /* 0 = cases (S x T), 1 = triangle (S x L_d x (tail + T)) */
+    int32_t n_init_hist;       /* >= 0 (must match init_hist != NULL) */
+    int32_t n_delay_tail;      /* >= 0; for obs_mode == 0 fresh starts with n_delay_tail == 0, uses min(n_init_hist, L_eff - 1) */
+    int32_t obs_mode;          /* 0 = cases (S x T), 1 = triangle (S x L_d x (n_delay_tail + T)) */
     int32_t ar_order;          /* p >= 1 */
     int32_t dow_len;           /* W == 0 (none) or >= 2 */
     int32_t start_dow;         /* 0-based initial report-day index in [0, W - 1] */
@@ -431,7 +431,7 @@ typedef struct {
     const double *init_state;  /* NULL or state_len x P */
     const double *init_lrt;    /* NULL or S x ar_order x P */
     const double *init_dtail;  /* NULL or S x n_delay_tail x P */
-    const double *mu_log_r;    /* length S */
+    const double *mu_log_r;    /* length S (latent log R_t clamped to [-4, 4]) */
 } cr_smc_spec_t;
 
 typedef struct {
@@ -442,7 +442,7 @@ typedef struct {
     double *rt_draws;          /* S x T x P */
     double *inf_draws;         /* S x T x P */
     double *rep_draws;         /* S x T x P */
-    double *nowcast_draws;     /* S x T x min(n_nowcast, P) when n_nowcast > 0 */
+    double *nowcast_draws;     /* S x T x min(n_nowcast, P): report-time when obs_mode == 0, onset-time when obs_mode == 1 */
     double *final_state;       /* state_len x P (optional NULL if state_len == 0) */
     double *final_log_rt;      /* S x ar_order x P */
     double *final_delay_tail;  /* S x keep_tail x P (optional NULL) */

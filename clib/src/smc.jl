@@ -144,7 +144,7 @@ end
 end
 
 @inline function _rng_unif(rng::_CrRng)::Float64
-    return (Float64(_rng_next(rng) >>> 11) + 0.5) * (1.0 / 9007199254740992.0)
+    return (Float64(_rng_next(rng) >>> 12) + 0.5) * 0x1p-52
 end
 
 function _rng_norm(rng::_CrRng)::Float64
@@ -200,7 +200,10 @@ function _rng_poisson(rng::_CrRng, mu::Float64)::Float64
         end
         return max(0.0, k - 1.0)
     end
-    # Atkinson (1979) rejection generator for mu >= 30
+    if mu >= 1.0e9
+        return max(0.0, floor(mu + sqrt(mu) * _rng_norm(rng) + 0.5))
+    end
+    # Atkinson (1979) rejection generator for 30 <= mu < 1e9
     c = 0.767 - 3.36 / mu
     beta = Float64(pi) / sqrt(3.0 * mu)
     alpha = beta * mu
@@ -216,18 +219,7 @@ function _rng_poisson(rng::_CrRng, mu::Float64)::Float64
         y = alpha - beta * x
         e_y = exp(y)
         lhs = y + log(v / ((1.0 + e_y) * (1.0 + e_y)))
-        n_int = Int(n)
-        lg = 0.0
-        if n_int <= 20
-            acc = 1.0
-            for j in 2:n_int
-                acc *= Float64(j)
-            end
-            lg = log(acc)
-        else
-            fn = n + 1.0
-            lg = (fn - 0.5) * log(fn) - fn + 0.9189385332046727 + 1.0 / (12.0 * fn)
-        end
+        lg = _loggamma(n + 1.0)
         rhs = k_c + n * lmu - lg
         lhs <= rhs && return n
     end
@@ -263,12 +255,17 @@ end
 
 @inline function _nb_logpmf(y::Float64, mu::Float64, disp::Float64)::Float64
     (!(disp > 0.0) || !isfinite(disp)) && return -Inf
-    !isfinite(y) && return 0.0
-    y < 0.0 && return -Inf
+    isnan(y) && return 0.0
+    (!isfinite(y) || y < 0.0) && return -Inf
+    (!isfinite(mu) || mu < 0.0) && return -Inf
     m = mu > 1e-12 ? mu : 1e-12
+    if disp > 1e8 * max(1.0, y)
+        return y * log(m) - m - _loggamma(y + 1.0) +
+               (0.5 * y * (y - 1.0) - m * y + 0.5 * m * m) / disp
+    end
     ldp = log(disp + m)
-    return _loggamma(y + disp) - _loggamma(disp) - _loggamma(y + 1.0) +
-           disp * (log(disp) - ldp) + y * (log(m) - ldp)
+    return _loggamma(y + disp) - _loggamma(disp) - _loggamma(y + 1.0) -
+           disp * log1p(m / disp) + y * (log(m) - ldp)
 end
 
 @inline function _nb_draw(rng::_CrRng, mu::Float64, disp::Float64)::Float64
@@ -280,41 +277,45 @@ end
 
 # == AR(p) Schur-Cohn stability check (allows boundary roots >= 1 - tol) ==
 
-function _ar_is_stable(phi::AbstractVector{Float64})::Bool
+function _ar_is_stable!(
+    phi::AbstractVector{Float64},
+    a::Vector{Float64},
+    b::Vector{Float64},
+)::Bool
     p = length(phi)
     p == 0 && return true
-    p == 1 && return isfinite(phi[1]) && abs(phi[1]) <= 1.0 + 1e-9
+    rho = 1.0 - 1e-6
+    p == 1 && return isfinite(phi[1]) && abs(phi[1] * rho) < 1.0
     for j in 1:p
         !isfinite(phi[j]) && return false
     end
-    # Characteristic polynomial A(z) = 1 - sum_{k=1}^p phi[k] z^k.
-    # For unit-root boundary support, scale z -> rho * z with rho = 1 - 1e-6:
-    # if 1 - sum (phi_k * rho^k) z^k has all roots outside the unit circle,
-    # A(z) has all roots with |z| >= 1 / rho ~ 1 - 1e-6 (covers RW / momentum).
-    rho = 1.0 - 1e-6
-    a = zeros(Float64, p)
-    b = zeros(Float64, p)
+    # Characteristic polynomial A(z) = 1 - sum_{k=1}^p phi[k] z^k scaled by rho
+    # so roots must lie outside |z| = 1 / rho (~ 1 + 1e-6, unit-root boundary).
     rp = rho
-    for k in 1:p
+    @inbounds for k in 1:p
         a[k] = -phi[k] * rp
         rp *= rho
     end
-    # Verify unit circle strictly via Schur-Cohn step-down on normalised poly:
-    # Polynomial with coefficients p[1] + p[2] z + ... + p[m+1] z^m (p[1] = 1).
     for m in p:-1:1
-        kappa = a[m]
+        kappa = @inbounds a[m]
         abs(kappa) >= 1.0 && return false
         m == 1 && break
         denom = 1.0 - kappa * kappa
         denom <= 0.0 && return false
-        for j in 1:(m - 1)
+        @inbounds for j in 1:(m - 1)
             b[j] = (a[j] - kappa * a[m - j]) / denom
         end
-        for j in 1:(m - 1)
+        @inbounds for j in 1:(m - 1)
             a[j] = b[j]
         end
     end
     return true
+end
+
+function _ar_is_stable(phi::AbstractVector{Float64})::Bool
+    p = length(phi)
+    p <= 1 && return _ar_is_stable!(phi, _EMPTY_VEC, _EMPTY_VEC)
+    return _ar_is_stable!(phi, zeros(Float64, p), zeros(Float64, p))
 end
 
 # == Cholesky helpers for covariance & independent proposals ==
@@ -543,6 +544,7 @@ end
 struct _PfStaticData
     S::Int
     T::Int
+    P_init::Int
     L_pre::Int
     L_d::Int
     L_eff::Int
@@ -596,6 +598,8 @@ mutable struct _PfWork
     ess_vec::Vector{Float64}
     disp_per_p::Vector{Float64}
     dow_per_p::Matrix{Float64}
+    ar_a::Vector{Float64}
+    ar_b::Vector{Float64}
 end
 
 function _alloc_pf_work(sd::_PfStaticData, P::Int, record_out::Bool)::_PfWork
@@ -625,11 +629,35 @@ function _alloc_pf_work(sd::_PfStaticData, P::Int, record_out::Bool)::_PfWork
         e_v,
         zeros(Float64, P),
         ones(Float64, w_d, P),
+        zeros(Float64, sd.ar_order),
+        zeros(Float64, sd.ar_order),
     )
 end
 
+function _validate_kernel(kd::CKernelDesc, stop_t::Int)::Int32
+    Int(kd.n_lags) < 1 && return CR_ERR_INVALID_DIM
+    kd.data == C_NULL && return CR_ERR_NULL_PTR
+    if kd.kind == CR_KERNEL_FIXED
+        return CR_OK
+    elseif kd.kind == CR_KERNEL_TIME_SECONDARY || kd.kind == CR_KERNEL_TIME_PRIMARY
+        Int(kd.n_times) < stop_t && return CR_ERR_INVALID_DIM
+        return CR_OK
+    end
+    return CR_ERR_INVALID_ARG
+end
+
+function _validate_out_ptrs(o::CSmcOut, n_nowcast::Int)::Int32
+    n_nowcast < 0 && return CR_ERR_INVALID_DIM
+    (
+        o.rt_draws == C_NULL || o.inf_draws == C_NULL ||
+        o.rep_draws == C_NULL || o.final_log_rt == C_NULL
+    ) && return CR_ERR_NULL_PTR
+    (n_nowcast > 0 && o.nowcast_draws == C_NULL) && return CR_ERR_NULL_PTR
+    return CR_OK
+end
+
 function _validate_and_wrap_pf_static(
-    sp::CSmcSpec, P_max::Int
+    sp::CSmcSpec, P_max::Int; est_dow::Bool = false
 )::Tuple{Int32, _PfStaticData}
     S = Int(sp.n_strata)
     T = Int(sp.n_times)
@@ -647,7 +675,7 @@ function _validate_and_wrap_pf_static(
     slen = Int(sp.state_len)
 
     empty_sd = _PfStaticData(
-        1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0.5,
+        1, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0.5,
         _EMPTY_MAT, _EMPTY_ARR3, _EMPTY_MAT, _EMPTY_MAT, _EMPTY_MAT,
         _EMPTY_VEC, _EMPTY_VEC, _EMPTY_VEC, false, _EMPTY_MAT, _EMPTY_MAT,
         false, _EMPTY_MAT, false, _EMPTY_ARR3, false, _EMPTY_ARR3, _EMPTY_VEC
@@ -656,7 +684,7 @@ function _validate_and_wrap_pf_static(
     (
         S < 1 || T < 1 || P < 1 || P_max < P || L_pre < 0 || L_d < 1 ||
         L_tr < 0 || st_t < 1 || n_ih < 0 || n_dt < 0 || arp < 1 || slen < 0 ||
-        (om != 0 && om != 1) || (dw != 0 && dw < 2)
+        Int(sp.n_nowcast) < 0 || (om != 0 && om != 1) || (dw != 0 && dw < 2)
     ) && return CR_ERR_INVALID_DIM, empty_sd
     !(0.0 < sp.ess_thresh <= 1.0) && return CR_ERR_INVALID_ARG, empty_sd
     (om == 1 && L_tr > 0) && return CR_ERR_INVALID_ARG, empty_sd
@@ -668,6 +696,12 @@ function _validate_and_wrap_pf_static(
     (L_tr > 0 && sp.trunc_w == C_NULL) && return CR_ERR_NULL_PTR, empty_sd
     (om == 0 && sp.obs_cases == C_NULL) && return CR_ERR_NULL_PTR, empty_sd
     (om == 1 && sp.obs_tri == C_NULL) && return CR_ERR_NULL_PTR, empty_sd
+    (n_ih > 0 && sp.init_hist == C_NULL) && return CR_ERR_NULL_PTR, empty_sd
+    (n_ih == 0 && sp.init_hist != C_NULL) && return CR_ERR_INVALID_DIM, empty_sd
+    (sp.init_dtail != C_NULL && n_dt < 1) && return CR_ERR_INVALID_DIM, empty_sd
+    (sp.init_state != C_NULL && slen < 1) && return CR_ERR_INVALID_DIM, empty_sd
+    (dw >= 2 && !est_dow && sp.dow_w == C_NULL) &&
+        return CR_ERR_NULL_PTR, empty_sd
 
     if dw > 0
         (sdow < 0 || sdow >= dw) && return CR_ERR_INVALID_ARG, empty_sd
@@ -779,10 +813,14 @@ function _validate_and_wrap_pf_static(
     idtail = has_init_dtail ? unsafe_wrap(Array, sp.init_dtail, (S, n_dt, P)) :
              _EMPTY_ARR3
 
-    roll_len = max(L_eff, n_dt + 1)
+    # In obs_mode == 0 fresh starts with n_delay_tail == 0, feed up to
+    # L_eff - 1 pre-period infections from init_hist into the delay buffer.
+    tail_len = (!has_init_dtail && om == 0 && n_dt == 0) ?
+               min(n_ih, max(0, L_eff - 1)) : n_dt
+    roll_len = max(L_eff, tail_len + 1)
     return CR_OK, _PfStaticData(
-        S, T, L_pre, L_d, L_eff, L_tr, st_t, n_ih, n_dt, roll_len, om, arp,
-        dw, sdow, slen, sp.ess_thresh, obs_c, obs_t, pre_delay_w, delay_w,
+        S, T, P, L_pre, L_d, L_eff, L_tr, st_t, n_ih, tail_len, roll_len, om,
+        arp, dw, sdow, slen, sp.ess_thresh, obs_c, obs_t, pre_delay_w, delay_w,
         eff_delay_w, trunc_cum, dow_w, rho, has_imp, imp, ih, has_ist, ist,
         has_init_lrt, ilrt, has_init_dtail, idtail, mu_lr
     )
@@ -811,9 +849,10 @@ function _pf_eval_concrete!(
     record_out::Bool,
 )::Float64
     (!(disp > 0.0) || !isfinite(disp)) && return -Inf
-    !(0.0 <= sigma_global) && return -Inf
-    !(0.0 <= sigma_local) && return -Inf
-    !_ar_is_stable(phi) && return -Inf
+    (!(0.0 <= sigma_global) || !isfinite(sigma_global)) && return -Inf
+    (!(0.0 <= sigma_local) || !isfinite(sigma_local)) && return -Inf
+    !(0.0 <= init_sd && isfinite(init_sd)) && return -Inf
+    !_ar_is_stable!(phi, wk.ar_a, wk.ar_b) && return -Inf
 
     S, T, P_cap = sd.S, sd.T, P
     L_pre, L_d, L_eff = sd.L_pre, sd.L_d, sd.L_eff
@@ -836,10 +875,13 @@ function _pf_eval_concrete!(
 
     fill!(wk.inf_ring, 0.0)
     if sd.has_init_dtail && tail_len > 0
-        for p in 1:P_cap, j in 1:tail_len
-            rs = _ring_slot(j, roll_len)
-            @inbounds for k in 1:S
-                wk.inf_ring[k, rs, p] = sd.init_dtail[k, j, p]
+        for p in 1:P_cap
+            p_src = ((p - 1) % sd.P_init) + 1
+            for j in 1:tail_len
+                rs = _ring_slot(j, roll_len)
+                @inbounds for k in 1:S
+                    wk.inf_ring[k, rs, p] = sd.init_dtail[k, j, p_src]
+                end
             end
         end
     elseif sd.n_init_hist > 0 && tail_len > 0
@@ -857,16 +899,20 @@ function _pf_eval_concrete!(
     have_state = sd.has_init_state
     if have_state && slen > 0
         for p in 1:P_cap
+            p_src = ((p - 1) % sd.P_init) + 1
             @inbounds for i in 1:slen
-                wk.state_cur[i, p] = sd.init_state[i, p]
+                wk.state_cur[i, p] = sd.init_state[i, p_src]
             end
         end
     end
 
     if sd.has_init_lrt
-        for p in 1:P_cap, l in 1:arp
-            @inbounds for k in 1:S
-                wk.lrt_cur[k, l, p] = sd.init_lrt[k, l, p]
+        for p in 1:P_cap
+            p_src = ((p - 1) % sd.P_init) + 1
+            for l in 1:arp
+                @inbounds for k in 1:S
+                    wk.lrt_cur[k, l, p] = sd.init_lrt[k, l, p_src]
+                end
             end
         end
     else
@@ -1044,7 +1090,6 @@ function _pf_eval_concrete!(
         (!(sum_exp > 0.0) || !isfinite(sum_exp)) && return -Inf
 
         if any_obs
-            total_ll += max_lw + log(sum_exp * inv_p)
             weights_dirty = true
         end
 
@@ -1063,6 +1108,7 @@ function _pf_eval_concrete!(
         do_resamp = (any_obs && ess_t < sd.ess_thresh * Float64(P_cap)) ||
                     (t == T && weights_dirty)
         if do_resamp
+            total_ll += max_lw + log(sum_exp * inv_p)
             _systematic_resample!(wk.anc_step, P_cap, wk.norm_w, rng)
             for p in 1:P_cap
                 a = wk.anc_step[p]
@@ -1285,9 +1331,10 @@ function _populate_smc_outputs!(
 
     for p in 1:P
         if sd.has_init_dtail && tail_len > 0
+            p_src = ((p - 1) % sd.P_init) + 1
             for j in 1:tail_len
                 @inbounds for k in 1:S
-                    inf_seq[k, j] = sd.init_dtail[k, j, p]
+                    inf_seq[k, j] = sd.init_dtail[k, j, p_src]
                 end
             end
         end
@@ -1399,9 +1446,15 @@ Base.@ccallable function cr_smc_run(
     try
         sp = unsafe_load(spec_ptr)
         out_val = unsafe_load(out_ptr)
-        !(sp.dispersion > 0.0) && return CR_ERR_INVALID_ARG
-        !(0.0 <= sp.sigma_global && 0.0 <= sp.sigma_local && 0.0 <= sp.init_sd) &&
+        rc_out = _validate_out_ptrs(out_val, Int(sp.n_nowcast))
+        rc_out != CR_OK && return rc_out
+        (!(sp.dispersion > 0.0) || !isfinite(sp.dispersion)) &&
             return CR_ERR_INVALID_ARG
+        (
+            !(0.0 <= sp.sigma_global && isfinite(sp.sigma_global)) ||
+            !(0.0 <= sp.sigma_local && isfinite(sp.sigma_local)) ||
+            !(0.0 <= sp.init_sd && isfinite(sp.init_sd))
+        ) && return CR_ERR_INVALID_ARG
         (sp.phi == C_NULL) && return CR_ERR_NULL_PTR
 
         rc_sd, sd = _validate_and_wrap_pf_static(sp, Int(sp.n_particles))
@@ -1410,9 +1463,9 @@ Base.@ccallable function cr_smc_run(
         !_ar_is_stable(phi) && return CR_ERR_INVALID_ARG
 
         kd = unsafe_load(sp.gi_kernel)
-        Int(kd.n_lags) < 1 && return CR_ERR_INVALID_DIM
-        kd.data == C_NULL && return CR_ERR_NULL_PTR
         stop_t = sd.start_t + sd.T - 1
+        rc_k = _validate_kernel(kd, stop_t)
+        rc_k != CR_OK && return rc_k
         rc_c, coup = _build_coupling(sp.coupling, sd.S, stop_t)
         rc_c != CR_OK && return rc_c
         rc_p, pipe = _build_pipeline(
@@ -1528,16 +1581,23 @@ Base.@ccallable function cr_smc2_run(
         sp2 = unsafe_load(spec_ptr)
         out2_val = unsafe_load(out_ptr)
         sp = sp2.base
+        rc_out = _validate_out_ptrs(out2_val.pf, Int(sp.n_nowcast))
+        rc_out != CR_OK && return rc_out
         P_cur = Int(sp.n_particles)
         P_max = Int(sp2.max_particles)
         M = Int(sp2.n_param_particles)
         n_rejuv = Int(sp2.n_rejuvenate)
         prop_mode = Int32(sp2.proposal_mode)
+        (sp2.estimate_dow != 0 && Int(sp.dow_len) < 2) &&
+            return CR_ERR_INVALID_DIM
         est_dow = sp2.estimate_dow != 0 && Int(sp.dow_len) >= 2
         dw = max(0, Int(sp.dow_len))
 
         (M < 4 || n_rejuv < 0 || P_max < P_cur) && return CR_ERR_INVALID_DIM
         !(0.0 <= sp2.min_accept_rate <= 1.0) && return CR_ERR_INVALID_ARG
+        !isfinite(sp2.proposal_scale) && return CR_ERR_INVALID_ARG
+        !(0.0 <= sp.init_sd && isfinite(sp.init_sd)) &&
+            return CR_ERR_INVALID_ARG
         (
             prop_mode != CR_PROPOSAL_RW_COV &&
             prop_mode != CR_PROPOSAL_INDEPENDENT &&
@@ -1548,11 +1608,11 @@ Base.@ccallable function cr_smc2_run(
             sp2.theta_init == C_NULL || out2_val.theta_draws == C_NULL ||
             out2_val.param_log_liks == C_NULL
         ) && return CR_ERR_NULL_PTR
-        (est_dow && (!(sp2.dow_prior_sd > 0.0) || sp2.dow_init == C_NULL ||
-                     out2_val.dow_draws == C_NULL)) && return CR_ERR_INVALID_ARG
+        (est_dow && (!(sp2.dow_prior_sd > 0.0) || !isfinite(sp2.dow_prior_sd) ||
+                     sp2.dow_init == C_NULL || out2_val.dow_draws == C_NULL)) &&
+            return CR_ERR_INVALID_ARG
 
-        # Allow dummy sp.dispersion > 0 validation bypass by validating prior_lower
-        rc_sd, sd = _validate_and_wrap_pf_static(sp, P_max)
+        rc_sd, sd = _validate_and_wrap_pf_static(sp, P_max; est_dow = est_dow)
         rc_sd != CR_OK && return rc_sd
         arp = sd.ar_order
         d_core = 3 + arp
@@ -1566,9 +1626,9 @@ Base.@ccallable function cr_smc2_run(
             return CR_ERR_INVALID_ARG
 
         kd = unsafe_load(sp.gi_kernel)
-        Int(kd.n_lags) < 1 && return CR_ERR_INVALID_DIM
-        kd.data == C_NULL && return CR_ERR_NULL_PTR
         stop_t = sd.start_t + sd.T - 1
+        rc_k = _validate_kernel(kd, stop_t)
+        rc_k != CR_OK && return rc_k
         rc_c, coup = _build_coupling(sp.coupling, sd.S, stop_t)
         rc_c != CR_OK && return rc_c
         rc_p, pipe = _build_pipeline(
@@ -1608,7 +1668,13 @@ Base.@ccallable function cr_smc2_run(
         if sp2.proposal_sd != C_NULL
             ps_in = unsafe_wrap(Array, sp2.proposal_sd, d_core)
             for j in 1:d_core
-                prop_diag[j] = hi[j] > lo[j] ? max(1e-8, ps_in[j]) : 0.0
+                if hi[j] > lo[j]
+                    (!isfinite(ps_in[j]) || !(ps_in[j] > 0.0)) &&
+                        return CR_ERR_INVALID_ARG
+                    prop_diag[j] = ps_in[j]
+                else
+                    prop_diag[j] = 0.0
+                end
             end
         else
             for j in 1:d_core
@@ -1727,9 +1793,10 @@ Base.@ccallable function cr_smc2_run(
                     end
                     log_hastings = 0.0
                     if prop_mode == CR_PROPOSAL_RW_DIAG || !chol_ok
+                        diag_mult = sp2.proposal_scale > 0.0 ? sp2.proposal_scale : 1.0
                         for j in 1:d_free
                             fj = free_idx[j]
-                            cand_th[fj] += prop_diag[fj] * _rng_norm(rng)
+                            cand_th[fj] += (prop_diag[fj] * diag_mult) * _rng_norm(rng)
                         end
                     elseif prop_mode == CR_PROPOSAL_RW_COV
                         for i in 1:d_free
@@ -1799,6 +1866,10 @@ Base.@ccallable function cr_smc2_run(
                     for j in 1:dz_dim
                         cand_z[j] = z_dow[j, m] + dow_step_sd * _rng_norm(rng)
                     end
+                    if d_free == 0
+                        n_prop += 1
+                        step_prop += 1
+                    end
                     lp_z = _dow_prior_logpdf(cand_z, dw, sp2.dow_prior_sd)
                     (!isfinite(lp_th) || !isfinite(lp_z)) && continue
                     _dow_from_z!(dow_cand_w, cand_z, dw)
@@ -1815,6 +1886,10 @@ Base.@ccallable function cr_smc2_run(
                             z_dow[j, m] = cand_z[j]
                         end
                         ll_m[m] = cand_ll
+                        if d_free == 0
+                            n_acc += 1
+                            step_acc += 1
+                        end
                     end
                 end
             end
@@ -1906,25 +1981,33 @@ Base.@ccallable function cr_smc2_run(
             end
         end
 
-        # Final smoothed posterior-mean PF pass of size P_cur -> populate cr_smc2_out_t.pf
-        th_means = zeros(Float64, d_core)
+        # Final smoothed PF pass of size P_cur -> populate cr_smc2_out_t.pf.
+        # Try posterior mean first; if outside non-convex AR(p >= 3) stationary
+        # region or non-finite, fall back cleanly to highest-posterior particle.
+        th_fin = zeros(Float64, d_core)
         for j in 1:d_core
             acc = 0.0
             for m in 1:M
                 acc += theta[j, m]
             end
-            th_means[j] = acc / Float64(M)
+            th_fin[j] = acc / Float64(M)
+        end
+        m_best = 1
+        for m in 2:M
+            if ll_m[m] > ll_m[m_best]
+                m_best = m
+            end
         end
         if est_dow
-            z_mean = zeros(Float64, dz_dim)
+            z_fin = zeros(Float64, dz_dim)
             for j in 1:dz_dim
                 acc = 0.0
                 for m in 1:M
                     acc += z_dow[j, m]
                 end
-                z_mean[j] = acc / Float64(M)
+                z_fin[j] = acc / Float64(M)
             end
-            _dow_from_z!(dow_cand_w, z_mean, dw)
+            _dow_from_z!(dow_cand_w, z_fin, dw)
         end
 
         wk_final = _alloc_pf_work(sd, P_cur, true)
@@ -1932,24 +2015,37 @@ Base.@ccallable function cr_smc2_run(
             CR_PARAM_PARTICLE_STRATA, 0.0, 1, sd.start_t,
             _EMPTY_VEC, wk_final.rt_step, _EMPTY_ARR3
         )
-        ll_fin = _eval_pf_dispatch!(
-            kd, coup, pipe, rng, sd, wk_final, P_cur,
-            th_means[1], th_means[2], view(th_means, 3:(2 + arp)),
-            th_means[d_core], dow_cand_w, sp.init_sd, add_bp, rt_bp_fin, true
-        )
-        !isfinite(ll_fin) && return CR_ERR_RUNTIME
+        ll_fin = -Inf
+        if isfinite(_theta_prior_logpdf(th_fin, lo, hi, arp))
+            ll_fin = _eval_pf_dispatch!(
+                kd, coup, pipe, rng, sd, wk_final, P_cur,
+                th_fin[1], th_fin[2], view(th_fin, 3:(2 + arp)),
+                th_fin[d_core], dow_cand_w, sp.init_sd, add_bp, rt_bp_fin, true
+            )
+        end
+        if !isfinite(ll_fin)
+            for j in 1:d_core
+                th_fin[j] = theta[j, m_best]
+            end
+            if est_dow
+                _dow_from_z!(dow_cand_w, view(z_dow, :, m_best), dw)
+            end
+            ll_fin = _eval_pf_dispatch!(
+                kd, coup, pipe, rng, sd, wk_final, P_cur,
+                th_fin[1], th_fin[2], view(th_fin, 3:(2 + arp)),
+                th_fin[d_core], dow_cand_w, sp.init_sd, add_bp, rt_bp_fin, true
+            )
+            !isfinite(ll_fin) && return CR_ERR_RUNTIME
+        end
 
+        # Keep DOW multipliers aligned with the filter pass (dow_cand_w) and use
+        # outer particle dispersion draws for predictive overdispersion variance.
         for p in 1:P_cur
             m_src = ((p - 1) % M) + 1
             wk_final.disp_per_p[p] = theta[d_core, m_src]
-            if est_dow
-                _dow_from_z!(dow_tmp_w, view(z_dow, :, m_src), dw)
+            if est_dow || !isempty(sd.dow_w)
                 @inbounds for d in 1:dw
-                    wk_final.dow_per_p[d, p] = dow_tmp_w[d]
-                end
-            elseif !isempty(sd.dow_w)
-                @inbounds for d in 1:dw
-                    wk_final.dow_per_p[d, p] = sd.dow_w[d]
+                    wk_final.dow_per_p[d, p] = dow_cand_w[d]
                 end
             end
         end
