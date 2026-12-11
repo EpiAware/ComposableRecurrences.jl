@@ -884,3 +884,22 @@ end
     @test y isa JLArray
     @test Array(y) ≈ run(θ)
 end
+
+@testitem "JLArrays: PerStratum growth and growth_gain stay on the device" begin
+    using ComposableRecurrences: ComposableRecurrences as CR, PerStratum, Recurrence
+    using JLArrays
+    JLArrays.allowscalar(false)
+    G = [0.2 0.5 0.3; 0.6 0.3 0.1; 0.1 0.1 0.8]
+    R = [1.5, 0.8, 2.2]
+    per_cpu = Recurrence(PerStratum(G))
+    per_gpu = Recurrence(PerStratum(JLArray(G)))
+    out_gpu = CR.growth(per_gpu, PerStratum(JLArray(R)))
+    @test out_gpu.rate isa JLVector
+    @test Array(out_gpu.rate) ≈ CR.growth(per_cpu, PerStratum(R)).rate
+    g_vec = CR.growth_gain(per_gpu, out_gpu.rate)
+    @test g_vec isa JLVector
+    @test Array(g_vec) ≈ R
+    g_sca = CR.growth_gain(per_gpu, 0.1)
+    @test g_sca isa JLVector
+    @test Array(g_sca) ≈ CR.growth_gain(per_cpu, 0.1)
+end

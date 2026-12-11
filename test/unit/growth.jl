@@ -58,7 +58,7 @@ end
 end
 
 @testitem "growth: strata that do not mix have a rate each" begin
-    using ComposableRecurrences
+    using ComposableRecurrences, ForwardDiff
     CR = ComposableRecurrences
     G = [0.2 0.5 0.3; 0.6 0.3 0.1; 0.1 0.1 0.8]
     R = [1.5, 0.8, 2.2]
@@ -76,13 +76,15 @@ end
     # One kernel, a gain per stratum.
     shared = CR.growth(Recurrence(G[1, :]), PerStratum(R)).rate
     @test shared ≈ [CR.growth(Recurrence(G[1, :]), x).rate for x in R]
-    @test CR.growth_gain(per, each) ≈ R
+    @test (@inferred CR.growth_gain(per, each)) ≈ R
     # A stratum with no rate is NaN and the others keep theirs.
     part = CR.growth(per, PerStratum([1.5, 0.0, Inf])).rate
     @test part[1] ≈ each[1]
     @test isnan(part[2]) && isnan(part[3])
-    @test CR.growth_gain(per, 0.1) ≈
+    @test (@inferred CR.growth_gain(per, 0.1)) ≈
         [CR.growth_gain(Recurrence(G[i, :]), 0.1) for i in 1:3]
+    @test ForwardDiff.derivative(r -> CR.growth_gain(per, r), 0.1) ≈
+        [ForwardDiff.derivative(r -> CR.growth_gain(Recurrence(G[i, :]), r), 0.1) for i in 1:3]
     # The seed grows at each stratum's rate from the first step.
     h = CR.exponential_history([3.0, 5.0, 2.0], out.rate, 3)
     y = per(PerStratum(R); history = h, stop = 2)

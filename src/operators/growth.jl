@@ -188,6 +188,29 @@ function _rows_of(R::_Routes)
     return nothing
 end
 
+# Return the first array backing `x` (extending `_coef_array` to couplings
+# and gathers) so growth buffers match the caller's device and host layout.
+_array_of(x) = _coef_array(x)
+_array_of(x::Pairwise) = _array_of(x.x)
+_array_of(x::Gather) = _array_of(x.p)
+function _array_of(R::_Routes)
+    for C in R.couplings
+        a = _array_of(C)
+        a === nothing || return a
+    end
+    return nothing
+end
+function _growth_exemplar(r::Recurrence, xs...)
+    for x in (xs..., r.kernel, r.coupling)
+        a = _array_of(x)
+        a === nothing || return a
+    end
+    return nothing
+end
+function _growth_zeros(::Type{T}, like, dims...) where {T}
+    return like === nothing ? _zeros(Float64[], T, dims...) : _zeros(like, T, dims...)
+end
+
 @doc raw"""
 Return the lag each column of an `L`-step history holds at the step after it.
 """
@@ -210,7 +233,7 @@ function _discounted(lin, gain, at, v::AbstractVector, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp.(-ρ)
     m = e .* vec(lin(gain; history = h, start = at, stop = at))
-    hl = h .* transpose(_history_lags(L))
+    hl = h .* transpose(_like(h, _history_lags(L)))
     d = e .* vec(lin(gain; history = hl, start = at, stop = at))
     return m, d
 end
@@ -346,7 +369,9 @@ stratum.
 """
 _unit(::Val{false}, lin, gain) = one(_growth_float(lin, gain))
 function _unit(::Val{true}, lin, gain)
-    return ones(_growth_float(lin, gain), _growth_strata(lin, gain))
+    T = _growth_float(lin, gain)
+    S = _growth_strata(lin, gain)
+    return one.(_growth_zeros(T, _growth_exemplar(lin, gain), S))
 end
 
 # Newton on `log m(ρ)`, convex and falling in `ρ`, so after the first step
@@ -385,7 +410,7 @@ function _growth_step(::Val{false}, ::Val{false}, lin, gain, at, ρ)
 end
 function _growth_step(::Val{false}, ::Val{true}, lin, gain, at, ρ)
     L = _nlags(lin.kernel)
-    v = ones(_growth_float(lin, gain), length(ρ))
+    v = one.(_growth_zeros(_growth_float(lin, gain), ρ, length(ρ)))
     m, d = _discounted(lin, gain, at, v, ρ, L)
     return (; rate = ρ .+ log.(m) .* m ./ d, profile = true)
 end
@@ -401,7 +426,8 @@ function _growth_gain(::Val{false}, ::Val{false}, lin, rate, at)
 end
 function _growth_gain(::Val{false}, ::Val{true}, lin, rate, at)
     S = rate isa AbstractVector ? length(rate) : _growth_strata(lin)
-    ρ = (_zeros(nothing, _growth_float(lin), S) .+ rate)
+    T = _growth_float(lin, rate)
+    ρ = _growth_zeros(T, _growth_exemplar(lin, rate), S) .+ rate
     m, _ = _discounted(lin, true, at, one.(ρ), ρ, _nlags(lin.kernel))
     return inv.(m)
 end
