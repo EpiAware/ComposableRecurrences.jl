@@ -5,9 +5,16 @@ It shows how to match them to the model's one time unit, its step.
 It assumes you have worked through [Three towns, step by step](@ref tutorial-three-towns).
 
 ```@example time-units
-using ComposableRecurrences, Distributions, CensoredDistributions
+using ComposableRecurrences, Distributions
 using ComposableRecurrences: Transform
-gi = Gamma(2.0, 2.5)   # a generation interval in days, mean 5 days
+# Discretise a continuous delay with a uniform primary window and interval width `width`;
+# CensoredDistributions.double_interval_censored provides this method directly.
+function double_interval_masses(d, lags; width = 1, n = 400)
+    us = ((1:n) .- 0.5) .* (width / n)
+    return [sum(u -> cdf(d, (l + 1) * width - u) - cdf(d, l * width - u), us) / n for l in 0:(lags - 1)]
+end
+gi_dist = Gamma(2.0, 2.5)   # a generation interval in days, mean 5 days
+gi = double_interval_masses(gi_dist, 15)
 ```
 
 ## [The step is the unit](@id time-units-step)
@@ -33,7 +40,7 @@ where ``D`` is the delay in its own unit and ``\Delta`` is the lag width in that
 It is 1 by default, so a delay in days gives masses on days.
 
 ```@example time-units
-Recurrence(gi; lags = 15).kernel ≈ ComposableRecurrences.delay_masses(gi, 15)[2:end]
+Recurrence(gi; lags = 15).kernel ≈ gi[2:end]
 ```
 
 The kernel of a renewal process is these masses from lag 1.
@@ -41,7 +48,9 @@ The kernel of a renewal process is these masses from lag 1.
 ::: details Discrete and continuous delays
 
 A [discrete distribution](@ref extension-distributions) sums the masses of the whole units in each step, as in the formula above.
-A [continuous one](@ref extension-censored-distributions) also takes the delay's start as uniform within its step and censors its end to whole steps, so four quarter-day masses do not sum to the daily mass.
+A continuous distribution discretised with double interval censoring takes the delay's start as uniform within its step and censors its end to whole steps.
+Because of that primary window, four quarter-day masses do not sum to the daily mass.
+For this discretisation, use `double_interval_censored(d; primary_event = Uniform(0, width), interval = width)` in [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/).
 
 :::
 
@@ -65,17 +74,19 @@ When the delays add in continuous time, the sum ``D = D_1 + D_2`` is one continu
 p_l = P\big(l \Delta \le D_1 + D_2 < (l + 1) \Delta\big), \qquad l = 0, \dots, L - 1.
 ```
 
-Compose the distributions as distributions, for example with ConvolvedDistributions, and pass the sum as one delay.
-Its masses come from the [CensoredDistributions](@ref extension-censored-distributions) extension.
+Compose the distributions as distributions, for example with ConvolvedDistributions, and discretise the sum as one delay.
+Its masses follow the double interval censoring formula above (or `double_interval_censored` in [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/)).
 
-A tuple of two continuous delays is the first form.
+A tuple of two separately discretised delays is the first form.
 Each delay is censored on its own, then the masses are convolved.
 
 Two gamma delays with the same scale sum to a gamma delay, so the two forms can be compared directly.
 
 ```@example time-units
-chained = Convolution((Gamma(5.0, 1.0), Gamma(2.0, 1.0)); lags = 20).kernel
-summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
+d1 = double_interval_masses(Gamma(5.0, 1.0), 20)
+d2 = double_interval_masses(Gamma(2.0, 1.0), 20)
+chained = Convolution((d1, d2); lags = 20).kernel
+summed = Convolution(double_interval_masses(Gamma(7.0, 1.0), 20); lags = 20).kernel
 round(maximum(abs, chained .- summed); digits = 3)
 ```
 
@@ -150,7 +161,8 @@ x[6:9]
 The third steps by week, with the delays censored on weeks.
 
 ```@example time-units
-weekly_renewal = Recurrence(gi; lags = 4, width = 7)
+gi_weekly = double_interval_masses(gi_dist, 4; width = 7)
+weekly_renewal = Recurrence(gi_weekly; lags = 4)
 k = weekly_renewal.kernel
 round.(k; digits = 3), round(sum(k); digits = 2)
 ```
@@ -165,7 +177,8 @@ A model on quarter days with delays in days has ``\Delta = 0.25``.
 The kernel's `lags` count steps, not days, so 10 days of a delay are 40 lags.
 
 ```@example time-units
-delay = Convolution(LogNormal(1.5, 0.75); lags = 40, width = 0.25)
+delay_qtr = double_interval_masses(LogNormal(1.5, 0.75), 40; width = 0.25)
+delay = Convolution(delay_qtr; lags = 40)
 length(delay.kernel), round(sum(delay.kernel); digits = 2)
 ```
 
