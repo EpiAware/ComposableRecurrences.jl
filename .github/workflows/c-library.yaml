@@ -50,7 +50,7 @@ jobs:
             lib_rel: lib/libcomposablerecurrences.so
             cc_libs: -ldl -lm
             archive_ext: tar.gz
-            cpu_target: "generic;cortex-a57;neoverse-n1,base(1)"
+            cpu_target: "generic;cortex-a57,clone_all;neoverse-n1,base(1)"
           - target: macos-aarch64
             runner: macos-latest
             cc: cc
