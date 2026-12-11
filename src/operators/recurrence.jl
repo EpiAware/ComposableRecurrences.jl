@@ -880,14 +880,24 @@ end
 function _empty_history(gain, add, ms)
     x = _layout_like(gain, add)
     x isa AbstractMatrix && return _empty_history(x)
-    return _fixed_history(_fixed_strata(ms))
+    return _fixed_history(x, _fixed_strata(ms))
 end
 # The input whose layout, a vector or strata × time, a history takes.
-_layout_like(gain, add) = gain isa AbstractMatrix ? gain : add
+function _layout_like(gain, add)
+    gain isa AbstractMatrix && return gain
+    add isa AbstractMatrix && return add
+    gain isa AbstractVector && return gain
+    return add
+end
 _empty_history(x::AbstractMatrix) = similar(x, Bool, size(x, 1), 0)
+_empty_history(x::AbstractVector) = similar(x, Bool, 0)
 _empty_history(x) = zeros(Bool, 0)
 _fixed_history(::Nothing) = zeros(Bool, 0)
 _fixed_history(::Val{n}) where {n} = zeros(Bool, n, 0)
+_fixed_history(x, ::Nothing) = _empty_history(x)
+function _fixed_history(x, ::Val{n}) where {n}
+    return x isa AbstractArray ? similar(x, Bool, n, 0) : zeros(Bool, n, 0)
+end
 # The strata of one group of the first modifier whose groups hold more than
 # one value, such as a `Depletion` whose flows move between named pools, as
 # a `Val`; `nothing` when no modifier fixes them.
@@ -1203,6 +1213,7 @@ uses_adjoint(r::Recurrence, ::Run) = _type_adjoint(r)
 uses_adjoint(w::_WithState, ::Run) = uses_adjoint(w.r, Run())
 _type_adjoint(r::Recurrence) = _parts_adjoint(r.kernel, r.coupling, r.modifiers)
 _type_adjoint(w::_WithState) = _type_adjoint(w.r)
+_device_ready(w::_WithState) = _device_ready(w.r)
 function _parts_adjoint(kernel, C, ms)
     return _kernel_adjoint(kernel) && _primary_adjoint(C) !== :none &&
         _all_modifiers_adjoint(ms)
@@ -2457,7 +2468,8 @@ function exponential_history(I0::Number, r::Number, L::Integer)
     return I0 .* exp.(r .* _steps_to_last(L))
 end
 function exponential_history(I0::AbstractVector, r, L::Integer)
-    return I0 .* exp.(r .* transpose(_steps_to_last(L)))
+    ts = _like(I0, _steps_to_last(L))
+    return I0 .* exp.(r .* transpose(ts))
 end
 
 # The times of an `L`-step history counted back from its last, `1 - L` to 0.

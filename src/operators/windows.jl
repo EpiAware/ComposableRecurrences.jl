@@ -125,12 +125,14 @@ Return `(; lo, hi)`, window `v` covering times `lo[v] + 1` to `hi[v]`, empty
 when `hi[v] <= lo[v]`.
 """
 function _windows(op::_WindowSums)
-    hi = Vector{Int}(undef, length(op.ends))
+    ends = _host_ints(op.ends)
+    starts = op.starts === nothing ? nothing : _host_ints(op.starts)
+    hi = Vector{Int}(undef, length(ends))
     lo = similar(hi)
     prev = 0
-    for (v, e) in enumerate(op.ends)
+    for (v, e) in enumerate(ends)
         hi[v] = clamp(Int(e), 0, op.n)
-        lo[v] = clamp(_window_before(op.starts, v, prev), 0, op.n)
+        lo[v] = clamp(_window_before(starts, v, prev), 0, op.n)
         prev = hi[v]
     end
     return (; lo, hi)

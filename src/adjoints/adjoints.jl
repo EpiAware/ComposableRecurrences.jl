@@ -54,7 +54,11 @@ end
 
 # `route` is the operator itself or its `NoAdjoint`; an operator with a
 # keyword call adds an `_invoke` method that builds the positional arguments.
-_invoke(op::AbstractOperator, route, args...) = adjoint_call(route, args...)
+function _invoke(
+        op::AbstractOperator, route, args::Vararg{Any, N}
+    ) where {N}
+    return adjoint_call(route, args...)
+end
 # Inlined so that a backend that differentiates the call builds no shadow of
 # the keywords.
 @inline function (op::AbstractOperator)(args...; kwargs...)
@@ -63,7 +67,9 @@ end
 @inline function (n::NoAdjoint)(args...; kwargs...)
     return _invoke(n.op, n, args...; kwargs...)
 end
-function forward(n::NoAdjoint, ::Run, args...; kwargs...)
+function forward(
+        n::NoAdjoint, ::Run, args::Vararg{Any, N}; kwargs...
+    ) where {N}
     return forward(n.op, Run(), args...; kwargs...)
 end
 
@@ -168,25 +174,44 @@ function _route_val(op, args::Vararg{Any, N}) where {N}
 end
 
 # The GPUArrays extension says which arrays live on a device
-# (`_on_gpu`). Each part folds from the types, so the route stays a constant.
-function _device_gate(op, args...)
-    return _device_ready(op) && _any_on_gpu(args...) &&
+# (`_on_gpu`, `_has_device_leaf`). Each part folds from the types, so the
+# route stays a constant.
+function _device_gate(op, args::Vararg{Any, N}) where {N}
+    return _device_ready(op) && _has_device_leaf((op, args)) &&
         param_eltype((op, args)) <: _IEEEFloat
 end
-_any_on_gpu() = false
-_any_on_gpu(x, rest...) = _on_gpu(x) || _any_on_gpu(rest...)
-# Whether `x` lives on a GPU; the GPUArrays extension says so for its
-# arrays.
+# Whether `x` lives on a GPU, or holds a float array on a GPU; the GPUArrays
+# extension says so for its arrays.
 _on_gpu(x) = false
+_on_gpu_float(x) = _on_gpu(x) && !(eltype(x) <: Integer)
+_has_device_leaf(x::AbstractArray) = _on_gpu_float(x)
+function _has_device_leaf(
+        ::Union{Number, Symbol, Nothing, Function, Type, Module}
+    )
+    return false
+end
+_has_device_leaf(::Tuple{}) = false
+function _has_device_leaf(x::Tuple)
+    return _has_device_leaf(first(x)) || _has_device_leaf(Base.tail(x))
+end
+@generated function _has_device_leaf(x::T) where {T}
+    isstructtype(T) || return :(false)
+    n = fieldcount(T)
+    n == 0 && return :(false)
+    expr = :(_has_device_leaf(getfield(x, 1)))
+    for i in 2:n
+        expr = :($expr || _has_device_leaf(getfield(x, $i)))
+    end
+    return expr
+end
 # Whether operator `op`'s reverse pass runs on a device; each operator file
 # says so for the operators it can.
 _device_ready(op) = false
 # A ragged kernel is one flat vector and its column offsets on a device, so
-# it takes the device rule as a dense kernel does. Change-point kernels are
-# excluded: their pullbacks read segments on the host.
+# it takes the device rule as a dense kernel does.
 const _DeviceKernel = Union{
     AbstractVector, PerStratum,
-    TimeVarying{<:Any, <:Union{AbstractMatrix, PerStratum, _Ragged}},
+    TimeVarying{<:Any, <:Union{AbstractMatrix, PerStratum, _Ragged, _Piecewise}},
 }
 _type_adjoint(op) = uses_adjoint(op, Run())
 _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(op, args...)
@@ -198,10 +223,10 @@ function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
 end
 
 # An operator with a keyword `forward` adds methods for its positional form.
-_run_forward(op, args...) = forward(op, Run(), args...)
+_run_forward(op, args::Vararg{Any, N}) where {N} = forward(op, Run(), args...)
 _run_pullback!(grads, op, cache) = pullback!(grads, op, Run(), cache)
 
-_primal(op, args...) = first(_run_forward(op, args...))
+_primal(op, args::Vararg{Any, N}) where {N} = first(_run_forward(op, args...))
 
 # == Leaves for the rule ==
 
@@ -259,12 +284,15 @@ end
 end
 # == Plain AD ==
 
-_plain(op, args...) = _primal(op, args...)
+_plain(op, args::Vararg{Any, N}) where {N} = _primal(op, args...)
 # A no-op that a backend with a rule replaces in reverse mode, to say why
 # the call takes plain AD (`_note_stopped`). Calls holding a number type no
 # backend with a rule runs (a dual number, say) skip it, as the call boxes
 # its arguments.
-@noinline _plain_hook(op, args...) = (Base.donotdelete(op, args...); nothing)
+@noinline function _plain_hook(op, args::Vararg{Any, N}) where {N}
+    Base.donotdelete(op, args...)
+    return nothing
+end
 function _hooked_plain(op, args::Vararg{Any, N}) where {N}
     _hooked(op, args...) && _plain_hook(op, args...)
     return _plain(op, args...)
@@ -400,9 +428,9 @@ end
 # The user asked for plain AD.
 _note_stopped(::NoAdjoint, args::Vararg{Any, N}) where {N} = nothing
 
-function _stopped_whys(op, args...)
+function _stopped_whys(op, args::Vararg{Any, N}) where {N}
     _type_adjoint(op) || return _plain_whys(op)
-    _any_on_gpu(args...) && !_device_ready(op) && return _device_whys(op)
+    _has_device_leaf((op, args)) && !_device_ready(op) && return _device_whys(op)
     out = String[]
     _stopped!(out, typeof(op), string(_plain_what(op)))
     foreach(i -> _stopped!(out, typeof(args[i]), "argument $i"), eachindex(args))

@@ -109,7 +109,11 @@ round(R; digits = 4), CR.growth(r, R).rate ≈ 0.1
 function growth_gain(r::Recurrence, rate; at::Integer = 1)
     lin = _growth_core(r)
     stratified = _either(_stratified(lin, true), _stratified_rate(rate))
-    return _growth_gain(_mixes(lin), stratified, lin, rate, Int(at))
+    T = _growth_float(lin, rate)
+    return _growth_gain_at(T, _mixes(lin), stratified, lin, rate, Int(at))
+end
+function _growth_gain_at(::Type, mixes, stratified, lin, rate, at)
+    return _growth_gain(mixes, stratified, lin, rate, at)
 end
 
 # == The linear core ==
@@ -397,7 +401,7 @@ function _growth_gain(::Val{false}, ::Val{false}, lin, rate, at)
 end
 function _growth_gain(::Val{false}, ::Val{true}, lin, rate, at)
     S = rate isa AbstractVector ? length(rate) : _growth_strata(lin)
-    ρ = (zeros(_growth_float(lin), S) .+ rate)
+    ρ = (_zeros(nothing, _growth_float(lin), S) .+ rate)
     m, _ = _discounted(lin, true, at, one.(ρ), ρ, _nlags(lin.kernel))
     return inv.(m)
 end

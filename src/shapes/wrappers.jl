@@ -364,6 +364,9 @@ struct _Ragged{V <: AbstractVector, O <: AbstractVector{Int}}
         return new{V, typeof(o)}(values, o)
     end
 end
+function ConstructionBase.constructorof(::Type{<:_Ragged})
+    return (values, offsets) -> _Ragged(_Flat(), values, offsets)
+end
 
 # Stacks the columns with one `copyto!` each, which AD backends
 # differentiate as a block copy. The values live where the columns do.
@@ -502,6 +505,9 @@ struct _Piecewise{X, P <: AbstractVector{Int}}
         )
         return new{X, Vector{Int}}(x, s)
     end
+end
+function ConstructionBase.constructorof(::Type{<:_Piecewise})
+    return (x, starts) -> _Piecewise(_Flat(), x, starts)
 end
 
 _array(p::_Piecewise) = _array(p.x)

@@ -56,6 +56,122 @@ end
     @test success(pipeline(cmd; stdout = devnull, stderr = stderr))
 end
 
+# `contributions` (both `Secondary` and `Primary` reporting triangles, plus
+# table cuts) and sibling operators (`window_sums`, `pressure`, `transpose`,
+# `kernel_weights`, `Trace`, `State`, `growth_gain`, `delay_masses`) compile
+# and differentiate under Reactant without `@allowscalar` (#1093), and
+# `Reactant.to_rarray` moves piecewise change-point operators without breaking
+# integer segment indices (#1095).
+@testset "Reactant contributions, sibling operators, and to_rarray (#1093, #1095)" begin
+    S, T, L = 3, 100, 21
+    X0 = [1.0 + 0.1 * k + 0.02 * t for k in 1:S, t in 1:T]
+    w0 = [exp(-0.2 * d) for d in 0:(L - 1)]
+    w0 ./= sum(w0)
+    Xr = Reactant.to_rarray(X0)
+    wr = Reactant.to_rarray(w0)
+
+    tri_loss(x, w) = sum(
+        ComposableRecurrences.contributions(
+            Convolution(w), x;
+            indexing = ComposableRecurrences.Primary(), stop = 100
+        )
+    )
+    sec_loss(x, w) = sum(
+        ComposableRecurrences.contributions(
+            Convolution(w), x; indexing = ComposableRecurrences.Secondary()
+        )
+    )
+    @test (Reactant.@compile tri_loss(Xr, wr))(Xr, wr) ≈ tri_loss(X0, w0)
+    @test (Reactant.@compile sec_loss(Xr, wr))(Xr, wr) ≈ sec_loss(X0, w0)
+
+    grad_tri(x, w) = Enzyme.gradient(Enzyme.Reverse, tri_loss, x, w)
+    t_compile = @elapsed begin
+        c_grad = Reactant.@compile raise = true raise_first = true grad_tri(Xr, wr)
+    end
+    @test t_compile < 60.0
+    gx, gw = c_grad(Xr, wr)
+    ref_gx, ref_gw = Enzyme.gradient(
+        Enzyme.Reverse, Enzyme.Const(tri_loss), X0, w0
+    )
+    @test Array(gx) ≈ ref_gx
+    @test Array(gw) ≈ ref_gw
+
+    CR = ComposableRecurrences
+
+    # Table contributions cut without @allowscalar
+    K0 = [0.5 + 0.1 * k + 0.01 * l + 0.02 * t for k in 1:2, l in 1:4, t in 1:6]
+    Kr = Reactant.to_rarray(K0)
+    tbl_f(K) = sum(CR.contributions(K; stop = 5))
+    @test (Reactant.@compile tbl_f(Kr))(Kr) ≈ tbl_f(K0)
+
+    # window_sums, pressure, transpose, kernel_weights, Trace, State, growth_gain
+    ws_f(x) = sum(CR.window_sums(x, [25, 50, 75, 100]))
+    @test (Reactant.@compile ws_f(Xr))(Xr) ≈ ws_f(X0)
+
+    g_rec = [0.5, 0.3, 0.2]
+    h_rec = fill(1.0, S, 3)
+    pr_f(x) = sum(CR.pressure(Recurrence(g_rec), x; history = h_rec))
+    @test (Reactant.@compile pr_f(Xr))(Xr) ≈ pr_f(X0)
+
+    tr_conv(x, w) = sum(transpose(Convolution(w))(x))
+    @test (Reactant.@compile tr_conv(Xr, wr))(Xr, wr) ≈ tr_conv(X0, w0)
+    # Transposed edge cases: stop > last and last > stop
+    tr_past(x, w) = sum(transpose(Convolution(w))(x; stop = 12))
+    x_short0 = collect(1.0:4.0)
+    w_short0 = [0.5, 0.3, 0.2]
+    x_short = Reactant.to_rarray(x_short0)
+    w_short = Reactant.to_rarray(w_short0)
+    @test Float64(
+        (Reactant.@compile tr_past(x_short, w_short))(x_short, w_short)
+    ) ≈ tr_past(x_short0, w_short0)
+    tr_sub(x, w) = sum(transpose(Convolution(w))(x; stop = 4))
+    x_long0 = collect(1.0:10.0)
+    x_long = Reactant.to_rarray(x_long0)
+    @test Float64(
+        (Reactant.@compile tr_sub(x_long, w_short))(x_long, w_short)
+    ) ≈ tr_sub(x_long0, w_short0)
+
+    kw_f(w) = sum(
+        CR.kernel_weights(
+            TimeVarying(1 - CR.Survival(w), CR.Primary()), 8; stop = 10
+        )
+    )
+    w_haz = [0.1, 0.2, 0.15, 0.25]
+    wr_haz = Reactant.to_rarray(w_haz)
+    @test (Reactant.@compile kw_f(wr_haz))(wr_haz) ≈ kw_f(w_haz)
+
+    d_mod = CR.Depletion(PerStratum([200.0, 300.0, 400.0]))
+    r_tr = Recurrence(g_rec; modifiers = (d_mod,))
+    R0 = fill(1.15, S, 8)
+    Rr = Reactant.to_rarray(R0)
+    trace_f(R) = sum(r_tr(R; history = h_rec, record = CR.Trace()).trace[1])
+    @test (Reactant.@compile trace_f(Rr))(Rr) ≈ trace_f(R0)
+
+    like_st = r_tr(R0; history = h_rec, stop = 2, record = CR.Resume()).state
+    sv0 = vec(like_st)
+    svr = Reactant.to_rarray(sv0)
+    st_f(sv) = sum(r_tr(R0; state = CR.State(like_st, sv), stop = 6))
+    @test (Reactant.@compile st_f(svr))(svr) ≈ st_f(sv0)
+
+    gg_f(g) = CR.growth_gain(Recurrence(g), 0.08)
+    gr_rec = Reactant.to_rarray(g_rec)
+    @test Float64((Reactant.@compile gg_f(gr_rec))(gr_rec)) ≈ gg_f(g_rec)
+
+    dm_f(a, b) = sum(CR.delay_masses((a, b), 5))
+    @test (Reactant.@compile dm_f(gr_rec, wr_haz))(gr_rec, wr_haz) ≈
+        dm_f(g_rec, w_haz)
+
+    # #1095: Reactant.to_rarray on a model holding piecewise change points
+    pw_op = Recurrence(TimeVarying([1 => [0.6, 0.4], 4 => [0.3, 0.7]]))
+    pw_r = Reactant.to_rarray(pw_op)
+    @test pw_r.kernel.x.starts isa Vector{Int}
+    r1d = fill(1.2, 6)
+    r1d_r = Reactant.to_rarray(r1d)
+    pw_call(op, r) = sum(op(r; history = [1.0, 1.0]))
+    @test (Reactant.@compile pw_call(pw_r, r1d_r))(pw_r, r1d_r) ≈
+        pw_call(pw_op, r1d)
+end
+
 # A traced coefficient skips only the check that its entries are `Real`: a
 # traced PerStratum is still a vector or a matrix.
 @testset "Reactant traced coefficient shapes" begin
@@ -150,7 +266,7 @@ end
     CR = ComposableRecurrences
     stack(x) = CR._ragged([x[1:2], x[1:0], x[2:3]]).values
     x = Reactant.to_rarray([1.0, 2.0, 3.0])
-    f(x) = Reactant.@allowscalar sum(stack(x))
+    f(x) = sum(stack(x))
     @test Reactant.@compile(f(x))(x) ≈ 8.0
 end
 

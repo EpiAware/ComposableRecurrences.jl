@@ -102,9 +102,16 @@ function _run_forward(t::_TransposedConvolution, x, tail, start, stop)
     o = 1 - clamp(start - _nlags(kernel) + 1, 1, last + 1)
     rows = o + _transposed_rows(kernel, last, stop)
     Z = _zeros(x, Tp, rows, S)
-    _with_executor(_convolve_back!, Z, nothing, kernel, Z, A, o, start)
+    _transpose_convolve!(Tp, Z, kernel, A, o, start, stop)
     out = _public(Z, (o + start):(o + stop), x)
     return out, (; A, n, o, start, stop, last, rows)
+end
+
+function _transpose_convolve!(
+        ::Type{Tp}, Z, kernel, A, o, start, stop = size(Z, 1) - o
+    ) where {Tp}
+    _with_executor(_convolve_back!, Z, nothing, kernel, Z, A, o, start)
+    return Z
 end
 
 # The convolution's forward body takes the output cotangent back to the
@@ -146,7 +153,7 @@ Return the series and tail joined, with zeros after them up to time `N`.
 """
 function _padded(x, tail, N)
     E = promote_type(eltype(x), tail === nothing ? Bool : eltype(tail))
-    X = x isa AbstractVector ? zeros(E, N) : zeros(E, size(x, 1), N)
+    X = x isa AbstractVector ? _zeros(x, E, N) : _zeros(x, E, size(x, 1), N)
     n = _extent(x)
     m = tail === nothing ? 0 : min(_extent(tail), N - n)
     selectdim(X, ndims(X), 1:min(n, N)) .= selectdim(x, ndims(x), 1:min(n, N))

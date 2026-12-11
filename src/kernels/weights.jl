@@ -375,18 +375,23 @@ function _dense_coef(x::Derived{F, A}, last::Integer) where {F, A}
 end
 function _dense_coef(x::_TVPiecewise{I}, last) where {I}
     V = _array(x.x)
-    D = similar(V, size(V)[1:(end - 1)]..., max(last, 1))
-    _each_segment((t, j) -> _copy_time!(D, t, V, j), x.x, size(D, ndims(D)))
+    n = max(last, 1)
+    D = _zeros(V, eltype(V), size(V)[1:(end - 1)]..., n)
+    starts = _host_ints(x.x.starts)
+    for j in eachindex(starts)
+        a, b = _span(starts, j, 1, n)
+        a <= b && _copy_segment!(D, a:b, V, j)
+    end
     return TimeVarying{I}(x.x.x isa PerStratum ? PerStratum(D) : D)
 end
-@doc raw"""
-Copy the value of segment `j` of `V` into time `t` of the dense coefficient `D`.
-"""
-_copy_time!(D::AbstractVector, t, V, j) = (D[t] = V[j]; nothing)
-function _copy_time!(D::AbstractMatrix, t, V, j)
-    for k in axes(D, 1)
-        D[k, t] = V[k, j]
-    end
+_host_ints(s::Array) = s
+_host_ints(s::AbstractVector) = Array(s)
+function _copy_segment!(D::AbstractVector, ts, V, j)
+    D[ts] .= view(V, j:j)
+    return nothing
+end
+function _copy_segment!(D::AbstractMatrix, ts, V, j)
+    D[:, ts] .= view(V, :, j:j)
     return nothing
 end
 @doc raw"""
@@ -394,9 +399,10 @@ Call `f(t, j)` for each time `t` in `1:n` and its segment `j` of change points
 `p`.
 """
 function _each_segment(f::F, p::_Piecewise, n) where {F}
+    starts = _host_ints(p.starts)
     j = 1
     for t in 1:n
-        while j < length(p.starts) && p.starts[j + 1] <= t
+        while j < length(starts) && starts[j + 1] <= t
             j += 1
         end
         f(t, j)
@@ -479,12 +485,33 @@ Add each time's dense cotangent in `D̄` to the cotangent `V̄` of its segment's
 value in change points `p`.
 """
 function _fold_values!(V̄, D̄::AbstractVector, p)
-    _each_segment((t, j) -> add_cotangent!(V̄, D̄[t], j), p, length(D̄))
+    n = length(D̄)
+    if _on_gpu(D̄)
+        starts = _host_ints(p.starts)
+        for j in eachindex(starts)
+            a, b = _span(starts, j, 1, n)
+            a > b && continue
+            view(V̄, j:j) .+= sum(view(D̄, a:b))
+        end
+        return nothing
+    end
+    _each_segment((t, j) -> add_cotangent!(V̄, D̄[t], j), p, n)
     return nothing
 end
 function _fold_values!(V̄, D̄::NamedTuple, p)
     M, W = D̄.x, cotangent(V̄, :x)
-    _each_segment(p, size(M, 2)) do t, j
+    W === nothing && return nothing
+    n = size(M, 2)
+    if _on_gpu(M)
+        starts = _host_ints(p.starts)
+        for j in eachindex(starts)
+            a, b = _span(starts, j, 1, n)
+            a > b && continue
+            view(W, :, j:j) .+= sum(view(M, :, a:b); dims = 2)
+        end
+        return nothing
+    end
+    _each_segment(p, n) do t, j
         for k in axes(M, 1)
             add_cotangent!(W, M[k, t], k, j)
         end
@@ -943,8 +970,13 @@ function _fill_kernel(
     L = _coef_lags(x)
     ns = max(_coef_strata(x), 1)
     like = _coef_array(x)
+    like === nothing || _check_device(like, x)
     _on_gpu(like) && _lag_mapped(x) && _device_lag_map_error()
     _on_gpu(like) && return _device_fill(x, like, Tp, ns, L, n, o, last)
+    return _host_fill_kernel(Tp, x, ns, L, n, o, last, keep)
+end
+
+function _host_fill_kernel(::Type{Tp}, x, ns, L, n, o, last, keep) where {Tp}
     B = _block_size(x, n, keep)
     sc = _scratch(x, Tp, L, B)
     K = _weights_array(Val(_stratified(x)), Tp, ns, L, n)
