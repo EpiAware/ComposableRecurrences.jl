@@ -2,7 +2,7 @@
 
 Loading Distributions lets [`Recurrence`](@ref) and [`Convolution`](@ref) take a discrete distribution as a [kernel of delays](@ref overview-delays), with the number of lags.
 Each lag's mass sums the masses of the `width` whole units in it, through [`delay_masses`](@ref ComposableRecurrences.delay_masses).
-A continuous distribution needs the [CensoredDistributions extension](@ref extension-censored-distributions).
+A continuous distribution must be discretised first, for example with [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) (`double_interval_censored` or `interval_censored`).
 
 A Poisson delay with mean 1.5 days, cut at 4 lags, applied to doubling counts:
 

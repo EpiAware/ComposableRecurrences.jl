@@ -79,7 +79,6 @@ pages = [
             "ADTypes + Mooncake + Random" => "extensions/mooncake.md",
             "Adapt + KernelAbstractions" => "extensions/kernel-abstractions.md",
             "Adapt + KernelAbstractions + Reactant" => "extensions/reactant-kernel-abstractions.md",
-            "CensoredDistributions + Distributions" => "extensions/censored-distributions.md",
             "Distributions" => "extensions/distributions.md",
             "Enzyme" => "extensions/enzyme.md",
             "FFTW" => "extensions/fftw.md",

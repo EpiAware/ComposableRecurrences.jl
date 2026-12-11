@@ -247,18 +247,18 @@ A delay distribution can stand in for a kernel, given the number of lags.
 The operator turns it into masses, the probability that the delay falls on each whole lag.
 
 ```@example shapes
-using Distributions, CensoredDistributions
-Recurrence(Gamma(2.0, 2.5); lags = 15)
-masses = ComposableRecurrences.delay_masses(Gamma(2.0, 2.5), 15)
+using Distributions
+Recurrence(Poisson(3.0); lags = 15)
+masses = ComposableRecurrences.delay_masses(Poisson(3.0), 15)
 round(masses[1]; digits = 3), round(sum(masses[2:end]); digits = 3)
 ```
 
-A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), so it keeps the masses on lags 1 to 14, 0.957 of the delay, and drops the 0.022 on lag 0.
+A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), so it keeps the masses on lags 1 to 14 and drops the lag-0 mass.
 A convolution keeps lag 0, so `Convolution(d; lags = 4)` has 4 kernel entries and `Recurrence(d; lags = 4)` has 3.
 The keyword `width` is the width of one lag in the delay's unit, 1 by default.
 A model with a weekly [time unit](@ref time-units) and delays in days takes `width = 7`.
 
-Discrete distributions have masses with [Distributions.jl](@ref extension-distributions) loaded, and continuous ones with [CensoredDistributions.jl](@ref extension-censored-distributions).
+Discrete distributions have masses with [Distributions.jl](@ref extension-distributions) loaded, while continuous distributions must be discretised first (for example with [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) `double_interval_censored` or `interval_censored`).
 Any other type works as a delay when it has a [`delay_masses`](@ref ComposableRecurrences.delay_masses) method, which gives its masses on lags `0` to `lags - 1`.
 Here is a delay type with masses ``p (1 - p)^l`` on whole units, and the masses of `width` units summed for a lag:
 

@@ -28,21 +28,19 @@ end
 end
 
 @testitem "delay_masses: a continuous distribution names the censoring package" setup = [DelayCases] begin
-    # Whether the censoring extension is loaded depends on which items ran
-    # first in this process, so the error is checked directly here and end
-    # to end in a fresh process below.
     err = try
-        CR._no_censoring(Gamma(2.0, 1.5))
+        CR.delay_masses(Gamma(2.0, 1.5), 4)
     catch e
         e
     end
     @test err isa ArgumentError
-    @test occursin("CensoredDistributions", sprint(showerror, err))
-    @test occursin("Gamma", sprint(showerror, err))
-    # Anything else reaching the continuous fallback gets an error that
-    # names no package.
+    msg = sprint(showerror, err)
+    @test occursin("CensoredDistributions", msg)
+    @test occursin("double_interval_censored", msg)
+    @test occursin("Gamma", msg)
+    # Anything else reaching the fallback gets an error that names no package.
     err = try
-        CR._continuous_masses(:not_a_delay, 3)
+        CR._no_censoring(:not_a_delay)
     catch e
         e
     end
@@ -51,17 +49,17 @@ end
     @test !occursin("CensoredDistributions", sprint(showerror, err))
 end
 
-@testitem "Continuous delays: an error naming CensoredDistributions without it" begin
+@testitem "Continuous delays: an error naming CensoredDistributions" begin
     script = raw"""
     using ComposableRecurrences, Distributions, LinearAlgebra
-    loaded(name) = any(k -> k.name == name, keys(Base.loaded_modules))
-    println(loaded("CensoredDistributions"))
     names_it(f) = try
         f()
         false
     catch err
+        msg = sprint(showerror, err)
         err isa ArgumentError &&
-            occursin("CensoredDistributions", sprint(showerror, err))
+            occursin("CensoredDistributions", msg) &&
+            occursin("double_interval_censored", msg)
     end
     d = LogNormal(1.5, 0.75)
     g = Gamma(2.0, 1.0)
@@ -82,8 +80,7 @@ end
     project = Base.active_project()
     cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $script`
     lines = split(read(cmd, String), '\n'; keepempty = false)
-    @test lines[1] == "false"
-    @test lines[2] == "true"
+    @test lines[1] == "true"
 end
 
 @testitem "Convolution: a delay distribution from lag 0" setup = [DelayCases] begin
@@ -528,92 +525,4 @@ end
         @test g ≈ (f(0.4 + ϵ) - f(0.4 - ϵ)) / 2ϵ rtol = 1.0e-6
         @test g != 0
     end
-end
-
-@testsnippet CensoredDelays begin
-    using ComposableRecurrences, Distributions, CensoredDistributions
-    CR = ComposableRecurrences
-    censored(d, lags) =
-        [pdf(double_interval_censored(d; interval = 1), l) for l in 0:(lags - 1)]
-    # The double interval censored mass on lag `l`, by hand: the primary
-    # event uniform on `[0, Δ)`, the delay read on `[lΔ, (l + 1)Δ)`, the
-    # average over the primary event by the midpoint rule.
-    function by_hand(d, l, Δ; n = 4000)
-        us = ((1:n) .- 0.5) .* (Δ / n)
-        return sum(u -> cdf(d, (l + 1) * Δ - u) - cdf(d, l * Δ - u), us) / n
-    end
-end
-
-@testitem "Continuous delays: double interval censored with the defaults" setup = [CensoredDelays] begin
-    for d in (LogNormal(1.5, 0.75), Gamma(2.0, 3.0))
-        m = @inferred CR.delay_masses(d, 30)
-        @test m isa Vector{Float64}
-        @test m ≈ censored(d, 30)
-        @test CR.delay_masses(d, 30; width = 1) ≈ m
-        @test m ≈ [by_hand(d, l, 1) for l in 0:29] atol = 1.0e-8
-    end
-    @test CR._isdelay(LogNormal{Float64})
-end
-
-@testitem "Continuous delays: as kernels" setup = [CensoredDelays] begin
-    d = LogNormal(1.5, 0.75)
-    c = @inferred Convolution(d; lags = 30)
-    @test c.kernel ≈ censored(d, 30)
-    g = Gamma(2.0, 3.0)
-    r = @inferred Recurrence(g; lags = 20)
-    @test r.kernel ≈ censored(g, 20)[2:end]
-    ps = Recurrence(PerStratum([g, Gamma(3.0, 2.0)]); lags = 6)
-    @test ps.kernel.x[2, :] ≈ censored(Gamma(3.0, 2.0), 6)[2:end]
-    # A discrete and a continuous delay on separate routes.
-    mixed = Pairwise([0.9 0.1; 0.1 0.9] => Poisson(2.0), [0.0 0.4; 0.4 0.0] => g)
-    rt = Recurrence(mixed; lags = 6)
-    @test rt.kernel.kernels[2] ≈ censored(g, 6)[2:end]
-end
-
-@testitem "Continuous delays: gradients reach the parameters" setup = [ReferenceAD, CensoredDelays] begin
-    x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 2.0, 3.0]
-    conv(μ) = sum(Convolution(LogNormal(μ, 0.75); lags = 8)(x))
-    g = ReferenceAD.derivative(conv, 1.2)
-    ϵ = 1.0e-6
-    @test g ≈ (conv(1.2 + ϵ) - conv(1.2 - ϵ)) / 2ϵ rtol = 1.0e-5
-    @test g != 0
-end
-
-@testitem "Continuous delays: a weekly width on a daily delay" setup = [CensoredDelays] begin
-    d = Gamma(2.0, 3.0)
-    m = @inferred CR.delay_masses(d, 5; width = 7)
-    @test m ≈ [by_hand(d, l, 7) for l in 0:4] atol = 1.0e-8
-    # Censoring on weeks by hand with CensoredDistributions.
-    weeks = double_interval_censored(d; primary_event = Uniform(0, 7), interval = 7)
-    @test m ≈ [pdf(weeks, 7l) for l in 0:4]
-    @test CR.delay_masses(d, 5; width = 7.0) ≈ m
-    c = @inferred Convolution(d; lags = 5, width = 7)
-    @test c.kernel ≈ m
-    r = @inferred Recurrence(d; lags = 5, width = 7)
-    @test r.kernel ≈ m[2:end]
-    ps = Recurrence(PerStratum([d, Gamma(3.0, 2.0)]); lags = 5, width = 7)
-    @test ps.kernel.x[1, :] ≈ m[2:end]
-end
-
-@testitem "Continuous delays: a quarter-day width on a daily delay" setup = [CensoredDelays] begin
-    d = LogNormal(1.5, 0.75)
-    m = CR.delay_masses(d, 80; width = 0.25)
-    @test m ≈ [by_hand(d, l, 0.25) for l in 0:79] atol = 1.0e-8
-    @test Convolution(d; lags = 80, width = 0.25).kernel ≈ m
-    # Lags count steps, so 80 quarter days cover the 20 days of 20 daily
-    # lags. The primary event spans one lag, a quarter day here, so the
-    # sums of four quarter days are not the daily masses, whose primary
-    # event spans a day.
-    daily = CR.delay_masses(d, 20)
-    @test sum(m) ≈ sum(daily) atol = 0.01
-    @test !(vec(sum(reshape(m, 4, :); dims = 1)) ≈ daily)
-end
-
-@testitem "Continuous delays: gradients reach the parameters on a width" setup = [ReferenceAD, CensoredDelays] begin
-    x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 2.0, 3.0]
-    conv(μ) = sum(Convolution(LogNormal(μ, 0.75); lags = 4, width = 7)(x))
-    g = ReferenceAD.derivative(conv, 1.2)
-    ϵ = 1.0e-6
-    @test g ≈ (conv(1.2 + ϵ) - conv(1.2 - ϵ)) / 2ϵ rtol = 1.0e-5
-    @test g != 0
 end

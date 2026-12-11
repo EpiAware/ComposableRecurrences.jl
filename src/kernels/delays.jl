@@ -47,9 +47,9 @@ An array of delays is read by its element type, so that type, or a
 supertype of it, needs the method.
 
 A delay on continuous time has masses only once a censoring choice turns it
-into one on whole steps, so a method for it belongs with that choice.
-A [package extension](@ref explanation-delays) adds one that double interval
-censors the delay.
+into one on whole steps, so a [`delay_masses`](@ref ComposableRecurrences.delay_masses)
+method for it belongs with that choice (for example, after double interval
+censoring).
 
 # Arguments
 - `k`: the delay, or a vector of masses.
@@ -202,11 +202,6 @@ end
 
 # == Delay kernels ==
 
-@doc raw"""
-Return the masses of continuous delay `d`, which an extension that makes the
-censoring choice provides; until it loads, throw an error.
-"""
-_continuous_masses(d, lags; kwargs...) = _no_censoring(d)
 @doc raw"""
 Throw the error that continuous delay `d` has no masses on whole lags until a
 censoring choice discretises it.
