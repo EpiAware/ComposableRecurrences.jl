@@ -1,0 +1,370 @@
+using Test
+using ComposableRecurrences
+using ComposableRecurrencesCLib
+
+const CLib = ComposableRecurrencesCLib
+
+function make_smc_run(
+    spec::CLib.CSmcSpec,
+    S::Int,
+    T::Int,
+    P::Int,
+    ar_order::Int,
+    state_len::Int,
+    n_pre_delay::Int,
+    n_delay::Int,
+    n_nc::Int,
+)
+    keep_req = max(0, max(0, n_pre_delay - 1) + n_delay - 1)
+    ess = zeros(Float64, T)
+    rt_draws = zeros(Float64, S, T, P)
+    inf_draws = zeros(Float64, S, T, P)
+    rep_draws = zeros(Float64, S, T, P)
+    nc_n = min(n_nc, P)
+    nc_draws = zeros(Float64, S, T, max(1, nc_n))
+    final_state = zeros(Float64, max(1, state_len), P)
+    final_lrt = zeros(Float64, S, ar_order, P)
+    final_dtail = zeros(Float64, S, max(1, keep_req), P)
+
+    out = Ref(
+        CLib.CSmcOut(
+            0.0,
+            Int32(0),
+            Int32(0),
+            pointer(ess),
+            pointer(rt_draws),
+            pointer(inf_draws),
+            pointer(rep_draws),
+            n_nc > 0 ? pointer(nc_draws) : Ptr{Float64}(C_NULL),
+            state_len > 0 ? pointer(final_state) : Ptr{Float64}(C_NULL),
+            pointer(final_lrt),
+            keep_req > 0 ? pointer(final_dtail) : Ptr{Float64}(C_NULL),
+        ),
+    )
+    rc = GC.@preserve ess rt_draws inf_draws rep_draws nc_draws final_state final_lrt final_dtail begin
+        spec_ref = Ref(spec)
+        GC.@preserve spec_ref begin
+            CLib.cr_smc_run(
+                Base.unsafe_convert(Ptr{CLib.CSmcSpec}, spec_ref),
+                Base.unsafe_convert(Ptr{CLib.CSmcOut}, out),
+            )
+        end
+    end
+    return rc, out[], (
+        ess = ess,
+        rt = rt_draws,
+        inf = inf_draws,
+        rep = rep_draws,
+        nowcast = nc_draws,
+        final_state = final_state,
+        final_lrt = final_lrt,
+        final_dtail = final_dtail,
+    )
+end
+
+@testset "ComposableRecurrencesCLib v2 SMC & SMC2" begin
+    @test CLib.cr_abi_version() == Int32(2)
+
+    @testset "cr_compose_delays" begin
+        d1 = Float64[0.2, 0.5, 0.3]
+        d2 = Float64[0.1, 0.6, 0.3]
+        expected = Float64[
+            0.02,
+            0.2 * 0.6 + 0.5 * 0.1,
+            0.2 * 0.3 + 0.5 * 0.6 + 0.3 * 0.1,
+            0.5 * 0.3 + 0.3 * 0.6,
+            0.09,
+        ]
+        packed = vcat(d1, d2)
+        lens = Int32[3, 3]
+        out = zeros(Float64, 1, 5)
+        rc = CLib.cr_compose_delays(
+            pointer(out), pointer(packed), pointer(lens), Int32(2), Int32(1)
+        )
+        @test rc == CLib.CR_OK
+        @test vec(out) ≈ expected atol = 1e-12
+
+        m1 = Float64[0.4 0.6; 0.8 0.2] # 2 x 2 col-major
+        m2 = Float64[0.5 0.5; 0.25 0.75] # 2 x 2 col-major
+        packed2 = vcat(vec(m1), vec(m2))
+        out2 = zeros(Float64, 2, 3)
+        rc2 = CLib.cr_compose_delays(
+            pointer(out2), pointer(packed2), Int32[2, 2], Int32(2), Int32(2)
+        )
+        @test rc2 == CLib.CR_OK
+        @test out2[1, :] ≈ [0.2, 0.5, 0.3] atol = 1e-12
+        @test out2[2, :] ≈ [0.2, 0.65, 0.15] atol = 1e-12
+    end
+
+    @testset "Schur-Cohn AR(p) stability" begin
+        @test CLib._ar_is_stable(Float64[0.95])
+        @test CLib._ar_is_stable(Float64[1.0])
+        @test !CLib._ar_is_stable(Float64[1.05])
+        @test CLib._ar_is_stable(Float64[1.3, -0.3])
+        @test CLib._ar_is_stable(Float64[0.7, 0.2])
+        @test !CLib._ar_is_stable(Float64[1.2, 0.2])
+        @test !CLib._ar_is_stable(Float64[0.0, 1.05])
+    end
+
+    @testset "NB-only, truncation nowcast, delay chains, AR(2) & DOW" begin
+        gi = Float64[0.25, 0.5, 0.25]
+        pre_delay = Float64[0.4, 0.6]
+        rep_delay = Float64[0.3, 0.5, 0.2]
+        full_delay = Float64[
+            0.4 * 0.3,
+            0.4 * 0.5 + 0.6 * 0.3,
+            0.4 * 0.2 + 0.6 * 0.5,
+            0.6 * 0.2,
+        ]
+        n_days = 24
+        true_rt = vcat(fill(1.4, 12), fill(0.8, 12))
+        hist0 = Float64[20.0, 24.0, 28.0]
+        rec = Recurrence(gi)
+        inf = rec(true_rt; history = reshape(hist0, 1, :))
+        dow_true = Float64[1.25, 1.15, 1.0, 1.0, 1.1, 0.75, 0.75]
+        expected = zeros(Float64, n_days)
+        inf_pad = vcat(hist0, vec(inf))
+        for t in 1:n_days
+            s = 0.0
+            for d in 1:length(full_delay)
+                s += full_delay[d] * inf_pad[3 + t - (d - 1)]
+            end
+            expected[t] = s * dow_true[((t - 1) % 7) + 1]
+        end
+        trunc_pmf = Float64[0.25, 0.35, 0.25, 0.15]
+        obs_cases = zeros(Float64, 1, n_days)
+        for t in 1:n_days
+            age = n_days - t
+            q = sum(trunc_pmf[1:min(age + 1, length(trunc_pmf))])
+            obs_cases[1, t] = round(expected[t] * q)
+        end
+
+        S, T, P = 1, n_days, 128
+        ar_order = 2
+        phi = Float64[1.2, -0.25]
+        mu_lr = Float64[log(1.35)]
+        rho = Float64[1.0]
+        kd_ref = Ref(
+            CLib.CKernelDesc(CLib.CR_KERNEL_FIXED, Int32(3), Int32(0), Int32(0), pointer(gi))
+        )
+        coup_ref = Ref(
+            CLib.CCouplingDesc(
+                CLib.CR_COUPLING_IDENTITY, Int32(0), Int32(0), Int32(0),
+                Ptr{Float64}(C_NULL), Ptr{Int32}(C_NULL), Ptr{Int32}(C_NULL),
+            )
+        )
+        del_mat = reshape(copy(full_delay), 1, :)
+        h_mat = reshape(copy(hist0), 1, :)
+
+        GC.@preserve gi kd_ref coup_ref phi obs_cases del_mat trunc_pmf dow_true rho h_mat mu_lr begin
+            spec_zero = CLib.CSmcSpec(
+                Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                Int32(S), Int32(T), Int32(P), Int32(0), Int32(4), Int32(4),
+                Int32(1), Int32(3), Int32(3), Int32(0), Int32(ar_order), Int32(7), Int32(0), Int32(32),
+                UInt64(42), 0.0, 0.10, pointer(phi), 0.0, 0.2, 0.5,
+                pointer(obs_cases), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(del_mat), pointer(trunc_pmf), pointer(dow_true),
+                pointer(rho), Ptr{Float64}(C_NULL), pointer(h_mat),
+                Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(mu_lr),
+            )
+            rc_zero, _, _ = make_smc_run(spec_zero, S, T, P, ar_order, 3, 0, 4, 32)
+            @test rc_zero != CLib.CR_OK
+
+            spec_nb = CLib.CSmcSpec(
+                Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                Int32(S), Int32(T), Int32(P), Int32(0), Int32(4), Int32(4),
+                Int32(1), Int32(3), Int32(3), Int32(0), Int32(ar_order), Int32(7), Int32(0), Int32(32),
+                UInt64(42), 0.0, 0.12, pointer(phi), 15.0, 0.25, 0.5,
+                pointer(obs_cases), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(del_mat), pointer(trunc_pmf), pointer(dow_true),
+                pointer(rho), Ptr{Float64}(C_NULL), pointer(h_mat),
+                Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(mu_lr),
+            )
+            rc_ok, out_s, res = make_smc_run(spec_nb, S, T, P, ar_order, 3, 0, 4, 32)
+            @test rc_ok == CLib.CR_OK
+            @test isfinite(out_s.log_lik)
+            @test out_s.keep_tail == Int32(3)
+            # Final day nowcast exceeds truncated count
+            @test sum(res.nowcast[1, n_days, :]) / 32.0 > obs_cases[1, n_days]
+            # First-half R_t exceeds late R_t
+            early_r = sum(res.rt[1, 5:10, :]) / (6 * P)
+            late_r = sum(res.rt[1, 18:23, :]) / (6 * P)
+            @test early_r > late_r + 0.2
+
+            # Triangle + pre_delay chain
+            pre_mat = reshape(copy(pre_delay), 1, :)
+            rep_mat = reshape(copy(rep_delay), 1, :)
+            n_lags = 3
+            tri_full = zeros(Float64, 1, n_lags, n_days + 4)
+            # Pre-delay maps infections to expected onsets (tail 1 + T)
+            tail_tr = length(pre_delay) - 1 + length(rep_delay) - 1
+            onsets = zeros(Float64, tail_tr + n_days)
+            for idx in 1:(tail_tr + n_days)
+                t_abs_idx = idx - tail_tr # <= 0 is hist0
+                for ld in 1:length(pre_delay)
+                    src = t_abs_idx - (ld - 1)
+                    val = src >= 1 ? inf[1, src] : hist0[max(1, 3 + src)]
+                    onsets[idx] += pre_delay[ld] * val
+                end
+            end
+            obs_tri = fill(NaN, 1, n_lags, tail_tr + n_days)
+            for s_idx in 1:(tail_tr + n_days)
+                for d_idx in 1:n_lags
+                    if s_idx + (d_idx - 1) <= tail_tr + n_days
+                        cal = (s_idx - tail_tr - 1) + (d_idx - 1)
+                        w_dow = cal >= 0 ? dow_true[(cal % 7) + 1] : 1.0
+                        obs_tri[1, d_idx, s_idx] = round(onsets[s_idx] * rep_delay[d_idx] * w_dow)
+                    end
+                end
+            end
+            GC.@preserve pre_mat rep_mat obs_tri begin
+                spec_tr = CLib.CSmcSpec(
+                    Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                    Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                    Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                    Int32(S), Int32(T), Int32(P), Int32(2), Int32(n_lags), Int32(0),
+                    Int32(1), Int32(3), Int32(tail_tr), Int32(1), Int32(ar_order), Int32(7), Int32(0), Int32(24),
+                    UInt64(99), 0.0, 0.10, pointer(phi), 15.0, 0.25, 0.5,
+                    Ptr{Float64}(C_NULL), pointer(obs_tri), pointer(pre_mat),
+                    pointer(rep_mat), Ptr{Float64}(C_NULL), pointer(dow_true),
+                    pointer(rho), Ptr{Float64}(C_NULL), pointer(h_mat),
+                    Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                    pointer(mu_lr),
+                )
+                rc_tr, out_tr, res_tr = make_smc_run(spec_tr, S, T, P, ar_order, 3, 2, n_lags, 24)
+                @test rc_tr == CLib.CR_OK
+                @test isfinite(out_tr.log_lik)
+                @test out_tr.keep_tail == Int32(3)
+                @test sum(res_tr.rt[1, 5:10, :]) / (6 * P) > sum(res_tr.rt[1, 18:23, :]) / (6 * P) + 0.15
+            end
+        end
+    end
+
+    @testset "cr_smc2_run: empirical-cov RW, independent, DOW estimation, adaptive expansion" begin
+        gi = Float64[0.25, 0.5, 0.25]
+        delay = Float64[0.3, 0.5, 0.2]
+        n_days = 28
+        true_rt = vcat(fill(1.35, 14), fill(0.85, 14))
+        hist0 = Float64[25.0, 28.0, 32.0]
+        rec = Recurrence(gi)
+        inf = rec(true_rt; history = reshape(hist0, 1, :))
+        dow_true = Float64[1.2, 1.15, 1.05, 1.05, 1.15, 0.7, 0.7]
+        obs_cases = zeros(Float64, 1, n_days)
+        inf_pad = vcat(hist0, vec(inf))
+        for t in 1:n_days
+            s = 0.0
+            for d in 1:length(delay)
+                s += delay[d] * inf_pad[3 + t - (d - 1)]
+            end
+            obs_cases[1, t] = round(s * dow_true[((t - 1) % 7) + 1])
+        end
+
+        S, T, P_init, P_max, M = 1, n_days, 48, 96, 16
+        ar_order = 1
+        d_core = 3 + ar_order
+        lo = Float64[0.0, 0.02, 0.85, 4.0]
+        hi = Float64[0.08, 0.22, 1.00, 40.0]
+        th_init = zeros(Float64, d_core, M)
+        for m in 1:M, j in 1:d_core
+            th_init[j, m] = lo[j] + (hi[j] - lo[j]) * ((m - 0.5) / M)
+        end
+        dow_init = zeros(Float64, 6, M)
+
+        kd_ref = Ref(CLib.CKernelDesc(CLib.CR_KERNEL_FIXED, Int32(3), Int32(0), Int32(0), pointer(gi)))
+        coup_ref = Ref(
+            CLib.CCouplingDesc(
+                CLib.CR_COUPLING_IDENTITY, Int32(0), Int32(0), Int32(0),
+                Ptr{Float64}(C_NULL), Ptr{Int32}(C_NULL), Ptr{Int32}(C_NULL),
+            )
+        )
+        del_mat = reshape(copy(delay), 1, :)
+        h_mat = reshape(copy(hist0), 1, :)
+        rho = Float64[1.0]
+        mu_lr = Float64[log(1.3)]
+        phi_dummy = Float64[0.95]
+
+        GC.@preserve gi kd_ref coup_ref obs_cases del_mat h_mat rho mu_lr phi_dummy lo hi th_init dow_init begin
+            base = CLib.CSmcSpec(
+                Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                Int32(S), Int32(T), Int32(P_init), Int32(0), Int32(3), Int32(0),
+                Int32(1), Int32(3), Int32(2), Int32(0), Int32(ar_order), Int32(7), Int32(0), Int32(16),
+                UInt64(123), 0.0, 0.08, pointer(phi_dummy), 12.0, 0.25, 0.5,
+                pointer(obs_cases), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(del_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(rho), Ptr{Float64}(C_NULL), pointer(h_mat),
+                Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(mu_lr),
+            )
+            for prop_mode in (CLib.CR_PROPOSAL_RW_COV, CLib.CR_PROPOSAL_INDEPENDENT)
+                spec2 = CLib.CSmc2Spec(
+                    base,
+                    Int32(P_max),
+                    Int32(M),
+                    Int32(2),
+                    Int32(prop_mode),
+                    Int32(1), # estimate_dow = 1
+                    Int32(0),
+                    0.99, # force adaptive expansion to P_max
+                    0.0,
+                    0.35,
+                    pointer(lo),
+                    pointer(hi),
+                    Ptr{Float64}(C_NULL),
+                    pointer(th_init),
+                    pointer(dow_init),
+                )
+                ess = zeros(Float64, T)
+                rt_draws = zeros(Float64, S, T, P_max)
+                inf_draws = zeros(Float64, S, T, P_max)
+                rep_draws = zeros(Float64, S, T, P_max)
+                nc_draws = zeros(Float64, S, T, 16)
+                final_state = zeros(Float64, 3, P_max)
+                final_lrt = zeros(Float64, S, ar_order, P_max)
+                final_dtail = zeros(Float64, S, 2, P_max)
+                theta_draws = zeros(Float64, d_core, M)
+                pll = zeros(Float64, M)
+                dow_draws = zeros(Float64, 7, M)
+                pf_out = CLib.CSmcOut(
+                    0.0, Int32(0), Int32(0),
+                    pointer(ess), pointer(rt_draws), pointer(inf_draws),
+                    pointer(rep_draws), pointer(nc_draws),
+                    pointer(final_state), pointer(final_lrt), pointer(final_dtail),
+                )
+                out2 = Ref(
+                    CLib.CSmc2Out(
+                        pf_out, 0.0, 0.0, 0.0, Int32(0), Int32(0),
+                        pointer(theta_draws), pointer(pll), pointer(dow_draws),
+                    )
+                )
+                spec2_ref = Ref(spec2)
+                rc2 = GC.@preserve ess rt_draws inf_draws rep_draws nc_draws final_state final_lrt final_dtail theta_draws pll dow_draws spec2_ref begin
+                    CLib.cr_smc2_run(
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Spec}, spec2_ref),
+                        Base.unsafe_convert(Ptr{CLib.CSmc2Out}, out2),
+                    )
+                end
+                @test rc2 == CLib.CR_OK
+                o = out2[]
+                @test isfinite(o.log_evidence)
+                @test 1.0 <= o.outer_ess <= M
+                @test o.final_n_particles == Int32(P_max)
+                @test o.n_expansions >= Int32(1)
+                @test all(theta_draws[4, :] .> 0.0)
+                # Each DOW column sums to 7 (mean 1)
+                for m in 1:M
+                    @test sum(dow_draws[:, m]) ≈ 7.0 atol = 1e-10
+                end
+                # Weekend multiplier (days 6, 7) estimated below Monday (day 1)
+                @test (sum(dow_draws[1, :]) / M) > (sum(dow_draws[6:7, :]) / (2 * M))
+            end
+        end
+    end
+end
