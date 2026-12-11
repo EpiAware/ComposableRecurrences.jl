@@ -30,13 +30,28 @@ _cotangent_like(y) = cos.(0.37 .* reshape(1:length(y), size(y)))
 # An output on the host, and a cotangent of its shape on arrays made by
 # `move`: a traced run's output is the run's and each modifier's trace.
 _host(y::AbstractArray) = Array(y)
+function _host((Y, st)::Tuple{<:AbstractArray, <:CR.State})
+    return vcat(
+        vec(Array(Y)), vec(Array(st.history)),
+        map(s -> vec(Array(s)), st.states)...
+    )
+end
 function _host(y::Tuple)
     return vcat(vec(Array(first(y))), map(T -> vec(Array(T)), y[2].modifiers)...)
 end
-# A traced run's operator wraps the recurrence, which moves to the device.
+# A traced or state-returning run's operator wraps the recurrence.
 _on_device(A, op) = adapt(A, op)
 _on_device(A, w::CR._WithTrace) = CR._WithTrace(adapt(A, w.op))
+_on_device(A, w::CR._WithState) = CR._WithState(adapt(A, w.r), w.own)
+_on_device(A, c::CR._Contributions) = CR._Contributions(adapt(A, c.c), c.indexing)
 _cotangent_of(y::AbstractArray, move) = move(_cotangent_like(Array(y)))
+function _cotangent_of((Y, st)::Tuple{<:AbstractArray, <:CR.State}, move)
+    s̄ = (;
+        history = _cotangent_of(st.history, move),
+        states = map(s -> _cotangent_of(s, move), st.states),
+    )
+    return (_cotangent_of(Y, move), s̄)
+end
 function _cotangent_of((Y, tr)::Tuple, move)
     T̄s = map(T -> _cotangent_of(T, move), tr.modifiers)
     return (_cotangent_of(Y, move), (; modifiers = T̄s, pressure = nothing))
@@ -51,8 +66,10 @@ function _rule_passes(op0, args0, A)
     args = map(move, args0)
     y, cache = CR._run_forward(op, args...)
     x̄ = zero(args[1])
-    # A transpose's tail takes a cotangent too.
-    takes = op isa Union{Convolution, CR._TransposedConvolution}
+    # A transpose's tail and `contributions`'s gain/history take cotangents too.
+    takes = op isa Union{
+        Convolution, CR._TransposedConvolution, CR._Contributions,
+    }
     rest = map(a -> takes ? _mirror(a) : nothing, Base.tail(args))
     piece = CR._zero_mirror(op)
     grads = (; piece, y = _cotangent_of(y, move), args = (x̄, rest...))
@@ -279,6 +296,31 @@ function _rule_cases(S)
             (CR._WindowSums([4, 11, 7, 30], T, 2), (x,)),
         "Window sums, time first" =>
             (CR._WindowSums([4, 11, 7, 30], T, 1), (permutedims(x),)),
+        "contributions, Secondary with gain and history" => (
+            CR._Contributions(Convolution(pmf), CR.Secondary()),
+            (x, gain, fill(1.0, S, 2), 1, nothing),
+        ),
+        "contributions, Primary reporting triangle" => (
+            CR._Contributions(Convolution(TimeVarying(G, CR.Primary())), CR.Primary()),
+            (x, gain, nothing, 1, T),
+        ),
+        "contributions, change-point kernel" => (
+            CR._Contributions(
+                Convolution(TimeVarying([1 => pmf, 12 => reverse(pmf)])),
+                CR.Primary()
+            ),
+            (x, 0.8, fill(1.0, S, 2), 1, T),
+        ),
+        "Recurrence, returning state (_WithState)" => (
+            CR._WithState(Recurrence(pmf; modifiers = pools)),
+            CR._run_args(Recurrence(pmf; modifiers = pools), x, h, nothing, nothing, 1),
+        ),
+        "Recurrence, change-point kernel and coupling" => rec(
+            Recurrence(
+                TimeVarying([1 => pmf, 15 => reverse(pmf)]);
+                coupling = TimeVarying([1 => C, 16 => near]),
+            )
+        ),
     ]
     # Pairs of strata need an even number of strata; the unit tests run more
     # pairs than kernel blocks.

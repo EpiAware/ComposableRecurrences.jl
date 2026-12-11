@@ -1146,7 +1146,7 @@ end
     # The gate's defaults, called directly: inference folds them into the
     # routes above, so those calls never run them.
     @test !CR._on_gpu(zeros(2))
-    @test !CR._any_on_gpu()
+    @test !CR._has_device_leaf(())
     @test !CR._device_ready(sum)
     @test CR._device_ready(first(convolution_case(pmf, S, false)))
     @test CR._device_ready(first(recurrence_case(I, S, false)))
@@ -1174,18 +1174,19 @@ end
     m = last(pools(S))
     @test CR._strata_loop(m)
     @test CR._device_modifier(m)
-    # So do time-varying kernels, but not one given by change points.
+    # So do time-varying kernels, including one given by change points (#1095).
     op, args = recurrence_case(I, S, true; kernel = tv_kernel())
     @test (@inferred route(op, args)) === Val(:rule)
     op, args = convolution_case(tv_per_stratum(S), S, true)
     @test (@inferred route(op, args)) === Val(:rule)
-    steps = TimeVarying([1 => pmf, 15 => reverse(pmf)])
-    @test !CR._device_ready(Convolution(steps))
+    steps = adapt(JLArray, TimeVarying([1 => pmf, 15 => reverse(pmf)]))
+    @test CR._device_ready(Convolution(steps))
     # A device call runs the direct method, so an `FFTMethod()` convolution
-    # there keeps plain AD and is named by its method, once; a change-point
-    # kernel is named by its kernel.
+    # there keeps plain AD and is named by its method, once; a computed
+    # kernel has no device rule and is named by its kernel.
     fft = Convolution(JLArray(pmf); method = CR.FFTMethod())
     fargs = (JLArray(inputs(S)), true, nothing, nothing, 1, nothing)
+    @test (@inferred route(Convolution(steps), fargs)) === Val(:rule)
     @test (@inferred route(fft, fargs)) === Val(:plain)
     @test CR._stopped_whys(fft, fargs...) == [
         "the method, FFTMethod(), has no rule on device arrays: " *
@@ -1195,7 +1196,9 @@ end
         CR._note_stopped(fft, fargs...)
     )
     @test_logs CR._note_stopped(fft, fargs...)
-    @test CR._stopped_whys(Convolution(steps), fargs...) ==
+    cols = Convolution(TimeVarying([pmf, reverse(pmf)]))
+    @test !CR._device_ready(cols)
+    @test CR._stopped_whys(cols, fargs...) ==
         ["the kernel, a TimeVarying, has no rule on device arrays"]
     # Numbers other than IEEE floats keep plain AD.
     xq, cq = JLArray(fill(1 // 2, S, T)), Convolution(JLArray(fill(1 // 5, L)))

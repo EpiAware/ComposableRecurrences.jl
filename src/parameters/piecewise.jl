@@ -32,12 +32,6 @@ Base.@propagate_inbounds function _add_weight!(
     return _add_weight!(_values_mirror(ḡ), _values(g), v, a, b, i, j)
 end
 
-# A coefficient given by change points reads its segments on the host, so a
-# device call refuses it, as adapting it for a kernel does.
-const _PIECEWISE_DEVICE = "a TimeVarying given by change points runs on the " *
-    "host; on a device, pass the dense TimeVarying array that repeats each " *
-    "value over its segment"
-
 # == Modifier parameters ==
 
 # One number, or one per stratum, per segment.
@@ -98,13 +92,17 @@ struct _OldestFirstPiecewise{I, K <: AbstractVector, P <: AbstractVector{Int}}
     starts::P
     cols::P
 end
+function ConstructionBase.constructorof(::Type{<:_OldestFirstPiecewise{I}}) where {I}
+    return _OldestFirstPiecewise{I}
+end
 function _OldestFirstPiecewise{I}(ks::K, starts::P) where {I, K, P}
-    cols = similar(starts, last(starts))
-    for j in eachindex(starts)
-        a, b = _span(starts, j, 1, last(starts))
+    s = _host_ints(starts)
+    cols = similar(s, last(s))
+    for j in eachindex(s)
+        a, b = _span(s, j, 1, last(s))
         cols[a:b] .= j
     end
-    return _OldestFirstPiecewise{I, K, P}(ks, starts, cols)
+    return _OldestFirstPiecewise{I, K, Vector{Int}}(ks, s, cols)
 end
 const _VectorSegments = _OldestFirstPiecewise{
     <:Any, <:AbstractVector{<:AbstractVector},
@@ -120,13 +118,22 @@ function _oldest_first(
         g::TimeVarying{I, <:_Piecewise{<:AbstractMatrix}}
     ) where {I}
     G = g.x.x
+    _on_gpu(G) && return g
     ks = [_oldest_first(view(G, :, j)) for j in axes(G, 2)]
     return _OldestFirstPiecewise{I}(ks, g.x.starts)
 end
 function _oldest_first(g::TimeVarying{I, <:_Piecewise{<:PerStratum}}) where {I}
     G = g.x.x.x
+    _on_gpu(G) && return g
     ks = [_oldest_first(PerStratum(view(G, :, :, j))) for j in axes(G, 3)]
     return _OldestFirstPiecewise{I}(ks, g.x.starts)
+end
+function _kdot(g::_TVPiecewise, H, t, τ, L, a)
+    acc = zero(eltype(H))
+    @inbounds for i in _lags(g, τ, L)
+        acc += _weight(g, a, a, i, _column(g, τ, i)) * H[t + L - i, a]
+    end
+    return acc
 end
 
 # One fixed kernel's buffer per segment, added into the values' cotangent
@@ -375,9 +382,11 @@ const _PiecewiseCoupling = TimeVarying{
 _check_coupling_shape(::_PiecewiseCoupling) = nothing
 _check_coupling(C::_TVPiecewise, S) = _check_coupling(_values(C), S)
 function forward!(C::_PiecewiseCoupling, ::Pressure, q, p, t)
-    return forward!(_values(C), Pressure(), q, p, _segment(C.x, t))
+    seg = _segment_of(_host_ints(C.x.starts), t)
+    return forward!(_values(C), Pressure(), q, p, seg)
 end
 function pullback!(grads, C::_PiecewiseCoupling, ::Pressure, q, p, t)
     g = (; piece = _values_mirror(grads.piece), q = grads.q, p = grads.p)
-    return pullback!(g, _values(C), Pressure(), q, p, _segment(C.x, t))
+    seg = _segment_of(_host_ints(C.x.starts), t)
+    return pullback!(g, _values(C), Pressure(), q, p, seg)
 end

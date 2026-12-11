@@ -4,8 +4,9 @@
 module TrimApp
 
 using ComposableRecurrences
-using ComposableRecurrences: Depletion, Derived, Flow, Hazard, Recent, Threaded,
-    Transform, Truncate, _Current, _each!
+using ComposableRecurrences: Depletion, Derived, Flow, Hazard, NoAdjoint,
+    Primary, Recent, Threaded, Transform, Truncate, _Current, _each!,
+    contributions
 
 const GI = [0.1, 0.3, 0.3, 0.2, 0.1]
 const T = 60
@@ -22,7 +23,9 @@ end
 function convolution()
     x = [10.0 + sin(t / 5) for t in 1:T]
     delay = Convolution([0.0, 0.2, 0.4, 0.3, 0.1])
-    return checksums(delay(x; gain = 0.4, history = fill(10.0, 4)))
+    tri = contributions(NoAdjoint(delay), x; gain = 0.4, indexing = Primary())
+    y = delay(x; gain = 0.4, history = fill(10.0, 4))
+    return (sum(y) + 0.0 * sum(tri), y[end])
 end
 
 function depletion_flows()

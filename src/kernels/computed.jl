@@ -312,8 +312,9 @@ end
 # nothing, so the kernel covers the call's times.
 function _cover_times(K::AbstractArray{<:Any, N}, last) where {N}
     more = max(last - size(K, N), 0)
+    more == 0 && return K
     dims = ntuple(d -> d == N ? more : size(K, d), Val(N))
-    return cat(K, fill!(similar(K, dims), false); dims = Val(N))
+    return cat(K, _zeros(K, eltype(K), dims...); dims = Val(N))
 end
 
 # == Recurrence ==
@@ -324,10 +325,13 @@ _pressure_rule(::_ComputedKernel) = false
 function _device_ready(r::Recurrence{<:_ComputedKernel})
     return _device_coupling(r.coupling) && _device_modifiers(r.modifiers)
 end
-function _pressure_kernel(r::Recurrence{<:_ComputedKernel}, stop)
-    K, _ = _fill_kernel(r.kernel, 1, stop, stop, Val(false))
+function _pressure_kernel(r::Recurrence{<:_ComputedKernel}, route, stop)
+    weights = _reroute(route, _KernelWeights(r.kernel, stop; offset = 1))
+    K = adjoint_call(weights, stop)
     return _with_kernel(r, K)
 end
+_pressure_kernel(r::Recurrence{<:_ComputedKernel}, stop) =
+    _pressure_kernel(r, r, stop)
 
 function _with_kernel(r::Recurrence, K)
     return Recurrence(
@@ -449,23 +453,25 @@ struct _KernelWeights{K <: _ComputedKernel, T <: Union{Nothing, Int}} <:
     AbstractOperator
     kernel::K
     stop::T
-    function _KernelWeights(kernel::K, stop = nothing) where {K}
+    offset::Int
+    function _KernelWeights(
+            kernel::K, stop = nothing; offset::Integer = 0
+        ) where {K}
         last = stop === nothing ? nothing : Int(stop)
-        return new{K, typeof(last)}(kernel, last)
+        return new{K, typeof(last)}(kernel, last, Int(offset))
     end
+end
+function ConstructionBase.constructorof(::Type{<:_KernelWeights})
+    return (kernel, stop, offset) -> _KernelWeights(kernel, stop; offset)
 end
 uses_adjoint(op::_KernelWeights, ::Run) = _derived_local(op.kernel)
 # Its only argument is the number of cohorts, so whether it runs on a device
-# follows its coefficients.
+# follows its coefficients (via `_has_device_leaf`).
 _device_ready(::_KernelWeights) = true
-function _device_gate(op::_KernelWeights, n)
-    return _on_gpu(_coef_array(op.kernel.x)) &&
-        param_eltype(op) <: _IEEEFloat
-end
 # Every weight of the cohorts `1:n` lands by this time, unless the weights
 # stop sooner.
 function _last_time(op::_KernelWeights, n)
-    full = n + _nlags(op.kernel) - 1
+    full = n + _nlags(op.kernel) + op.offset - 1
     return op.stop === nothing ? full : min(op.stop, full)
 end
 function _run_forward(op::_KernelWeights, n)
@@ -481,22 +487,27 @@ function _weights_walk(op::_KernelWeights, n, keep)
     Tp = float(param_eltype(x))
     L = _coef_lags(x)
     like = _coef_array(x)
+    like === nothing || _check_device(like, x)
     _on_gpu(like) && _lag_mapped(x) && _device_lag_map_error()
     if _on_gpu(like)
         ns = max(_coef_strata(x), 1)
-        return _device_fill(x, like, Tp, ns, L, n, 0, last)
+        return _device_fill(x, like, Tp, ns, L, n, op.offset, last)
     end
+    return _host_weights_walk(Tp, op, x, L, n, last, keep)
+end
+
+function _host_weights_walk(::Type{Tp}, op, x, L, n, last, keep) where {Tp}
     # Every weight of cohorts `1:n` lands by `last`, so the walk writes
     # each; weights that stop sooner leave the later ones zero.
     K = _stratified(x) ? _alloc(Tp, _coef_strata(x), L, n) : _alloc(Tp, L, n)
     op.stop === nothing || fill!(K, zero(Tp))
-    return _walk_fill!(K, op.kernel, 0, last, keep)
+    return _walk_fill!(K, op.kernel, op.offset, last, keep)
 end
 function pullback!(grads, op::_KernelWeights, ::Run, cache)
     _count_pullback()
     x̄ = cotangent(cotangent(grads.piece, :kernel), :x)
     x̄ === nothing && return nothing
     last = _last_time(op, cache.n)
-    _walk_weights_back!(x̄, op.kernel, grads.y, 0, last, cache.sc)
+    _walk_weights_back!(x̄, op.kernel, grads.y, op.offset, last, cache.sc)
     return nothing
 end

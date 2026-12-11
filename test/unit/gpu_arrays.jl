@@ -597,32 +597,58 @@ end
     end
 end
 
-@testitem "JLArrays: coefficients from change points refuse a device" begin
-    using ComposableRecurrences, JLArrays, Adapt
-    using ComposableRecurrences: Transform, Primary
+@testitem "JLArrays: coefficients from change points run and adapt on a device" begin
+    using ComposableRecurrences, JLArrays, KernelAbstractions, Adapt
+    using ComposableRecurrences: Transform, Primary, contributions,
+        exponential_history, pressure, window_sums
     JLArrays.allowscalar(false)
-    x, h = JLArray(ones(2, 6)), JLArray(ones(2, 2))
-    g1, g2 = JLArray([0.5, 0.5]), JLArray([0.3, 0.7])
-    msg(f) = try
-        f()
-        ""
-    catch e
-        e isa ArgumentError ? e.msg : rethrow()
-    end
-    # Device values stack on the device, and the call refuses them.
+    x0, h0 = ones(2, 6), ones(2, 2)
+    x, h = JLArray(x0), JLArray(h0)
+    g1_0, g2_0 = [0.5, 0.5], [0.3, 0.7]
+    g1, g2 = JLArray(g1_0), JLArray(g2_0)
     for I in (ComposableRecurrences.Secondary(), Primary())
-        k = TimeVarying([1 => g1, 4 => g2], I)
-        @test occursin("change points", msg(() -> Convolution(k)(JLArray(ones(6)))))
-        @test occursin("change points", msg(() -> Recurrence(k)(x; history = h, start = 3)))
+        kh = TimeVarying([1 => g1_0, 4 => g2_0], I)
+        kd = TimeVarying([1 => g1, 4 => g2], I)
+        @test Array(Convolution(kd)(JLArray(ones(6)))) ≈ Convolution(kh)(ones(6))
+        @test Array(Recurrence(kd)(x; history = h, start = 3)) ≈
+            Recurrence(kh)(x0; history = h0, start = 3)
     end
-    C = TimeVarying([1 => JLArray([0.9 0.1; 0.2 0.8]), 3 => JLArray([1.0 0.0; 0.0 1.0])])
-    @test occursin("change points", msg(() -> Recurrence(g1; coupling = C)(x; history = h)))
-    m = Transform(+, TimeVarying([1 => 0.1, 3 => 0.2]))
-    r = Recurrence(g1; modifiers = (m,))
-    @test occursin("change points", msg(() -> r(x; history = h)))
-    # `adapt` refuses them too.
+    Ch = TimeVarying([1 => [0.9 0.1; 0.2 0.8], 3 => [1.0 0.0; 0.0 1.0]])
+    Cd = adapt(JLArray, Ch)
+    @test Array(Recurrence(g1; coupling = Cd)(x; history = h)) ≈
+        Recurrence(g1_0; coupling = Ch)(x0; history = h0)
+    mh = Transform(+, TimeVarying([1 => 0.1, 3 => 0.2]))
+    md = adapt(JLArray, mh)
+    @test Array(Recurrence(g1; modifiers = (md,))(x; history = h)) ≈
+        Recurrence(g1_0; modifiers = (mh,))(x0; history = h0)
     r = Recurrence(TimeVarying([1 => [0.5, 0.5], 4 => [0.3, 0.7]]))
-    @test occursin("change points", msg(() -> adapt(JLArray, r)))
+    rd = adapt(JLArray, r)
+    @test rd.kernel.x.x isa JLArray
+    @test rd.kernel.x.starts isa JLArray
+    @test Array(rd(x; history = h)) ≈ r(x0; history = h0)
+
+    # Device helpers: contributions, exponential_history, 1D scalar/empty history
+    eh = exponential_history(JLArray([10.0, 20.0]), 0.1, 3)
+    @test eh isa JLArray
+    @test Array(eh) ≈ exponential_history([10.0, 20.0], 0.1, 3)
+    y1 = Recurrence(JLArray([0.6]))(JLArray(ones(4)); history = 2.0)
+    @test Array(y1) ≈ Recurrence([0.6])(ones(4); history = 2.0)
+    y1_empty = Recurrence(JLArray([0.6]))(JLArray(ones(4)))
+    @test Array(y1_empty) ≈ Recurrence([0.6])(ones(4))
+    p1 = pressure(Recurrence(JLArray([0.6, 0.4])), JLArray(ones(5)))
+    @test Array(p1) ≈ pressure(Recurrence([0.6, 0.4]), ones(5))
+    ws = window_sums(x, [3, 6])
+    @test Array(ws) ≈ window_sums(x0, [3, 6])
+    ct = contributions(
+        Convolution(g1), x; gain = JLArray(fill(0.5, 2, 6)),
+        indexing = Primary(), stop = 6
+    )
+    @test Array(ct) ≈ contributions(
+        Convolution(g1_0), x0; gain = fill(0.5, 2, 6),
+        indexing = Primary(), stop = 6
+    )
+    tbl = contributions(JLArray(ones(2, 3, 5)); stop = 6)
+    @test Array(tbl) ≈ contributions(ones(2, 3, 5); stop = 6)
 end
 
 @testitem "JLArrays: wrappers and built-in modifiers adapt every array they hold" setup = [GPUCases] begin
@@ -857,4 +883,23 @@ end
     y = run(JLArray(θ))
     @test y isa JLArray
     @test Array(y) ≈ run(θ)
+end
+
+@testitem "JLArrays: PerStratum growth and growth_gain stay on the device" begin
+    using ComposableRecurrences: ComposableRecurrences as CR, PerStratum, Recurrence
+    using JLArrays
+    JLArrays.allowscalar(false)
+    G = [0.2 0.5 0.3; 0.6 0.3 0.1; 0.1 0.1 0.8]
+    R = [1.5, 0.8, 2.2]
+    per_cpu = Recurrence(PerStratum(G))
+    per_gpu = Recurrence(PerStratum(JLArray(G)))
+    out_gpu = CR.growth(per_gpu, PerStratum(JLArray(R)))
+    @test out_gpu.rate isa JLVector
+    @test Array(out_gpu.rate) ≈ CR.growth(per_cpu, PerStratum(R)).rate
+    g_vec = CR.growth_gain(per_gpu, out_gpu.rate)
+    @test g_vec isa JLVector
+    @test Array(g_vec) ≈ R
+    g_sca = CR.growth_gain(per_gpu, 0.1)
+    @test g_sca isa JLVector
+    @test Array(g_sca) ≈ CR.growth_gain(per_cpu, 0.1)
 end

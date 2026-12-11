@@ -27,6 +27,7 @@ _row_route(::NoAdjoint, op) = NoAdjoint(op)
 # one argument, so a backend that differentiates the call specialises on it.
 struct _StackRows <: AbstractOperator end
 uses_adjoint(::_StackRows, ::Run) = true
+_device_ready(::_StackRows) = true
 _run_forward(op::_StackRows, xs::Tuple) = _stack_rows(xs), nothing
 _primal(op::_StackRows, xs::Tuple) = _stack_rows(xs)
 @doc raw"""
@@ -63,6 +64,7 @@ end
 # Row `k` of an `S × T` matrix as series `k`, for `S` known from the type.
 struct _SplitRows{S} <: AbstractOperator end
 uses_adjoint(::_SplitRows, ::Run) = true
+_device_ready(::_SplitRows) = true
 _run_forward(op::_SplitRows, Y::AbstractMatrix) = _split_rows(op, Y), nothing
 _primal(op::_SplitRows, Y::AbstractMatrix) = _split_rows(op, Y)
 @doc raw"""

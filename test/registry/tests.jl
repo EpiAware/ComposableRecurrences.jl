@@ -13,11 +13,6 @@ const PLAIN = REGISTRY.backend_plain_scenarios()["Enzyme reverse"]
 # pass reads on the host.
 const DEVICE_PLAIN = Set(
     [
-        "Recurrence returning its state",
-        "Recurrence returning its state after its seed",
-        "Convolution lag contributions",
-        "Convolution lag contributions by input time",
-        "Convolution lag contributions of a kernel from a calendar hazard (call 2)",
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
         # A device call runs the direct method whatever was asked, so these
@@ -28,19 +23,8 @@ const DEVICE_PLAIN = Set(
     ]
 )
 # These refuse a device with the message given.
-const CHANGE_POINTS = "given by change points runs on the host"
 const LAG_MAPS = "Increments or Normalised fills on the host"
 const DEVICE_REFUSED = Dict(
-    "Convolution Primary kernel from change points" => CHANGE_POINTS,
-    "Convolution kernel from a held hazard given by change points" => CHANGE_POINTS,
-    "Convolution kernel from change points with history" => CHANGE_POINTS,
-    "Recurrence Primary per-stratum kernel from change points" => CHANGE_POINTS,
-    "Recurrence coupling from change points" => CHANGE_POINTS,
-    "Recurrence kernel from change points" => CHANGE_POINTS,
-    "Recurrence kernel shortened by a survival on change points" => CHANGE_POINTS,
-    "Recurrence modifier without a pullback, parameter from change points" =>
-        CHANGE_POINTS,
-    "Recurrence parameters from change points" => CHANGE_POINTS,
     "Convolution increments of a table per stratum" => LAG_MAPS,
     "Convolution lag contributions of a kernel from a calendar hazard" => LAG_MAPS,
     "Convolution transpose of normalised increments of a table" => LAG_MAPS,
@@ -54,6 +38,8 @@ const HOST_FIXTURES = Dict(
     "Recurrence blockwise modifier without a pullback" => HOST_ARRAY,
     "Recurrence checked at the call" => HOST_ARRAY,
     "Recurrence modifier with a vector field read by time" => HOST_ARRAY,
+    "Recurrence modifier without a pullback, parameter from change points" =>
+        HOST_ARRAY,
     "Recurrence per-stratum modifier without a pullback" => HOST_ARRAY,
     "Recurrence pointwise modifier with an Init without a pullback" => HOST_ARRAY,
     "Recurrence user coupling holding a matrix" => HOST_ARRAY,

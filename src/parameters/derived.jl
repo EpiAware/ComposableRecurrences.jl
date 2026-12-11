@@ -121,6 +121,9 @@ struct Derived{F, A <: Tuple} <: AbstractParameter
         return new{F, A}(f, args)
     end
 end
+function ConstructionBase.constructorof(::Type{<:Derived})
+    return (f, args) -> Derived(f, args, _Checked())
+end
 
 Derived(f, args...) = Derived(f, args)
 
