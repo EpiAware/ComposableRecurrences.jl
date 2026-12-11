@@ -493,7 +493,7 @@ struct _Piecewise{X, P <: AbstractVector{Int}}
         ok || throw(
             ArgumentError(
                 "change points start at time 1 and rise, got the starts " *
-                    repr(s)
+                    _show_ints(s)
             )
         )
         n = _extent(_array(x))
@@ -503,6 +503,10 @@ struct _Piecewise{X, P <: AbstractVector{Int}}
         return new{X, Vector{Int}}(x, s)
     end
 end
+
+# Format an integer vector without `Base.show` on arrays, which pulls
+# `Core.invoke_in_world` into trimmed builds.
+_show_ints(s::AbstractVector{<:Integer}) = string('[', join(s, ", "), ']')
 
 _array(p::_Piecewise) = _array(p.x)
 param_eltype(p::_Piecewise) = param_eltype(p.x)

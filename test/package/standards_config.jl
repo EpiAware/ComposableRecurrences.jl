@@ -78,6 +78,7 @@ const MATHS_FIRST_PAGES = (
     "docs/src/developer/extending-forms.md",
     "docs/src/developer/extending-parameters.md",
     "docs/src/developer/extending-performance.md",
+    "docs/src/developer/trimming.md",
     "docs/src/developer/extending-steps.md",
     "docs/src/developer/extending-traces.md",
     "docs/src/tutorials/backend-case-study.jl",

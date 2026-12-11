@@ -1,8 +1,10 @@
 # Package-owned: not part of the kit's managed workflows.
 name: Trim
 
-# Builds the app in test/trim with JuliaC (`--trim=safe`) and runs it. The
-# build fails on any call the compiler cannot resolve, and the app exits
+# Builds `test/trim` with JuliaC (`--trim=safe`) as a standalone executable
+# (`--output-exe`) across the forward public API. The C-callable shared library
+# (`libcomposablerecurrences`) is built and tested by `.github/workflows/c-library.yaml`.
+# The build fails on any call the compiler cannot resolve, and the binary exits
 # non-zero when an output differs from its expected value. Nightly may fail.
 
 on:
@@ -29,14 +31,20 @@ concurrency:
 
 jobs:
   trim:
-    name: Trim (Julia ${{ matrix.version }})
-    runs-on: ubuntu-latest
+    name: Trim (${{ matrix.os }}, Julia ${{ matrix.version }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     continue-on-error: ${{ matrix.version == 'nightly' }}
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.12', 'nightly']
+        include:
+          - os: ubuntu-latest
+            version: '1.12'
+          - os: macos-latest
+            version: '1.12'
+          - os: ubuntu-latest
+            version: 'nightly'
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -47,11 +55,11 @@ jobs:
         run: julia --project="$RUNNER_TEMP/juliac" -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
       - name: Instantiate the app
         run: julia --project=test/trim -e 'using Pkg; Pkg.instantiate()'
-      - name: Build the trimmed app
+      - name: Build the trimmed executable
         working-directory: test/trim
         run: >-
           julia --project="$RUNNER_TEMP/juliac" -e 'using JuliaC; JuliaC.main(ARGS)' --
           --output-exe trimapp --bundle "$RUNNER_TEMP/trimapp"
           --trim=safe --experimental .
-      - name: Run the trimmed app
+      - name: Run the trimmed executable
         run: '"$RUNNER_TEMP/trimapp/bin/trimapp"'

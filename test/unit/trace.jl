@@ -666,4 +666,23 @@ end
         @test keys(out.trace) == (:pool,)
         @test out.trace.pool == ref.trace[1]
     end
+    m_scale = CR.Transform(*, 0.95)
+    five_named = Recurrence(
+        [0.6, 0.4];
+        modifiers = (
+            a = CR.Depletion(200.0), b = m_scale, c = CR.Depletion(300.0),
+            d = CR.Depletion(400.0), e = m_scale,
+        )
+    )
+    five_plain = Recurrence(
+        [0.6, 0.4];
+        modifiers = (
+            CR.Depletion(200.0), m_scale, CR.Depletion(300.0),
+            CR.Depletion(400.0), m_scale,
+        )
+    )
+    out5 = @inferred five_named(fill(1.2, 6); history = [1.0, 2.0], record = CR.Trace())
+    ref5 = @inferred five_plain(fill(1.2, 6); history = [1.0, 2.0], record = CR.Trace())
+    @test keys(out5.trace) == (:a, :c, :d)
+    @test length(ref5.trace) == 3
 end

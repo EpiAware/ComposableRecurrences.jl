@@ -1,0 +1,155 @@
+# Package-owned: builds, tests and packages the prebuilt C shared library
+# (`libcomposablerecurrences` + `composablerecurrences.h`) across platforms,
+# and attaches the archives to GitHub Releases.
+name: C library
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'clib/**'
+      - 'Project.toml'
+      - '.github/workflows/c-library.yaml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'clib/**'
+      - 'Project.toml'
+      - '.github/workflows/c-library.yaml'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: C library (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-latest
+            cc: cc
+            lib_rel: lib/libcomposablerecurrences.so
+            cc_libs: -ldl -lm
+            archive_ext: tar.gz
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+            cc: cc
+            lib_rel: lib/libcomposablerecurrences.so
+            cc_libs: -ldl -lm
+            archive_ext: tar.gz
+            cpu_target: "generic;cortex-a57,clone_all;neoverse-n1,base(1)"
+          - target: macos-aarch64
+            runner: macos-latest
+            cc: cc
+            lib_rel: lib/libcomposablerecurrences.dylib
+            cc_libs: -lm
+            archive_ext: tar.gz
+            cpu_target: "generic;apple-m1,clone_all"
+          - target: windows-x86_64
+            runner: windows-latest
+            cc: gcc
+            lib_rel: bin/libcomposablerecurrences.dll
+            cc_libs: ""
+            archive_ext: zip
+            cpu_target: "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      - name: Install JuliaC
+        shell: bash
+        run: >-
+          julia --project="$RUNNER_TEMP/juliac"
+          -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
+      - name: Instantiate C library project
+        shell: bash
+        run: julia --project=clib -e 'using Pkg; Pkg.instantiate()'
+      - name: Build trimmed shared library bundle
+        shell: bash
+        env:
+          JULIA_CPU_TARGET: ${{ matrix.cpu_target }}
+        run: |
+          STAGE_DIR="$RUNNER_TEMP/clib-stage"
+          BUNDLE_DIR="$RUNNER_TEMP/libcomposablerecurrences-${{ matrix.target }}"
+          mkdir -p "$STAGE_DIR" "$BUNDLE_DIR/include"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            STAGE="$(cygpath -m "$STAGE_DIR")"
+            BUNDLE="$(cygpath -m "$BUNDLE_DIR")"
+          else
+            STAGE="$STAGE_DIR"
+            BUNDLE="$BUNDLE_DIR"
+          fi
+          julia --project="$RUNNER_TEMP/juliac" -e 'using JuliaC; JuliaC.main(ARGS)' -- \
+            --output-lib "$STAGE/libcomposablerecurrences" \
+            --compile-ccallable \
+            --jl-option handle-signals=no \
+            --bundle "$BUNDLE" \
+            --export-abi "$BUNDLE/composablerecurrences-abi.json" \
+            --trim=safe --experimental clib
+          cp clib/include/composablerecurrences.h "$BUNDLE_DIR/include/"
+      - name: Compile and run C test suite
+        shell: bash
+        run: |
+          BUNDLE_DIR="$RUNNER_TEMP/libcomposablerecurrences-${{ matrix.target }}"
+          ${{ matrix.cc }} -O2 -Wall -Wextra -o "$RUNNER_TEMP/test_clib" \
+            clib/test/test_clib.c ${{ matrix.cc_libs }}
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="$(cygpath -u "$BUNDLE_DIR/bin"):$PATH"
+            LIB_PATH="$(cygpath -w "$BUNDLE_DIR/${{ matrix.lib_rel }}")"
+          else
+            LIB_PATH="$BUNDLE_DIR/${{ matrix.lib_rel }}"
+          fi
+          "$RUNNER_TEMP/test_clib" "$LIB_PATH"
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -C "$RUNNER_TEMP" -czf \
+            "dist/libcomposablerecurrences-${{ matrix.target }}.tar.gz" \
+            "libcomposablerecurrences-${{ matrix.target }}"
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive `
+            -Path "$env:RUNNER_TEMP/libcomposablerecurrences-${{ matrix.target }}" `
+            -DestinationPath "dist/libcomposablerecurrences-${{ matrix.target }}.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: libcomposablerecurrences-${{ matrix.target }}
+          path: dist/libcomposablerecurrences-${{ matrix.target }}.${{ matrix.archive_ext }}
+
+  release:
+    name: Attach C libraries to GitHub Release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Upload archives to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --clobber -R "${{ github.repository }}"

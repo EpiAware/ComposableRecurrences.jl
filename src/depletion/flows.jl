@@ -264,6 +264,16 @@ function _check_flow(from, to, demand, form)
     _check_flow_parts(from, to, d, form)
     return d
 end
+# Format a pool name, index or tuple without `Base.show` on `Symbol`, which
+# pulls `Base.show_unquoted(::IO, ::Expr)` into trimmed builds.
+_show_pool(s::Symbol) = string(':', s)
+function _show_pool(t::Tuple)
+    return string(
+        '(', join(map(_show_pool, t), ", "), length(t) == 1 ? ",)" : ")"
+    )
+end
+_show_pool(x) = repr(x)
+
 # The checks alone, returning nothing, so that AD can take them as having
 # no derivative.
 function _check_flow_parts(from, to, demand, form)
@@ -271,13 +281,14 @@ function _check_flow_parts(from, to, demand, form)
     _check_end(:to, to)
     from == to && throw(
         ArgumentError(
-            "a flow joins two different pools, got $(repr(from)) => $(repr(to))"
+            "a flow joins two different pools, got " *
+                "$(_show_pool(from)) => $(_show_pool(to))"
         )
     )
     form isa _FlowForm || _bad_flow_form(form)
     to isa Tuple && throw(
         ArgumentError(
-            "a flow enters one pool, or 0 to leave, got to = $(repr(to))"
+            "a flow enters one pool, or 0 to leave, got to = $(_show_pool(to))"
         )
     )
     _check_split(from, to, form)
@@ -302,24 +313,26 @@ function _check_split(from::Tuple, to, form)
     )
     length(from) >= 2 || throw(
         ArgumentError(
-            "a Split() flow draws from two or more pools, got " * repr(from)
+            "a Split() flow draws from two or more pools, got " *
+                _show_pool(from)
         )
     )
     any(x -> x isa Integer && iszero(x), from) && throw(
         ArgumentError(
             "a Split() flow draws from pools of the Depletion, not 0, got " *
-                repr(from)
+                _show_pool(from)
         )
     )
     allunique(from) || throw(
         ArgumentError(
-            "a Split() flow draws from different pools, got " * repr(from)
+            "a Split() flow draws from different pools, got " *
+                _show_pool(from)
         )
     )
     to in from && throw(
         ArgumentError(
             "a Split() flow enters a pool it does not draw from, got " *
-                "$(repr(from)) => $(repr(to))"
+                "$(_show_pool(from)) => $(_show_pool(to))"
         )
     )
     return nothing
@@ -328,7 +341,7 @@ function _check_split(from, to, form)
     form isa Split && throw(
         ArgumentError(
             "a Split() flow draws from a tuple of pools, as " *
-                "(:a, :b) => to, got $(repr(from)) => $(repr(to))"
+                "(:a, :b) => to, got $(_show_pool(from)) => $(_show_pool(to))"
         )
     )
     return nothing
@@ -357,7 +370,8 @@ end
     throw(
         ArgumentError(
             "a rebuilt flow keeps its ends, got " *
-                "$(repr(from)) => $(repr(to)); build a new Flow to move them"
+                "$(_show_pool(from)) => $(_show_pool(to)); build a new Flow " *
+                "to move them"
         )
     )
 end
@@ -431,8 +445,8 @@ function _check_split_placed(from::Tuple, to, f)
     allunique(from) && !(to in from) && return nothing
     throw(
         ArgumentError(
-            "Flow($(repr(_from(f))) => $(repr(_to(f)))) names one pool twice, " *
-                "as sources or as a source and where it enters"
+            "Flow($(_show_pool(_from(f))) => $(_show_pool(_to(f)))) names " *
+                "one pool twice, as sources or as a source and where it enters"
         )
     )
 end
@@ -454,8 +468,8 @@ end
 @noinline function _unknown_pool(x, names, f)
     throw(
         ArgumentError(
-            "Flow($(repr(_from(f))) => $(repr(_to(f)))) names pool " *
-                "$(repr(x)), but the pools are $(repr(names))"
+            "Flow($(_show_pool(_from(f))) => $(_show_pool(_to(f)))) names " *
+                "pool $(_show_pool(x)), but the pools are $(_show_pool(names))"
         )
     )
 end
