@@ -182,26 +182,28 @@ int32_t rc = cr_recurrence_depletion(
 Defining `function (@main)(args::Vector{String})::Cint` and building with `--output-exe` produces a standalone command-line binary in `build/bin/`.
 A build can pass static verification and still fail at run time on a call made by the runtime, so every trimmed target should be executed as well as compiled.
 
-The project in `test/trim` checks both build modes in the Trim workflow whenever `src` or `test/trim` changes:
+The two trimmed builds are checked by separate CI workflows whenever `src`, `test/trim`, or `clib` change:
 
-- `test/trim/src/TrimApp.jl` exercises the forward path across the public API and user-defined extension types as a trimmed executable (`--output-exe`).
-- `test/trim/src/c_api.jl` exports `Base.@ccallable` functions, and `test/trim/check_lib.c` loads the resulting `--output-lib` shared library from C with `dlopen` and checks its outputs, including [`State`](@ref ComposableRecurrences.State) resumption across calls.
+- `test/trim/src/TrimApp.jl` exercises the forward path across the public API and user-defined extension types as a trimmed executable (`--output-exe`) in the Trim workflow.
+- `clib/src/ComposableRecurrencesCLib.jl` builds `libcomposablerecurrences` (`--output-lib`), and `clib/test/test_clib.c` loads the bundle with `dlopen` and verifies every C ABI entrypoint (including [`State`](@ref ComposableRecurrences.State) resumption across calls) in the C library workflow.
 
 To run both checks locally (using `.dylib` and `-lm` on macOS, or `.so` and `-ldl -lm` on Linux):
 
 ```bash
 julia --project=@juliac -e 'using Pkg; Pkg.add(name = "JuliaC", version = "0.3")'
 julia --project=test/trim -e 'using Pkg; Pkg.instantiate()'
+julia --project=clib -e 'using Pkg; Pkg.instantiate()'
 
 julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
     --output-exe trimapp --bundle test/trim/build-exe \
     --trim=safe --experimental test/trim
 test/trim/build-exe/bin/trimapp
 
+mkdir -p clib/build-stage
 julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
-    --output-lib test/trim/build-lib/libtrim --compile-ccallable \
-    --jl-option handle-signals=no --bundle test/trim/build-lib \
-    --trim=safe --experimental test/trim
-cc -O2 -o test/trim/build-lib/check_lib test/trim/check_lib.c -lm
-test/trim/build-lib/check_lib test/trim/build-lib/lib/libtrim.dylib
+    --output-lib clib/build-stage/libcomposablerecurrences \
+    --compile-ccallable --jl-option handle-signals=no \
+    --bundle clib/build --trim=safe --experimental clib
+cc -O2 -o clib/build/test_clib clib/test/test_clib.c -lm
+clib/build/test_clib clib/build/lib/libcomposablerecurrences.dylib
 ```

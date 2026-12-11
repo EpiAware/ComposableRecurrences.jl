@@ -381,8 +381,6 @@ function user_extensions()
     return (total, res1.y[end, end] + y2[end, end])
 end
 
-include("c_api.jl")
-
 # Expected checksums, from the untrimmed run.
 const EXPECTED = (
     renewal = (14312.180421651366, 75.49579395833648),
