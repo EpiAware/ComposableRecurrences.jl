@@ -1,0 +1,88 @@
+# ComposableRecurrences
+
+Composable and differentiable recurrences and convolutions in Julia.
+
+## Why ComposableRecurrences?
+- Many models can be expressed as discrete-time recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
+
+- For example, a renewal process for infectious disease transmission is a recurrence, and the delay from infection to report is a convolution.
+
+- Instead of writing these by hand, we implement them as a set of composable operators.
+
+- These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
+
+- We focus on [efficiency](/benchmarks/performance#performance-summary), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
+
+- We also aim to enable efficient computation on both CPU and GPU in a range of contexts.
+
+## Getting started
+
+The example is a renewal model of an outbreak in three towns. Infections in each town arise from earlier infections in that town and, through travel, in the other two. Each town has a finite population. A share of infections is reported after a delay. The reproduction number falls in every town between days 50 and 56. The model is
+
+$$\begin{aligned}
+v_{t,i} &= R_{t,i} \sum_{j=1}^{3} K_{ij} \sum_{l=1}^{L} g_l \, I_{t-l,j}, \\
+I_{t,i} &= S_{t-1,i} \big(1 - e^{-v_{t,i} / N_i}\big), \qquad S_{t,i} = S_{t-1,i} \, e^{-v_{t,i} / N_i}, \\
+C_{t,i} &= \rho \sum_{l=0}^{L_w - 1} w_l \, I_{t-l,i}, \\
+K_{ij} &= 0.998 \, \delta_{ij} + 0.002 \, \frac{G_{ij}}{\sum_{m} G_{im}}, \qquad G_{ij} = \frac{N_j}{d_{ij}^2} \text{ for } i \neq j, \\
+R_{t,i} &= 1.8 - \min\Big(\max\Big(\frac{t - 50}{6}, 0\Big), 1\Big),
+\end{aligned}$$
+
+where $I_{t,i}$ is the number of infections in town $i$ on day $t$, $C_{t,i}$ the number of reports and $R_{t,i}$ the reproduction number. The value $v_{t,i}$ is the number of new infections before depletion, and the susceptible pool $S_{t,i}$ starts at the population $N_i$. The generation interval has weight $g_l$ on lag $l$ over $L$ lags, the reporting delay has weight $w_l$ over $L_w$ lags, and a share $\rho = 0.4$ of infections is reported. The gravity coupling $K_{ij}$ comes from the populations and the distances $d_{ij}$ between towns, with $G_{ii} = 0$. The term $\delta_{ij}$ is 1 when $i = j$ and 0 otherwise. Town A has 10 infections on each of the six days before day 1, and the other towns none. The renewal and the delay both read these as their `history`, so the reports from day 1 include them. In the code, `PerStratum(pop)` gives each town its own population, and the run covers $T = 75$ days.
+
+```julia
+using ComposableRecurrences
+using ComposableRecurrences: Depletion
+
+gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
+T = 75
+towns = ["A", "B", "C"]
+pop = [60_000.0, 25_000.0, 10_000.0]
+dist = [0.0 20.0 45.0; 20.0 0.0 30.0; 45.0 30.0 0.0]
+gravity = [a == b ? 0.0 : pop[b] / dist[a, b]^2 for a in 1:3, b in 1:3]
+K = 0.998 * [a == b for a in 1:3, b in 1:3] + 0.002 * gravity ./ sum(gravity; dims = 2)
+seed = [fill(10.0, 1, 6); zeros(2, 6)]
+R = [1.8 - clamp((t - 50) / 6, 0, 1) for _ in towns, t in 1:T]
+
+renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
+delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
+infections = renewal(R; history = seed)
+reports = delay(infections; gain = 0.4, history = seed)
+```
+
+![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](assets/readme-example.png)
+
+[Three towns, step by step](/tutorials/getting-started/three-towns#tutorial-three-towns) builds this model one part at a time.
+
+## Related packages
+- [ComposableTuringIDModels.jl](https://composableturingidmodels.epiaware.org/stable/) builds infectious disease models from renewal, delay and latent process components.
+
+- [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/stable/) builds convolutions of distributions, such as the total of two independent delays.
+
+- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) discretises delay distributions into the probability mass functions these operators take as kernels.
+
+## Where to learn more
+- The [tutorials overview](/tutorials/index#getting-started) lists the tutorials, each of which builds one model.
+
+- The [API overview](/explanation/api-overview#api-overview) defines each concept of the package.
+
+- The [performance page](/benchmarks/performance#performance-summary) gives timings against hand-written loops and gradients.
+
+- The [extensions table](/tutorials/index#extensions-overview) lists what each optional package adds.
+
+- The [developer documentation](/developer/index#developer) shows how to write a new modifier or coupling.
+
+## Part of the EpiAware ecosystem
+
+ComposableRecurrences is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling. See the [other packages](https://github.com/EpiAware) in the ecosystem.
+
+## Contributing
+
+We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ComposableRecurrences.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+
+## How to cite
+
+If you use ComposableRecurrences in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
+
+## Code of conduct
+
+Please note that the ComposableRecurrences project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md). By contributing, you agree to abide by its terms.
