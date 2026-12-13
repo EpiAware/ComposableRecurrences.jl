@@ -5,7 +5,6 @@
 # censors.
 @testsnippet CensoredDelayAD begin
     using ComposableRecurrences, Distributions, CensoredDistributions
-    using CensoredDistributions: interval_censored
     using ADTypes
     using DifferentiationInterface: gradient
 

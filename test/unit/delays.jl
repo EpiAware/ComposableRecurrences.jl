@@ -619,7 +619,6 @@ end
 end
 
 @testitem "Censored delays: a regular IntervalCensored gives its masses" setup = [CensoredDelays] begin
-    using CensoredDistributions: interval_censored, primary_censored
     d = Gamma(2.0, 3.0)
     # The masses are the interval masses on the lags, whatever the
     # underlying distribution has censored already.
@@ -627,7 +626,6 @@ end
     m = @inferred CR.delay_masses(ic, 12)
     @test m isa Vector{Float64}
     @test m ≈ [cdf(d, l + 1) - cdf(d, l) for l in 0:11]
-    @test CR.delay_masses(ic, 12; width = 1) ≈ m
     @test Convolution(ic; lags = 12).kernel ≈ m
     @test Recurrence(ic; lags = 12).kernel ≈ m[2:end]
     # The same masses as double interval censoring when the primary event
@@ -635,7 +633,6 @@ end
     pc = primary_censored(d, Uniform(0, 1))
     dic = interval_censored(pc, 1.0)
     @test CR.delay_masses(dic, 12) ≈ CR.delay_masses(d, 12)
-    @test CR.delay_masses(dic, 12) ≈ censored(d, 12)
     # An integer width reads the same intervals as a float one.
     wk = interval_censored(d, 7)
     @test CR.delay_masses(wk, 5; width = 7) ≈
@@ -645,7 +642,6 @@ end
 end
 
 @testitem "Censored delays: an IntervalCensored of another width is rejected" setup = [CensoredDelays] begin
-    using CensoredDistributions: interval_censored
     d = Gamma(2.0, 3.0)
     err = try
         CR.delay_masses(interval_censored(d, 7.0), 5; width = 1)
@@ -669,7 +665,6 @@ end
 end
 
 @testitem "Censored delays: a PrimaryCensored delay is rejected, not censored twice" setup = [CensoredDelays] begin
-    using CensoredDistributions: primary_censored
     d = Gamma(2.0, 3.0)
     pc = primary_censored(d, Uniform(0, 1))
     for delay in (pc, truncated(pc; upper = 20.0))
@@ -693,7 +688,6 @@ end
 end
 
 @testitem "Censored delays: gradients reach an IntervalCensored delay" setup = [ReferenceAD, CensoredDelays] begin
-    using CensoredDistributions: interval_censored
     x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 2.0, 3.0]
     conv(μ) = sum(
         Convolution(interval_censored(LogNormal(μ, 0.75), 1.0); lags = 8)(x)

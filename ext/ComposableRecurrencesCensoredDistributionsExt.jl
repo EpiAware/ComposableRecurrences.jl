@@ -12,6 +12,10 @@
 # its interval is the lag width. A `PrimaryCensored` delay, bare or truncated,
 # has had its primary event censored, and censoring it a second time would
 # double count the primary event window, so it is rejected.
+#
+# ComposableRecurrences owns the `delay_masses` methods for these
+# CensoredDistributions types. A CensoredDistributions extension that defines
+# them as well would overwrite these when both load.
 module ComposableRecurrencesCensoredDistributionsExt
 
 using ComposableRecurrences: ComposableRecurrences
@@ -19,19 +23,13 @@ using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, double_interval_censored
 using Distributions: ContinuousUnivariateDistribution, Truncated, Uniform, pdf
 
-# `lags` lag masses of `d`, each read at the middle of its interval, so
-# rounding in `l * width` cannot move the read into the interval before.
-function _midpoint_masses(d, lags, width)
-    return map(l -> pdf(d, (l + 0.5) * width), 0:(lags - 1))
-end
-
 function ComposableRecurrences._continuous_masses(
         d::ContinuousUnivariateDistribution, lags; width = 1
     )
     c = double_interval_censored(
         d; primary_event = Uniform(0, width), interval = width
     )
-    return _midpoint_masses(c, lags, width)
+    return ComposableRecurrences.delay_masses(c, lags; width)
 end
 
 # The whole of a lag is one interval of the delay, so its masses are the
@@ -54,24 +52,23 @@ function ComposableRecurrences.delay_masses(
                 "width with `interval_censored(dist, $(width))`"
         )
     )
-    return _midpoint_masses(d, lags, width)
+    # Lag `l` is read at the middle of its interval, so rounding in
+    # `l * width` cannot move the read into the interval before.
+    return map(l -> pdf(d, (l + 0.5) * width), 0:(lags - 1))
 end
 
 # Primary event censoring is part of the delay already.
-const _PrimaryCensoredDelay = Union{
-    PrimaryCensored, Truncated{<:PrimaryCensored},
-}
-
 function ComposableRecurrences.delay_masses(
-        d::_PrimaryCensoredDelay, lags; width = 1
+        ::Union{PrimaryCensored, Truncated{<:PrimaryCensored}}, lags;
+        width = 1
     )
     throw(
         ArgumentError(
-            "a $(nameof(typeof(d))) delay has had its primary event " *
-                "censored, so reading it as a delay would censor the " *
-                "primary event a second time; pass the delay it censors " *
-                "for double interval censoring, or interval censor it on " *
-                "the lag width with `interval_censored(d, $(width))`"
+            "a PrimaryCensored delay, or a truncation of one, has had its " *
+                "primary event censored, so reading it as a delay would " *
+                "censor the primary event a second time; pass the delay it " *
+                "censors for double interval censoring, or interval censor " *
+                "it on the lag width with `interval_censored(d, $(width))`"
         )
     )
 end
