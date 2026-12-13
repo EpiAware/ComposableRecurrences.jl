@@ -208,4 +208,8 @@ end
     @test CR._array_of(Pairwise(P)) isa AbstractArray
     @test CR._array_of(CR.Gather(PerStratum(P), [1, 2])) isa AbstractArray
     @test CR._array_of(nothing) === nothing
+    routes = Pairwise(
+        [0.5 0.1; 0.1 0.5] => [0.2, 0.3], [0.1 0.0; 0.0 0.1] => [0.1, 0.2]
+    )
+    @test CR._array_of(routes) == [0.5 0.1; 0.1 0.5]
 end
