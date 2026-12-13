@@ -1,4 +1,5 @@
 [deps]
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
@@ -33,10 +34,12 @@ TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "4e572c52291ec6af3bb4de6fc60b9042c80e6d5a"}
 CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "0fa4f1d5d4253bce39c1ffc397821663d5807b92"}
 ComposableRecurrences = {path = ".."}
 
 [compat]
+EpiAwareADTools = "0.2.6"
 ADTypes = "1"
 Adapt = "4"
 Aqua = "0.8"
