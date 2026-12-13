@@ -153,7 +153,7 @@ function _rng_norm(rng::_CrRng)::Float64
         return rng.spare
     end
     u1 = _rng_unif(rng)
-    u1 = u1 < 1e-300 ? 1e-300 : u1
+    u1 = u1 < 1.0e-300 ? 1.0e-300 : u1
     u2 = _rng_unif(rng)
     r = sqrt(-2.0 * log(u1))
     ang = 2.0 * Float64(pi) * u2
@@ -186,6 +186,7 @@ function _rng_gamma(rng::_CrRng, shape::Float64, scale::Float64)::Float64
             return d * v * scale
         end
     end
+    return
 end
 
 function _rng_poisson(rng::_CrRng, mu::Float64)::Float64
@@ -247,8 +248,8 @@ function _loggamma(x::Float64)::Float64
     end
     z = x - 1.0
     acc = c1 + c2 / (z + 1.0) + c3 / (z + 2.0) + c4 / (z + 3.0) +
-          c5 / (z + 4.0) + c6 / (z + 5.0) + c7 / (z + 6.0) +
-          c8 / (z + 7.0) + c9 / (z + 8.0)
+        c5 / (z + 4.0) + c6 / (z + 5.0) + c7 / (z + 6.0) +
+        c8 / (z + 7.0) + c9 / (z + 8.0)
     t = z + 7.5
     return 0.9189385332046727 + (z + 0.5) * log(t) - t + log(acc)
 end
@@ -258,14 +259,14 @@ end
     isnan(y) && return 0.0
     (!isfinite(y) || y < 0.0) && return -Inf
     (!isfinite(mu) || mu < 0.0) && return -Inf
-    m = mu > 1e-12 ? mu : 1e-12
-    if disp > 1e8 * max(1.0, y)
+    m = mu > 1.0e-12 ? mu : 1.0e-12
+    if disp > 1.0e8 * max(1.0, y)
         return y * log(m) - m - _loggamma(y + 1.0) +
-               (0.5 * y * (y - 1.0) - m * y + 0.5 * m * m) / disp
+            (0.5 * y * (y - 1.0) - m * y + 0.5 * m * m) / disp
     end
     ldp = log(disp + m)
     return _loggamma(y + disp) - _loggamma(disp) - _loggamma(y + 1.0) -
-           disp * log1p(m / disp) + y * (log(m) - ldp)
+        disp * log1p(m / disp) + y * (log(m) - ldp)
 end
 
 @inline function _nb_draw(rng::_CrRng, mu::Float64, disp::Float64)::Float64
@@ -278,13 +279,13 @@ end
 # == AR(p) Schur-Cohn stability check (allows boundary roots >= 1 - tol) ==
 
 function _ar_is_stable!(
-    phi::AbstractVector{Float64},
-    a::Vector{Float64},
-    b::Vector{Float64},
-)::Bool
+        phi::AbstractVector{Float64},
+        a::Vector{Float64},
+        b::Vector{Float64},
+    )::Bool
     p = length(phi)
     p == 0 && return true
-    rho = 1.0 - 1e-6
+    rho = 1.0 - 1.0e-6
     p == 1 && return isfinite(phi[1]) && abs(phi[1] * rho) < 1.0
     for j in 1:p
         !isfinite(phi[j]) && return false
@@ -350,15 +351,15 @@ function _cholesky_lower!(L::Matrix{Float64}, A::Matrix{Float64}, d::Int)::Bool
             end
         end
         ok && return true
-        jitter = attempt == 1 ? 1e-8 * tr_scale : jitter * 10.0
+        jitter = attempt == 1 ? 1.0e-8 * tr_scale : jitter * 10.0
     end
     return false
 end
 
 function _chol_maha2(
-    L::Matrix{Float64}, x::AbstractVector{Float64}, mu::AbstractVector{Float64},
-    free_idx::Vector{Int}, d::Int, work::Vector{Float64}
-)::Float64
+        L::Matrix{Float64}, x::AbstractVector{Float64}, mu::AbstractVector{Float64},
+        free_idx::Vector{Int}, d::Int, work::Vector{Float64}
+    )::Float64
     m2 = 0.0
     for i in 1:d
         s = x[free_idx[i]] - mu[i]
@@ -375,8 +376,8 @@ end
 # == Softmax map from W - 1 unconstrained zero-sum log-effects to mean-1 DOW ==
 
 function _dow_from_z!(
-    w_out::AbstractVector{Float64}, z::AbstractVector{Float64}, W::Int
-)::Nothing
+        w_out::AbstractVector{Float64}, z::AbstractVector{Float64}, W::Int
+    )::Nothing
     s = 0.0
     max_v = 0.0
     for j in 1:(W - 1)
@@ -407,8 +408,8 @@ function _dow_from_z!(
 end
 
 function _dow_prior_logpdf(
-    z::AbstractVector{Float64}, W::Int, prior_sd::Float64
-)::Float64
+        z::AbstractVector{Float64}, W::Int, prior_sd::Float64
+    )::Float64
     (!(prior_sd > 0.0) || !isfinite(prior_sd)) && return -Inf
     inv_v = 0.5 / (prior_sd * prior_sd)
     s = 0.0
@@ -427,8 +428,8 @@ end
 # == Systematic resampling ==
 
 function _systematic_resample!(
-    anc::Vector{Int}, P::Int, w::Vector{Float64}, rng::_CrRng
-)::Nothing
+        anc::Vector{Int}, P::Int, w::Vector{Float64}, rng::_CrRng
+    )::Nothing
     u0 = _rng_unif(rng) / Float64(P)
     csum = w[1]
     j = 1
@@ -607,7 +608,7 @@ function _alloc_pf_work(sd::_PfStaticData, P::Int, record_out::Bool)::_PfWork
     st_len = max(1, sd.state_len)
     y_h = record_out ? zeros(Float64, S, T, P) : zeros(Float64, 0, 0, 0)
     l_h = record_out ? zeros(Float64, S, sd.ar_order, T, P) :
-          zeros(Float64, 0, 0, 0, 0)
+        zeros(Float64, 0, 0, 0, 0)
     a_m = record_out ? zeros(Int, P, T) : zeros(Int, 0, 0)
     e_v = record_out ? zeros(Float64, T) : zeros(Float64, 0)
     w_d = max(1, sd.dow_len)
@@ -650,15 +651,15 @@ function _validate_out_ptrs(o::CSmcOut, n_nowcast::Int)::Int32
     n_nowcast < 0 && return CR_ERR_INVALID_DIM
     (
         o.rt_draws == C_NULL || o.inf_draws == C_NULL ||
-        o.rep_draws == C_NULL || o.final_log_rt == C_NULL
+            o.rep_draws == C_NULL || o.final_log_rt == C_NULL
     ) && return CR_ERR_NULL_PTR
     (n_nowcast > 0 && o.nowcast_draws == C_NULL) && return CR_ERR_NULL_PTR
     return CR_OK
 end
 
 function _validate_and_wrap_pf_static(
-    sp::CSmcSpec, P_max::Int; est_dow::Bool = false
-)::Tuple{Int32, _PfStaticData}
+        sp::CSmcSpec, P_max::Int; est_dow::Bool = false
+    )::Tuple{Int32, _PfStaticData}
     S = Int(sp.n_strata)
     T = Int(sp.n_times)
     P = Int(sp.n_particles)
@@ -683,14 +684,14 @@ function _validate_and_wrap_pf_static(
 
     (
         S < 1 || T < 1 || P < 1 || P_max < P || L_pre < 0 || L_d < 1 ||
-        L_tr < 0 || st_t < 1 || n_ih < 0 || n_dt < 0 || arp < 1 || slen < 0 ||
-        Int(sp.n_nowcast) < 0 || (om != 0 && om != 1) || (dw != 0 && dw < 2)
+            L_tr < 0 || st_t < 1 || n_ih < 0 || n_dt < 0 || arp < 1 || slen < 0 ||
+            Int(sp.n_nowcast) < 0 || (om != 0 && om != 1) || (dw != 0 && dw < 2)
     ) && return CR_ERR_INVALID_DIM, empty_sd
     !(0.0 < sp.ess_thresh <= 1.0) && return CR_ERR_INVALID_ARG, empty_sd
     (om == 1 && L_tr > 0) && return CR_ERR_INVALID_ARG, empty_sd
     (
         sp.gi_kernel == C_NULL || sp.delay_w == C_NULL || sp.rho == C_NULL ||
-        sp.mu_log_r == C_NULL
+            sp.mu_log_r == C_NULL
     ) && return CR_ERR_NULL_PTR, empty_sd
     (L_pre > 0 && sp.pre_delay_w == C_NULL) && return CR_ERR_NULL_PTR, empty_sd
     (L_tr > 0 && sp.trunc_w == C_NULL) && return CR_ERR_NULL_PTR, empty_sd
@@ -798,32 +799,32 @@ function _validate_and_wrap_pf_static(
 
     obs_c = om == 0 ? unsafe_wrap(Array, sp.obs_cases, (S, T)) : _EMPTY_MAT
     obs_t = om == 1 ? unsafe_wrap(Array, sp.obs_tri, (S, L_d, n_dt + T)) :
-            _EMPTY_ARR3
+        _EMPTY_ARR3
     has_imp = sp.imports != C_NULL
     imp = has_imp ? unsafe_wrap(Array, sp.imports, (S, st_t + T - 1)) :
-          _EMPTY_MAT
+        _EMPTY_MAT
     ih = (sp.init_hist != C_NULL && n_ih > 0) ?
-         unsafe_wrap(Array, sp.init_hist, (S, n_ih)) : _EMPTY_MAT
+        unsafe_wrap(Array, sp.init_hist, (S, n_ih)) : _EMPTY_MAT
     has_ist = sp.init_state != C_NULL && slen > 0
     ist = has_ist ? unsafe_wrap(Array, sp.init_state, (slen, P)) : _EMPTY_MAT
     has_init_lrt = sp.init_lrt != C_NULL
     ilrt = has_init_lrt ? unsafe_wrap(Array, sp.init_lrt, (S, arp, P)) :
-           _EMPTY_ARR3
+        _EMPTY_ARR3
     has_init_dtail = sp.init_dtail != C_NULL && n_dt > 0
     idtail = has_init_dtail ? unsafe_wrap(Array, sp.init_dtail, (S, n_dt, P)) :
-             _EMPTY_ARR3
+        _EMPTY_ARR3
 
     # In obs_mode == 0 fresh starts with n_delay_tail == 0, feed up to
     # L_eff - 1 pre-period infections from init_hist into the delay buffer.
     tail_len = (!has_init_dtail && om == 0 && n_dt == 0) ?
-               min(n_ih, max(0, L_eff - 1)) : n_dt
+        min(n_ih, max(0, L_eff - 1)) : n_dt
     roll_len = max(L_eff, tail_len + 1)
     return CR_OK, _PfStaticData(
-        S, T, P, L_pre, L_d, L_eff, L_tr, st_t, n_ih, tail_len, roll_len, om,
-        arp, dw, sdow, slen, sp.ess_thresh, obs_c, obs_t, pre_delay_w, delay_w,
-        eff_delay_w, trunc_cum, dow_w, rho, has_imp, imp, ih, has_ist, ist,
-        has_init_lrt, ilrt, has_init_dtail, idtail, mu_lr
-    )
+            S, T, P, L_pre, L_d, L_eff, L_tr, st_t, n_ih, tail_len, roll_len, om,
+            arp, dw, sdow, slen, sp.ess_thresh, obs_c, obs_t, pre_delay_w, delay_w,
+            eff_delay_w, trunc_cum, dow_w, rho, has_imp, imp, ih, has_ist, ist,
+            has_init_lrt, ilrt, has_init_dtail, idtail, mu_lr
+        )
 end
 
 # Ring buffer helpers: slot indices mapped modulo roll_len (`1`-based).
@@ -833,21 +834,21 @@ end
 
 # Concrete inner PF typed on Recurrence operator `rec` (`--trim=safe`).
 function _pf_eval_concrete!(
-    rec,
-    rng::_CrRng,
-    sd::_PfStaticData,
-    wk::_PfWork,
-    P::Int,
-    sigma_global::Float64,
-    sigma_local::Float64,
-    phi::AbstractVector{Float64},
-    disp::Float64,
-    dow_active::AbstractVector{Float64},
-    init_sd::Float64,
-    add_bp::_BatchParam,
-    rt_bp::_BatchParam,
-    record_out::Bool,
-)::Float64
+        rec,
+        rng::_CrRng,
+        sd::_PfStaticData,
+        wk::_PfWork,
+        P::Int,
+        sigma_global::Float64,
+        sigma_local::Float64,
+        phi::AbstractVector{Float64},
+        disp::Float64,
+        dow_active::AbstractVector{Float64},
+        init_sd::Float64,
+        add_bp::_BatchParam,
+        rt_bp::_BatchParam,
+        record_out::Bool,
+    )::Float64
     (!(disp > 0.0) || !isfinite(disp)) && return -Inf
     (!(0.0 <= sigma_global) || !isfinite(sigma_global)) && return -Inf
     (!(0.0 <= sigma_local) || !isfinite(sigma_local)) && return -Inf
@@ -1059,7 +1060,7 @@ function _pf_eval_concrete!(
                                 @inbounds for j in 0:j_max
                                     rs = _ring_slot(s_col - j, roll_len)
                                     onset_k += sd.pre_delay_w[k, j + 1] *
-                                               wk.inf_ring[k, rs, p]
+                                        wk.inf_ring[k, rs, p]
                                 end
                             else
                                 rs = _ring_slot(s_col, roll_len)
@@ -1106,7 +1107,7 @@ function _pf_eval_concrete!(
         end
 
         do_resamp = (any_obs && ess_t < sd.ess_thresh * Float64(P_cap)) ||
-                    (t == T && weights_dirty)
+            (t == T && weights_dirty)
         if do_resamp
             total_ll += max_lw + log(sum_exp * inv_p)
             _systematic_resample!(wk.anc_step, P_cap, wk.norm_w, rng)
@@ -1153,23 +1154,23 @@ end
 
 # Dispatch on kernel type (`--trim=safe` concrete specialisation per kernel)
 function _eval_pf_dispatch!(
-    kd::CKernelDesc,
-    coup::_CouplingVal,
-    pipe::_PipelineMod,
-    rng::_CrRng,
-    sd::_PfStaticData,
-    wk::_PfWork,
-    P::Int,
-    sigma_global::Float64,
-    sigma_local::Float64,
-    phi::AbstractVector{Float64},
-    disp::Float64,
-    dow_active::AbstractVector{Float64},
-    init_sd::Float64,
-    add_bp::_BatchParam,
-    rt_bp::_BatchParam,
-    record_out::Bool,
-)::Float64
+        kd::CKernelDesc,
+        coup::_CouplingVal,
+        pipe::_PipelineMod,
+        rng::_CrRng,
+        sd::_PfStaticData,
+        wk::_PfWork,
+        P::Int,
+        sigma_global::Float64,
+        sigma_local::Float64,
+        phi::AbstractVector{Float64},
+        disp::Float64,
+        dow_active::AbstractVector{Float64},
+        init_sd::Float64,
+        add_bp::_BatchParam,
+        rt_bp::_BatchParam,
+        record_out::Bool,
+    )::Float64
     L = Int(kd.n_lags)
     ps = kd.per_stratum != 0
     if kd.kind == CR_KERNEL_FIXED
@@ -1180,10 +1181,12 @@ function _eval_pf_dispatch!(
                 dow_active, init_sd, add_bp, rt_bp, record_out
             )
         else
-            rec = NoAdjoint(Recurrence(
-                PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L)));
-                coupling = coup, modifiers = (pipe = pipe,)
-            ))
+            rec = NoAdjoint(
+                Recurrence(
+                    PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L)));
+                    coupling = coup, modifiers = (pipe = pipe,)
+                )
+            )
             return _pf_eval_concrete!(
                 rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
                 dow_active, init_sd, add_bp, rt_bp, record_out
@@ -1193,19 +1196,23 @@ function _eval_pf_dispatch!(
         nt = Int(kd.n_times)
         nt < (sd.start_t + sd.T - 1) && return -Inf
         if !ps
-            rec = NoAdjoint(Recurrence(
-                TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Secondary());
-                coupling = coup, modifiers = (pipe = pipe,)
-            ))
+            rec = NoAdjoint(
+                Recurrence(
+                    TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Secondary());
+                    coupling = coup, modifiers = (pipe = pipe,)
+                )
+            )
             return _pf_eval_concrete!(
                 rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
                 dow_active, init_sd, add_bp, rt_bp, record_out
             )
         else
-            rec = NoAdjoint(Recurrence(
-                TimeVarying(PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L, nt))), Secondary());
-                coupling = coup, modifiers = (pipe = pipe,)
-            ))
+            rec = NoAdjoint(
+                Recurrence(
+                    TimeVarying(PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L, nt))), Secondary());
+                    coupling = coup, modifiers = (pipe = pipe,)
+                )
+            )
             return _pf_eval_concrete!(
                 rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
                 dow_active, init_sd, add_bp, rt_bp, record_out
@@ -1215,19 +1222,23 @@ function _eval_pf_dispatch!(
         nt = Int(kd.n_times)
         nt < (sd.start_t + sd.T - 1) && return -Inf
         if !ps
-            rec = NoAdjoint(Recurrence(
-                TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary());
-                coupling = coup, modifiers = (pipe = pipe,)
-            ))
+            rec = NoAdjoint(
+                Recurrence(
+                    TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary());
+                    coupling = coup, modifiers = (pipe = pipe,)
+                )
+            )
             return _pf_eval_concrete!(
                 rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
                 dow_active, init_sd, add_bp, rt_bp, record_out
             )
         else
-            rec = NoAdjoint(Recurrence(
-                TimeVarying(PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L, nt))), Primary());
-                coupling = coup, modifiers = (pipe = pipe,)
-            ))
+            rec = NoAdjoint(
+                Recurrence(
+                    TimeVarying(PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L, nt))), Primary());
+                    coupling = coup, modifiers = (pipe = pipe,)
+                )
+            )
             return _pf_eval_concrete!(
                 rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
                 dow_active, init_sd, add_bp, rt_bp, record_out
@@ -1240,16 +1251,16 @@ end
 # Write ancestor-traced trajectories, untruncated expected reports, nowcasts,
 # and final states into caller-allocated CSmcOut buffers.
 function _populate_smc_outputs!(
-    out::Ref{CSmcOut},
-    rng::_CrRng,
-    sd::_PfStaticData,
-    wk::_PfWork,
-    P::Int,
-    log_lik::Float64,
-    n_nowcast::Int,
-    disp_per_p::Vector{Float64},
-    dow_per_p::Matrix{Float64},
-)::Int32
+        out::Ref{CSmcOut},
+        rng::_CrRng,
+        sd::_PfStaticData,
+        wk::_PfWork,
+        P::Int,
+        log_lik::Float64,
+        n_nowcast::Int,
+        disp_per_p::Vector{Float64},
+        dow_per_p::Matrix{Float64},
+    )::Int32
     o = out[]
     S, T = sd.S, sd.T
     arp = sd.ar_order
@@ -1262,7 +1273,7 @@ function _populate_smc_outputs!(
 
     (
         o.rt_draws == C_NULL || o.inf_draws == C_NULL ||
-        o.rep_draws == C_NULL || o.final_log_rt == C_NULL
+            o.rep_draws == C_NULL || o.final_log_rt == C_NULL
     ) && return CR_ERR_NULL_PTR
 
     rt_out = unsafe_wrap(Array, o.rt_draws, (S, T, P))
@@ -1319,15 +1330,15 @@ function _populate_smc_outputs!(
     keep_tail = min(keep_req, tot_len)
     have_dtail_out = keep_tail > 0 && o.final_delay_tail != C_NULL
     fdt_out = have_dtail_out ?
-              unsafe_wrap(Array, o.final_delay_tail, (S, keep_tail, P)) :
-              _EMPTY_ARR3
+        unsafe_wrap(Array, o.final_delay_tail, (S, keep_tail, P)) :
+        _EMPTY_ARR3
 
     nc_n = min(n_nowcast, P)
     have_nc = nc_n > 0 && o.nowcast_draws != C_NULL
     nc_out = have_nc ? unsafe_wrap(Array, o.nowcast_draws, (S, T, nc_n)) :
-             _EMPTY_ARR3
+        _EMPTY_ARR3
     onsets_seq = use_pre && have_nc && sd.obs_mode == 1 ?
-                 zeros(Float64, S, tot_len) : _EMPTY_MAT
+        zeros(Float64, S, tot_len) : _EMPTY_MAT
 
     for p in 1:P
         if sd.has_init_dtail && tail_len > 0
@@ -1356,7 +1367,7 @@ function _populate_smc_outputs!(
             s_slot = tail_len + t
             d_max = min(L_eff - 1, s_slot - 1)
             dow_t = have_dow ?
-                    dow_per_p[mod(sd.start_dow + t - 1, dw) + 1, p] : 1.0
+                dow_per_p[mod(sd.start_dow + t - 1, dw) + 1, p] : 1.0
             for k in 1:S
                 mc = 0.0
                 @inbounds for d in 0:d_max
@@ -1372,13 +1383,13 @@ function _populate_smc_outputs!(
                 for t in 1:T
                     age_1 = T - t + 1
                     q_tr = (sd.L_trunc > 0 && age_1 <= sd.L_trunc) ?
-                           sd.trunc_cum[age_1] : 1.0
+                        sd.trunc_cum[age_1] : 1.0
                     for k in 1:S
                         mu_ev = rep_out[k, t, p]
                         y_obs = sd.obs_cases[k, t]
                         if !isfinite(y_obs)
                             nc_out[k, t, p] = _nb_draw(rng, mu_ev, disp_p)
-                        elseif sd.L_trunc > 0 && q_tr < 1.0 - 1e-12
+                        elseif sd.L_trunc > 0 && q_tr < 1.0 - 1.0e-12
                             nc_out[k, t, p] = y_obs +
                                 _nb_draw(rng, mu_ev * (1.0 - q_tr), disp_p)
                         else
@@ -1406,8 +1417,8 @@ function _populate_smc_outputs!(
                         for d in 0:(L_d - 1)
                             cal = s_col - tail_len + d
                             dow_c = have_dow ?
-                                    dow_per_p[mod(sd.start_dow + cal - 1, dw) + 1, p] :
-                                    1.0
+                                dow_per_p[mod(sd.start_dow + cal - 1, dw) + 1, p] :
+                                1.0
                             onset_v = use_pre ? onsets_seq[k, s_col] : inf_seq[k, s_col]
                             mu_cell = sd.rho[k] * dow_c * sd.delay_w[k, d + 1] * onset_v
                             if cal <= T
@@ -1452,8 +1463,8 @@ Base.@ccallable function cr_smc_run(
             return CR_ERR_INVALID_ARG
         (
             !(0.0 <= sp.sigma_global && isfinite(sp.sigma_global)) ||
-            !(0.0 <= sp.sigma_local && isfinite(sp.sigma_local)) ||
-            !(0.0 <= sp.init_sd && isfinite(sp.init_sd))
+                !(0.0 <= sp.sigma_local && isfinite(sp.sigma_local)) ||
+                !(0.0 <= sp.init_sd && isfinite(sp.init_sd))
         ) && return CR_ERR_INVALID_ARG
         (sp.phi == C_NULL) && return CR_ERR_NULL_PTR
 
@@ -1480,11 +1491,11 @@ Base.@ccallable function cr_smc_run(
             _EMPTY_VEC, wk.rt_step, _EMPTY_ARR3
         )
         add_bp = sd.has_imports ?
-                 _BatchParam(
-                     CR_PARAM_STRATA_TIME, 0.0, 1, sd.start_t,
-                     _EMPTY_VEC, sd.imports, _EMPTY_ARR3
-                 ) :
-                 _null_batch_param(0.0, sd.start_t)
+            _BatchParam(
+                CR_PARAM_STRATA_TIME, 0.0, 1, sd.start_t,
+                _EMPTY_VEC, sd.imports, _EMPTY_ARR3
+            ) :
+            _null_batch_param(0.0, sd.start_t)
 
         rng = _rng_seed(sp.seed)
         ll = _eval_pf_dispatch!(
@@ -1515,11 +1526,11 @@ end
 # == SMC2 empirical-covariance + independent + blocked DOW PMMH ==
 
 function _theta_prior_logpdf(
-    th::AbstractVector{Float64},
-    lo::AbstractVector{Float64},
-    hi::AbstractVector{Float64},
-    arp::Int,
-)::Float64
+        th::AbstractVector{Float64},
+        lo::AbstractVector{Float64},
+        hi::AbstractVector{Float64},
+        arp::Int,
+    )::Float64
     d_core = 3 + arp
     for j in 1:d_core
         v = th[j]
@@ -1532,15 +1543,15 @@ end
 
 # Compute empirical weighted mean & Cholesky factor on active free parameters
 function _fit_empirical_proposal!(
-    mu_free::Vector{Float64},
-    chol_L::Matrix{Float64},
-    free_idx::Vector{Int},
-    d_free::Int,
-    theta::Matrix{Float64},
-    w_m::Vector{Float64},
-    M::Int,
-    cov_buf::Matrix{Float64},
-)::Bool
+        mu_free::Vector{Float64},
+        chol_L::Matrix{Float64},
+        free_idx::Vector{Int},
+        d_free::Int,
+        theta::Matrix{Float64},
+        w_m::Vector{Float64},
+        M::Int,
+        cov_buf::Matrix{Float64},
+    )::Bool
     d_free < 1 && return false
     fill!(mu_free, 0.0)
     for m in 1:M
@@ -1565,8 +1576,8 @@ function _fit_empirical_proposal!(
     end
     # Ensure non-degenerate covariance (additive minimal diagonal fallback)
     for i in 1:d_free
-        if !(cov_buf[i, i] > 1e-14)
-            cov_buf[i, i] = 1e-14
+        if !(cov_buf[i, i] > 1.0e-14)
+            cov_buf[i, i] = 1.0e-14
         end
     end
     return _cholesky_lower!(chol_L, cov_buf, d_free)
@@ -1600,16 +1611,20 @@ Base.@ccallable function cr_smc2_run(
             return CR_ERR_INVALID_ARG
         (
             prop_mode != CR_PROPOSAL_RW_COV &&
-            prop_mode != CR_PROPOSAL_INDEPENDENT &&
-            prop_mode != CR_PROPOSAL_RW_DIAG
+                prop_mode != CR_PROPOSAL_INDEPENDENT &&
+                prop_mode != CR_PROPOSAL_RW_DIAG
         ) && return CR_ERR_INVALID_ARG
         (
             sp2.prior_lower == C_NULL || sp2.prior_upper == C_NULL ||
-            sp2.theta_init == C_NULL || out2_val.theta_draws == C_NULL ||
-            out2_val.param_log_liks == C_NULL
+                sp2.theta_init == C_NULL || out2_val.theta_draws == C_NULL ||
+                out2_val.param_log_liks == C_NULL
         ) && return CR_ERR_NULL_PTR
-        (est_dow && (!(sp2.dow_prior_sd > 0.0) || !isfinite(sp2.dow_prior_sd) ||
-                     sp2.dow_init == C_NULL || out2_val.dow_draws == C_NULL)) &&
+        (
+            est_dow && (
+                !(sp2.dow_prior_sd > 0.0) || !isfinite(sp2.dow_prior_sd) ||
+                    sp2.dow_init == C_NULL || out2_val.dow_draws == C_NULL
+            )
+        ) &&
             return CR_ERR_INVALID_ARG
 
         rc_sd, sd = _validate_and_wrap_pf_static(sp, P_max; est_dow = est_dow)
@@ -1642,17 +1657,17 @@ Base.@ccallable function cr_smc2_run(
             _EMPTY_VEC, wk_eval.rt_step, _EMPTY_ARR3
         )
         add_bp = sd.has_imports ?
-                 _BatchParam(
-                     CR_PARAM_STRATA_TIME, 0.0, 1, sd.start_t,
-                     _EMPTY_VEC, sd.imports, _EMPTY_ARR3
-                 ) :
-                 _null_batch_param(0.0, sd.start_t)
+            _BatchParam(
+                CR_PARAM_STRATA_TIME, 0.0, 1, sd.start_t,
+                _EMPTY_VEC, sd.imports, _EMPTY_ARR3
+            ) :
+            _null_batch_param(0.0, sd.start_t)
 
         theta = copy(unsafe_wrap(Array, sp2.theta_init, (d_core, M)))
         theta_tmp = zeros(Float64, d_core, M)
         dz_dim = est_dow ? (dw - 1) : 0
         z_dow = est_dow ? copy(unsafe_wrap(Array, sp2.dow_init, (dz_dim, M))) :
-                zeros(Float64, 0, M)
+            zeros(Float64, 0, M)
         z_tmp = zeros(Float64, dz_dim, M)
         dow_cand_w = est_dow ? ones(Float64, dw) : copy(sd.dow_w)
         dow_tmp_w = est_dow ? ones(Float64, dw) : _EMPTY_VEC
@@ -1764,8 +1779,10 @@ Base.@ccallable function cr_smc2_run(
         copyto!(ll_m, ll_tmp)
 
         rw_scale = sp2.proposal_scale > 0.0 ? sp2.proposal_scale :
-                   (prop_mode == CR_PROPOSAL_RW_COV && d_free > 0 ?
-                    2.38 / sqrt(Float64(d_free)) : 1.0)
+            (
+                prop_mode == CR_PROPOSAL_RW_COV && d_free > 0 ?
+                2.38 / sqrt(Float64(d_free)) : 1.0
+            )
         dow_step_sd = est_dow ? min(0.25, 0.5 * sp2.dow_prior_sd) : 0.0
 
         n_acc = 0
@@ -1847,7 +1864,7 @@ Base.@ccallable function cr_smc2_run(
                     )
                     cand_ll = lp + pf_ll
                     if isfinite(cand_ll) &&
-                       log(_rng_unif(rng)) < (cand_ll - ll_m[m] + log_hastings)
+                            log(_rng_unif(rng)) < (cand_ll - ll_m[m] + log_hastings)
                         @inbounds for j in 1:d_core
                             theta[j, m] = cand_th[j]
                         end
@@ -1881,7 +1898,7 @@ Base.@ccallable function cr_smc2_run(
                     )
                     cand_ll = lp_th + lp_z + pf_ll
                     if isfinite(cand_ll) &&
-                       log(_rng_unif(rng)) < (cand_ll - ll_m[m])
+                            log(_rng_unif(rng)) < (cand_ll - ll_m[m])
                         @inbounds for j in 1:dz_dim
                             z_dow[j, m] = cand_z[j]
                         end
@@ -1896,8 +1913,8 @@ Base.@ccallable function cr_smc2_run(
 
             # Adaptive inner-particle expansion (Chopin, Jacob & Papaspiliopoulos 2013)
             if step_prop > 0 &&
-               (Float64(step_acc) / Float64(step_prop)) < sp2.min_accept_rate &&
-               P_cur < P_max && n_expansions < 10
+                    (Float64(step_acc) / Float64(step_prop)) < sp2.min_accept_rate &&
+                    P_cur < P_max && n_expansions < 10
                 P_next = P_cur <= div(P_max, 2) ? (P_cur * 2) : P_max
                 max_ex = -Inf
                 for m in 1:M

@@ -5,16 +5,16 @@ using ComposableRecurrencesCLib
 const CLib = ComposableRecurrencesCLib
 
 function make_smc_run(
-    spec::CLib.CSmcSpec,
-    S::Int,
-    T::Int,
-    P::Int,
-    ar_order::Int,
-    state_len::Int,
-    n_pre_delay::Int,
-    n_delay::Int,
-    n_nc::Int,
-)
+        spec::CLib.CSmcSpec,
+        S::Int,
+        T::Int,
+        P::Int,
+        ar_order::Int,
+        state_len::Int,
+        n_pre_delay::Int,
+        n_delay::Int,
+        n_nc::Int,
+    )
     keep_req = max(0, max(0, n_pre_delay - 1) + n_delay - 1)
     ess = zeros(Float64, T)
     rt_draws = zeros(Float64, S, T, P)
@@ -51,15 +51,15 @@ function make_smc_run(
         end
     end
     return rc, out[], (
-        ess = ess,
-        rt = rt_draws,
-        inf = inf_draws,
-        rep = rep_draws,
-        nowcast = nc_draws,
-        final_state = final_state,
-        final_lrt = final_lrt,
-        final_dtail = final_dtail,
-    )
+            ess = ess,
+            rt = rt_draws,
+            inf = inf_draws,
+            rep = rep_draws,
+            nowcast = nc_draws,
+            final_state = final_state,
+            final_lrt = final_lrt,
+            final_dtail = final_dtail,
+        )
 end
 
 @testset "ComposableRecurrencesCLib v2 SMC & SMC2" begin
@@ -82,7 +82,7 @@ end
             pointer(out), pointer(packed), pointer(lens), Int32(2), Int32(1)
         )
         @test rc == CLib.CR_OK
-        @test vec(out) ≈ expected atol = 1e-12
+        @test vec(out) ≈ expected atol = 1.0e-12
 
         m1 = Float64[0.4 0.6; 0.8 0.2] # 2 x 2 col-major
         m2 = Float64[0.5 0.5; 0.25 0.75] # 2 x 2 col-major
@@ -93,8 +93,8 @@ end
             pointer(out2), pointer(packed2), pointer(lens2), Int32(2), Int32(2)
         )
         @test rc2 == CLib.CR_OK
-        @test out2[1, :] ≈ [0.2, 0.5, 0.3] atol = 1e-12
-        @test out2[2, :] ≈ [0.2, 0.65, 0.15] atol = 1e-12
+        @test out2[1, :] ≈ [0.2, 0.5, 0.3] atol = 1.0e-12
+        @test out2[2, :] ≈ [0.2, 0.65, 0.15] atol = 1.0e-12
     end
 
     @testset "Schur-Cohn AR(p) stability" begin
@@ -164,7 +164,7 @@ end
                 Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
                 Int32(S), Int32(T), Int32(P), Int32(0), Int32(4), Int32(4),
                 Int32(1), Int32(3), Int32(3), Int32(0), Int32(ar_order), Int32(7), Int32(0), Int32(32),
-                UInt64(42), 0.0, 0.10, pointer(phi), 0.0, 0.2, 0.5,
+                UInt64(42), 0.0, 0.1, pointer(phi), 0.0, 0.2, 0.5,
                 pointer(obs_cases), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
                 pointer(del_mat), pointer(trunc_pmf), pointer(dow_true),
                 pointer(rho), Ptr{Float64}(C_NULL), pointer(h_mat),
@@ -231,7 +231,7 @@ end
                     Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
                     Int32(S), Int32(T), Int32(P), Int32(2), Int32(n_lags), Int32(0),
                     Int32(1), Int32(3), Int32(tail_tr), Int32(1), Int32(ar_order), Int32(7), Int32(0), Int32(24),
-                    UInt64(99), 0.0, 0.10, pointer(phi), 15.0, 0.25, 0.5,
+                    UInt64(99), 0.0, 0.1, pointer(phi), 15.0, 0.25, 0.5,
                     Ptr{Float64}(C_NULL), pointer(obs_tri), pointer(pre_mat),
                     pointer(rep_mat), Ptr{Float64}(C_NULL), pointer(dow_true),
                     pointer(rho), Ptr{Float64}(C_NULL), pointer(h_mat),
@@ -270,7 +270,7 @@ end
         ar_order = 1
         d_core = 3 + ar_order
         lo = Float64[0.0, 0.02, 0.85, 4.0]
-        hi = Float64[0.08, 0.22, 1.00, 40.0]
+        hi = Float64[0.08, 0.22, 1.0, 40.0]
         th_init = zeros(Float64, d_core, M)
         for m in 1:M, j in 1:d_core
             th_init[j, m] = lo[j] + (hi[j] - lo[j]) * ((m - 0.5) / M)
@@ -361,7 +361,7 @@ end
                 @test all(theta_draws[4, :] .> 0.0)
                 # Each DOW column sums to 7 (mean 1)
                 for m in 1:M
-                    @test sum(dow_draws[:, m]) ≈ 7.0 atol = 1e-10
+                    @test sum(dow_draws[:, m]) ≈ 7.0 atol = 1.0e-10
                 end
                 # Weekend multiplier (days 6, 7) estimated below Monday (day 1)
                 @test (sum(dow_draws[1, :]) / M) > (sum(dow_draws[6:7, :]) / (2 * M))
@@ -418,8 +418,8 @@ end
             )
             rc_det, out_det, res_det = make_smc_run(sp_det, 1, n_days, 16, 1, 3, 0, 2, 0)
             @test rc_det == CLib.CR_OK
-            @test out_det.log_lik ≈ exact_ll atol = 1e-8
-            @test vec(res_det.rep[1, :, 1]) ≈ mu_rep atol = 1e-8
+            @test out_det.log_lik ≈ exact_ll atol = 1.0e-8
+            @test vec(res_det.rep[1, :, 1]) ≈ mu_rep atol = 1.0e-8
 
             # Validation guards: n_init_hist > 0 with NULL init_hist must fail cleanly
             sp_bad_ih = CLib.CSmcSpec(
@@ -440,7 +440,7 @@ end
 
             # Online resumption into cr_smc2_run with adaptive expansion P_init -> P_max
             obs_next = obs_mat[:, 1:4]
-            lo_r = Float64[0.0, 0.01, 0.90, 5.0]
+            lo_r = Float64[0.0, 0.01, 0.9, 5.0]
             hi_r = Float64[0.05, 0.15, 0.99, 25.0]
             th_r = zeros(Float64, 4, 8)
             for m in 1:8, j in 1:4
@@ -509,7 +509,7 @@ end
             # z_1 = 0.9*exp(i*0.2), z_3 = -0.8 -> polynomial 1 - phi1 z - phi2 z^2 - phi3 z^3
             # Also mix near positive and negative unit-root boundaries
             lo3 = Float64[0.0, 0.02, -0.5, -0.5, -0.5, 5.0]
-            hi3 = Float64[0.05, 0.10, 1.5, 0.8, 0.6, 20.0]
+            hi3 = Float64[0.05, 0.1, 1.5, 0.8, 0.6, 20.0]
             th3 = zeros(Float64, 6, 8)
             for m in 1:8
                 th3[1, m] = 0.02
@@ -677,8 +677,8 @@ end
         @test CLib._nb_logpmf(5.0, NaN, 10.0) == -Inf
         @test CLib._nb_logpmf(NaN, 5.0, 10.0) == 0.0
         @test CLib._nb_logpmf(Inf, 5.0, 10.0) == -Inf
-        ll_huge_disp = CLib._nb_logpmf(12.0, 10.0, 1e16)
+        ll_huge_disp = CLib._nb_logpmf(12.0, 10.0, 1.0e16)
         ll_pois_ref = 12.0 * log(10.0) - 10.0 - CLib._loggamma(13.0)
-        @test ll_huge_disp ≈ ll_pois_ref atol = 1e-10
+        @test ll_huge_disp ≈ ll_pois_ref atol = 1.0e-10
     end
 end
