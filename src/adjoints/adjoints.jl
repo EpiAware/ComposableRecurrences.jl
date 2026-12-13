@@ -289,9 +289,9 @@ _plain(op, args::Vararg{Any, N}) where {N} = _primal(op, args...)
 # the call takes plain AD (`_note_stopped`). Calls holding a number type no
 # backend with a rule runs (a dual number, say) skip it, as the call boxes
 # its arguments.
-# Written with `args...`, not `Vararg{Any, N}`: Enzyme 0.13 on Julia 1.12 fails
-# to parse the calling convention of its custom rule for the specialised
-# method (`CallingConventionMismatchError`).
+# Written with `args...`, not `Vararg{Any, N}`: a reverse-mode backend on
+# Julia 1.12 fails to parse the calling convention of its custom rule for the
+# specialised method (`CallingConventionMismatchError`).
 @noinline _plain_hook(op, args...) = (Base.donotdelete(op, args...); nothing)
 function _hooked_plain(op, args::Vararg{Any, N}) where {N}
     _hooked(op, args...) && _plain_hook(op, args...)
