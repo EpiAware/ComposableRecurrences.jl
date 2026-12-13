@@ -39,15 +39,21 @@ function _walk_scratch(x::Survival, ::Type{Tp}, dims, keep) where {Tp}
         _hazard_partials(x.hazard, Tp, dims, keep)
     )
 end
+@generated _costly_hazard(h) = Val(_keeps_fill_type(h))
 @doc raw"""
 Return an array of size `dims` that keeps the partials of a costly hazard map
 `h` when every walk is kept, else `nothing`.
 """
 _hazard_partials(h, ::Type, dims, keep) = nothing
 function _hazard_partials(
-        h::Derived{F, A}, ::Type{Tp}, dims, ::Val{true}
+        h::Derived, ::Type{Tp}, dims, ::Val{true}
+    ) where {Tp}
+    return _alloc_hazard_partials(_costly_hazard(h), h, Tp, dims)
+end
+_alloc_hazard_partials(::Val{false}, h, ::Type, dims) = nothing
+function _alloc_hazard_partials(
+        ::Val{true}, ::Derived{F, A}, ::Type{Tp}, dims
     ) where {F, A, Tp}
-    _keeps_fill_type(typeof(h)) || return nothing
     return Array{NTuple{fieldcount(A), Tp}}(undef, dims...)
 end
 # The scratch of a walk that keeps nothing, for a forward pass that reads

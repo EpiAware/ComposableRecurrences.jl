@@ -1141,21 +1141,33 @@ _trace_part(::Val{true}, tr, y, r) = (; trace = _user_trace(tr, y, r))
 # only those of modifiers whose state changes, the ones that record.
 function _user_trace(tr, y, r)
     S = _nstrata(y)
-    rows = map((m, x) -> _named_rows(m, x, S), r.modifiers, tr.modifiers)
-    return _kept_traces(_names(r), r.modifiers, rows)
+    ms = r.modifiers
+    idxs = _tuple_indices(ms)
+    rows = _tuple_map(i -> _named_rows(ms[i], tr.modifiers[i], S), idxs)
+    return _kept_traces(_names(r), ms, rows)
 end
-_kept_traces(::Val{nothing}, ms, xs) = _kept_tuple(ms, xs)
-_kept_traces(names::Val, ms, xs) = _kept_named(names, ms, xs)
-_kept_tuple(::Tuple{}, ::Tuple{}) = ()
-function _kept_tuple(ms::Tuple, xs::Tuple)
-    rest = _kept_tuple(Base.tail(ms), Base.tail(xs))
-    return isstateless(first(ms)) ? rest : (first(xs), rest...)
+@generated function _tuple_indices(xs::Tuple{Vararg{Any, N}}) where {N}
+    N isa Int || return :(ntuple(identity, length(xs)))
+    return :(($(1:N...),))
 end
-_kept_named(::Val{()}, ::Tuple{}, ::Tuple{}) = (;)
-function _kept_named(::Val{N}, ms::Tuple, xs::Tuple) where {N}
-    rest = _kept_named(Val(Base.tail(N)), Base.tail(ms), Base.tail(xs))
-    isstateless(first(ms)) && return rest
-    return (; NamedTuple{(first(N),)}((first(xs),))..., rest...)
+function _kept_traces(::Val{nothing}, ms::Tuple, xs::Tuple)
+    return _pack_tuple(_tuple_map(m -> Val(isstateless(m)), ms), xs)
+end
+function _kept_traces(names::Val, ms::Tuple, xs::Tuple)
+    return _pack_named(names, _tuple_map(m -> Val(isstateless(m)), ms), xs)
+end
+@generated function _pack_tuple(flags::Tuple, xs::Tuple)
+    ft = fieldtypes(flags)
+    kept = [:(xs[$i]) for i in eachindex(ft) if ft[i] === Val{false}]
+    return :(($(kept...),))
+end
+@generated function _pack_named(::Val{N}, flags::Tuple, xs::Tuple) where {N}
+    ft = fieldtypes(flags)
+    idxs = [i for i in eachindex(ft) if ft[i] === Val{false}]
+    isempty(idxs) && return :((;))
+    names = Tuple(N[i] for i in idxs)
+    vals = [:(xs[$i]) for i in idxs]
+    return :(NamedTuple{$names}(($(vals...),)))
 end
 
 # A gain or add given as a parameter, read at each stratum and absolute

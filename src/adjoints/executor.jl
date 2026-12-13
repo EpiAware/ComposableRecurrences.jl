@@ -560,7 +560,9 @@ end
     return nothing
 end
 
-function _blocks_on!(body::F, ex::Threaded, n, work, args...) where {F}
+function _blocks_on!(
+        body::F, ex::Threaded, n, work, args::Vararg{Any, N}
+    ) where {F, N}
     if _splits(ex, n, work)
         _spawn_chunks(ks -> body(ks, args...), n, _nchunks(ex, n))
     else
@@ -568,7 +570,9 @@ function _blocks_on!(body::F, ex::Threaded, n, work, args...) where {F}
     end
     return nothing
 end
-function _blocks_on!(body::F, ex::Executor, n, work, args...) where {F}
+function _blocks_on!(
+        body::F, ex::Executor, n, work, args::Vararg{Any, N}
+    ) where {F, N}
     each!(_Single(body), ex, n, work, args...)
     return nothing
 end
@@ -617,7 +621,9 @@ end
 # Counts the loops `_reduce_blocks!` splits, so tests can prove one did.
 const _SPLIT_BLOCKS = Threads.Atomic{Int}(0)
 
-@noinline function _spawn_blocks(body::F, acc, copies, n, args...) where {F}
+@noinline function _spawn_blocks(
+        body::F, acc, copies, n, args::Vararg{Any, N}
+    ) where {F, N}
     Threads.atomic_add!(_SPLIT_BLOCKS, 1)
     m = length(copies) + 1
     _run_chunks(m) do b
@@ -631,7 +637,9 @@ const _SPLIT_BLOCKS = Threads.Atomic{Int}(0)
     end
     return nothing
 end
-function _copy_block!(body::F, ks, acc, copies, i, args...) where {F}
+function _copy_block!(
+        body::F, ks, acc, copies, i, args::Vararg{Any, N}
+    ) where {F, N}
     a = copies[i]
     if a === nothing
         a = _private(acc)
