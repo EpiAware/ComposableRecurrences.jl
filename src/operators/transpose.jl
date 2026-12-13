@@ -108,7 +108,7 @@ function _run_forward(t::_TransposedConvolution, x, tail, start, stop)
 end
 
 function _transpose_convolve!(
-        ::Type{Tp}, Z, kernel, A, o, start, stop = size(Z, 1) - o
+        ::Type{Tp}, Z, kernel, A, o, start, stop
     ) where {Tp}
     _with_executor(_convolve_back!, Z, nothing, kernel, Z, A, o, start)
     return Z

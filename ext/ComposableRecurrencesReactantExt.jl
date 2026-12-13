@@ -1139,7 +1139,7 @@ end
 # == Transposed convolution on traced arrays ==
 
 function ComposableRecurrences._transpose_convolve!(
-        ::Type{Tp}, Z, kernel, A, o, start, stop = size(Z, 1) - o
+        ::Type{Tp}, Z, kernel, A, o, start, stop
     ) where {Tp <: TracedRNumber}
     return @allowscalar _traced_transpose_convolve!(
         Tp, Z, kernel, A, o, start, stop

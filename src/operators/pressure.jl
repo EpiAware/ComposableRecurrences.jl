@@ -138,7 +138,7 @@ Return the pressure at every step, with the buffer and each step's kernel
 convolutions `P` for the reverse pass when `keep` is `Val(true)`.
 """
 function _pressure_run(
-        ::Type{Tp}, r, y, h, τ0, L, D, S, T, keep::Val, ex = Serial()
+        ::Type{Tp}, r, y, h, τ0, L, D, S, T, keep::Val
     ) where {Tp}
     _on_gpu(y) && return _device_pressure_run(Tp, r, y, h, τ0, L, D, S, T, keep)
     coupling = r.coupling
@@ -151,7 +151,7 @@ function _pressure_run(
     q = _zeros(h, Tp, S)
     for (ts, g, _) in _kernel_runs(kernel, τ0, T)
         _steps_in!(
-            _pressure_step!, ex, ts, T, out, P, coupling, g, p, q, H,
+            _pressure_step!, Serial(), ts, T, out, P, coupling, g, p, q, H,
             τ0, L, D, S
         )
     end

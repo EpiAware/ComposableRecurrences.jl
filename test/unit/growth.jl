@@ -200,3 +200,12 @@ end
     @test !CR._settled((1.0, 0.1))
     @test CR._settled(([1.0, 2.0], [0.0, NaN]))
 end
+
+@testitem "Growth: the array behind a pairwise or gathered kernel gives the buffers' layout" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    P = [0.1 0.2; 0.3 0.4; 0.5 0.6]
+    @test CR._array_of(Pairwise(P)) isa AbstractArray
+    @test CR._array_of(CR.Gather(PerStratum(P), [1, 2])) isa AbstractArray
+    @test CR._array_of(nothing) === nothing
+end
