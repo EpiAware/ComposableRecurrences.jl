@@ -98,6 +98,18 @@ typedef int32_t (*compose_delays_fn)(
 typedef int32_t (*smc_run_fn)(const cr_smc_spec_t *, cr_smc_out_t *);
 typedef int32_t (*smc2_run_fn)(const cr_smc2_spec_t *, cr_smc2_out_t *);
 
+/* The Julia structs of clib/src/smc.jl (CSmcSpec, CSmcOut, CSmc2Spec,
+ * CSmc2Out) have these sizes on a 64-bit target; clib/test/runtests.jl
+ * checks the same numbers, so a field added on one side only fails a build. */
+_Static_assert(sizeof(void *) != 8 || sizeof(cr_smc_spec_t) == 248,
+               "cr_smc_spec_t drifted from CSmcSpec");
+_Static_assert(sizeof(void *) != 8 || sizeof(cr_smc_out_t) == 80,
+               "cr_smc_out_t drifted from CSmcOut");
+_Static_assert(sizeof(void *) != 8 || sizeof(cr_smc2_spec_t) == 336,
+               "cr_smc2_spec_t drifted from CSmc2Spec");
+_Static_assert(sizeof(void *) != 8 || sizeof(cr_smc2_out_t) == 136,
+               "cr_smc2_out_t drifted from CSmc2Out");
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: %s <path-to-libcomposablerecurrences>\n", argv[0]);

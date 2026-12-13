@@ -220,7 +220,7 @@ function _rng_poisson(rng::_CrRng, mu::Float64)::Float64
         y = alpha - beta * x
         e_y = exp(y)
         lhs = y + log(v / ((1.0 + e_y) * (1.0 + e_y)))
-        lg = _loggamma(n + 1.0)
+        lg = loggamma(n + 1.0)
         rhs = k_c + n * lmu - lg
         lhs <= rhs && return n
     end
@@ -229,31 +229,6 @@ end
 
 # == Negative Binomial log-PMF and exact Gamma-Poisson sampling ==
 
-function _loggamma(x::Float64)::Float64
-    x <= 0.0 && return Inf
-    # Lanczos g = 7, n = 9
-    c1 = 0.99999999999980993
-    c2 = 676.5203681218851
-    c3 = -1259.1392167224028
-    c4 = 771.32342877765313
-    c5 = -176.61502916214059
-    c6 = 12.507343278686905
-    c7 = -0.13857109526572012
-    c8 = 9.9843695780195716e-6
-    c9 = 1.5056327351493116e-7
-    if x < 0.5
-        s = sin(Float64(pi) * x)
-        s == 0.0 && return Inf
-        return log(Float64(pi) / abs(s)) - _loggamma(1.0 - x)
-    end
-    z = x - 1.0
-    acc = c1 + c2 / (z + 1.0) + c3 / (z + 2.0) + c4 / (z + 3.0) +
-        c5 / (z + 4.0) + c6 / (z + 5.0) + c7 / (z + 6.0) +
-        c8 / (z + 7.0) + c9 / (z + 8.0)
-    t = z + 7.5
-    return 0.9189385332046727 + (z + 0.5) * log(t) - t + log(acc)
-end
-
 @inline function _nb_logpmf(y::Float64, mu::Float64, disp::Float64)::Float64
     (!(disp > 0.0) || !isfinite(disp)) && return -Inf
     isnan(y) && return 0.0
@@ -261,11 +236,11 @@ end
     (!isfinite(mu) || mu < 0.0) && return -Inf
     m = mu > 1.0e-12 ? mu : 1.0e-12
     if disp > 1.0e8 * max(1.0, y)
-        return y * log(m) - m - _loggamma(y + 1.0) +
+        return y * log(m) - m - loggamma(y + 1.0) +
             (0.5 * y * (y - 1.0) - m * y + 0.5 * m * m) / disp
     end
     ldp = log(disp + m)
-    return _loggamma(y + disp) - _loggamma(disp) - _loggamma(y + 1.0) -
+    return loggamma(y + disp) - loggamma(disp) - loggamma(y + 1.0) -
         disp * log1p(m / disp) + y * (log(m) - ldp)
 end
 
@@ -657,6 +632,10 @@ function _validate_out_ptrs(o::CSmcOut, n_nowcast::Int)::Int32
     return CR_OK
 end
 
+# Whether the product of the dimensions fits in a 32-bit size.
+_fits_int32(dims::Vararg{Int, N}) where {N} =
+    prod(Int128, dims) <= typemax(Int32)
+
 function _validate_and_wrap_pf_static(
         sp::CSmcSpec, P_max::Int; est_dow::Bool = false
     )::Tuple{Int32, _PfStaticData}
@@ -686,6 +665,14 @@ function _validate_and_wrap_pf_static(
         S < 1 || T < 1 || P < 1 || P_max < P || L_pre < 0 || L_d < 1 ||
             L_tr < 0 || st_t < 1 || n_ih < 0 || n_dt < 0 || arp < 1 || slen < 0 ||
             Int(sp.n_nowcast) < 0 || (om != 0 && om != 1) || (dw != 0 && dw < 2)
+    ) && return CR_ERR_INVALID_DIM, empty_sd
+    # Every array the caller owns is indexed with 32-bit sizes on its side, so
+    # a product of dimensions past `typemax(Int32)` is a dimension error, not
+    # a read past a buffer. `Int128` keeps the product itself from wrapping.
+    (
+        !_fits_int32(S, T, P) || !_fits_int32(S, arp, P) ||
+            !_fits_int32(slen, P) || !_fits_int32(S, st_t + T - 1) ||
+            !_fits_int32(S, L_d, n_dt + T)
     ) && return CR_ERR_INVALID_DIM, empty_sd
     !(0.0 < sp.ess_thresh <= 1.0) && return CR_ERR_INVALID_ARG, empty_sd
     (om == 1 && L_tr > 0) && return CR_ERR_INVALID_ARG, empty_sd
