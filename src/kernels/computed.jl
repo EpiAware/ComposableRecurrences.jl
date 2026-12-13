@@ -330,8 +330,6 @@ function _pressure_kernel(r::Recurrence{<:_ComputedKernel}, route, stop)
     K = adjoint_call(weights, stop)
     return _with_kernel(r, K)
 end
-_pressure_kernel(r::Recurrence{<:_ComputedKernel}, stop) =
-    _pressure_kernel(r, r, stop)
 
 function _with_kernel(r::Recurrence, K)
     return Recurrence(

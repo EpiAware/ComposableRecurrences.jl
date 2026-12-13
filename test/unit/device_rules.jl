@@ -1356,3 +1356,8 @@ end
         end
     end
 end
+
+@testitem "Row stacking and splitting take the device rule" setup = [DeviceRules] begin
+    @test CR._device_ready(CR._StackRows())
+    @test CR._device_ready(CR._SplitRows{3}())
+end

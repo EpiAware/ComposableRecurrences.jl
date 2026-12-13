@@ -313,7 +313,11 @@ function _rule_cases(S)
         ),
         "Recurrence, returning state (_WithState)" => (
             CR._WithState(Recurrence(pmf; modifiers = pools)),
-            CR._run_args(Recurrence(pmf; modifiers = pools), x, h, nothing, nothing, 1),
+            (
+                CR._run_args(
+                    Recurrence(pmf; modifiers = pools), x, h, nothing, nothing, 1
+                )..., nothing,
+            ),
         ),
         "Recurrence, change-point kernel and coupling" => rec(
             Recurrence(
