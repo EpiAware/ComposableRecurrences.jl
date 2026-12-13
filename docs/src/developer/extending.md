@@ -305,5 +305,6 @@ A modifier whose step reads every stratum at once, such as a mean over strata, h
 - [Couplings](@ref extending-coupling): the mixing of strata.
 - [Parameters and gradients](@ref extending-parameters): parameter forms, the gradient mirror and local rules for maps.
 - [Rules for every type](@ref extending-rules): untyped arguments, number types and threads.
-- [Performance and trimming](@ref extending-performance): timings, trimmed executables and specialised methods.
+- [Performance](@ref extending-performance): timings and specialised methods.
+- [Trimmed builds and shared libraries](@ref trimming): standalone executables and C-callable shared libraries with `JuliaC`.
 - [Extension API](@ref overview-extending): every function, role and check.

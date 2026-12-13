@@ -370,7 +370,8 @@ _aligned_weights(w, starts) = _bad_weights(w, keys(starts))
     throw(
         ArgumentError(
             "weights is a named tuple of weights of the pools " *
-                "$(repr(names)), such as (S = 1, V = σ), got " * _describe(w)
+                "$(_show_pool(names)), such as (S = 1, V = σ), got " *
+                _describe(w)
         )
     )
 end
@@ -387,7 +388,8 @@ end
 @noinline function _unknown_drawn(x, names)
     throw(
         ArgumentError(
-            "the draw names pool $(repr(x)), but the pools are $(repr(names))"
+            "the draw names pool $(_show_pool(x)), but the pools are " *
+                _show_pool(names)
         )
     )
 end
