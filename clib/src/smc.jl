@@ -610,13 +610,15 @@ function _alloc_pf_work(sd::_PfStaticData, P::Int, record_out::Bool)::_PfWork
     )
 end
 
-function _validate_kernel(kd::CKernelDesc, stop_t::Int)::Int32
+function _validate_kernel(kd::CKernelDesc, stop_t::Int, S::Int)::Int32
     Int(kd.n_lags) < 1 && return CR_ERR_INVALID_DIM
     kd.data == C_NULL && return CR_ERR_NULL_PTR
     if kd.kind == CR_KERNEL_FIXED
         return CR_OK
     elseif kd.kind == CR_KERNEL_TIME_SECONDARY || kd.kind == CR_KERNEL_TIME_PRIMARY
         Int(kd.n_times) < stop_t && return CR_ERR_INVALID_DIM
+        !_fits_int32(S, Int(kd.n_lags), Int(kd.n_times)) &&
+            return CR_ERR_INVALID_DIM
         return CR_OK
     end
     return CR_ERR_INVALID_ARG
@@ -670,9 +672,9 @@ function _validate_and_wrap_pf_static(
     # a product of dimensions past `typemax(Int32)` is a dimension error, not
     # a read past a buffer. `Int128` keeps the product itself from wrapping.
     (
-        !_fits_int32(S, T, P) || !_fits_int32(S, arp, P) ||
-            !_fits_int32(slen, P) || !_fits_int32(S, st_t + T - 1) ||
-            !_fits_int32(S, L_d, n_dt + T)
+        !_fits_int32(S, T, P_max) || !_fits_int32(S, arp, P_max) ||
+            !_fits_int32(slen, P_max) || !_fits_int32(S, st_t + T - 1) ||
+            !_fits_int32(S, L_d, n_dt + T) || !_fits_int32(S, n_dt + T, P_max)
     ) && return CR_ERR_INVALID_DIM, empty_sd
     !(0.0 < sp.ess_thresh <= 1.0) && return CR_ERR_INVALID_ARG, empty_sd
     (om == 1 && L_tr > 0) && return CR_ERR_INVALID_ARG, empty_sd
@@ -1462,7 +1464,7 @@ Base.@ccallable function cr_smc_run(
 
         kd = unsafe_load(sp.gi_kernel)
         stop_t = sd.start_t + sd.T - 1
-        rc_k = _validate_kernel(kd, stop_t)
+        rc_k = _validate_kernel(kd, stop_t, sd.S)
         rc_k != CR_OK && return rc_k
         rc_c, coup = _build_coupling(sp.coupling, sd.S, stop_t)
         rc_c != CR_OK && return rc_c
@@ -1629,7 +1631,7 @@ Base.@ccallable function cr_smc2_run(
 
         kd = unsafe_load(sp.gi_kernel)
         stop_t = sd.start_t + sd.T - 1
-        rc_k = _validate_kernel(kd, stop_t)
+        rc_k = _validate_kernel(kd, stop_t, sd.S)
         rc_k != CR_OK && return rc_k
         rc_c, coup = _build_coupling(sp.coupling, sd.S, stop_t)
         rc_c != CR_OK && return rc_c
