@@ -27,10 +27,13 @@ using Distributions: ContinuousUnivariateDistribution, Truncated, Uniform, party
 function ComposableRecurrences._continuous_masses(
         d::ContinuousUnivariateDistribution, lags; width = 1
     )
+    # The window keeps the delay's number type, so a single precision delay
+    # has single precision masses.
+    w = float(partype(d))(width)
     c = double_interval_censored(
-        d; primary_event = Uniform(0, width), interval = width
+        d; primary_event = Uniform(zero(w), w), interval = w
     )
-    return ComposableRecurrences.delay_masses(c, lags; width)
+    return ComposableRecurrences.delay_masses(c, lags; width = w)
 end
 
 # The whole of a lag is one interval of the delay, so its masses are the
@@ -55,10 +58,15 @@ function ComposableRecurrences.delay_masses(
     )
     # Lag `l` is read at the middle of its interval, so rounding in
     # `l * width` cannot move the read into the interval before.
-    # The read keeps the distribution's number type.
-    T = float(partype(d))
-    return map(l -> pdf(d, (T(l) + T(1) / 2) * T(width)), 0:(lags - 1))
+    # The read keeps the interval's number type. CensoredDistributions'
+    # censored CDFs return `Float64` whatever the precision of the delay, so a
+    # single precision delay's masses are converted back; a number type with
+    # derivatives is left as the CDF gives it.
+    T = float(typeof(w))
+    return map(l -> _keep_precision(T, pdf(d, (T(l) + T(1) / 2) * T(width))), 0:(lags - 1))
 end
+_keep_precision(::Type{T}, x) where {T <: Union{Float16, Float32}} = T(x)
+_keep_precision(::Type, x) = x
 
 # Primary event censoring is part of the delay already.
 function ComposableRecurrences.delay_masses(

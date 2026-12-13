@@ -33,7 +33,7 @@ TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "chore/0.3-base"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "0fa4f1d5d4253bce39c1ffc397821663d5807b92"}
 ComposableRecurrences = {path = ".."}
 
 [compat]

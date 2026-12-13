@@ -553,6 +553,10 @@ end
         @test m ≈ [by_hand(d, l, 1) for l in 0:29] atol = 1.0e-8
     end
     @test CR._isdelay(LogNormal{Float64})
+    # A single precision delay keeps its number type.
+    m32 = CR.delay_masses(LogNormal(1.5f0, 0.75f0), 30)
+    @test m32 isa Vector{Float32}
+    @test m32 ≈ CR.delay_masses(LogNormal(1.5, 0.75), 30) rtol = 1.0e-3
 end
 
 @testitem "Continuous delays: as kernels" setup = [CensoredDelays] begin
