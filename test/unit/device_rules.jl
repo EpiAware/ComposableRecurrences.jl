@@ -1361,3 +1361,22 @@ end
     @test CR._device_ready(CR._StackRows())
     @test CR._device_ready(CR._SplitRows{3}())
 end
+
+@testitem "JLArrays: the change-point fold of a cotangent runs on the device" setup = [DeviceRules] begin
+    # A piecewise kernel's weight cotangent, summed over the columns of each
+    # segment, without scalar indexing.
+    tv = TimeVarying([1 => pmf, 12 => reverse(pmf)])
+    M = JLArray(ones(2, 30))
+    W = JLArray(zeros(2, 2))
+    @test CR._fold_values!((; x = W), (; x = M), tv.x) === nothing
+    @test Array(W) == [11.0 19.0; 11.0 19.0]
+    # With no cotangent for the weights, the fold does nothing.
+    @test CR._fold_values!((;), (; x = M), tv.x) === nothing
+end
+
+@testitem "JLArrays: the lag contributions of a convolution take the device rule" setup = [DeviceRules] begin
+    direct = CR._Contributions(adapt(JLArray, Convolution(pmf)), CR.Primary())
+    @test CR._device_ready(direct)
+    @test CR._device_whys(direct) isa Vector{String}
+    @test !CR._has_device_leaf(())
+end
