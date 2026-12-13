@@ -788,6 +788,13 @@ int main(int argc, char **argv) {
     }
     expect_eq_int("smc_keep_tail", out_smc.keep_tail, 3);
 
+    /* Dimensions whose product passes the 32-bit sizes of the caller's arrays
+     * (S * T * P = 2^32 here) are rejected before any array is read. */
+    cr_smc_spec_t sp_huge = sp_nb;
+    sp_huge.n_times = 1 << 20;
+    sp_huge.n_particles = 1 << 12;
+    expect_eq_int("smc_dim_overflow_rejected", f_smc(&sp_huge, &out_smc), CR_ERR_INVALID_DIM);
+
     /* Online resumption on days 13..16 using final_state, final_log_rt, final_delay_tail */
     double obs_nxt[4] = {26, 24, 22, 20};
     double ess_nxt[4], rt_nxt[4 * 48], inf_nxt[4 * 48], rep_nxt[4 * 48], nc_nxt[4 * 16];

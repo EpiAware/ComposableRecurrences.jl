@@ -1298,6 +1298,8 @@ Base.@ccallable function cr_recurrence_step_particles(
     (history_ptr == C_NULL && nh != 0) && return CR_ERR_INVALID_DIM
     (state_in_ptr != C_NULL && history_ptr != C_NULL) &&
         return CR_ERR_INVALID_ARG
+    (!_fits_int32(S, T, P) || !_fits_int32(S, nh, P)) &&
+        return CR_ERR_INVALID_DIM
     stop_t = start_t + T - 1
 
     try
