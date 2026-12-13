@@ -639,6 +639,10 @@ end
         [cdf(d, 7 * (l + 1)) - cdf(d, 7 * l) for l in 0:4]
     @test CR.delay_masses(wk, 5; width = 7.0) ≈ CR.delay_masses(wk, 5; width = 7)
     @test CR._isdelay(typeof(ic))
+    # A single precision delay keeps its number type.
+    m32 = CR.delay_masses(interval_censored(Gamma(2.0f0, 3.0f0), 1.0f0), 8)
+    @test m32 isa Vector{Float32}
+    @test m32 ≈ [cdf(Gamma(2.0, 3.0), l + 1) - cdf(Gamma(2.0, 3.0), l) for l in 0:7] rtol = 1.0e-4
 end
 
 @testitem "Censored delays: an IntervalCensored of another width is rejected" setup = [CensoredDelays] begin

@@ -21,7 +21,8 @@ module ComposableRecurrencesCensoredDistributionsExt
 using ComposableRecurrences: ComposableRecurrences
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, double_interval_censored
-using Distributions: ContinuousUnivariateDistribution, Truncated, Uniform, pdf
+using Distributions: ContinuousUnivariateDistribution, Truncated, Uniform, partype,
+    pdf
 
 function ComposableRecurrences._continuous_masses(
         d::ContinuousUnivariateDistribution, lags; width = 1
@@ -54,7 +55,9 @@ function ComposableRecurrences.delay_masses(
     )
     # Lag `l` is read at the middle of its interval, so rounding in
     # `l * width` cannot move the read into the interval before.
-    return map(l -> pdf(d, (l + 0.5) * width), 0:(lags - 1))
+    # The read keeps the distribution's number type.
+    T = float(partype(d))
+    return map(l -> pdf(d, (T(l) + T(1) / 2) * T(width)), 0:(lags - 1))
 end
 
 # Primary event censoring is part of the delay already.
