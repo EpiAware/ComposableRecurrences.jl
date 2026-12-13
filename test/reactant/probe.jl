@@ -142,9 +142,10 @@ end
 function probe(p::Problem, mode)
     θ0 = p.θ
     θr = Reactant.to_rarray(θ0)
-    # Run without `@allowscalar` so scalar-indexing regressions in package
-    # operators surface rather than being masked by the probe harness.
-    traced(θ) = p.fwd(θ)
+    # A scenario may index its parameters as scalars, as a user's model
+    # does; the package's own loops allow it already, and
+    # `extension_check.jl` covers the operators without `@allowscalar`.
+    traced(θ) = Reactant.@allowscalar p.fwd(θ)
     traced_loss(θ) = p.loss(traced(θ))
     plain_loss(θ) = p.loss(p.fwd(θ))
     if mode == "forward"
