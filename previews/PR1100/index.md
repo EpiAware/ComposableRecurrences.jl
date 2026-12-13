@@ -13,7 +13,7 @@ Composable and differentiable recurrences and convolutions in Julia.
 
 - We focus on [efficiency](/benchmarks/performance#performance-summary), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
 
-- We also aim to enable efficient computation on both CPU and GPU in a range of contexts.
+- We also aim to run efficiently on CPU and GPU, and to keep forward models trimmable with `JuliaC` into standalone executables and C-callable [shared libraries](/developer/trimming#trimming).
 
 ## Getting started
 

@@ -1,6 +1,6 @@
-# Performance and trimming
+# Performance
 
-This page is for a reader who has a working new type and wants it fast, or wants it in a trimmed executable. The speed of a new type depends on its methods allocating nothing and on its field types being concrete.
+This page is for a reader who has a working new type and wants it fast. For compiling a model into a native executable or C-callable shared library, see [Trimmed builds and shared libraries](/developer/trimming#trimming). The speed of a new type depends on its methods allocating nothing and on its field types being concrete.
 
 ## Fast methods
 - A `step` allocates nothing and writes nothing, so that it is a pure function of its arguments.
@@ -43,23 +43,6 @@ A gradient through the trace is the row where a user's step differs most from th
 >
 > The tests in `test/unit/parity.jl` hold the agreement, and the cases `renewal_depletion` and `user_depletion_pullback` of the benchmark matrix hold the times. JLArrays runs each kernel on the CPU, so the two device rows compare the kernels' overhead and not times on a GPU.
 >
-
-## Trimmed executables
-
-`juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach. The build fails on any call the compiler cannot resolve from the argument types. A build can pass and the executable still fail, for example on a call the runtime makes, so the check runs the app as well as building it.
-
-The app in `test/trim` checks the forward path of each operator, a depletion with flows, a derived parameter and a [`Threaded`](/lib/public#ComposableRecurrences.Threaded) loop. The Trim workflow builds and runs it when `src` or the app changes. Its operator calls run serially, as a trimmed app cannot set [`EXECUTOR`](/lib/public#ComposableRecurrences.EXECUTOR) with `with` on Julia 1.12, and gradients and the extensions are not trim-tested. A new type used in a trimmed app needs concrete field types, and methods whose calls resolve from the argument types.
-
-To run the check locally, with JuliaC installed in a shared environment:
-
-```bash
-julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
-cd test/trim
-julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
-    --output-exe trimapp --bundle build --trim=safe --experimental .
-build/bin/trimapp
-```
 
 ## Specialising for speed
 

@@ -658,7 +658,7 @@ Check `x` as an argument of a `Derived`: a kernel coefficient, or else a modifie
 ComposableRecurrences._check_coef_times
 
 ```julia
-_check_coef_times(x, n, last)
+_check_coef_times(x, n, last) -> Any
 
 ```
 
@@ -1852,11 +1852,7 @@ Return the masses of `d` from lag `origin`, on the `grid.lags` lags of `grid.wid
 ComposableRecurrences._masses_kernel
 
 ```julia
-_masses_kernel(
-    x,
-    grid,
-    origin
-) -> ComposableRecurrences._Routes
+_masses_kernel(x, grid, origin) -> Any
 
 ```
 
@@ -2103,7 +2099,7 @@ ComposableRecurrences._pressure_run
 
 ```julia
 _pressure_run(
-    ::Type{Tp},
+    _::Type{Tp},
     r,
     y,
     h,
@@ -2113,19 +2109,6 @@ _pressure_run(
     S,
     T,
     keep::Val
-) -> Union{Tuple{Any, Nothing}, Tuple{Any, NamedTuple{(:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:NTuple{9, Any}}}}
-_pressure_run(
-    ::Type{Tp},
-    r,
-    y,
-    h,
-    τ0,
-    L,
-    D,
-    S,
-    T,
-    keep::Val,
-    ex
 ) -> Union{Tuple{Any, Nothing}, Tuple{Any, NamedTuple{(:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:NTuple{9, Any}}}}
 
 ```
@@ -2359,8 +2342,17 @@ Return `Σ_r λ_r g_r` for scaled identity couplings `Cs` and vector kernels `gs
 ComposableRecurrences._scratch
 
 ```julia
-_scratch(x, ::Type, L) -> Any
-_scratch(x, ::Type, L, B) -> Any
+_scratch(
+    x,
+    ::Type,
+    L
+) -> ComposableRecurrences._LagScratch{_A, _B, A} where {_A, _B, A<:(Array{T, 3} where T)}
+_scratch(
+    x,
+    ::Type,
+    L,
+    B
+) -> ComposableRecurrences._LagScratch{_A, _B, A} where {_A, _B, A<:(Array{T, 3} where T)}
 
 ```
 

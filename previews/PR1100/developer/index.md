@@ -5,6 +5,8 @@ These pages are for contributors to the package and for authors of new modifiers
 
 - [Writing new types](/developer/extending#extending): the roles, gradients and checks for a new modifier, coupling or depletion form.
 
+- [Trimmed builds and shared libraries](/developer/trimming#trimming): compiling forward models into native executables and C-callable shared libraries.
+
 - [Testing and benchmarking](/developer/testing#testing): conformance tests, comparing with plain automatic differentiation, and the benchmark matrix.
 
 - [Release process](/developer/release-process#release-process): how versions, registration and releases work.

@@ -88,7 +88,8 @@ Public symbols (74): `AbstractParameter`, `Allocate`, `Batched`, `Convolution`, 
 - [Depletion forms](developer/extending-forms.md): This page is for a reader whose pool gives up its value by a rule the built-in forms lack.
 - [Extension API](developer/extending-api.md): This page is a reference for authors of new types who need the exact form of a method, a role or a check.
 - [Rules for every type](developer/extending-rules.md): This page is for a reader whose new type fails a check, or who wants to know what a method may and may not do.
-- [Performance and trimming](developer/extending-performance.md): This page is for a reader who has a working new type and wants it fast, or wants it in a trimmed executable.
+- [Performance](developer/extending-performance.md): This page is for a reader who has a working new type and wants it fast.
+- [Trimmed builds and shared libraries](developer/trimming.md): `JuliaC` with `--trim=safe` compiles a Julia project into a native executable or a C-callable shared library containing only the code reachable from its entrypoints.
 - [Testing and benchmarking](developer/testing.md): This page is for contributors who add a type, a rule or a benchmark case and need to check or time it.
 - [Case study: a backend model](tutorials/backend-case-study.md): This tutorial is for a user with an existing model written as hand-written loops who wants to move it onto the package.
 - [Release process](developer/release-process.md): This page is for maintainers who choose a version number and register a release.
