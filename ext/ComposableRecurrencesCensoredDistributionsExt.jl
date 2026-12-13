@@ -1,15 +1,29 @@
-# Continuous delay distributions as delays. A continuous delay has masses on
-# whole lags once it is double interval censored, so its masses on lags
-# `width` units wide are those of `double_interval_censored(d;
-# primary_event = Uniform(0, width), interval = width)`: the primary event is
-# uniform over one lag and the delay is read on lags of the same width. A
-# width of 1 is CensoredDistributions' defaults. The censoring arithmetic
-# stays in CensoredDistributions.
+# Delay distributions from CensoredDistributions.
+#
+# A continuous delay has masses on whole lags once it is double interval
+# censored, so its masses on lags `width` units wide are those of
+# `double_interval_censored(d; primary_event = Uniform(0, width), interval =
+# width)`: the primary event is uniform over one lag and the delay is read on
+# lags of the same width. A width of 1 is CensoredDistributions' defaults.
+# The censoring arithmetic stays in CensoredDistributions.
+#
+# A delay that is already censored is not censored again. A regular
+# `IntervalCensored` delay has its own masses, read at the lag midpoints when
+# its interval is the lag width. A `PrimaryCensored` delay, bare or truncated,
+# has had its primary event censored, and censoring it a second time would
+# double count the primary event window, so it is rejected.
 module ComposableRecurrencesCensoredDistributionsExt
 
 using ComposableRecurrences: ComposableRecurrences
-using CensoredDistributions: double_interval_censored
-using Distributions: ContinuousUnivariateDistribution, Uniform, pdf
+using CensoredDistributions: CensoredDistributions, IntervalCensored,
+    PrimaryCensored, double_interval_censored
+using Distributions: ContinuousUnivariateDistribution, Truncated, Uniform, pdf
+
+# `lags` lag masses of `d`, each read at the middle of its interval, so
+# rounding in `l * width` cannot move the read into the interval before.
+function _midpoint_masses(d, lags, width)
+    return map(l -> pdf(d, (l + 0.5) * width), 0:(lags - 1))
+end
 
 function ComposableRecurrences._continuous_masses(
         d::ContinuousUnivariateDistribution, lags; width = 1
@@ -17,9 +31,49 @@ function ComposableRecurrences._continuous_masses(
     c = double_interval_censored(
         d; primary_event = Uniform(0, width), interval = width
     )
-    # Lag `l` is read at the middle of its interval, so rounding in
-    # `l * width` cannot move the read into the interval before.
-    return map(l -> pdf(c, (l + 0.5) * width), 0:(lags - 1))
+    return _midpoint_masses(c, lags, width)
+end
+
+# The whole of a lag is one interval of the delay, so its masses are the
+# interval masses, provided the intervals are the lags.
+function ComposableRecurrences.delay_masses(
+        d::IntervalCensored, lags; width = 1
+    )
+    CensoredDistributions.is_regular_intervals(d) || throw(
+        ArgumentError(
+            "an IntervalCensored delay needs regular intervals to have " *
+                "masses on lags, but its boundaries are arbitrary; use " *
+                "`interval_censored(dist, width)`"
+        )
+    )
+    w = CensoredDistributions.interval_width(d)
+    w == width || throw(
+        ArgumentError(
+            "an IntervalCensored delay with interval $(w) cannot have " *
+                "masses on lags of width $(width); censor it on the lag " *
+                "width with `interval_censored(dist, $(width))`"
+        )
+    )
+    return _midpoint_masses(d, lags, width)
+end
+
+# Primary event censoring is part of the delay already.
+const _PrimaryCensoredDelay = Union{
+    PrimaryCensored, Truncated{<:PrimaryCensored},
+}
+
+function ComposableRecurrences.delay_masses(
+        d::_PrimaryCensoredDelay, lags; width = 1
+    )
+    throw(
+        ArgumentError(
+            "a $(nameof(typeof(d))) delay has had its primary event " *
+                "censored, so reading it as a delay would censor the " *
+                "primary event a second time; pass the delay it censors " *
+                "for double interval censoring, or interval censor it on " *
+                "the lag width with `interval_censored(d, $(width))`"
+        )
+    )
 end
 
 end # module ComposableRecurrencesCensoredDistributionsExt

@@ -2,6 +2,7 @@
 ADFixtures = "09061bce-e10c-4c3e-b2cd-e198b26477f6"
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
+CensoredDistributions = "b2eeebe4-5992-4301-9193-7ebc9f62c855"
 ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 DifferentiationInterfaceTest = "a82114a7-5aa3-49a8-9643-716bb13727a3"
@@ -27,6 +28,7 @@ ComposableRecurrences = {path = "../.."}
 [compat]
 ADTypes = "1.24.0"
 Adapt = "4"
+CensoredDistributions = "0.2.22, 0.3"
 DifferentiationInterface = "0.7.21"
 DifferentiationInterfaceTest = "0.11.0"
 Distributions = "0.25"
