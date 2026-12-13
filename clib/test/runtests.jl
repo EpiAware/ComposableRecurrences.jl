@@ -62,6 +62,13 @@ function make_smc_run(
         )
 end
 
+@testset "C structs keep the layout of clib/test/test_clib.c" begin
+    Sys.WORD_SIZE == 64 && @test (
+        sizeof(CLib.CSmcSpec), sizeof(CLib.CSmcOut),
+        sizeof(CLib.CSmc2Spec), sizeof(CLib.CSmc2Out),
+    ) == (248, 80, 336, 136)
+end
+
 @testset "ComposableRecurrencesCLib v2 SMC & SMC2" begin
     @test CLib.cr_abi_version() == Int32(2)
 
@@ -438,6 +445,38 @@ end
             rc_bad_ih, _, _ = make_smc_run(sp_bad_ih, 1, n_days, 16, 1, 3, 0, 2, 0)
             @test rc_bad_ih == CLib.CR_ERR_NULL_PTR
 
+            # Dimensions whose product passes the 32-bit sizes of the caller's
+            # arrays are rejected before any array is wrapped.
+            sp_huge = CLib.CSmcSpec(
+                Base.unsafe_convert(Ptr{CLib.CKernelDesc}, kd_ref),
+                Base.unsafe_convert(Ptr{CLib.CCouplingDesc}, coup_ref),
+                Int32(0), Int32(3), Ptr{CLib.CModifierDesc}(C_NULL),
+                Int32(1), Int32(2^20), Int32(2^12), Int32(0), Int32(2), Int32(0),
+                Int32(1), Int32(3), Int32(0), Int32(0), Int32(1), Int32(0), Int32(0), Int32(0),
+                UInt64(7), 0.0, 0.0, pointer(phi1), disp, 0.0, 0.5,
+                pointer(obs_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(del_mat), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(rho1), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL), Ptr{Float64}(C_NULL),
+                pointer(mu_lr1),
+            )
+            dummy = zeros(Float64, 1)
+            out_huge = Ref(
+                CLib.CSmcOut(
+                    0.0, Int32(0), Int32(0), pointer(dummy), pointer(dummy),
+                    pointer(dummy), pointer(dummy), Ptr{Float64}(C_NULL),
+                    Ptr{Float64}(C_NULL), pointer(dummy), Ptr{Float64}(C_NULL),
+                ),
+            )
+            spec_huge_ref = Ref(sp_huge)
+            rc_huge = GC.@preserve dummy spec_huge_ref begin
+                CLib.cr_smc_run(
+                    Base.unsafe_convert(Ptr{CLib.CSmcSpec}, spec_huge_ref),
+                    Base.unsafe_convert(Ptr{CLib.CSmcOut}, out_huge),
+                )
+            end
+            @test rc_huge == CLib.CR_ERR_INVALID_DIM
+
             # Online resumption into cr_smc2_run with adaptive expansion P_init -> P_max
             obs_next = obs_mat[:, 1:4]
             lo_r = Float64[0.0, 0.01, 0.9, 5.0]
@@ -678,7 +717,7 @@ end
         @test CLib._nb_logpmf(NaN, 5.0, 10.0) == 0.0
         @test CLib._nb_logpmf(Inf, 5.0, 10.0) == -Inf
         ll_huge_disp = CLib._nb_logpmf(12.0, 10.0, 1.0e16)
-        ll_pois_ref = 12.0 * log(10.0) - 10.0 - CLib._loggamma(13.0)
+        ll_pois_ref = 12.0 * log(10.0) - 10.0 - CLib.loggamma(13.0)
         @test ll_huge_disp ≈ ll_pois_ref atol = 1.0e-10
     end
 end

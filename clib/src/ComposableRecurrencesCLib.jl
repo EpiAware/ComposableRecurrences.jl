@@ -9,6 +9,7 @@ using ComposableRecurrences: AbstractParameter, Depletion, Derived, Floor,
     Trace, Truncate, contributions, exponential_history, forward!, growth,
     nstate, ntrace, param, step, window_sums
 using LinearAlgebra: I, mul!
+using SpecialFunctions: loggamma
 
 const CR = ComposableRecurrences
 
