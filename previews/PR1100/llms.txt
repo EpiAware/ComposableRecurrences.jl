@@ -1,0 +1,96 @@
+# ComposableRecurrences.jl
+
+> Composable and differentiable recurrences and convolutions in Julia.
+
+Base URL: https://composablerecurrences.epiaware.org/previews/PR1100/
+
+Repository: https://github.com/EpiAware/ComposableRecurrences.jl. Load only the individual `.md` pages needed for your task, or query live installed docstrings with `@doc ComposableRecurrences.<symbol>`.
+
+### Public API
+
+Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ComposableRecurrences.<symbol>`.
+
+Public symbols (74): `AbstractParameter`, `Allocate`, `Batched`, `Convolution`, `Depletion`, `Derived`, `Direct`, `EXECUTOR`, `FFTMethod`, `Floor`, `Flow`, `Gather`, `Hazard`, `Increments`, `Init`, `NoAdjoint`, `Normalised`, `Pairwise`, `Parallel`, `PerStratum`, `PieceInterface`, `Pressure`, `Primary`, `Recent`, `Recurrence`, `Redistribute`, `Resume`, `Secondary`, `Serial`, `Share`, `Split`, `State`, `Step`, `Survival`, `Threaded`, `TimeVarying`, `ToQueue`, `ToStratum`, `Trace`, `Transform`, `Truncate`, `add_cotangent!`, `add_param!`, `advance!`, `blocks`, `contributions`, `convert_floats`, `cotangent`, `couple`, `couple_pullback`, `delay_masses`, `exponential_history`, `forward!`, `gradient_routes`, `growth`, `growth_gain`, `init`, `islinear`, `ismodifier`, `isstateless`, `kernel_weights`, `nstate`, `ntrace`, `param`, `param_rows`, `pressure`, `pullback!`, `select`, `step`, `step_pullback`, `test_adjoint`, `trace`, `trace_rows`, `window_sums`.
+
+## Overview
+
+- [Home](index.md): Composable and differentiable recurrences and convolutions in Julia.
+- [Release notes](release-notes.md): Every release of this package is published as a GitHub release.
+
+## Tutorials
+
+- [Overview](tutorials/index.md): This page is for new users.
+- [Three towns, step by step](tutorials/getting-started/three-towns.md): This page is for a first-time user who wants to see how the model on the [home page](../../index.md) is put together.
+- [Time units](tutorials/getting-started/time-units.md): This page is for anyone whose delays, parameters or data are not on the same time unit as the model.
+- [Renewal then delay](tutorials/transmission/renewal-then-delay.md): This tutorial is for a user building their first model of one population.
+- [Imported cases](tutorials/transmission/imported-cases.md): This tutorial is for a user whose population receives infections from outside.
+- [Reproduction number from a run](tutorials/transmission/reproduction-number.md): This tutorial is for a user who wants the reproduction number that a run implies, for example to report it alongside infections.
+- [Latent processes driving the reproduction number](tutorials/transmission/latent-processes.md): This tutorial is for a user who wants the reproduction number, or transmission itself, to follow a random or feedback process.
+- [Branching processes](tutorials/transmission/transform.md): This tutorial is for a user who wants the expectations of a branching process, such as the effect of isolation or tracing, without simulating chains.
+- [Vaccination](tutorials/populations-and-places/vaccination.md): This tutorial is for a user who wants to model vaccination in a renewal process with susceptible depletion.
+- [Spatial models](tutorials/populations-and-places/spatial-strata.md): This tutorial is for a user modelling places that mix, such as towns or regions.
+- [Reporting triangle, case reproduction number and descendants](tutorials/delays-and-reporting/three-towns-forward.md): This page is for a user who wants quantities indexed by the day of infection, such as for nowcasting or for reporting the case reproduction number.
+- [Clinical outcomes](tutorials/delays-and-reporting/clinical-outcomes.md): This tutorial is for a user who wants to model onsets, admissions or deaths from infections.
+- [Time-varying delays and kernels](tutorials/delays-and-reporting/time-varying-delays.md): This tutorial is for a user whose delays or generation intervals change over the course of an outbreak.
+- [Occupancy and capacity](tutorials/delays-and-reporting/occupancy.md): This tutorial is for a user who needs hospital bed occupancy, with or without a limit on beds.
+- [Nowcasting](tutorials/delays-and-reporting/nowcasting.md): This tutorial is for a user who needs to estimate recent counts that are still incomplete because of reporting delays.
+- [Forecasting](tutorials/forecasting-and-fitting/forecasting.md): This tutorial is for readers who have a model run up to the last day with data and want to forecast past that day.
+- [Conjugate estimation of the reproduction number](tutorials/forecasting-and-fitting/conjugate-reproduction-number.md): This page is for readers who want the instantaneous reproduction number $R_t$ over windows of days from daily counts of new infections, with an exact posterior and no sampler.
+- [Overdispersed counts](tutorials/forecasting-and-fitting/overdispersed-reproduction-number.md): [Conjugate gamma–Poisson estimation](/tutorials/forecasting-and-fitting/conjugate-reproduction-number#tutorial-conjugate-rt) estimates $R_t$ by window from two sums, of the counts and of the infection pressure.
+- [Particle filtering](tutorials/forecasting-and-fitting/particle-filter.md): This page is for readers who want to fit a stochastic renewal model to daily case counts with a particle filter.
+
+## How-to guides
+
+- [FAQ](how-to/faq.md): This page is for readers who know the model they want and need the page that builds it.
+
+## Explanation
+
+- [API overview](explanation/api-overview.md): This page defines each concept of the package once, for a reader who meets a term on another page and wants its meaning.
+- [Operators](explanation/operators.md): This page gives the equations of a [step](/explanation/api-overview#overview-step) of each operator, the forms of a call and how a run reads its inputs, its history and its state.
+- [Shapes and couplings](explanation/shapes-and-couplings.md): This page states which [shape](/explanation/api-overview#overview-shapes) each coefficient takes, how a delay distribution becomes a kernel, and where a [coupling](/explanation/api-overview#overview-couplings) acts in a step.
+- [Modifiers](explanation/modifiers.md): This page describes each built-in [modifier](/explanation/api-overview#overview-modifiers), the depletion forms and pools, and how the order, state and scope of modifiers set what a step computes.
+- [Gradient rules, AD backends, executors and GPU arrays](explanation/adjoints-and-backends.md): Every call of an operator is differentiable by automatic differentiation (AD).
+
+## Reference
+
+- [Public API](lib/public.md): Full public API reference for ComposableRecurrences.jl.
+- [Internal API](lib/internals.md): Internal implementation documentation for ComposableRecurrences.jl.
+- [ADTypes + DifferentiationInterface](extensions/differentiation-interface.md): Loading ADTypes and DifferentiationInterface defines [`gradient_routes`](/lib/public#ComposableRecurrences.gradient_routes).
+- [ADTypes + Enzyme + EnzymeTestUtils](extensions/enzyme-test-utils.md): Loading ADTypes, Enzyme and EnzymeTestUtils adds [`test_adjoint`](/lib/public#ComposableRecurrences.test_adjoint) for `AutoEnzyme`.
+- [ADTypes + Mooncake + Random](extensions/mooncake.md): Loading Mooncake registers the [rule](/explanation/adjoints-and-backends#adjoint-routing) of every operator as a Mooncake reverse-mode rule, so Mooncake is one of the [backends](/explanation/adjoints-and-backends#adjoint-backends).
+- [Adapt + KernelAbstractions](extensions/kernel-abstractions.md): Loading KernelAbstractions runs each loop of the [`Parallel`](/lib/public#ComposableRecurrences.Parallel) executor as one kernel on a backend.
+- [Adapt + KernelAbstractions + Reactant](extensions/reactant-kernel-abstractions.md): Loading KernelAbstractions with Reactant gives a traced array a kernel backend.
+- [CensoredDistributions + Distributions](extensions/censored-distributions.md): Loading CensoredDistributions lets [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) and [`Convolution`](/lib/public#ComposableRecurrences.Convolution) take a continuous delay distribution as a [kernel of delays](/explanation/api-overview#overview-delays), with the number of lags.
+- [Distributions](extensions/distributions.md): Loading Distributions lets [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) and [`Convolution`](/lib/public#ComposableRecurrences.Convolution) take a discrete distribution as a [kernel of delays](/explanation/api-overview#overview-delays), with the number of lags.
+- [Enzyme](extensions/enzyme.md): Loading Enzyme registers the [rule](/explanation/adjoints-and-backends#adjoint-routing) of every operator as an Enzyme reverse-mode rule, so Enzyme is one of the [backends](/explanation/adjoints-and-backends#adjoint-backends).
+- [FFTW](extensions/fftw.md): Loading FFTW lets a [`Convolution`](/lib/public#ComposableRecurrences.Convolution) built with `method = FFTMethod()` run its lag sum by a fast Fourier transform ([`FFTMethod`](/lib/public#ComposableRecurrences.FFTMethod)).
+- [Functors](extensions/functors.md): Loading Functors lets [`convert_floats`](/lib/public#ComposableRecurrences.convert_floats) walk an operator and convert every float it holds.
+- [GPUArrays + KernelAbstractions](extensions/gpuarrays.md): Loading a GPU array package, with KernelAbstractions, runs operator calls on its arrays as kernels on the device.
+- [LogExpFunctions](extensions/log-exp-functions.md): Loading LogExpFunctions gives `logistic`, `log1pexp` and `logit` [closed-form derivatives](/developer/extending-parameters#extending-map-derivatives).
+- [Reactant](extensions/reactant.md): Loading Reactant lets operator calls on traced arrays compile with `Reactant.@compile`, which makes Reactant one of the [backends](/explanation/adjoints-and-backends#adjoint-backends).
+- [References](reference/references.md): The works cited in these pages.
+
+## Benchmarks
+
+- [Performance over time](benchmarks/over-time.md): How `ComposableRecurrences`'s benchmark suites have moved across recent revisions: an overall summary across the package first, then one section per suite.
+- [AD comparison](benchmarks/ad-comparison.md): What each AD backend costs on ComposableRecurrences.jl's shared AD scenario set.
+- [Performance](benchmarks/performance.md): This page compares the run time of the package with hand-written code for the same models, and gives the cost of a gradient relative to a forward run.
+
+## Development
+
+- [Overview](developer/index.md): These pages are for contributors to the package and for authors of new modifiers, couplings and depletion forms.
+- [Contributing](developer/contributing.md): This page is for anyone proposing a change to the package, from a typo to a new modifier.
+- [Writing new types](developer/extending.md): This page is for a reader who wants a modifier the package does not ship.
+- [Parameters and gradients](developer/extending-parameters.md): This page is for a reader who writes a `step_pullback` or `pullback!`, or a parameter form of their own.
+- [Couplings](developer/extending-couplings.md): This page is for a reader whose mixing of strata has structure that a matrix wastes or cannot hold.
+- [Steps across strata](developer/extending-steps.md): This page is for a reader whose modifier reads more than one stratum at a step.
+- [Traces](developer/extending-traces.md): This page is for a reader who wants a new modifier to record a series that a loss or a plot can read.
+- [Depletion forms](developer/extending-forms.md): This page is for a reader whose pool gives up its value by a rule the built-in forms lack.
+- [Extension API](developer/extending-api.md): This page is a reference for authors of new types who need the exact form of a method, a role or a check.
+- [Rules for every type](developer/extending-rules.md): This page is for a reader whose new type fails a check, or who wants to know what a method may and may not do.
+- [Performance and trimming](developer/extending-performance.md): This page is for a reader who has a working new type and wants it fast, or wants it in a trimmed executable.
+- [Testing and benchmarking](developer/testing.md): This page is for contributors who add a type, a rule or a benchmark case and need to check or time it.
+- [Case study: a backend model](tutorials/backend-case-study.md): This tutorial is for a user with an existing model written as hand-written loops who wants to move it onto the package.
+- [Release process](developer/release-process.md): This page is for maintainers who choose a version number and register a release.
+- [Developer FAQ](developer/faq.md): These answers are for contributors working on a local checkout of the package.
+
