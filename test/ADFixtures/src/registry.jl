@@ -3666,7 +3666,8 @@ function backend_broken_scenarios()
     return Dict(
         "ReverseDiff (compiled)" => Set([mixed, "NoAdjoint " * mixed]),
         "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
-        "Reactant forward" => Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD))),
+        "Reactant forward" =>
+            Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD); init = String[])),
         "Reactant reverse" => Set(reduce(vcat, values(REACTANT_BROKEN_REVERSE))),
         "Enzyme reverse" => Set(enzyme),
     )
@@ -3713,13 +3714,7 @@ const REACTANT_BROKEN = Dict(
 
 # The scenarios whose traced call does not compile under Reactant while its
 # gradient compiles and is right, by cause.
-const REACTANT_BROKEN_FORWARD = Dict(
-    # Reactant's optimisation passes turn the program into one that does not
-    # verify: a product of an 11 × 3 and a 9 × 3 array.
-    "an optimisation pass of Reactant gives an invalid program" => [
-        "Convolution transpose of normalised increments of a table",
-    ],
-)
+const REACTANT_BROKEN_FORWARD = Dict{String, Vector{String}}()
 
 # The scenarios whose traced call compiles and is right under Reactant while
 # its gradient does not compile, by cause. The capacity scenarios, a kernel
