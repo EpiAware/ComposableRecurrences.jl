@@ -1,5 +1,5 @@
 [deps]
-EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 ADFixtures = "09061bce-e10c-4c3e-b2cd-e198b26477f6"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
@@ -32,13 +32,13 @@ StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "4e572c52291ec6af3bb4de6fc60b9042c80e6d5a"}
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "0fa4f1d5d4253bce39c1ffc397821663d5807b92"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "ff77d5d615f6832ecc08d5d670910ed517c0d35b"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "fe6bb14ccb66ef9952381cf93ef035228dd9f2d4"}
 ADFixtures = {path = "../test/ADFixtures"}
 ComposableRecurrences = {path = ".."}
 
 [compat]
-EpiAwareADTools = "0.2.6"
+ConvolvedDistributions = "0.5"
 ADTypes = "1"
 Adapt = "4"
 AlgebraOfGraphics = "0.13"
