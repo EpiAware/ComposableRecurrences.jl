@@ -31,6 +31,7 @@ StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "chore/0.3-base"}
 ADFixtures = {path = "../test/ADFixtures"}
 ComposableRecurrences = {path = ".."}
 
