@@ -271,6 +271,16 @@ function _scan_param_gain(w, θ)
     return sum(W1 .* log.(y))
 end
 
+# An AR(1) path with a tracked scalar gain, a tracked history and tracked
+# innovations, history included in the output (the shape of a latent AR
+# model).
+function _ar_tracked(w, θ)
+    y = w(Recurrence())(
+        tanh(θ[1]); history = θ[2:2], add = θ[3:end], include_history = true
+    )
+    return sum(abs2, y)
+end
+
 # The one-lag scan, and a delay, each seeded by a number.
 function _scan_number_history(w, θ)
     logh, logR = _unpack(θ, (1,), (T,))
@@ -1861,6 +1871,10 @@ const _SCENARIOS = [
     (
         "Recurrence one-lag scan with its gain as a parameter", _scan_param_gain,
         () -> _flat([0.0], LOGR[1, :]),
+    ),
+    (
+        "Recurrence AR(1) with a scalar gain, a history and innovations",
+        _ar_tracked, () -> _flat([0.3], [0.8], 0.1 .* (1:7)),
     ),
     (
         "Recurrence one-lag scan with a number as its history",

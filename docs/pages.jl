@@ -87,6 +87,7 @@ pages = [
             "GPUArrays + KernelAbstractions" => "extensions/gpuarrays.md",
             "LogExpFunctions" => "extensions/log-exp-functions.md",
             "Reactant" => "extensions/reactant.md",
+            "ReverseDiff" => "extensions/reverse-diff.md",
         ],
         "References" => "reference/references.md",
     ],
