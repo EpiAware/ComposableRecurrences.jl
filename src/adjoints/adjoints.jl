@@ -217,7 +217,7 @@ const _DeviceKernel = Union{
 _type_adjoint(op) = uses_adjoint(op, Run())
 _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(op, args...)
 _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
-_route(::Val{:tape}, op, args::Vararg{Any, N}) where {N} = _tape(op, args...)
+_route(::Val{:tape}, op, args::Vararg{Any, N}) where {N} = _tape_call(op, args...)
 # The rule reads a range or a lazy wrapper as the `Array` of its values. The
 # copy is made here, outside the rule, so a backend differentiates it.
 function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
@@ -422,7 +422,7 @@ Base.@assume_effects :foldable function _tape_leaves_ok(::Type{O}, ::Type{L}) wh
     leaves = fieldtypes(L)
     return any(_tracked_leaf, leaves) && all(T -> _tracked_leaf(T) || _ok(T), leaves)
 end
-@generated function _tape(op, args::Vararg{Any, N}) where {N}
+@generated function _tape_call(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     roots = (:op, (:(args[$i]) for i in 1:N)...)
     leaves = map(p -> _path_expr(roots[first(p)], Base.tail(p)), _leaf_paths(X))

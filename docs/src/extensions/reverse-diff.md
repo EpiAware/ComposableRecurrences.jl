@@ -20,5 +20,5 @@ round.(ReverseDiff.gradient(loss, fill(1.1, 4)); digits = 3)
 ```
 
 The tracked values may be the gain, the kernel, the history or the added input.
-A call that holds a tracked value of another kind, such as a number in a tuple of arrays or a call that returns its state, takes plain AD on tracked values as before.
+A call that holds a tracked value of another kind, such as an array of tracked numbers, or that returns its state, takes plain AD on tracked values as before.
 A compiled tape runs the forward pass again on each gradient and keeps the cache of its reverse pass up to date.
