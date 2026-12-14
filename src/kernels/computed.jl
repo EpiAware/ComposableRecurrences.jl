@@ -344,7 +344,7 @@ function _recur(
         cache::Val; kwargs...
     )
     n = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
-    K, sc = _fill_kernel(r.kernel, 1, n, n, cache)
+    K, sc = _fill_kernel(r.kernel, 1, n, n, Val(_keeps(cache)))
     rk = _with_kernel(r, K)
     Y, H, states, inner, rows = _recur(
         rk, gain, add, h, s0, τ0, stop, cache; kwargs...

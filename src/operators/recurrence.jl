@@ -1336,7 +1336,7 @@ _as_step(::Val{false}, m, S) = m
 _as_step(::Val{true}, m, S) = _LinearStep(_step_matrix(m, S))
 
 # `_WithState` builds the state to resume from; a plain call does not need it.
-function _run_forward(r::Recurrence, gain, add, h, s0, τ0, stop, cache = Val(true))
+function _run_forward(r::Recurrence, gain, add, h, s0, τ0, stop, cache = Val(:cache))
     Y, _, _, cache = _recur(r, gain, add, h, s0, τ0, stop, cache)
     return Y, cache
 end
@@ -1348,12 +1348,14 @@ _primal(r::Recurrence, args...) = first(_recur(r, args..., Val(:primal)))
 _run_forward_restored(op, args...) = _run_forward(op, args...)
 function _run_forward_restored(r::Recurrence, gain, add, h, s0, τ0, stop)
     Y, _, _, cache = _recur(
-        r, gain, add, h, s0, τ0, stop, Val(true); share = Val(true)
+        r, gain, add, h, s0, τ0, stop, Val(:cache); share = Val(true)
     )
     return Y, cache
 end
 
-function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(true))
+function _run_forward(
+        w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(:cache)
+    )
     Y, H, states, cache, rows = _recur(
         w.r, gain, add, h, s0, τ0, stop, cache; stated = true
     )
@@ -1364,7 +1366,7 @@ function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(tr
 end
 function _primal(w::_WithState, gain, add, h, s0, τ0, stop)
     Y, H, states, _, rows = _recur(
-        w.r, gain, add, h, s0, τ0, stop, Val(false); stated = true,
+        w.r, gain, add, h, s0, τ0, stop, Val(:none); stated = true,
         own = w.own
     )
     return Y, _state(w.r, Y, H, states, h, τ0, rows)
@@ -2133,8 +2135,15 @@ function _sink_trace(rec, pr, h)
     return (; modifiers = _sink_traces(rec), pressure = _output_layout(pr.X, h))
 end
 
-# `cache`: `Val(true)` the reverse cache, `Val(:traced)` plus pressures,
-# `Val(:trace)` traces only, `Val(false)` nothing. Row `D + t` holds time
+# Whether a cache flag keeps what the reverse pass reads: the reverse cache
+# and a traced run do.
+_keeps(::Val) = false
+_keeps(::Val{:cache}) = true
+_keeps(::Val{:traced}) = true
+
+# `cache`: `Val(:cache)` the reverse cache, `Val(:traced)` plus pressures,
+# `Val(:trace)` traces only, `Val(:primal)` the output of a plain call (which
+# may run strata-major), `Val(:none)` nothing. Row `D + t` holds time
 # `τ0 + t - 1`; a threaded run splits independent strata once per call.
 function _run(
         ::Type{Tp}, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val;
@@ -2159,7 +2168,7 @@ function _run(
     if _strata_major(Tp, ex, r, gain, add, h, s0, L, S) && _untraced()
         return (_strata_major_run(Tp, r, gain, add, h, τ0, L, D, S, T),)
     end
-    y, = _run(Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, Val(false))
+    y, = _run(Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, Val(:none))
     return (y,)
 end
 
@@ -2264,8 +2273,8 @@ function _run(
         ::Type{Tp}, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val{C};
         picks = nothing, share = Val(false), stated = false, own = false
     ) where {Tp, C}
-    keep = C === true || C === :traced
-    if C === true && _strata_major(Tp, ex, r, gain, add, h, s0, L, S)
+    keep = _keeps(Val(C))
+    if C === :cache && _strata_major(Tp, ex, r, gain, add, h, s0, L, S)
         P, Y = _major_buffers(Tp, h, D, T, S, share)
         return _run_on(
             transpose(P), D, Y, false, ex, r, gain, add, h, s0, τ0, L, D, S,
@@ -2329,7 +2338,7 @@ function _run_on(
         H::AbstractMatrix{Tp}, o, out, taken, ex, r, gain, add, h, s0, τ0, L,
         D, S, T, ::Val{C}, picks, stated
     ) where {Tp, C}
-    keep = C === true || C === :traced
+    keep = _keeps(Val(C))
     coupling = r.coupling
     kernel = _kept_kernel(Val(keep), _run_kernel(Tp, r.kernel, h, S))
     # Parameters that read the outputs are bound to this call's buffer.

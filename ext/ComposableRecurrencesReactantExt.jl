@@ -538,7 +538,7 @@ end
 # Under Reactant's AD, a recurrence with a kernel per stratum and a
 # `Depletion` among its modifiers gets a wrong gradient, or one that does
 # not compile, when its strata loops are written out one block a stratum;
-# run as kernels, they give the right one (#983). Such a call runs every
+# run as kernels, they give the right one. Such a call runs every
 # strata loop as a kernel, and a loop that cannot run as one throws rather
 # than give a wrong gradient. The primal call is right either way, so it
 # keeps the usual executor.

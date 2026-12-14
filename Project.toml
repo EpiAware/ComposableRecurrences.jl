@@ -1,4 +1,5 @@
 name = "ComposableRecurrences"
+license = "MIT"
 uuid = "4e7e49c6-d082-4112-9a58-49588f39a74b"
 version = "0.2.1"
 authors = ["Sam Abbott", "EpiAware contributors"]

@@ -57,7 +57,11 @@ end
 @generated function _with_fields(
         c::NamedTuple{N}, x::NamedTuple{M}
     ) where {N, M}
-    @assert issubset(M, N)
+    issubset(M, N) || throw(
+        ArgumentError(
+            "the fields $(M) are not all among the fields $(N) of the state"
+        )
+    )
     vals = map(N) do n
         src = n in M ? :x : :c
         :(getfield($src, $(QuoteNode(n))))

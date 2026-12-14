@@ -1118,7 +1118,7 @@ end
 @testitem "Recurrence: a plain call of independent strata runs strata-major and equals the general run" begin
     using ComposableRecurrences, ForwardDiff, JLArrays, LinearAlgebra
     CR = ComposableRecurrences
-    general(r, args...) = first(CR._recur(r, args..., Val(false)))
+    general(r, args...) = first(CR._recur(r, args..., Val(:none)))
     v(Tp, n, s) = Tp[0.2 + 0.5 * abs(sin(3.1 * i + s)) for i in 1:n]
     m(Tp, a, b, s) = reshape(v(Tp, a * b, s), a, b)
     # Arrays as given, or as reshaped views of a flat vector, as a caller
