@@ -120,8 +120,8 @@ weekly = vec(sum(reshape(y, 7, :); dims = 1))
 ```ansi
 3-element Vector{Float64}:
  34.62726717720772
- 41.386961868219174
- 28.99897813333848
+ 41.38696186821918
+ 28.998978133338493
 ```
 
 ## Data coarser than the step, driving

@@ -658,7 +658,7 @@ Check `x` as an argument of a `Derived`: a kernel coefficient, or else a modifie
 ComposableRecurrences._check_coef_times
 
 ```julia
-_check_coef_times(x, n, last) -> Any
+_check_coef_times(x, n, last)
 
 ```
 
@@ -2346,13 +2346,13 @@ _scratch(
     x,
     ::Type,
     L
-) -> ComposableRecurrences._LagScratch{_A, _B, A} where {_A, _B, A<:(Array{T, 3} where T)}
+) -> ComposableRecurrences._SurvivalScratch{_A, _B, A, V} where {_A, _B, A<:(Array{T, 3} where T), V<:(Vector)}
 _scratch(
     x,
     ::Type,
     L,
     B
-) -> ComposableRecurrences._LagScratch{_A, _B, A} where {_A, _B, A<:(Array{T, 3} where T)}
+) -> ComposableRecurrences._SurvivalScratch{_A, _B, A, V} where {_A, _B, A<:(Array{T, 3} where T), V<:(Vector)}
 
 ```
 
