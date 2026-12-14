@@ -1,8 +1,8 @@
 # Reactant support: what compiles and differentiates under Reactant today.
-# Not part of `Pkg.test`. Run it on Julia 1.12 from the repository root:
+# Not part of `Pkg.test`. Run it on Julia 1.13 from the repository root:
 #
-#   julia +1.12 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
-#   julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
+#   julia +1.13 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
+#   julia +1.13 --project=test/reactant --startup-file=no test/reactant/runtests.jl
 #
 # Reactant is at least 0.2.306. Mooncake 0.5.64 and later need CUDA 6.4.1 or
 # later once CUDA is loaded, which needs GPUCompiler 2, which Reactant
