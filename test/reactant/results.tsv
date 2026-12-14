@@ -232,6 +232,8 @@ works	6.3e-16	3.8	9.6	2.8				Recurrence kernel shortened by a survival	forward	r
 works	2.0e-14	2.3	100.4	58.3				Recurrence kernel shortened by a survival	reverse	registry	cpu	12	0.0
 works	2.1e-16	3.5	12.4	0.7				Window sums of each series, either way round	forward	registry	cpu	12	0.0
 works	2.9e-16	1.4	10.1	19.3				Window sums of each series, either way round	reverse	registry	cpu	12	0.0
+works	0.0e+00	22.7	7.7	0.1				Window sums of a constant series times a parameter	forward	registry	cpu	12	0.0
+works	0.0e+00	3.0	3.6	1.4				Window sums of a constant series times a parameter	reverse	registry	cpu	12	0.0
 works	6.8e-16	6.9	10.2	0.4				Growth rate from a reproduction number	forward	registry	cpu	12	0.0
 works	5.9e-16	2.0	10.0	4.7				Growth rate from a reproduction number	reverse	registry	cpu	12	0.0
 works	1.9e-16	41.1	211.2	12.5				Growth rate and profile of strata that mix	forward	registry	cpu	12	0.0

@@ -134,6 +134,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Convolution lag contributions of a kernel from a calendar hazard | works (6.2 s / 58.3 µs) | works (3.5 s / 58.1 µs) |
 | Recurrence kernel shortened by a survival | works (3.8 s / 9.6 µs) | works (2.3 s / 100.4 µs) |
 | Window sums of each series, either way round | works (3.5 s / 12.4 µs) | works (1.4 s / 10.1 µs) |
+| Window sums of a constant series times a parameter | works (22.7 s / 7.7 µs) | works (3.0 s / 3.6 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 14.6 µs) | works (1.4 s / 12.0 µs) |
@@ -414,6 +415,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence kernel shortened by a survival | reverse | cpu | 12 | works | 2.0e-14 | 2.3 | 100.4 | 58.3 |  |  |
 | registry | Window sums of each series, either way round | forward | cpu | 12 | works | 2.1e-16 | 3.5 | 12.4 | 0.7 |  |  |
 | registry | Window sums of each series, either way round | reverse | cpu | 12 | works | 2.9e-16 | 1.4 | 10.1 | 19.3 |  |  |
+| registry | Window sums of a constant series times a parameter | forward | cpu | 12 | works | 0.0e+00 | 22.7 | 7.7 | 0.1 |  |  |
+| registry | Window sums of a constant series times a parameter | reverse | cpu | 12 | works | 0.0e+00 | 3.0 | 3.6 | 1.4 |  |  |
 | registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 6.9 | 10.2 | 0.4 |  |  |
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 2.0 | 10.0 | 4.7 |  |  |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 41.1 | 211.2 | 12.5 |  |  |

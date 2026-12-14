@@ -12,7 +12,7 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
-    _rebuild_leaves,
+    _primal, _rebuild_leaves, _WindowSums,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
     _spawn_blocks, _spawn_chunks, _start_times, _untraced
@@ -534,6 +534,29 @@ end
 _kept_array(x::Transpose) = transpose(_kept_array(parent(x)))
 _kept_array(x::Adjoint) = adjoint(_kept_array(parent(x)))
 _kept_array(x::Diagonal) = Diagonal(_kept_array(x.diag))
+
+# The sums of `x` over windows are linear in `x`, so their tangent is the sums
+# of its tangent, and a constant `x` has none. Plain forward mode takes the
+# output of a constant `x`, built from constant memory, as a differentiable
+# variable and asks for runtime activity; here its shadow is zero.
+function EnzymeRules.forward(
+        config::EnzymeRules.FwdConfig, ::Const{_ADLeaves{X}}, ::Type{<:Annotation},
+        leaves::Vararg{Annotation, N}
+    ) where {N, X <: Tuple{_WindowSums, AbstractArray}}
+    EnzymeRules.width(config) == 1 ||
+        throw(ArgumentError("batched Enzyme forward mode is not supported"))
+    vals = map(_val, leaves)
+    y = _primal(_rebuild_leaves(X, vals)...)
+    EnzymeRules.needs_shadow(config) || return EnzymeRules.needs_primal(config) ? y : nothing
+    x = last(leaves)
+    dy = _constant_tangent(x) ? zero(y) :
+        _primal(_rebuild_leaves(X, (Base.front(vals)..., x.dval))...)
+    return EnzymeRules.needs_primal(config) ? Duplicated(y, dy) : dy
+end
+# An argument with no tangent: constant, or its own shadow under runtime
+# activity.
+_constant_tangent(::Const) = true
+_constant_tangent(x::Annotation) = x.dval === x.val
 
 # The primal and shadow are typed by the return annotation, which is the
 # inferred return type of `_ADLeaves` and may be abstract.

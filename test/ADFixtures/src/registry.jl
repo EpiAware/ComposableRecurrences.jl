@@ -2578,6 +2578,22 @@ push!(
     ),
 )
 
+# The windows of a constant series, which only a factor that is a parameter
+# multiplies: forward mode must treat the sums as constant.
+const WINDOW_SERIES = collect(1.0:T)
+function _window_sums_constant(w, θ)
+    y = w(_WindowSums(WINDOW_ENDS, T, 1))(WINDOW_SERIES)
+    return sum(y .* exp.(θ) .^ 2)
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Window sums of a constant series times a parameter",
+        _window_sums_constant, () -> 0.1 .* collect(1.0:length(WINDOW_ENDS)),
+    ),
+)
+
 # The growth rate of a renewal from its reproduction number and generation
 # interval. It is a solve with no rule: every backend takes plain AD through
 # one Newton step from the root, which carries the implicit derivative. The
@@ -2898,6 +2914,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
     "Window sums of each series, either way round" => (:window_sums,),
+    "Window sums of a constant series times a parameter" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),
 )
 
