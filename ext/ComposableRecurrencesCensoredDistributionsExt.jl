@@ -2,9 +2,9 @@
 #
 # A continuous delay has masses on whole lags once it is double interval
 # censored, so its masses on lags `width` units wide are those of
-# `double_interval_censored(d; primary_event = Uniform(0, width), interval =
-# width)`: the primary event is uniform over one lag and the delay is read on
-# lags of the same width. A width of 1 is CensoredDistributions' defaults.
+# `double_interval_censored(d, Uniform(0, width); interval = width)`: the
+# primary event is uniform over one lag and the delay is read on lags of the
+# same width.
 # The censoring arithmetic stays in CensoredDistributions.
 #
 # A delay that is already censored is not censored again. A regular
@@ -30,9 +30,7 @@ function ComposableRecurrences._continuous_masses(
     # The window keeps the delay's number type, so a single precision delay
     # has single precision masses.
     w = float(partype(d))(width)
-    c = double_interval_censored(
-        d; primary_event = Uniform(zero(w), w), interval = w
-    )
+    c = double_interval_censored(d, Uniform(zero(w), w); interval = w)
     return ComposableRecurrences.delay_masses(c, lags; width = w)
 end
 
