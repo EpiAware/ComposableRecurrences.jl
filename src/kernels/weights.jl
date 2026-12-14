@@ -987,12 +987,11 @@ function _host_fill_kernel(::Type{Tp}, x, ns, L, n, o, last, keep) where {Tp}
     return K, sc
 end
 @doc raw"""
-Return the cohorts per block: all `n` when `keep`, the run's cache flag, is
-`true` or `:traced` and `x` keeps its fill, else `_BLOCK`.
+Return the cohorts per block: all `n` when `keep` is true and `x` keeps its
+fill, else `_BLOCK`.
 """
 function _block_size(x, n, ::Val{keep}) where {keep}
-    keeps = keep === true || keep === :traced
-    return keeps && _keeps_fill(x) ? max(n, 1) : _BLOCK
+    return keep && _keeps_fill(x) ? max(n, 1) : _BLOCK
 end
 @doc raw"""
 Return a zero array of weights on `L` lags of `n` cohorts, with `ns` strata

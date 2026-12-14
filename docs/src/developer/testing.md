@@ -215,14 +215,15 @@ Run them with `julia --project=test test/runtests.jl usecase_only`.
 ## Threads, older Julia versions and Reactant in CI
 
 The `Threads` workflow runs the tests with four threads, so `Threaded` loops run on separate threads.
-On Julia 1.12, the oldest version the package allows, it runs the whole unit suite; on the current release it runs only the items tagged `:threads`, as the `Test` workflow runs the rest there.
+It runs only the items tagged `:threads`, as the `Test` workflow runs the rest on one thread.
+The package allows Julia 1.13 and later, so the current release is also its oldest version.
 Tag an item `:threads` when it uses `Threaded`, [`EXECUTOR`](@ref ComposableRecurrences.EXECUTOR) or `Threads`, so it runs with four threads on the current release too.
 A quality check in `test/package/test_tags.jl` fails on an item that uses them without the tag.
 To do the same locally, add `--threads=4` to a [subset run](@ref developer-faq), such as `julia --threads=4 --project=test test/runtests.jl threads_only`.
 
 The `AD` workflow runs every backend on the current Julia release only.
-The `AD versions` workflow runs every Enzyme reverse and Mooncake reverse item on Julia 1.12, weekly and on demand.
-To run one of these locally, use `julia +1.12 --project=test/ad test/ad/runtests.jl enzyme_reverse`.
+The `AD versions` workflow runs every Enzyme reverse and Mooncake reverse item on Julia 1.13, weekly and on demand.
+To run one of these locally, use `julia +1.13 --project=test/ad test/ad/runtests.jl enzyme_reverse`.
 
 The Reactant support matrix in `test/reactant/` runs weekly and on `main`, and fails when a cell's status differs from the committed `results.tsv`.
 It runs every AD registry scenario, forward and reverse, and the hand-written cases in `cases.jl`.
@@ -231,11 +232,11 @@ They also hold a user's pure step, and change points and a sparse coupling built
 A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause.
 One whose traced call alone does not compile is listed under `Reactant forward`, and one whose gradient alone is wrong or does not compile under `Reactant reverse`.
 On pull requests that change `src/` or `ext/`, a smoke run checks a few cases and scenarios against the same file.
-After a change, rerun it on Julia 1.12 from the repository root:
+After a change, rerun it on Julia 1.13 from the repository root:
 
 ```bash
-julia +1.12 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
-julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
+julia +1.13 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
+julia +1.13 --project=test/reactant --startup-file=no test/reactant/runtests.jl
 ```
 
 Then commit `results.tsv` and `RESULTS.md`, and update `expected.jl` or the registry's Reactant lists.

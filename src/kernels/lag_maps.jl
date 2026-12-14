@@ -5,6 +5,23 @@
 @doc raw"""
 The supertype of the maps of a computed kernel's weights over its lags:
 `Increments` and `Normalised`.
+A map ``m`` takes the weights ``w_1, \ldots, w_L`` of a kernel to new weights
+on the same lags,
+
+```math
+(w_1, \ldots, w_L) \mapsto (m_1, \ldots, m_L).
+```
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+CR.Increments(1 - CR.Survival([0.2, 0.3])) isa CR.LagMap
+
+# output
+
+true
+```
 """
 abstract type LagMap end
 

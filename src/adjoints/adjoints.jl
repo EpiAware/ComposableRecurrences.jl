@@ -6,6 +6,28 @@
 
 # An operator implements `forward(op, Run(), args...) -> (y, cache)` and
 # `pullback!(grads, op, Run(), cache)`.
+@doc raw"""
+The supertype of the operators with a forward pass and a hand-written reverse
+pass, which the AD backends call instead of differentiating the loop.
+An operator `op` implements `forward(op, Run(), args...)`, which returns the
+output ``y`` and a cache ``c``, and `pullback!(grads, op, Run(), c)`, which
+adds the cotangents of the arguments given the cotangent of the output:
+
+```math
+\bar{x} \mathrel{+}= J^{\top} \bar{y}, \qquad J = \frac{\partial y}{\partial x}.
+```
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+Recurrence([0.5]) isa CR.AbstractOperator
+
+# output
+
+true
+```
+"""
 abstract type AbstractOperator end
 
 @doc raw"""
