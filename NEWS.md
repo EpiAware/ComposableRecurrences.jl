@@ -14,4 +14,4 @@
 
 ### Other changes
 
-- CensoredDistributions compat is `0.2.22, 0.3`.
+- CensoredDistributions compat is `0.3`: on 0.2 the support of a primary censored delay ignored the primary window, so the masses of the last lag were counted twice and summed past the delay's CDF.

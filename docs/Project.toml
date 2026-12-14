@@ -34,8 +34,8 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "3f655ad56adce15c43d64288c28725676dc8746c"}
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "fe6bb14ccb66ef9952381cf93ef035228dd9f2d4"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "f25e79df22c57f6e04fedaa29f161e488db12972"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "aff285d17710ea77be57fb8e256e6c543c5f3223"}
 ADFixtures = {path = "../test/ADFixtures"}
 ComposableRecurrences = {path = ".."}
 
@@ -46,7 +46,7 @@ ADTypes = "1"
 Adapt = "4"
 AlgebraOfGraphics = "0.13"
 CairoMakie = "0.15"
-CensoredDistributions = "0.2.22, 0.3"
+CensoredDistributions = "0.3"
 Chairmarks = "1"
 DataFramesMeta = "0.15"
 DifferentiationInterface = "0.7"
