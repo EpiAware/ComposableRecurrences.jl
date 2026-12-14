@@ -175,7 +175,7 @@ end
         )
         rk = Recurrence(TimeVarying(k, CR.Primary()))
         args = (CR._run_args(rk, gain, hist, nothing, nothing, 2)..., nothing)
-        @test CR._primal(rk, args...) == first(CR._recur(rk, args..., Val(false)))
+        @test CR._primal(rk, args...) == first(CR._recur(rk, args..., Val(:none)))
     end
     # Under NoAdjoint the operator is differentiated by plain AD, with the
     # same values.

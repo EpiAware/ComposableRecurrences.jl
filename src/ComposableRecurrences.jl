@@ -117,7 +117,8 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
-    advance!, couple, couple_pullback
+    advance!, couple, couple_pullback, Executor, ConvolutionMethod, LagMap,
+    ExponentForm, AbstractOperator
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.

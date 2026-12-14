@@ -158,8 +158,9 @@ function _pressure_run(
     keep isa Val{true} || return out, nothing
     return out, (; H, P, kernel, h, τ0, L, D, S, T)
 end
-_device_pressure_run(::Type, r, y, h, τ0, L, D, S, T, keep) =
-    error("no device pressure method")
+function _device_pressure_run(::Type, r, y, h, τ0, L, D, S, T, keep)
+    throw(ArgumentError("no device pressure method for $(typeof(y))"))
+end
 
 # Each step's coupling pullback then its kernel's, as `_steps_back!` runs
 # them; no step reads another's output, so they need no order.
