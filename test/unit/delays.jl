@@ -705,3 +705,17 @@ end
     @test g ≈ (conv(1.2 + ϵ) - conv(1.2 - ϵ)) / 2ϵ rtol = 1.0e-5
     @test g != 0
 end
+
+@testitem "Continuous delays: the masses sum to the censored CDF" setup = [CensoredDelays] begin
+    using CensoredDistributions: primary_censored
+    # On CensoredDistributions 0.2 the support of a primary censored delay
+    # ignored the primary window, so the last bin was counted twice and the
+    # masses summed past the CDF (1.00072 for this delay at 16 lags).
+    d = Gamma(2.0, 3.0)
+    L = 16
+    m = CR.delay_masses(d, L)
+    pc = primary_censored(d, Uniform(0, 1))
+    @test sum(m) ≈ cdf(pc, L) atol = 1.0e-12
+    @test sum(m) <= 1
+    @test m ≈ [cdf(pc, l + 1) - cdf(pc, l) for l in 0:(L - 1)] atol = 1.0e-12
+end
