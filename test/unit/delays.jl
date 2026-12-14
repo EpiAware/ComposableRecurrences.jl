@@ -553,6 +553,10 @@ end
         @test m ≈ [by_hand(d, l, 1) for l in 0:29] atol = 1.0e-8
     end
     @test CR._isdelay(LogNormal{Float64})
+    # A single precision delay keeps its number type.
+    m32 = CR.delay_masses(LogNormal(1.5f0, 0.75f0), 30)
+    @test m32 isa Vector{Float32}
+    @test m32 ≈ CR.delay_masses(LogNormal(1.5, 0.75), 30) rtol = 1.0e-3
 end
 
 @testitem "Continuous delays: as kernels" setup = [CensoredDelays] begin
@@ -612,6 +616,90 @@ end
 @testitem "Continuous delays: gradients reach the parameters on a width" setup = [ReferenceAD, CensoredDelays] begin
     x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 2.0, 3.0]
     conv(μ) = sum(Convolution(LogNormal(μ, 0.75); lags = 4, width = 7)(x))
+    g = ReferenceAD.derivative(conv, 1.2)
+    ϵ = 1.0e-6
+    @test g ≈ (conv(1.2 + ϵ) - conv(1.2 - ϵ)) / 2ϵ rtol = 1.0e-5
+    @test g != 0
+end
+
+@testitem "Censored delays: a regular IntervalCensored gives its masses" setup = [CensoredDelays] begin
+    d = Gamma(2.0, 3.0)
+    # The masses are the interval masses on the lags, whatever the
+    # underlying distribution has censored already.
+    ic = interval_censored(d, 1.0)
+    m = @inferred CR.delay_masses(ic, 12)
+    @test m isa Vector{Float64}
+    @test m ≈ [cdf(d, l + 1) - cdf(d, l) for l in 0:11]
+    @test Convolution(ic; lags = 12).kernel ≈ m
+    @test Recurrence(ic; lags = 12).kernel ≈ m[2:end]
+    # The same masses as double interval censoring when the primary event
+    # is censored by hand.
+    pc = primary_censored(d, Uniform(0, 1))
+    dic = interval_censored(pc, 1.0)
+    @test CR.delay_masses(dic, 12) ≈ CR.delay_masses(d, 12)
+    # An integer width reads the same intervals as a float one.
+    wk = interval_censored(d, 7)
+    @test CR.delay_masses(wk, 5; width = 7) ≈
+        [cdf(d, 7 * (l + 1)) - cdf(d, 7 * l) for l in 0:4]
+    @test CR.delay_masses(wk, 5; width = 7.0) ≈ CR.delay_masses(wk, 5; width = 7)
+    @test CR._isdelay(typeof(ic))
+    # A single precision delay keeps its number type.
+    m32 = CR.delay_masses(interval_censored(Gamma(2.0f0, 3.0f0), 1.0f0), 8)
+    @test m32 isa Vector{Float32}
+    @test m32 ≈ [cdf(Gamma(2.0, 3.0), l + 1) - cdf(Gamma(2.0, 3.0), l) for l in 0:7] rtol = 1.0e-4
+end
+
+@testitem "Censored delays: an IntervalCensored of another width is rejected" setup = [CensoredDelays] begin
+    d = Gamma(2.0, 3.0)
+    err = try
+        CR.delay_masses(interval_censored(d, 7.0), 5; width = 1)
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("7.0", sprint(showerror, err))
+    @test occursin("width 1", sprint(showerror, err))
+    # Irregular intervals have no lags.
+    err = try
+        CR.delay_masses(interval_censored(d, [0.0, 2.0, 5.0, 10.0]), 3)
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("arbitrary", sprint(showerror, err))
+    @test_throws ArgumentError Convolution(
+        interval_censored(d, 2.0); lags = 4
+    )
+end
+
+@testitem "Censored delays: a PrimaryCensored delay is rejected, not censored twice" setup = [CensoredDelays] begin
+    d = Gamma(2.0, 3.0)
+    pc = primary_censored(d, Uniform(0, 1))
+    for delay in (pc, truncated(pc; upper = 20.0))
+        err = try
+            CR.delay_masses(delay, 5)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("primary event", sprint(showerror, err))
+        @test occursin("second time", sprint(showerror, err))
+        @test_throws ArgumentError Convolution(delay; lags = 5)
+        @test_throws ArgumentError Recurrence(delay; lags = 5)
+        @test_throws ArgumentError Recurrence(
+            PerStratum([delay, delay]); lags = 5
+        )
+    end
+    # A truncated delay that is not primary censored is still censored.
+    td = truncated(d; upper = 20.0)
+    @test CR.delay_masses(td, 5) ≈ censored(td, 5)
+end
+
+@testitem "Censored delays: gradients reach an IntervalCensored delay" setup = [ReferenceAD, CensoredDelays] begin
+    x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 2.0, 3.0]
+    conv(μ) = sum(
+        Convolution(interval_censored(LogNormal(μ, 0.75), 1.0); lags = 8)(x)
+    )
     g = ReferenceAD.derivative(conv, 1.2)
     ϵ = 1.0e-6
     @test g ≈ (conv(1.2 + ϵ) - conv(1.2 - ϵ)) / 2ϵ rtol = 1.0e-5
