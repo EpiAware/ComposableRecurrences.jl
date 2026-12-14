@@ -74,7 +74,7 @@ struct _NoTrace{O}
     out::O
 end
 function _sinks(
-        ::Val{false}, h, ::Type{Tp}, ms, states, S, T, picks = nothing
+        ::Val, h, ::Type{Tp}, ms, states, S, T, picks = nothing
     ) where {Tp}
     return nothing
 end

@@ -2357,7 +2357,7 @@ function _run_on(
     else
         C === :trace ? _trace_pressures(h, Tp, S, T) : nothing
     end
-    retake = C === true && _retakes(add, coupling, kernel, modifiers, H, L)
+    retake = C === :cache && _retakes(add, coupling, kernel, modifiers, H, L)
     rec = keep ? _run_records(h, Tp, modifiers, init, S, T, retake) :
         _sinks(Val(C), h, Tp, modifiers, states, S, T, picks)
     work = S * _kwork(kernel, S, L)
