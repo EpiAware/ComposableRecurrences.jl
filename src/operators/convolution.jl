@@ -1119,6 +1119,7 @@ end
 # which runs these bodies past the kernel's last column.
 _last_column(c::TimeVarying) = _extent(_array(c))
 _last_column(c::TimeVarying{<:Any, <:_AnyRagged}) = _ncols(c.x)
+_last_column(::TimeVarying{<:Any, <:_Piecewise}) = typemax(Int)
 _first_lag(c, t) = 0
 _first_lag(c::TimeVarying{Primary}, t) = max(0, t - _last_column(c))
 
@@ -1231,7 +1232,16 @@ end
 # cotangent, fixed (S × L) or time-varying (S × L × T), so blocks share it
 # rather than each holding a copy of every stratum's.
 _conv_slots(c̄, c) = c̄
-_conv_slots(c̄, c::Union{PerStratum, TimeVarying{<:Any, <:PerStratum}}) = _Owned(c̄)
+function _conv_slots(
+        c̄,
+        c::Union{
+            PerStratum,
+            TimeVarying{<:Any, <:PerStratum},
+            TimeVarying{<:Any, <:_Piecewise{<:PerStratum}},
+        }
+    )
+    return _Owned(c̄)
+end
 
 # One fused pass per lag: the kernel cotangent's dot product and the input
 # cotangent's update together, the reverse of `_convolve_series!`.
@@ -1487,9 +1497,9 @@ Inputs of one for each input time of the table `K`, one series per stratum.
 # Arguments
 - `K`: an `L × n` or `S × L × n` table.
 """
-_table_inputs(K::AbstractMatrix) = fill!(similar(K, size(K, 2)), true)
+_table_inputs(K::AbstractMatrix) = fill!(similar(K, Bool, size(K, 2)), true)
 function _table_inputs(K::AbstractArray{<:Any, 3})
-    return fill!(similar(K, size(K, 1), size(K, 3)), true)
+    return fill!(similar(K, Bool, size(K, 1), size(K, 3)), true)
 end
 
 function _contributions(
@@ -1508,6 +1518,8 @@ struct _Contributions{C <: Convolution, I <: Union{Primary, Secondary}} <:
     c::C
     indexing::I
 end
+_device_ready(op::_Contributions) = _device_ready(Convolution(op.c.kernel))
+_device_whys(op::_Contributions) = _device_whys(Convolution(op.c.kernel))
 
 # The column of output row `j`'s term at lag `d` among `n` columns, or 0 for
 # a term the layout does not hold: by input time it is `d` columns back.
@@ -1522,23 +1534,84 @@ end
 function _run_forward(op::_Contributions, x, gain, history, start, stop)
     kernel = op.c.kernel
     Tp, S, m, stop = _check_conv(kernel, x, gain, nothing, history, start, stop)
-    X, o = _input_buffer(Tp, kernel, x, history, m, S, start, stop)
-    T = stop - start + 1
-    n = _term_columns(op.indexing, x, start, stop)
-    L = _nlags(kernel)
-    C = x isa AbstractVector ? _zeros(x, Tp, L, n) : _zeros(x, Tp, S, L, n)
-    _with_executor(_contribute!, C, kernel, X, gain, o, start, T, op.indexing)
+    C, X, o = _contributions_buffers(
+        Tp, kernel, x, gain, history, m, S, start, stop, op.indexing
+    )
     return C, (; gain = _tape(gain), start, stop, X, o, m)
 end
 
-# Each stratum is one index of the executor loop.
+function _contributions_buffers(
+        ::Type{Tp}, kernel, x, gain, history, m, S, start, stop, ix
+    ) where {Tp}
+    return _with_executor() do ex
+        _contributions_buffers(
+            Tp, ex, kernel, x, gain, history, m, S, start, stop, ix
+        )
+    end
+end
+
+function _contributions_buffers(
+        ::Type{Tp}, ex, kernel, x, gain, history, m, S, start, stop, ix
+    ) where {Tp}
+    X, o = _input_buffer(Tp, kernel, x, history, m, S, start, stop)
+    T = stop - start + 1
+    n = _term_columns(ix, x, start, stop)
+    L = _nlags(kernel)
+    C = x isa AbstractVector ? _zeros(x, Tp, L, n) : _zeros(x, Tp, S, L, n)
+    _contribute!(ex, C, kernel, X, gain, o, start, T, ix)
+    return C, X, o
+end
+
+# On a device each entry of `C` runs as its own index; on the CPU each
+# stratum is one index of the executor loop.
 function _contribute!(ex, C, kernel, X, gain, m, start, T, ix)
+    if _on_gpu(C)
+        length(C) == 0 && return C
+        _each!(
+            _contribute_cell!, ex, C, length(C), typemax(Int),
+            C, kernel, X, gain, m, start, T, ix
+        )
+        return C
+    end
     work = _work(_ConvLoop(), C, length(C))
     _each!(
         _contributions_body!, ex, C, size(X, 2), work, C, kernel, X, gain, m,
         start, T, ix
     )
     return C
+end
+
+function _contribute_cell!(idx, C, kernel, X, gain, m, start, T, ix::Secondary)
+    S = size(X, 2)
+    L = size(C, ndims(C) - 1)
+    k, rem = C isa AbstractMatrix ? (1, idx - 1) :
+        (mod1(idx, S), (idx - 1) ÷ S)
+    d = rem % L
+    j = rem ÷ L + 1
+    t = start + j - 1
+    if d < m + t && d >= _first_lag(kernel, t)
+        @inbounds C[idx] = _at(gain, k, t) * _lagweight(kernel, k, d, t) *
+            X[m + t - d, k]
+    end
+    return nothing
+end
+
+function _contribute_cell!(idx, C, kernel, X, gain, m, start, T, ix::Primary)
+    S = size(X, 2)
+    L = size(C, ndims(C) - 1)
+    k, rem = C isa AbstractMatrix ? (1, idx - 1) :
+        (mod1(idx, S), (idx - 1) ÷ S)
+    d = rem % L
+    col = rem ÷ L + 1
+    j = col + d
+    if j <= T
+        t = start + j - 1
+        if d < m + t && d >= _first_lag(kernel, t)
+            @inbounds C[idx] = _at(gain, k, t) * _lagweight(kernel, k, d, t) *
+                X[m + t - d, k]
+        end
+    end
+    return nothing
 end
 
 # Stratum `k`'s terms over `T` output times: lag `d` at output row `j` reads
@@ -1590,25 +1663,54 @@ function pullback!(grads, op::_Contributions, ::Run, cache)
     k̄ = cotangent(cotangent(grads.piece, :c), :kernel)
     C̄ = grads.y
     X̄ = zero(X)
+    _with_executor(
+        _contributions_back!, X̄, k̄, ḡ, kernel, X, C̄, gain, o, start, stop,
+        op.indexing
+    )
+    _add_window!(x̄, h̄, X̄, o, m, stop)
+    return nothing
+end
+
+function _contributions_back!(
+        ex, X̄, k̄, ḡ, kernel, X, C̄, gain, o, start, stop, ix
+    )
+    S = size(X, 2)
+    T = stop - start + 1
+    L = _nlags(kernel)
+    work = _work(_ConvLoop(), X̄, S * max(T, 1) * max(L, 1))
+    slots = (; k̄ = _conv_slots(k̄, kernel), ḡ = _slots(ḡ))
+    accs = _accumulators(ex, X̄, S, work, slots)
+    _reduce_blocks!(
+        _contributions_back_body!, accs, S, X̄, kernel, X, C̄, gain, o, start,
+        stop, ix
+    )
+    _reduce!(accs)
+    return nothing
+end
+
+function _contributions_back_body!(
+        ks, acc, X̄, kernel, X, C̄, gain, o, start, stop, ix
+    )
     L = _nlags(kernel)
     n = size(C̄, ndims(C̄))
-    for k in axes(X, 2), j in 1:(stop - start + 1)
+    k̄ = _own(acc.k̄)
+    ḡ = _own(acc.ḡ)
+    for k in ks, j in 1:(stop - start + 1)
         t = start + j - 1
         g = _at(gain, k, t)
-        acc = zero(eltype(X̄))
-        for d in 0:(min(L, o + t) - 1)
+        acc_g = zero(eltype(X̄))
+        for d in _first_lag(kernel, t):(min(L, o + t) - 1)
             r = o + t - d
-            col = _term_column(op.indexing, j, d, n)
+            col = _term_column(ix, j, d, n)
             col == 0 && continue
             @inbounds a = _cell(C̄, k, d + 1, col)
             @inbounds w = _lagweight(kernel, k, d, t)
             @inbounds x = X[r, k]
-            acc += a * w * x
+            acc_g += a * w * x
             @inbounds _add_lagweight!(k̄, kernel, g * a * x, k, d, t)
             @inbounds X̄[r, k] += g * w * a
         end
-        _add_slot!(ḡ, acc, k, t)
+        _add_slot!(ḡ, acc_g, k, t)
     end
-    _add_window!(x̄, h̄, X̄, o, m, stop)
     return nothing
 end

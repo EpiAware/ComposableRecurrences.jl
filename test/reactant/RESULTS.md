@@ -74,7 +74,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence reversed in time, with a coupling over time and depletion | works (7.9 s / 18.5 µs) | works (2.0 s / 81.8 µs) |
 | Recurrence reversed in time, then a transposed convolution | works (8.0 s / 11.6 µs) | works (2.0 s / 10.5 µs) |
 | Convolution transpose of a Primary kernel with a tail | works (3.9 s / 7.8 µs) | works (1.7 s / 64.0 µs) |
-| Convolution transpose of normalised increments of a table | error: CompilationError | works (2.5 s / 188.9 µs) |
+| Convolution transpose of normalised increments of a table | works (56.2 s / 19.1 µs) | works (4.6 s / 17.5 µs) |
 | Convolution increments of a table per stratum | works (4.0 s / 78.7 µs) | works (3.4 s / 132.4 µs) |
 | Recurrence ragged Primary kernel | works (4.2 s / 9.5 µs) | works (2.3 s / 15.6 µs) |
 | Recurrence Transform with per-stratum parameters | works (3.6 s / 10.0 µs) | works (1.6 s / 12.8 µs) |
@@ -294,7 +294,7 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence reversed in time, then a transposed convolution | reverse | cpu | 12 | works | 2.8e-15 | 2.0 | 10.5 | 10.2 |  |  |
 | registry | Convolution transpose of a Primary kernel with a tail | forward | cpu | 12 | works | 7.8e-16 | 3.9 | 7.8 | 1.1 |  |  |
 | registry | Convolution transpose of a Primary kernel with a tail | reverse | cpu | 12 | works | 7.0e-15 | 1.7 | 64.0 | 46.9 |  |  |
-| registry | Convolution transpose of normalised increments of a table | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | CompilationError: MLIR pass pipeline "post_op_transpose_reshape" failed error: 'stablehlo.multiply' op requires compatible types for all operands and results    |
+| registry | Convolution transpose of normalised increments of a table | forward | cpu | 12 | works | 9.4e-16 | 56.2 | 19.1 | 1.3 |  |  |
 | registry | Convolution transpose of normalised increments of a table | reverse | cpu | 12 | works | 4.4e-04 | 2.5 | 188.9 | 68.1 |  |  |
 | registry | Convolution increments of a table per stratum | forward | cpu | 12 | works | 3.9e-15 | 4.0 | 78.7 | 1.0 |  |  |
 | registry | Convolution increments of a table per stratum | reverse | cpu | 12 | works | 3.7e-15 | 3.4 | 132.4 | 92.5 |  |  |

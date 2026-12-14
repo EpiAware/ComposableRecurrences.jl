@@ -130,7 +130,9 @@ end
 function convolution()
     x = [10.0 + sin(t / 5) for t in 1:T]
     delay = Convolution([0.0, 0.2, 0.4, 0.3, 0.1]; method = Direct())
-    return checksums(delay(x; gain = 0.4, history = fill(10.0, 4)))
+    tri = contributions(NoAdjoint(delay), x; gain = 0.4, indexing = Primary())
+    y = delay(x; gain = 0.4, history = fill(10.0, 4))
+    return (Float64(sum(y) + 0.0 * sum(tri)), Float64(y[end]))
 end
 
 function depletion_flows()

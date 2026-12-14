@@ -204,6 +204,7 @@ _device_coupling(::Union{UniformScaling, Diagonal}) = true
 _device_coupling(C::AbstractMatrix) = _on_gpu(C)
 # A coupling over time: see `_device_tv_coupling_back!`.
 _device_coupling(C::_TVCoupling) = _on_gpu(C.x)
+_device_coupling(C::_PiecewiseCoupling) = _on_gpu(C.x.x)
 _device_modifiers(::Tuple{}) = true
 function _device_modifiers(ms::Tuple)
     return _device_modifier(first(ms)) && _device_modifiers(Base.tail(ms))
@@ -254,6 +255,8 @@ _kernel_slots(ḡ, kernel::TimeVarying{<:Any, <:Pairwise}) = _Owned(ḡ)
 # Each stratum writes only its own rows of a per-stratum kernel's cotangent,
 # so blocks share it rather than each holding a copy of every stratum's.
 _kernel_slots(ḡ, kernel::TimeVarying{<:Any, <:PerStratum}) = _Owned(ḡ)
+_kernel_slots(ḡ, kernel::TimeVarying{<:Any, <:_Piecewise{<:PerStratum}}) =
+    _Owned(ḡ)
 # The pairwise kernels as the reverse pass reads them, fixed ones oldest first.
 const _ReversedPairwise = Union{_OldestFirstPairwise, TimeVarying{<:Any, <:Pairwise}}
 # A mirror as the calling task writes it.

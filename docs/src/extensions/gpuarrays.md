@@ -5,7 +5,10 @@ Every GPU array package loads GPUArrays, so `using CUDA, KernelAbstractions` is 
 Put every array the call reads on the device, e.g. with `Adapt.adapt(CuArray, r)`, and the call runs there under the default executor.
 Convert floats with [`convert_floats(Float32, r)`](@ref ComposableRecurrences.convert_floats) to run in `Float32`.
 A sparse coupling must be a device sparse matrix, best in CSR form, one stratum's row per kernel index.
-JLArrays stands in for a GPU here; CUDA, AMDGPU and Metal arrays work the same way.
+JLArrays stands in for a GPU here; CUDA, AMDGPU, OpenCL and Metal arrays run forward passes the same way.
+Reverse-mode automatic differentiation on GPU arrays (via Enzyme or Mooncake) is supported on CUDA (`CuArray`).
+Metal and OpenCL support forward execution and forward-mode dual numbers.
+Compiled reverse-mode differentiation on CPU or CUDA via traced arrays is available through [Reactant](@ref extension-reactant).
 
 ::: details Sparse couplings on a device
 

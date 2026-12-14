@@ -334,3 +334,20 @@ end
     @test w̄2 ≈ w̄
     @test X̄2 ≈ X̄
 end
+
+@testitem "Piecewise: a kernel read oldest first is rebuilt from its parts" begin
+    using ComposableRecurrences
+    using ConstructionBase: constructorof
+    CR = ComposableRecurrences
+    g = CR._oldest_first(TimeVarying([1 => [0.2, 0.3], 5 => [0.3, 0.2]]))
+    h = constructorof(typeof(g))(g.ks, g.starts)
+    @test h isa typeof(g)
+    @test h.cols == g.cols
+end
+
+@testitem "Recurrence: an empty history takes the layout of the input and a fixed number of strata" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    @test size(CR._fixed_history(ones(3), Val(2))) == (2, 0)
+    @test size(CR._fixed_history(ones(3), nothing)) == (0,)
+end

@@ -275,7 +275,8 @@ function _describe(x::_AnyRagged)
 end
 function _describe(x::_Piecewise)
     return string(
-        _describe(x.x), " from the change points ", _show_ints(x.starts)
+        _describe(x.x), " from the change points ",
+        _show_ints(_host_ints(x.starts))
     )
 end
 _wrapped(name, x) = string(name, "(", _describe(x), ")")

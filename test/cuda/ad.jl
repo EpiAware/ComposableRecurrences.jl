@@ -85,6 +85,26 @@ function cases(A, sp)
                 )
             ), pmf,
         ),
+        "contributions, Primary reporting triangle" => (
+            θ -> sum(
+                CR.contributions(
+                    Convolution(θ), R; gain = 0.7, indexing = CR.Primary()
+                )
+            ), pmf,
+        ),
+        "Recurrence, Resume() state" => (
+            θ -> begin
+                r = Recurrence(θ; modifiers = (CR.Depletion(200.0, CR.Hazard()),))
+                res = r(R; history = h, stop = 20, record = CR.Resume())
+                loss(hcat(res.y, r(R; state = res.state)))
+            end, pmf,
+        ),
+        "window_sums" => (
+            θ -> sum(CR.window_sums(Convolution(θ)(R), [10, 25, 40])), pmf,
+        ),
+        "Convolution transpose" => (
+            θ -> loss(transpose(Convolution(θ))(R)), pmf,
+        ),
     ]
 end
 

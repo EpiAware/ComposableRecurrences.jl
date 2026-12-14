@@ -189,7 +189,7 @@ The executors support the backends as follows.
 |---|---|---|---|---|---|
 | `Serial()` | yes | yes | yes | yes | yes |
 | `Threaded()` | yes | yes, threaded | not tested | yes, serial | the rule's passes threaded, plain AD serial |
-| `Parallel(backend)` | yes | dual-number inputs | not tested | not tested | not tested on a GPU |
+| `Parallel(backend)` | yes | dual-number inputs | not tested | not tested | yes on CUDA (`CuArray`), when the call takes the device rule |
 
 ::: details Threads under reverse mode
 
@@ -217,9 +217,10 @@ A call that mixes device inputs with a host float array is an error.
 An output takes its float type from every array and number a call holds, so one `Float64` scalar parameter, such as a population, promotes the run to `Float64`.
 [`convert_floats(Float32, r)`](@ref ComposableRecurrences.convert_floats) converts every float of `r`, so `Adapt.adapt(CuArray, convert_floats(Float32, r))` runs on the device in `Float32`.
 
-Every operator, coupling and built-in modifier runs on a device, as do `pressure`, `window_sums`, `kernel_weights` and a convolution's transpose.
-Three restrictions apply.
+Every operator, coupling and built-in modifier runs on a device, including coefficients given by change points, `contributions`, `pressure`, `window_sums`, `kernel_weights` and a convolution's transpose.
+Four restrictions apply.
 
+- A kernel with [`Increments`](@ref ComposableRecurrences.Increments) or [`Normalised`](@ref ComposableRecurrences.Normalised) fills on the host, so its coefficients must be host arrays.
 - A sparse coupling is a device sparse matrix in CSR form.
   Another device sparse form is converted to CSR when the recurrence is built, where the array package can convert it.
 - A user-written modifier type that holds arrays needs an `Adapt.adapt_structure` method.
@@ -232,11 +233,12 @@ Three restrictions apply.
 
 The package's rules run on device arrays for these calls.
 
-- A convolution whose kernel is fixed, time-varying or computed from coefficients (a `Survival` or `Derived` kernel).
-- A recurrence with such a kernel or a `Pairwise` one, with an identity, scalar, `Diagonal`, dense or CSR coupling, fixed or over time, and with the built-in modifiers.
+- A convolution, or its `contributions` and `transpose`, whose kernel is fixed, time-varying (including ragged columns and change points) or computed from coefficients (a `Survival` or `Derived` kernel).
+- A recurrence with such a kernel or a `Pairwise` one, with an identity, scalar, `Diagonal`, dense or CSR coupling, fixed, over time or from change points, and with the built-in modifiers.
+  Calls returning `Resume()` state or `Trace()` also take the rule.
 - A recurrence over routes whose couplings are matrices on the device and whose kernels are fixed.
 - A user-written modifier that is a pure `step`, or that runs per stratum or on fixed groups of strata with scalar parameters.
-- `pressure`, `window_sums`, `kernel_weights`, a convolution's transpose and a run that returns its modifiers' traces.
+- `pressure` (including computed kernels), `window_sums` and `kernel_weights`.
 
 :::
 
@@ -244,12 +246,14 @@ The package's rules run on device arrays for these calls.
 
 These calls take plain AD on device arrays.
 
-- A kernel given by change points.
+- A convolution configured with `FFTMethod()` (which runs the direct sum on a device).
 - Routes with a coupling that is not a matrix, or with a time-varying kernel.
 - A `Redistribute` whose moves are a time-varying array.
 - A user-written modifier that works on the whole step, holds an array or has a `pullback!` for the whole step.
 
 :::
 
-The forward run and the rules' passes are tested on JLArrays, which run kernels on the CPU.
-The reverse-mode backends are not tested on device arrays, and forward-mode derivatives there take dual-number inputs.
+The forward run and the rules' passes are tested on JLArrays and OpenCL.
+End-to-end reverse-mode differentiation with Enzyme and Mooncake on GPU arrays is supported on CUDA (`CuArray`).
+Metal and OpenCL arrays support forward execution and forward-mode dual numbers.
+For compiled reverse-mode differentiation outside CUDA arrays, use [Reactant](@ref extension-reactant), which compiles traced arrays for XLA CPU or CUDA targets.
