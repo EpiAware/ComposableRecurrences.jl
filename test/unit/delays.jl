@@ -534,7 +534,7 @@ end
     using ComposableRecurrences, Distributions, CensoredDistributions
     CR = ComposableRecurrences
     censored(d, lags) =
-        [pdf(double_interval_censored(d; interval = 1), l) for l in 0:(lags - 1)]
+        [pdf(double_interval_censored(d, Uniform(0, 1); interval = 1), l) for l in 0:(lags - 1)]
     # The double interval censored mass on lag `l`, by hand: the primary
     # event uniform on `[0, Δ)`, the delay read on `[lΔ, (l + 1)Δ)`, the
     # average over the primary event by the midpoint rule.
@@ -588,7 +588,7 @@ end
     m = @inferred CR.delay_masses(d, 5; width = 7)
     @test m ≈ [by_hand(d, l, 7) for l in 0:4] atol = 1.0e-8
     # Censoring on weeks by hand with CensoredDistributions.
-    weeks = double_interval_censored(d; primary_event = Uniform(0, 7), interval = 7)
+    weeks = double_interval_censored(d, Uniform(0, 7); interval = 7)
     @test m ≈ [pdf(weeks, 7l) for l in 0:4]
     @test CR.delay_masses(d, 5; width = 7.0) ≈ m
     c = @inferred Convolution(d; lags = 5, width = 7)
