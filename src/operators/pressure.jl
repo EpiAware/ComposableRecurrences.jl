@@ -158,8 +158,8 @@ function _pressure_run(
     keep isa Val{true} || return out, nothing
     return out, (; H, P, kernel, h, τ0, L, D, S, T)
 end
-function _device_pressure_run(::Type{A}, r, y, h, τ0, L, D, S, T, keep) where {A}
-    throw(ArgumentError("no device pressure method for arrays of type $(A)"))
+function _device_pressure_run(::Type, r, y, h, τ0, L, D, S, T, keep)
+    throw(ArgumentError("no device pressure method for $(typeof(y))"))
 end
 
 # Each step's coupling pullback then its kernel's, as `_steps_back!` runs

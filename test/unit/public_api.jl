@@ -17,7 +17,9 @@ end
 @testitem "Typed errors: no device pressure method for host arrays" begin
     using ComposableRecurrences: ComposableRecurrences as CR
     err = try
-        CR._device_pressure_run(Float64, nothing, [1.0], nothing, 0, 1, 1, 1, 1, Val(false))
+        CR._device_pressure_run(
+            Float64, nothing, [1.0], nothing, 0, 1, 1, 1, 1, Val(false)
+        )
     catch e
         e
     end
