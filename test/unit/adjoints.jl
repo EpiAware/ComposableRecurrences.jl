@@ -1894,6 +1894,7 @@ end
 end
 
 @testitem "Adjoint: a call the gate stops names what stopped it" setup = [AdjointCheck] begin
+    using Logging: Logging
     using ComposableRecurrences, ForwardDiff, LinearAlgebra, SparseArrays
     struct Wrapped{T} <: AbstractVector{T}
         x::Vector{T}
@@ -1902,6 +1903,8 @@ end
     Base.getindex(v::Wrapped, i::Int) = v.x[i]
     g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
     args = recargs(R, nothing, h)
+    # Building it says nothing at the default level.
+    @test_logs min_level = Logging.Info Recurrence(Wrapped(g))
     r = Recurrence(Wrapped(g))
     @test CR._route_val(r, args...) === Val(:plain)
     @test CR._hooked(r, args...)

@@ -1259,10 +1259,17 @@ end
 # A linear coupling is replaced by its matrix per call; routes keep theirs.
 _primary_adjoint(C) = _linear_coupling(C) ? :linear : _coupling_adjoint(C)
 
-# Says once why a `Recurrence` whose types keep it from the rule takes plain
-# AD.
+# Records at debug level why a `Recurrence` whose types keep it from the rule
+# takes plain AD. A construction is not a differentiation, so it says nothing
+# at the default level: a reverse-mode backend that has a rule says it once,
+# when the call is differentiated (`_note_stopped`).
 function _check_parts(kernel, C, ms::Tuple)
-    _parts_adjoint(kernel, C, ms) || _note_plain(_parts_whys(kernel, C, ms))
+    _parts_adjoint(kernel, C, ms) || @debug(
+        string(
+            "Recurrence gradients use plain AD of the whole operator: ",
+            join(unique(_parts_whys(kernel, C, ms)), "; ")
+        )
+    )
     return nothing
 end
 function _parts_whys(kernel, C, ms::Tuple)
