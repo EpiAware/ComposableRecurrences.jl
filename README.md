@@ -78,8 +78,8 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 - [ComposableTuringIDModels.jl](https://composableturingidmodels.epiaware.org/stable/) builds infectious disease models from renewal, delay and latent process components.
 - [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/stable/) builds convolutions of distributions, such as the total of two independent delays.
-- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/stable/) provides a verb grammar for n-ary composition over any Distributions.jl distribution.
-- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/stable/) wraps univariate distributions so that each changes one behaviour, such as rescaling or a forward transform.
+- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) provides a verb grammar for n-ary composition over any Distributions.jl distribution.
+- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) wraps univariate distributions so that each changes one behaviour, such as rescaling or a forward transform.
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) discretises delay distributions into the probability mass functions these operators take as kernels.
 
 ## Where to learn more
