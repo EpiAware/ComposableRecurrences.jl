@@ -89,9 +89,10 @@ end
         AutoMooncakeForward
     using DifferentiationInterface: gradient
     import Enzyme, ForwardDiff, Mooncake
-    S, L, T = 3, 3, 6
-    W = [cos(0.3 * k + 0.2 * t) for k in 1:S, t in 1:T]
-    kept = [3, 1, 3]
+    # Constants, so the loss infers.
+    const S, L, T = 3, 3, 6
+    const W = [cos(0.3 * k + 0.2 * t) for k in 1:S, t in 1:T]
+    const kept = [3, 1, 3]
     # The parameters are the kernel, a gain per stratum, the populations
     # and the values before time 1, one for each stratum.
     function loss(θ)
@@ -157,14 +158,15 @@ end
             function_annotation = Enzyme.Const
         ),
     )
-    L = 3
+    const L = 3
     function central(f, θ; h = 1.0e-6)
         return map(eachindex(θ)) do i
             e = (1:length(θ)) .== i
             (f(θ .+ h .* e) - f(θ .- h .* e)) / (2h)
         end
     end
-    for S in (1, 3), T in (4, 20)
+    # The sizes are type parameters, so `shape` and the loss infer.
+    function check(::Val{S}, ::Val{T}) where {S, T}
         shape(x) = S == 1 ? x : repeat(x', S)
         Wy = [cos(0.4 * k + 0.3 * t) for k in 1:S, t in 1:T]
         Wh = [sin(0.5 * k + 0.7 * l) for k in 1:S, l in 1:L]
@@ -184,5 +186,8 @@ end
             @test gradient(loss, backend, θ) ≈ ref rtol = 1.0e-6
             @test CR._PULLBACK_CALLS[] > n0
         end
+    end
+    for S in (1, 3), T in (4, 20)
+        check(Val(S), Val(T))
     end
 end

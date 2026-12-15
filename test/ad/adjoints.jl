@@ -1510,9 +1510,10 @@ end
     using SparseArrays
     import Enzyme, ForwardDiff, Mooncake
     # Columns summing to one, with the diagonal stored.
-    M = sparse([0.8 0.2 0.0; 0.1 0.8 0.3; 0.1 0.0 0.7])
-    h, R = ones(3, 2), 1 .+ 0.1 .* reshape(1:18, 3, 6)
-    W = cos.(reshape(1:18, 3, 6))
+    # Constants, so the loss infers.
+    const M = sparse([0.8 0.2 0.0; 0.1 0.8 0.3; 0.1 0.0 0.7])
+    const h, R = ones(3, 2), 1 .+ 0.1 .* reshape(1:18, 3, 6)
+    const W = cos.(reshape(1:18, 3, 6))
     function f(θ)
         Mθ = SparseMatrixCSC(3, 3, M.colptr, M.rowval, θ)
         r = Recurrence(
