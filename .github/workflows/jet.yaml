@@ -1,7 +1,7 @@
 # Package-owned: not part of the kit's managed workflows.
 name: JET
 
-# Runs JET's static analysis of the package (test/jet) on Julia 1.13.
+# Runs JET's static analysis of the package (test/jet) on Julia 1.12.
 # The kit's `test_jet` quality check skips on Julia 1.13 and later, and the
 # managed Test workflow runs only on the current release, so without this
 # job no CI run reports JET errors. Only the isolated JET environment is
@@ -34,14 +34,14 @@ concurrency:
 
 jobs:
   jet:
-    name: JET (Julia 1.13)
+    name: JET (Julia 1.12)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
-          version: '1.13'
+          version: '1.12'
       - uses: julia-actions/cache@v3
       - run: julia --project=test/jet -e 'using Pkg; Pkg.instantiate()'
       - run: julia --project=test/jet test/jet/runtests.jl

@@ -40,9 +40,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            version: '1.13'
+            version: '1.12'
           - os: macos-latest
-            version: '1.13'
+            version: '1.12'
           - os: ubuntu-latest
             version: 'nightly'
     steps:
