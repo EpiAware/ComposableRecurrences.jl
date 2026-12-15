@@ -140,5 +140,5 @@ function (sm::_SecondMoment)(
     end
     return (; mean = μ, variance = σ²)
 end
-_variance_type(v::Real) = typeof(v)
-_variance_type(v::AbstractVector{<:Real}) = eltype(v)
+_variance_type(v::Number) = typeof(v)
+_variance_type(v::AbstractVector{<:Number}) = eltype(v)
