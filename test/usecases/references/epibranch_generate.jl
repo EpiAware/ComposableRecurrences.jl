@@ -10,8 +10,8 @@
 using Pkg
 Pkg.activate(; temp = true)
 const COMMIT = (
-    "2b1fdbaf9d638c5bd5ccd809a0a6b882949fc957"
-)  # pragma: allowlist secret
+    "2b1fdbaf9d638c5bd5ccd809a0a6b882949fc957"  # pragma: allowlist secret
+)
 Pkg.add(; url = "https://github.com/epiforecasts/EpiBranch.jl", rev = COMMIT, io = devnull)
 Pkg.add("Distributions"; io = devnull)
 using EpiBranch, Distributions
