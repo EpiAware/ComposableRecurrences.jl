@@ -309,10 +309,10 @@ end
         x -> c * x
     end
     empty!(CR._PLAIN_NOTED)
-    @test_logs (:info, r"the kernel has a Derived map that holds floats") Recurrence(
+    @test_logs (:debug, r"the kernel has a Derived map that holds floats") min_level = Base.CoreLogging.Debug Recurrence(
         TimeVarying(Derived(scaled, p), CR.Primary())
     )
-    @test_logs Recurrence(TimeVarying(Derived(exp, p), CR.Primary()))
+    @test_logs min_level = Base.CoreLogging.Debug Recurrence(TimeVarying(Derived(exp, p), CR.Primary()))
 end
 
 # Each rule's pullback against the Jacobian of the plain call. The float

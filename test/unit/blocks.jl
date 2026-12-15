@@ -175,7 +175,7 @@ end
     CR.init(::MoveIndexed, θ, history) = 0
     empty!(CR._PLAIN_NOTED)
     why = r"MoveIndexed holds floats in a field that is not a parameter"
-    op = @test_logs (:info, why) Recurrence(
+    op = @test_logs (:debug, why) min_level = Base.CoreLogging.Debug Recurrence(
         g; modifiers = (MoveIndexed([0.1, 0.3, 0.5]),)
     )
     @test !CR.uses_adjoint(op, CR.Run())

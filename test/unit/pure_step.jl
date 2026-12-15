@@ -455,7 +455,7 @@ end
     CR.isstateless(::Table) = true
     CR.step(m::Table, θ, v, s) = (v * θ.a[1], nothing)
     empty!(CR._PLAIN_NOTED)
-    op = @test_logs (:info, r"Table holds floats in a field that is not a parameter") Recurrence(
+    op = @test_logs (:debug, r"Table holds floats in a field that is not a parameter") min_level = Base.CoreLogging.Debug Recurrence(
         [0.5]; modifiers = (Table([0.5, 0.2]),)
     )
     @test !CR.uses_adjoint(op, CR.Run())
@@ -501,7 +501,7 @@ end
     @test !CR.uses_adjoint(StartsAt(0.1), CR.Step())
     empty!(CR._PLAIN_NOTED)
     why = r"StartsAt has a forward! for Init\(\) and no pullback! for it"
-    op = @test_logs (:info, why) Recurrence([0.5]; modifiers = (StartsAt(0.1),))
+    op = @test_logs (:debug, why) min_level = Base.CoreLogging.Debug Recurrence([0.5]; modifiers = (StartsAt(0.1),))
     @test !CR.uses_adjoint(op, CR.Run())
     @test op(1.0; history = [1.0], stop = 2) ≈ [0.6, 0.4]
 end

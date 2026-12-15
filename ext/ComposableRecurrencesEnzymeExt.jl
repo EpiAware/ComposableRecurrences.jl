@@ -540,23 +540,29 @@ _kept_array(x::Diagonal) = Diagonal(_kept_array(x.diag))
 # output of a constant `x`, built from constant memory, as a differentiable
 # variable and asks for runtime activity; here its shadow is zero.
 function EnzymeRules.forward(
-        config::EnzymeRules.FwdConfig, ::Const{_ADLeaves{X}}, ::Type{<:Annotation},
-        leaves::Vararg{Annotation, N}
-    ) where {N, X <: Tuple{_WindowSums, AbstractArray}}
-    EnzymeRules.width(config) == 1 ||
-        throw(ArgumentError("batched Enzyme forward mode is not supported"))
+        config::EnzymeRules.FwdConfigWidth{W}, ::Const{_ADLeaves{X}},
+        ::Type{<:Annotation}, leaves::Vararg{Annotation, N}
+    ) where {W, N, X <: Tuple{_WindowSums, AbstractArray}}
     vals = map(_val, leaves)
     y = _primal(_rebuild_leaves(X, vals)...)
     EnzymeRules.needs_shadow(config) || return EnzymeRules.needs_primal(config) ? y : nothing
     x = last(leaves)
-    dy = _constant_tangent(x) ? zero(y) :
-        _primal(_rebuild_leaves(X, (Base.front(vals)..., x.dval))...)
-    return EnzymeRules.needs_primal(config) ? Duplicated(y, dy) : dy
+    # One tangent for each lane of a batch, as a tuple of its width.
+    dys = ntuple(Val(W)) do k
+        d = _lane_tangent(x, k)
+        return d === x.val ? zero(y) :
+            _primal(_rebuild_leaves(X, (Base.front(vals)..., d))...)
+    end
+    dy = W == 1 ? only(dys) : dys
+    return EnzymeRules.needs_primal(config) ? _with_shadow(y, dy) : dy
 end
-# An argument with no tangent: constant, or its own shadow under runtime
-# activity.
-_constant_tangent(::Const) = true
-_constant_tangent(x::Annotation) = x.dval === x.val
+# An argument's tangent in lane `k`: constant, or its own shadow under runtime
+# activity, is its value.
+_lane_tangent(x::Const, k) = x.val
+_lane_tangent(x::Duplicated, k) = x.dval
+_lane_tangent(x::BatchDuplicated, k) = x.dval[k]
+_with_shadow(y, dy) = Duplicated(y, dy)
+_with_shadow(y, dys::Tuple) = BatchDuplicated(y, dys)
 
 # The primal and shadow are typed by the return annotation, which is the
 # inferred return type of `_ADLeaves` and may be abstract.
