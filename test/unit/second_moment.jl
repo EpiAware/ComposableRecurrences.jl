@@ -24,7 +24,7 @@ end
 
 @testitem "second_moment: Poisson offspring match a simulation of the renewal" begin
     using ComposableRecurrences: ComposableRecurrences as CR
-    using Distributions, Random, Statistics
+    using Distributions, Random
     g = [0.5, 0.3]
     R = [1.1, 1.2, 1.3, 1.1, 0.9, 1.0]
     h = [1.0, 0.5]
