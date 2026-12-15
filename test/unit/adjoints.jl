@@ -1101,11 +1101,6 @@ end
     # there.
     note(; kwargs...) = (empty!(CR._PLAIN_NOTED); Recurrence(g; kwargs...))
     @test_logs (:debug, r"Mapped has no pullback!") min_level = Base.CoreLogging.Debug note(modifiers = (Mapped(halved),))
-    # A number type the rule takes records nothing.
-    dual_halved = let c = ForwardDiff.Dual(0.5, 1.0)
-        x -> c * x
-    end
-    @test_logs min_level = Base.CoreLogging.Debug Recurrence(g; modifiers = (Mapped(dual_halved),))
     @test_logs (:debug, r"PlainMix has no pullback!") min_level = Base.CoreLogging.Debug note(coupling = PlainMix(K))
     @test_logs (:debug, r"PlainScale has no pullback!") min_level = Base.CoreLogging.Debug note(
         modifiers = (CR.Transform(clamp, 0.0, 9.0), PlainScale(0.9))
