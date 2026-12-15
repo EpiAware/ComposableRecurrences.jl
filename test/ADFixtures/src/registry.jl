@@ -3837,11 +3837,11 @@ function slice_items(file, call)
 end
 
 "Scenario names broken on every backend."
-broken_scenario_names() = String[]
+broken_scenario_names() = Dict{String, String}()
 
 @doc raw"""
-Per-backend broken scenario names (`Dict{String, Set{String}}`): the
-scenarios expected to fail on a backend, by backend name.
+Per-backend broken scenarios (`Dict{String, Dict{String, String}}`): the
+scenarios expected to fail on a backend, by backend name, each with its cause.
 
 `Reactant` lists the scenarios that do not run under Reactant, forward or
 reverse, `Reactant forward` those whose traced call does not compile while
@@ -3851,29 +3851,38 @@ when Julia 1.13 runs with code coverage, the twin of the two draws with a
 share flow between them, which fails with an upstream bug.
 """
 function backend_broken_scenarios()
-    enzyme = String[]
+    enzyme = Dict{String, String}()
     # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
     # out of a constant, and Enzyme's type analysis rejects the one-byte
     # read of the share's flag beside the constant's floats, an upstream
     # bug. Plain AD of the operator compiles that copy; the rule's path
     # does not.
     twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
-    _coverage() && VERSION >= v"1.13" && push!(enzyme, twin)
+    _coverage() && VERSION >= v"1.13" && (
+        enzyme[twin] = "Enzyme's type analysis rejects a one-byte read " *
+            "beside floats in the copy of a constant Depletion that " *
+            "Julia 1.13 makes under code coverage"
+    )
     # The growth of strata that mix solves for its root by a Newton loop
     # and a power iteration that run until they settle: value-dependent
     # iteration, which a compiled tape does not replay. A tape recorded at
     # the zero vector runs 6 power steps, where the scenario's parameters
     # need 40.
     mixed = "Growth rate and profile of strata that mix"
+    why = "a compiled tape does not replay the value-dependent iteration " *
+        "of the growth solve"
     return Dict(
-        "ReverseDiff (compiled)" => Set([mixed, "NoAdjoint " * mixed]),
-        "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
-        "Reactant forward" =>
-            Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD); init = String[])),
-        "Reactant reverse" => Set(
-            reduce(vcat, values(REACTANT_BROKEN_REVERSE))
-        ),
-        "Enzyme reverse" => Set(enzyme),
+        "ReverseDiff (compiled)" => Dict(mixed => why, "NoAdjoint " * mixed => why),
+        "Reactant" => _by_name(REACTANT_BROKEN),
+        "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
+        "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
+        "Enzyme reverse" => enzyme,
+    )
+end
+# The scenarios of a table from cause to names, each with its cause.
+function _by_name(causes)
+    return Dict{String, String}(
+        name => cause for (cause, names) in causes for name in names
     )
 end
 # Whether this process runs with code coverage, read at each call: a
@@ -3946,8 +3955,8 @@ Why the benchmark suite leaves scenario `name` out on the backend named
 `backend`, or `nothing` when it times the pair.
 """
 function exclusion_reason(name, backend)
-    name in broken_scenario_names() && return "broken in the registry"
-    name in get(backend_broken_scenarios(), backend, Set{String}()) &&
+    haskey(broken_scenario_names(), name) && return "broken in the registry"
+    haskey(get(backend_broken_scenarios(), backend, Dict()), name) &&
         return "broken on this backend in the registry"
     name in get(backend_skip_scenarios(), backend, Set{String}()) &&
         return "skipped on this backend in the registry"
