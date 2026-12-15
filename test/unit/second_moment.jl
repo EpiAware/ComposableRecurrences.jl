@@ -3,7 +3,8 @@
     R = [1.1, 0.9, 1.3, 1.2]
     v = [2.0, 1.5, 0.5, 3.0]
     m = CR.second_moment(Recurrence([1.0]), v)(R; history = [4.0])
-    # With a single lag of weight one, Var[I_t] = R_t^2 Var[I_{t-1}] + v_t E[I_{t-1}].
+    # With a single lag of weight one, Var[I_t] = R_t^2 Var[I_{t-1}] + v_t
+    # E[I_{t-1}].
     function expected(R, v, mean0)
         means, variances = similar(R), similar(R)
         mean_prev, var_prev = mean0, zero(mean0)
@@ -52,7 +53,13 @@ end
 @testitem "second_moment: what it takes" begin
     using ComposableRecurrences: ComposableRecurrences as CR
     r = Recurrence([0.5, 0.3])
-    @test_throws ArgumentError CR.second_moment(Recurrence([0.5, 0.3]; coupling = [0.5 0.1; 0.2 0.6]), 1.0)
-    @test_throws ArgumentError CR.second_moment(r, 1.0)([1.0, 1.0]; history = [1.0])
-    @test_throws ArgumentError CR.second_moment(r, [1.0])([1.0, 1.0]; history = [1.0, 2.0])
+    @test_throws ArgumentError CR.second_moment(
+        Recurrence([0.5, 0.3]; coupling = [0.5 0.1; 0.2 0.6]), 1.0
+    )
+    @test_throws ArgumentError CR.second_moment(r, 1.0)(
+        [1.0, 1.0]; history = [1.0]
+    )
+    @test_throws ArgumentError CR.second_moment(r, [1.0])(
+        [1.0, 1.0]; history = [1.0, 2.0]
+    )
 end

@@ -66,7 +66,9 @@ round.(m.variance; digits = 3)
 ```
 """
 function second_moment(r::Recurrence, offspring)
-    return _SecondMoment(_checked_moment_recurrence(r), _offspring_var(offspring))
+    return _SecondMoment(
+        _checked_moment_recurrence(r), _offspring_var(offspring)
+    )
 end
 # The variance an offspring law gives; the Distributions extension reads it
 # from a distribution.
@@ -82,7 +84,9 @@ function _checked_moment_recurrence(r::Recurrence)
         ArgumentError("second_moment takes a recurrence with a vector kernel")
     )
     r.coupling isa UniformScaling && isone(r.coupling.λ) || throw(
-        ArgumentError("second_moment takes a recurrence with the identity coupling")
+        ArgumentError(
+            "second_moment takes a recurrence with the identity coupling"
+        )
     )
     isempty(r.modifiers) || throw(
         ArgumentError("second_moment takes a recurrence with no modifiers")
@@ -94,7 +98,9 @@ end
 _offspring_variance(v::Real, t) = v
 _offspring_variance(v::AbstractVector{<:Real}, t) = v[t]
 
-function (sm::_SecondMoment)(gain::AbstractVector{<:Real}; history::AbstractVector{<:Real})
+function (sm::_SecondMoment)(
+        gain::AbstractVector{<:Real}; history::AbstractVector{<:Real}
+    )
     g = sm.r.kernel
     L = length(g)
     length(history) >= L || throw(
@@ -104,7 +110,9 @@ function (sm::_SecondMoment)(gain::AbstractVector{<:Real}; history::AbstractVect
     )
     sm.offspring isa AbstractVector && length(sm.offspring) != length(gain) &&
         throw(ArgumentError("one offspring variance per step is needed"))
-    T = promote_type(eltype(g), eltype(gain), eltype(history), _variance_type(sm.offspring))
+    T = promote_type(
+        eltype(g), eltype(gain), eltype(history), _variance_type(sm.offspring)
+    )
     # `w` holds the last `L` means, newest first; `P` their covariance.
     w = T[history[end + 1 - k] for k in 1:L]
     P = zeros(T, L, L)
