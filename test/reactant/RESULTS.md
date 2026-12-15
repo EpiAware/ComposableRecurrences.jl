@@ -22,6 +22,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence renewal | works (56.6 s / 11.9 µs) | works (3.6 s / 10.6 µs) |
 | Recurrence renewal with its gain as a parameter | works (3.5 s / 8.7 µs) | works (1.7 s / 12.7 µs) |
 | Recurrence one-lag scan with its gain as a parameter | works (2.8 s / 8.3 µs) | works (1.5 s / 13.0 µs) |
+| Recurrence AR(1) with a scalar gain, a history and innovations | works (36.6 s / 5.7 µs) | works (2.9 s / 9.1 µs) |
 | Recurrence one-lag scan with a number as its history | works (2.4 s / 9.7 µs) | works (1.4 s / 9.3 µs) |
 | Convolution with a number as its history | works (9.1 s / 8.6 µs) | works (1.2 s / 7.6 µs) |
 | Recurrence with a value for each stratum as its history | works (50.1 s / 12.7 µs) | error: CompilationError |
@@ -195,6 +196,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence renewal with its gain as a parameter | reverse | cpu | 12 | works | 1.7e-14 | 1.7 | 12.7 | 7.0 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | forward | cpu | 12 | works | 4.4e-16 | 2.8 | 8.3 | 0.4 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | reverse | cpu | 12 | works | 7.8e-15 | 1.5 | 13.0 | 3.5 |  |  |
+| registry | Recurrence AR(1) with a scalar gain, a history and innovations | forward | cpu | 12 | works | 2.8e-16 | 36.6 | 5.7 | 0.1 |  |  |
+| registry | Recurrence AR(1) with a scalar gain, a history and innovations | reverse | cpu | 12 | works | 2.8e-16 | 2.9 | 9.1 | 1.7 |  |  |
 | registry | Recurrence one-lag scan with a number as its history | forward | cpu | 12 | works | 2.2e-16 | 2.4 | 9.7 | 0.5 |  |  |
 | registry | Recurrence one-lag scan with a number as its history | reverse | cpu | 12 | works | 7.8e-15 | 1.4 | 9.3 | 4.2 |  |  |
 | registry | Convolution with a number as its history | forward | cpu | 12 | works | 0.0e+00 | 9.1 | 8.6 | 0.6 |  |  |
