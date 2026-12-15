@@ -105,7 +105,7 @@ function loop_model(R, ε, N, inputs)
         vcat,
         [
             BVDHandRule.convolve_delay(collect(x), delay)'
-            for x in eachrow(infections)
+                for x in eachrow(infections)
         ]
     )
     return (; infections, reports)
