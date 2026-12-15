@@ -1097,30 +1097,29 @@ end
         @test CR.uses_adjoint(op, CR.Run())
         @test pullback_matches(op, recargs(ones(2, 4), nothing, ones(2, 2))...)
     end
-    # The constructor notes, once per message, the part that sends the
-    # operator there.
+    # The constructor records at debug level the part that sends the operator
+    # there.
     note(; kwargs...) = (empty!(CR._PLAIN_NOTED); Recurrence(g; kwargs...))
-    @test_logs (:info, r"Mapped has no pullback!") note(modifiers = (Mapped(halved),))
-    @test_logs Recurrence(g; modifiers = (Mapped(halved),))
-    # The note is once per message, so other number types log nothing more.
+    @test_logs (:debug, r"Mapped has no pullback!") min_level = Base.CoreLogging.Debug note(modifiers = (Mapped(halved),))
+    # A number type the rule takes records nothing.
     dual_halved = let c = ForwardDiff.Dual(0.5, 1.0)
         x -> c * x
     end
-    @test_logs Recurrence(g; modifiers = (Mapped(dual_halved),))
-    @test_logs (:info, r"PlainMix has no pullback!") note(coupling = PlainMix(K))
-    @test_logs (:info, r"PlainScale has no pullback!") note(
+    @test_logs min_level = Base.CoreLogging.Debug Recurrence(g; modifiers = (Mapped(dual_halved),))
+    @test_logs (:debug, r"PlainMix has no pullback!") min_level = Base.CoreLogging.Debug note(coupling = PlainMix(K))
+    @test_logs (:debug, r"PlainScale has no pullback!") min_level = Base.CoreLogging.Debug note(
         modifiers = (CR.Transform(clamp, 0.0, 9.0), PlainScale(0.9))
     )
-    @test_logs note(modifiers = (CR.Transform(clamp, 0.0, 9.0),))
-    @test_logs note(modifiers = (PoolDepletion([30.0, 40.0]),))
+    @test_logs min_level = Base.CoreLogging.Debug note(modifiers = (CR.Transform(clamp, 0.0, 9.0),))
+    @test_logs min_level = Base.CoreLogging.Debug note(modifiers = (PoolDepletion([30.0, 40.0]),))
     # A `Derived` map that holds floats is named as the cause.
     scaled = let c = 2.0
         x -> c * x
     end
-    @test_logs (:info, r"Transform has a Derived map that holds floats") note(
+    @test_logs (:debug, r"Transform has a Derived map that holds floats") min_level = Base.CoreLogging.Debug note(
         modifiers = (CR.Transform(+, Derived(scaled, 0.5)),)
     )
-    @test_logs (:info, r"Depletion has a Derived map that holds floats") note(
+    @test_logs (:debug, r"Depletion has a Derived map that holds floats") min_level = Base.CoreLogging.Debug note(
         modifiers = (CR.Depletion(Derived(scaled, 25.0)),)
     )
     # A depletion is named by its form when the form has no adjoint.
@@ -1237,7 +1236,7 @@ end
         @eval CR.init(::$M, θ, history) = 0
     end
     for m in (ScaleKw(; a = 0.5), Doubled(0.5))
-        op = @test_logs Recurrence(g; modifiers = (m,))
+        op = @test_logs min_level = Base.CoreLogging.Debug Recurrence(g; modifiers = (m,))
         @test CR._modifier_adjoint(m) === :pullback
         @test CR.uses_adjoint(op, CR.Run())
         @test val(op) == [Val{:rule}]
@@ -1295,7 +1294,7 @@ end
     # A form whose floats sit in a field that is not a parameter sends the
     # operator to plain AD.
     empty!(CR._PLAIN_NOTED)
-    op = @test_logs (:info, r"VecForm holds floats") Recurrence(
+    op = @test_logs (:debug, r"VecForm holds floats") min_level = Base.CoreLogging.Debug Recurrence(
         g; modifiers = (CR.Depletion(50.0, VecForm([0.7])),)
     )
     @test !CR.uses_adjoint(op, CR.Run())
@@ -1343,18 +1342,14 @@ end
     @test_throws MethodError CR._run_pullback!(grads, Thrice(), nothing)
 end
 
-@testitem "Adjoint: the plain-AD note logs at construction only" setup = [AdjointModifiers] begin
+@testitem "Adjoint: the plain-AD reason is a debug record at construction only" setup = [AdjointModifiers] begin
     using ComposableRecurrences
-    # A modifier without an adjoint: the constructor notes the plain path
-    # once per type, and calls log nothing.
+    # A modifier without an adjoint: the constructor records the plain path
+    # at debug level, and calls log nothing.
     empty!(CR._PLAIN_NOTED)
-    r = @test_logs (:info, r"Mapped") Recurrence([0.2, 0.3]; modifiers = (Mapped(halved),))
-    quartered = let c = 0.25
-        x -> c * x
-    end
-    @test_logs Recurrence([0.2, 0.3]; modifiers = (Mapped(quartered),))
-    @test_logs r(ones(4); history = ones(2))
-    @test_logs r(ones(4); history = ones(2), record = CR.Resume())
+    r = @test_logs (:debug, r"Mapped") min_level = Base.CoreLogging.Debug Recurrence([0.2, 0.3]; modifiers = (Mapped(halved),))
+    @test_logs min_level = Base.CoreLogging.Debug r(ones(4); history = ones(2))
+    @test_logs min_level = Base.CoreLogging.Debug r(ones(4); history = ones(2), record = CR.Resume())
 end
 
 @testitem "Adjoint: cotangent helpers" setup = [AdjointCheck] begin
@@ -1894,7 +1889,6 @@ end
 end
 
 @testitem "Adjoint: a call the gate stops names what stopped it" setup = [AdjointCheck] begin
-    using Logging: Logging
     using ComposableRecurrences, ForwardDiff, LinearAlgebra, SparseArrays
     struct Wrapped{T} <: AbstractVector{T}
         x::Vector{T}
@@ -1904,7 +1898,7 @@ end
     g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
     args = recargs(R, nothing, h)
     # Building it says nothing at the default level.
-    @test_logs min_level = Logging.Info Recurrence(Wrapped(g))
+    @test_logs min_level = Base.CoreLogging.Info Recurrence(Wrapped(g))
     r = Recurrence(Wrapped(g))
     @test CR._route_val(r, args...) === Val(:plain)
     @test CR._hooked(r, args...)

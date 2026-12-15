@@ -226,7 +226,7 @@ end
     @test !CR.uses_adjoint(halves, CR.Run())
     @test !CR.uses_adjoint(without, CR.Run())
     empty!(CR._PLAIN_NOTED)
-    @test_logs (:info, r"SparseMix has no pullback!") Recurrence(
+    @test_logs (:debug, r"SparseMix has no pullback!") min_level = Base.CoreLogging.Debug Recurrence(
         Pairwise(fill(0.2, 3, 3) => g, SparseMix(K) => g)
     )
     @test halves(ones(3, 4); history = ones(3, 2)) ≈
