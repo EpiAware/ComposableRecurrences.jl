@@ -878,7 +878,7 @@ function _scaled_public(Y, x, gain, add, start)
     out .= _tslice(gain, x, times) .* out .+ _tslice(add, x, times)
     return out
 end
-_tslice(g::Real, x, times) = g
+_tslice(g::Number, x, times) = g
 _tslice(::Nothing, x, times) = false
 _tslice(g::AbstractVector, ::AbstractVector, times) = view(g, times)
 _tslice(g::AbstractVector, ::AbstractMatrix, times) = transpose(view(g, times))
