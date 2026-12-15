@@ -276,7 +276,9 @@ _selected("primal") && let body = BenchmarkGroup(), T = 200, L = 20
         evals = 100, seconds = 1, gctrial = false
     )
     if isdefined(ComposableRecurrences, :_convolve_series!) &&
-            applicable(ComposableRecurrences._convolve_series!, y, c, X, 1, L, 1)
+            applicable(
+            ComposableRecurrences._convolve_series!, y, c, X, 1, L, 1
+        )
         body["package"] = @benchmarkable(
             ComposableRecurrences._convolve_series!($y, $c, $X, 1, $L, 1),
             evals = 100, seconds = 1, gctrial = false

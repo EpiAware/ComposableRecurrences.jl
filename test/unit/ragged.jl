@@ -40,11 +40,15 @@ end
         hist = I isa CR.Primary ? nothing : h
         ragged = Convolution(TimeVarying(KS, I))
         dense = Convolution(TimeVarying(pad(KS), I))
-        @test ragged(X; history = hist, start, stop) ≈ dense(X; history = hist, start, stop)
+        @test ragged(X; history = hist, start, stop) ≈ dense(
+            X; history = hist, start, stop
+        )
         @test ragged(X[1, :]; start, stop) ≈ dense(X[1, :]; start, stop)
     end
     # More columns than the call reads, and every column empty.
-    @test Convolution(TimeVarying([KS; KS]))(X) ≈ Convolution(TimeVarying(pad(KS)))(X)
+    @test Convolution(TimeVarying([KS; KS]))(X) ≈ Convolution(
+        TimeVarying(pad(KS))
+    )(X)
     @test Convolution(TimeVarying([Float64[] for _ in 1:T]))(X) == zeros(2, T)
 end
 
@@ -59,19 +63,25 @@ end
     # Secondary, seeded before time 1: step `t` is absolute time `t`.
     sec = Recurrence(TimeVarying(KS))
     @test sec(R; history = h) ≈
-        naive_recurrence(own((t, i) -> at(KS, i, t)), h, T; gain = (a, t) -> R[a, t])
+        naive_recurrence(
+        own((t, i) -> at(KS, i, t)), h, T; gain = (a, t) -> R[a, t]
+    )
     # Primary, seeded at times 1 to L: step `t` is absolute time `L + t`, and
     # lag `i` reads the column of the value's own time.
     prim = Recurrence(TimeVarying(KS, CR.Primary()))
     @test prim(R; history = h, start = L + 1) ≈ naive_recurrence(
-        own((t, i) -> at(KS, i, L + t - i)), h, T - L; gain = (a, t) -> R[a, L + t]
+        own((t, i) -> at(KS, i, L + t - i)), h, T - L; gain = (a, t) -> R[
+            a, L + t,
+        ]
     )
     for ix in (CR.Secondary(), CR.Primary()), C in ([0.9 0.1; 0.2 0.8], 0.8I)
         seed = (; history = h, start = ix isa CR.Primary ? L + 1 : 1)
         ragged = Recurrence(TimeVarying(KS, ix); coupling = C)
         dense = Recurrence(TimeVarying(pad(KS), ix); coupling = C)
         @test ragged(R; seed...) ≈ dense(R; seed...)
-        C isa UniformScaling && @test ragged(R[1, :]; history = h[1, :], seed.start) ≈
+        C isa UniformScaling && @test ragged(
+            R[1, :]; history = h[1, :], seed.start
+        ) ≈
             dense(R[1, :]; history = h[1, :], seed.start)
         # A resumed call carries on through the same columns.
         y1, st = ragged(R; seed..., stop = 7, record = CR.Resume())
@@ -94,7 +104,9 @@ end
         @test ReferenceAD.gradient(v -> conv(cols(v)), v) ≈
             ReferenceAD.gradient(v -> conv(pad(cols(v))), v)
         start = I isa CR.Primary ? L + 1 : 1
-        rec(K) = sum(Recurrence(TimeVarying(K, I))(R; history = H[:, 1:L], start))
+        rec(K) = sum(
+            Recurrence(TimeVarying(K, I))(R; history = H[:, 1:L], start)
+        )
         @test ReferenceAD.gradient(v -> rec(cols(v)), v) ≈
             ReferenceAD.gradient(v -> rec(pad(cols(v))), v)
     end
@@ -129,7 +141,9 @@ end
     @test st.x isa CR._Ragged
     @test eltype(st.x.values) == Float64
     @test st.x.values == [1.0, 2.0, 0.5] && st.x.offsets == [0, 2, 3]
-    @test Convolution(st)([1.0, 1.0]) ≈ Convolution(TimeVarying([[1.0, 2.0], [0.5]]))([1.0, 1.0])
+    @test Convolution(st)([1.0, 1.0]) ≈ Convolution(
+        TimeVarying([[1.0, 2.0], [0.5]])
+    )([1.0, 1.0])
     # The stacked form holds the same columns.
     flat = CR._Ragged(KS)
     @test flat.values == v && flat.offsets == o
@@ -148,11 +162,15 @@ end
     @test Convolution(TimeVarying(flat, CR.Primary()))(X) ≈ Convolution(tv)(X)
     @test Recurrence(TimeVarying(flat))(X; history = X[:, 1:6]) ≈
         Recurrence(TimeVarying(KS))(X; history = X[:, 1:6])
-    @test ConstructionBase.constructorof(typeof(flat))(2 .* flat.values, flat.offsets).values ==
+    @test ConstructionBase.constructorof(typeof(flat))(
+        2 .* flat.values, flat.offsets
+    ).values ==
         2 .* flat.values
     @test Convolution(TimeVarying([[1, 1], [2]]))([1.0, 1.0]) ≈ [1.0, 2.0]
     @test @inferred(Convolution(TimeVarying(KS))(X)) isa Matrix{Float64}
-    @test @inferred(Recurrence(TimeVarying(KS))(X; history = X[:, 1:6])) isa Matrix{Float64}
+    @test @inferred(
+        Recurrence(TimeVarying(KS))(X; history = X[:, 1:6])
+    ) isa Matrix{Float64}
 
     # Offsets must rise from 0 to the number of values.
     for offsets in ([1, 3], [0, 2], [0, 3, 2, 3], Int[])
@@ -161,13 +179,19 @@ end
     @test_throws "values (3), got" CR._Ragged([1.0, 2.0, 3.0], [0, 2])
     # The columns must cover the call.
     @test_throws DimensionMismatch Convolution(TimeVarying(KS))(hcat(X, X))
-    @test_throws "kernel covers 10 times" Recurrence(TimeVarying(KS))(1.0; history = [1.0], stop = 11)
+    @test_throws "kernel covers 10 times" Recurrence(TimeVarying(KS))(
+        1.0; history = [1.0], stop = 11
+    )
     # A Primary() kernel has no column before time 1.
     @test_throws ArgumentError Convolution(tv)(X; history = X)
     @test_throws ArgumentError Recurrence(tv)(1.0; history = [1.0], stop = 3)
     # Kernel slots only, and shared by every stratum.
-    @test_throws "10 kernel columns of up to 6 entries" PerStratum(TimeVarying(KS))
-    @test_throws "10 kernel columns of up to 6 entries" PerStratum(TimeVarying(flat))
+    @test_throws "10 kernel columns of up to 6 entries" PerStratum(
+        TimeVarying(KS)
+    )
+    @test_throws "10 kernel columns of up to 6 entries" PerStratum(
+        TimeVarying(flat)
+    )
     @test_throws ArgumentError Pairwise(TimeVarying(KS))
     @test_throws ArgumentError CR.Transform(+, TimeVarying(KS))
     @test_throws ArgumentError Recurrence([0.5]; coupling = TimeVarying(KS))

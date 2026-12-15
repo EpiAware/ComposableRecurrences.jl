@@ -86,7 +86,9 @@ end
 
     grad_tri(x, w) = Enzyme.gradient(Enzyme.Reverse, tri_loss, x, w)
     t_compile = @elapsed begin
-        c_grad = Reactant.@compile raise = true raise_first = true grad_tri(Xr, wr)
+        c_grad = Reactant.@compile raise = true raise_first = true grad_tri(
+            Xr, wr
+        )
     end
     @test t_compile < 60.0
     gx, gw = c_grad(Xr, wr)
@@ -104,7 +106,8 @@ end
     tbl_f(K) = sum(CR.contributions(K; stop = 5))
     @test (Reactant.@compile tbl_f(Kr))(Kr) ≈ tbl_f(K0)
 
-    # window_sums, pressure, transpose, kernel_weights, Trace, State, growth_gain
+    # window_sums, pressure, transpose, kernel_weights, Trace, State,
+    # growth_gain
     ws_f(x) = sum(CR.window_sums(x, [25, 50, 75, 100]))
     @test (Reactant.@compile ws_f(Xr))(Xr) ≈ ws_f(X0)
 
@@ -280,7 +283,9 @@ end
     end
     @test err isa ArgumentError
     @test occursin("using CUDA", sprint(showerror, err))
-    @test EXT._require_cuda(Base.get_extension(Reactant, :ReactantCUDAExt)) === nothing
+    @test EXT._require_cuda(
+        Base.get_extension(Reactant, :ReactantCUDAExt)
+    ) === nothing
 end
 
 # Strata that read one another, through a dense coupling and a depletion,
@@ -294,7 +299,9 @@ end
         h = [1.0 + k / S + 0.1 * i for k in 1:S, i in 1:4]
         K = [i == j ? 0.8 : 0.2 / S for i in 1:S, j in 1:S]
         d = ComposableRecurrences.Depletion(PerStratum(fill(1.0e3, S)))
-        f(g) = sum(Recurrence(g; coupling = K, modifiers = (d,))(R; history = h))
+        f(g) = sum(
+            Recurrence(g; coupling = K, modifiers = (d,))(R; history = h)
+        )
         g = Reactant.to_rarray([0.4, 0.3, 0.2, 0.1])
         grad(g) = Enzyme.gradient(Enzyme.Reverse, f, g)
         m = if reverse

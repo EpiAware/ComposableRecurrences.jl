@@ -37,13 +37,17 @@ function _host((Y, st)::Tuple{<:AbstractArray, <:CR.State})
     )
 end
 function _host(y::Tuple)
-    return vcat(vec(Array(first(y))), map(T -> vec(Array(T)), y[2].modifiers)...)
+    return vcat(
+        vec(Array(first(y))), map(T -> vec(Array(T)), y[2].modifiers)...
+    )
 end
 # A traced or state-returning run's operator wraps the recurrence.
 _on_device(A, op) = adapt(A, op)
 _on_device(A, w::CR._WithTrace) = CR._WithTrace(adapt(A, w.op))
 _on_device(A, w::CR._WithState) = CR._WithState(adapt(A, w.r), w.own)
-_on_device(A, c::CR._Contributions) = CR._Contributions(adapt(A, c.c), c.indexing)
+_on_device(A, c::CR._Contributions) = CR._Contributions(
+    adapt(A, c.c), c.indexing
+)
 _cotangent_of(y::AbstractArray, move) = move(_cotangent_like(Array(y)))
 function _cotangent_of((Y, st)::Tuple{<:AbstractArray, <:CR.State}, move)
     s̄ = (;
@@ -252,7 +256,9 @@ function _rule_cases(S)
         "Recurrence, per-stratum time-varying kernel" =>
             rec(Recurrence(TimeVarying(PerStratum(GS)))),
         "Recurrence, ragged kernel by output" =>
-            rec(Recurrence(TimeVarying(by_output, CR.Primary())); start = L + 1),
+            rec(
+            Recurrence(TimeVarying(by_output, CR.Primary())); start = L + 1
+        ),
         "Recurrence, pairwise kernel" => rec(Recurrence(Pairwise(PP))),
         "Recurrence, pairwise kernel over time" =>
             rec(Recurrence(TimeVarying(Pairwise(PT)))),
@@ -301,7 +307,9 @@ function _rule_cases(S)
             (x, gain, fill(1.0, S, 2), 1, nothing),
         ),
         "contributions, Primary reporting triangle" => (
-            CR._Contributions(Convolution(TimeVarying(G, CR.Primary())), CR.Primary()),
+            CR._Contributions(
+                Convolution(TimeVarying(G, CR.Primary())), CR.Primary()
+            ),
             (x, gain, nothing, 1, T),
         ),
         "contributions, change-point kernel" => (
@@ -315,7 +323,9 @@ function _rule_cases(S)
             CR._WithState(Recurrence(pmf; modifiers = pools)),
             (
                 CR._run_args(
-                    Recurrence(pmf; modifiers = pools), x, h, nothing, nothing, 1
+                    Recurrence(
+                        pmf; modifiers = pools
+                    ), x, h, nothing, nothing, 1
                 )..., nothing,
             ),
         ),

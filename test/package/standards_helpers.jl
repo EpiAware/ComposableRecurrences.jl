@@ -154,7 +154,9 @@ end
 
 src_files() = sort!(
     [
-        joinpath(dir, f) for (dir, _, fs) in walkdir(joinpath(STANDARDS_ROOT, "src"))
+        joinpath(dir, f) for (dir, _, fs) in walkdir(
+                joinpath(STANDARDS_ROOT, "src")
+            )
             for f in fs if endswith(f, ".jl")
     ]
 )

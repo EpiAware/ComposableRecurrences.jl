@@ -174,7 +174,9 @@ end
         s.name == "Recurrence two draws on one pool with a flow between" &&
         ADFixtures._coverage() && VERSION >= v"1.13"
     # A job split by `AD_SHARD` runs its part of the scenarios.
-    picked = ADFixtures.take_slice(losses()[1:stride:end], ADFixtures.ad_shard())
+    picked = ADFixtures.take_slice(
+        losses()[1:stride:end], ADFixtures.ad_shard()
+    )
     @testset "$name: $(s.name)" for name in backends, s in picked
 
         backend = named(name)

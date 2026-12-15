@@ -29,7 +29,9 @@ end
     JLArrays.allowscalar(false)
 
     const SLICES = 2
-    const NAMES = get(ENV, "CR_REGISTRY", "") == "full" ? nothing : Registry.COVER
+    const NAMES = get(
+            ENV, "CR_REGISTRY", ""
+        ) == "full" ? nothing : Registry.COVER
     const CSR = ToDevice(JLArray, JLSparseMatrixCSR)
     const CSC = ToDevice(JLArray, JLSparseMatrixCSC)
 
@@ -62,8 +64,12 @@ end
     @test Registry.COVER ⊆ setdiff(scenarios, Registry.UNREACHED)
     @test allunique(Registry.COVER)
     # A call says which kinds of piece it exercises.
-    c = only(Registry.calls(; names = ["Recurrence strata, coupling and depletion"]))
-    @test ["Depletion", "Floor", "PerStratum", "Recurrence"] ⊆ Registry.pieces(c.op)
+    c = only(
+        Registry.calls(; names = ["Recurrence strata, coupling and depletion"])
+    )
+    @test ["Depletion", "Floor", "PerStratum", "Recurrence"] ⊆ Registry.pieces(
+        c.op
+    )
 end
 
 @testitem "Registry (slice 1 of 2): the rule against ForwardDiff, a resumed run, and JLArrays against the host" setup = [Registry, RegistryChecks] begin
@@ -79,7 +85,8 @@ end
 @testitem "Registry on JLArrays: a sparse matrix moved in CSC form" setup = [Registry, RegistryChecks] begin
     using SparseArrays: SparseMatrixCSC
     names = [
-        "Recurrence sparse coupling", "Recurrence trace through a sparse coupling",
+        "Recurrence sparse coupling",
+        "Recurrence trace through a sparse coupling",
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
     ]

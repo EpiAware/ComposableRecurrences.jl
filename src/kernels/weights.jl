@@ -430,7 +430,9 @@ function _dense_mirror_of(x̄, x::Survival, last)
 end
 function _dense_mirror_of(x̄, x::LagMap, last)
     x̄ === nothing && return nothing
-    return (; x = _dense_mirror_of(cotangent(x̄, :x), x.x, _inner_span(x, last)))
+    return (
+        ; x = _dense_mirror_of(cotangent(x̄, :x), x.x, _inner_span(x, last)),
+    )
 end
 function _dense_mirror_of(x̄, x::Derived, last)
     x̄ === nothing && return nothing
@@ -442,7 +444,9 @@ end
 function _dense_mirror_of(x̄, x::_TVPiecewise, last)
     _values_cotangent(x̄) === nothing && return nothing
     V = _array(x.x)
-    D = fill!(similar(V, size(V)[1:(end - 1)]..., max(last, 1)), zero(eltype(V)))
+    D = fill!(
+        similar(V, size(V)[1:(end - 1)]..., max(last, 1)), zero(eltype(V))
+    )
     return x.x.x isa PerStratum ? (; x = (; x = D)) : (; x = D)
 end
 
@@ -873,7 +877,9 @@ function _block!(x::LagMap, sc, τ0, nb, o, last)
     end
     return nothing
 end
-Base.@propagate_inbounds function _value(x::LagMap, sc::_LagScratch, k, i, τ, l, b)
+Base.@propagate_inbounds function _value(
+        x::LagMap, sc::_LagScratch, k, i, τ, l, b
+    )
     return sc.W[b, i, _row(sc, k)]
 end
 _add_value!(::Nothing, x::LagMap, sc::_LagScratch, v, k, i, τ, l, b) = nothing

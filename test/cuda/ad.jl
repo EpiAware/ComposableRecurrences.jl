@@ -94,7 +94,9 @@ function cases(A, sp)
         ),
         "Recurrence, Resume() state" => (
             θ -> begin
-                r = Recurrence(θ; modifiers = (CR.Depletion(200.0, CR.Hazard()),))
+                r = Recurrence(
+                    θ; modifiers = (CR.Depletion(200.0, CR.Hazard()),)
+                )
                 res = r(R; history = h, stop = 20, record = CR.Resume())
                 loss(hcat(res.y, r(R; state = res.state)))
             end, pmf,

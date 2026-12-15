@@ -160,16 +160,28 @@
         cases = [
             (
                 "renewal, one series, Float32",
-                Recurrence(Float32.(g)), rec(Float32.(R[1, :]), nothing, Float32.(h[1, :])),
+                Recurrence(Float32.(g)), rec(
+                    Float32.(R[1, :]), nothing, Float32.(h[1, :])
+                ),
                 f32,
             ),
             (
                 "strata, mixed eltypes, Float32 history",
-                Recurrence(Float32.(g); coupling = K), rec(R, nothing, Float32.(h)),
+                Recurrence(Float32.(g); coupling = K), rec(
+                    R, nothing, Float32.(h)
+                ),
                 f32,
             ),
-            ("sparse coupling with an add input", Recurrence(g; coupling = Ks), rec(R, copy(R), h)),
-            ("scalar gain and λ I", Recurrence(g; coupling = 0.7I), rec(0.9, R, h)),
+            (
+                "sparse coupling with an add input",
+                Recurrence(g; coupling = Ks),
+                rec(R, copy(R), h),
+            ),
+            (
+                "scalar gain and λ I",
+                Recurrence(g; coupling = 0.7I),
+                rec(0.9, R, h),
+            ),
             (
                 "time-varying kernel and coupling from a later start",
                 Recurrence(
@@ -185,7 +197,11 @@
             ),
             (
                 "Primary pairwise kernel, short seed",
-                Recurrence(TimeVarying(Pairwise(rand(rng, S, S, L, T) ./ 3), CR.Primary())),
+                Recurrence(
+                    TimeVarying(
+                        Pairwise(rand(rng, S, S, L, T) ./ 3), CR.Primary()
+                    )
+                ),
                 rec(R, nothing, h[:, 1:2]; start = 3),
             ),
             (
@@ -193,7 +209,9 @@
                 Recurrence(
                     Pairwise(
                         0.7I => PerStratum(rand(rng, S, 2) ./ 2),
-                        Diagonal(rand(rng, S)) => Pairwise(rand(rng, S, S, L) ./ 3),
+                        Diagonal(rand(rng, S)) => Pairwise(
+                            rand(rng, S, S, L) ./ 3
+                        ),
                         TimeVarying(rand(rng, S, S, T) ./ 2) =>
                             TimeVarying(rand(rng, L, T), CR.Primary())
                     ); modifiers = (Hazard(60.0),)
@@ -209,18 +227,26 @@
                 "user modifiers",
                 Recurrence(
                     g; coupling = K,
-                    modifiers = (PoolDepletion([30.0, 40.0, 50.0]), Hazard(60.0))
+                    modifiers = (
+                        PoolDepletion([30.0, 40.0, 50.0]), Hazard(60.0),
+                    )
                 ),
                 rec(R, nothing, h),
             ),
             (
                 "with state, user modifier",
-                CR._WithState(Recurrence(g; coupling = K, modifiers = (Hazard(60.0),))),
+                CR._WithState(
+                    Recurrence(g; coupling = K, modifiers = (Hazard(60.0),))
+                ),
                 rec(R, nothing, h),
             ),
             (
                 "Transform, scalar parameters",
-                Recurrence([1.0]; modifiers = (CR.Transform(nb_pgf, (; r = 0.5, p = 0.4)),)),
+                Recurrence(
+                    [1.0]; modifiers = (
+                        CR.Transform(nb_pgf, (; r = 0.5, p = 0.4)),
+                    )
+                ),
                 rec(true, nothing, [0.1]; stop = T),
             ),
             (
@@ -253,12 +279,16 @@
             ),
             (
                 "delay with gain and add",
-                Convolution(rand(rng, 4)), (R, rand(rng, T), rand(rng, S, T), h, 2, nothing),
+                Convolution(rand(rng, 4)), (
+                    R, rand(rng, T), rand(rng, S, T), h, 2, nothing,
+                ),
             ),
             (
                 "lag contributions, ragged",
                 CR._Contributions(
-                    Convolution(TimeVarying([rand(rng, mod(τ, 4)) for τ in 1:T])),
+                    Convolution(
+                        TimeVarying([rand(rng, mod(τ, 4)) for τ in 1:T])
+                    ),
                     CR.Secondary()
                 ),
                 (R[1, :], rand(rng, T), h[1, :], 2, nothing),
@@ -271,7 +301,9 @@
             ),
             (
                 "delay with part of the history in reach",
-                Convolution(rand(rng, 3)), (R[1, :], true, nothing, h[1, :], 2, nothing),
+                Convolution(rand(rng, 3)), (
+                    R[1, :], true, nothing, h[1, :], 2, nothing,
+                ),
             ),
             (
                 "time-varying delay indexed by input from a late start",
@@ -299,12 +331,18 @@
                 ("AR(2)", Recurrence([0.5, -0.2]), rec(true, ϵ, [0.1, 0.2])),
                 (
                     "time-varying AR",
-                    Recurrence(TimeVarying(0.3 .* rand(rng, 2, T))), rec(true, ϵ, [0.1, 0.2]),
+                    Recurrence(TimeVarying(0.3 .* rand(rng, 2, T))), rec(
+                        true, ϵ, [0.1, 0.2]
+                    ),
                 ),
                 (
                     "seeded renewal",
                     Recurrence(
-                        g; modifiers = (CR.Depletion(60.0; pools = (S = pool(60.0, h[1, :]),)),)
+                        g; modifiers = (
+                            CR.Depletion(
+                                60.0; pools = (S = pool(60.0, h[1, :]),)
+                            ),
+                        )
                     ),
                     rec(R[1, :], nothing, h[1, :]),
                 ),
@@ -314,7 +352,9 @@
                         g; modifiers = (
                             ADFixtures._leaky(CR.Redistribute(K, 0.4).M),
                             CR.Depletion(
-                                PerStratum(fill(80.0, S)); pools = (S = pool(80.0, h),)
+                                PerStratum(fill(80.0, S)); pools = (
+                                    S = pool(80.0, h),
+                                )
                             ),
                         )
                     ),
@@ -327,7 +367,9 @@
                         modifiers = (
                             CR.Depletion(PerStratum(fill(80.0, S))),
                             CR.Transform(
-                                +, TimeVarying(PerStratum(0.2 .* rand(rng, S, T)))
+                                +, TimeVarying(
+                                    PerStratum(0.2 .* rand(rng, S, T))
+                                )
                             ),
                         )
                     ),
@@ -351,7 +393,9 @@
                             CR.Depletion(
                                 PerStratum(fill(80.0, S)), CR.Hazard(),
                                 CR.Flow(
-                                    :S => 0, TimeVarying(PerStratum(0.5 .+ rand(rng, S, T)));
+                                    :S => 0, TimeVarying(
+                                        PerStratum(0.5 .+ rand(rng, S, T))
+                                    );
                                     form = CR.Truncate()
                                 )
                             ),
@@ -367,10 +411,14 @@
                             CR.Depletion(
                                 PerStratum(fill(80.0, S)),
                                 CR.Hazard(;
-                                    weights = (S = 1, V = PerStratum([0.2, 0.3, 0.4]))
+                                    weights = (
+                                        S = 1, V = PerStratum([0.2, 0.3, 0.4]),
+                                    )
                                 ),
                                 CR.Flow(
-                                    1 => 2, TimeVarying(PerStratum(0.5 .+ rand(rng, S, T)));
+                                    1 => 2, TimeVarying(
+                                        PerStratum(0.5 .+ rand(rng, S, T))
+                                    );
                                     form = CR.Truncate()
                                 ); pools = (S = pool(80.0, h), V = 1.0)
                             ),
@@ -410,7 +458,9 @@
     # `name`. A registry scenario marked broken there runs in a testset that
     # only records whether every check passed, as one `@test_broken`, which
     # reports an unexpected pass once it is fixed.
-    function scenario_testset(check, name, label; broken = _marked_broken(name, label))
+    function scenario_testset(
+            check, name, label; broken = _marked_broken(name, label)
+        )
         if broken
             probe = @testset Probe "$label" begin
                 check()
@@ -506,7 +556,9 @@ end
     struct DecayNoPB{T} <: CR.AbstractOperator
         ρ::T
     end
-    CR.forward(op::DecayNoPB, ::CR.Run, y0, x) = CR.forward(Decay(op.ρ), CR.Run(), y0, x)
+    CR.forward(op::DecayNoPB, ::CR.Run, y0, x) = CR.forward(
+        Decay(op.ρ), CR.Run(), y0, x
+    )
 
     # v′ = v / (1 + v / K), vector-level.
     struct Saturate{V}
@@ -581,26 +633,43 @@ end
         x = rand(rng, T)
         rec(r) = sum(W .* r(R; history = h))
         return [
-            ("operator", true, θ -> sum(UserPkg.Decay(θ[1])(θ[2], θ[3:end])), [0.7; 1.0; x]),
+            (
+                "operator",
+                true,
+                θ -> sum(UserPkg.Decay(θ[1])(θ[2], θ[3:end])),
+                [0.7; 1.0; x],
+            ),
             (
                 "operator, no pullback", false,
-                θ -> sum(UserPkg.DecayNoPB(θ[1])(θ[2], θ[3:end])), [0.7; 1.0; x],
+                θ -> sum(UserPkg.DecayNoPB(θ[1])(θ[2], θ[3:end])), [
+                    0.7; 1.0; x
+                ],
             ),
             (
                 "modifier", true,
-                θ -> rec(Recurrence(g; coupling = K0, modifiers = (UserPkg.Saturate(θ),))),
+                θ -> rec(
+                    Recurrence(
+                        g; coupling = K0, modifiers = (UserPkg.Saturate(θ),)
+                    )
+                ),
                 5 .+ rand(rng, S),
             ),
             (
                 "modifier, no pullback", false,
-                θ -> rec(Recurrence(g; coupling = K0, modifiers = (UserPkg.SaturateNoPB(θ),))),
+                θ -> rec(
+                    Recurrence(
+                        g; coupling = K0, modifiers = (UserPkg.SaturateNoPB(θ),)
+                    )
+                ),
                 5 .+ rand(rng, S),
             ),
             (
                 "coupling", true,
                 θ -> rec(
                     Recurrence(
-                        g; coupling = UserPkg.Mix(reshape(θ[1:9], 3, 3), θ[10:12])
+                        g; coupling = UserPkg.Mix(
+                            reshape(θ[1:9], 3, 3), θ[10:12]
+                        )
                     )
                 ),
                 [vec(K0); 1 .+ rand(rng, S)],
@@ -609,7 +678,9 @@ end
                 "coupling, no pullback", false,
                 θ -> rec(
                     Recurrence(
-                        g; coupling = UserPkg.MixNoPB(reshape(θ[1:9], 3, 3), θ[10:12])
+                        g; coupling = UserPkg.MixNoPB(
+                            reshape(θ[1:9], 3, 3), θ[10:12]
+                        )
                     )
                 ),
                 [vec(K0); 1 .+ rand(rng, S)],
@@ -695,7 +766,9 @@ end
     using DifferentiationInterface: gradient
     import Mooncake, Enzyme, ForwardDiff
     using ComposableRecurrences: NoAdjoint
-    mooncake = job_backends(:mooncake_reverse => AutoMooncake(; config = nothing))
+    mooncake = job_backends(
+        :mooncake_reverse => AutoMooncake(; config = nothing)
+    )
     backends = (
         mooncake...,
         job_backends(
@@ -707,14 +780,24 @@ end
     )
     rng = Xoshiro(3)
     g, h, W = rand(rng, 3) ./ 2, 1 .+ rand(rng, 3), randn(rng, 8)
-    renewal(θ) = sum(W .* Recurrence(g; modifiers = (Hazard(θ[1]),))(θ[2:end]; history = h))
-    renewal_na(θ) = sum(W .* NoAdjoint(Recurrence(g; modifiers = (Hazard(θ[1]),)))(θ[2:end]; history = h))
+    renewal(θ) = sum(
+        W .* Recurrence(g; modifiers = (Hazard(θ[1]),))(θ[2:end]; history = h)
+    )
+    renewal_na(θ) = sum(
+        W .* NoAdjoint(Recurrence(g; modifiers = (Hazard(θ[1]),)))(
+            θ[2:end]; history = h
+        )
+    )
     # Two groups of strata, one of them not contiguous, with totals over
     # time: the totals and the gains get cotangents.
     W2, h2 = randn(rng, 3, 4), 1 .+ rand(rng, 3, 3)
-    split(θ) = CR.Allocate([[1, 3], [2]], TimeVarying(PerStratum(reshape(θ[1:8], 2, 4))))
+    split(θ) = CR.Allocate(
+        [[1, 3], [2]], TimeVarying(PerStratum(reshape(θ[1:8], 2, 4)))
+    )
     allocate(θ) = sum(
-        W2 .* Recurrence(g; modifiers = (split(θ),))(reshape(θ[9:end], 3, 4); history = h2)
+        W2 .* Recurrence(g; modifiers = (split(θ),))(
+            reshape(θ[9:end], 3, 4); history = h2
+        )
     )
     allocate_na(θ) = sum(
         W2 .* NoAdjoint(Recurrence(g; modifiers = (split(θ),)))(
@@ -920,15 +1003,21 @@ end
         (θ -> CR.Depletion(100 * θ, Linear()), true, true),
         (θ -> CR.Depletion(100.0, LinearRate(θ, 1.1)), true, true),
         (
-            θ -> CR.Depletion(100.0, Linear(), CR.Flow(:S => 0, θ; form = CR.Truncate())),
+            θ -> CR.Depletion(
+                100.0, Linear(), CR.Flow(:S => 0, θ; form = CR.Truncate())
+            ),
             true, true,
         ),
         (θ -> CR.Depletion(100.0, DoubledRate(θ)), true, true),
     )
     # Where the rule does not fire the operator already takes plain AD, so
     # its `NoAdjoint` would repeat that call.
-    for (m, adj, fires) in cases, w in (fires ? (identity, NoAdjoint) : (identity,))
-        @test CR.uses_adjoint(Recurrence([0.3]; modifiers = (m(0.8),)), CR.Run()) == adj
+    for (m, adj, fires) in cases, w in (
+                fires ? (identity, NoAdjoint) : (identity,)
+            )
+        @test CR.uses_adjoint(
+            Recurrence([0.3]; modifiers = (m(0.8),)), CR.Run()
+        ) == adj
         f(θ) = run(w, m(θ[1]), θ[2])
         θ = [0.8, 1.1]
         # Central differences: a field typed `Float64` cannot hold the
@@ -986,7 +1075,13 @@ end
     args = (1 .+ rand(S, T), nothing, 1 .+ rand(S, L), nothing, 1, nothing)
     cases = (
         (UserPkg.Decay(0.7), (1.0, rand(T))),
-        (Recurrence(rand(L); coupling = K0, modifiers = (UserPkg.Saturate(5 .+ rand(S)),)), args),
+        (
+            Recurrence(
+                rand(L); coupling = K0,
+                modifiers = (UserPkg.Saturate(5 .+ rand(S)),)
+            ),
+            args,
+        ),
         (Recurrence(rand(L); coupling = UserPkg.Mix(K0, 1 .+ rand(S))), args),
     )
     for (op, xs) in cases,
@@ -1087,7 +1182,9 @@ end
     @testset "joined, op $j" for (j, op) in enumerate(ops[1:2])
         K, h, R = first(patterns), ones(3, 2), fill(0.9, 3, 10)
         fp = r -> sum(abs2, hcat(h, NoAdjoint(r)(R; history = h)))
-        ref = ForwardDiff.gradient(nz -> fp(op(sparse_of(K, nz))), copy(K.nzval))
+        ref = ForwardDiff.gradient(
+            nz -> fp(op(sparse_of(K, nz))), copy(K.nzval)
+        )
         dr = Enzyme.gradient(mode, Enzyme.Const(fp), op(K))[1]
         dK = j == 1 ? dr.coupling : last(dr.kernel.couplings)
         @test dK.nzval ≈ ref
@@ -1101,13 +1198,17 @@ end
         function (θ)
             R, h = reshape(θ[1:120], 3, 40), reshape(θ[121:126], 3, 2)
             r = NoAdjoint(Recurrence(Pairwise(dense8..., K => [0.3, 0.2])))
-            y1, s = r(R[:, 1:20]; history = h, record = ComposableRecurrences.Resume())
+            y1, s = r(
+                R[:, 1:20]; history = h, record = ComposableRecurrences.Resume()
+            )
             y2 = r(R; state = s)
             return sum(abs2, y1) + sum(abs2, y2)
         end
     end
     θ = [vec(0.5 .+ 0.01 .* (1:120)); ones(6)]
-    @test Enzyme.gradient(mode, Enzyme.Const(fs), θ)[1] ≈ ForwardDiff.gradient(fs, θ)
+    @test Enzyme.gradient(mode, Enzyme.Const(fs), θ)[1] ≈ ForwardDiff.gradient(
+        fs, θ
+    )
 end
 
 @testitem "Enzyme: a sparse route coupling's rule against a ForwardDiff Jacobian" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
@@ -1117,7 +1218,9 @@ end
     using Enzyme: Const, Duplicated
     CR = ComposableRecurrences
     # A stored zero and an empty row, so every entry's place is checked.
-    K = sparse([1, 3, 1, 2, 3], [1, 1, 2, 3, 3], [0.5, 0.2, 0.0, 0.7, 0.4], 3, 3)
+    K = sparse(
+        [1, 3, 1, 2, 3], [1, 1, 2, 3, 3], [0.5, 0.2, 0.0, 0.7, 0.4], 3, 3
+    )
     n = nnz(K)
     z, w̄0 = [0.3, -1.2, 2.0], [1.0, -0.5, 0.25]
     Kof(nz) = SparseMatrixCSC(3, 3, K.colptr, K.rowval, nz)
@@ -1209,7 +1312,9 @@ end
         end
         # Fixed scalar fields with only the input active.
         g(Rx) = sum(W .* op(0.5)(Rx; history = h))
-        @test Enzyme.gradient(mode, Enzyme.Const(g), R)[1] ≈ ForwardDiff.gradient(g, R)
+        @test Enzyme.gradient(
+            mode, Enzyme.Const(g), R
+        )[1] ≈ ForwardDiff.gradient(g, R)
     end
 end
 
@@ -1226,7 +1331,13 @@ end
     h = ones(3, 4)
     R = exp.(0.3 .+ [0.1 * sin(a + t) for a in 1:3, t in 1:12])
     g = exp.(-0.4 .* (1:4)) ./ sum(exp.(-0.4 .* (1:4)))
-    f(θ) = sum(W .* log.(wrap(Recurrence(g; modifiers = (CR.Depletion(θ[1]),)))(R; history = h)))
+    f(θ) = sum(
+        W .* log.(
+            wrap(Recurrence(g; modifiers = (CR.Depletion(θ[1]),)))(
+                R; history = h
+            )
+        )
+    )
     mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
     ḡ = Enzyme.gradient(mode, Enzyme.Const(f), [80.0])[1]
     ref = ForwardDiff.gradient(f, [80.0])
@@ -1235,7 +1346,10 @@ end
 
 @testitem "A protected pool in Float32 keeps Float32 gradients" tags = [:ad, :forwarddiff, :mooncake, :mooncake_reverse, :mooncake_forward, :enzyme, :enzyme_reverse, :enzyme_forward] setup = [JobBackends] begin
     using ADFixtures
-    using ADTypes: AutoForwardDiff, AutoMooncake, AutoMooncakeForward, AutoEnzyme
+    using ADTypes: AutoForwardDiff,
+        AutoMooncake,
+        AutoMooncakeForward,
+        AutoEnzyme
     using DifferentiationInterface: value_and_gradient
     import Enzyme, ForwardDiff, Mooncake
     # The registry's scenario and twin, whose gradients the registry items
@@ -1404,7 +1518,9 @@ end
         Mθ = SparseMatrixCSC(3, 3, M.colptr, M.rowval, θ)
         r = Recurrence(
             [0.3, 0.2]; coupling = [0.5 0.1 0.0; 0.0 0.6 0.1; 0.1 0.0 0.5],
-            modifiers = (CR.Redistribute(Mθ), CR.Depletion(PerStratum(fill(40.0, 3))))
+            modifiers = (
+                CR.Redistribute(Mθ), CR.Depletion(PerStratum(fill(40.0, 3))),
+            )
         )
         return sum(W .* r(R; history = h))
     end
@@ -1493,7 +1609,9 @@ end
     end
     function dense_view(θ)
         buf = θ[1:4] .* 1
-        y = Recurrence(g; coupling = reshape(view(buf, 1:4), 2, 2))(x; history = h)
+        y = Recurrence(g; coupling = reshape(view(buf, 1:4), 2, 2))(
+            x; history = h
+        )
         buf .= 0
         return sum(abs2, y)
     end
@@ -1554,7 +1672,9 @@ end
         pop = view(exp.(θ) .* 50, 1:3)
         r = Recurrence([0.3, 0.2]; modifiers = (PoolDep(pop),))
         s = r(ones(3, 6); history = ones(3, 2))
-        r2 = Recurrence([0.3, 0.2]; modifiers = (CR.Depletion(PerStratum(pop)),))
+        r2 = Recurrence(
+            [0.3, 0.2]; modifiers = (CR.Depletion(PerStratum(pop)),)
+        )
         return sum(W .* s) + sum(W .* r2(ones(3, 6); history = ones(3, 2)))
     end
     θ = [0.1, 0.2, 0.3]
@@ -1582,7 +1702,9 @@ end
     W = collect(range(0.5, 1.5; length = 6))
     function f(θ)
         d = CR.Depletion(
-            100.0, CR.Hazard(; weights = (S = 1, V = θ[2])); pools = (S = θ[1], V = θ[3])
+            100.0, CR.Hazard(; weights = (S = 1, V = θ[2])); pools = (
+                S = θ[1], V = θ[3],
+            )
         )
         r = Recurrence([0.3, 0.5, 0.2]; modifiers = (d,))
         return sum(W .* r(fill(2.0, 6); history = [5.0]))
@@ -1623,7 +1745,9 @@ end
     )
     # An empty pool with a dual population and an integer heterogeneity,
     # alone and with a protected pool.
-    by_population(θ) = total(CR.Depletion(θ[1], CR.Hazard(2); pools = (S = θ[2],)))
+    by_population(θ) = total(
+        CR.Depletion(θ[1], CR.Hazard(2); pools = (S = θ[2],))
+    )
     by_protected(θ) = total(
         CR.Depletion(
             θ[1], CR.Hazard(; weights = (S = 1, V = θ[3]));
@@ -1696,8 +1820,12 @@ end
     @test fd(sparse([1.0 0.0; 0.0 1.0])).data.nzval isa Vector{Float64}
     @test fd(Diagonal(ones(2))).data.diag isa Vector{Float64}
     @test fd((; a = ones(2), b = 1.0)) isa NamedTuple
-    @test Mooncake.rdata_type(Mooncake.tangent_type(typeof(0.5I))) !== Mooncake.NoRData
-    @test Mooncake.rdata_type(Mooncake.tangent_type(Vector{Float64})) === Mooncake.NoRData
+    @test Mooncake.rdata_type(
+        Mooncake.tangent_type(typeof(0.5I))
+    ) !== Mooncake.NoRData
+    @test Mooncake.rdata_type(
+        Mooncake.tangent_type(Vector{Float64})
+    ) === Mooncake.NoRData
 end
 
 @testsnippet FoldedTraces begin
@@ -1817,7 +1945,9 @@ end
     # regressed; folded, these cases allocate about 160 and 95.
     W = sin.(1:50)
     renewal(θ) = sum(
-        W .* Recurrence(θ[1:5]; modifiers = (CR.Depletion(1.0e3; pools = (S = 995.0,)),))(
+        W .* Recurrence(
+            θ[1:5]; modifiers = (CR.Depletion(1.0e3; pools = (S = 995.0,)),)
+        )(
             θ[6:55]; history = ones(5)
         )
     )
@@ -1831,7 +1961,9 @@ end
         prep = prepare_gradient(f, backend, θ)
         grad = similar(θ)
         gradient!(f, grad, prep, backend, θ)
-        @test (@allocations gradient!(f, grad, prep, backend, θ)) < 300 skip = coverage
+        @test (
+            @allocations gradient!(f, grad, prep, backend, θ)
+        ) < 300 skip = coverage
     end
 end
 
@@ -1904,12 +2036,16 @@ end
                 ),
             ),
         )
-        f(θ) = sum(Recurrence([0.3, 0.2]; modifiers = (M(0.9),))(θ; history = ones(2)))
+        f(θ) = sum(
+            Recurrence([0.3, 0.2]; modifiers = (M(0.9),))(θ; history = ones(2))
+        )
         θ = ones(4)
         # Differentiated, the operator notes the plain path once; building it
         # says nothing.
         empty!(CR._PLAIN_NOTED)
-        g = @test_logs (:info, r"plain AD of the whole operator") match_mode = :any gradient(f, backend, θ)
+        g = @test_logs (
+            :info, r"plain AD of the whole operator",
+        ) match_mode = :any gradient(f, backend, θ)
         @test all(isfinite, g)
         @test_logs gradient(f, backend, θ)
     end
@@ -1983,7 +2119,9 @@ end
                 w === NoAdjoint && !fires[i] && continue
                 n0 = CR._PULLBACK_CALLS[]
                 @test gradient(f, backend, θ) ≈ ref
-                @test (CR._PULLBACK_CALLS[] > n0) == (fires[i] && w === identity)
+                @test (CR._PULLBACK_CALLS[] > n0) == (
+                    fires[i] && w === identity
+                )
             end
         end
     end
@@ -2001,7 +2139,10 @@ end
     using Enzyme
     const CR = ComposableRecurrences
     scen = only(
-        filter(s -> s.name == "Recurrence vaccination into a protected pool", ADFixtures.scenarios())
+        filter(
+            s -> s.name == "Recurrence vaccination into a protected pool",
+            ADFixtures.scenarios()
+        )
     )
     function loss(w, θ)
         n = S * L + 2 * S * T
@@ -2010,7 +2151,9 @@ end
         doses = reshape(view(θ, (S * L + S * T + 1):n), S, T)
         d = CR.Depletion(
             PerStratum(POP), CR.Hazard(; weights = (S = 1, V = θ[n + 1])),
-            CR.Flow(1 => 2, TimeVarying(PerStratum(doses)); form = CR.Truncate());
+            CR.Flow(
+                1 => 2, TimeVarying(PerStratum(doses)); form = CR.Truncate()
+            );
             pools = (:S, :V)
         )
         r = Recurrence(G0; coupling = K0, modifiers = (d,))
@@ -2019,7 +2162,9 @@ end
     θ = copy(scen.x)
     tag(e) = e.name == "Enzyme forward" ? :enzyme_forward : :enzyme_reverse
     enzyme = filter(
-        e -> startswith(e.name, "Enzyme") && job_runs(tag(e)), ADFixtures.backends()
+        e -> startswith(
+            e.name, "Enzyme"
+        ) && job_runs(tag(e)), ADFixtures.backends()
     )
     for w in (identity, CR.NoAdjoint)
         f(θ) = loss(w, θ)
@@ -2042,7 +2187,9 @@ end
     W = [0.5 + 0.1 * t for t in 1:4]
     x = [1.0, 2.0, 0.5, 1.5]
     b = AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(Enzyme.Reverse), function_annotation = Enzyme.Const
+        mode = Enzyme.set_runtime_activity(
+            Enzyme.Reverse
+        ), function_annotation = Enzyme.Const
     )
     for I in (CR.Secondary(), CR.Primary())
         f(x) = sum(W .* Convolution(TimeVarying(ks, I))(x))
@@ -2069,11 +2216,15 @@ end
             ),
             (ρ, x) -> (
                 unused(
-                    Recurrence([0.5]; modifiers = (CR.Transform(+, ρ),))(x; history = [0.5])
+                    Recurrence([0.5]; modifiers = (CR.Transform(+, ρ),))(
+                        x; history = [0.5]
+                    )
                 );
                 ρ^2 + sum(x)
             ),
-            (ρ, x) -> (unused(Convolution([0.3, 0.2])(x; gain = ρ)); ρ^2 + sum(x)),
+            (ρ, x) -> (
+                unused(Convolution([0.3, 0.2])(x; gain = ρ)); ρ^2 + sum(x)
+            ),
             (ρ, x) -> (
                 unused(
                     Recurrence([0.5]; modifiers = (CR.Depletion(1000 * ρ),))(
@@ -2107,14 +2258,20 @@ end
     @test (@inferred ext._map_leaves(float, xs)) === map(float, xs)
     U = Tuple{ntuple(_ -> Union{Nothing, Float64}, 40)...}
     second(x, y) = y
-    @test Base.return_types(ext._map_leaves, (typeof(second), typeof(xs), U)) == [U]
+    @test Base.return_types(
+        ext._map_leaves, (typeof(second), typeof(xs), U)
+    ) == [U]
     # A pool with a scalar rate on each of eight flows has more than 32
     # leaves, and its gradient takes the rule.
     function op(θ)
         ring = (:A, :B, :C, :D)
-        fs = ntuple(i -> Flow(ring[mod1(i, 4)] => ring[mod1(i + 1, 4)], θ[i]), Val(8))
+        fs = ntuple(
+            i -> Flow(ring[mod1(i, 4)] => ring[mod1(i + 1, 4)], θ[i]), Val(8)
+        )
         d = Depletion(
-            1000.0, Hazard(), fs...; pools = NamedTuple{ring}((900.0, 50.0, 30.0, 20.0))
+            1000.0, Hazard(), fs...; pools = NamedTuple{ring}(
+                (900.0, 50.0, 30.0, 20.0)
+            )
         )
         return Recurrence([0.3, 0.2, 0.1]; modifiers = (d,))
     end
@@ -2123,7 +2280,9 @@ end
     args = (fill(2.0, 20), nothing, [1.0, 1.0, 1.0], nothing, 1, nothing)
     @test length(CR._leaf_paths(Tuple{typeof(op(θ)), typeof.(args)...})) >= 32
     b = AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(Enzyme.Reverse), function_annotation = Enzyme.Const
+        mode = Enzyme.set_runtime_activity(
+            Enzyme.Reverse
+        ), function_annotation = Enzyme.Const
     )
     CR._PULLBACK_CALLS[] = 0
     @test DI.gradient(f, b, θ) ≈ ForwardDiff.gradient(f, θ)
@@ -2136,7 +2295,9 @@ end
     import DifferentiationInterface as DI
     CR = ComposableRecurrences
     b = AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(Enzyme.Reverse), function_annotation = Enzyme.Const
+        mode = Enzyme.set_runtime_activity(
+            Enzyme.Reverse
+        ), function_annotation = Enzyme.Const
     )
     # The parts written out as the call's arguments. Under coverage a splat
     # of 33 or more arguments stays a call resolved at run time, whose boxed
@@ -2148,7 +2309,9 @@ end
     # A pool with a scalar rate on each of `n` flows, built in the loss.
     function flows_loss(θ, ::Val{n}) where {n}
         ring = (:A, :B, :C, :D)
-        fs = ntuple(i -> Flow(ring[mod1(i, 4)] => ring[mod1(i + 1, 4)], θ[i]), Val(n))
+        fs = ntuple(
+            i -> Flow(ring[mod1(i, 4)] => ring[mod1(i + 1, 4)], θ[i]), Val(n)
+        )
         d = pool_of(1000.0, NamedTuple{ring}((900.0, 50.0, 30.0, 20.0)), fs)
         r = Recurrence([0.3, 0.2, 0.1]; modifiers = (d,))
         return sum(log.(r(fill(2.0, 20); history = [1.0, 1.0, 1.0])))
@@ -2231,7 +2394,9 @@ end
     K = [0.0 0.1 0.0 0.0; 0.1 0.0 0.0 0.0; 0.0 0.0 0.0 0.1; 0.0 0.0 0.1 0.0]
     function loss(θ)
         ms = (
-            CR.Transform(clamp, 0.0, 50.0), Move(PerStratum(θ[1:2])), Keep(θ[3]),
+            CR.Transform(clamp, 0.0, 50.0), Move(PerStratum(θ[1:2])), Keep(
+                θ[3]
+            ),
             CR.Redistribute(K, 0.5),
         )
         return sum(abs2, Recurrence(g; modifiers = ms)(R; history = h))
@@ -2253,13 +2418,17 @@ end
     h, ϵ = [0.3], [0.1 * sin(t) for t in 1:8]
     # The output is read twice, so its shadow takes cotangents from both
     # reads before the rule's reverse pass runs.
-    f(w, ϵ) = (y = Recurrence(w)(1.0; history = h, add = ϵ); sum(y) + sum(abs2, y))
+    f(w, ϵ) = (
+        y = Recurrence(w)(1.0; history = h, add = ϵ); sum(y) + sum(abs2, y)
+    )
     w = [0.6]
     ref_w = ForwardDiff.gradient(x -> f(x, ϵ), w)
     ref_ϵ = ForwardDiff.gradient(x -> f(w, x), ϵ)
     # Every shadow distinct from its value.
     dw, dϵ = zero(w), zero(ϵ)
-    Enzyme.autodiff(mode, Const(f), Active, Duplicated(w, dw), Duplicated(ϵ, dϵ))
+    Enzyme.autodiff(
+        mode, Const(f), Active, Duplicated(w, dw), Duplicated(ϵ, dϵ)
+    )
     @test dw ≈ ref_w
     @test dϵ ≈ ref_ϵ
     # The kernel's shadow is the kernel itself, which runtime activity reads
@@ -2306,11 +2475,15 @@ end
     end
     W = [cos(a * t) for a in 1:3, t in 1:8]
     function loss(θ)
-        r = Recurrence([0.3, 0.2]; modifiers = (DirectRead(PerStratum(θ[1:3])),))
+        r = Recurrence(
+            [0.3, 0.2]; modifiers = (DirectRead(PerStratum(θ[1:3])),)
+        )
         return sum(W .* r(fill(1.1, 3, 8); history = ones(3, 2)))
     end
     function loss_add(θ)
-        r = Recurrence([0.3, 0.2]; modifiers = (DirectRead(PerStratum(θ[1:3])),))
+        r = Recurrence(
+            [0.3, 0.2]; modifiers = (DirectRead(PerStratum(θ[1:3])),)
+        )
         return sum(W .* r(fill(1.1, 3, 8); history = ones(3, 2), add = θ[4]))
     end
     θ = [5.0, 6.0, 7.0, 0.5]
@@ -2369,10 +2542,14 @@ end
     CR = ComposableRecurrences
     for P in (Float64, Float32)
         ps = [1 => P(0.2), 5 => P(0.7), 9 => P(0.4)]
-        for (f, args) in ((CR._stack_values, (P, last, ps)), (CR._start_times, (ps,)))
+        for (f, args) in (
+                (CR._stack_values, (P, last, ps)), (CR._start_times, (ps,)),
+            )
             Mooncake.TestUtils.test_rule(
                 Xoshiro(1), f, args...;
-                is_primitive = true, perf_flag = :none, mode = Mooncake.ReverseMode
+                is_primitive = true,
+                perf_flag = :none,
+                mode = Mooncake.ReverseMode
             )
         end
     end
@@ -2392,7 +2569,9 @@ end
         for (f, args) in cases
             Mooncake.TestUtils.test_rule(
                 Xoshiro(1), f, args...;
-                is_primitive = true, perf_flag = :none, mode = Mooncake.ReverseMode
+                is_primitive = true,
+                perf_flag = :none,
+                mode = Mooncake.ReverseMode
             )
         end
     end
@@ -2428,7 +2607,9 @@ end
         @test Mooncake.value_and_gradient!!(rule, held, h)[2][2] ≈ g
     end
     if job_runs(:enzyme_reverse)
-        for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+        for mode in (
+                Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse),
+            )
             @test Enzyme.gradient(mode, Enzyme.Const(held), h)[1] ≈ g
         end
     end
@@ -2760,7 +2941,11 @@ end
             function_annotation = Enzyme.Duplicated
         ),
     )
-    forms = ((Val(true), Val(true)), (Val(true), Val(false)), (Val(false), Val(true)))
+    forms = (
+        (Val(true), Val(true)), (Val(true), Val(false)), (
+            Val(false), Val(true),
+        ),
+    )
     for b in backends, (bare, unbounded) in forms
         n0 = _PULLBACK_CALLS[]
         @test DI.gradient(z -> loss(z, bare, unbounded), b, θ) ≈ expected
@@ -2804,7 +2989,11 @@ end
         θ -> (Recurrence(g; modifiers = (depletion(span(80 .* θ, 2)),)), R, h),
         θ -> (Recurrence(g), span(θ, 6), ones(3)),
         θ -> (Recurrence(g), reshape(span(θ, 12), 2, 6), h),
-        θ -> (Recurrence(g), PermutedDimsArray(θ[1] .* fill(θ[2], 6, 2), (2, 1)), h),
+        θ -> (
+            Recurrence(g),
+            PermutedDimsArray(θ[1] .* fill(θ[2], 6, 2), (2, 1)),
+            h,
+        ),
         θ -> (Recurrence(g), fill(1.1, 6), span(θ, 3)),
         θ -> (Recurrence(g; coupling = Diagonal(span(θ, 2))), R, h),
         θ -> (Recurrence(g; coupling = Symmetric([θ[1] 0.1; 0.3 θ[2]])), R, h),
@@ -2832,11 +3021,15 @@ end
         told = (
             θ -> (Recurrence(W([θ[1], θ[2], 0.1])), R, h),
             θ -> (
-                Recurrence(g; coupling = Symmetric(sparse([θ[1] 0.1; 0.1 θ[2]]))),
+                Recurrence(
+                    g; coupling = Symmetric(sparse([θ[1] 0.1; 0.1 θ[2]]))
+                ),
                 R, h,
             ),
         )
-        names = (Regex("kernel is a .*$(nameof(W))"), r"coupling is a .*Symmetric")
+        names = (
+            Regex("kernel is a .*$(nameof(W))"), r"coupling is a .*Symmetric",
+        )
         # On Julia 1.12 Enzyme reverse doubles the cotangents read through
         # `Symmetric` of a sparse matrix, without the package
         # (https://github.com/EpiAware/ComposableRecurrences.jl/issues/931#issuecomment-7409355615).
@@ -2846,8 +3039,12 @@ end
         @testset "named container $i" for (i, model) in enumerate(told)
             l = Loss(model)
             calls = CR._PULLBACK_CALLS[]
-            got = @test_logs (:info, names[i]) match_mode = :any gradient(l, backend, θ)
-            @test got ≈ ForwardDiff.gradient(l, θ) rtol = 1.0e-8 broken = broken[i]
+            got = @test_logs (:info, names[i]) match_mode = :any gradient(
+                l, backend, θ
+            )
+            @test got ≈ ForwardDiff.gradient(
+                l, θ
+            ) rtol = 1.0e-8 broken = broken[i]
             @test CR._PULLBACK_CALLS[] == calls
             @test_logs gradient(l, backend, θ)
         end

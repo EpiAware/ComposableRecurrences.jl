@@ -209,7 +209,9 @@ _transposed_rows(kernel, last, stop) = max(last, stop)
 Check that the kernel has a column for every time a transposed call reads.
 """
 function _check_transposed_times(kernel, stop, last)
-    return _check_kernel_times(kernel, kernel isa TimeVarying{Primary} ? stop : last)
+    return _check_kernel_times(
+        kernel, kernel isa TimeVarying{Primary} ? stop : last
+    )
 end
 
 # Its forward pass and pullback run the convolution's bodies, so it takes

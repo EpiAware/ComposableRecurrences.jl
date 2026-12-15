@@ -1,12 +1,25 @@
 module ComposableRecurrencesReactantExt
 
-using ComposableRecurrences: ComposableRecurrences, Depletion, Executor, Parallel,
+using ComposableRecurrences: ComposableRecurrences,
+    Depletion,
+    Executor,
+    Parallel,
     PerStratum, Primary, Recurrence,
-    Secondary, Serial, TimeVarying, _BoundRecent, _CPUArray, _OldestFirstPiecewise, _Piecewise,
+    Secondary,
+    Serial,
+    TimeVarying,
+    _BoundRecent,
+    _CPUArray,
+    _OldestFirstPiecewise,
+    _Piecewise,
     _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
     _seg_weights, _steps!, _weight
 using LinearAlgebra: Diagonal, Transpose, UniformScaling
-using Reactant: Reactant, @allowscalar, @trace, AnyTracedRArray, AnyTracedRMatrix,
+using Reactant: Reactant,
+    @allowscalar,
+    @trace,
+    AnyTracedRArray,
+    AnyTracedRMatrix,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
 
 # A traced call compiles as one program: the time loop compiles to a
@@ -59,7 +72,9 @@ ComposableRecurrences._kernel_arg(::Traced) = Serial()
     if backend !== nothing
         _require_cuda(Base.get_extension(Reactant, :ReactantCUDAExt))
         try
-            ComposableRecurrences.each!(body, Parallel(backend), n, work, args...)
+            ComposableRecurrences.each!(
+                body, Parallel(backend), n, work, args...
+            )
             @debug "traced loop ran as a kernel" body n
             return nothing
         catch e
@@ -78,7 +93,9 @@ end
 # be a kernel's: one refused by `Adapt` or not plain data, code a kernel
 # cannot hold, or a part of Reactant's kernel lowering that is missing.
 function _launch_failure(e)
-    return e isa Union{ArgumentError, ErrorException, MethodError, UndefVarError} ||
+    return e isa Union{
+        ArgumentError, ErrorException, MethodError, UndefVarError,
+    } ||
         nameof(typeof(e)) === :InvalidIRError
 end
 _first_traced() = nothing
@@ -143,7 +160,9 @@ const _HostRows = Transpose{
 }
 # Buffers at a traced eltype are traced arrays, which the loop carries and
 # updates in place, rather than arrays of traced numbers.
-function ComposableRecurrences._zeros(x, ::Type{T}, dims...) where {T <: TracedRNumber}
+function ComposableRecurrences._zeros(x, ::Type{T}, dims...) where {
+        T <: TracedRNumber,
+    }
     return Reactant.Ops.fill(zero(unwrapped_eltype(T)), dims)
 end
 function ComposableRecurrences._zeros(
@@ -253,7 +272,9 @@ end
 function _window(H, t, L, a)
     return vec(Reactant.Ops.dynamic_slice(H, [t, a], [L, 1]))
 end
-function ComposableRecurrences._kdot(g::AbstractVector, H::AnyTracedRArray, t, τ, L, a)
+function ComposableRecurrences._kdot(
+        g::AbstractVector, H::AnyTracedRArray, t, τ, L, a
+    )
     return sum(g .* _window(H, t, L, a))
 end
 
@@ -318,7 +339,9 @@ function ComposableRecurrences._stack(::Type, get, ps, sz, ::AnyTracedRArray)
     cols = map(ps) do p
         w = vec(get(p))
         n = prod(sz) - length(w)
-        n == 0 ? w : vcat(w, Reactant.Ops.fill(zero(unwrapped_eltype(eltype(w))), (n,)))
+        n == 0 ? w : vcat(
+                w, Reactant.Ops.fill(zero(unwrapped_eltype(eltype(w))), (n,))
+            )
     end
     return reshape(reduce(hcat, cols), sz..., length(ps))
 end
@@ -331,14 +354,18 @@ end
 # A coefficient given by change points at a traced time: its segment is the
 # count of the starts at or before that time, a traced number, by which the
 # dense values are read.
-function ComposableRecurrences._segment_of(s::AbstractVector{Int}, t::TracedRNumber)
+function ComposableRecurrences._segment_of(
+        s::AbstractVector{Int}, t::TracedRNumber
+    )
     j = zero(t) + 1
     for i in 2:length(s)
         j += ifelse(s[i] <= t, 1, 0)
     end
     return j
 end
-function ComposableRecurrences._segment(g::_OldestFirstPiecewise, t::TracedRNumber)
+function ComposableRecurrences._segment(
+        g::_OldestFirstPiecewise, t::TracedRNumber
+    )
     return ComposableRecurrences._segment_of(g.starts, t)
 end
 
@@ -372,12 +399,16 @@ end
 # A `Primary()` lag before time 1 reads the first segment, where it meets a
 # zero in the buffer.
 function ComposableRecurrences._kdot(
-        g::_OldestFirstPiecewise{Secondary}, H::AnyTracedRArray, t, τ::TracedRNumber, L, a
+        g::_OldestFirstPiecewise{
+            Secondary,
+        }, H::AnyTracedRArray, t, τ::TracedRNumber, L, a
     )
     return _traced_kdot(g, H, t, L, a, u -> τ)
 end
 function ComposableRecurrences._kdot(
-        g::_OldestFirstPiecewise{Primary}, H::AnyTracedRArray, t, τ::TracedRNumber, L, a
+        g::_OldestFirstPiecewise{
+            Primary,
+        }, H::AnyTracedRArray, t, τ::TracedRNumber, L, a
     )
     return _traced_kdot(g, H, t, L, a, u -> τ - L - 1 + u)
 end
@@ -460,7 +491,9 @@ function ComposableRecurrences._soft_min(
     )
     return _traced_soft_min(κ, a, b)
 end
-function ComposableRecurrences._soft_min(κ::_MaybeTraced, a::Real, b::TracedRNumber)
+function ComposableRecurrences._soft_min(
+        κ::_MaybeTraced, a::Real, b::TracedRNumber
+    )
     return _traced_soft_min(κ, a, b)
 end
 function _traced_soft_min(κ, a, b)
@@ -610,12 +643,18 @@ for op in (:+, :-, :*, :/, :^)
     @eval begin
         function Base.$op(
                 a::_TracedOperand,
-                b::Union{ComposableRecurrences.Derived, ComposableRecurrences.Survival}
+                b::Union{
+                    ComposableRecurrences.Derived,
+                    ComposableRecurrences.Survival,
+                }
             )
             return ComposableRecurrences.Derived($op, a, b)
         end
         function Base.$op(
-                a::Union{ComposableRecurrences.Derived, ComposableRecurrences.Survival},
+                a::Union{
+                    ComposableRecurrences.Derived,
+                    ComposableRecurrences.Survival,
+                },
                 b::_TracedOperand
             )
             return ComposableRecurrences.Derived($op, a, b)
@@ -663,7 +702,9 @@ end
 
 # The kernel convolutions of strata `ks` over the window from row `t`.
 function _strata_kdot(g, H, t, L, ks)
-    L == 0 && return Reactant.Ops.fill(zero(unwrapped_eltype(eltype(H))), (length(ks),))
+    L == 0 && return Reactant.Ops.fill(
+        zero(unwrapped_eltype(eltype(H))), (length(ks),)
+    )
     W = Reactant.Ops.dynamic_slice(H, [t, first(ks)], [L, length(ks)])
     return vec(sum(_lag_weights(g, ks) .* W; dims = 1))
 end
@@ -676,7 +717,9 @@ _strata_at(x::Number, τ, ks) = x
 _strata_at(::Nothing, τ, ks) = false
 _strata_at(x::AbstractVector, τ, ks) = _traced(x)[τ]
 function _strata_at(x::AbstractMatrix, τ, ks)
-    return vec(Reactant.Ops.dynamic_slice(_traced(x), [first(ks), τ], [length(ks), 1]))
+    return vec(
+        Reactant.Ops.dynamic_slice(_traced(x), [first(ks), τ], [length(ks), 1])
+    )
 end
 # A parameter gain or add read for the strata `ks` at step `τ`.
 const _ParamInput = Union{
@@ -693,8 +736,12 @@ function _rows_at(x::AbstractMatrix, τ, rows)
     return vec(Reactant.Ops.dynamic_slice(_traced(x), [1, τ], [n, 1]))[rows]
 end
 _rows_at(x::PerStratum, τ, rows) = _traced(x.x)[rows]
-_rows_at(x::TimeVarying{<:Any, <:AbstractVector}, τ, rows) = _rows_at(x.x, τ, rows)
-_rows_at(x::TimeVarying{<:Any, <:PerStratum}, τ, rows) = _rows_at(x.x.x, τ, rows)
+_rows_at(x::TimeVarying{<:Any, <:AbstractVector}, τ, rows) = _rows_at(
+    x.x, τ, rows
+)
+_rows_at(x::TimeVarying{<:Any, <:PerStratum}, τ, rows) = _rows_at(
+    x.x.x, τ, rows
+)
 # Values given by change points are read at the segment of the step.
 function _rows_at(x::TimeVarying{<:Any, <:_Piecewise}, τ, rows)
     CR = ComposableRecurrences
@@ -703,7 +750,9 @@ end
 function _rows_at(x::ComposableRecurrences.Derived, τ, rows)
     return x.f.(map(a -> _rows_at(a, τ, rows), x.args)...)
 end
-_rows_at(x::ComposableRecurrences.Gather, τ, rows) = _rows_at(x.p, τ, x.rows[rows])
+_rows_at(x::ComposableRecurrences.Gather, τ, rows) = _rows_at(
+    x.p, τ, x.rows[rows]
+)
 _coefs(C::UniformScaling, ks) = C.λ
 _coefs(C::Diagonal, ks) = _traced(C.diag)[ks]
 
@@ -804,7 +853,9 @@ function ComposableRecurrences._contribute!(
     return C
 end
 
-function _contrib_sec_step!(j, C::AbstractMatrix, kernel, Xp, gain, mp, start, L)
+function _contrib_sec_step!(
+        j, C::AbstractMatrix, kernel, Xp, gain, mp, start, L
+    )
     CR = ComposableRecurrences
     t = start + j - 1
     g = CR._at(gain, 1, t)
@@ -1317,7 +1368,8 @@ function ComposableRecurrences._Ragged(
     return ComposableRecurrences._Ragged(values, offsets)
 end
 
-# == Reactant.to_rarray and tracing of structs with host integer index vectors ==
+# == Reactant.to_rarray and tracing of structs with host integer index vectors
+# ==
 
 Base.@nospecializeinfer function Reactant.traced_type_inner(
         @nospecialize(T::Type{<:_Piecewise}),

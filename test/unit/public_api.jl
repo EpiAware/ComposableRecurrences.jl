@@ -1,7 +1,11 @@
 @testitem "Public API: the extension-point supertypes are public" begin
     using ComposableRecurrences: ComposableRecurrences as CR
     for name in (
-            :Executor, :ConvolutionMethod, :LagMap, :ExponentForm, :AbstractOperator,
+            :Executor,
+            :ConvolutionMethod,
+            :LagMap,
+            :ExponentForm,
+            :AbstractOperator,
         )
         @test Base.ispublic(CR, name)
         @test isabstracttype(getfield(CR, name))

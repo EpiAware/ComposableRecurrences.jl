@@ -18,7 +18,9 @@ function statuses(path)
     d = Dict{NTuple{5, String}, String}()
     for l in lines[3:end]
         v = split(l, '\t')
-        d[(String.(v[collect(idx[1:4])])..., String(v[isteps]))] = String(v[idx[5]])
+        d[(String.(v[collect(idx[1:4])])..., String(v[isteps]))] = String(
+            v[idx[5]]
+        )
     end
     return d
 end
@@ -41,9 +43,20 @@ function main(committed, fresh, subset = false)
     println("| Case | Mode | Suite | Backend | T | Committed | Now |")
     println("|---|---|---|---|---|---|---|")
     for k in changed
-        println("| ", join(k, " | "), " | ", get(old, k, "missing"), " | ", get(new, k, "missing"), " |")
+        println(
+            "| ",
+            join(k, " | "),
+            " | ",
+            get(old, k, "missing"),
+            " | ",
+            get(new, k, "missing"),
+            " |"
+        )
     end
-    println("\nRegenerate the committed results and update `expected.jl` or the AD registry's Reactant lists.")
+    println(
+        "\nRegenerate the committed results and update `expected.jl` or the " *
+            "AD registry's Reactant lists."
+    )
     return 1
 end
 

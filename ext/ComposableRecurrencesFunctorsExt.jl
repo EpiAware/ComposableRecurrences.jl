@@ -28,7 +28,9 @@ Functors.functor(::Type{_Ones}, w) = (), _ -> w
 
 # Every leaf `fmap` reaches: float arrays and single floats convert, all
 # else is kept. `fmap` rebuilds each struct around its converted fields.
-function ComposableRecurrences._convert_floats(::Type{T}, x) where {T <: AbstractFloat}
+function ComposableRecurrences._convert_floats(::Type{T}, x) where {
+        T <: AbstractFloat,
+    }
     return fmap(y -> _convert(T, y), x)
 end
 _convert(::Type{T}, y::AbstractFloat) where {T} = T(y)
