@@ -332,20 +332,26 @@ end
 _heterogeneity_hazard(w, θ) = _heterogeneity(w, θ, ComposableRecurrences.Hazard())
 _heterogeneity_floor(w, θ) = _heterogeneity(w, θ, ComposableRecurrences.Floor())
 
-# A modifier whose type is chosen at run time: the branch reads a value the
-# compiler cannot fold, so the modifier enters `modifiers = (dep,)` as a
-# `Union` of two depletion types. The `Union` is what is under test: the run
-# takes the `Hazard` branch, and the `Floor` branch's gradients are those of
-# the floored depletion scenario. The branch stays in the function that makes
-# the call, as a function barrier on such a modifier crashes Enzyme reverse's
-# compiler, which would end its job rather than fail the scenario.
+# An operator whose modifier type is chosen at run time: the branch reads a
+# value the compiler cannot fold, so the operator is a `Union` of two
+# recurrences, one with a `Hazard` depletion and one with a `Floor` one. The
+# `Union` is what is under test: the run takes the `Hazard` branch, and the
+# `Floor` branch's gradients are those of the floored depletion scenario.
+# Each branch builds its own operator: a `Union`-typed modifier put in a
+# tuple for the constructor, or passed to a function, fails Enzyme reverse's
+# compiler.
 const FLOOR_CHOSEN = Ref(false)
 function _chosen_at_run_time(w, θ)
     logh, logR = _unpack(θ, (S, L), (S, T))
     N = sum(POP)
-    dep = FLOOR_CHOSEN[] ? depletion(N; form = ComposableRecurrences.Floor()) :
-        depletion(N)
-    r = Recurrence(G0; coupling = K0, modifiers = (dep,))
+    r = if FLOOR_CHOSEN[]
+        Recurrence(
+            G0; coupling = K0,
+            modifiers = (depletion(N; form = ComposableRecurrences.Floor()),)
+        )
+    else
+        Recurrence(G0; coupling = K0, modifiers = (depletion(N),))
+    end
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
@@ -3654,19 +3660,12 @@ scenarios expected to fail on a backend, by backend name.
 `Reactant` lists the scenarios that do not run under Reactant, forward or
 reverse, `Reactant forward` those whose traced call does not compile while
 its gradient does, and `Reactant reverse` those whose traced call is right
-while its gradient is not; `test/reactant/` reads all three. `Enzyme reverse` lists
-the scenario whose modifier is chosen at run time, and its twin, which fail
-there with an upstream bug, and, when Julia 1.13 runs with code coverage, the
-twin of the two draws with a share flow between them, which fails with
-another.
+while its gradient is not; `test/reactant/` reads all three. `Enzyme reverse` lists,
+when Julia 1.13 runs with code coverage, the twin of the two draws with a
+share flow between them, which fails with an upstream bug.
 """
 function backend_broken_scenarios()
-    # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it is
-    # put in a tuple passed to another call, an upstream bug.
-    enzyme = [
-        "Recurrence modifier chosen at run time",
-        "NoAdjoint Recurrence modifier chosen at run time",
-    ]
+    enzyme = String[]
     # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
     # out of a constant, and Enzyme's type analysis rejects the one-byte
     # read of the share's flag beside the constant's floats, an upstream

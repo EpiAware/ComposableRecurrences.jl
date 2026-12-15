@@ -145,14 +145,9 @@ end
     @test !any(s -> has_barrier(s.f), direct)
     @test all(s -> has_barrier(s.f), dynamic)
     # A direct call is inferred, so no dynamic call hides at its top, and
-    # the dynamic one is the same function behind the barrier. One scenario
-    # is not inferred by design: it chooses its modifier's type at run time.
-    uninferred = [
-        prefix * "Recurrence modifier chosen at run time"
-            for prefix in ("", "NoAdjoint ")
-    ]
+    # the dynamic one is the same function behind the barrier.
     inferred(s) = isconcretetype(Base.promote_op(s.f, typeof(s.x)))
-    @test sort!([s.name for s in direct if !inferred(s)]) == sort!(uninferred)
+    @test all(inferred, direct)
     @test all(d -> Base.promote_op(d.f, typeof(d.x)) === Any, dynamic)
     @test all(((s, d),) -> d.f.f === s.f, zip(direct, dynamic))
     @test all(s -> direct_call(s.f) === s.f, direct)
