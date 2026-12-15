@@ -86,6 +86,29 @@ round.(y; digits = 3)
  2.227
 ```
 
+## `AbstractOperator`
+
+The supertype of the operators with a forward pass and a hand-written reverse
+pass, which the AD backends call instead of differentiating the loop.
+An operator `op` implements `forward(op, Run(), args...)`, which returns the
+output ``y`` and a cache ``c``, and `pullback!(grads, op, Run(), c)`, which
+adds the cotangents of the arguments given the cotangent of the output:
+
+```math
+\bar{x} \mathrel{+}= J^{\top} \bar{y}, \qquad J = \frac{\partial y}{\partial x}.
+```
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+Recurrence([0.5]) isa CR.AbstractOperator
+
+# output
+
+true
+```
+
 ## `AbstractParameter`
 
 The supertype of a value read at each stratum ``k`` and absolute time ``t``,
@@ -321,6 +344,25 @@ Convolution(delay)(ones(8); history = ones(3), gain = 0.4, add = 1.0)
  1.4
  1.4
  1.4
+```
+
+## `ConvolutionMethod`
+
+The method a [`Convolution`](@ref) uses to compute its lag sum
+```math
+\sum_{l=0}^{L-1} k_{i,l}\, x_{t-l,i}.
+```
+The methods are [`ComposableRecurrences.Direct`](@ref) (the default) and
+[`ComposableRecurrences.FFTMethod`](@ref).
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+ComposableRecurrences.Direct() isa ComposableRecurrences.ConvolutionMethod
+
+# output
+
+true
 ```
 
 ## `Depletion`
@@ -588,6 +630,50 @@ end
 # output
 
 ComposableRecurrences.Threaded(500000, 0)
+```
+
+## `Executor`
+
+A strategy for how [`ComposableRecurrences.each!`](@ref) runs a loop over
+independent indices.
+Every executor `e` calls the same bodies, so the result does not depend on
+it:
+
+```math
+\operatorname{each!}_e(\operatorname{body}, n) =
+\{\operatorname{body}(k) : k = 1, \ldots, n\}.
+```
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+ComposableRecurrences.Serial() isa ComposableRecurrences.Executor
+
+# output
+
+true
+```
+
+## `ExponentForm`
+
+The supertype of the depletion forms with a heterogeneity exponent ``\alpha``:
+`Hazard` and `Floor`.
+Each form maps the value asked for, ``v``, and the pool, ``s``, to the value
+drawn and the pool left,
+
+```math
+(v, s) \mapsto (v', s'), \qquad 0 \le v' \le s.
+```
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+CR.Hazard() isa CR.ExponentForm
+
+# output
+
+true
 ```
 
 ## `FFTMethod`
@@ -968,6 +1054,28 @@ r(1.0; history = [1.0, 2.0], stop = 3)
   5.0
   8.0
  11.0
+```
+
+## `LagMap`
+
+The supertype of the maps of a computed kernel's weights over its lags:
+`Increments` and `Normalised`.
+A map ``m`` takes the weights ``w_1, \ldots, w_L`` of a kernel to new weights
+on the same lags,
+
+```math
+(w_1, \ldots, w_L) \mapsto (m_1, \ldots, m_L).
+```
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+CR.Increments(1 - CR.Survival([0.2, 0.3])) isa CR.LagMap
+
+# output
+
+true
 ```
 
 ## `NoAdjoint`

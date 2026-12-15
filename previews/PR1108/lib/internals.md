@@ -10,10 +10,6 @@ Documentation for `ComposableRecurrences`'s internal interface.
 
 ## Index
 - [`ComposableRecurrences.TRACED_MIN_STRATA`](#ComposableRecurrences.TRACED_MIN_STRATA)
-- [`ComposableRecurrences.ConvolutionMethod`](#ComposableRecurrences.ConvolutionMethod)
-- [`ComposableRecurrences.Executor`](#ComposableRecurrences.Executor)
-- [`ComposableRecurrences.ExponentForm`](#ComposableRecurrences.ExponentForm)
-- [`ComposableRecurrences.LagMap`](#ComposableRecurrences.LagMap)
 - [`ComposableRecurrences.Local`](#ComposableRecurrences.Local)
 - [`ComposableRecurrences.Run`](#ComposableRecurrences.Run)
 - [`Base.reverse`](#Base.reverse-Tuple{Recurrence})
@@ -291,83 +287,6 @@ Documentation for `ComposableRecurrences`'s internal interface.
 
 ## Internal API
 
-ComposableRecurrences.ConvolutionMethod
-
-```julia
-abstract type ConvolutionMethod
-```
-
-The method a [`Convolution`](/lib/public#ComposableRecurrences.Convolution) uses to compute its lag sum
-
-$$\sum_{l=0}^{L-1} k_{i,l}\, x_{t-l,i}.$$
-
-The methods are [`ComposableRecurrences.Direct`](/lib/public#ComposableRecurrences.Direct) (the default) and [`ComposableRecurrences.FFTMethod`](/lib/public#ComposableRecurrences.FFTMethod).
-
-**Examples**
-
-```julia
-using ComposableRecurrences
-ComposableRecurrences.Direct() isa ComposableRecurrences.ConvolutionMethod
-
-# output
-
-true
-```
-
----
-
-**Fields**
-
-ComposableRecurrences.Executor
-
-```julia
-abstract type Executor
-```
-
-A strategy for how [`ComposableRecurrences.each!`](/lib/internals#ComposableRecurrences.each!) runs a loop over independent indices. Every executor `e` calls the same bodies, so the result does not depend on it:
-
-$$\operatorname{each!}_e(\operatorname{body}, n) =
-\{\operatorname{body}(k) : k = 1, \ldots, n\}.$$
-
-**Examples**
-
-```julia
-using ComposableRecurrences
-ComposableRecurrences.Serial() isa ComposableRecurrences.Executor
-
-# output
-
-true
-```
-
----
-
-**Fields**
-
-ComposableRecurrences.ExponentForm
-
-```julia
-abstract type ExponentForm
-```
-
-The supertype of the depletion forms with a heterogeneity exponent $\alpha$: `Hazard` and `Floor`.
-
----
-
-**Fields**
-
-ComposableRecurrences.LagMap
-
-```julia
-abstract type LagMap
-```
-
-The supertype of the maps of a computed kernel's weights over its lags: `Increments` and `Normalised`.
-
----
-
-**Fields**
-
 ComposableRecurrences.Local
 
 ```julia
@@ -624,7 +543,7 @@ _block_size(x, n, _::Val{keep}) -> Any
 
 ```
 
-Return the cohorts per block: all `n` when `keep`, the run's cache flag, is `true` or `:traced` and `x` keeps its fill, else `_BLOCK`.
+Return the cohorts per block: all `n` when `keep` is true and `x` keeps its fill, else `_BLOCK`.
 
 ComposableRecurrences._bmax
 
@@ -1852,11 +1771,7 @@ Return the masses of `d` from lag `origin`, on the `grid.lags` lags of `grid.wid
 ComposableRecurrences._masses_kernel
 
 ```julia
-_masses_kernel(
-    x,
-    grid,
-    origin
-) -> ComposableRecurrences._Routes
+_masses_kernel(x, grid, origin) -> Any
 
 ```
 
