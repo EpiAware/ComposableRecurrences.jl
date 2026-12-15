@@ -1872,7 +1872,7 @@ end
     end
 end
 
-@testitem "Plain-AD note logs once at construction under reverse-mode AD" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
+@testitem "Plain-AD note logs once when a reverse-mode backend differentiates" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR
     using ADTypes: AutoMooncake, AutoEnzyme
@@ -1905,8 +1905,8 @@ end
         )
         f(θ) = sum(Recurrence([0.3, 0.2]; modifiers = (M(0.9),))(θ; history = ones(2)))
         θ = ones(4)
-        # Built inside the differentiated loss, the operator notes the plain
-        # path once.
+        # Differentiated, the operator notes the plain path once; building it
+        # says nothing.
         empty!(CR._PLAIN_NOTED)
         g = @test_logs (:info, r"plain AD of the whole operator") match_mode = :any gradient(f, backend, θ)
         @test all(isfinite, g)
