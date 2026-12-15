@@ -44,8 +44,8 @@
         skip = get(ADFixtures.backend_skip_scenarios(), name, Set{String}())
         plain = get(ADFixtures.backend_plain_scenarios(), name, Set{String}())
         broken = union(
-            Set(ADFixtures.broken_scenario_names()),
-            get(ADFixtures.backend_broken_scenarios(), name, Set{String}())
+            Set(keys(ADFixtures.broken_scenario_names())),
+            Set(keys(get(ADFixtures.backend_broken_scenarios(), name, Dict())))
         )
         for precision in (:double, :single)
             rtol = ADFixtures.gradient_rtol(precision)
