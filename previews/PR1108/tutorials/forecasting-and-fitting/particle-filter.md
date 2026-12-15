@@ -360,7 +360,7 @@ end
 ```
 
 ```
-(by_particle = 18.6, by_stratum = 6.6)
+(by_particle = 13.1, by_stratum = 4.7)
 ```
 
 ### On a device array
