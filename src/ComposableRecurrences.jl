@@ -185,6 +185,7 @@ include("depletion/pool.jl")
 
 # operators: `Recurrence` and `Convolution`, their loops and reverse passes.
 # The recurrence operator and its buffer loop.
+include("operators/at.jl")
 include("operators/recurrence.jl")
 # Strata of a state or of a parameter: reorder, repeat or drop them.
 include("operators/select.jl")

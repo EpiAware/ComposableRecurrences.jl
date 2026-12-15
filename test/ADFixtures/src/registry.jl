@@ -2688,6 +2688,71 @@ push!(
     ),
 )
 
+# The outputs of a convolution and of a recurrence at chosen times. The
+# series is long and the times few, so the convolution takes one call for each
+# time; the shorter series take one call to the last time, and the strata each
+# their own times.
+const T_AT = 200
+const AT_SPARSE = [199, 7, 100, 7]
+const AT_DENSE = [5, 1, 12, 5]
+const AT_STRATA = [[2, 9], [1, 5, 12], [7]]
+const AT_SPARSE_STRATA = [[190, 3], [199, 100, 100]]
+const W_AT = [cos(0.7 * j) for j in 1:4]
+const WS_AT = [cos(0.4 * s + 0.9 * j) for s in 1:S, j in 1:4]
+function _conv_at_sparse(w, θ)
+    g, logρ, logx, h = _unpack(θ, (L,), (1,), (T_AT,), (2,))
+    y = w(Convolution(g))(
+        exp.(logx); gain = exp(only(logρ)), history = h, at = AT_SPARSE
+    )
+    return sum(W_AT .* y)
+end
+function _conv_at_dense(w, θ)
+    g, logX, H = _unpack(θ, (L,), (S, T), (S, 2))
+    y = w(Convolution(g))(exp.(logX); history = H, at = AT_DENSE)
+    return sum(WS_AT .* y)
+end
+function _conv_at_strata(w, θ)
+    g, logX = _unpack(θ, (L,), (S, T))
+    ys = w(Convolution(g))(exp.(logX); at = AT_STRATA)
+    return sum(sum(W_AT[1:length(y)] .* y) for y in ys)
+end
+function _conv_at_sparse_strata(w, θ)
+    g, logX = _unpack(θ, (L,), (2, T_AT))
+    ys = w(Convolution(g))(exp.(logX); at = AT_SPARSE_STRATA)
+    return sum(sum(W_AT[1:length(y)] .* y) for y in ys)
+end
+function _recurrence_at(w, θ)
+    g, logh, logR = _unpack(θ, (L,), (L,), (T,))
+    y = w(Recurrence(g))(exp.(logR); history = exp.(logh), at = AT_DENSE)
+    return sum(W_AT .* y)
+end
+
+for (name, f, x0) in (
+        (
+            "Convolution at a few times of a long series", _conv_at_sparse,
+            () -> _flat(G0, [0.1], 0.1 .* sin.(1:T_AT), [0.2, 0.3]),
+        ),
+        (
+            "Convolution at shared times of each series", _conv_at_dense,
+            () -> _flat(G0, LOGR, [0.1 0.2 0.3; 0.0 0.1 0.2]'),
+        ),
+        (
+            "Convolution at times of each stratum", _conv_at_strata,
+            () -> _flat(G0, LOGR),
+        ),
+        (
+            "Convolution at a few times of each stratum of long series",
+            _conv_at_sparse_strata,
+            () -> _flat(G0, 0.1 .* sin.((1:2) .+ (1:T_AT)')),
+        ),
+        (
+            "Recurrence at chosen times", _recurrence_at,
+            () -> _flat(G0, log.(fill(5.0, L)), LOGR[1, :]),
+        ),
+    )
+    push!(_SCENARIOS, (name, f, x0))
+end
+
 # The windows of a constant series, which only a factor that is a parameter
 # multiplies: forward mode must treat the sums as constant.
 const WINDOW_SERIES = collect(1.0:T)
@@ -3047,6 +3112,11 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
+    "Convolution at a few times of a long series" => (:_at_each,),
+    "Convolution at shared times of each series" => (:_at_each,),
+    "Convolution at times of each stratum" => (:_at_each,),
+    "Convolution at a few times of each stratum of long series" => (:_at_each,),
+    "Recurrence at chosen times" => (:_at_run,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums of a constant series times a parameter" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),
