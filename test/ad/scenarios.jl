@@ -237,7 +237,7 @@ end
     names = Set(s.name for s in ADFixtures.scenarios())
     # A list may name a backend these jobs do not load, as Reactant.
     backends = ADFixtures.backend_names()
-    @test Set(ADFixtures.broken_scenario_names()) ⊆ names
+    @test Set(keys(ADFixtures.broken_scenario_names())) ⊆ names
     lists = (
         ADFixtures.backend_broken_scenarios(),
         ADFixtures.backend_plain_scenarios(),
@@ -254,7 +254,7 @@ end
     for list in lists
         for (backend, entries) in list
             @test backend in backends
-            @test entries ⊆ names
+            @test Set(entries isa AbstractDict ? keys(entries) : entries) ⊆ names
         end
     end
 end

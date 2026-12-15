@@ -477,8 +477,9 @@
     # Whether the registry marks scenario `label` broken on the backend
     # named `name`.
     function _marked_broken(name, label)
-        broken = get(ADFixtures.backend_broken_scenarios(), name, Set{String}())
-        return label in broken || label in ADFixtures.broken_scenario_names()
+        broken = get(ADFixtures.backend_broken_scenarios(), name, Dict())
+        return haskey(broken, label) ||
+            haskey(ADFixtures.broken_scenario_names(), label)
     end
 
     # Runs `test_adjoint` on `case` for the backend named `name`.

@@ -14,16 +14,16 @@ const SCENARIO_NAMES = [
 
 # Broken on every backend, or under Reactant, forward and reverse.
 const REGISTRY_BROKEN = union(
-    Set(ADFixtures.broken_scenario_names()),
-    get(ADFixtures.backend_broken_scenarios(), "Reactant", Set{String}())
+    Set(keys(ADFixtures.broken_scenario_names())),
+    Set(keys(get(ADFixtures.backend_broken_scenarios(), "Reactant", Dict())))
 )
 # Broken under Reactant in the traced call only.
-const REGISTRY_BROKEN_FORWARD = get(
-    ADFixtures.backend_broken_scenarios(), "Reactant forward", Set{String}()
+const REGISTRY_BROKEN_FORWARD = Set(
+    keys(get(ADFixtures.backend_broken_scenarios(), "Reactant forward", Dict()))
 )
 # Broken under Reactant in the gradient only.
-const REGISTRY_BROKEN_REVERSE = get(
-    ADFixtures.backend_broken_scenarios(), "Reactant reverse", Set{String}()
+const REGISTRY_BROKEN_REVERSE = Set(
+    keys(get(ADFixtures.backend_broken_scenarios(), "Reactant reverse", Dict()))
 )
 const REGISTRY_SKIP = get(
     ADFixtures.backend_skip_scenarios(), "Reactant", Set{String}()

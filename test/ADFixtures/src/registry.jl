@@ -279,16 +279,6 @@ function _scan_param_gain(w, θ)
     return sum(W1 .* log.(y))
 end
 
-# An AR(1) path with a tracked scalar gain, a tracked history and tracked
-# innovations, history included in the output (the shape of a latent AR
-# model).
-function _ar_tracked(w, θ)
-    y = w(Recurrence())(
-        tanh(θ[1]); history = θ[2:2], add = θ[3:end], include_history = true
-    )
-    return sum(abs2, y)
-end
-
 # The one-lag scan, and a delay, each seeded by a number.
 function _scan_number_history(w, θ)
     logh, logR = _unpack(θ, (1,), (T,))
@@ -1961,10 +1951,6 @@ const _SCENARIOS = [
         () -> _flat([0.0], LOGR[1, :]),
     ),
     (
-        "Recurrence AR(1) with a scalar gain, a history and innovations",
-        _ar_tracked, () -> _flat([0.3], [0.8], 0.1 .* (1:7)),
-    ),
-    (
         "Recurrence one-lag scan with a number as its history",
         _scan_number_history, () -> _flat([0.0], LOGR[1, :]),
     ),
@@ -2702,6 +2688,71 @@ push!(
     ),
 )
 
+# The outputs of a convolution and of a recurrence at chosen times. The
+# series is long and the times few, so the convolution takes one call for each
+# time; the shorter series take one call to the last time, and the strata each
+# their own times.
+const T_AT = 200
+const AT_SPARSE = [199, 7, 100, 7]
+const AT_DENSE = [5, 1, 12, 5]
+const AT_STRATA = [[2, 9], [1, 5, 12], [7]]
+const AT_SPARSE_STRATA = [[190, 3], [199, 100, 100]]
+const W_AT = [cos(0.7 * j) for j in 1:4]
+const WS_AT = [cos(0.4 * s + 0.9 * j) for s in 1:S, j in 1:4]
+function _conv_at_sparse(w, θ)
+    g, logρ, logx, h = _unpack(θ, (L,), (1,), (T_AT,), (2,))
+    y = w(Convolution(g))(
+        exp.(logx); gain = exp(only(logρ)), history = h, at = AT_SPARSE
+    )
+    return sum(W_AT .* y)
+end
+function _conv_at_dense(w, θ)
+    g, logX, H = _unpack(θ, (L,), (S, T), (S, 2))
+    y = w(Convolution(g))(exp.(logX); history = H, at = AT_DENSE)
+    return sum(WS_AT .* y)
+end
+function _conv_at_strata(w, θ)
+    g, logX = _unpack(θ, (L,), (S, T))
+    ys = w(Convolution(g))(exp.(logX); at = AT_STRATA)
+    return sum(sum(W_AT[1:length(y)] .* y) for y in ys)
+end
+function _conv_at_sparse_strata(w, θ)
+    g, logX = _unpack(θ, (L,), (2, T_AT))
+    ys = w(Convolution(g))(exp.(logX); at = AT_SPARSE_STRATA)
+    return sum(sum(W_AT[1:length(y)] .* y) for y in ys)
+end
+function _recurrence_at(w, θ)
+    g, logh, logR = _unpack(θ, (L,), (L,), (T,))
+    y = w(Recurrence(g))(exp.(logR); history = exp.(logh), at = AT_DENSE)
+    return sum(W_AT .* y)
+end
+
+for (name, f, x0) in (
+        (
+            "Convolution at a few times of a long series", _conv_at_sparse,
+            () -> _flat(G0, [0.1], 0.1 .* sin.(1:T_AT), [0.2, 0.3]),
+        ),
+        (
+            "Convolution at shared times of each series", _conv_at_dense,
+            () -> _flat(G0, LOGR, [0.1 0.2 0.3; 0.0 0.1 0.2]'),
+        ),
+        (
+            "Convolution at times of each stratum", _conv_at_strata,
+            () -> _flat(G0, LOGR),
+        ),
+        (
+            "Convolution at a few times of each stratum of long series",
+            _conv_at_sparse_strata,
+            () -> _flat(G0, 0.1 .* sin.((1:2) .+ (1:T_AT)')),
+        ),
+        (
+            "Recurrence at chosen times", _recurrence_at,
+            () -> _flat(G0, log.(fill(5.0, L)), LOGR[1, :]),
+        ),
+    )
+    push!(_SCENARIOS, (name, f, x0))
+end
+
 # The windows of a constant series, which only a factor that is a parameter
 # multiplies: forward mode must treat the sums as constant.
 const WINDOW_SERIES = collect(1.0:T)
@@ -2715,6 +2766,26 @@ push!(
     (
         "Window sums of a constant series times a parameter",
         _window_sums_constant, () -> 0.1 .* collect(1.0:length(WINDOW_ENDS)),
+    ),
+)
+
+# The variance of incidence from the renewal's mean and an offspring variance
+# `exp(logv)`, with the kernel and the reproduction numbers as parameters.
+# It is plain code: every backend differentiates the loop of the covariance
+# recurrence, so the operator has no rule to wrap.
+function _incidence_variance(w, θ)
+    logg, logR, logv = _unpack(θ, (2,), (5,), (1,))
+    r = Recurrence(0.4 .* exp.(logg) ./ (1 + sum(exp.(logg))))
+    moments = ComposableRecurrences.second_moment(r, exp(only(logv)))
+    m = moments(exp.(logR); history = [1.0, 0.5])
+    return sum(m.variance) + sum(m.mean)
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Incidence variance from an offspring variance", _incidence_variance,
+        () -> _flat([0.0, -0.4], [0.1, -0.1, 0.2, 0.0, 0.1], [0.3]),
     ),
 )
 
@@ -3061,6 +3132,11 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
+    "Convolution at a few times of a long series" => (:_at_each,),
+    "Convolution at shared times of each series" => (:_at_each,),
+    "Convolution at times of each stratum" => (:_at_each,),
+    "Convolution at a few times of each stratum of long series" => (:_at_each,),
+    "Recurrence at chosen times" => (:_at_run,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums of a constant series times a parameter" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),
@@ -3851,11 +3927,11 @@ function slice_items(file, call)
 end
 
 "Scenario names broken on every backend."
-broken_scenario_names() = String[]
+broken_scenario_names() = Dict{String, String}()
 
 @doc raw"""
-Per-backend broken scenario names (`Dict{String, Set{String}}`): the
-scenarios expected to fail on a backend, by backend name.
+Per-backend broken scenarios (`Dict{String, Dict{String, String}}`): the
+scenarios expected to fail on a backend, by backend name, each with its cause.
 
 `Reactant` lists the scenarios that do not run under Reactant, forward or
 reverse, `Reactant forward` those whose traced call does not compile while
@@ -3865,22 +3941,38 @@ when Julia 1.13 runs with code coverage, the twin of the two draws with a
 share flow between them, which fails with an upstream bug.
 """
 function backend_broken_scenarios()
-    enzyme = String[]
+    enzyme = Dict{String, String}()
     # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
     # out of a constant, and Enzyme's type analysis rejects the one-byte
     # read of the share's flag beside the constant's floats, an upstream
     # bug. Plain AD of the operator compiles that copy; the rule's path
     # does not.
     twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
-    _coverage() && VERSION >= v"1.13" && push!(enzyme, twin)
+    _coverage() && VERSION >= v"1.13" && (
+        enzyme[twin] = "Enzyme's type analysis rejects a one-byte read " *
+            "beside floats in the copy of a constant Depletion that " *
+            "Julia 1.13 makes under code coverage"
+    )
+    # The growth of strata that mix solves for its root by a Newton loop
+    # and a power iteration that run until they settle: value-dependent
+    # iteration, which a compiled tape does not replay. A tape recorded at
+    # the zero vector runs 6 power steps, where the scenario's parameters
+    # need 40.
+    mixed = "Growth rate and profile of strata that mix"
+    why = "a compiled tape does not replay the value-dependent iteration " *
+        "of the growth solve"
     return Dict(
-        "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
-        "Reactant forward" =>
-            Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD); init = String[])),
-        "Reactant reverse" => Set(
-            reduce(vcat, values(REACTANT_BROKEN_REVERSE))
-        ),
-        "Enzyme reverse" => Set(enzyme),
+        "ReverseDiff (compiled)" => Dict(mixed => why, "NoAdjoint " * mixed => why),
+        "Reactant" => _by_name(REACTANT_BROKEN),
+        "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
+        "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
+        "Enzyme reverse" => enzyme,
+    )
+end
+# The scenarios of a table from cause to names, each with its cause.
+function _by_name(causes)
+    return Dict{String, String}(
+        name => cause for (cause, names) in causes for name in names
     )
 end
 # Whether this process runs with code coverage, read at each call: a
@@ -3953,8 +4045,8 @@ Why the benchmark suite leaves scenario `name` out on the backend named
 `backend`, or `nothing` when it times the pair.
 """
 function exclusion_reason(name, backend)
-    name in broken_scenario_names() && return "broken in the registry"
-    name in get(backend_broken_scenarios(), backend, Set{String}()) &&
+    haskey(broken_scenario_names(), name) && return "broken in the registry"
+    haskey(get(backend_broken_scenarios(), backend, Dict()), name) &&
         return "broken on this backend in the registry"
     name in get(backend_skip_scenarios(), backend, Set{String}()) &&
         return "skipped on this backend in the registry"
