@@ -32,7 +32,9 @@
             g; modifiers = (
                 CR.Depletion(
                     1.0e3, CR.Hazard(; weights = (S = 1, V = 0.3)),
-                    CR.Flow(1 => 2, doses; form = CR.Truncate()); pools = (:S, :V)
+                    CR.Flow(1 => 2, doses; form = CR.Truncate()); pools = (
+                        :S, :V,
+                    )
                 ),
             )
         )
@@ -45,7 +47,9 @@
             g; modifiers = (
                 CR.Depletion(
                     1.0e3, CR.Hazard(; weights = (S = 1, V = 0.3)),
-                    CR.Flow(1 => 2, doses; form = CR.Truncate()); pools = (:S, :V)
+                    CR.Flow(1 => 2, doses; form = CR.Truncate()); pools = (
+                        :S, :V,
+                    )
                 ),
                 CR.Allocate([1:3, 4:6], totals),
             )
@@ -129,7 +133,10 @@
         for loss in losses
             ref = DifferentiationInterface.gradient(loss, AutoForwardDiff(), θ)
             gs = DifferentiationInterface.gradient(loss, backend, θ)
-            for ex in (CR.Threaded(; min_work = 0), CR.Threaded(; min_work = 0, ntasks = 3))
+            for ex in (
+                    CR.Threaded(; min_work = 0),
+                    CR.Threaded(; min_work = 0, ntasks = 3),
+                )
                 g = with(CR.EXECUTOR => ex) do
                     DifferentiationInterface.gradient(loss, backend, θ)
                 end

@@ -40,7 +40,9 @@ _form_adjoint(form) = _step_rule(form)
     _add_theta!(grads.piece, form, θ̄, 1, 1)
     return v̄, s̄, _population_cotangent(θ̄, v̄)
 end
-@inline _population_cotangent(θ̄::NamedTuple, v̄) = _number(get(θ̄, :N, false), v̄)
+@inline _population_cotangent(θ̄::NamedTuple, v̄) = _number(
+    get(θ̄, :N, false), v̄
+)
 @inline _number(x::Bool, v̄) = zero(v̄)
 @inline _number(x, v̄) = x
 
@@ -313,7 +315,9 @@ end
 function _rebuild(x::SparseMatrixCSC{<:AbstractFloat}, θ, o)
     n = length(nonzeros(x))
     nz = θ[(o + 1):(o + n)]
-    return SparseMatrixCSC(size(x)..., copy(x.colptr), copy(x.rowval), nz), o + n
+    return SparseMatrixCSC(
+            size(x)..., copy(x.colptr), copy(x.rowval), nz
+        ), o + n
 end
 function _rebuild(x::Diagonal{<:AbstractFloat}, θ, o)
     n = length(x.diag)

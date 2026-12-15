@@ -21,7 +21,10 @@ module ComposableRecurrencesCensoredDistributionsExt
 using ComposableRecurrences: ComposableRecurrences
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, double_interval_censored
-using Distributions: ContinuousUnivariateDistribution, Truncated, Uniform, partype,
+using Distributions: ContinuousUnivariateDistribution,
+    Truncated,
+    Uniform,
+    partype,
     pdf
 
 function ComposableRecurrences._continuous_masses(
@@ -61,7 +64,10 @@ function ComposableRecurrences.delay_masses(
     # single precision delay's masses are converted back; a number type with
     # derivatives is left as the CDF gives it.
     T = float(typeof(w))
-    return map(l -> _keep_precision(T, pdf(d, (T(l) + T(1) / 2) * T(width))), 0:(lags - 1))
+    return map(
+        l -> _keep_precision(T, pdf(d, (T(l) + T(1) / 2) * T(width))),
+        0:(lags - 1)
+    )
 end
 _keep_precision(::Type{T}, x) where {T <: Union{Float16, Float32}} = T(x)
 _keep_precision(::Type, x) = x

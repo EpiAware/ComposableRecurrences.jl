@@ -43,7 +43,9 @@
         Y = zeros(Tp, S, L + T)
         Y[:, 1:L] .= h
         for t in 1:T
-            v = [R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S]
+            v = [
+                R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S
+            ]
             for j in 1:G
                 x = a(j, t) * v[j]
                 v[j] -= x
@@ -64,7 +66,9 @@ end
     h = [1.0 + 0.2 * k * l for k in 1:6, l in 1:3]
     W = reshape(range(0.2, 1.4; length = 48), 6, 8)
     for M in (Move, MovePlain)
-        run(θ, R) = Recurrence(g; modifiers = (M(PerStratum(θ)),))(R; history = h)
+        run(θ, R) = Recurrence(g; modifiers = (M(PerStratum(θ)),))(
+            R; history = h
+        )
         ref(θ, R) = naive(g, R, h, (j, t) -> θ[j])
         θ = [0.1, 0.3, 0.5]
         @test run(θ, R) ≈ ref(θ, R)
@@ -76,13 +80,17 @@ end
         @test !CR.ispointwise(M(0.1))
     end
     @test CR.uses_adjoint(Recurrence(g; modifiers = (Move(0.1),)), CR.Run())
-    @test CR.uses_adjoint(Recurrence(g; modifiers = (MovePlain(0.1),)), CR.Run())
+    @test CR.uses_adjoint(
+        Recurrence(g; modifiers = (MovePlain(0.1),)), CR.Run()
+    )
     # The state keeps what moved at the last step.
     moved = Recurrence([1.0]; modifiers = (Move(0.25),))
     _, st = moved(; history = [4.0, 0.0][:, :], stop = 1, record = CR.Resume())
     @test only(st.states) == [1.0]
     r = Recurrence(g; modifiers = (Move(0.1),))
-    @test_throws "needs a multiple of 2 strata, got 3" r(ones(3, 4); history = ones(3, 3))
+    @test_throws "needs a multiple of 2 strata, got 3" r(
+        ones(3, 4); history = ones(3, 3)
+    )
 end
 
 @testitem "Blocks: group pullbacks against a local Jacobian" setup = [BlockChecks, ModifierChecks] begin
@@ -93,7 +101,9 @@ end
     mirror(m) = (; a = (; x = zero(m.a.x)))
     flat(m̄) = m̄.a.x
     c = check_pullback(
-        θ -> Move(PerStratum(θ)), [0.1, 0.3, 0.5], [2.0, 1.0, 3.0, 0.5, 0.2, 0.1],
+        θ -> Move(PerStratum(θ)), [0.1, 0.3, 0.5], [
+            2.0, 1.0, 3.0, 0.5, 0.2, 0.1,
+        ],
         [0.3, 0.2, 0.1], 1; mirror_of = mirror, flatten = flat
     )
     @test c.v
@@ -156,7 +166,9 @@ end
         @test flat(CR._block_back(g0, MovePlain(a), args...)) ≈
             flat(CR._block_back(gh, Move(a), args...))
     end
-    @test CR._modifier_adjoint(MovePlain(PerStratum([0.1, 0.3, 0.5]))) === :pullback
+    @test CR._modifier_adjoint(
+        MovePlain(PerStratum([0.1, 0.3, 0.5]))
+    ) === :pullback
     g = [0.5, 0.3, 0.2]
     R = [1.0 + 0.1 * sin(k + t) for k in 1:6, t in 1:8]
     h = [1.0 + 0.2 * k * l for k in 1:6, l in 1:3]
@@ -217,7 +229,9 @@ end
     @test CR.nstate(d, 3) == 6
     @test !CR.ispointwise(d)
     obj = Interfaces.Arguments(;
-        piece = d, role = CR.Step(), args = ([2.0, 3.0], [80.0, 60.0, 10.0, 5.0], 2)
+        piece = d, role = CR.Step(), args = (
+            [2.0, 3.0], [80.0, 60.0, 10.0, 5.0], 2,
+        )
     )
     init = Interfaces.Arguments(;
         piece = d, role = CR.Init(), args = (zeros(4), ones(2, 3))
@@ -226,7 +240,9 @@ end
     @test Interfaces.test(blockwise, typeof(d), (obj, init); show = false)
     # A depletion is pointwise unless its pools make it blockwise.
     @test CR.ispointwise(
-        CR.Depletion(100.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate()))
+        CR.Depletion(
+            100.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate())
+        )
     )
 end
 
@@ -249,7 +265,9 @@ end
         # own, but not several, nor when the run writes the pools' trace. On
         # a device buffer any number does, as one kernel for the run.
         @test CR._independent(I, g, r.modifiers, nothing, H) == (S == 1)
-        sinks = CR._sinks(Val(:trace), H, Float64, r.modifiers, (zeros(2S),), S, 5)
+        sinks = CR._sinks(
+            Val(:trace), H, Float64, r.modifiers, (zeros(2S),), S, 5
+        )
         @test !CR._independent(I, g, r.modifiers, sinks, H)
         @test CR._series_ok(d, nothing, JLArray(H))
         # The records a rule's forward run keeps take the series step too.
@@ -273,7 +291,9 @@ end
     # One series, as a vector.
     r = Recurrence(g; modifiers = (pools(500.0),))
     R = [1.3 + 0.1 * sin(t) for t in 1:30]
-    @test r(R; history = ones(3)) ≈ vec(r(reshape(R, 1, :); history = ones(1, 3)))
+    @test r(R; history = ones(3)) ≈ vec(
+        r(reshape(R, 1, :); history = ones(1, 3))
+    )
     @test pullback_matches(r, recargs(R, nothing, ones(3))...)
 end
 
@@ -327,8 +347,12 @@ end
         # A plain call of one group fills a strata × time buffer that becomes
         # the output; the rule's forward run keeps a time × strata one. The
         # two agree exactly.
-        @test r(R; history = h) == first(CR._run_forward(r, recargs(R, nothing, h)...))
-        @test CR._strata_major(Float64, CR.Serial(), r, R, nothing, h, nothing, 3, S) ==
+        @test r(R; history = h) == first(
+            CR._run_forward(r, recargs(R, nothing, h)...)
+        )
+        @test CR._strata_major(
+            Float64, CR.Serial(), r, R, nothing, h, nothing, 3, S
+        ) ==
             (G == 1)
         @test pullback_matches(r, recargs(R, nothing, h)...)
         @test pullback_matches(r, recargs(R, 0.2, h; start = 3)...)
@@ -404,10 +428,14 @@ end
         CR.Redistribute(K, 0.5),
     )
     @test CR.uses_adjoint(
-        Recurrence(g; modifiers = (Move(0.1), Keep(0.5), CR.Transform(clamp, 0.0, 1.0))),
+        Recurrence(
+            g; modifiers = (Move(0.1), Keep(0.5), CR.Transform(clamp, 0.0, 1.0))
+        ),
         CR.Run()
     )
-    @test pullback_matches(Recurrence(g; modifiers = ms), recargs(R, nothing, h)...)
+    @test pullback_matches(
+        Recurrence(g; modifiers = ms), recargs(R, nothing, h)...
+    )
     # A malformed shape is named.
     struct Odd end
     CR.blocks(::Odd) = (0, 1)
@@ -415,7 +443,9 @@ end
     # A shape that is not a tuple, such as a `Val`, is named too.
     struct ValShape end
     CR.blocks(::ValShape) = Val((2, 1))
-    @test_throws "blocks(m) is nothing or a tuple (nv, ns), got Val{(2, 1)}()" CR.nstate(
+    @test_throws (
+        "blocks(m) is nothing or a tuple (nv, ns), got Val{(2, 1)}()"
+    ) CR.nstate(
         ValShape(), 2
     )
     @test !CR.ispointwise(ValShape())
