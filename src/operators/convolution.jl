@@ -168,7 +168,19 @@ call covers the absolute times `start:stop`:
     that is zero from some time on can be passed up to that time, as in
     `c(x[:, 1:(t0 - 1)]; stop = T)`.
 
-The output has the layout of `x` and length `stop - start + 1`.
+  - `at`: the times to return, a vector of absolute times, in the order and
+    with the repeats given, in place of `start:stop`.
+    The output is the call's output at those times: a vector, or an `S × J`
+    matrix for `S × T` inputs.
+    For `S × T` inputs it may instead be a vector of `S` vectors of times, one
+    for each stratum, and the output is then a vector of `S` vectors.
+    Only the outputs asked for are summed when they are few, under a
+    sixty-fourth of the last time, and the call is otherwise one run to the
+    last time, kept at `at`.
+    It is not used with `start` or `stop`.
+
+The output has the layout of `x` and length `stop - start + 1`, or the times
+in `at`.
 
 # Arguments
 - `kernel`: the kernel, lag 0 first, or a kernel of
@@ -202,6 +214,21 @@ Convolution(delay)(ones(8); history = ones(3), gain = 0.4, add = 1.0)
  1.4
  1.4
  1.4
+```
+
+The outputs at the times of the observations alone:
+
+```jldoctest
+using ComposableRecurrences
+delay = Convolution([0.0, 0.5, 0.3, 0.2])
+delay(collect(1.0:8.0); history = ones(3), at = [8, 2, 8])
+
+# output
+
+3-element Vector{Float64}:
+ 6.3
+ 1.0
+ 6.3
 ```
 """
 struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
@@ -337,7 +364,11 @@ end
 # rules; `route` is `c` or `NoAdjoint(c)`.
 function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
-        start = 1, stop = nothing
+        start = 1, stop = nothing, at = nothing
+    )
+    at === nothing || return _at_each(
+        t -> _invoke(c, route, x; gain, add, history, start = t, stop = t),
+        t -> _invoke(c, route, x; gain, add, history, stop = t), x, at
     )
     # A number becomes an array here, before the rules, as they add a
     # history's cotangent into an array in place.
