@@ -80,7 +80,7 @@ struct _SecondMoment{R <: Recurrence, V}
 end
 
 function _checked_moment_recurrence(r::Recurrence)
-    r.kernel isa AbstractVector{<:Real} || throw(
+    r.kernel isa AbstractVector{<:Number} || throw(
         ArgumentError("second_moment takes a recurrence with a vector kernel")
     )
     r.coupling isa UniformScaling && isone(r.coupling.λ) || throw(
@@ -95,11 +95,11 @@ function _checked_moment_recurrence(r::Recurrence)
 end
 
 # The variance of the offspring law at step `t`: one number, or one per step.
-_offspring_variance(v::Real, t) = v
-_offspring_variance(v::AbstractVector{<:Real}, t) = v[t]
+_offspring_variance(v::Number, t) = v
+_offspring_variance(v::AbstractVector{<:Number}, t) = v[t]
 
 function (sm::_SecondMoment)(
-        gain::AbstractVector{<:Real}; history::AbstractVector{<:Real}
+        gain::AbstractVector{<:Number}; history::AbstractVector{<:Number}
     )
     g = sm.r.kernel
     L = length(g)
