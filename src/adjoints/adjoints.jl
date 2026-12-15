@@ -243,7 +243,9 @@ _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(
     op, args...
 )
 _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
-_route(::Val{:tape}, op, args::Vararg{Any, N}) where {N} = _tape_call(op, args...)
+_route(::Val{:tape}, op, args::Vararg{Any, N}) where {N} = _tape_call(
+    op, args...
+)
 # The rule reads a range or a lazy wrapper as the `Array` of its values. The
 # copy is made here, outside the rule, so a backend differentiates it.
 function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
@@ -451,10 +453,14 @@ function _tape_apply end
     leaves = map(p -> _path_type(X, p), _leaf_paths(X))
     return :(_tape_leaves_ok($op, $(Tuple{leaves...})))
 end
-Base.@assume_effects :foldable function _tape_leaves_ok(::Type{O}, ::Type{L}) where {O, L}
+Base.@assume_effects :foldable function _tape_leaves_ok(
+        ::Type{O}, ::Type{L}
+    ) where {O, L}
     _tape_op(O) || return false
     leaves = fieldtypes(L)
-    return any(_tracked_leaf, leaves) && all(T -> _tracked_leaf(T) || _ok(T), leaves)
+    return any(_tracked_leaf, leaves) && all(
+        T -> _tracked_leaf(T) || _ok(T), leaves
+    )
 end
 @generated function _tape_call(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}

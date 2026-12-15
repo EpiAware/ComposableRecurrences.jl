@@ -7,7 +7,11 @@ module ComposableRecurrencesReverseDiffExt
 using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
     _is_leaf, _leaf_paths, _rebuild_leaves, _run_forward, _run_pullback!,
     _tape_apply
-using ReverseDiff: ReverseDiff, SpecialInstruction, TrackedArray, TrackedReal, value
+using ReverseDiff: ReverseDiff,
+    SpecialInstruction,
+    TrackedArray,
+    TrackedReal,
+    value
 
 # A tracked leaf holds floats in a dense array or as a number, as the rules do.
 function ComposableRecurrences._tracked_leaf(
@@ -15,9 +19,13 @@ function ComposableRecurrences._tracked_leaf(
     )
     return true
 end
-ComposableRecurrences._tracked_leaf(::Type{<:TrackedReal{<:Base.IEEEFloat}}) = true
+ComposableRecurrences._tracked_leaf(
+    ::Type{<:TrackedReal{<:Base.IEEEFloat}}
+) = true
 # The operators whose call returns one array.
-function ComposableRecurrences._tape_op(::Type{<:Union{Recurrence, Convolution}})
+function ComposableRecurrences._tape_op(
+        ::Type{<:Union{Recurrence, Convolution}}
+    )
     return true
 end
 
@@ -59,7 +67,9 @@ _cotangent(::TrackedReal, m) = m[]
 @generated function _map_leaves(f, xs::Tuple{Vararg{Any, N}}) where {N}
     return :(($((:(f(xs[$i])) for i in 1:N)...),))
 end
-@generated function _map_leaves(f, xs::Tuple{Vararg{Any, N}}, ys::Tuple) where {N}
+@generated function _map_leaves(
+        f, xs::Tuple{Vararg{Any, N}}, ys::Tuple
+    ) where {N}
     return :(($((:(f(xs[$i], ys[$i])) for i in 1:N)...),))
 end
 

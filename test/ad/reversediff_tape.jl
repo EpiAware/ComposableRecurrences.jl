@@ -19,10 +19,14 @@
     cases = (
         (on_gain, x0), (on_kernel, k0), (on_history, h0), (on_delay, k0),
     )
-    for (make, θ) in cases, (w, fires) in ((identity, true), (CR.NoAdjoint, false))
+    for (make, θ) in cases, (w, fires) in (
+                (identity, true), (CR.NoAdjoint, false),
+            )
         f = make(w)
         n0 = CR._PULLBACK_CALLS[]
-        @test gradient(f, AutoReverseDiff(), θ) ≈ gradient(f, AutoForwardDiff(), θ)
+        @test gradient(f, AutoReverseDiff(), θ) ≈ gradient(
+            f, AutoForwardDiff(), θ
+        )
         @test (CR._PULLBACK_CALLS[] > n0) == fires
     end
 end
