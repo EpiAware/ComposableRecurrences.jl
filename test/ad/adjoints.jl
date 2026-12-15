@@ -663,7 +663,7 @@ end
     test_adjoint_slice("Mooncake reverse", AutoMooncake(; config = nothing), 2)
 end
 
-# Tagged `compat_floor`, the items that checked the Julia floor.
+# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.12.
 @testitem "Enzyme: test_adjoint on one operator of each kind (slice 1 of 2)" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [AdjointCases] begin
     using ADTypes: AutoEnzyme
     import Enzyme, EnzymeTestUtils
@@ -976,7 +976,7 @@ end
     ) == [Val{:plain}]
 end
 
-# Tagged `compat_floor`, the items that checked the Julia floor.
+# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.12.
 @testitem "User-defined types: test_adjoint" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse, :compat_floor] setup = [UserTypes, JobBackends] begin
     using ADTypes: AutoMooncake, AutoEnzyme
     import Mooncake, Enzyme, EnzymeTestUtils
@@ -1176,7 +1176,7 @@ end
     @test ḡ.coupling.λ ≈ (fλ(0.7001) - fλ(0.6999)) / 0.0002 rtol = 1.0e-6
 end
 
-# Tagged `compat_floor`, the items that checked the Julia floor.
+# Tagged `compat_floor`, so the Threads workflow runs it on Julia 1.12.
 @testitem "Enzyme reverse: a scalar modifier field next to an array-field modifier" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR
@@ -1215,8 +1215,8 @@ end
 
 # Guards the gradient of a scalar field of an operator built by a call Enzyme
 # cannot infer, here a `Depletion` inside a `NoAdjoint` called through a
-# global that is not constant. Tagged `compat_floor`, as the items that
-# checked the Julia floor.
+# global that is not constant. Tagged `compat_floor`, so the Threads workflow
+# runs it on Julia 1.12.
 @testitem "Enzyme reverse keeps a Depletion scalar's gradient through an uninferred NoAdjoint" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
