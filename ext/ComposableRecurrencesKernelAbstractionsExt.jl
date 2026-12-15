@@ -56,7 +56,9 @@ const _Adapted = Union{
     _StackRows, _SplitRows,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
-    return constructorof(typeof(x))(map(f -> adapt(to, f), Tuple(getfields(x)))...)
+    return constructorof(typeof(x))(
+        map(f -> adapt(to, f), Tuple(getfields(x)))...
+    )
 end
 # A `Derived` was checked when it was built, and its checks would read
 # device arrays on the host (a `Gather`'s rows), so it is rebuilt unchecked.

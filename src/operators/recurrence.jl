@@ -158,7 +158,9 @@ end
 end
 
 # Without a kernel each stratum carries its previous value forward.
-Recurrence(; coupling = I, modifiers = ()) = Recurrence([true]; coupling, modifiers)
+Recurrence(; coupling = I, modifiers = ()) = Recurrence(
+    [true]; coupling, modifiers
+)
 
 # A coupling is strata × strata, so a bare third axis can only be time.
 _as_coupling(C) = C
@@ -379,7 +381,8 @@ _check_primary_seed(::TimeVarying{Primary}, ::Nothing, start) = nothing
     start > m || throw(
         ArgumentError(
             "a Primary() kernel reads the column of each value's own time, " *
-                "so a seed of length $m needs start > $m, not start = $(repr(start))"
+                "so a seed of length $m needs start > $m, not start = " *
+                "$(repr(start))"
         )
     )
     return nothing
@@ -518,7 +521,9 @@ _kept_kernel(::Val{true}, k::SubArray{<:Any, 1, <:Vector}) = copy(k)
 
 # Kernels that do not mix strata read only `b = a`. The call checks the
 # kernel's strata and times, so loops reading weights skip bounds checks.
-Base.@propagate_inbounds _weight(g::TimeVarying{<:Any, <:AbstractMatrix}, a, b, i, τ) = g.x[i, τ]
+Base.@propagate_inbounds _weight(
+    g::TimeVarying{<:Any, <:AbstractMatrix}, a, b, i, τ
+) = g.x[i, τ]
 Base.@propagate_inbounds function _weight(
         g::TimeVarying{<:Any, <:PerStratum}, a, b, i, τ
     )
@@ -568,7 +573,9 @@ struct _Chained{G}
     g::G
 end
 _chain(g, ms, ::Type) = g
-function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:_IEEEFloat})
+function _chain(
+        g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:_IEEEFloat}
+    )
     return _Chained(g)
 end
 # Stratum `k`'s weights, oldest lag first.
@@ -632,7 +639,9 @@ function _kdot(g::_TVPerStratum{Secondary}, H, t, τ, L, a)
     end
     return acc
 end
-function _kdot(g::Union{_TVColumns{Primary}, _TVPerStratum{Primary}}, H, t, τ, L, a)
+function _kdot(
+        g::Union{_TVColumns{Primary}, _TVPerStratum{Primary}}, H, t, τ, L, a
+    )
     acc = zero(eltype(H))
     @inbounds @_float_simd typeof(acc) for i in _lags(g, τ, L)
         acc += _weight(g, a, a, i, _column(g, τ, i)) * H[t + L - i, a]
@@ -663,7 +672,9 @@ _column(g, τ, i) = τ
 _column(::TimeVarying{Primary}, τ, i) = τ - i
 _lags(g, τ, L) = 1:L
 _lags(::TimeVarying{Primary}, τ, L) = 1:min(L, τ - 1)
-_lags(g::TimeVarying{Secondary, <:_AnyRagged}, τ, L) = 1:length(_colview(g.x, τ))
+_lags(g::TimeVarying{Secondary, <:_AnyRagged}, τ, L) = 1:length(
+    _colview(g.x, τ)
+)
 
 # Stratum `k`'s kernel convolution at step `t`, written to `p[k]`.
 function _pressure_body!(k, p, g, H, t, τ, L)
@@ -1206,7 +1217,9 @@ function forward(
         r::Recurrence, ::Run, gain = true; history = nothing, state = nothing,
         add = nothing, start = _start(state), stop = nothing
     )
-    return _run_forward(r, _run_args(r, gain, history, state, add, start)..., stop)
+    return _run_forward(
+        r, _run_args(r, gain, history, state, add, start)..., stop
+    )
 end
 
 # == Rule or plain AD: routing ==
@@ -1259,10 +1272,17 @@ end
 # A linear coupling is replaced by its matrix per call; routes keep theirs.
 _primary_adjoint(C) = _linear_coupling(C) ? :linear : _coupling_adjoint(C)
 
-# Says once why a `Recurrence` whose types keep it from the rule takes plain
-# AD.
+# Records at debug level why a `Recurrence` whose types keep it from the rule
+# takes plain AD. A construction is not a differentiation, so it says nothing
+# at the default level: a reverse-mode backend that has a rule says it once,
+# when the call is differentiated (`_note_stopped`).
 function _check_parts(kernel, C, ms::Tuple)
-    _parts_adjoint(kernel, C, ms) || _note_plain(_parts_whys(kernel, C, ms))
+    _parts_adjoint(kernel, C, ms) || @debug(
+        string(
+            "Recurrence gradients use plain AD of the whole operator: ",
+            join(unique(_parts_whys(kernel, C, ms)), "; ")
+        )
+    )
     return nothing
 end
 function _parts_whys(kernel, C, ms::Tuple)
@@ -1295,7 +1315,9 @@ _form_why(f, fs...) = _form_adjoint(f) ? _form_why(fs...) : _part_why(f)
 # Whether a type holds a float, or a field of unknown type that may. A
 # plain function or a callable singleton has no fields, so holds none.
 function _has_float(::Type{T}) where {T}
-    T <: Union{Integer, Nothing, Symbol, AbstractString, Type, Module} && return false
+    T <: Union{
+        Integer, Nothing, Symbol, AbstractString, Type, Module,
+    } && return false
     T <: Real && return true
     T <: AbstractArray && return _has_float(eltype(T))
     isconcretetype(T) || return true
@@ -1336,7 +1358,9 @@ _as_step(::Val{false}, m, S) = m
 _as_step(::Val{true}, m, S) = _LinearStep(_step_matrix(m, S))
 
 # `_WithState` builds the state to resume from; a plain call does not need it.
-function _run_forward(r::Recurrence, gain, add, h, s0, τ0, stop, cache = Val(:cache))
+function _run_forward(
+        r::Recurrence, gain, add, h, s0, τ0, stop, cache = Val(:cache)
+    )
     Y, _, _, cache = _recur(r, gain, add, h, s0, τ0, stop, cache)
     return Y, cache
 end
@@ -1527,7 +1551,9 @@ function _prepare!(ex, p, q, C, kernel, H, t, τ, L)
 end
 
 # Stratum `k`'s kernel convolution and coupled pressure at step `t`.
-@inline function _pressure_at(C::_PointwiseCoupling, kernel, p, q, H, t, τ, L, k)
+@inline function _pressure_at(
+        C::_PointwiseCoupling, kernel, p, q, H, t, τ, L, k
+    )
     pk = _kdot(kernel, H, t, τ, L, k)
     return pk, _coef(C, k) * pk
 end
@@ -1543,7 +1569,9 @@ end
 end
 
 _all_pointwise(::Tuple{}) = true
-_all_pointwise(ms::Tuple) = _strata_loop(first(ms)) && _all_pointwise(Base.tail(ms))
+_all_pointwise(ms::Tuple) = _strata_loop(first(ms)) && _all_pointwise(
+    Base.tail(ms)
+)
 
 # Group `g` of `G`: the `n` strata `g, G + g, …` that a blockwise modifier
 # with `n` values per group steps together.
@@ -1756,7 +1784,9 @@ _states_at(R::AbstractVector, t) = R
 _stages_rec!(::Tuple{}, ::Tuple{}, ::Tuple{}, v, τ, t) = nothing
 function _stages_rec!(ms::Tuple, states::Tuple, rec::Tuple, v, τ, t)
     _stage_rec!(first(rec), first(ms), v, first(states), τ, t)
-    return _stages_rec!(Base.tail(ms), Base.tail(states), Base.tail(rec), v, τ, t)
+    return _stages_rec!(
+        Base.tail(ms), Base.tail(states), Base.tail(rec), v, τ, t
+    )
 end
 function _stage_rec!(R, m, v, s, τ, t)
     _copy_column!(R.V, v, t)
@@ -1785,15 +1815,21 @@ function _independent(
         !_reads_across(modifiers)
 end
 
-@inline function _value!(pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, k)
+@inline function _value!(
+        pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, k
+    )
     pk, xk = _step_pressure(coupling, kernel, p, q, H, t, τ, L, D, k)
     _record_pressure!(pr, pk, xk, t, k)
     return @inbounds _core(coupling, gain, add, k, τ, pk, xk)
 end
 # A pointwise coupling's coefficient joins the gain, so each step waits on one
 # fused multiply-add rather than two products and a sum.
-Base.@propagate_inbounds _core(C, gain, add, k, τ, pk, xk) = _affine(gain, add, k, τ, xk)
-Base.@propagate_inbounds function _core(C::_PointwiseCoupling, gain, add, k, τ, pk, xk)
+Base.@propagate_inbounds _core(C, gain, add, k, τ, pk, xk) = _affine(
+    gain, add, k, τ, xk
+)
+Base.@propagate_inbounds function _core(
+        C::_PointwiseCoupling, gain, add, k, τ, pk, xk
+    )
     return muladd(_at(gain, k, τ) * _coef(C, k), pk, _at(add, k, τ))
 end
 # A pointwise coupling records no `X`, and none at all with an integer gain
@@ -1839,7 +1875,21 @@ _output_layout(q, h) = q
 # Time outermost, so the strata overlap their waits on their own last
 # values.
 function _series_body!(
-        ks, ex, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec, τ0, L,
+        ks,
+        ex,
+        H,
+        pr,
+        gain,
+        add,
+        coupling,
+        kernel,
+        p,
+        q,
+        ms,
+        states,
+        rec,
+        τ0,
+        L,
         D, T
     )
     for (ts, g, _) in _kernel_runs(kernel, τ0, T)
@@ -2033,7 +2083,9 @@ _run_steps(ts::AbstractUnitRange, T) = ts
 _run_buffer(kbuf, kernel, j) = kbuf
 
 # `_steps!` over the steps `ts` of a call of `T` steps.
-@inline function _steps_in!(body::F, ex, ::Nothing, T, args::Vararg{Any, N}) where {F, N}
+@inline function _steps_in!(
+        body::F, ex, ::Nothing, T, args::Vararg{Any, N}
+    ) where {F, N}
     return _steps!(body, ex, T, args...)
 end
 @inline function _steps_in!(
@@ -2050,7 +2102,22 @@ end
 
 # Step `t` of the independent strata `ks`.
 @inline function _series_step!(
-        t, ks, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec, τ0, L, D
+        t,
+        ks,
+        H,
+        pr,
+        gain,
+        add,
+        coupling,
+        kernel,
+        p,
+        q,
+        ms,
+        states,
+        rec,
+        τ0,
+        L,
+        D
     )
     τ = τ0 + t - 1
     for k in ks
@@ -2089,7 +2156,9 @@ end
 end
 
 # Stratum `k` at step `t`, collected for the modifiers' vector Step.
-function _value_body!(k, v, pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D)
+function _value_body!(
+        k, v, pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D
+    )
     v[k] = _value!(pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, k)
     return nothing
 end

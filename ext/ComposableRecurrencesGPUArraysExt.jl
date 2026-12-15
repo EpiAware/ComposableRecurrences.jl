@@ -65,9 +65,13 @@ function _pressure_out!(k, out, P, coupling, g, p, q, H, t, τ, L, D)
     return nothing
 end
 const _DevicePressureCache = NamedTuple{
-    (:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:Tuple{AnyGPUArray, Vararg{Any}},
+    (:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:Tuple{
+        AnyGPUArray, Vararg{Any},
+    },
 }
-function CR.pullback!(grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache)
+function CR.pullback!(
+        grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache
+    )
     CR._count_pullback()
     (; H, P, kernel, h, τ0, L, D, S, T) = c
     coupling = op.r.coupling
@@ -80,7 +84,11 @@ function CR.pullback!(grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache
     pbufs = CR._pressure_buffers(C̄, coupling, Tp)
     pr = (; P)
     p̄, q̄ = CR._zeros(H, Tp, S), CR._zeros(H, Tp, S)
-    acc = (; C̄ = CR._coupling_slots(C̄, coupling), ḡ = CR._kernel_slots(ḡ, kernel))
+    acc = (
+        ; C̄ = CR._coupling_slots(C̄, coupling), ḡ = CR._kernel_slots(
+            ḡ, kernel
+        ),
+    )
     work = CR._work(CR._StepLoop(), H, S * CR._kwork(kernel, S, L))
     accs = CR._accumulators(Serial(), H, S, work, acc)
     for (ts, g, j) in CR._kernel_runs(kernel, τ0, T)
@@ -175,7 +183,9 @@ end
 # Device arrays reverse by indexing with a reversed range, one gather,
 # where `reverse` would index each entry from the host.
 function CR._reverse_dim(x::AnyGPUArray, d)
-    return x[ntuple(i -> i == d ? (size(x, i):-1:1) : Colon(), Val(ndims(x)))...]
+    return x[
+        ntuple(i -> i == d ? (size(x, i):-1:1) : Colon(), Val(ndims(x)))...,
+    ]
 end
 
 # A call on device inputs reads its kernel, coupling, modifiers, other
@@ -375,7 +385,9 @@ end
 function CR._coupling_steps(
         C̄, C::AbstractGPUSparseMatrixCSR, kernel, H::AnyGPUArray, pr
     )
-    tptr, tcol, perm, rows = _csr_transpose(Array(C.rowPtr), Array(C.colVal), size(C))
+    tptr, tcol, perm, rows = _csr_transpose(
+        Array(C.rowPtr), Array(C.colVal), size(C)
+    )
     dev(x) = copyto!(similar(C.colVal, length(x)), x)
     Q̄ = CR.cotangent(C̄, :nzVal) === nothing ? nothing :
         fill!(similar(pr.P), false)

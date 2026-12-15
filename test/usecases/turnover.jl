@@ -41,7 +41,9 @@
         N = TimeVarying(N0 .+ cumsum(births .- sales))
         herd = CR.Depletion(
             N, CR.Hazard(),
-            CR.Flow(:S => 0, TimeVarying(sales .- births); form = CR.Truncate());
+            CR.Flow(
+                :S => 0, TimeVarying(sales .- births); form = CR.Truncate()
+            );
             pools = (S = pool0,)
         )
         y = Recurrence(g; modifiers = (herd,))(R; history = seed, start = t0)

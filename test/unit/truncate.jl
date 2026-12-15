@@ -106,7 +106,9 @@ end
     @test_throws "a number or nothing, got :soft" CR.Truncate(:soft)
     # A zero softness is the exact minimum, with no cotangent for κ.
     for (v, s) in ((2.0, 3.0), (3.0, 2.0), (2.0, 2.0), (2.0, -1.0), (-1.0, 2.0))
-        @test CR._draw(CR.Truncate(0.0), v, s, 1.0) == CR._draw(CR.Truncate(), v, s, 1.0)
+        @test CR._draw(CR.Truncate(0.0), v, s, 1.0) == CR._draw(
+            CR.Truncate(), v, s, 1.0
+        )
         @test CR._soft_min_back(0.0, v, max(s, 0.0), 0.7) ==
             CR._soft_min_back(nothing, v, max(s, 0.0), 0.7)
     end
@@ -132,7 +134,9 @@ end
     for form in (CR.Truncate(), CR.Truncate(0.2))
         d = CR.Depletion(50.0, form)
         @test CR.uses_adjoint(d, CR.Step())
-        @test CR.uses_adjoint(Recurrence([0.5, 0.5]; modifiers = (d,)), CR.Run())
+        @test CR.uses_adjoint(
+            Recurrence([0.5, 0.5]; modifiers = (d,)), CR.Run()
+        )
     end
     # A protected pool draws through the form too.
     d = CR.Depletion(
@@ -149,12 +153,16 @@ end
     CR = ComposableRecurrences
     # `_soft_min` gives each form's draw from its softness `κ`, so a
     # modifier that admits up to a free capacity can reuse the forms' minimum.
-    for form in (CR.Truncate(), CR.Truncate(0.2)), (v, s) in ((2.0, 3.0), (3.0, 2.0), (2.0, 2.0))
+    for form in (CR.Truncate(), CR.Truncate(0.2)), (v, s) in (
+                (2.0, 3.0), (3.0, 2.0), (2.0, 2.0),
+            )
         κ = form.κ
         y = CR._soft_min(κ, v, s)
         @test y == first(CR._draw(form, v, s, 1.0))
         back = CR._soft_min_back(κ, v, s, 0.7)
-        @test collect(back[1:2]) ≈ 0.7 .* ReferenceAD.gradient(x -> CR._soft_min(κ, x[1], x[2]), [v, s])
+        @test collect(back[1:2]) ≈ 0.7 .* ReferenceAD.gradient(
+            x -> CR._soft_min(κ, x[1], x[2]), [v, s]
+        )
     end
     @test CR.Truncate().κ === nothing
     @test CR.Truncate(0.3).κ == 0.3

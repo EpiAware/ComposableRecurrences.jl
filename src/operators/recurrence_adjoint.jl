@@ -140,9 +140,21 @@ function _reverse!(ex, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, s
         accs = _accumulators(ex, H, S, _work(_StepLoop(), H, work), acc)
         # The per-pass buffers of vector modifiers that ask for one, which
         # their step pullbacks fill a column of and `_finish_pass!` reads.
-        bufs = map((m, m̄) -> _pass_buffer(H, eltype(H), m, m̄, S, T), modifiers, m̄s)
+        bufs = map(
+            (m, m̄) -> _pass_buffer(H, eltype(H), m, m̄, S, T), modifiers, m̄s
+        )
         _steps_back!(
-            accs, H̄, kbuf, s̄s, rec, bufs, pr, gain, coupling, kernel, modifiers,
+            accs,
+            H̄,
+            kbuf,
+            s̄s,
+            rec,
+            bufs,
+            pr,
+            gain,
+            coupling,
+            kernel,
+            modifiers,
             H, τ0, L, D, S, T
         )
         _tuples_foreach(
@@ -185,7 +197,9 @@ function _device_ready(r::Recurrence{<:_DeviceKernel})
 end
 # A pairwise kernel reverses one sender per kernel index
 # (`_device_pairwise_back!`).
-function _device_ready(r::Recurrence{<:Union{Pairwise, TimeVarying{<:Any, <:Pairwise}}})
+function _device_ready(
+        r::Recurrence{<:Union{Pairwise, TimeVarying{<:Any, <:Pairwise}}}
+    )
     return _device_coupling(r.coupling) && _device_modifiers(r.modifiers)
 end
 # Names the parts that keep a recurrence from the rule on device arrays.
@@ -262,7 +276,9 @@ _kernel_slots(ḡ, kernel::TimeVarying{<:Any, <:PerStratum}) = _Owned(ḡ)
 _kernel_slots(ḡ, kernel::TimeVarying{<:Any, <:_Piecewise{<:PerStratum}}) =
     _Owned(ḡ)
 # The pairwise kernels as the reverse pass reads them, fixed ones oldest first.
-const _ReversedPairwise = Union{_OldestFirstPairwise, TimeVarying{<:Any, <:Pairwise}}
+const _ReversedPairwise = Union{
+    _OldestFirstPairwise, TimeVarying{<:Any, <:Pairwise},
+}
 # A mirror as the calling task writes it.
 _own(x̄) = x̄
 _own(x̄::_Owned) = x̄.x
@@ -367,7 +383,21 @@ end
 
 # Stratum `k`'s step back: through the modifiers, the core and the kernel.
 @inline function _unit_back!(
-        k::Integer, acc, kb, g, s̄s, rec, pr, gain, coupling, ms, H, H̄, t, τ, L,
+        k::Integer,
+        acc,
+        kb,
+        g,
+        s̄s,
+        rec,
+        pr,
+        gain,
+        coupling,
+        ms,
+        H,
+        H̄,
+        t,
+        τ,
+        L,
         D
     )
     v̄k = _thread_back(
@@ -504,7 +534,9 @@ end
     return oftype(carry, p̄ * @inbounds(w[L]))
 end
 @inline function _carried_value_back!(
-        w::Tuple, b::Tuple, u::_Group{n}, acc, v̄::Tuple, carry::Tuple, pr, gain,
+        w::Tuple, b::Tuple, u::_Group{
+            n,
+        }, acc, v̄::Tuple, carry::Tuple, pr, gain,
         coupling, H, H̄, t, τ, L, D
     ) where {n}
     ks = _strata(u)
@@ -527,7 +559,9 @@ Base.@propagate_inbounds function _thread_back(
         ms::Tuple, m̄s, rec, s̄s, v̄, τ, t, k, y
     )
     v̄ = _thread_back(
-        Base.tail(ms), Base.tail(m̄s), Base.tail(rec), Base.tail(s̄s), v̄, τ, t, k,
+        Base.tail(
+            ms
+        ), Base.tail(m̄s), Base.tail(rec), Base.tail(s̄s), v̄, τ, t, k,
         y
     )
     m = first(ms)
@@ -546,7 +580,9 @@ Base.@propagate_inbounds function _series_stage_back!(
         R, m, m̄, v̄, s̄[k], vk, sk, τ, t, k, Base.tail(rec), y
     )
     g = _with_output(
-        Val(_wants_output(m)), (; piece = m̄, v = v̄, s = s̄k), Base.tail(rec), y,
+        Val(
+            _wants_output(m)
+        ), (; piece = m̄, v = v̄, s = s̄k), Base.tail(rec), y,
         t, k
     )
     v̄, s̄k = _step_pullback(g, m, vk, sk, τ, k)
@@ -597,7 +633,9 @@ end
 @inline function _value_back!(acc, s̄s, rec, pr, gain, C, ms, H, H̄, t, τ, D, k)
     m̄s = _unown(acc.m̄s)
     v̄k = _thread_back(
-        ms, m̄s, rec, s̄s, @inbounds(H̄[D + t, k]), τ, t, k, @inbounds(H[D + t, k])
+        ms, m̄s, rec, s̄s, @inbounds(H̄[D + t, k]), τ, t, k, @inbounds(
+            H[D + t, k]
+        )
     )
     return _gain_add_back!(acc, v̄k, pr, gain, C, t, τ, k)
 end
@@ -606,7 +644,9 @@ end
 # slots skip bounds checks.
 @inline function _gain_add_back!(acc, v̄k, pr, gain, C, t, τ, k)
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
-    γ = @inbounds _gain_back!(acc.ḡain, gain, v̄k * _pressure(C, pr, k, t), k, τ)
+    γ = @inbounds _gain_back!(
+        acc.ḡain, gain, v̄k * _pressure(C, pr, k, t), k, τ
+    )
     return γ * v̄k + _traced_pressure(pr, k, t)
 end
 # The pressure records with the cotangents `Q̄` of the trace's pressure,
@@ -619,7 +659,9 @@ _trace_slot(::Nothing, k, t) = false
 _trace_slot(X̄, k, t) = isempty(X̄) ? zero(eltype(X̄)) : @inbounds X̄[k, t]
 
 # Without records the gain has no cotangent.
-@inline function _gain_add_back!(acc, v̄k, ::Nothing, gain, C::_PointwiseCoupling, t, τ, k)
+@inline function _gain_add_back!(
+        acc, v̄k, ::Nothing, gain, C::_PointwiseCoupling, t, τ, k
+    )
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
     return @inbounds _at(gain, k, τ) * v̄k
 end
@@ -634,7 +676,9 @@ end
     return (gk * _coef(C, k)) * v̄k
 end
 # Without records the gain and the coefficient carry no cotangent.
-@inline function _core_back!(acc, v̄k, ::Nothing, gain, C::_PointwiseCoupling, t, τ, k)
+@inline function _core_back!(
+        acc, v̄k, ::Nothing, gain, C::_PointwiseCoupling, t, τ, k
+    )
     @inbounds _add_slot!(acc.ādd, v̄k, k, τ)
     return (@inbounds(_at(gain, k, τ)) * _coef(C, k)) * v̄k
 end
@@ -649,14 +693,29 @@ end
     return _coef(C, k) * q̄k
 end
 _coef_back!(C̄, C::UniformScaling, v, k) = add_cotangent!(cotangent(C̄, :λ), v)
-_coef_back!(C̄, C::Diagonal, v, k) = @inbounds add_cotangent!(cotangent(C̄, :diag), v, k)
+_coef_back!(C̄, C::Diagonal, v, k) = @inbounds add_cotangent!(
+    cotangent(C̄, :diag), v, k
+)
 
 # == Step loops back ==
 
 # Each stratum writes only its own slots for the pointwise modifiers, and for
 # the kernel unless it is pairwise, so those loops run in executor blocks.
 function _steps_back!(
-        accs, H̄, kbuf, s̄s, rec, bufs, pr, gain, coupling, kernel, ms, H, τ0, L,
+        accs,
+        H̄,
+        kbuf,
+        s̄s,
+        rec,
+        bufs,
+        pr,
+        gain,
+        coupling,
+        kernel,
+        ms,
+        H,
+        τ0,
+        L,
         D, S, T
     )
     acc = first(accs)
@@ -673,13 +732,25 @@ function _steps_back!(
             _refresh!(ms, D + t)
             if _all_pointwise(ms)
                 _reduce_blocks!(
-                    _values_back!, accs, S, q̄, s̄s, rec, pr, gain, coupling, ms, H,
+                    _values_back!,
+                    accs,
+                    S,
+                    q̄,
+                    s̄s,
+                    rec,
+                    pr,
+                    gain,
+                    coupling,
+                    ms,
+                    H,
                     H̄, t, τ, D
                 )
             else
                 _copy_row!(v̄, H̄, D + t)
                 _stages_back!(
-                    ms, _own(acc.m̄s), rec, s̄s, bufs, v̄, τ, t, view(H, D + t, :)
+                    ms, _own(acc.m̄s), rec, s̄s, bufs, v̄, τ, t, view(
+                        H, D + t, :
+                    )
                 )
                 _reduce_blocks!(
                     _gain_adds_back!, _step_accs(accs), S,
@@ -687,7 +758,21 @@ function _steps_back!(
                 )
             end
             _coupling_kernels_back!(
-                accs, kb, g, p̄, coupling, q̄, pr, H, H̄, t, τ, D, L, pbufs, cbufs
+                accs,
+                kb,
+                g,
+                p̄,
+                coupling,
+                q̄,
+                pr,
+                H,
+                H̄,
+                t,
+                τ,
+                D,
+                L,
+                pbufs,
+                cbufs
             )
             _flush!(ms)
         end
@@ -731,7 +816,9 @@ function _kernels_back!(accs, kbuf, kernel, p̄, H, H̄, t, τ, L)
     )
     return nothing
 end
-function _kernels_back!(accs, kbuf, kernel::_ReversedPairwise, p̄, H, H̄, t, τ, L)
+function _kernels_back!(
+        accs, kbuf, kernel::_ReversedPairwise, p̄, H, H̄, t, τ, L
+    )
     _kernel_back!(kbuf, _own(first(accs).ḡ), kernel, p̄, H, H̄, t, τ, L)
     return nothing
 end
@@ -782,7 +869,9 @@ function _seeded(H::Transpose{<:Any, <:Matrix}, Ȳ::Matrix, D)
     copyto!(P̄, D * S + 1, Ȳ, 1, length(Ȳ))
     return transpose(P̄)
 end
-_set_rows!(H̄, x̄::AbstractVector, o) = (view(H̄, (o + 1):size(H̄, 1), 1) .= x̄; H̄)
+_set_rows!(H̄, x̄::AbstractVector, o) = (
+    view(H̄, (o + 1):size(H̄, 1), 1) .= x̄; H̄
+)
 function _set_rows!(H̄, x̄::AbstractMatrix, o)
     view(H̄, (o + 1):size(H̄, 1), :) .= transpose(x̄)
     return H̄
@@ -849,9 +938,15 @@ _mirrors(m̄s, ms) = m̄s
 _add_slot!(::Nothing, v, k, t) = nothing
 _add_slot!(x̄::Base.RefValue, v, k, t) = (x̄[] += v; nothing)
 _add_slot!(x̄::_Slot, v, k, t) = (x̄[] += v; nothing)
-Base.@propagate_inbounds _add_slot!(x̄::AbstractVector, v, k, t) = (x̄[t] += v; nothing)
-Base.@propagate_inbounds _add_slot!(x̄::AbstractMatrix, v, k, t) = (x̄[k, t] += v; nothing)
-Base.@propagate_inbounds _add_slot!(x̄::_Owned, v, k, t) = _add_slot!(x̄.x, v, k, t)
+Base.@propagate_inbounds _add_slot!(x̄::AbstractVector, v, k, t) = (
+    x̄[t] += v; nothing
+)
+Base.@propagate_inbounds _add_slot!(x̄::AbstractMatrix, v, k, t) = (
+    x̄[k, t] += v; nothing
+)
+Base.@propagate_inbounds _add_slot!(x̄::_Owned, v, k, t) = _add_slot!(
+    x̄.x, v, k, t
+)
 function _add_slot!(x̄::_ParamSlots, v, k, t)
     return add_param!(_unown(x̄.slots), x̄.x, v, k, t)
 end
@@ -889,13 +984,23 @@ end
 # A modifier that reads its output (`_wants_output`) gets it in `grads.out`:
 # at stratum `k`, or the column for `k = :`.
 _with_output(::Val{false}, g, rest, y, t, k) = g
-_with_output(::Val{true}, g, rest, y, t, k) = merge(g, (; out = _output_at(rest, y, t, k)))
+_with_output(::Val{true}, g, rest, y, t, k) = merge(
+    g, (; out = _output_at(rest, y, t, k))
+)
 _output_at(::Tuple{}, y, t, k) = y
 _output_at(rest::Tuple{Any, Vararg}, y, t, k) = @inbounds first(rest).V[k, t]
 _output_at(rest::Tuple{Any, Vararg}, y, t, ::Colon) = view(first(rest).V, :, t)
-_step_grads(m̄, v̄, s̄, ::Nothing, ::Nothing, t) = (; piece = m̄, v = v̄, s = s̄)
+_step_grads(m̄, v̄, s̄, ::Nothing, ::Nothing, t) = (
+    ; piece = m̄, v = v̄, s = s̄,
+)
 function _step_grads(m̄, v̄, s̄, A, b, t)
-    return (; piece = m̄, v = v̄, s = s̄, after = _column(A, t), pass = _column(b, t))
+    return (
+        ; piece = m̄,
+        v = v̄,
+        s = s̄,
+        after = _column(A, t),
+        pass = _column(b, t),
+    )
 end
 _column(::Nothing, t) = nothing
 _column(A::AbstractMatrix, t) = view(A, :, t)
@@ -950,7 +1055,9 @@ function _coupling_back_at(C̄, C::UniformScaling, q̄k, pr, t, k)
     return C.λ * q̄k
 end
 _coupling_back_at(C̄, C::UniformScaling, q̄k, ::Nothing, t, k) = C.λ * q̄k
-_coupling_back_at(C̄, C::Diagonal, q̄k, ::Nothing, t, k) = @inbounds C.diag[k] * q̄k
+_coupling_back_at(
+    C̄, C::Diagonal, q̄k, ::Nothing, t, k
+) = @inbounds C.diag[k] * q̄k
 function _coupling_back_at(C̄, C::Diagonal, q̄k, pr, t, k)
     @inbounds add_cotangent!(cotangent(C̄, :diag), q̄k * pr.P[k, t], k)
     return @inbounds C.diag[k] * q̄k
@@ -970,11 +1077,15 @@ function _kernel_buffer(ḡ, kernel::PerStratum, H, S, L)
     return cotangent(ḡ, :x) === nothing ? nothing : _zeros(H, eltype(H), S, L)
 end
 function _kernel_buffer(ḡ, kernel::_OldestFirstPairwise, H, S, L)
-    return cotangent(ḡ, :x) === nothing ? nothing : _zeros(H, eltype(H), L, S, S)
+    return cotangent(ḡ, :x) === nothing ? nothing : _zeros(
+            H, eltype(H), L, S, S
+        )
 end
 
 # A pairwise kernel's strata read every stratum's window, so it runs over all.
-@inline function _kernel_back_at!(kbuf, ḡ, g::AbstractVector, a, H, H̄, t, τ, L, k)
+@inline function _kernel_back_at!(
+        kbuf, ḡ, g::AbstractVector, a, H, H̄, t, τ, L, k
+    )
     kb = kbuf === nothing ? nothing : view(kbuf, :, k)
     _window_back!(kb, g, a, H, H̄, t, L, k)
     return nothing
@@ -1160,7 +1271,9 @@ end
 _shared_shadow(op, y, c) = (nothing, c)
 _shared_shadow(op::Recurrence, y, c) = _shared_shadow(y, c, c.H, c.D)
 _shared_shadow(y, c, H, D) = (nothing, c)
-function _shared_shadow(y::Vector{E}, c, H::Matrix{E}, D) where {E <: _IEEEFloat}
+function _shared_shadow(y::Vector{E}, c, H::Matrix{E}, D) where {
+        E <: _IEEEFloat,
+    }
     m = Memory{E}(undef, length(H))
     fill!(m, zero(E))
     H̄ = Base.wrap(Array, m, size(H))

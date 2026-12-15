@@ -12,7 +12,9 @@
         Jb = ForwardDiff.jacobian(b -> CR._convolve_masses(a, b, lags), b)
         f = CR._convolve_masses
         cache = Mooncake.prepare_pullback_cache(f, a, b, lags)
-        _, (_, ā, b̄, _) = Mooncake.value_and_pullback!!(cache, c̄, f, a, b, lags)
+        _, (_, ā, b̄, _) = Mooncake.value_and_pullback!!(
+            cache, c̄, f, a, b, lags
+        )
         @test ā ≈ Ja' * c̄
         @test b̄ ≈ Jb' * c̄
     end
@@ -60,13 +62,17 @@ end
         function loss(θ)
             leaky = CR.Depletion(
                 PerStratum(θ[1:2]), CR.Hazard(; weights = (S = 1, V = θ[3])),
-                CR.Flow(:S => :V, θ[4]; form = CR.Truncate()), CR.Flow(:V => :S, θ[5]);
+                CR.Flow(:S => :V, θ[4]; form = CR.Truncate()), CR.Flow(
+                    :V => :S, θ[5]
+                );
                 pools = (:S, :V)
             )
             # `Transform(+, b)` keeps no state, so the call leaves it out of
             # the trace.
             mods = (CR.Redistribute(K, θ[6]), CR.Transform(+, θ[7]), leaky)
-            _, tr = Recurrence(g; modifiers = mods)(R; history = h, record = CR.Trace())
+            _, tr = Recurrence(g; modifiers = mods)(
+                R; history = h, record = CR.Trace()
+            )
             T1, T2 = tr
             return sum(W[1:2, :] .* T1) + sum(W .* T2[3:8, :])
         end
@@ -89,7 +95,9 @@ end
             return sum(W[1:5, 1:6] .* only(tr)) + sum(y)
         end
         θw = [0.3, 0.2, 1.5, 0.2, 0.4, 0.6]
-        @test gradient(ward, AutoMooncake(), θw) ≈ ForwardDiff.gradient(ward, θw)
+        @test gradient(ward, AutoMooncake(), θw) ≈ ForwardDiff.gradient(
+            ward, θw
+        )
     end
 end
 
@@ -158,13 +166,19 @@ end
     # The trace rows against the step run by hand.
     # The trace rows: the smoothed value is the output, and the two rows
     # sum to the value the step received.
-    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = CR.Trace())
+    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(
+        R; history = h, record = CR.Trace()
+    )
     M = only(tr)
     @test size(M) == (8, 6)
     @test M[1:4, :] ≈ y
-    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = CR.Trace())
+    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(
+        R; history = h, record = CR.Trace()
+    )
     @test size(only(trm)) == (1, 6)
-    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = CR.Trace())
+    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(
+        R; history = h, record = CR.Trace()
+    )
     @test size(only(trp)) == (2, 6)
     # The gradients through the pointwise and grouped traces are the
     # registry's "Recurrence trace of pointwise modifiers" and "Recurrence
@@ -172,7 +186,9 @@ end
     # followed by a clamp is not.
     function f(θ)
         mods = (Mean(θ[1]), CR.Transform(clamp, 0.0, 9.0))
-        y, tr = Recurrence(g; modifiers = mods)(R; history = h, record = CR.Trace())
+        y, tr = Recurrence(g; modifiers = mods)(
+            R; history = h, record = CR.Trace()
+        )
         return sum(y) + sum(x -> sum(abs2, x), tr)
     end
     θ = [0.6]
@@ -208,10 +224,16 @@ end
     end
     function recurrence(θ, coupling)
         mods = (CR.Depletion(PerStratum(θ[5:6])),)
-        coupling === :series && return Recurrence(θ[1:3]; modifiers = (CR.Depletion(θ[5]),))
-        return Recurrence(θ[1:3]; coupling = coupling_of(θ, coupling), modifiers = mods)
+        coupling === :series && return Recurrence(
+            θ[1:3]; modifiers = (CR.Depletion(θ[5]),)
+        )
+        return Recurrence(
+            θ[1:3]; coupling = coupling_of(θ, coupling), modifiers = mods
+        )
     end
-    inputs(θ, coupling) = coupling === :series ? (R[1, :] .* θ[7], h[1, :]) : (R .* θ[7], h)
+    inputs(θ, coupling) = coupling === :series ? (R[1, :] .* θ[7], h[1, :]) : (
+            R .* θ[7], h,
+        )
     function run(θ, coupling)
         x, hx = inputs(θ, coupling)
         y, q = recurrence(θ, coupling)(x; history = hx, record = CR.Pressure())
@@ -305,7 +327,9 @@ end
     coverage = Base.JLOptions().code_coverage != 0
     @test check_allocs(mods) == 0 skip = coverage
     adm = [fill(10.0, 2, 6); zeros(2, 6)]
-    call(m) = Recurrence([1.0]; modifiers = m)(; history = zeros(4, 1), add = adm)
+    call(m) = Recurrence([1.0]; modifiers = m)(
+        ; history = zeros(4, 1), add = adm
+    )
     call_allocs(m) = (call(m); @allocated call(m))
     before = call_allocs(mods)
     loss(θ) = sum(call((flows(θ), CR.Transform(clamp, 0.0, 1.0e6))))

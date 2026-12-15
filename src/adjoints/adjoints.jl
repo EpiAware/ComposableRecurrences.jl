@@ -233,10 +233,14 @@ _device_ready(op) = false
 # it takes the device rule as a dense kernel does.
 const _DeviceKernel = Union{
     AbstractVector, PerStratum,
-    TimeVarying{<:Any, <:Union{AbstractMatrix, PerStratum, _Ragged, _Piecewise}},
+    TimeVarying{
+        <:Any, <:Union{AbstractMatrix, PerStratum, _Ragged, _Piecewise},
+    },
 }
 _type_adjoint(op) = uses_adjoint(op, Run())
-_route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(op, args...)
+_route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(
+    op, args...
+)
 _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
 # The rule reads a range or a lazy wrapper as the `Array` of its values. The
 # copy is made here, outside the rule, so a backend differentiates it.
@@ -273,7 +277,7 @@ function _leaf_paths(::Type{T}) where {T}
 end
 function _is_leaf(T)
     # A sparse matrix splits into its fields: the backend's shadow of the
-    # whole struct crashes its generated code on Julia 1.12 (#1109).
+    # whole struct crashes its generated code on Julia 1.12.
     T <: SparseMatrixCSC && return false
     T <: Union{
         Base.IEEEFloat, AbstractArray, Integer, Symbol, AbstractString, Char,
@@ -395,7 +399,10 @@ function _dense_type(::Type{T}) where {T}
         return T
     end
     same = isconcretetype(D) && fieldcount(D) == fieldcount(T) &&
-        all(i -> fieldtype(D, i) === _dense_type(fieldtype(T, i)), 1:fieldcount(T))
+        all(
+        i -> fieldtype(D, i) === _dense_type(fieldtype(T, i)),
+        1:fieldcount(T)
+    )
     return same ? D : T
 end
 _dense_parameter(p) = p isa Type ? _dense_type(p) : p
@@ -408,7 +415,9 @@ end
 
 _dense_leaf(x::AbstractArray) = collect(x)
 _dense_leaf(x::Diagonal) = Diagonal(_dense_leaf(x.diag))
-_path_type(T, p) = isempty(p) ? T : _path_type(fieldtype(T, first(p)), Base.tail(p))
+_path_type(T, p) = isempty(p) ? T : _path_type(
+        fieldtype(T, first(p)), Base.tail(p)
+    )
 # The operator and arguments with each lazy leaf copied to an `Array`.
 @generated function _dense(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
@@ -455,10 +464,14 @@ _note_stopped(::NoAdjoint, args::Vararg{Any, N}) where {N} = nothing
 
 function _stopped_whys(op, args::Vararg{Any, N}) where {N}
     _type_adjoint(op) || return _plain_whys(op)
-    _has_device_leaf((op, args)) && !_device_ready(op) && return _device_whys(op)
+    _has_device_leaf((op, args)) && !_device_ready(op) && return _device_whys(
+        op
+    )
     out = String[]
     _stopped!(out, typeof(op), string(_plain_what(op)))
-    foreach(i -> _stopped!(out, typeof(args[i]), "argument $i"), eachindex(args))
+    foreach(
+        i -> _stopped!(out, typeof(args[i]), "argument $i"), eachindex(args)
+    )
     return out
 end
 # The operator each reason names, and why its types keep it from the rule;
@@ -472,7 +485,9 @@ _device_whys(op) = ("$(_plain_what(op)) has no rule on device arrays",)
 function _stopped!(out, ::Type{T}, label) where {T}
     # A lazy array the rule would copy is not what stops the call.
     _ok(_dense_type(T)) && return out
-    if !(isconcretetype(T) && isstructtype(T)) || T <: Union{Real, AbstractArray}
+    if !(isconcretetype(T) && isstructtype(T)) || T <: Union{
+            Real, AbstractArray,
+        }
         return push!(out, "$label is $(_stopped_why(T))")
     end
     for (name, F) in zip(fieldnames(T), fieldtypes(T))
@@ -565,7 +580,9 @@ Base.@propagate_inbounds function add_cotangent!(x̄::AbstractArray, v, idx...)
     x̄[idx...] += v
     return nothing
 end
-Base.@propagate_inbounds function add_cotangent!(x̄::NamedTuple{(:x,)}, v, idx...)
+Base.@propagate_inbounds function add_cotangent!(
+        x̄::NamedTuple{(:x,)}, v, idx...
+    )
     return add_cotangent!(x̄.x, v, idx...)
 end
 

@@ -33,7 +33,9 @@ _traced_recurrence(r::Recurrence) = r
 _traced_recurrence(w::_WithState) = w.r
 # On host arrays a call writes each modifier's trace in its step
 # (`_TraceSink`); elsewhere it runs the traced rule's forward pass.
-_primal(w::_WithTrace, args::Vararg{Any, N}) where {N} = first(_run_forward(w, args...))
+_primal(w::_WithTrace, args::Vararg{Any, N}) where {N} = first(
+    _run_forward(w, args...)
+)
 function _primal(w::_WithTrace, gain, add, h::_HostHistory, s0, τ0, stop)
     Tp = float(param_eltype((_traced_recurrence(w.op), gain, add, h, s0)))
     return _host_trace_primal(Tp, w, gain, add, h, s0, τ0, stop)
@@ -293,7 +295,9 @@ function _trace_out!(
         R.S̄ .= zero(eltype(R.S̄))
         return nothing
     end
-    _trace_back!(R, m, m̄, v̄, s̄, col, v, s, nothing, nothing, τ, _column(R.A, t))
+    _trace_back!(
+        R, m, m̄, v̄, s̄, col, v, s, nothing, nothing, τ, _column(R.A, t)
+    )
     return nothing
 end
 _trace_in!(R, m, v̄, s̄) = nothing

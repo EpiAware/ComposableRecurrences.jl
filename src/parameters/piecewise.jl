@@ -92,7 +92,9 @@ struct _OldestFirstPiecewise{I, K <: AbstractVector, P <: AbstractVector{Int}}
     starts::P
     cols::P
 end
-function ConstructionBase.constructorof(::Type{<:_OldestFirstPiecewise{I}}) where {I}
+function ConstructionBase.constructorof(
+        ::Type{<:_OldestFirstPiecewise{I}}
+    ) where {I}
     return _OldestFirstPiecewise{I}
 end
 function _OldestFirstPiecewise{I}(ks::K, starts::P) where {I, K, P}

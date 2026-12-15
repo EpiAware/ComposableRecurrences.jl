@@ -37,7 +37,9 @@
     const EM = [0.1 + 0.01 * k + 0.005 * t for k in 1:S, t in 1:T]
 
     # A sparse coupling on the host, or in CSR form on the device.
-    _sparse(d, K) = d(zeros(1)) isa Array ? sparse(K) : JLSparseMatrixCSR(sparse(K))
+    _sparse(d, K) = d(zeros(1)) isa Array ? sparse(K) : JLSparseMatrixCSR(
+            sparse(K)
+        )
 
     # Each case maps `d`, which moves an array to the device (or leaves it
     # on the host), to the output of one call with every array moved. A case
@@ -59,15 +61,21 @@
             d(RS); history = d(HS)
         ),
         "Recurrence, Pairwise kernel" =>
-            d -> Recurrence(Pairwise(d(reshape(K0, S, S, 1) .* reshape(g0, 1, 1, L))))(
+            d -> Recurrence(
+            Pairwise(d(reshape(K0, S, S, 1) .* reshape(g0, 1, 1, L)))
+        )(
             d(RS); history = d(HS)
         ),
         "Recurrence, TimeVarying kernel" =>
             d -> Recurrence(TimeVarying(d(TVK)))(d(R0); history = d(H1)),
         "Recurrence, TimeVarying PerStratum kernel" =>
-            d -> Recurrence(TimeVarying(PerStratum(d(TVPS))))(d(RS); history = d(HS)),
+            d -> Recurrence(TimeVarying(PerStratum(d(TVPS))))(
+            d(RS); history = d(HS)
+        ),
         "Recurrence, TimeVarying Pairwise kernel" =>
-            d -> Recurrence(TimeVarying(Pairwise(d(TVPW))))(d(RS); history = d(HS)),
+            d -> Recurrence(TimeVarying(Pairwise(d(TVPW))))(
+            d(RS); history = d(HS)
+        ),
         "Recurrence, Primary kernel" =>
             d -> Recurrence(TimeVarying(d(TVK), Primary()))(
             d(R0); history = d(H1), start = 5
@@ -91,21 +99,29 @@
         "Recurrence, dense coupling" =>
             d -> Recurrence(d(g0); coupling = d(K0))(d(RS); history = d(HS)),
         "Recurrence, sparse coupling" =>
-            (d, F = Float64) -> Recurrence(d(g0); coupling = _sparse(d, F.(K0)))(d(RS); history = d(HS)),
+            (d, F = Float64) -> Recurrence(
+            d(g0); coupling = _sparse(d, F.(K0))
+        )(d(RS); history = d(HS)),
         "Recurrence, Diagonal coupling" =>
             d -> Recurrence(d(g0); coupling = Diagonal(d([0.5, 1.0, 1.5])))(
             d(RS); history = d(HS)
         ),
         "Recurrence, scaled I coupling" =>
-            (d, F = Float64) -> Recurrence(d(g0); coupling = F(0.5) * I)(d(RS); history = d(HS)),
+            (d, F = Float64) -> Recurrence(d(g0); coupling = F(0.5) * I)(
+            d(RS); history = d(HS)
+        ),
         "Recurrence, TimeVarying coupling" =>
-            d -> Recurrence(d(g0); coupling = TimeVarying(d(repeat(K0, 1, 1, T))))(
+            d -> Recurrence(
+            d(g0); coupling = TimeVarying(d(repeat(K0, 1, 1, T)))
+        )(
             d(RS); history = d(HS)
         ),
         "Convolution, fixed kernel" =>
             d -> Convolution(d(g0))(d(x0); history = d(HX)),
         "Convolution, strata with gain and history" =>
-            d -> Convolution(d(g0))(d(RS); history = d(HS[:, 1:3]), gain = d(RS)),
+            d -> Convolution(d(g0))(
+            d(RS); history = d(HS[:, 1:3]), gain = d(RS)
+        ),
         "Convolution, gain and add" =>
             d -> Convolution(d(g0))(d(x0); gain = d(R0), add = d(0.1 .* x0)),
         "Convolution, start and stop" =>
@@ -119,7 +135,9 @@
         "Convolution, TimeVarying PerStratum kernel, Secondary()" =>
             d -> Convolution(TimeVarying(PerStratum(d(TVPS))))(d(RS)),
         "Convolution, TimeVarying PerStratum kernel, Primary()" =>
-            d -> Convolution(TimeVarying(PerStratum(d(TVPS)), Primary()))(d(RS)),
+            d -> Convolution(TimeVarying(PerStratum(d(TVPS)), Primary()))(
+            d(RS)
+        ),
         "Convolution, ragged kernel, Secondary()" =>
             d -> Convolution(TimeVarying(d.(KR)))(d(x0); history = d(HX)),
         "Convolution, ragged kernel, Primary()" =>
@@ -139,7 +157,9 @@
             )
         )(d(RS); add = d(RS), tail = d(HS), start = 2),
         "Depletion (Hazard)" =>
-            (d, F = Float64) -> Recurrence(d(g0); modifiers = (Depletion(F(60)),))(
+            (d, F = Float64) -> Recurrence(
+            d(g0); modifiers = (Depletion(F(60)),)
+        )(
             d(1.5 .* R0); history = d(H1)
         ),
         "Depletion (Floor), PerStratum population" =>
@@ -148,7 +168,9 @@
         )(d(RS); history = d(HS)),
         "Depletion, heterogeneity and starting pool" =>
             (d, F = Float64) -> Recurrence(
-            d(g0); modifiers = (Depletion(F(60), Hazard(F(2)); pools = (S = F(50),)),)
+            d(g0); modifiers = (
+                Depletion(F(60), Hazard(F(2)); pools = (S = F(50),)),
+            )
         )(d(R0); history = d(H1)),
         "Depletion with removals" =>
             (d, F = Float64) -> Recurrence(
@@ -169,8 +191,15 @@
             modifiers = (
                 Depletion(
                     PerStratum(d(NS)),
-                    Hazard(; weights = (S = 1, V = PerStratum(d([0.3, 0.2, 0.1])))),
-                    Flow(1 => 2, TimeVarying(PerStratum(d(fill(0.3, S, T)))); form = Truncate());
+                    Hazard(
+                        ; weights = (S = 1, V = PerStratum(d([0.3, 0.2, 0.1])))
+                    ),
+                    Flow(
+                        1 => 2,
+                        TimeVarying(
+                            PerStratum(d(fill(0.3, S, T)))
+                        ); form = Truncate()
+                    );
                     pools = (S = nothing, V = PerStratum(d([1.0, 2.0, 3.0])))
                 ),
             )
@@ -183,7 +212,9 @@
                     Flow(1 => 2, PerStratum(d([0.3]))),
                     Flow(1 => 0, F(0.05)),
                     Flow(2 => 3, TimeVarying(d(fill(0.1, T))); form = Share()),
-                    Flow(3 => 0, F(0.2); form = Truncate()); pools = (:A, :B, :C)
+                    Flow(3 => 0, F(0.2); form = Truncate()); pools = (
+                        :A, :B, :C,
+                    )
                 ),
             )
         )(d(RS); history = d(HS[:, end:end])),
@@ -193,8 +224,15 @@
             modifiers = (
                 Depletion(
                     PerStratum(d(NS)),
-                    Hazard(; weights = (S = 1, V = PerStratum(d([0.3, 0.2, 0.1])))),
-                    Flow(1 => 2, TimeVarying(PerStratum(d(fill(0.3, S, T)))); form = Truncate()),
+                    Hazard(
+                        ; weights = (S = 1, V = PerStratum(d([0.3, 0.2, 0.1])))
+                    ),
+                    Flow(
+                        1 => 2,
+                        TimeVarying(
+                            PerStratum(d(fill(0.3, S, T)))
+                        ); form = Truncate()
+                    ),
                     Flow(2 => 1, PerStratum(d([0.05, 0.1, 0.2]))),
                     Flow(1 => 0, F(0.01); form = Share()); pools = (:S, :V)
                 ),
@@ -212,11 +250,15 @@
         )(d(RS); history = d(HS)),
         "Allocate" =>
             d -> Recurrence(
-            d(g0); modifiers = (Allocate([1:2, 3:3], TimeVarying(PerStratum(d(TOT)))),)
+            d(g0); modifiers = (
+                Allocate([1:2, 3:3], TimeVarying(PerStratum(d(TOT)))),
+            )
         )(d(RS); history = d(HS)),
         "Allocate, one total per group" =>
             d -> Recurrence(
-            d(g0); modifiers = (Allocate([[1, 3], [2]], PerStratum(d([6.0, 3.0]))),)
+            d(g0); modifiers = (
+                Allocate([[1, 3], [2]], PerStratum(d([6.0, 3.0]))),
+            )
         )(d(RS); history = d(HS)),
         "Allocate with imports and a spill" =>
             d -> Recurrence(
@@ -231,7 +273,9 @@
                     spill = Redistribute(
                         d(
                             Redistribute(
-                                [0.0 1.0 0.0; 1.0 0.0 0.0; 0.0 0.0 0.0], [0.1, 0.2, 0.3]
+                                [0.0 1.0 0.0; 1.0 0.0 0.0; 0.0 0.0 0.0], [
+                                    0.1, 0.2, 0.3,
+                                ]
                             ).M
                         )
                     )
@@ -242,7 +286,10 @@
             d -> Recurrence(
             d(g0);
             modifiers = (
-                Transform((v, c) -> c * v / (c + v), TimeVarying(d(5.0 .+ 0.1 .* (1:T)))),
+                Transform(
+                    (v, c) -> c * v / (c + v),
+                    TimeVarying(d(5.0 .+ 0.1 .* (1:T)))
+                ),
             )
         )(d(R0); history = d(H1)),
         "Transform with a tuple and Derived" =>
@@ -252,7 +299,9 @@
                 Transform(
                     (v, θ) -> θ[1] * v + θ[2],
                     (
-                        F(0.8) * Derived(exp, TimeVarying(d(0.03 .* sin.(1:T)))),
+                        F(0.8) * Derived(
+                            exp, TimeVarying(d(0.03 .* sin.(1:T)))
+                        ),
                         PerStratum(d([0.1, 0.2, 0.3])),
                     )
                 ),
@@ -282,7 +331,11 @@
                     TimeVarying(
                         d(
                             cat(
-                                (Redistribute(K0 - 0.5I, 0.1 + 0.001 * t).M for t in 1:T)...;
+                                (
+                                    Redistribute(
+                                        K0 - 0.5I, 0.1 + 0.001 * t
+                                    ).M for t in 1:T
+                                )...;
                                 dims = 3
                             )
                         )
@@ -293,7 +346,9 @@
         "Redistribute, one intensity per stratum" =>
             d -> Recurrence(
             d(g0);
-            modifiers = (Redistribute(d(Redistribute(K0 - 0.5I, [0.1, 0.2, 0.3]).M)),)
+            modifiers = (
+                Redistribute(d(Redistribute(K0 - 0.5I, [0.1, 0.2, 0.3]).M)),
+            )
         )(d(RS); history = d(HS)),
         "Redistribute, a kernel and an intensity over time" =>
             d -> Recurrence(
@@ -428,7 +483,9 @@ end
     plain(::Type{<:JLArrays.JLDeviceArray}) = true
     function plain(T::Type)
         isbitstype(T) && return true
-        isconcretetype(T) && isstructtype(T) && !ismutabletype(T) || return false
+        isconcretetype(
+            T
+        ) && isstructtype(T) && !ismutabletype(T) || return false
         return all(plain, fieldtypes(T))
     end
     launched(args) = typeof(adapt(JLArrays.Adaptor(), args))
@@ -498,7 +555,10 @@ end
     y = adapt(Array{Float32}, m)
     println("RESULT ", gpu === nothing, " ", ka !== nothing, " ", eltype(y.pieces[1].N.x), " ", y isa CR.Depletion)
     """
-    out = read(`$(Base.julia_cmd()) --startup-file=no --project=$project -e $code`, String)
+    out = read(
+        `$(Base.julia_cmd()) --startup-file=no --project=$project -e $code`,
+        String
+    )
     @test "RESULT true true Float32 true" in split(out, '\n')
 end
 
@@ -511,7 +571,8 @@ end
     dual(x, v) = Dual.(x, v)
     for name in (
             "Recurrence, dense coupling", "Recurrence, TimeVarying kernel",
-            "Convolution, TimeVarying kernel, Primary()", "Depletion with a protected pool",
+            "Convolution, TimeVarying kernel, Primary()",
+            "Depletion with a protected pool",
             "Redistribute", "Modifiers in a chain with a dense coupling",
         )
         f = Dict(GPUCases.CASES)[name]
@@ -520,7 +581,9 @@ end
             y = f(x -> JLArray(dual(x, ones(size(x)))))
             @test y isa JLArray
             @test value.(Array(y)) ≈ value.(cpu)
-            @test map(d -> partials(d, 1), Array(y)) ≈ map(d -> partials(d, 1), cpu)
+            @test map(d -> partials(d, 1), Array(y)) ≈ map(
+                d -> partials(d, 1), cpu
+            )
         end
     end
 end
@@ -565,7 +628,9 @@ end
     @test !ext._device_type(Tuple{Node, Vector{Float64}})
     @test ext._device_type(Tuple{Node, typeof(g)})
     ks = [[0.5, 0.5], [1.0], [0.25, 0.75]]
-    @test_throws ArgumentError Convolution(TimeVarying(ks, Primary()))(JLArray(ones(3)))
+    @test_throws ArgumentError Convolution(TimeVarying(ks, Primary()))(
+        JLArray(ones(3))
+    )
     @test_throws ArgumentError Recurrence(TimeVarying(ks))(
         JLArray(ones(3)); history = JLArray(ones(2))
     )
@@ -609,7 +674,9 @@ end
     for I in (ComposableRecurrences.Secondary(), Primary())
         kh = TimeVarying([1 => g1_0, 4 => g2_0], I)
         kd = TimeVarying([1 => g1, 4 => g2], I)
-        @test Array(Convolution(kd)(JLArray(ones(6)))) ≈ Convolution(kh)(ones(6))
+        @test Array(Convolution(kd)(JLArray(ones(6)))) ≈ Convolution(kh)(
+            ones(6)
+        )
         @test Array(Recurrence(kd)(x; history = h, start = 3)) ≈
             Recurrence(kh)(x0; history = h0, start = 3)
     end
@@ -627,7 +694,8 @@ end
     @test rd.kernel.x.starts isa JLArray
     @test Array(rd(x; history = h)) ≈ r(x0; history = h0)
 
-    # Device helpers: contributions, exponential_history, 1D scalar/empty history
+    # Device helpers: contributions, exponential_history, 1D scalar/empty
+    # history
     eh = exponential_history(JLArray([10.0, 20.0]), 0.1, 3)
     @test eh isa JLArray
     @test Array(eh) ≈ exponential_history([10.0, 20.0], 0.1, 3)
@@ -663,19 +731,25 @@ end
     holds_host(x::AbstractArray) = x isa JLArray
     holds_host(x::Union{Number, Function, Nothing, Symbol}) = false
     holds_host(x::Tuple) = any(holds_host, x)
-    holds_host(x::T) where {T} = any(i -> holds_host(getfield(x, i)), 1:fieldcount(T))
+    holds_host(x::T) where {T} = any(
+        i -> holds_host(getfield(x, i)), 1:fieldcount(T)
+    )
     v, m = JLArray([1.0, 2.0, 3.0]), JLArray(ones(3, 3))
     tv = TimeVarying(JLArray(ones(20)))
     for x in (
             PerStratum(v), Pairwise(JLArray(ones(3, 3, 2))), tv,
             TimeVarying(PerStratum(JLArray(ones(3, 20)))),
-            ComposableRecurrences._oldest_first(Pairwise(JLArray(ones(3, 3, 2)))),
+            ComposableRecurrences._oldest_first(
+                Pairwise(JLArray(ones(3, 3, 2)))
+            ),
             TimeVarying([JLArray([0.5, 0.5]), JLArray([1.0])]),
             Depletion(
                 PerStratum(v), Hazard(; weights = (S = 1, V = PerStratum(v))),
                 Flow(1 => 2, tv; form = Truncate()); pools = (:S, :V)
             ),
-            Transform(+, tv), Transform(clamp, PerStratum(v), tv), Redistribute(m),
+            Transform(
+                +, tv
+            ), Transform(clamp, PerStratum(v), tv), Redistribute(m),
             Transform(*, 0.8 * Derived(exp, tv)),
             Depletion(
                 Flow(1 => 2, PerStratum(v)),
@@ -718,7 +792,9 @@ end
     r = Recurrence(
         g; coupling = K,
         modifiers = (
-            Depletion(PerStratum([60.0, 50.0, 40.0])), Allocate([1:2, 3:3], TimeVarying(fill(9.0, 10))),
+            Depletion(PerStratum([60.0, 50.0, 40.0])), Allocate(
+                [1:2, 3:3], TimeVarying(fill(9.0, 10))
+            ),
         )
     )
     rd = adapt(JLArray, r)
@@ -759,15 +835,23 @@ end
     for C in (nothing, K)
         r = C === nothing ? Recurrence(g; modifiers = (DeepPass(D),)) :
             Recurrence(g; coupling = C, modifiers = (DeepPass(D),))
-        rd = C === nothing ? Recurrence(JLArray(g); modifiers = (DeepPass(D),)) :
-            Recurrence(JLArray(g); coupling = JLArray(C), modifiers = (DeepPass(D),))
+        rd = C === nothing ? Recurrence(
+                JLArray(g); modifiers = (DeepPass(D),)
+            ) :
+            Recurrence(
+                JLArray(g); coupling = JLArray(C), modifiers = (DeepPass(D),)
+            )
         y = rd(JLArray(R); history = JLArray(h))
         @test y isa JLArray
         @test Array(y) ≈ r(R; history = h)
-        y1, st = rd(JLArray(R); history = JLArray(h), stop = 4, record = CR.Resume())
+        y1, st = rd(
+            JLArray(R); history = JLArray(h), stop = 4, record = CR.Resume()
+        )
         @test st.history isa JLArray
         @test size(st.history) == (S, D)
-        @test hcat(Array(y1), Array(rd(JLArray(R); state = st))) ≈ r(R; history = h)
+        @test hcat(Array(y1), Array(rd(JLArray(R); state = st))) ≈ r(
+            R; history = h
+        )
     end
 end
 
@@ -788,7 +872,9 @@ end
     @test g.demand.x isa NoHostRead
     @test (g.from, g.to, g.form) == (f.from, f.to, f.form)
     m = Depletion(
-        Flow(1 => 2, PerStratum([0.3])), f, Flow(3 => 0, 0.2; form = Truncate());
+        Flow(1 => 2, PerStratum([0.3])), f, Flow(
+            3 => 0, 0.2; form = Truncate()
+        );
         pools = (:A, :B, :C)
     )
     @test adapt(ToNoHostRead(), m) isa Depletion
@@ -807,7 +893,9 @@ end
     @test_throws ArgumentError setproperties(f, (; from = 2))
     @test_throws ArgumentError setproperties(f, (; from = -1))
     @test_throws ArgumentError setproperties(f, (; from = 0))
-    @test_throws ArgumentError setproperties(f, (; form = Hazard(; weights = (S = 1, V = 0.3))))
+    @test_throws ArgumentError setproperties(
+        f, (; form = Hazard(; weights = (S = 1, V = 0.3)))
+    )
     @test_throws MethodError Flow{Float64, Share, Int}(1, 2, 1.5, Share())
 end
 
@@ -817,7 +905,9 @@ end
 # the launch without a GPU.
 @testitem "JLArrays: a device convolution launches one index per output" begin
     using Adapt: adapt
-    using ComposableRecurrences: ComposableRecurrences as CR, PerStratum, TimeVarying
+    using ComposableRecurrences: ComposableRecurrences as CR,
+        PerStratum,
+        TimeVarying
     using Base.ScopedValues: with
     using JLArrays, KernelAbstractions
     JLArrays.allowscalar(false)
@@ -886,7 +976,9 @@ end
 end
 
 @testitem "JLArrays: PerStratum growth and growth_gain stay on the device" begin
-    using ComposableRecurrences: ComposableRecurrences as CR, PerStratum, Recurrence
+    using ComposableRecurrences: ComposableRecurrences as CR,
+        PerStratum,
+        Recurrence
     using JLArrays
     JLArrays.allowscalar(false)
     G = [0.2 0.5 0.3; 0.6 0.3 0.1; 0.1 0.1 0.8]

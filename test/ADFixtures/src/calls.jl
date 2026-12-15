@@ -34,7 +34,7 @@ const RECORDS_CALLS = all(
     end
 end
 
-"""
+@doc raw"""
     plain(x)
 
 `x` with each view copied to an array of its own.
@@ -70,7 +70,7 @@ const UNREACHED = Set(
     ]
 )
 
-"""
+@doc raw"""
     calls(; names = nothing, slice = nothing)
 
 The registry's scenarios as calls: a vector of `(; name, op, args, single)`,
@@ -84,7 +84,9 @@ The scenarios in `UNREACHED` have no entry.
 `names` keeps the scenarios named, and `slice` one slice of the scenarios
 (see `take_slice`).
 """
-function calls(; names = nothing, slice::Union{Nothing, Tuple{Int, Int}} = nothing)
+function calls(
+        ; names = nothing, slice::Union{Nothing, Tuple{Int, Int}} = nothing
+    )
     entries = filter(_SCENARIOS) do entry
         supports(_requires(entry[1])...) && !(entry[1] in UNREACHED) &&
             (names === nothing || entry[1] in names)
@@ -113,7 +115,11 @@ end
 # containers and functions. A structured array, such as a sparse matrix,
 # names a coupling.
 function _piece_names(
-        ::Type{<:Union{Number, Array, Nothing, Symbol, Tuple, NamedTuple, Function}},
+        ::Type{
+            <:Union{
+                Number, Array, Nothing, Symbol, Tuple, NamedTuple, Function,
+            },
+        },
         out
     )
     return out
@@ -122,7 +128,7 @@ function _piece_names(::Type{T}, out) where {T}
     return push!(out, lstrip(string(nameof(T)), '_'))
 end
 
-"""
+@doc raw"""
     pieces(op)
 
 The names of the package and user types `op` is built from (its operator,
@@ -178,7 +184,7 @@ const COVER = [
     "Recurrence user copy of the hazard depletion",
 ]
 
-"""
+@doc raw"""
     uncovered_pieces()
 
 The kinds of piece (see `pieces`) that some call of the registry holds and

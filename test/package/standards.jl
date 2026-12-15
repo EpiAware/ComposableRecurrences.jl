@@ -154,7 +154,9 @@ end
     lines = Set(strip.(split(page, '\n')))
     # Closing lines such as `end` or `)` match anywhere, so are not checked.
     code = filter(
-        l -> !occursin(r"^(end|[)\]},]+)$", l), strip.(julia_block_lines(readme))
+        l -> !occursin(r"^(end|[)\]},]+)$", l), strip.(
+            julia_block_lines(readme)
+        )
     )
     @test !isempty(code)
     @test filter(!in(lines), code) == String[]
@@ -170,7 +172,9 @@ end
     # matching its last line exactly, so the two must stay in step.
     hide = match(r"\"([^\"]+)\" =>\s*\"\1\\nnothing # hide\"", config)
     @test hide !== nothing
-    blocks = [only(b.captures) for b in eachmatch(r"```julia\n(.*?)```"s, readme)]
+    blocks = [
+        only(b.captures) for b in eachmatch(r"```julia\n(.*?)```"s, readme)
+    ]
     @test strip(last(split(strip(last(blocks)), '\n'))) == hide.captures[1]
 end
 
@@ -185,7 +189,9 @@ end
             @test occursin("(@id $anchor)", texts[home])
             for phrase in phrases
                 @test occursin(phrase, texts[home])
-                @test [f for (f, t) in texts if f != home && occursin(phrase, t)] ==
+                @test [
+                    f for (f, t) in texts if f != home && occursin(phrase, t)
+                ] ==
                     String[]
             end
         end
@@ -216,7 +222,9 @@ end
     @test [l for (_, l) in literate_prose("# Prose.\nx = 1  # code. X\n")] ==
         ["Prose."]
     @test [l for (_, l) in markdown_prose("- a\n    b. C\n")] == ["- a"]
-    @test [l for (_, l) in markdown_prose("- a\n    b. C\n"; indented = true)] ==
+    @test [
+        l for (_, l) in markdown_prose("- a\n    b. C\n"; indented = true)
+    ] ==
         ["- a", "    b. C"]
     @test banned_hits("A variant of it.") == ["variant"]
     @test banned_hits("An analytic adjoint.") == ["analytic adjoint"]
@@ -231,7 +239,9 @@ end
     @test markdown_code(md) == [(3, "x = 1"), (9, "z")]
     @test literate_code("# a\nx = 1\n# ```julia\n# y\n# ```\n") ==
         [(2, "x = 1"), (4, "y")]
-    block = "x = 1\nmd\"\"\"\nProse. More\n```julia\ny = 2\n```\n\"\"\"\nz = 3\n"
+    block = (
+        "x = 1\nmd\"\"\"\nProse. More\n```julia\ny = 2\n```\n\"\"\"\nz = 3\n"
+    )
     @test literate_code(block) == [(1, "x = 1"), (5, "y = 2"), (8, "z = 3")]
     @test [l for (_, l) in literate_prose(block)] == ["Prose. More"]
     @test is_pending("docs/a.md:3: 36 words", "docs/a.md")
@@ -249,16 +259,23 @@ end
     @test sections_missing_maths(reused, calls) == ["B"]
     applied = "# ## A\n# ```math\n# ```\nr = Recurrence(k)\n# ## B\nr(R)\n"
     @test isempty(sections_missing_maths(applied, calls))
-    md = "## A\n\n```julia\nr = Recurrence(k)\n```\n\n## B\n\n```math\nx\n```\n\n" *
+    md = (
+        "## A\n\n```julia\nr = Recurrence(k)\n```\n\n## " *
+            "B\n\n```math\nx\n```\n\n"
+    ) *
         "```julia\nConvolution(w)\n```\n"
     @test sections_missing_maths(markdown_as_literate(md), calls) == ["A"]
     @test julia_block_lines("a\n```julia\nx = 1\n\ny = 2\n```\n") ==
         ["x = 1", "y = 2"]
     @test isempty(sections_missing_maths("# ## A\nx = MyAdd(1)\n", calls))
-    @test sections_missing_maths("# ## A\nx = CR.Transform(+, 1)\n", calls) == ["A"]
+    @test sections_missing_maths(
+        "# ## A\nx = CR.Transform(+, 1)\n", calls
+    ) == ["A"]
     nested = "# ## A\n# ```math\n# ```\n# ### B\nRecurrence(k)\n"
     @test sections_missing_maths(nested, calls) == ["B"]
-    @test sections_missing_maths("# ## [A](@id a)\nTransform(+, 1)\n", calls) == ["A"]
+    @test sections_missing_maths(
+        "# ## [A](@id a)\nTransform(+, 1)\n", calls
+    ) == ["A"]
 end
 
 @testitem "Standards: the nav lists every page the docs build" tags = [

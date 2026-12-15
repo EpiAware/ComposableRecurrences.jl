@@ -46,7 +46,9 @@ function registry_mismatches(path)
     for l in lines[3:end]
         v = split(l, '\t')
         (v[col("suite")], v[col("backend")]) == ("registry", "cpu") || continue
-        status[(String(v[col("name")]), String(v[col("mode")]))] = String(v[col("status")])
+        status[(String(v[col("name")]), String(v[col("mode")]))] = String(
+            v[col("status")]
+        )
     end
     out = String[]
     for name in SCENARIO_NAMES, mode in ("forward", "reverse")
@@ -64,6 +66,8 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     bad = registry_mismatches(ARGS[1])
     foreach(println, bad)
-    isempty(bad) && println("The registry rows agree with the registry's Reactant lists.")
+    isempty(bad) && println(
+        "The registry rows agree with the registry's Reactant lists."
+    )
     exit(isempty(bad) ? 0 : 1)
 end

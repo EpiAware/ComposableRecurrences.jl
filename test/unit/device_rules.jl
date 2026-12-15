@@ -153,8 +153,12 @@
     agree(::Nothing, ::Nothing) = true
     # The device's output and cotangents equal the host's.
     function matches_host(op0, args0, op1, args1, S; shorter = false)
-        y0, x̄0, p̄0 = rule_cotangents(op0, args0, CR._zero_mirror(op0), S, false; shorter)
-        y1, x̄1, p̄1 = rule_cotangents(op1, args1, CR._zero_mirror(op1), S, true; shorter)
+        y0, x̄0, p̄0 = rule_cotangents(
+            op0, args0, CR._zero_mirror(op0), S, false; shorter
+        )
+        y1, x̄1, p̄1 = rule_cotangents(
+            op1, args1, CR._zero_mirror(op1), S, true; shorter
+        )
         @test y1 ≈ y0
         @test x̄1 ≈ x̄0
         @test agree(p̄1, p̄0)
@@ -222,7 +226,10 @@ end
             # no `q̄`.
             "recurrence, dense coupling held fixed" => (
                 dev -> recurrence_case(dense(S), S, dev),
-                dev -> (; kernel = dev ? JLArray(zeros(L)) : zeros(L), coupling = nothing),
+                dev -> (
+                    ; kernel = dev ? JLArray(zeros(L)) : zeros(L),
+                    coupling = nothing,
+                ),
             ),
             "recurrence, scalar coupling" => (
                 dev -> recurrence_case(0.8I, S, dev),
@@ -262,8 +269,12 @@ end
                 Pairwise(dense(S) => short, sp => pmf),
             ),
             "a per-stratum route kernel" => (
-                Pairwise(dense(S) => PerStratum(repeat(short', S)), near(S) => pmf),
-                Pairwise(dense(S) => PerStratum(repeat(short', S)), near(S) => pmf),
+                Pairwise(
+                    dense(S) => PerStratum(repeat(short', S)), near(S) => pmf
+                ),
+                Pairwise(
+                    dense(S) => PerStratum(repeat(short', S)), near(S) => pmf
+                ),
             ),
         ]
         @testset "$name, $S strata" for (name, (host, device)) in cases
@@ -394,7 +405,9 @@ end
                 ragged(by_input_lengths(); by_output = true), S, dev
             ),
             # Columns by output time may be empty.
-            ("convolution by output, empty columns", false) => dev -> convolution_case(
+            (
+                "convolution by output, empty columns", false,
+            ) => dev -> convolution_case(
                 ragged(by_output_lengths(); by_output = true), S, dev
             ),
             # Read by output time, it starts after its history, so its
@@ -423,7 +436,11 @@ end
     # A kernel per pair of strata, fixed or over time, read by input or by
     # output time. More strata than blocks covers the sender loop at size.
     function fixed(S)
-        P = [pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S, b in 1:S, i in 1:L]
+        P = [
+            pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S,
+                b in 1:S,
+                i in 1:L
+        ]
         return Pairwise(P)
     end
     function over_time(S; by_output = false)
@@ -436,11 +453,15 @@ end
     end
     for S in (4, CR._KERNEL_BLOCKS + 1)
         cases = [
-            ("fixed", false) => dev -> recurrence_case(I, S, dev; kernel = fixed(S)),
+            ("fixed", false) => dev -> recurrence_case(
+                I, S, dev; kernel = fixed(S)
+            ),
             ("over time", false) =>
                 dev -> recurrence_case(I, S, dev; kernel = over_time(S)),
             ("over time, by output", true) => dev -> recurrence_case(
-                I, S, dev; start = L + 1, kernel = over_time(S; by_output = true)
+                I, S, dev; start = L + 1, kernel = over_time(
+                    S; by_output = true
+                )
             ),
         ]
         @testset "$name, $S strata" for ((name, shorter), case) in cases
@@ -465,7 +486,9 @@ end
         cases = [
             "a fixed kernel" => dev -> recurrence_case(over_time(S), S, dev),
             "a kernel over time" =>
-                dev -> recurrence_case(over_time(S), S, dev; kernel = tv_kernel()),
+                dev -> recurrence_case(
+                over_time(S), S, dev; kernel = tv_kernel()
+            ),
         ]
         @testset "$name, $S strata" for (name, case) in cases
             (op0, args0), (op1, args1) = case(false), case(true)
@@ -508,7 +531,9 @@ end
             "a kernel over time" =>
                 dev -> transposed_case(tv_kernel(), S, dev; tail = false),
             "a kernel over time by output" =>
-                dev -> transposed_case(by_output(tv_kernel()), S, dev; start = 2),
+                dev -> transposed_case(
+                by_output(tv_kernel()), S, dev; start = 2
+            ),
         ]
         @testset "$name, $S strata" for (name, case) in cases
             (op0, args0), (op1, args1) = case(false), case(true)
@@ -691,7 +716,9 @@ end
     P, H = zeros(S, T), zeros(L + T, S)
     @test CR._coupling_steps(zeros(S, S), C, pmf, H, (; P)) === nothing
     f = CR._coupling_steps(
-        JLArray(zeros(S, S)), JLArray(C), JLArray(pmf), JLArray(H), (; P = JLArray(P))
+        JLArray(zeros(S, S)), JLArray(C), JLArray(pmf), JLArray(H), (
+            ; P = JLArray(P),
+        )
     )
     @test Array(f.Cᵀ) == permutedims(C)
     @test size(f.Q̄) == (S, T)
@@ -843,7 +870,9 @@ end
         y, cache = CR._run_forward(op, args...)
         W = cos.(0.1 .* reshape(1:length(y), size(y)))
         Ȳ = y isa JLArray ? JLArray(W) : W
-        rest = map(a -> a isa AbstractArray ? zero(a) : nothing, Base.tail(args))
+        rest = map(
+            a -> a isa AbstractArray ? zero(a) : nothing, Base.tail(args)
+        )
         piece = CR._zero_mirror(op)
         grads = (; piece, y = Ȳ, args = (zero(args[1]), rest...))
         CR._run_pullback!(grads, op, cache)
@@ -1039,10 +1068,14 @@ end
         "pairwise kernel over time" =>
             S -> Recurrence(TimeVarying(Pairwise(pairs_over_time(S)))),
         "routes" => S -> Recurrence(
-            Pairwise(dense(S) => pmf[1:(L - 1)], Matrix(0.3I, S, S) .+ 0.1 / S => pmf)
+            Pairwise(
+                dense(S) => pmf[1:(L - 1)], Matrix(0.3I, S, S) .+ 0.1 / S => pmf
+            )
         ),
     )
-    pairs(S) = [pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S, b in 1:S, i in 1:L]
+    pairs(S) = [
+        pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S, b in 1:S, i in 1:L
+    ]
     pairs_over_time(S) = [
         pmf[i] * (1 + 0.1 * sin(a + 2b + t)) / S
             for a in 1:S, b in 1:S, i in 1:L, t in 1:T
@@ -1298,7 +1331,9 @@ end
     using SparseArrays: SparseArrays, sparse
     using GPUArrays: csr_type
     S = 4
-    C = sparse([0.0 0.1 0.0 0.2; 0.3 0.0 0.0 0.0; 0.0 0.2 0.0 0.1; 0.1 0.0 0.4 0.0])
+    C = sparse(
+        [0.0 0.1 0.0 0.2; 0.3 0.0 0.0 0.0; 0.0 0.2 0.0 0.1; 0.1 0.0 0.4 0.0]
+    )
     x, h = inputs(S), fill(1.0, S, L)
     y0 = Recurrence(pmf; coupling = C)(x; history = h)
     for (name, Cd) in (
@@ -1324,7 +1359,9 @@ end
     # covers the products at size, and a stratum with no entries covers an
     # empty row and column.
     mixes(a, b) = a == b || (a + b) % 3 == 0
-    patterns = ("", mixes), (", stratum 2 unmixed", (a, b) -> mixes(a, b) && 2 ∉ (a, b))
+    patterns = ("", mixes), (
+            ", stratum 2 unmixed", (a, b) -> mixes(a, b) && 2 ∉ (a, b),
+        )
     function csr_case(S, kernel, mixes)
         C = sparse([mixes(a, b) ? 0.5 / S : 0.0 for a in 1:S, b in 1:S])
         Cd = JLSparseMatrixCSR(C)
@@ -1332,12 +1369,16 @@ end
         return C, Recurrence(kernel; coupling = C), dev
     end
     kernels = ("a fixed kernel" => pmf, "a kernel over time" => tv_kernel())
-    for S in (4, CR._KERNEL_BLOCKS + 1), (name, k) in kernels, (tag, f) in patterns
+    for S in (
+                4, CR._KERNEL_BLOCKS + 1,
+            ), (name, k) in kernels, (tag, f) in patterns
         C, op0, op1 = csr_case(S, k, f)
         x, h = inputs(S), fill(1.0, S, L)
         args0 = (CR._run_args(op0, x, h, nothing, nothing, 1)..., nothing)
         args1 = (
-            CR._run_args(op1, JLArray(x), JLArray(h), nothing, nothing, 1)..., nothing,
+            CR._run_args(
+                op1, JLArray(x), JLArray(h), nothing, nothing, 1
+            )..., nothing,
         )
         @testset "$name, $S strata$tag" begin
             @test inferred_route(op1, args1...) === Val(:rule)
@@ -1349,7 +1390,9 @@ end
             @test agree(m1.kernel, m0.kernel)
             C̄0 = SparseMatrixCSC(S, S, C.colptr, C.rowval, m0.coupling.nzval)
             c = op1.coupling
-            C̄1 = JLSparseMatrixCSR(c.rowPtr, c.colVal, m1.coupling.nzVal, c.dims)
+            C̄1 = JLSparseMatrixCSR(
+                c.rowPtr, c.colVal, m1.coupling.nzVal, c.dims
+            )
             @test Matrix(SparseMatrixCSC(C̄1)) ≈ Matrix(C̄0)
             # The pattern does leave stratum 2's row and column empty.
             isempty(tag) || @test nnz(C[2, :]) == nnz(C[:, 2]) == 0

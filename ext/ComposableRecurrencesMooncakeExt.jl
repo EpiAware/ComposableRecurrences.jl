@@ -39,14 +39,22 @@ function _mc(x::Base.ReshapedArray, dx::Mooncake.FData)
     return _reshape(_mc(parent(x), dx.data.parent), x)
 end
 # A transpose or adjoint mirrors its parent, wrapped the same way.
-_mc(x::Transpose, dx::Mooncake.FData) = _wrap(transpose, _mc(parent(x), dx.data.parent))
-_mc(x::Adjoint, dx::Mooncake.FData) = _wrap(adjoint, _mc(parent(x), dx.data.parent))
+_mc(x::Transpose, dx::Mooncake.FData) = _wrap(
+    transpose, _mc(parent(x), dx.data.parent)
+)
+_mc(x::Adjoint, dx::Mooncake.FData) = _wrap(
+    adjoint, _mc(parent(x), dx.data.parent)
+)
 _mc(x::Union{Tuple, NamedTuple}, dx::Union{Tuple, NamedTuple}) = map(_mc, x, dx)
 # A kernel's columns: each column's mirror from its own tangent. The fdata
 # of an array of arrays holds each element's full tangent, which for a view
 # is read as its fdata.
-_mc(x::AbstractVector{<:AbstractVector{<:_IEEEFloat}}, dx::AbstractVector) = map(_mc, x, dx)
-_mc(x::SubArray{<:_IEEEFloat}, dx::Mooncake.Tangent) = _mc(x, Mooncake.fdata(dx))
+_mc(
+    x::AbstractVector{<:AbstractVector{<:_IEEEFloat}}, dx::AbstractVector
+) = map(_mc, x, dx)
+_mc(x::SubArray{<:_IEEEFloat}, dx::Mooncake.Tangent) = _mc(
+    x, Mooncake.fdata(dx)
+)
 _mc(x::Union{Tuple, NamedTuple}, ::NoFData) = map(xi -> _mc(xi, NoFData()), x)
 _mc(x, dx::Mooncake.FData) = _mc_struct(x, n -> getfield(dx.data, n))
 _mc(x, ::NoFData) = _mc_struct(x, _ -> NoFData())
@@ -61,7 +69,9 @@ _mc(::Tuple{Vararg{Integer}}, ::Mooncake.NoTangent) = nothing
 # and a struct whose fields differ in type builds its mirror without boxing.
 @generated function _mc_struct(x, df)
     names = fieldnames(x)
-    fs = [:(_mc(getfield(x, $(QuoteNode(n))), df($(QuoteNode(n))))) for n in names]
+    fs = [
+        :(_mc(getfield(x, $(QuoteNode(n))), df($(QuoteNode(n))))) for n in names
+    ]
     return :(NamedTuple{$names}(($(fs...),)))
 end
 _view(::Nothing, x) = nothing
@@ -154,7 +164,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_start_times), Any}
 # a tangent per entry.
 Mooncake.@is_primitive(
     Mooncake.DefaultCtx, Mooncake.ReverseMode,
-    Tuple{typeof(_stack_values), Type{P}, typeof(last), Vector{Pair{Int, P}}} where {
+    Tuple{
+        typeof(_stack_values), Type{P}, typeof(last), Vector{Pair{Int, P}},
+    } where {
         P <: _IEEEFloat,
     }
 )
@@ -168,7 +180,9 @@ function Mooncake.rrule!!(
     function stack_values_pb(::NoRData)
         @inbounds for i in eachindex(dx)
             t = dx[i]
-            dx[i] = typeof(t)((; first = t.fields.first, second = t.fields.second + dv[i]))
+            dx[i] = typeof(t)(
+                (; first = t.fields.first, second = t.fields.second + dv[i])
+            )
         end
         return NoRData(), NoRData(), NoRData(), NoRData()
     end
@@ -217,7 +231,9 @@ end
 const _FFTCall = Union{typeof(_fft_convolve!), typeof(_fft_convolve_back!)}
 const _FFT_TRACED = "an FFT convolution was reached from AD-traced code"
 Mooncake.@is_primitive Mooncake.DefaultCtx Tuple{_FFTCall, Vararg}
-function Mooncake.frule!!(::Mooncake.Dual{<:_FFTCall}, args::Vararg{Any, N}) where {N}
+function Mooncake.frule!!(
+        ::Mooncake.Dual{<:_FFTCall}, args::Vararg{Any, N}
+    ) where {N}
     throw(ErrorException(_FFT_TRACED))
 end
 function Mooncake.rrule!!(::CoDual{<:_FFTCall}, args::Vararg{Any, N}) where {N}
@@ -256,7 +272,9 @@ end
 const _TimeArray{P} = Union{Vector{P}, Matrix{P}}
 Mooncake.@is_primitive(
     Mooncake.DefaultCtx, Mooncake.ReverseMode,
-    Tuple{typeof(_join_history), A, A} where {P <: _IEEEFloat, A <: _TimeArray{P}}
+    Tuple{typeof(_join_history), A, A} where {
+        P <: _IEEEFloat, A <: _TimeArray{P},
+    }
 )
 function Mooncake.rrule!!(
         ::CoDual{typeof(_join_history)}, x::CoDual{A}, y::CoDual{A}
@@ -274,7 +292,9 @@ function Mooncake.rrule!!(
 end
 Mooncake.@is_primitive(
     Mooncake.DefaultCtx, Mooncake.ReverseMode,
-    Tuple{typeof(_pad_front), A, Int} where {P <: _IEEEFloat, A <: _TimeArray{P}}
+    Tuple{typeof(_pad_front), A, Int} where {
+        P <: _IEEEFloat, A <: _TimeArray{P},
+    }
 )
 function Mooncake.rrule!!(
         ::CoDual{typeof(_pad_front)}, x::CoDual{A}, m::CoDual{Int}
@@ -324,14 +344,18 @@ Mooncake.@is_primitive(
     Mooncake.DefaultCtx, Mooncake.ReverseMode, Tuple{typeof(_ad), Vararg}
 )
 
-function Mooncake.rrule!!(::CoDual{typeof(_ad)}, args::Vararg{CoDual, N}) where {N}
+function Mooncake.rrule!!(
+        ::CoDual{typeof(_ad)}, args::Vararg{CoDual, N}
+    ) where {N}
     ps = map(primal, args)
     # Mooncake's reverse pass restores every array before this rule's
     # pullback runs, so the output may share the cache's buffer.
     y, cache = _run_forward_restored(ps...)
     # A scalar leaf in the output would carry rdata this rule drops.
     Mooncake.rdata_type(Mooncake.tangent_type(typeof(y))) === NoRData || throw(
-        ArgumentError("an operator output with scalar float leaves is not supported")
+        ArgumentError(
+            "an operator output with scalar float leaves is not supported"
+        )
     )
     ydual, cache = _output_codual(first(ps), y, cache)
     return ydual, _ad_closure(args, ps, y, ydual, cache)
@@ -348,7 +372,11 @@ end
 @noinline function _ad_closure(args, ps, y, ydual, cache)
     function _ad_pullback(::NoRData)
         ms = map(a -> _mc(primal(a), tangent(a)), args)
-        grads = (; piece = first(ms), y = _mc(y, tangent(ydual)), args = Base.tail(ms))
+        grads = (
+            ; piece = first(ms),
+            y = _mc(y, tangent(ydual)),
+            args = Base.tail(ms),
+        )
         _run_pullback!(grads, first(ps), cache)
         return (NoRData(), map((a, m) -> _rd(primal(a), m), args, ms)...)
     end

@@ -20,7 +20,9 @@
     loss(y) = sum(wts .* y.demand) + sum(wts .* y.O_conf) + sum(y.abscond)
     unpack(θ) = (θ[1:T], θ[T + 1], θ[(T + 2):end])
     θ0 = vcat(A_bvd, κ, conf_hazard)
-    ref = B.accumulate_occupancy(A_bvd, A_bg, deaths, recover, ruleout, κ, conf_hazard)
+    ref = B.accumulate_occupancy(
+        A_bvd, A_bg, deaths, recover, ruleout, κ, conf_hazard
+    )
     function ref_loss(θ)
         A_bvd, κ, conf_hazard = unpack(θ)
         return loss(

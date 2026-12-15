@@ -33,7 +33,8 @@ where ``D`` is the delay in its own unit and ``\Delta`` is the lag width in that
 It is 1 by default, so a delay in days gives masses on days.
 
 ```@example time-units
-Recurrence(gi; lags = 15).kernel ≈ ComposableRecurrences.delay_masses(gi, 15)[2:end]
+masses = ComposableRecurrences.delay_masses(gi, 15)
+Recurrence(gi; lags = 15).kernel ≈ masses[2:end]
 ```
 
 The kernel of a renewal process is these masses from lag 1.

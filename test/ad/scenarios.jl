@@ -108,7 +108,10 @@ end
 # twins, so these two twins run the `NoAdjoint` wrapper's own call and its
 # `contributions` method there.
 @testitem "Without a rule: the NoAdjoint wrapper's own calls" tags = [:ad, :forwarddiff, :reversediff, :reversediff_compiled, :enzyme, :enzyme_forward, :mooncake, :mooncake_forward] setup = [ADHelpers, GradientChecks, JobBackends] begin
-    twins = ("NoAdjoint Recurrence renewal", "NoAdjoint Convolution lag contributions")
+    twins = (
+        "NoAdjoint Recurrence renewal",
+        "NoAdjoint Convolution lag contributions",
+    )
     scens = filter(
         s -> s.name in twins,
         ADFixtures.scenarios(; with_reference = true, dynamic = true)
@@ -145,14 +148,9 @@ end
     @test !any(s -> has_barrier(s.f), direct)
     @test all(s -> has_barrier(s.f), dynamic)
     # A direct call is inferred, so no dynamic call hides at its top, and
-    # the dynamic one is the same function behind the barrier. One scenario
-    # is not inferred by design: it chooses its modifier's type at run time.
-    uninferred = [
-        prefix * "Recurrence modifier chosen at run time"
-            for prefix in ("", "NoAdjoint ")
-    ]
+    # the dynamic one is the same function behind the barrier.
     inferred(s) = isconcretetype(Base.promote_op(s.f, typeof(s.x)))
-    @test sort!([s.name for s in direct if !inferred(s)]) == sort!(uninferred)
+    @test all(inferred, direct)
     @test all(d -> Base.promote_op(d.f, typeof(d.x)) === Any, dynamic)
     @test all(((s, d),) -> d.f.f === s.f, zip(direct, dynamic))
     @test all(s -> direct_call(s.f) === s.f, direct)
@@ -179,7 +177,8 @@ end
     @test isempty(ADFixtures.uncovered_pieces())
 end
 # Add latent (or other) scenario groups as the package needs, e.g.:
-# @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
+# @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup =
+# [ADHelpers] begin
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
@@ -194,7 +193,11 @@ end
     using ADFixtures
     using ADFixtures: MatrixCases
     @test isempty(ADFixtures.unsupported_scenarios())
-    @test all(MatrixCases.available(c, arm) for c in MatrixCases.CASES for arm in MatrixCases.arms(c))
+    @test all(
+        MatrixCases.available(
+            c, arm
+        ) for c in MatrixCases.CASES for arm in MatrixCases.arms(c)
+    )
     @test MatrixCases.LOCAL_CASES ⊆ Set(c.name for c in MatrixCases.CASES)
     @test length(ADFixtures.scenarios()) == 2 * length(ADFixtures._SCENARIOS)
     # The forward modes, ForwardDiff and ReverseDiff test the scenarios
