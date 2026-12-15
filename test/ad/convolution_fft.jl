@@ -2,8 +2,8 @@
 # direct method. Under Enzyme and Mooncake reverse mode the native rule
 # runs the transform both ways; forward mode and NoAdjoint calls they trace
 # take the direct method or the transform's own Enzyme rules.
-# The Enzyme items are tagged `compat_floor`, as the items that checked the
-# Julia floor.
+# The Enzyme items are tagged `compat_floor`, so the Threads workflow runs
+# them on Julia 1.12.
 
 @testsnippet FFTAD begin
     using ComposableRecurrences, DifferentiationInterface, FFTW, ForwardDiff

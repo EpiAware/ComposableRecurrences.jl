@@ -272,6 +272,9 @@ function _leaf_paths(::Type{T}) where {T}
     return Tuple(paths)
 end
 function _is_leaf(T)
+    # A sparse matrix splits into its fields: the backend's shadow of the
+    # whole struct crashes its generated code on Julia 1.12 (#1109).
+    T <: SparseMatrixCSC && return false
     T <: Union{
         Base.IEEEFloat, AbstractArray, Integer, Symbol, AbstractString, Char,
         Type, Module, Ptr,

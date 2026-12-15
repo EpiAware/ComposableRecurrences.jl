@@ -5,12 +5,12 @@ name: AD versions
 # with rules of their own, on the Julia versions the package allows below
 # the current release.
 # The managed AD workflow runs every backend on the current release only,
-# and the Threads workflow runs the threaded-executor and allocation items.
+# and the Threads workflow runs only the `compat_floor` items on 1.12.
 # Enzyme's bugs differ between Julia versions, so the full registry runs
 # here too.
 # Each backend runs in two jobs, the registry items in `scenarios.jl` and
 # the rest: in one process, Enzyme reverse outgrows a runner's memory and
-# Mooncake reverse nears the time limit.
+# Mooncake reverse on 1.12 nears the time limit.
 # It runs weekly, on demand, and on a pull request that changes this file:
 # its four jobs take about four runner-hours, too many for every pull
 # request or merge.
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.13']
+        version: ['1.12']
         backend: ['enzyme_reverse', 'mooncake_reverse']
         part: ['registry', 'rest']
     steps:
