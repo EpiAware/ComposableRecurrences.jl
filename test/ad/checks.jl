@@ -38,7 +38,9 @@
             name; category::Symbol, rules_fire::Bool = false,
             slice::Union{Nothing, Tuple{Int, Int}} = nothing
         )
-        backend = only(b.backend for b in ADFixtures.backends() if b.name == name)
+        backend = only(
+            b.backend for b in ADFixtures.backends() if b.name == name
+        )
         skip = get(ADFixtures.backend_skip_scenarios(), name, Set{String}())
         plain = get(ADFixtures.backend_plain_scenarios(), name, Set{String}())
         broken = union(
@@ -55,17 +57,25 @@
             )
             scens = filter(
                 s -> !(s.name in skip),
-                ADFixtures.scenarios(; with_reference = true, scenario_kwargs...)
+                ADFixtures.scenarios(
+                    ; with_reference = true, scenario_kwargs...
+                )
             )
             @testset "$(s.name), entry by entry" for s in scens
                 calls = ComposableRecurrences._PULLBACK_CALLS[]
                 if s.name in broken
-                    @test_broken all(g -> entrywise(g, s.res1; rtol), gradients(s, backend))
+                    @test_broken all(
+                        g -> entrywise(g, s.res1; rtol), gradients(s, backend)
+                    )
                 else
-                    @test all(g -> entrywise(g, s.res1; rtol), gradients(s, backend))
+                    @test all(
+                        g -> entrywise(g, s.res1; rtol), gradients(s, backend)
+                    )
                 end
                 fired = ComposableRecurrences._PULLBACK_CALLS[] > calls
-                rules_fire && test_rule_fires(s.name, fired, plain, s.name in broken)
+                rules_fire && test_rule_fires(
+                    s.name, fired, plain, s.name in broken
+                )
             end
             name == "ReverseDiff (compiled)" &&
                 test_replay(scens, backend; rtol)
@@ -133,7 +143,9 @@
         prep = DI.prepare_gradient(s.f, backend, zero(s.x))
         g! = DI.gradient!(s.f, similar(s.x), prep, backend, s.x)
         return (
-            DI.gradient(s.f, backend, s.x), DI.gradient(s.f, prep, backend, s.x),
+            DI.gradient(s.f, backend, s.x), DI.gradient(
+                s.f, prep, backend, s.x
+            ),
             last(DI.value_and_gradient(s.f, prep, backend, s.x)), g!,
         )
     end
@@ -158,7 +170,9 @@
     # Steps relative to an entry, for entries far below one under a log, and
     # of at least `cbrt(eps())`, for small entries that enter linearly,
     # where a relative step drowns in rounding.
-    steps(x) = cbrt(eps()) .* unique((iszero(x) ? 1.0 : abs(x), max(abs(x), 1.0)))
+    steps(x) = cbrt(eps()) .* unique(
+        (iszero(x) ? 1.0 : abs(x), max(abs(x), 1.0))
+    )
 
     # The entries where the gradient `ref` of `f` at `θ` matches central
     # differences in double precision, to `rtol` or to their rounding, at

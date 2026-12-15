@@ -349,7 +349,9 @@ end
 
 # A flow's float type is its demand's and its form's: its ends hold no
 # floats, and a split's tuple of them would stop the fields' unrolled read.
-param_eltype(f::Flow) = promote_type(param_eltype(f.demand), param_eltype(f.form))
+param_eltype(f::Flow) = promote_type(
+    param_eltype(f.demand), param_eltype(f.form)
+)
 
 # A flow's ends, read from its type, so the step's selects at them fold.
 _from(::Flow{<:Any, <:Any, <:Any, P}) where {P} = P[1]
@@ -453,7 +455,9 @@ end
 # The end to name in an error: a split's first unknown source.
 _first_unknown(x, names) = x
 function _first_unknown(x::Tuple, names)
-    return x[something(findfirst(y -> _end_position(y, names) === nothing, x), 1)]
+    return x[
+        something(findfirst(y -> _end_position(y, names) === nothing, x), 1),
+    ]
 end
 # A split flow's sources: their positions, or `nothing` if one is unknown.
 function _end_position(x::Tuple, names)
@@ -770,7 +774,9 @@ function _split_back(b, w::NTuple{n}, y::NTuple{n}, m̄) where {n}
     d̄ = map(first, r̄s)
     ȳ0 = map(last, r̄s)
     ū, w̄q = _passed_back(d̄, u, w, W)
-    c̄ = ntuple(j -> d̄[j] + ifelse(_uncovered(c[j], y[j]), ū[j], zero(ū[j])), Val(n))
+    c̄ = ntuple(
+        j -> d̄[j] + ifelse(_uncovered(c[j], y[j]), ū[j], zero(ū[j])), Val(n)
+    )
     ȳ = ntuple(
         j -> ȳ0[j] - ifelse(_uncovered(c[j], y[j]), ū[j], zero(ū[j])), Val(n)
     )
@@ -796,7 +802,12 @@ function _passed_back(d̄, u, w::NTuple{2}, W)
 end
 function _passed_back(d̄, u, w::NTuple{n}, W) where {n}
     ū = ntuple(Val(n)) do j
-        sum(ntuple(i -> i == j ? zero(d̄[i]) : d̄[i] * _passed_share(w, W, i, j), Val(n)))
+        sum(
+            ntuple(
+                i -> i == j ? zero(d̄[i]) : d̄[i] * _passed_share(w, W, i, j),
+                Val(n)
+            )
+        )
     end
     # Through `Q_j = W - w_j` for each `j` with `Q_j > 0`: `d̄_i u_j / Q_j`
     # into each other source's weight, and `Q̄_j` into every weight but

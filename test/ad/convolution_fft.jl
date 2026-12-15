@@ -2,8 +2,8 @@
 # direct method. Under Enzyme and Mooncake reverse mode the native rule
 # runs the transform both ways; forward mode and NoAdjoint calls they trace
 # take the direct method or the transform's own Enzyme rules.
-# The Enzyme items are tagged `compat_floor`, as the items that checked the
-# Julia floor.
+# The Enzyme items are tagged `compat_floor`, so the Threads workflow runs
+# them on Julia 1.12.
 
 @testsnippet FFTAD begin
     using ComposableRecurrences, DifferentiationInterface, FFTW, ForwardDiff
@@ -24,7 +24,9 @@
         function shared(route)
             return function (θ)
                 c = Convolution(θ[1:L]; method = fft)
-                y = route(c)(θ[(L + m + 1):n]; history = θ[(L + 1):(L + m)], start = 2)
+                y = route(c)(
+                    θ[(L + m + 1):n]; history = θ[(L + 1):(L + m)], start = 2
+                )
                 return sum(w[2:end] .* y)
             end
         end
@@ -168,14 +170,20 @@ end
             )
             fwd_job &&
                 test_forward(f, Duplicated, args...; runtime_activity = ra)
-            rev_job && test_reverse(f, Duplicated, args...; runtime_activity = ra)
+            rev_job && test_reverse(
+                f, Duplicated, args...; runtime_activity = ra
+            )
         end
         batch = (
             (copy(Y), BatchDuplicated), (k, BatchDuplicated),
             (X, BatchDuplicated), (m, Const), (start, Const),
         )
-        fwd_job && test_forward(f, BatchDuplicated, batch...; runtime_activity = ra)
-        rev_job && test_reverse(f, BatchDuplicated, batch...; runtime_activity = ra)
+        fwd_job && test_forward(
+            f, BatchDuplicated, batch...; runtime_activity = ra
+        )
+        rev_job && test_reverse(
+            f, BatchDuplicated, batch...; runtime_activity = ra
+        )
         # A constant output buffer carries no tangent. The harness cannot
         # check the reverse pass of a constant mutated return.
         fwd_job && test_forward(
@@ -247,27 +255,44 @@ end
         T, L = 1000, 300
         g = exp.(-0.05 .* (0:(L - 1)))
         w = 1.5 .+ sin.(1:T)
-        within(a, b) = all(i -> abs(a[i] - b[i]) <= 1.0e-10 * abs(b[i]), eachindex(a, b))
-        for x in (10.0 .^ range(-22, 0; length = T), 10.0 .^ range(0, -22; length = T))
+        within(a, b) = all(
+            i -> abs(a[i] - b[i]) <= 1.0e-10 * abs(b[i]), eachindex(a, b)
+        )
+        for x in (
+                10.0 .^ range(-22, 0; length = T), 10.0 .^ range(
+                    0, -22; length = T
+                ),
+            )
             θ = vcat(g ./ sum(g), x)
             loss(method) = θ -> sum(
                 w .* log.(Convolution(θ[1:L]; method)(view(θ, (L + 1):(L + T))))
             )
-            ref = DifferentiationInterface.gradient(loss(CR.Direct()), backend, θ)
-            fd = DifferentiationInterface.gradient(loss(CR.Direct()), AutoForwardDiff(), θ)
+            ref = DifferentiationInterface.gradient(
+                loss(CR.Direct()), backend, θ
+            )
+            fd = DifferentiationInterface.gradient(
+                loss(CR.Direct()), AutoForwardDiff(), θ
+            )
             @test isapprox(ref, fd; rtol = 1.0e-10)
-            g = DifferentiationInterface.gradient(loss(CR.FFTMethod()), backend, θ)
+            g = DifferentiationInterface.gradient(
+                loss(CR.FFTMethod()), backend, θ
+            )
             @test within(g, ref)
         end
         # Two strata sharing a kernel, whose kernel gradients nearly cancel.
         X = permutedims(
-            hcat([10.0^(4t / T) for t in 1:T], [10.0^(4t / T) * (1 + 0.3 * sin(t)) for t in 1:T])
+            hcat(
+                [10.0^(4t / T) for t in 1:T],
+                [10.0^(4t / T) * (1 + 0.3 * sin(t)) for t in 1:T]
+            )
         )
         Wt = permutedims(hcat(w, -0.999 .* w))
         k0 = g ./ sum(g)
         lossk(method) = k -> sum(Wt .* log.(Convolution(k; method)(X)))
         ref = DifferentiationInterface.gradient(lossk(CR.Direct()), backend, k0)
-        gk = DifferentiationInterface.gradient(lossk(CR.FFTMethod()), backend, k0)
+        gk = DifferentiationInterface.gradient(
+            lossk(CR.FFTMethod()), backend, k0
+        )
         @test within(gk, ref)
         return nothing
     end

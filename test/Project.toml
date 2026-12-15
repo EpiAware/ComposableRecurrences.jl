@@ -38,8 +38,9 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 [sources]
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "c9b85732dc38f11a479b7b403c1cf5ff88fcfefb"}
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "8e24fb68e516b58ae5a3123c5d14aa1eb077f483"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "55e78bfa1e180d26549056fb2b7f8319771e2b66"}
 ComposableRecurrences = {path = ".."}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "5b50d3a1a94715f6ac74c64e73822e713bedef48"}
 
 [compat]
 EpiAwareADTools = "0.2.5"
@@ -56,7 +57,7 @@ Documenter = "1"
 Distributions = "0.25"
 Enzyme = "0.13"
 EnzymeTestUtils = "0.2"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"
 ExplicitImports = "1.6"
 FFTA = "0.3.2"
 FFTW = "1.10"

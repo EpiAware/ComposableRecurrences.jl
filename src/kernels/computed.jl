@@ -122,7 +122,9 @@ function _convolve!(ex::Serial, Y, c::_NormalisedKernel, X, m, start)
     sc = _walk_scratch(x, T, (_nlags(c),), Val(false))
     inner, U = _no_record(sc.inner), sc.U
     ks = axes(Y, 2)
-    for k0 in _walk_groups(x, ks), τ in max(1, start - length(U) + 1):_cohorts(X, m, stop)
+    for k0 in _walk_groups(x, ks), τ in max(1, start - length(U) + 1):_cohorts(
+                X, m, stop
+            )
         imax, i0 = _imax(τ, length(U), 0, stop), max(1, start - τ + 1)
         invs = inv(_safe_total(_walk_inner!(U, x, inner, k0, τ, T)))
         for k in _walk_strata(x, ks, k0)
@@ -149,7 +151,9 @@ _inner_mirror(c̄) = cotangent(cotangent(c̄, :x), :x)
 
 # In a transposed call's reverse pass the series' cotangent and the
 # kernel's come from the same walk of each cohort.
-function _transposed_back!(ex::Serial, Ā, k̄, c::_NormalisedKernel, Z̄, A, o, start)
+function _transposed_back!(
+        ex::Serial, Ā, k̄, c::_NormalisedKernel, Z̄, A, o, start
+    )
     _on_gpu(A) && return _transposed_split!(ex, Ā, k̄, c, Z̄, A, o, start)
     _table_mapped(c.x) &&
         return _table_back_through!(nothing, Ā, k̄, c, Z̄, A, o, start)
@@ -181,7 +185,9 @@ function _normalised_walk_back!(X̄, Y, x̄, x, c, X, Ȳ, m, start, stop)
     U, W̄ = sc.U, sc.W̄
     ks = axes(Ȳ, 2)
     rows = X̄ === nothing ? X : X̄
-    for k0 in _walk_groups(x, ks), τ in max(1, start - L + 1):_cohorts(rows, m, stop)
+    for k0 in _walk_groups(x, ks), τ in max(1, start - L + 1):_cohorts(
+                rows, m, stop
+            )
         imax, i0 = _imax(τ, L, 0, stop), max(1, start - τ + 1)
         total = _walk_inner!(U, x, inner, k0, τ, T)
         invs = inv(_safe_total(total))

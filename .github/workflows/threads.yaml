@@ -4,13 +4,23 @@ name: Threads
 # Runs the tests with four threads, so `Threaded` loops split across real
 # tasks on separate threads. The managed Test and AD workflows run on one
 # thread, where a split loop's tasks all share it.
-# `unit` runs only the items tagged `threads`, as the Test workflow runs the
-# rest on one thread.
+# On 1.12 `unit` runs the main suite without the quality checks, which the
+# Test workflow already runs; on the current release it runs only the items
+# tagged `threads`, as the Test workflow runs the rest there on one thread.
 # `ad` runs the threaded-executor gradient items (tag `executor`) on every
 # backend, and the allocation counts (tag `allocations`), which skip under
 # the coverage the managed AD workflow collects. Neither job here collects
 # coverage.
-# Both jobs run on the current release, which is also the compat floor.
+# Both jobs run on the current release and on the compat floor (1.12),
+# which the managed Test and AD workflows do not cover. On 1.12
+# `ad` also runs the items tagged `compat_floor`: the registry gradients,
+# `test_adjoint` and the rule-fires check on every registry operator under
+# Enzyme reverse, and checks of the Enzyme rule, since Enzyme differs
+# between Julia versions. On 1.12 `ad` is two jobs that run side by side:
+# `registry` runs the `compat_floor` items in `scenarios.jl`, and `rest`
+# runs the threaded-executor and allocation items and the other
+# `compat_floor` items. In one job they took about 65 to 90 minutes, past
+# the time limit, almost all of it in the `compat_floor` items.
 # The prerelease channel `pre` is dropped until a Mooncake release allows
 # Julia 1.14 (#310). To restore it, add 'pre' back to both matrices, where
 # `continue-on-error` already lets it fail.
@@ -45,8 +55,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['1']
+        version: ['1.12', '1']
         include:
+          - version: '1.12'
+            mode: skip_quality
           - version: '1'
             mode: threads_only
     env:
@@ -62,14 +74,20 @@ jobs:
       - run: julia --project=test test/runtests.jl ${{ matrix.mode }}
 
   ad:
-    name: ad (Julia ${{ matrix.version }})
+    name: ad (Julia ${{ matrix.version }}${{ matrix.part != '' && format(', {0}', matrix.part) || '' }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.version == 'pre' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        version: ['1']
+        include:
+          - version: '1.12'
+            part: registry
+          - version: '1.12'
+            part: rest
+          - version: '1'
+            part: ''
     env:
       JULIA_NUM_THREADS: '4'
     steps:
@@ -79,4 +97,22 @@ jobs:
           version: ${{ matrix.version }}
       - uses: julia-actions/cache@v3
       - run: julia --project=test/ad -e 'using Pkg; Pkg.instantiate()'
-      - run: julia --project=test/ad test/ad/runtests.jl executor allocations
+      - if: matrix.part != 'registry'
+        run: julia --project=test/ad test/ad/runtests.jl executor allocations
+      # The `compat_floor` items in `scenarios.jl` (`registry`) or the
+      # others (`rest`). No backend tag is passed, so an item that checks
+      # several backends checks them all (see `test/ad/job_backends.jl`).
+      - if: matrix.part != ''
+        run: |
+          julia --project=test/ad -e '
+              using TestItemRunner
+              part = ARGS[1]
+              in_part(file) = endswith(file, "scenarios.jl") == (part == "registry")
+              matched = Ref(false)
+              TestItemRunner.run_tests(
+                  joinpath(pwd(), "test", "ad");
+                  filter = ti -> (:compat_floor in ti.tags && in_part(ti.filename)) &&
+                      (matched[] = true)
+              )
+              matched[] || error("no AD test item matches compat_floor ($part)")
+              ' ${{ matrix.part }}

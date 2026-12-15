@@ -5,7 +5,7 @@ version = "0.2.1"
 authors = ["Sam Abbott", "EpiAware contributors"]
 
 [workspace]
-projects = ["test", "docs"]
+projects = ["test"]
 
 [deps]
 ConstructionBase = "187b0558-2788-49d3-abe0-74a17ed4e7c9"
@@ -74,4 +74,4 @@ Random = "1"
 Reactant = "0.2.290"
 ReverseDiff = "1.18"
 SparseArrays = "1"
-julia = "1.13"
+julia = "1.12"

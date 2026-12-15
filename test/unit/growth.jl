@@ -7,10 +7,16 @@
     @test rate(2.0, [1.0]) ≈ log(2.0)
     @test CR.growth(Recurrence(g), 1.5).profile === true
     @test CR.growth(Recurrence(g)).rate ≈ 0 atol = 1.0e-14
-    kernels = ([0.2, 0.5, 0.3], [0.05, 0.2, 0.3, 0.25, 0.12, 0.08], [0.0, 0.1, 0.6, 0.3])
+    kernels = (
+        [0.2, 0.5, 0.3],
+        [0.05, 0.2, 0.3, 0.25, 0.12, 0.08],
+        [0.0, 0.1, 0.6, 0.3],
+    )
     for R in 0.3:0.3:3, k in kernels
         r = rate(R, k)
-        @test abs(R * sum(k[l] * exp(-r * l) for l in eachindex(k)) - 1) < 1.0e-10
+        @test abs(
+            R * sum(k[l] * exp(-r * l) for l in eachindex(k)) - 1
+        ) < 1.0e-10
         @test CR.growth_gain(Recurrence(k), r) ≈ R
     end
     # Every float type converges to its own precision.
@@ -84,7 +90,11 @@ end
     @test (@inferred CR.growth_gain(per, 0.1)) ≈
         [CR.growth_gain(Recurrence(G[i, :]), 0.1) for i in 1:3]
     @test ForwardDiff.derivative(r -> CR.growth_gain(per, r), 0.1) ≈
-        [ForwardDiff.derivative(r -> CR.growth_gain(Recurrence(G[i, :]), r), 0.1) for i in 1:3]
+        [
+        ForwardDiff.derivative(
+            r -> CR.growth_gain(Recurrence(G[i, :]), r), 0.1
+        ) for i in 1:3
+    ]
     # The seed grows at each stratum's rate from the first step.
     h = CR.exponential_history([3.0, 5.0, 2.0], out.rate, 3)
     y = per(PerStratum(R); history = h, stop = 2)

@@ -43,7 +43,10 @@
         function run(θ, R)
             d = CR.Depletion(
                 N, CR.Hazard(; weights = (S = 1, V = σ)),
-                CR.Flow(:S => :V, TimeVarying(PerStratum(doses)); form = CR.Truncate()),
+                CR.Flow(
+                    :S => :V,
+                    TimeVarying(PerStratum(doses)); form = CR.Truncate()
+                ),
                 CR.Flow(2 => 1, build(θ)); pools = (:S, :V)
             )
             return Recurrence(g; modifiers = (d,))(R; history = h)
@@ -140,12 +143,16 @@ end
                 CR.Flow(2 => 0, TimeVarying(x[10:11]); form = CR.Share());
                 pools = (S = nothing, V = x[4])
             ),
-            (a, α) -> [100.0, 80.0, α, 0.0, 0.3, 0.5, a, 0.1, 1.0e-9, 0.0, 0.05],
+            (a, α) -> [
+                100.0, 80.0, α, 0.0, 0.3, 0.5, a, 0.1, 1.0e-9, 0.0, 0.05,
+            ],
         ),
         # A rate out of the pool, waning and a count into the protected pool.
         (
             x -> CR.Depletion(
-                PerStratum(x[1:2]), CR.Hazard(x[3]; weights = (S = 1, V = x[5])),
+                PerStratum(x[1:2]), CR.Hazard(
+                    x[3]; weights = (S = 1, V = x[5])
+                ),
                 CR.Flow(1 => 0, x[6]),
                 CR.Flow(2 => 1, x[7]),
                 CR.Flow(1 => 2, x[8]; form = CR.Truncate());
@@ -175,8 +182,16 @@ end
         (
             x -> CR.Depletion(
                 x[1], CR.Hazard(x[2]; weights = (S = 1, V = x[4])),
-                CR.Flow(:S => :V, Derived(*, x[5], TimeVarying(x[6:7])); form = CR.Truncate()),
-                CR.Flow(:V => 0, Derived((b, c) -> b * exp(c), x[8], x[9]); form = CR.Truncate()),
+                CR.Flow(
+                    :S => :V,
+                    Derived(*, x[5], TimeVarying(x[6:7])); form = CR.Truncate()
+                ),
+                CR.Flow(
+                    :V => 0,
+                    Derived(
+                        (b, c) -> b * exp(c), x[8], x[9]
+                    ); form = CR.Truncate()
+                ),
                 CR.Flow(:S => 0, Derived(identity, 1); form = CR.Truncate());
                 pools = (S = nothing, V = x[3])
             ),
@@ -188,9 +203,13 @@ end
     # empty pool the exponent's derivative holds `log(0)`, so it is one
     # there.
     pools = (
-        ([60.0, 50.0, 20.0, 10.0], (1.0, 1.4)), ([0.0, 50.0, 0.0, 10.0], (1.0,)),
+        ([60.0, 50.0, 20.0, 10.0], (1.0, 1.4)), (
+            [0.0, 50.0, 0.0, 10.0], (1.0,),
+        ),
     )
-    for (build, θ) in flow_sets, (s, αs) in pools, α in αs, a in (2.0, 70.0, -3.0)
+    for (build, θ) in flow_sets, (s, αs) in pools, α in αs, a in (
+                2.0, 70.0, -3.0,
+            )
         c = check_pullback(build, θ(a, α), [3.0, 1.5], s, 2; flatten)
         @test c.v && c.s && c.θ
     end
@@ -201,7 +220,9 @@ end
     )
     for (s, αs) in (([60.0, 50.0], (1.0, 1.2)), ([0.0, 50.0], (1.0,))), α in αs,
             a in (2.0, 70.0, -3.0)
-        c = check_pullback(pointwise, [100.0, α, 0.05, a], [3.0, 1.5], s, 1; flatten)
+        c = check_pullback(
+            pointwise, [100.0, α, 0.05, a], [3.0, 1.5], s, 1; flatten
+        )
         @test c.v && c.s && c.θ
     end
 end
@@ -209,10 +230,14 @@ end
 @testitem "Depletion flows: check their options" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
-    @test_throws "Flow(2 => 1) names pool 2, but the pools are (:S,)" CR.Depletion(
+    @test_throws (
+        "Flow(2 => 1) names pool 2, but the pools are (:S,)"
+    ) CR.Depletion(
         100.0, CR.Hazard(), CR.Flow(2 => 1, 0.1)
     )
-    @test_throws "0.1 is not a draw or a Flow" CR.Depletion(100.0, CR.Hazard(), 0.1)
+    @test_throws "0.1 is not a draw or a Flow" CR.Depletion(
+        100.0, CR.Hazard(), 0.1
+    )
     @test_throws "the parts of a Depletion are given one by one" CR.Depletion(
         100.0, CR.Hazard(), (CR.Flow(:S => 0, 0.1),)
     )
@@ -222,7 +247,9 @@ end
     @test_throws ArgumentError CR.Depletion(
         100.0, CR.Hazard(), CR.Flow(:S => 0, [1.0, 2.0]; form = CR.Truncate())
     )
-    d = CR.Depletion(100.0, CR.Hazard(), CR.Flow(1 => 0, PerStratum([0.1, 0.2, 0.3])))
+    d = CR.Depletion(
+        100.0, CR.Hazard(), CR.Flow(1 => 0, PerStratum([0.1, 0.2, 0.3]))
+    )
     r = Recurrence([0.5]; modifiers = (d,))
     @test_throws "demand of Flow(1 => 0) has 3 strata, expected 2" r(
         ones(2, 3); history = ones(2, 1)
@@ -237,7 +264,9 @@ end
     ω = TimeVarying(collect(range(0.0, 0.2; length = 12)))
     d = CR.Depletion(
         500.0, CR.Hazard(; weights = (S = 1, V = 0.3)),
-        CR.Flow(:S => :V, 3.0; form = CR.Truncate()), CR.Flow(2 => 1, ω); pools = (:S, :V)
+        CR.Flow(
+            :S => :V, 3.0; form = CR.Truncate()
+        ), CR.Flow(2 => 1, ω); pools = (:S, :V)
     )
     r = Recurrence(g; modifiers = (d,))
     y = r(R; history = h)
@@ -257,7 +286,9 @@ end
         CR.Flow(:S => :V, 3.0f0; form = CR.Truncate()),
         CR.Flow(2 => 1, TimeVarying(Float32.(ω.x))); pools = (:S, :V)
     )
-    y32 = Recurrence(Float32.(g); modifiers = (d32,))(Float32.(R); history = Float32.(h))
+    y32 = Recurrence(Float32.(g); modifiers = (d32,))(
+        Float32.(R); history = Float32.(h)
+    )
     @test y32 isa Vector{Float32}
     @test y32 ≈ y rtol = 1.0e-5
 end
@@ -279,7 +310,9 @@ end
     many = CR.Depletion(
         CR.Flow(:p1 => :p2, 0.1), CR.Flow(:p2 => 0, 0.2), rest...; pools = names
     )
-    two = CR.Depletion(CR.Flow(:p1 => :p2, 0.1), CR.Flow(:p2 => 0, 0.2); pools = (:p1, :p2))
+    two = CR.Depletion(
+        CR.Flow(:p1 => :p2, 0.1), CR.Flow(:p2 => 0, 0.2); pools = (:p1, :p2)
+    )
     g = [0.5, 0.3]
     R = [1.0 + 0.1 * sin(k + t) for k in 1:P, t in 1:T]
     h = [1.0 + 0.1 * k for k in 1:P, _ in 1:2]
@@ -288,11 +321,15 @@ end
     @test CR._group_leaves_each(fs, nothing, 1, 0.0, Val(P)) ===
         ntuple(i -> CR._group_leaves(fs, i, nothing, 1, 0.0), P)
     y = @inferred r(R; history = h)
-    @test y[1:2, :] ≈ Recurrence(g; modifiers = (two,))(R[1:2, :]; history = h[1:2, :])
+    @test y[1:2, :] ≈ Recurrence(g; modifiers = (two,))(
+        R[1:2, :]; history = h[1:2, :]
+    )
     # A call over four times the steps allocates as often, forward and back.
     long = repeat(R, 1, 4)
     r(long; history = h)
-    @test (@allocations r(R; history = h)) == (@allocations r(long; history = h))
+    @test (@allocations r(R; history = h)) == (
+        @allocations r(long; history = h)
+    )
     function back_allocations(x)
         xs = (r, recargs(x, nothing, h)...)
         y, cache = CR._run_forward(xs...)
@@ -334,35 +371,55 @@ end
     # them, so the step's selects at a pool index fold.
     f = CR.Flow(:V => :S, 0.1)
     @test (CR._from(f), CR._to(f)) === (:V, :S)
-    d = CR.Depletion(500.0, CR.Hazard(), f, CR.Flow(:S => 0, 0.2); pools = (:S, :V))
+    d = CR.Depletion(
+        500.0, CR.Hazard(), f, CR.Flow(:S => 0, 0.2); pools = (:S, :V)
+    )
     p = d.pieces[2]
     @test map(CR._from, p) === (2, 1)
     @test map(CR._to, p) === (1, 0)
     @test (p[1].from, p[1].to) === (2, 1)
     # Positions given as numbers are checked against the pools.
-    @test map(CR._from, CR.Depletion(CR.Flow(2 => 1, 0.1); pools = (:S, :V)).pieces[1]) === (2,)
-    @test_throws "names pool 3" CR.Depletion(CR.Flow(3 => 1, 0.1); pools = (:S, :V))
-    @test_throws "names pool :W" CR.Depletion(CR.Flow(:W => :S, 0.1); pools = (:S, :V))
+    @test map(
+        CR._from, CR.Depletion(CR.Flow(2 => 1, 0.1); pools = (:S, :V)).pieces[1]
+    ) === (2,)
+    @test_throws "names pool 3" CR.Depletion(
+        CR.Flow(3 => 1, 0.1); pools = (:S, :V)
+    )
+    @test_throws "names pool :W" CR.Depletion(
+        CR.Flow(:W => :S, 0.1); pools = (:S, :V)
+    )
     # A rebuild from the fields, as a local derivative makes, keeps them.
     q = ConstructionBase.constructorof(typeof(p[1]))(2, 1, 0.3, p[1].form)
     @test typeof(q) == typeof(p[1]) && q.demand == 0.3
     # Moving the ends means a new flow: a rebuild to valid but different
     # ends throws, so the rebuild's type is the flow's.
-    @test_throws "keeps its ends" ConstructionBase.setproperties(f, (; from = :W))
-    @test_throws "keeps its ends" ConstructionBase.setproperties(p[1], (; to = 0))
+    @test_throws "keeps its ends" ConstructionBase.setproperties(
+        f, (; from = :W)
+    )
+    @test_throws "keeps its ends" ConstructionBase.setproperties(
+        p[1], (; to = 0)
+    )
     # The placed type infers from the flow's type, wherever the flow was
     # built, and so does a call of a recurrence holding it.
     # Imported by name: a global alias of the module would not infer.
     using ComposableRecurrences: Depletion, Flow, Hazard
-    place(f) = Depletion(500.0, Hazard(), f, Flow(:S => 0, 0.2); pools = (:S, :V))
+    place(f) = Depletion(
+        500.0, Hazard(), f, Flow(:S => 0, 0.2); pools = (:S, :V)
+    )
     @test (@inferred place(f)) isa CR.Depletion
     rec = Recurrence([0.5]; modifiers = (place(f),))
     @test (@inferred rec(fill(2.0, 6); history = [5.0])) isa Vector{Float64}
     # Ends known only at run time still build and run the same.
     ends = (:V, :S)
     g = CR.Flow(ends[1] => ends[2], 0.1)
-    r(f) = Recurrence([0.5]; modifiers = (CR.Depletion(500.0, CR.Hazard(), f; pools = (:S, :V)),))
-    @test r(g)(fill(2.0, 6); history = [5.0]) == r(f)(fill(2.0, 6); history = [5.0])
+    r(f) = Recurrence(
+        [0.5]; modifiers = (
+            CR.Depletion(500.0, CR.Hazard(), f; pools = (:S, :V)),
+        )
+    )
+    @test r(g)(fill(2.0, 6); history = [5.0]) == r(f)(
+        fill(2.0, 6); history = [5.0]
+    )
 end
 
 @testitem "Depletion flows: the rule records no state flows never read" setup = [AdjointCheck] begin
@@ -439,7 +496,9 @@ end
     )
     # A name repeats across a draw only in error.
     @test_throws "different names" CR.Depletion(
-        10.0, f, CR.Hazard(), CR.Flow(:c => 0, 0.1; form = CR.Share(), name = :out);
+        10.0, f, CR.Hazard(), CR.Flow(
+            :c => 0, 0.1; form = CR.Share(), name = :out
+        );
         pools = (:u, :c)
     )
 end

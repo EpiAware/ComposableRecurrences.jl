@@ -54,7 +54,9 @@ const PSW = fill(1.0e3, SW)
 const W1 = collect(range(0.5, 2.0; length = T))
 const WS = reshape(collect(range(0.5, 2.0; length = S * T)), S, T)
 # A joined output holds the history before the steps.
-weights_after(m) = reshape(collect(range(0.5, 2.0; length = S * (m + T))), S, m + T)
+weights_after(m) = reshape(
+    collect(range(0.5, 2.0; length = S * (m + T))), S, m + T
+)
 
 # A pointwise modifier: a floor on each stratum's value.
 struct Lower
@@ -125,7 +127,10 @@ conv_fixed(θ) = Convolution(θ[1:L])(θ[(L + 1):end]; history = HX)
 # A per-stratum parameter given by change points, held as host constants
 # while only the series is traced: the registry traces every parameter.
 const BCP = TimeVarying(
-    [1 => PerStratum([0.1, 0.2, 0.3]), max(2, T ÷ 2) => PerStratum([0.4, 0.2, 0.1])]
+    [
+        1 => PerStratum([0.1, 0.2, 0.3]),
+        max(2, T ÷ 2) => PerStratum([0.4, 0.2, 0.1]),
+    ]
 )
 function rec_cp_strata_const(θ)
     r = Recurrence(g0; modifiers = (ComposableRecurrences.Transform(+, BCP),))
@@ -136,7 +141,9 @@ end
 # traced `TimeVarying` rate, filled densely in the traced call.
 function conv_derived_kernel(θ)
     k = TimeVarying(
-        ComposableRecurrences.Derived((a, b) -> a * exp(-b), θ[1:L], TimeVarying(θ[(L + 1):end])),
+        ComposableRecurrences.Derived(
+            (a, b) -> a * exp(-b), θ[1:L], TimeVarying(θ[(L + 1):end])
+        ),
         Primary()
     )
     return Convolution(k)(x0)

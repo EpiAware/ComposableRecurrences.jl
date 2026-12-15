@@ -36,9 +36,10 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 [sources]
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "c9b85732dc38f11a479b7b403c1cf5ff88fcfefb"}
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "8e24fb68e516b58ae5a3123c5d14aa1eb077f483"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "55e78bfa1e180d26549056fb2b7f8319771e2b66"}
 ADFixtures = {path = "../test/ADFixtures"}
 ComposableRecurrences = {path = ".."}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "5b50d3a1a94715f6ac74c64e73822e713bedef48"}
 
 [compat]
 EpiAwareADTools = "0.2.5"
@@ -57,7 +58,7 @@ Documenter = "1"
 DocumenterCitations = "1"
 DocumenterVitepress = "0.3"
 Enzyme = "0.13"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"
 ForwardDiff = "0.10, 1"
 Interfaces = "0.3"
 JLArrays = "0.3.3, 0.4, 0.5"

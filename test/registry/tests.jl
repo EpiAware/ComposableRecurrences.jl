@@ -26,7 +26,8 @@ const DEVICE_PLAIN = Set(
 const LAG_MAPS = "Increments or Normalised fills on the host"
 const DEVICE_REFUSED = Dict(
     "Convolution increments of a table per stratum" => LAG_MAPS,
-    "Convolution lag contributions of a kernel from a calendar hazard" => LAG_MAPS,
+    "Convolution lag contributions of a kernel from a calendar hazard" =>
+        LAG_MAPS,
     "Convolution transpose of normalised increments of a table" => LAG_MAPS,
 )
 # Fixture types written for host arrays fail on a device in one of two ways:
@@ -41,19 +42,24 @@ const HOST_FIXTURES = Dict(
     "Recurrence modifier without a pullback, parameter from change points" =>
         HOST_ARRAY,
     "Recurrence per-stratum modifier without a pullback" => HOST_ARRAY,
-    "Recurrence pointwise modifier with an Init without a pullback" => HOST_ARRAY,
+    "Recurrence pointwise modifier with an Init without a pullback" =>
+        HOST_ARRAY,
     "Recurrence user coupling holding a matrix" => HOST_ARRAY,
-    "Recurrence whole-step modifier branching at a tie (occupancy)" => HOST_ARRAY,
-    "Recurrence whole-step modifier branching at a tie over five steps (occupancy)" =>
+    "Recurrence whole-step modifier branching at a tie (occupancy)" =>
+        HOST_ARRAY,
+    "Recurrence whole-step modifier branching at a tie over five steps " *
+        "(occupancy)" =>
         HOST_ARRAY,
     "Recurrence whole-step modifier declared linear" => HOST_ARRAY,
     "Recurrence whole-step modifier holding a vector" => HOST_ARRAY,
     "Recurrence whole-step modifier reading a vector by time" => HOST_ARRAY,
     "Recurrence user copy of the hazard depletion" => HOST_ARRAY,
-    "Recurrence routes with a user coupling without a pullback" => SCALAR_INDEXING,
+    "Recurrence routes with a user coupling without a pullback" =>
+        SCALAR_INDEXING,
     "Recurrence user coupling across 30 strata" => SCALAR_INDEXING,
     "Recurrence user coupling without a pullback" => SCALAR_INDEXING,
-    "Recurrence user traces on groups and over the whole step" => SCALAR_INDEXING,
+    "Recurrence user traces on groups and over the whole step" =>
+        SCALAR_INDEXING,
     "Recurrence whole-step modifier without a pullback" => SCALAR_INDEXING,
 )
 

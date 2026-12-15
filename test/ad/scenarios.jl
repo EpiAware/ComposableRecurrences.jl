@@ -55,7 +55,7 @@ end
 # One item per slice of the scenarios and backend; the fixtures item below
 # checks that there is one for each of `ADFixtures.REVERSE_SLICES` and that
 # the slices cover every scenario once.
-# Tagged `compat_floor`, the items that checked the Julia floor.
+# Tagged `compat_floor`, so the Threads workflow runs them on Julia 1.12.
 @testitem "Enzyme reverse gradients, and every scenario fires its rule and no twin does (slice 1 of 4)" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [ADHelpers, GradientChecks] begin
     test_reverse_slice("Enzyme reverse", 1)
 end
@@ -108,7 +108,10 @@ end
 # twins, so these two twins run the `NoAdjoint` wrapper's own call and its
 # `contributions` method there.
 @testitem "Without a rule: the NoAdjoint wrapper's own calls" tags = [:ad, :forwarddiff, :reversediff, :reversediff_compiled, :enzyme, :enzyme_forward, :mooncake, :mooncake_forward] setup = [ADHelpers, GradientChecks, JobBackends] begin
-    twins = ("NoAdjoint Recurrence renewal", "NoAdjoint Convolution lag contributions")
+    twins = (
+        "NoAdjoint Recurrence renewal",
+        "NoAdjoint Convolution lag contributions",
+    )
     scens = filter(
         s -> s.name in twins,
         ADFixtures.scenarios(; with_reference = true, dynamic = true)
@@ -145,14 +148,9 @@ end
     @test !any(s -> has_barrier(s.f), direct)
     @test all(s -> has_barrier(s.f), dynamic)
     # A direct call is inferred, so no dynamic call hides at its top, and
-    # the dynamic one is the same function behind the barrier. One scenario
-    # is not inferred by design: it chooses its modifier's type at run time.
-    uninferred = [
-        prefix * "Recurrence modifier chosen at run time"
-            for prefix in ("", "NoAdjoint ")
-    ]
+    # the dynamic one is the same function behind the barrier.
     inferred(s) = isconcretetype(Base.promote_op(s.f, typeof(s.x)))
-    @test sort!([s.name for s in direct if !inferred(s)]) == sort!(uninferred)
+    @test all(inferred, direct)
     @test all(d -> Base.promote_op(d.f, typeof(d.x)) === Any, dynamic)
     @test all(((s, d),) -> d.f.f === s.f, zip(direct, dynamic))
     @test all(s -> direct_call(s.f) === s.f, direct)
@@ -179,22 +177,27 @@ end
     @test isempty(ADFixtures.uncovered_pieces())
 end
 # Add latent (or other) scenario groups as the package needs, e.g.:
-# @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
+# @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup =
+# [ADHelpers] begin
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
 # The registry leaves out scenarios and matrix cases whose features the loaded
 # version lacks, for the benchmark history on older releases. On the current
 # version nothing may be left out, so a misspelt requirement fails here. The
-# reverse-mode tags run it in the AD versions workflow, where a probe that
-# throws would drop its scenarios. No scenario is
+# reverse-mode tags run it on Julia 1.12 in the AD versions workflow,
+# where a probe that throws there would drop its scenarios. No scenario is
 # skipped, and each broken or plain entry names a backend and a scenario that
 # exist, so a renamed scenario cannot leave an entry that no longer applies.
 @testitem "AD fixtures need only features this version has, skip nothing and name real scenarios" tags = [:ad, :forwarddiff, :enzyme_reverse, :mooncake_reverse] begin
     using ADFixtures
     using ADFixtures: MatrixCases
     @test isempty(ADFixtures.unsupported_scenarios())
-    @test all(MatrixCases.available(c, arm) for c in MatrixCases.CASES for arm in MatrixCases.arms(c))
+    @test all(
+        MatrixCases.available(
+            c, arm
+        ) for c in MatrixCases.CASES for arm in MatrixCases.arms(c)
+    )
     @test MatrixCases.LOCAL_CASES ⊆ Set(c.name for c in MatrixCases.CASES)
     @test length(ADFixtures.scenarios()) == 2 * length(ADFixtures._SCENARIOS)
     # The forward modes, ForwardDiff and ReverseDiff test the scenarios

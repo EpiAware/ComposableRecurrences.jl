@@ -82,7 +82,9 @@ end
     )
     @test_throws ArgumentError CR.Transform(+, 2.0 * Derived(exp, [1.0, 2.0]))
     # A population may vary over time; a starting pool is constant.
-    @test CR.Depletion(Derived(exp, TimeVarying([1.0, 2.0]))).pieces[1].N isa Derived
+    @test CR.Depletion(
+        Derived(exp, TimeVarying([1.0, 2.0]))
+    ).pieces[1].N isa Derived
     @test_throws ArgumentError CR.Depletion(
         10.0; pools = (S = 2.0 * Derived(exp, TimeVarying([1.0])),)
     )
@@ -91,10 +93,14 @@ end
     run(b) = Recurrence(g; modifiers = (CR.Transform(+, b),))(R; history = h)
     @test_throws DimensionMismatch run(Derived(exp, TimeVarying([1.0, 2.0])))
     @test_throws DimensionMismatch Recurrence(
-        g; modifiers = (CR.Depletion(Derived(exp, PerStratum([1.0, 2.0, 3.0]))),)
+        g; modifiers = (
+            CR.Depletion(Derived(exp, PerStratum([1.0, 2.0, 3.0]))),
+        )
     )(R; history = h)
     # The element type promotes through the arguments.
-    @test CR.param_eltype(Derived(*, 1.0f0, TimeVarying(Float32[1, 2]))) == Float32
+    @test CR.param_eltype(
+        Derived(*, 1.0f0, TimeVarying(Float32[1, 2]))
+    ) == Float32
     @test CR.param_eltype(Derived(*, 1.0f0, 2.0)) == Float64
     # The rule gate accepts IEEE arguments, and a map with float fields of
     # its own leaves the rule.
@@ -102,7 +108,9 @@ end
     @test CR._gate(Recurrence(g; modifiers = (CR.Transform(+, b),)))
     scaled(c) = x -> c * x
     closure = Derived(scaled(2.0), TimeVarying([1.0, 2.0, 3.0]))
-    route(b) = CR.uses_adjoint(Recurrence(g; modifiers = (CR.Transform(+, b),)), CR.Run())
+    route(b) = CR.uses_adjoint(
+        Recurrence(g; modifiers = (CR.Transform(+, b),)), CR.Run()
+    )
     @test route(b)
     @test !route(closure)
     @test !route(1.0 + closure)
@@ -130,7 +138,10 @@ end
         mirror = (;
             f = nothing,
             args = (
-                (; f = nothing, args = ((; x = zeros(2)), (; x = zeros(3)), Ref(0.0))),
+                (
+                    ; f = nothing,
+                    args = ((; x = zeros(2)), (; x = zeros(3)), Ref(0.0)),
+                ),
                 Ref(0.0),
             ),
         )

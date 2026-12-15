@@ -85,7 +85,9 @@ end
 # A gradient through `backend` of `loss(model, x)` in `x`.
 function gradient_row(name, backend, loss, x, builtin, user)
     fs = IdDict(r => Of(loss, r) for r in (builtin, user))
-    preps = IdDict(r => DI.prepare_gradient(fs[r], backend, x) for r in keys(fs))
+    preps = IdDict(
+        r => DI.prepare_gradient(fs[r], backend, x) for r in keys(fs)
+    )
     f(r) = DI.gradient(fs[r], preps[r], backend, x)
     return row(name, f, same, builtin, user)
 end

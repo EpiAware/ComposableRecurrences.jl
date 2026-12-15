@@ -208,7 +208,9 @@ function _growth_exemplar(r::Recurrence, xs...)
     return nothing
 end
 function _growth_zeros(::Type{T}, like, dims...) where {T}
-    return like === nothing ? _zeros(Float64[], T, dims...) : _zeros(like, T, dims...)
+    return like === nothing ? _zeros(Float64[], T, dims...) : _zeros(
+            like, T, dims...
+        )
 end
 
 @doc raw"""

@@ -142,7 +142,9 @@ end
     catch e
         e
     end
-    @test occursin("PerStratum, Pairwise or TimeVarying", sprint(showerror, err))
+    @test occursin(
+        "PerStratum, Pairwise or TimeVarying", sprint(showerror, err)
+    )
 end
 
 @testitem "delay_masses: a method of the wrong length is caught" setup = [DelayCases] begin
@@ -185,7 +187,9 @@ end
     r = @inferred Recurrence(TimeVarying(ds); lags = 3)
     @test r.kernel.x ≈ c.kernel.x[2:end, :]
     @test r(ones(5); history = ones(2)) ≈
-        Recurrence(TimeVarying(c.kernel.x[2:end, :]))(ones(5); history = ones(2))
+        Recurrence(TimeVarying(c.kernel.x[2:end, :]))(
+        ones(5); history = ones(2)
+    )
 end
 
 @testitem "TimeVarying: a delay distribution per stratum and time" setup = [DelayCases] begin
@@ -300,7 +304,9 @@ end
     using ForwardDiff
     x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0]
     conv(λ) = sum(Convolution(Poisson(λ); lags = 4)(x))
-    rec(λ) = sum(Recurrence(Poisson(λ); lags = 4)(fill(1.1, 6); history = ones(3)))
+    rec(λ) = sum(
+        Recurrence(Poisson(λ); lags = 4)(fill(1.1, 6); history = ones(3))
+    )
     strata(λ) = sum(
         Recurrence(PerStratum([Poisson(λ), Poisson(2λ)]); lags = 4)(
             fill(1.1, 2, 6); history = ones(2, 3)
@@ -317,7 +323,9 @@ end
 @testitem "Pairwise routes: arrays alone hold no delays" setup = [DelayCases] begin
     using SparseArrays
     routes = Pairwise(
-        [0.9 0.1; 0.1 0.9] => [0.5, 0.3], sparse([0.0 0.4; 0.4 0.0]) => [0.1, 0.2, 0.3]
+        [0.9 0.1; 0.1 0.9] => [0.5, 0.3], sparse([0.0 0.4; 0.4 0.0]) => [
+            0.1, 0.2, 0.3,
+        ]
     )
     folded = Pairwise(0.5I => [0.5, 0.3], 0.2I => [0.1, 0.2])
     R = fill(1.2, 2, 6)
@@ -328,7 +336,9 @@ end
         @test typeof(@inferred Recurrence(rs; coupling = I)) == typeof(r)
     end
     @test !(@inferred CR._has_delays(typeof(routes)))
-    @test @inferred CR._has_delays(typeof(Pairwise(I => Poisson(1.0), I => [0.1])))
+    @test @inferred CR._has_delays(
+        typeof(Pairwise(I => Poisson(1.0), I => [0.1]))
+    )
 end
 
 @testsnippet ChainedDelays begin
@@ -342,7 +352,9 @@ end
         end
         return c
     end
-    cut(c, lags) = [l < length(c) ? c[l + 1] : zero(eltype(c)) for l in 0:(lags - 1)]
+    cut(c, lags) = [
+        l < length(c) ? c[l + 1] : zero(eltype(c)) for l in 0:(lags - 1)
+    ]
 end
 
 @testitem "delay_masses: a chain of mass vectors is their full convolution" setup = [ChainedDelays] begin
@@ -370,7 +382,9 @@ end
     @test !CR._isdelay(Tuple{Vector{Float64}, Symbol})
     @test !CR._isdelay(Tuple{Vararg{Vector{Float64}}})
     # A union of tuple types is a delay when each member is.
-    @test CR._isdelay(Union{Tuple{Vector{Float64}}, Tuple{Vector{Float64}, Vector{Float64}}})
+    @test CR._isdelay(
+        Union{Tuple{Vector{Float64}}, Tuple{Vector{Float64}, Vector{Float64}}}
+    )
     @test !CR._isdelay(Union{Tuple{Vector{Float64}}, Tuple{Float64}})
     @test !CR._isdelay(Tuple{Vector{Poisson{Float64}}, Vector{Float64}})
     @test_throws ArgumentError Convolution(
@@ -393,7 +407,9 @@ end
     @test Convolution((d, b); lags = 6).kernel ≈ cut(full(m(d), b), 6)
     # On a width, each delay's masses are on lags of that width.
     @test Convolution((d, e); lags = 3, width = 2).kernel ≈ cut(
-        full(CR.delay_masses(d, 3; width = 2), CR.delay_masses(e, 3; width = 2)), 3
+        full(
+            CR.delay_masses(d, 3; width = 2), CR.delay_masses(e, 3; width = 2)
+        ), 3
     )
     # A chain per stratum.
     d2, e2 = Poisson(2.5), Geometric(0.6)
@@ -410,7 +426,10 @@ end
     a = [0.5, 0.3, 0.2]
     b = [0.6, 0.3, 0.1, 0.05]
     function toeplitz(v, lags, n)
-        return [0 <= l - j < length(v) ? v[l - j + 1] : 0.0 for l in 0:(lags - 1), j in 0:(n - 1)]
+        return [
+            0 <= l - j < length(v) ? v[l - j + 1] : 0.0 for l in 0:(lags - 1),
+                j in 0:(n - 1)
+        ]
     end
     for lags in (3, 6, 8)
         Ja = ReferenceAD.jacobian(a -> CR.delay_masses((a, b), lags), a)
@@ -534,7 +553,11 @@ end
     using ComposableRecurrences, Distributions, CensoredDistributions
     CR = ComposableRecurrences
     censored(d, lags) =
-        [pdf(double_interval_censored(d; interval = 1), l) for l in 0:(lags - 1)]
+        [
+        pdf(
+            double_interval_censored(d, Uniform(0, 1); interval = 1), l
+        ) for l in 0:(lags - 1)
+    ]
     # The double interval censored mass on lag `l`, by hand: the primary
     # event uniform on `[0, Δ)`, the delay read on `[lΔ, (l + 1)Δ)`, the
     # average over the primary event by the midpoint rule.
@@ -569,7 +592,9 @@ end
     ps = Recurrence(PerStratum([g, Gamma(3.0, 2.0)]); lags = 6)
     @test ps.kernel.x[2, :] ≈ censored(Gamma(3.0, 2.0), 6)[2:end]
     # A discrete and a continuous delay on separate routes.
-    mixed = Pairwise([0.9 0.1; 0.1 0.9] => Poisson(2.0), [0.0 0.4; 0.4 0.0] => g)
+    mixed = Pairwise(
+        [0.9 0.1; 0.1 0.9] => Poisson(2.0), [0.0 0.4; 0.4 0.0] => g
+    )
     rt = Recurrence(mixed; lags = 6)
     @test rt.kernel.kernels[2] ≈ censored(g, 6)[2:end]
 end
@@ -588,7 +613,7 @@ end
     m = @inferred CR.delay_masses(d, 5; width = 7)
     @test m ≈ [by_hand(d, l, 7) for l in 0:4] atol = 1.0e-8
     # Censoring on weeks by hand with CensoredDistributions.
-    weeks = double_interval_censored(d; primary_event = Uniform(0, 7), interval = 7)
+    weeks = double_interval_censored(d, Uniform(0, 7); interval = 7)
     @test m ≈ [pdf(weeks, 7l) for l in 0:4]
     @test CR.delay_masses(d, 5; width = 7.0) ≈ m
     c = @inferred Convolution(d; lags = 5, width = 7)
@@ -641,12 +666,16 @@ end
     wk = interval_censored(d, 7)
     @test CR.delay_masses(wk, 5; width = 7) ≈
         [cdf(d, 7 * (l + 1)) - cdf(d, 7 * l) for l in 0:4]
-    @test CR.delay_masses(wk, 5; width = 7.0) ≈ CR.delay_masses(wk, 5; width = 7)
+    @test CR.delay_masses(wk, 5; width = 7.0) ≈ CR.delay_masses(
+        wk, 5; width = 7
+    )
     @test CR._isdelay(typeof(ic))
     # A single precision delay keeps its number type.
     m32 = CR.delay_masses(interval_censored(Gamma(2.0f0, 3.0f0), 1.0f0), 8)
     @test m32 isa Vector{Float32}
-    @test m32 ≈ [cdf(Gamma(2.0, 3.0), l + 1) - cdf(Gamma(2.0, 3.0), l) for l in 0:7] rtol = 1.0e-4
+    @test m32 ≈ [
+        cdf(Gamma(2.0, 3.0), l + 1) - cdf(Gamma(2.0, 3.0), l) for l in 0:7
+    ] rtol = 1.0e-4
 end
 
 @testitem "Censored delays: an IntervalCensored of another width is rejected" setup = [CensoredDelays] begin

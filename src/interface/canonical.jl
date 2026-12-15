@@ -189,7 +189,8 @@ pullback!(grads, ::_NoModifier, ::Init, s, history) = nothing
 
 # Whether `m` is a pure step, has an `init`, has its own step pullback and
 # has a `trace`: read from the method tables with `_hasmethod`, so each
-# folds at compile time and a new method invalidates it. A method counts when its
+# folds at compile time and a new method invalidates it. A method counts when
+# its
 # arguments after the modifier are untyped.
 function _canonical(m)
     return _hasmethod(step, Tuple{typeof(m), Any, Any, Any})
@@ -242,7 +243,11 @@ end
 @generated function _add_theta!(m̄, m, θ̄::NamedTuple{K}, k, t) where {K}
     adds = map(filter(n -> hasfield(m, n), K)) do n
         q = QuoteNode(n)
-        :(_add_leaf!(cotangent(m̄, $q), getfield(m, $q), getfield(θ̄, $q), k, t))
+        :(
+            _add_leaf!(
+                cotangent(m̄, $q), getfield(m, $q), getfield(θ̄, $q), k, t
+            )
+        )
     end
     return :(Base.@_propagate_inbounds_meta; $(adds...); nothing)
 end

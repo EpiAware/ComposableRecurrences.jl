@@ -67,7 +67,9 @@ end
     @test check(ϵ -> rec(g0, K0, h0, R0, pop0; add = ϵ), 0.1 .* R0)
     @test check(
         v -> sum(
-            W .* Recurrence(g0; coupling = sparse([1, 2, 3, 1], [1, 2, 3, 3], v, S, S))(
+            W .* Recurrence(
+                g0; coupling = sparse([1, 2, 3, 1], [1, 2, 3, 3], v, S, S)
+            )(
                 R0; history = h0
             )
         ), [0.9, 1.0, 1.1, 0.2]
@@ -103,11 +105,15 @@ end
             CR.Transform(clamp, 0.0f0, 5.0f0),
             CR.Depletion(
                 0.8f0, CR.Flow(:O => 0, 0.1f0; form = CR.Share()),
-                CR.Truncate(0.1f0; into = :O, overflow = CR.ToStratum()); pools = (:O,)
+                CR.Truncate(
+                    0.1f0; into = :O, overflow = CR.ToStratum()
+                ); pools = (:O,)
             ),
             CR.Depletion(
                 CR.Flow(
-                    0 => :B, TimeVarying(repeat(Float32[0.8, 0.0], 5)); form = CR.Truncate()
+                    0 => :B, TimeVarying(
+                        repeat(Float32[0.8, 0.0], 5)
+                    ); form = CR.Truncate()
                 ),
                 CR.Truncate(; overflow = CR.ToQueue()); pools = (:B,)
             ),
@@ -125,8 +131,12 @@ end
     )
     @test (@inferred floor_depletion()) isa CR.Depletion
     beds() = ComposableRecurrences.Depletion(
-        1.0, ComposableRecurrences.Flow(:O => 0, 0.1; form = ComposableRecurrences.Share()),
-        ComposableRecurrences.Truncate(; into = :O, overflow = ComposableRecurrences.ToStratum()); pools = (:O,)
+        1.0, ComposableRecurrences.Flow(
+            :O => 0, 0.1; form = ComposableRecurrences.Share()
+        ),
+        ComposableRecurrences.Truncate(
+            ; into = :O, overflow = ComposableRecurrences.ToStratum()
+        ); pools = (:O,)
     )
     @test (@inferred beds()) isa CR.Depletion
 end
@@ -140,19 +150,31 @@ end
     @test (@inferred total(x)) == cumsum(x)
     @test eltype(total(x)) == eltype(cumsum(x)) == Int
     # `Bool` and narrow integers promote with `Int`, as Base's sums do.
-    @test eltype(Recurrence([true])(true; history = [false], add = [true])) == Int
-    @test eltype(Recurrence([true])(true; history = Int8[0], add = Int8[1])) == Int
-    @test Recurrence([true])(true; history = Int8[0], add = Int8[100, 100]) == [100, 200]
+    @test eltype(
+        Recurrence([true])(true; history = [false], add = [true])
+    ) == Int
+    @test eltype(
+        Recurrence([true])(true; history = Int8[0], add = Int8[1])
+    ) == Int
+    @test Recurrence(
+        [true]
+    )(true; history = Int8[0], add = Int8[100, 100]) == [100, 200]
     # Unsigned integers promote with `Int` too, where `cumsum` keeps `UInt`.
-    @test eltype(Recurrence(UInt8[1])(UInt8(1); history = UInt8[0], add = UInt8[1])) ==
+    @test eltype(
+        Recurrence(UInt8[1])(UInt8(1); history = UInt8[0], add = UInt8[1])
+    ) ==
         Int
     @test Recurrence([1, 2])(2; history = [1, 1], stop = 3) == [6, 16, 56]
     # Strata through an integer coupling, joined, traced and resumed.
-    y = Recurrence([1]; coupling = [1 0; 1 1])(1; history = ones(Int, 2, 1), stop = 2)
+    y = Recurrence([1]; coupling = [1 0; 1 1])(
+        1; history = ones(Int, 2, 1), stop = 2
+    )
     @test y == [1 1; 2 3]
     r = Recurrence([true])
     @test eltype(vcat([0], r(true; history = [0], add = x))) == Int
-    @test eltype(first(r(true; history = [0], add = x, record = CR.Trace()))) == Int
+    @test eltype(
+        first(r(true; history = [0], add = x, record = CR.Trace()))
+    ) == Int
     y, st = r(true; history = [0], add = x, stop = 2, record = CR.Resume())
     @test eltype(y) == eltype(st.history) == Int
     @test r(true; add = x, state = st) == cumsum(x)[3:4]
@@ -170,7 +192,9 @@ end
     using ComposableRecurrences: _window_sum, _lag_dot
     # `@simd` reorders these sums, and slows them, so they take the plain loop.
     D = ForwardDiff.Dual{Nothing, Float64, 12}
-    dual(i, a) = D(sin(i + 3a), ForwardDiff.Partials(ntuple(j -> cos(i * j + a), 12)))
+    dual(i, a) = D(
+        sin(i + 3a), ForwardDiff.Partials(ntuple(j -> cos(i * j + a), 12))
+    )
     H = [dual(i, a) for i in 1:40, a in 1:2]
     g = [exp(-0.3i) for i in 1:20]
     ordered(f, r) = foldl((acc, i) -> acc + f(i), r; init = zero(D))
@@ -183,7 +207,9 @@ end
     CR = ComposableRecurrences
     using ComposableRecurrences: _window_dot
     D = ForwardDiff.Dual{Nothing, Float64, 12}
-    dual(i, a) = D(sin(i + 3a), ForwardDiff.Partials(ntuple(j -> cos(i * j + a), 12)))
+    dual(i, a) = D(
+        sin(i + 3a), ForwardDiff.Partials(ntuple(j -> cos(i * j + a), 12))
+    )
     H = [dual(i, a) for i in 1:40, a in 1:2]
     g = [exp(-0.3i) for i in 1:20]
     @test CR._chain(g, (), D) isa CR._Chained

@@ -18,12 +18,18 @@
     @test eltype(y32) == Float32
     @test y32 ≈ r(R; history = h) rtol = 1.0e-4
     @test typeof(convert_floats(Float64, r32)) == typeof(r)
-    @test eltype(convert_floats(Float16, r)(Float16.(R); history = Float16.(h))) ==
+    @test eltype(
+        convert_floats(Float16, r)(Float16.(R); history = Float16.(h))
+    ) ==
         Float16
 end
 
 @testitem "Precision: convert_floats keeps integers, numbers that are not floats and structure" begin
-    using ComposableRecurrences, Functors, ForwardDiff, SparseArrays, LinearAlgebra
+    using ComposableRecurrences,
+        Functors,
+        ForwardDiff,
+        SparseArrays,
+        LinearAlgebra
     using ComposableRecurrences: convert_floats
     x = (
         a = 1.5, n = 3, b = true, s = :S, v = [1.0, 2.0], i = [1, 2],

@@ -93,7 +93,9 @@ end
     @test Yq ≈ naive(R, θ[1], admit(θ); hold = true)
     @test all(iszero, Yq[2, :])
     @test ReferenceAD.gradient(θ -> loss(model(R, θ[1], queued(θ))), θ) ≈
-        ReferenceAD.gradient(θ -> loss(naive(R, θ[1], admit(θ); hold = true)), θ)
+        ReferenceAD.gradient(
+        θ -> loss(naive(R, θ[1], admit(θ); hold = true)), θ
+    )
 end
 
 @testitem "Use case: ring vaccination under a weekly budget" tags = [:usecase] setup = [ReferenceAD, CapacityUseCase] begin
@@ -114,7 +116,9 @@ end
     # The rings are a pool granted `b` at each period start and drawn from;
     # without carry over a share flow empties it first.
     function budget(b, period, carry)
-        starts = [(period === nothing ? t == 1 : (t - 1) % period == 0) for t in 1:T]
+        starts = [
+            (period === nothing ? t == 1 : (t - 1) % period == 0) for t in 1:T
+        ]
         grant = CR.Flow(0 => :B, TimeVarying(b .* starts); form = CR.Truncate())
         reset = CR.Flow(:B => 0, TimeVarying(float.(starts)); form = CR.Share())
         flows = carry ? (grant,) : (reset, grant)
@@ -123,15 +127,21 @@ end
         )
     end
     e = 0.4
-    for (period, carry, b) in ((7, true, 60.0), (7, false, 60.0), (nothing, true, 400.0))
+    for (period, carry, b) in (
+            (7, true, 60.0), (7, false, 60.0), (nothing, true, 400.0),
+        )
         rings(b) = budget(b, period, carry)
         Y = model(R, e, rings(b))
         @test Y ≈ naive(R, e, admit(b, period, carry))
         @test any(>(0), Y[2, :])
         @test ReferenceAD.derivative(b -> loss(model(R, e, rings(b))), b) ≈
-            ReferenceAD.derivative(b -> loss(naive(R, e, admit(b, period, carry))), b)
+            ReferenceAD.derivative(
+            b -> loss(naive(R, e, admit(b, period, carry))), b
+        )
         @test ReferenceAD.gradient(R -> loss(model(R, e, rings(b))), R) ≈
-            ReferenceAD.gradient(R -> loss(naive(R, e, admit(b, period, carry))), R)
+            ReferenceAD.gradient(
+            R -> loss(naive(R, e, admit(b, period, carry))), R
+        )
         # More rings, fewer cases.
         @test ReferenceAD.derivative(b -> sum(model(R, e, rings(b))), b) < 0
     end
@@ -148,12 +158,16 @@ end
     # A stay that is not geometric, lag 0 first: the survival of a gamma
     # with shape 2 and scale `θ[2]`, read at the end of each step, so some
     # patients leave on the step they arrive and `S[1] < 1`.
-    survival(θ) = [(1 + (k + 1) / θ[2]) * exp(-(k + 1) / θ[2]) for k in 0:(T - 1)]
+    survival(θ) = [
+        (1 + (k + 1) / θ[2]) * exp(-(k + 1) / θ[2]) for k in 0:(T - 1)
+    ]
     function naive(θ)
         S = survival(θ)
         x = zeros(eltype(θ), T)
         for t in 1:T
-            held = sum(S[k + 1] * x[t - k] for k in 1:(t - 1); init = zero(eltype(θ)))
+            held = sum(
+                S[k + 1] * x[t - k] for k in 1:(t - 1); init = zero(eltype(θ))
+            )
             x[t] = min(demand[t], (θ[1] - held) / S[1])
         end
         return x
