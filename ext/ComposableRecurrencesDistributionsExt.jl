@@ -8,7 +8,10 @@ module ComposableRecurrencesDistributionsExt
 
 using ComposableRecurrences: ComposableRecurrences, _continuous_masses
 using Distributions: ContinuousUnivariateDistribution,
-    DiscreteUnivariateDistribution, pdf
+    DiscreteUnivariateDistribution, UnivariateDistribution, pdf, var
+
+# The variance of an offspring law, for `second_moment`.
+ComposableRecurrences._offspring_var(d::UnivariateDistribution) = var(d)
 
 function ComposableRecurrences.delay_masses(
         d::DiscreteUnivariateDistribution, lags; width = 1

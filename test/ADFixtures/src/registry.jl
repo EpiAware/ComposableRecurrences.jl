@@ -2769,6 +2769,26 @@ push!(
     ),
 )
 
+# The variance of incidence from the renewal's mean and an offspring variance
+# `exp(logv)`, with the kernel and the reproduction numbers as parameters.
+# It is plain code: every backend differentiates the loop of the covariance
+# recurrence, so the operator has no rule to wrap.
+function _incidence_variance(w, θ)
+    logg, logR, logv = _unpack(θ, (2,), (5,), (1,))
+    r = Recurrence(0.4 .* exp.(logg) ./ (1 + sum(exp.(logg))))
+    moments = ComposableRecurrences.second_moment(r, exp(only(logv)))
+    m = moments(exp.(logR); history = [1.0, 0.5])
+    return sum(m.variance) + sum(m.mean)
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Incidence variance from an offspring variance", _incidence_variance,
+        () -> _flat([0.0, -0.4], [0.1, -0.1, 0.2, 0.0, 0.1], [0.3]),
+    ),
+)
+
 # The growth rate of a renewal from its reproduction number and generation
 # interval. It is a solve with no rule: every backend takes plain AD through
 # one Newton step from the root, which carries the implicit derivative. The
