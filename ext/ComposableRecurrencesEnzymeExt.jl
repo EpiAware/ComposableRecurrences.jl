@@ -12,7 +12,7 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
-    _rebuild_leaves,
+    _primal, _rebuild_leaves, _WindowSums,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
     _spawn_blocks, _spawn_chunks, _start_times, _untraced
@@ -46,9 +46,15 @@ _ez(a::MixedDuplicated, mode) = _ezs(a.val, a.dval[], mode)
 _ezs(x::_IEEEFloat, dx, mode) = Ref(zero(x))
 _ezs(::_Inert, dx, mode) = nothing
 _ezs(::Union{AbstractString, Char, Type, Module, Ptr}, dx, mode) = nothing
-_ezs(x::AbstractArray{<:_IEEEFloat}, dx::AbstractArray, mode) = _unshared(x, dx, mode)
+_ezs(x::AbstractArray{<:_IEEEFloat}, dx::AbstractArray, mode) = _unshared(
+    x, dx, mode
+)
 # A kernel's columns: each column's mirror from its own shadow.
-function _ezs(x::AbstractVector{<:AbstractVector{<:_IEEEFloat}}, dx::AbstractVector, mode)
+function _ezs(
+        x::AbstractVector{
+            <:AbstractVector{<:_IEEEFloat},
+        }, dx::AbstractVector, mode
+    )
     return _unshared(x, map((a, b) -> _ezs(a, b, mode), x, dx), dx, mode)
 end
 # A shadow, or `nothing` where it is the primal in the `_Shared` mode. The
@@ -73,7 +79,9 @@ function _ezs(x::SparseMatrixCSC, dx::SparseMatrixCSC, mode)
     return (; nzval = _ezs(nonzeros(x), nonzeros(dx), mode))
 end
 _ezs(x::Diagonal, dx::Diagonal, mode) = (; diag = _ezs(x.diag, dx.diag, mode))
-_ezs(x::Union{Tuple, NamedTuple}, dx, mode) = map((a, b) -> _ezs(a, b, mode), x, dx)
+_ezs(x::Union{Tuple, NamedTuple}, dx, mode) = map(
+    (a, b) -> _ezs(a, b, mode), x, dx
+)
 function _ezs(x, dx, mode)
     names = fieldnames(typeof(x))
     return NamedTuple{names}(
@@ -87,13 +95,17 @@ _shares(::Union{Const, Active}) = false
 _shares(a::Union{Duplicated, DuplicatedNoNeed}) = _sh(a.val, a.dval)
 _shares(a::MixedDuplicated) = _sh(a.val, a.dval[])
 _sh(x::AbstractArray{<:_IEEEFloat}, dx::AbstractArray) = dx === x
-function _sh(x::AbstractVector{<:AbstractVector{<:_IEEEFloat}}, dx::AbstractVector)
+function _sh(
+        x::AbstractVector{<:AbstractVector{<:_IEEEFloat}}, dx::AbstractVector
+    )
     return dx === x || any(i -> _sh(x[i], dx[i]), eachindex(x, dx))
 end
 _sh(x::SparseMatrixCSC, dx::SparseMatrixCSC) = _sh(nonzeros(x), nonzeros(dx))
 _sh(x::Diagonal, dx::Diagonal) = _sh(x.diag, dx.diag)
 _sh(x::Union{Tuple, NamedTuple}, dx) = any(map(_sh, values(x), values(dx)))
-_sh(::Union{_IEEEFloat, _Inert, AbstractString, Char, Type, Module, Ptr}, dx) = false
+_sh(
+    ::Union{_IEEEFloat, _Inert, AbstractString, Char, Type, Module, Ptr}, dx
+) = false
 function _sh(x::T, dx) where {T}
     isstructtype(T) || return false
     return any(n -> _sh(getfield(x, n), getfield(dx, n)), fieldnames(T))
@@ -140,11 +152,17 @@ end
 @generated function _map_leaves(f, xs::Tuple{Vararg{Any, N}}) where {N}
     return :(($((:(f(xs[$i])) for i in 1:N)...),))
 end
-@generated function _map_leaves(f, xs::Tuple{Vararg{Any, N}}, ys::Tuple) where {N}
+@generated function _map_leaves(
+        f, xs::Tuple{Vararg{Any, N}}, ys::Tuple
+    ) where {N}
     return :(($((:(f(xs[$i], ys[$i])) for i in 1:N)...),))
 end
-@generated function _foreach_leaves(f, xs::Tuple{Vararg{Any, N}}, ys::Tuple) where {N}
-    return Expr(:block, (:(f(xs[$i], ys[$i])) for i in 1:N)..., :(return nothing))
+@generated function _foreach_leaves(
+        f, xs::Tuple{Vararg{Any, N}}, ys::Tuple
+    ) where {N}
+    return Expr(
+        :block, (:(f(xs[$i], ys[$i])) for i in 1:N)..., :(return nothing)
+    )
 end
 _val(a) = a.val
 
@@ -156,7 +174,9 @@ _addback1(dx::Union{Tuple, NamedTuple}, m) = map(_addback, dx, m)
 # constructors (which may check or convert their arguments).
 function _addback1(dx::T, m) where {T}
     fs = Any[_addback(getfield(dx, n), getfield(m, n)) for n in fieldnames(T)]
-    return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, fs, length(fs))::T
+    return ccall(
+        :jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, fs, length(fs)
+    )::T
 end
 
 # The plain-AD hook does nothing in forward mode. In reverse mode it says once
@@ -178,7 +198,9 @@ function EnzymeRules.reverse(
         ::EnzymeRules.RevConfig, ::Const{typeof(_plain_hook)}, ::Type,
         tape, op::Annotation, args::Vararg{Annotation, N}
     ) where {N}
-    return map(a -> a isa Active ? Enzyme.make_zero(a.val) : nothing, (op, args...))
+    return map(
+        a -> a isa Active ? Enzyme.make_zero(a.val) : nothing, (op, args...)
+    )
 end
 # The `Recurrence` constructor's checks of its parts, which rebuild them
 # with dual numbers and may log, are not differentiated.
@@ -207,18 +229,24 @@ EnzymeRules.inactive_type(::Type{_Current}) = true
 EnzymeRules.inactive(::typeof(_spawn_chunks), args...) = nothing
 EnzymeRules.inactive(::typeof(_spawn_blocks), args...) = nothing
 function EnzymeRules.forward(
-        config::EnzymeRules.FwdConfig, ::Const{typeof(_current)}, ::Type{<:Const}
+        config::EnzymeRules.FwdConfig, ::Const{typeof(_current)}, ::Type{
+            <:Const,
+        }
     )
     return EnzymeRules.needs_primal(config) ? _Current(Serial()) : nothing
 end
 function EnzymeRules.augmented_primal(
-        config::EnzymeRules.RevConfig, ::Const{typeof(_current)}, ::Type{<:Const}
+        config::EnzymeRules.RevConfig, ::Const{typeof(_current)}, ::Type{
+            <:Const,
+        }
     )
     primal = EnzymeRules.needs_primal(config) ? _Current(Serial()) : nothing
     return EnzymeRules.AugmentedReturn(primal, nothing, nothing)
 end
 function EnzymeRules.reverse(
-        ::EnzymeRules.RevConfig, ::Const{typeof(_current)}, ::Type{<:Const}, tape
+        ::EnzymeRules.RevConfig, ::Const{
+            typeof(_current),
+        }, ::Type{<:Const}, tape
     )
     return ()
 end
@@ -228,18 +256,24 @@ end
 # Enzyme skips these rules once the call has a constant argument, so they
 # are kept as they are, with no arguments.
 function EnzymeRules.forward(
-        config::EnzymeRules.FwdConfig, ::Const{typeof(_untraced)}, ::Type{<:Const}
+        config::EnzymeRules.FwdConfig, ::Const{typeof(_untraced)}, ::Type{
+            <:Const,
+        }
     )
     return EnzymeRules.needs_primal(config) ? false : nothing
 end
 function EnzymeRules.augmented_primal(
-        config::EnzymeRules.RevConfig, ::Const{typeof(_untraced)}, ::Type{<:Const}
+        config::EnzymeRules.RevConfig, ::Const{typeof(_untraced)}, ::Type{
+            <:Const,
+        }
     )
     primal = EnzymeRules.needs_primal(config) ? false : nothing
     return EnzymeRules.AugmentedReturn(primal, nothing, nothing)
 end
 function EnzymeRules.reverse(
-        ::EnzymeRules.RevConfig, ::Const{typeof(_untraced)}, ::Type{<:Const}, tape
+        ::EnzymeRules.RevConfig, ::Const{
+            typeof(_untraced),
+        }, ::Type{<:Const}, tape
     )
     return ()
 end
@@ -357,7 +391,9 @@ function EnzymeRules.reverse(
     k̄ = k̄s === nothing ? nothing :
         w == 1 ? _kernel_cotangent(c, only(k̄s)) :
         map(b -> _kernel_cotangent(c, b), k̄s)
-    return (nothing, k̄, nothing, nothing, nothing, map(_no_cotangent, extra)...)
+    return (
+        nothing, k̄, nothing, nothing, nothing, map(_no_cotangent, extra)...,
+    )
 end
 
 # The reverse pass of the transform runs inside the rules, as primal code.
@@ -535,6 +571,37 @@ _kept_array(x::Transpose) = transpose(_kept_array(parent(x)))
 _kept_array(x::Adjoint) = adjoint(_kept_array(parent(x)))
 _kept_array(x::Diagonal) = Diagonal(_kept_array(x.diag))
 
+# The sums of `x` over windows are linear in `x`, so their tangent is the sums
+# of its tangent, and a constant `x` has none. Plain forward mode takes the
+# output of a constant `x`, built from constant memory, as a differentiable
+# variable and asks for runtime activity; here its shadow is zero.
+function EnzymeRules.forward(
+        config::EnzymeRules.FwdConfigWidth{W}, ::Const{_ADLeaves{X}},
+        ::Type{<:Annotation}, leaves::Vararg{Annotation, N}
+    ) where {W, N, X <: Tuple{_WindowSums, AbstractArray}}
+    vals = map(_val, leaves)
+    y = _primal(_rebuild_leaves(X, vals)...)
+    EnzymeRules.needs_shadow(
+        config
+    ) || return EnzymeRules.needs_primal(config) ? y : nothing
+    x = last(leaves)
+    # One tangent for each lane of a batch, as a tuple of its width.
+    dys = ntuple(Val(W)) do k
+        d = _lane_tangent(x, k)
+        return d === x.val ? zero(y) :
+            _primal(_rebuild_leaves(X, (Base.front(vals)..., d))...)
+    end
+    dy = W == 1 ? only(dys) : dys
+    return EnzymeRules.needs_primal(config) ? _with_shadow(y, dy) : dy
+end
+# An argument's tangent in lane `k`: constant, or its own shadow under runtime
+# activity, is its value.
+_lane_tangent(x::Const, k) = x.val
+_lane_tangent(x::Duplicated, k) = x.dval
+_lane_tangent(x::BatchDuplicated, k) = x.dval[k]
+_with_shadow(y, dy) = Duplicated(y, dy)
+_with_shadow(y, dys::Tuple) = BatchDuplicated(y, dys)
+
 # The primal and shadow are typed by the return annotation, which is the
 # inferred return type of `_ADLeaves` and may be abstract.
 function EnzymeRules.augmented_primal(
@@ -550,7 +617,9 @@ function EnzymeRules.augmented_primal(
     # overwrite it.
     ow = _input_overwritten(X, Base.tail(EnzymeRules.overwritten(config)))
     cache = _keep_inputs(cache, ow)
-    dy, cache = EnzymeRules.needs_shadow(config) ? _shadow_of(first(args), y, cache) :
+    dy, cache = EnzymeRules.needs_shadow(config) ? _shadow_of(
+            first(args), y, cache
+        ) :
         (nothing, cache)
     ret = EnzymeRules.needs_primal(config) ? y : nothing
     R = eltype(RA)
@@ -561,7 +630,9 @@ function EnzymeRules.augmented_primal(
 end
 
 function EnzymeRules.reverse(
-        config::EnzymeRules.RevConfig, ::Const{_ADLeaves{X}}, ::Type{<:Annotation},
+        config::EnzymeRules.RevConfig, ::Const{_ADLeaves{X}}, ::Type{
+            <:Annotation,
+        },
         tape, leaves::Vararg{Annotation, N}
     ) where {X, N}
     cache, y, dy, vals = tape
@@ -573,7 +644,9 @@ function EnzymeRules.reverse(
         # save, so other outputs keep the checked mode.
         y isa AbstractVector ||
             return _reverse_leaves(_Shared(), X, cache, y, dy, leaves, vals)
-        _any_shares(leaves) && return _reverse_shared(X, cache, y, dy, leaves, vals)
+        _any_shares(leaves) && return _reverse_shared(
+            X, cache, y, dy, leaves, vals
+        )
     end
     return _reverse_leaves(_Distinct(), X, cache, y, dy, leaves, vals)
 end
@@ -582,12 +655,18 @@ end
 # it, not for every call beside the distinct one. Its return type is the
 # same: an `Active` leaf's cotangent has its value's type and every other
 # leaf returns `nothing`.
-@noinline function _reverse_shared(::Type{X}, cache, y, dy, leaves, vals) where {X}
-    ret = Base.invokelatest(_reverse_leaves, _Shared(), X, cache, y, dy, leaves, vals)
+@noinline function _reverse_shared(
+        ::Type{X}, cache, y, dy, leaves, vals
+    ) where {X}
+    ret = Base.invokelatest(
+        _reverse_leaves, _Shared(), X, cache, y, dy, leaves, vals
+    )
     return ret::_rets(typeof(leaves))
 end
 @generated function _rets(::Type{L}) where {L <: Tuple}
-    return Tuple{(A <: Active ? A.parameters[1] : Nothing for A in L.parameters)...}
+    return Tuple{
+        (A <: Active ? A.parameters[1] : Nothing for A in L.parameters)...,
+    }
 end
 # The output's shadow, sharing the reverse pass's buffer where it can.
 function _shadow_of(op, y, cache)

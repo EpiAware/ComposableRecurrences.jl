@@ -14,16 +14,16 @@ const SCENARIO_NAMES = [
 
 # Broken on every backend, or under Reactant, forward and reverse.
 const REGISTRY_BROKEN = union(
-    Set(ADFixtures.broken_scenario_names()),
-    get(ADFixtures.backend_broken_scenarios(), "Reactant", Set{String}())
+    Set(keys(ADFixtures.broken_scenario_names())),
+    Set(keys(get(ADFixtures.backend_broken_scenarios(), "Reactant", Dict())))
 )
 # Broken under Reactant in the traced call only.
-const REGISTRY_BROKEN_FORWARD = get(
-    ADFixtures.backend_broken_scenarios(), "Reactant forward", Set{String}()
+const REGISTRY_BROKEN_FORWARD = Set(
+    keys(get(ADFixtures.backend_broken_scenarios(), "Reactant forward", Dict()))
 )
 # Broken under Reactant in the gradient only.
-const REGISTRY_BROKEN_REVERSE = get(
-    ADFixtures.backend_broken_scenarios(), "Reactant reverse", Set{String}()
+const REGISTRY_BROKEN_REVERSE = Set(
+    keys(get(ADFixtures.backend_broken_scenarios(), "Reactant reverse", Dict()))
 )
 const REGISTRY_SKIP = get(
     ADFixtures.backend_skip_scenarios(), "Reactant", Set{String}()
@@ -46,7 +46,9 @@ function registry_mismatches(path)
     for l in lines[3:end]
         v = split(l, '\t')
         (v[col("suite")], v[col("backend")]) == ("registry", "cpu") || continue
-        status[(String(v[col("name")]), String(v[col("mode")]))] = String(v[col("status")])
+        status[(String(v[col("name")]), String(v[col("mode")]))] = String(
+            v[col("status")]
+        )
     end
     out = String[]
     for name in SCENARIO_NAMES, mode in ("forward", "reverse")
@@ -64,6 +66,8 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     bad = registry_mismatches(ARGS[1])
     foreach(println, bad)
-    isempty(bad) && println("The registry rows agree with the registry's Reactant lists.")
+    isempty(bad) && println(
+        "The registry rows agree with the registry's Reactant lists."
+    )
     exit(isempty(bad) ? 0 : 1)
 end

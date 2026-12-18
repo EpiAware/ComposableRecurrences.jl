@@ -209,7 +209,9 @@ end
 # Behind its own function: an inline closure over `args` is copied field by
 # field, and on Julia 1.12 a struct with a float ahead of its arrays is copied
 # as raw bytes that an AD backend cannot type.
-@noinline function _each_split!(body::F, n, m, args::Vararg{Any, N}) where {F, N}
+@noinline function _each_split!(body::F, n, m, args::Vararg{Any, N}) where {
+        F, N,
+    }
     run = function (ks)
         for k in ks
             @inline body(k, args...)
@@ -222,14 +224,18 @@ end
 
 # The number of chunks `Threaded` splits a loop of `n` indices into, and
 # whether it splits one of cost `work`.
-_nchunks(ex::Threaded, n) = min(ex.ntasks > 0 ? ex.ntasks : Threads.nthreads(), n)
+_nchunks(ex::Threaded, n) = min(
+    ex.ntasks > 0 ? ex.ntasks : Threads.nthreads(), n
+)
 _splits(ex::Threaded, n, work) = _nchunks(ex, n) > 1 && work >= ex.min_work
 
 # Chunk `c` of `m` contiguous chunks of `1:n`.
 _chunk(c, n, m) = ((c - 1) * n ÷ m + 1):(c * n ÷ m)
 
 # Run `run(ks)` on `m` contiguous chunks of `1:n`.
-_spawn_chunks(run::R, n, m) where {R} = _run_chunks(c -> run(_chunk(c, n, m)), m)
+_spawn_chunks(run::R, n, m) where {R} = _run_chunks(
+    c -> run(_chunk(c, n, m)), m
+)
 
 # Every task is waited for, so a failing chunk cannot leave others writing
 # after the loop returns; failures are rethrown together.
@@ -560,7 +566,9 @@ end
     return nothing
 end
 
-function _blocks_on!(body::F, ex::Threaded, n, work, args...) where {F}
+function _blocks_on!(
+        body::F, ex::Threaded, n, work, args::Vararg{Any, N}
+    ) where {F, N}
     if _splits(ex, n, work)
         _spawn_chunks(ks -> body(ks, args...), n, _nchunks(ex, n))
     else
@@ -568,7 +576,9 @@ function _blocks_on!(body::F, ex::Threaded, n, work, args...) where {F}
     end
     return nothing
 end
-function _blocks_on!(body::F, ex::Executor, n, work, args...) where {F}
+function _blocks_on!(
+        body::F, ex::Executor, n, work, args::Vararg{Any, N}
+    ) where {F, N}
     each!(_Single(body), ex, n, work, args...)
     return nothing
 end
@@ -617,7 +627,9 @@ end
 # Counts the loops `_reduce_blocks!` splits, so tests can prove one did.
 const _SPLIT_BLOCKS = Threads.Atomic{Int}(0)
 
-@noinline function _spawn_blocks(body::F, acc, copies, n, args...) where {F}
+@noinline function _spawn_blocks(
+        body::F, acc, copies, n, args::Vararg{Any, N}
+    ) where {F, N}
     Threads.atomic_add!(_SPLIT_BLOCKS, 1)
     m = length(copies) + 1
     _run_chunks(m) do b
@@ -631,7 +643,9 @@ const _SPLIT_BLOCKS = Threads.Atomic{Int}(0)
     end
     return nothing
 end
-function _copy_block!(body::F, ks, acc, copies, i, args...) where {F}
+function _copy_block!(
+        body::F, ks, acc, copies, i, args::Vararg{Any, N}
+    ) where {F, N}
     a = copies[i]
     if a === nothing
         a = _private(acc)

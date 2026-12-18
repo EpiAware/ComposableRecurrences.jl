@@ -46,7 +46,10 @@ end
     Ks = sparse([0.5 0.0 0.2; 0.1 0.6 0.0; 0.0 0.3 0.4])
     cases = [
         ((rand(rng, S, S), rand(rng, 3)), (Ks, rand(rng, 5))),
-        ((I, PerStratum(rand(rng, S, 2))), (Diagonal(rand(rng, S)), rand(rng, 4))),
+        (
+            (I, PerStratum(rand(rng, S, 2))),
+            (Diagonal(rand(rng, S)), rand(rng, 4)),
+        ),
         ((0.5I, Pairwise(rand(rng, S, S, 3))), (Ks, rand(rng, 2))),
         (
             (TimeVarying(rand(rng, S, S, T)), TimeVarying(rand(rng, 3, T))),
@@ -64,7 +67,9 @@ end
     end
     # Primary route kernels read the column of each value's own time, so
     # the seed sits at times 1 to 5.
-    routes = ((I, TimeVarying(rand(rng, 3, 5 + T), CR.Primary())), (Ks, rand(rng, 2)))
+    routes = (
+        (I, TimeVarying(rand(rng, 3, 5 + T), CR.Primary())), (Ks, rand(rng, 2)),
+    )
     r = Recurrence(Pairwise((C => k for (C, k) in routes)...))
     Rp = hcat(ones(S, 5), R)
     y = r(Rp; history = h, start = 6)
@@ -82,7 +87,11 @@ end
     S, L, T = 3, 4, 10
     K1, K2 = rand(rng, S, S), sparse([0.0 0.4 0.0; 0.0 0.0 0.3; 0.2 0.0 0.0])
     g1, g2 = rand(rng, L - 1), rand(rng, L)
-    A = [K1[i, j] * get(g1, l, 0.0) + K2[i, j] * g2[l] for i in 1:S, j in 1:S, l in 1:L]
+    A = [
+        K1[i, j] * get(g1, l, 0.0) + K2[i, j] * g2[l] for i in 1:S,
+            j in 1:S,
+            l in 1:L
+    ]
     h = rand(rng, S, L)
     R = rand(rng, S, T)
     routes = Recurrence(Pairwise(K1 => g1, K2 => g2))
@@ -110,7 +119,11 @@ end
     h = rand(rng, S, L)
     R = rand(rng, S, T)
     # One route is its kernel with its coupling; unfolded, it gives the same.
-    for K in (rand(rng, S, S), sparse([0.5 0.0 0.2; 0.1 0.6 0.0; 0.0 0.3 0.4]), 0.7I)
+    for K in (
+            rand(
+                rng, S, S
+            ), sparse([0.5 0.0 0.2; 0.1 0.6 0.0; 0.0 0.3 0.4]), 0.7I,
+        )
         one = Recurrence(Pairwise(K => g))
         @test one.kernel === g
         @test one.coupling === K
@@ -128,8 +141,12 @@ end
     @test folded(R; history = h) ≈
         Recurrence(Pairwise(0.5I => g, I => g2), I, ())(R; history = h)
     # Other mixes keep their routes.
-    @test Recurrence(Pairwise(0.5I => g, Diagonal(rand(rng, S)) => g2)).kernel isa _Routes
-    @test Recurrence(Pairwise(0.5I => g, I => PerStratum(rand(rng, S, 2)))).kernel isa
+    @test Recurrence(
+        Pairwise(0.5I => g, Diagonal(rand(rng, S)) => g2)
+    ).kernel isa _Routes
+    @test Recurrence(
+        Pairwise(0.5I => g, I => PerStratum(rand(rng, S, 2)))
+    ).kernel isa
         _Routes
 end
 
@@ -174,7 +191,10 @@ end
     K = ones(2, 2)
     R2 = Pairwise(K => g, 2K => g)
     # Printed as written; a test module qualifies the name.
-    want = "Pairwise([1.0 1.0; 1.0 1.0] => [0.5, 0.5], [2.0 2.0; 2.0 2.0] => [0.5, 0.5])"
+    want = (
+        "Pairwise([1.0 1.0; 1.0 1.0] => [0.5, 0.5], [2.0 2.0; 2.0 2.0] => " *
+            "[0.5, 0.5])"
+    )
     @test endswith(repr(R2), want)
     @test_throws "coupling must be I, got" Recurrence(R2; coupling = K)
     @test_throws "coupling must be I, got" Recurrence(R2; coupling = 0.5I)
@@ -220,17 +240,23 @@ end
     g = [0.5, 0.3]
     K = sparse([0.5 0.0 0.2; 0.1 0.6 0.0; 0.0 0.3 0.4])
     with = Recurrence(Pairwise(fill(0.2, 3, 3) => g, K => g))
-    halves = Recurrence(Pairwise(fill(0.2, 3, 3) => g, Halve() => g, Halve() => g))
+    halves = Recurrence(
+        Pairwise(fill(0.2, 3, 3) => g, Halve() => g, Halve() => g)
+    )
     without = Recurrence(Pairwise(fill(0.2, 3, 3) => g, SparseMix(K) => g))
     @test CR.uses_adjoint(with, CR.Run())
     @test !CR.uses_adjoint(halves, CR.Run())
     @test !CR.uses_adjoint(without, CR.Run())
     empty!(CR._PLAIN_NOTED)
-    @test_logs (:info, r"SparseMix has no pullback!") Recurrence(
+    @test_logs (
+        :debug, r"SparseMix has no pullback!",
+    ) min_level = Base.CoreLogging.Debug Recurrence(
         Pairwise(fill(0.2, 3, 3) => g, SparseMix(K) => g)
     )
     @test halves(ones(3, 4); history = ones(3, 2)) ≈
-        Recurrence(Pairwise(fill(0.2, 3, 3) => g, I => g))(ones(3, 4); history = ones(3, 2))
+        Recurrence(Pairwise(fill(0.2, 3, 3) => g, I => g))(
+        ones(3, 4); history = ones(3, 2)
+    )
     # A rebuild from the fields skips the pairing.
     R = with.kernel
     R2 = ConstructionBase.constructorof(typeof(R))(R.couplings, R.kernels)

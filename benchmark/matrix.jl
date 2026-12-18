@@ -47,7 +47,9 @@ using ADFixtures: ADFixtures, MatrixCases
 const GRADIENTS = Dict(
     "ForwardDiff" => (:ForwardDiff, :(AutoForwardDiff())),
     "Mooncake reverse" => (:Mooncake, :(AutoMooncake(; config = nothing))),
-    "Mooncake forward" => (:Mooncake, :(AutoMooncakeForward(; config = nothing))),
+    "Mooncake forward" => (
+        :Mooncake, :(AutoMooncakeForward(; config = nothing)),
+    ),
     "Enzyme reverse" => (
         :Enzyme, :(
             AutoEnzyme(;
@@ -156,7 +158,9 @@ end
 
 function metadata(opts, target)
     return [
-        "label" => isempty(opts["label"]) ? git_rev()[1:min(end, 8)] : opts["label"],
+        "label" => isempty(opts["label"]) ? git_rev()[1:min(end, 8)] : opts[
+                "label",
+            ],
         "rev" => git_rev(), "tier" => opts["tier"], "target" => target,
         "julia" => string(VERSION), "threads" => string(Threads.nthreads()),
         "host" => gethostname(), "cpu" => first(Sys.cpu_info()).model,
@@ -187,7 +191,9 @@ function skip_reason(c, target, arm, θ, rules)
         arm in ("NoAdjoint", "local") && return "same as rule arm"
     # The hand rules are Mooncake reverse rules: every other target runs the
     # same code as the `loop` arm.
-    target != "Mooncake reverse" && arm == "handrule" && return "same as loop arm"
+    if target != "Mooncake reverse" && arm == "handrule"
+        return "same as loop arm"
+    end
     direct = arm == "loop" && c.name in MatrixCases.DIRECT_SPARSE_LOOPS
     if target == "Enzyme reverse" && c.sparse && !direct &&
             (!(arm in ("rule", "local")) || !rules)
@@ -480,7 +486,10 @@ function run_all(opts)
         target == "primal" || haskey(GRADIENTS, target) ||
             haskey(REACTANT_TARGETS, target) || error(
             "unknown target $target; choose from primal, ",
-            join([collect(keys(GRADIENTS)); collect(keys(REACTANT_TARGETS))], ", ")
+            join(
+                [collect(keys(GRADIENTS)); collect(keys(REACTANT_TARGETS))],
+                ", "
+            )
         )
     end
     for target in targets, n in threads
@@ -498,7 +507,9 @@ function run_all(opts)
         println("== $target, $(opts["executor"]), $n threads (log: $log)")
         t0 = time()
         p = run(pipeline(cmd; stdout = log, stderr = log); wait = false)
-        timed_out = timedwait(() -> process_exited(p), timeout; pollint = 2.0) ===
+        timed_out = timedwait(
+            () -> process_exited(p), timeout; pollint = 2.0
+        ) ===
             :timed_out
         if timed_out
             kill(p, Base.SIGKILL)
@@ -520,6 +531,9 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     opts = parse_args(ARGS)
     haskey(MatrixCases.TIERS, opts["tier"]) ||
-        error("unknown tier $(opts["tier"]); choose from ", join(keys(MatrixCases.TIERS), ", "))
+        error(
+        "unknown tier $(opts["tier"]); choose from ",
+        join(keys(MatrixCases.TIERS), ", ")
+    )
     isempty(opts["worker"]) ? run_all(opts) : run_worker(opts)
 end

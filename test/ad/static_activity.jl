@@ -127,7 +127,9 @@ end
 
 @testitem "Enzyme mirror modes" tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, Enzyme
-    ext = Base.get_extension(ComposableRecurrences, :ComposableRecurrencesEnzymeExt)
+    ext = Base.get_extension(
+        ComposableRecurrences, :ComposableRecurrencesEnzymeExt
+    )
     x = rand(3)
     dx = zero(x)
     # Under runtime activity a shadow that is its primal gets no mirror;

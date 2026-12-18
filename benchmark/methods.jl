@@ -131,13 +131,34 @@ end
 
 function summary(io, times, opts)
     println(io, "# Direct against FFTMethod\n")
-    println(io, "Julia ", VERSION, ", ", Threads.nthreads(), " thread(s), ", Sys.cpu_info()[1].model, ".")
-    println(io, "Each value is the Direct time over the FFT time, from minimum times.")
+    println(
+        io,
+        "Julia ",
+        VERSION,
+        ", ",
+        Threads.nthreads(),
+        " thread(s), ",
+        Sys.cpu_info()[1].model,
+        "."
+    )
+    println(
+        io,
+        "Each value is the Direct time over the FFT time, from minimum times."
+    )
     println(io, "Above 1 FFT is faster.")
-    println(io, "The crossover is the smallest L from which FFT wins at every longer L in the grid.")
+    println(
+        io,
+        "The crossover is the smallest L from which FFT wins at every longer " *
+            "L in the grid."
+    )
     for target in opts.targets, S in opts.Ss
         println(io, "\n## ", target, ", S = ", S, "\n")
-        println(io, "| T | ", join(("L $L" for L in opts.Ls), " | "), " | crossover L |")
+        println(
+            io,
+            "| T | ",
+            join(("L $L" for L in opts.Ls), " | "),
+            " | crossover L |"
+        )
         println(io, "|---|", repeat("---|", length(opts.Ls) + 1))
         for T in opts.Ts
             cells = map(opts.Ls) do L
@@ -145,7 +166,14 @@ function summary(io, times, opts)
                 c === nothing ? "" : @sprintf("%.2f", speedup(c))
             end
             Lc = crossover(times, target, S, T, opts.Ls)
-            println(io, "| $T | ", join(cells, " | "), " | ", something(Lc, "none"), " |")
+            println(
+                io,
+                "| $T | ",
+                join(cells, " | "),
+                " | ",
+                something(Lc, "none"),
+                " |"
+            )
         end
     end
     return nothing
@@ -155,9 +183,22 @@ function main(opts)
     mkpath(opts.out)
     tsv = joinpath(opts.out, "methods.tsv")
     times = open(tsv, "w") do io
-        println(io, "# julia=", VERSION, " threads=", Threads.nthreads(), " fftw_threads=", FFTW.get_num_threads())
+        println(
+            io,
+            "# julia=",
+            VERSION,
+            " threads=",
+            Threads.nthreads(),
+            " fftw_threads=",
+            FFTW.get_num_threads()
+        )
         println(io, "# cpu=", Sys.cpu_info()[1].model)
-        println(io, join(("target", "S", "T", "L", "method", "min_ns", "median_ns"), '\t'))
+        println(
+            io,
+            join(
+                ("target", "S", "T", "L", "method", "min_ns", "median_ns"), '\t'
+            )
+        )
         run_grid(opts, io)
     end
     md = joinpath(opts.out, "SUMMARY.md")

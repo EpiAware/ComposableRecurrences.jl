@@ -209,6 +209,8 @@ const INDEX_REWRITES = Pair{String, String}[
         "](@ref extensions-overview)",
     "](https://composablerecurrences.epiaware.org/stable/developer/)" =>
         "](@ref developer)",
+    "](https://composablerecurrences.epiaware.org/stable/developer/trimming)" =>
+        "](@ref trimming)",
     # The README's model block prints nothing on the home page.
     "reports = delay(infections; gain = 0.4, history = seed)" =>
         "reports = delay(infections; gain = 0.4, history = seed)\nnothing # hide",
@@ -347,7 +349,8 @@ const DEVELOPMENT_EXTEND_PAGE = "Extending" => [
     "Depletion forms" => "developer/extending-forms.md",
     "Extension API" => "developer/extending-api.md",
     "Rules for every type" => "developer/extending-rules.md",
-    "Performance and trimming" => "developer/extending-performance.md",
+    "Performance" => "developer/extending-performance.md",
+    "Trimmed builds and shared libraries" => "developer/trimming.md",
     "Testing and benchmarking" => "developer/testing.md",
     "Case study: a backend model" => "tutorials/backend-case-study.md",
 ]

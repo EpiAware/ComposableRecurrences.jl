@@ -117,7 +117,8 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
-    advance!, couple, couple_pullback
+    advance!, couple, couple_pullback, Executor, ConvolutionMethod, LagMap,
+    ExponentForm, AbstractOperator, second_moment, tuple_blocks
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -184,6 +185,7 @@ include("depletion/pool.jl")
 
 # operators: `Recurrence` and `Convolution`, their loops and reverse passes.
 # The recurrence operator and its buffer loop.
+include("operators/at.jl")
 include("operators/recurrence.jl")
 # Strata of a state or of a parameter: reorder, repeat or drop them.
 include("operators/select.jl")
@@ -195,6 +197,8 @@ include("operators/advance.jl")
 include("operators/trace_run.jl")
 # The analytic reverse pass of the recurrence.
 include("operators/recurrence_adjoint.jl")
+# The mean and variance of incidence from an offspring law.
+include("operators/second_moment.jl")
 # One coupling within each batch of strata, and a history with a batch axis.
 include("couplings/batched.jl")
 # The convolution operator and its reverse pass.

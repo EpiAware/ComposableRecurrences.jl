@@ -23,7 +23,9 @@ let CR = ComposableRecurrences
         m = CR.Depletion(100.0, form)
         r = JET.@report_opt CR._step(m, 2.0, 80.0, 1, 1)
         reports = JET.get_reports(r)
-        isempty(reports) || error("runtime dispatch in a $(typeof(form)) step: $r")
+        isempty(reports) || error(
+            "runtime dispatch in a $(typeof(form)) step: $r"
+        )
     end
     println("JET: each depletion form's step compiles to one path")
 end
@@ -55,9 +57,13 @@ let CR = ComposableRecurrences
     )
     args = (zero(R), nothing, zero(h), nothing, nothing, nothing)
     grads = (; piece = r̄, y = ones(size(y)), args)
-    rep = JET.@report_opt target_modules = (CR,) CR._run_pullback!(grads, r, cache)
+    rep = JET.@report_opt target_modules = (CR,) CR._run_pullback!(
+        grads, r, cache
+    )
     reports = JET.get_reports(rep)
-    isempty(reports) || error("runtime dispatch in the reverse pass with imports: $rep")
+    isempty(reports) || error(
+        "runtime dispatch in the reverse pass with imports: $rep"
+    )
     println("JET: the reverse pass with batched imports compiles to one path")
 end
 
@@ -67,7 +73,11 @@ end
 let CR = ComposableRecurrences
     S, T = 11, 31
     θ = collect(range(-1.0, 1.0; length = S))
-    for r in (Recurrence([0.7]), Recurrence([0.5, 0.2, 0.1]; coupling = 0.9 * CR.I)),
+    for r in (
+                Recurrence([0.7]), Recurrence(
+                    [0.5, 0.2, 0.1]; coupling = 0.9 * CR.I
+                ),
+            ),
             gain in (true, 0.8, fill(0.9, T), fill(0.9, S, T)),
             add in (nothing, fill(0.1, T), fill(0.1, S, T)),
             h in (reshape(θ, :, 1), reshape(view(θ, 1:S), :, 1))
@@ -78,7 +88,9 @@ let CR = ComposableRecurrences
             Val(:primal)
         )
         reports = JET.get_reports(rep)
-        isempty(reports) || error("runtime dispatch in a plain strata call: $rep")
+        isempty(reports) || error(
+            "runtime dispatch in a plain strata call: $rep"
+        )
     end
     println("JET: a plain call of independent strata compiles to one path")
 end
@@ -97,6 +109,23 @@ let CR = ComposableRecurrences
         CR.Serial(), zero(X), k̄, k, X, ones(T, 1), 0, 1
     )
     reports = JET.get_reports(rep)
-    isempty(reports) || error("runtime dispatch in a lag map's reverse pass: $rep")
+    isempty(reports) || error(
+        "runtime dispatch in a lag map's reverse pass: $rep"
+    )
     println("JET: a lag map over a nested Derived walks back on one path")
+end
+
+# Transposed convolution under a split block accumulator specialises on its
+# trailing arguments with no runtime dispatch.
+let CR = ComposableRecurrences
+    c = Convolution(PerStratum([0.2 0.5 0.3; 0.4 0.4 0.2]))
+    X = ones(6, 2)
+    ex = CR._Current(CR.Threaded(; min_work = 0, ntasks = 2))
+    rep = JET.@report_opt target_modules = (CR,) CR._convolve_back!(
+        ex, zero(X), nothing, c.kernel, X, ones(6, 2), 0, 1
+    )
+    reports = JET.get_reports(rep)
+    isempty(reports) ||
+        error("runtime dispatch in threaded transposed convolution: $rep")
+    println("JET: threaded transposed convolution specialises on block args")
 end

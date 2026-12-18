@@ -4,8 +4,8 @@
 function _step_matrix(m, S::Integer)
     nstate(m, S) == S || throw(
         ArgumentError(
-            "$(_describe(m)) is declared linear, so it keeps no state of its " *
-                "own and nstate is left at its default, S = $S; got " *
+            "$(nameof(typeof(m))) is declared linear, so it keeps no state " *
+                "of its own and nstate is left at its default, S = $S; got " *
                 "$(nstate(m, S))"
         )
     )

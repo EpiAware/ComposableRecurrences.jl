@@ -40,7 +40,9 @@ _form_adjoint(form) = _step_rule(form)
     _add_theta!(grads.piece, form, θ̄, 1, 1)
     return v̄, s̄, _population_cotangent(θ̄, v̄)
 end
-@inline _population_cotangent(θ̄::NamedTuple, v̄) = _number(get(θ̄, :N, false), v̄)
+@inline _population_cotangent(θ̄::NamedTuple, v̄) = _number(
+    get(θ̄, :N, false), v̄
+)
 @inline _number(x::Bool, v̄) = zero(v̄)
 @inline _number(x, v̄) = x
 
@@ -61,18 +63,18 @@ _pressure_buffers(C̄, C, Tp) = nothing
 # cotangent is skipped, as the derivative in the whole history costs more than
 # the rest of the pass. A whole-step modifier's `forward!` for `Init()`
 # reverses through its own `pullback!`.
-function _init_back!(grads, m, s, history, t0)
-    _canonical(m) && return _pure_init_back!(grads, m, history, t0)
+function _init_back!(grads, m, s, history, t0, coupling = nothing)
+    _canonical(m) && return _pure_init_back!(grads, m, history, t0, coupling)
     _has_whole_init(m) || return nothing
     _written(m, pullback!(grads, m, Init(), s, history))
     return nothing
 end
-function _pure_init_back!(grads, m, history, t0)
+function _pure_init_back!(grads, m, history, t0, coupling = nothing)
     _keeps_state(m) || return nothing
     m̄, s̄, h̄ = grads.piece, grads.s, grads.history
     all(iszero, s̄) && return nothing
     m̄ === nothing && h̄ === nothing && return nothing
-    _init_units_back!(_blocks(m), m̄, h̄, m, s̄, history, t0)
+    _init_units_back!(_blocks(m), m̄, h̄, m, s̄, history, t0, coupling)
     return nothing
 end
 
@@ -96,7 +98,7 @@ end
 # The strata, or groups, reverse as a step's do: in order on the host and as
 # one kernel on device arrays, where those that share a parameter add into
 # stacked copies of its cotangent. Each writes its own history rows.
-function _init_units_back!(::Nothing, m̄, h̄, m, s̄, history, t0)
+function _init_units_back!(::Nothing, m̄, h̄, m, s̄, history, t0, coupling = nothing)
     S = length(s̄)
     accs = _accumulators(Serial(), s̄, S, S, _param_slots(m̄, m))
     _reduce_blocks!(
@@ -114,27 +116,40 @@ function _init_strata_back_block!(ks, acc, h̄, m, s̄, history, S, t0)
     end
     return nothing
 end
-function _init_units_back!(::Val{B}, m̄, h̄, m, s̄, history, t0) where {B}
+function _init_units_back!(
+        ::Val{B}, m̄, h̄, m, s̄, history, t0, coupling = nothing
+    ) where {B}
     nv, ns = B
     ns == 0 && return nothing
     G = length(s̄) ÷ ns
+    layout = _group_layout(Val(B), nv * G, coupling)
     accs = _accumulators(Serial(), s̄, G, G, _param_slots(m̄, m))
     _reduce_blocks!(
-        _init_groups_back_block!, accs, G, h̄, m, s̄, history, Val(B), G, t0
+        _init_groups_back_block!, accs, G, h̄, m, s̄, history, Val(B), G,
+        layout, t0
     )
     _reduce!(accs)
     return nothing
 end
+_strata_indices(::Val{nv}, G::Int, g) where {nv} = ntuple(
+    i -> (i - 1) * G + g, Val(nv)
+)
+function _strata_indices(::Val{nv}, L::_BatchedLayout, k) where {nv}
+    b = (k - 1) ÷ L.Gb
+    g = k - b * L.Gb
+    base = b * L.Sb + g
+    return ntuple(i -> base + (i - 1) * L.Gb, Val(nv))
+end
 function _init_groups_back_block!(
-        gs, acc, h̄, m, s̄, history, ::Val{B}, G, t0
+        gs, acc, h̄, m, s̄, history, ::Val{B}, G, layout, t0
     ) where {B}
     nv, ns = B
     m̄ = _unown(acc)
     for g in gs
         s̄g = _gather(s̄, Val(ns), G, g)
         all(iszero, s̄g) && continue
-        rows = _history_rows(history, Val(nv), G, g)
-        at = ntuple(i -> (i - 1) * G + g, Val(nv))
+        rows = _history_rows(history, Val(nv), layout, g)
+        at = _strata_indices(Val(nv), layout, g)
         _init_unit_back!(m̄, h̄, m, s̄g, rows, at, g, nv * G, t0)
     end
     return nothing
@@ -313,7 +328,9 @@ end
 function _rebuild(x::SparseMatrixCSC{<:AbstractFloat}, θ, o)
     n = length(nonzeros(x))
     nz = θ[(o + 1):(o + n)]
-    return SparseMatrixCSC(size(x)..., copy(x.colptr), copy(x.rowval), nz), o + n
+    return SparseMatrixCSC(
+            size(x)..., copy(x.colptr), copy(x.rowval), nz
+        ), o + n
 end
 function _rebuild(x::Diagonal{<:AbstractFloat}, θ, o)
     n = length(x.diag)

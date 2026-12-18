@@ -125,12 +125,14 @@ Return `(; lo, hi)`, window `v` covering times `lo[v] + 1` to `hi[v]`, empty
 when `hi[v] <= lo[v]`.
 """
 function _windows(op::_WindowSums)
-    hi = Vector{Int}(undef, length(op.ends))
+    ends = _host_ints(op.ends)
+    starts = op.starts === nothing ? nothing : _host_ints(op.starts)
+    hi = Vector{Int}(undef, length(ends))
     lo = similar(hi)
     prev = 0
-    for (v, e) in enumerate(op.ends)
+    for (v, e) in enumerate(ends)
         hi[v] = clamp(Int(e), 0, op.n)
-        lo[v] = clamp(_window_before(op.starts, v, prev), 0, op.n)
+        lo[v] = clamp(_window_before(starts, v, prev), 0, op.n)
         prev = hi[v]
     end
     return (; lo, hi)
@@ -147,9 +149,25 @@ Return the sums of `x` over the windows `lo`, `hi` along `op.dims`.
 """
 function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractVector)
     _on_gpu(x) && return _device_window_sums(op, lo, hi, x)
-    out = _zeros(x, eltype(x), length(hi))
+    T = eltype(x)
+    isempty(hi) && return _zeros(x, T, 0)
+    if all(isfinite, x)
+        n = length(x)
+        cs = Vector{T}(undef, n + 1)
+        cs[1] = zero(T)
+        @inbounds for t in 1:n
+            cs[t + 1] = cs[t] + x[t]
+        end
+        out = Vector{T}(undef, length(hi))
+        @inbounds for v in eachindex(hi)
+            l, h = lo[v], hi[v]
+            out[v] = h > l ? cs[h + 1] - cs[l + 1] : zero(T)
+        end
+        return out
+    end
+    out = _zeros(x, T, length(hi))
     @inbounds for v in eachindex(hi)
-        acc = zero(eltype(x))
+        acc = zero(T)
         for t in (lo[v] + 1):hi[v]
             acc += x[t]
         end
@@ -159,10 +177,30 @@ function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractVector)
 end
 function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractMatrix)
     _on_gpu(x) && return _device_window_sums(op, lo, hi, x)
+    T = eltype(x)
+    V = length(hi)
     if op.dims == 1
-        out = _zeros(x, eltype(x), length(hi), size(x, 2))
-        @inbounds for k in axes(x, 2), v in eachindex(hi)
-            acc = zero(eltype(x))
+        K = size(x, 2)
+        V == 0 && return _zeros(x, T, 0, K)
+        if all(isfinite, x)
+            n = size(x, 1)
+            out = Matrix{T}(undef, V, K)
+            cs = Vector{T}(undef, n + 1)
+            cs[1] = zero(T)
+            @inbounds for k in 1:K
+                for t in 1:n
+                    cs[t + 1] = cs[t] + x[t, k]
+                end
+                for v in eachindex(hi)
+                    l, h = lo[v], hi[v]
+                    out[v, k] = h > l ? cs[h + 1] - cs[l + 1] : zero(T)
+                end
+            end
+            return out
+        end
+        out = _zeros(x, T, V, K)
+        @inbounds for k in 1:K, v in eachindex(hi)
+            acc = zero(T)
             for t in (lo[v] + 1):hi[v]
                 acc += x[t, k]
             end
@@ -170,9 +208,35 @@ function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractMatrix)
         end
         return out
     end
-    out = _zeros(x, eltype(x), size(x, 1), length(hi))
+    P = size(x, 1)
+    V == 0 && return _zeros(x, T, P, 0)
+    if all(isfinite, x)
+        n = size(x, 2)
+        out = Matrix{T}(undef, P, V)
+        cs = Matrix{T}(undef, P, n + 1)
+        @inbounds for p in 1:P
+            cs[p, 1] = zero(T)
+        end
+        @inbounds for t in 1:n, p in 1:P
+            cs[p, t + 1] = cs[p, t] + x[p, t]
+        end
+        @inbounds for v in eachindex(hi)
+            l, h = lo[v], hi[v]
+            if h > l
+                for p in 1:P
+                    out[p, v] = cs[p, h + 1] - cs[p, l + 1]
+                end
+            else
+                for p in 1:P
+                    out[p, v] = zero(T)
+                end
+            end
+        end
+        return out
+    end
+    out = _zeros(x, T, P, V)
     @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
-        for p in axes(x, 1)
+        for p in 1:P
             out[p, v] += x[p, t]
         end
     end
@@ -192,6 +256,25 @@ Add each window's cotangent in `ȳ` to `x̄` at every time the window covers.
 """
 function _window_sums_back!(x̄::AbstractVector, op::_WindowSums, (; lo, hi), ȳ)
     _on_gpu(x̄) && return _device_window_sums_back!(x̄, op, lo, hi, ȳ)
+    if all(isfinite, ȳ)
+        n = length(x̄)
+        T = eltype(x̄)
+        diff = zeros(T, n + 1)
+        @inbounds for v in eachindex(hi)
+            l, h = lo[v], hi[v]
+            if h > l
+                ȳv = ȳ[v]
+                diff[l + 1] += ȳv
+                diff[h + 1] -= ȳv
+            end
+        end
+        acc = zero(T)
+        @inbounds for t in 1:n
+            acc += diff[t]
+            x̄[t] += acc
+        end
+        return x̄
+    end
     @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
         x̄[t] += ȳ[v]
     end
@@ -201,7 +284,29 @@ function _window_sums_back!(
         x̄::AbstractMatrix, op::_WindowSums, (; lo, hi), ȳ
     )
     _on_gpu(x̄) && return _device_window_sums_back!(x̄, op, lo, hi, ȳ)
+    T = eltype(x̄)
     if op.dims == 1
+        if all(isfinite, ȳ)
+            n = size(x̄, 1)
+            diff = Vector{T}(undef, n + 1)
+            @inbounds for k in axes(x̄, 2)
+                fill!(diff, zero(T))
+                for v in eachindex(hi)
+                    l, h = lo[v], hi[v]
+                    if h > l
+                        ȳv = ȳ[v, k]
+                        diff[l + 1] += ȳv
+                        diff[h + 1] -= ȳv
+                    end
+                end
+                acc = zero(T)
+                for t in 1:n
+                    acc += diff[t]
+                    x̄[t, k] += acc
+                end
+            end
+            return x̄
+        end
         @inbounds for k in axes(x̄, 2), v in eachindex(hi)
             ȳv = ȳ[v, k]
             for t in (lo[v] + 1):hi[v]
@@ -209,6 +314,28 @@ function _window_sums_back!(
             end
         end
     else
+        if all(isfinite, ȳ)
+            P, n = size(x̄)
+            diff = zeros(T, P, n + 1)
+            @inbounds for v in eachindex(hi)
+                l, h = lo[v], hi[v]
+                if h > l
+                    for p in 1:P
+                        ȳpv = ȳ[p, v]
+                        diff[p, l + 1] += ȳpv
+                        diff[p, h + 1] -= ȳpv
+                    end
+                end
+            end
+            @inbounds for p in 1:P
+                acc = zero(T)
+                for t in 1:n
+                    acc += diff[p, t]
+                    x̄[p, t] += acc
+                end
+            end
+            return x̄
+        end
         @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
             for p in axes(x̄, 1)
                 x̄[p, t] += ȳ[p, v]

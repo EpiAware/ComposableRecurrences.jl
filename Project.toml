@@ -1,10 +1,11 @@
 name = "ComposableRecurrences"
+license = "MIT"
 uuid = "4e7e49c6-d082-4112-9a58-49588f39a74b"
-version = "0.2.0"
+version = "0.2.1"
 authors = ["Sam Abbott", "EpiAware contributors"]
 
 [workspace]
-projects = ["test", "docs"]
+projects = ["test"]
 
 [deps]
 ConstructionBase = "187b0558-2788-49d3-abe0-74a17ed4e7c9"
@@ -31,6 +32,7 @@ LogExpFunctions = "2ab3a3ac-af41-5b50-aa03-7779005ae688"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
+ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [extensions]
 ComposableRecurrencesCensoredDistributionsExt = ["CensoredDistributions", "Distributions"]
@@ -46,11 +48,12 @@ ComposableRecurrencesLogExpFunctionsExt = "LogExpFunctions"
 ComposableRecurrencesMooncakeExt = ["ADTypes", "Mooncake", "Random"]
 ComposableRecurrencesReactantExt = "Reactant"
 ComposableRecurrencesReactantKernelAbstractionsExt = ["Adapt", "KernelAbstractions", "Reactant"]
+ComposableRecurrencesReverseDiffExt = "ReverseDiff"
 
 [compat]
 ADTypes = "1"
 Adapt = "4"
-CensoredDistributions = "0.2.22"
+CensoredDistributions = "0.3"
 ConstructionBase = "1.6"
 DifferentiationInterface = "0.6, 0.7"
 Distributions = "0.25"
@@ -69,5 +72,6 @@ Mooncake = "0.5.61"
 PrecompileTools = "1"
 Random = "1"
 Reactant = "0.2.290"
+ReverseDiff = "1.18"
 SparseArrays = "1"
-julia = "1.12, 1.13"
+julia = "1.12"

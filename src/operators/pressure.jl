@@ -83,13 +83,15 @@ function _pressure(
     _check_primary_seed(kernel, history, start)
     _check_kernel_times(kernel, stop)
     _check_times(:coupling, coupling, stop)
-    op = _Pressure(_pressure_kernel(r, stop))
+    _check_device(y, (kernel, coupling, h))
+    op = _Pressure(_pressure_kernel(r, route, stop))
     q = adjoint_call(_reroute(route, op), y, h, Int(start))
     return y isa AbstractVector ? vec(q) : q
 end
 @doc raw"""
 Return the recurrence whose kernel the pressure reads up to time `stop`.
 """
+_pressure_kernel(r::Recurrence, route, stop) = _pressure_kernel(r, stop)
 _pressure_kernel(r::Recurrence, stop) = r
 
 # == _Pressure ==
@@ -138,6 +140,7 @@ convolutions `P` for the reverse pass when `keep` is `Val(true)`.
 function _pressure_run(
         ::Type{Tp}, r, y, h, τ0, L, D, S, T, keep::Val
     ) where {Tp}
+    _on_gpu(y) && return _device_pressure_run(Tp, r, y, h, τ0, L, D, S, T, keep)
     coupling = r.coupling
     kernel = _kept_kernel(keep, _run_kernel(Tp, r.kernel, h, S))
     H = _load_history!(_buffer(h, Tp, D, T, S), h, D)
@@ -154,6 +157,9 @@ function _pressure_run(
     end
     keep isa Val{true} || return out, nothing
     return out, (; H, P, kernel, h, τ0, L, D, S, T)
+end
+function _device_pressure_run(::Type, r, y, h, τ0, L, D, S, T, keep)
+    throw(ArgumentError("no device pressure method for $(typeof(y))"))
 end
 
 # Each step's coupling pullback then its kernel's, as `_steps_back!` runs
@@ -185,7 +191,7 @@ function pullback!(grads, op::_Pressure, ::Run, c)
             _kernel_back!(kb, ḡ, g, p̄, H, H̄, t + D - L, τ, L)
         end
     end
-    _kernel_finish!(ḡ, kbuf)
+    _kernel_finish!(ḡ, kbuf, kernel)
     _gather_outputs!(ȳ, H̄, D)
     _scatter_history!(h̄, H̄, h, D)
     return nothing

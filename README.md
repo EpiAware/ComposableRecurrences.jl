@@ -19,7 +19,7 @@ Composable and differentiable recurrences and convolutions in Julia.
 - Instead of writing these by hand, we implement them as a set of composable operators.
 - These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
 - We focus on [efficiency](https://composablerecurrences.epiaware.org/stable/benchmarks/performance), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
-- We also aim to enable efficient computation on both CPU and GPU in a range of contexts.
+- We also aim to run efficiently on CPU and GPU, and to keep forward models trimmable with `JuliaC` into standalone executables and C-callable [shared libraries](https://composablerecurrences.epiaware.org/stable/developer/trimming).
 
 ## Getting started
 
@@ -60,11 +60,14 @@ towns = ["A", "B", "C"]
 pop = [60_000.0, 25_000.0, 10_000.0]
 dist = [0.0 20.0 45.0; 20.0 0.0 30.0; 45.0 30.0 0.0]
 gravity = [a == b ? 0.0 : pop[b] / dist[a, b]^2 for a in 1:3, b in 1:3]
-K = 0.998 * [a == b for a in 1:3, b in 1:3] + 0.002 * gravity ./ sum(gravity; dims = 2)
+K = 0.998 * [a == b for a in 1:3, b in 1:3] +
+    0.002 * gravity ./ sum(gravity; dims = 2)
 seed = [fill(10.0, 1, 6); zeros(2, 6)]
 R = [1.8 - clamp((t - 50) / 6, 0, 1) for _ in towns, t in 1:T]
 
-renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
+renewal = Recurrence(
+    gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),)
+)
 delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
 infections = renewal(R; history = seed)
 reports = delay(infections; gain = 0.4, history = seed)
@@ -78,6 +81,8 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 - [ComposableTuringIDModels.jl](https://composableturingidmodels.epiaware.org/stable/) builds infectious disease models from renewal, delay and latent process components.
 - [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/stable/) builds convolutions of distributions, such as the total of two independent delays.
+- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) provides a verb grammar for n-ary composition over any Distributions.jl distribution.
+- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) wraps univariate distributions so that each changes one behaviour, such as rescaling or a forward transform.
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) discretises delay distributions into the probability mass functions these operators take as kernels.
 
 ## Where to learn more

@@ -1,0 +1,16 @@
+name = "ComposableRecurrencesCLib"
+uuid = "c82b90c0-7a3e-4f19-9843-97a29b4d7c11"
+version = "0.2.0"
+
+[deps]
+ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
+
+[sources]
+ComposableRecurrences = {path = ".."}
+
+[compat]
+LinearAlgebra = "1"
+SpecialFunctions = "2"
+julia = "1.12"

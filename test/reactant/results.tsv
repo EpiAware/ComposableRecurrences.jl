@@ -6,6 +6,8 @@ works	2.7e-16	3.5	8.7	1.0				Recurrence renewal with its gain as a parameter	for
 works	1.7e-14	1.7	12.7	7.0				Recurrence renewal with its gain as a parameter	reverse	registry	cpu	12	0.0
 works	4.4e-16	2.8	8.3	0.4				Recurrence one-lag scan with its gain as a parameter	forward	registry	cpu	12	0.0
 works	7.8e-15	1.5	13.0	3.5				Recurrence one-lag scan with its gain as a parameter	reverse	registry	cpu	12	0.0
+works	2.8e-16	36.6	5.7	0.1				Recurrence AR(1) with a scalar gain, a history and innovations	forward	registry	cpu	12	0.0
+works	2.8e-16	2.9	9.1	1.7				Recurrence AR(1) with a scalar gain, a history and innovations	reverse	registry	cpu	12	0.0
 works	2.2e-16	2.4	9.7	0.5				Recurrence one-lag scan with a number as its history	forward	registry	cpu	12	0.0
 works	7.8e-15	1.4	9.3	4.2				Recurrence one-lag scan with a number as its history	reverse	registry	cpu	12	0.0
 works	0.0e+00	9.1	8.6	0.6				Convolution with a number as its history	forward	registry	cpu	12	0.0
@@ -114,7 +116,7 @@ works	1.9e-16	8.0	11.6	1.2				Recurrence reversed in time, then a transposed con
 works	2.8e-15	2.0	10.5	10.2				Recurrence reversed in time, then a transposed convolution	reverse	registry	cpu	12	0.0
 works	7.8e-16	3.9	7.8	1.1				Convolution transpose of a Primary kernel with a tail	forward	registry	cpu	12	0.0
 works	7.0e-15	1.7	64.0	46.9				Convolution transpose of a Primary kernel with a tail	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	CompilationError	-	CompilationError: MLIR pass pipeline "post_op_transpose_reshape" failed error: 'stablehlo.multiply' op requires compatible types for all operands and results   note: see current operation: %119 = "stablehlo.multiply"(%117, %118) : (tensor<11x3xf64>, tensor<9x3xf64>) -> tensor<11x3xf64> /root/.julia/	Convolution transpose of normalised increments of a table	forward	registry	cpu	12	0.0
+works	9.4e-16	56.2	19.1	1.3				Convolution transpose of normalised increments of a table	forward	registry	cpu	12	0.0
 works	4.4e-04	2.5	188.9	68.1				Convolution transpose of normalised increments of a table	reverse	registry	cpu	12	0.0
 works	3.9e-15	4.0	78.7	1.0				Convolution increments of a table per stratum	forward	registry	cpu	12	0.0
 works	3.7e-15	3.4	132.4	92.5				Convolution increments of a table per stratum	reverse	registry	cpu	12	0.0
@@ -230,6 +232,8 @@ works	6.3e-16	3.8	9.6	2.8				Recurrence kernel shortened by a survival	forward	r
 works	2.0e-14	2.3	100.4	58.3				Recurrence kernel shortened by a survival	reverse	registry	cpu	12	0.0
 works	2.1e-16	3.5	12.4	0.7				Window sums of each series, either way round	forward	registry	cpu	12	0.0
 works	2.9e-16	1.4	10.1	19.3				Window sums of each series, either way round	reverse	registry	cpu	12	0.0
+works	0.0e+00	22.7	7.7	0.1				Window sums of a constant series times a parameter	forward	registry	cpu	12	0.0
+works	0.0e+00	3.0	3.6	1.4				Window sums of a constant series times a parameter	reverse	registry	cpu	12	0.0
 works	6.8e-16	6.9	10.2	0.4				Growth rate from a reproduction number	forward	registry	cpu	12	0.0
 works	5.9e-16	2.0	10.0	4.7				Growth rate from a reproduction number	reverse	registry	cpu	12	0.0
 works	1.9e-16	41.1	211.2	12.5				Growth rate and profile of strata that mix	forward	registry	cpu	12	0.0
@@ -274,6 +278,18 @@ error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence sparse user coupling declared linear	reverse	registry	cpu	12	0.0
 works	1.9e-15	3.0	10.3	4.0				Recurrence whole-step modifier declared linear	forward	registry	cpu	12	0.0
 works	6.7e-15	1.7	50.4	37.1				Recurrence whole-step modifier declared linear	reverse	registry	cpu	12	0.0
+works	0.0e+00	42.3	10.1	3.1				Convolution at a few times of a long series	forward	registry	cpu	12	0.0
+works	5.0e-16	3.4	52.2	226.9				Convolution at a few times of a long series	reverse	registry	cpu	12	0.0
+works	0.0e+00	10.1	4.3	1.9				Convolution at shared times of each series	forward	registry	cpu	12	0.0
+works	2.1e-16	2.1	13.9	18.6				Convolution at shared times of each series	reverse	registry	cpu	12	0.0
+works	1.5e-16	6.0	8.9	1.0				Convolution at times of each stratum	forward	registry	cpu	12	0.0
+works	2.2e-16	1.3	14.9	11.3				Convolution at times of each stratum	reverse	registry	cpu	12	0.0
+works	0.0e+00	1.2	7.3	2.0				Convolution at a few times of each stratum of long series	forward	registry	cpu	12	0.0
+works	2.1e-16	1.3	55.1	1329.3				Convolution at a few times of each stratum of long series	reverse	registry	cpu	12	0.0
+works	1.8e-16	9.4	9.2	0.4				Recurrence at chosen times	forward	registry	cpu	12	0.0
+works	5.2e-16	1.3	7.5	7.9				Recurrence at chosen times	reverse	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching unwrapped_eltype(::Type{Any}) The function `unwrapped_eltype` exists, but no method is defined for this combination of argument types. Closest candidates are:   unwrapped_eltype(!Matched::Type{Reactant.TracedRNumber{T}}) where T    @ Reactant ~/.julia/packages/Reactan	Incidence variance from an offspring variance	forward	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching unwrapped_eltype(::Type{Any}) The function `unwrapped_eltype` exists, but no method is defined for this combination of argument types. Closest candidates are:   unwrapped_eltype(!Matched::Type{Reactant.TracedRNumber{T}}) where T    @ Reactant ~/.julia/packages/Reactan	Incidence variance from an offspring variance	reverse	registry	cpu	12	0.0
 works	0.0e+00	10.3	4.3	0.1				control	forward	cases	cpu	20	0.0
 works	0.0e+00	5.2	4.6	0.6				control	reverse	cases	cpu	20	0.0
 works	2.0e-16	21.1	6.8	0.4				rec_single	forward	cases	cpu	20	0.0

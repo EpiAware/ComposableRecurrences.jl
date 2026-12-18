@@ -31,7 +31,9 @@
         return Convolution(TimeVarying(K, ComposableRecurrences.Primary()))(A)
     end
     @test confirmed(A, h, S_clin) ≈ ref
-    @test ReferenceAD.gradient(θ -> sum(w .* confirmed(unpack(θ)...)), θ0) ≈ ∇ref
+    @test ReferenceAD.gradient(
+        θ -> sum(w .* confirmed(unpack(θ)...)), θ0
+    ) ≈ ∇ref
 end
 
 @testitem "Use case: BVD abscond-thinned discharge flows" tags = [:usecase] setup = [ReferenceAD, UseCaseReferences] begin
@@ -61,9 +63,13 @@ end
     # so they are two strata of one kernel, the shorter pmf padded.
     function flows(adm1, adm2, κ, h)
         pmfs = [pmf1'; vcat(pmf2, zeros(D - length(pmf2)))']
-        survival(u) = vcat(1, cumprod(1 .- κ .* cumprod(1 .- h[min.(u:(u + D - 2), n)])))
+        survival(u) = vcat(
+            1, cumprod(1 .- κ .* cumprod(1 .- h[min.(u:(u + D - 2), n)]))
+        )
         G = cat([pmfs .* survival(u)' for u in 1:n]...; dims = 3)
-        c = Convolution(TimeVarying(PerStratum(G), ComposableRecurrences.Primary()))
+        c = Convolution(
+            TimeVarying(PerStratum(G), ComposableRecurrences.Primary())
+        )
         return c([adm1'; adm2'])
     end
     out = flows(adm1, adm2, κ, h)

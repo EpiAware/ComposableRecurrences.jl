@@ -1,4 +1,6 @@
 [deps]
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
@@ -27,20 +29,27 @@ LogExpFunctions = "2ab3a3ac-af41-5b50-aa03-7779005ae688"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "c9b85732dc38f11a479b7b403c1cf5ff88fcfefb"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "55e78bfa1e180d26549056fb2b7f8319771e2b66"}
 ComposableRecurrences = {path = ".."}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "5b50d3a1a94715f6ac74c64e73822e713bedef48"}
 
 [compat]
+EpiAwareADTools = "0.2.5"
+ConvolvedDistributions = "0.5"
 ADTypes = "1"
 Adapt = "4"
 Aqua = "0.8"
 BenchmarkTools = "1.4"
-CensoredDistributions = "0.2.22"
+CensoredDistributions = "0.3"
 ConstructionBase = "1.6"
 DifferentiationInterface = "0.6, 0.7"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
@@ -48,7 +57,7 @@ Documenter = "1"
 Distributions = "0.25"
 Enzyme = "0.13"
 EnzymeTestUtils = "0.2"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"
 ExplicitImports = "1.6"
 FFTA = "0.3.2"
 FFTW = "1.10"
@@ -63,6 +72,7 @@ LogExpFunctions = "0.3, 1"
 Mooncake = "0.5.70"
 Pkg = "1"
 Random = "1"
+ReverseDiff = "1.18"
 SparseArrays = "1"
 Test = "1"
 TestItemRunner = "1.3"

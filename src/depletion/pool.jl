@@ -370,7 +370,8 @@ _aligned_weights(w, starts) = _bad_weights(w, keys(starts))
     throw(
         ArgumentError(
             "weights is a named tuple of weights of the pools " *
-                "$(repr(names)), such as (S = 1, V = σ), got " * _describe(w)
+                "$(_show_pool(names)), such as (S = 1, V = σ), got " *
+                _describe(w)
         )
     )
 end
@@ -387,7 +388,8 @@ end
 @noinline function _unknown_drawn(x, names)
     throw(
         ArgumentError(
-            "the draw names pool $(repr(x)), but the pools are $(repr(names))"
+            "the draw names pool $(_show_pool(x)), but the pools are " *
+                _show_pool(names)
         )
     )
 end
@@ -596,7 +598,9 @@ _pool_groups(m::Depletion, S) = _pool_groups(_blocks(m), S)
 _pool_groups(::Nothing, S) = S
 _pool_groups(b::Val, S) = _ngroups(b, S)
 
-function _check_modifier_strata(m::Depletion, S)
+function _check_modifier_strata(m::Depletion, S, coupling = nothing)
+    B = _blocks(m)
+    B isa Val && _group_layout(B, S, coupling)
     G = _pool_groups(m, S)
     _check_each_strata(:pools, values(m.pools), G)
     foreach(p -> _check_piece_groups(p, G), m.pieces)
@@ -674,6 +678,7 @@ _nentries(m::Depletion) = _npools(m) + (_queue_of(m) isa ToQueue)
 
 # The pools start at their values and the queue empty; without a draw the
 # pools are the values, and the state holds nothing before the first step.
+_init!(m::Depletion, s, history, t0, coupling) = _init!(m, s, history, t0)
 function _init!(m::Depletion, s, history, t0)
     G = length(s) ÷ _nentries(m)
     _each!(_initial_body!, Serial(), s, G, length(s), s, m, G, t0)
@@ -690,7 +695,7 @@ end
 # The groups run as the forward pass's do: in order on the host, and as one
 # kernel on device arrays, where groups that share a pool's value add into
 # stacked copies of its cotangent.
-function _init_back!(grads, m::Depletion, s, history, t0)
+function _init_back!(grads, m::Depletion, s, history, t0, coupling = nothing)
     G = length(s) ÷ _nentries(m)
     accs = _accumulators(Serial(), s, G, length(s), grads.piece)
     _reduce_blocks!(_initials_back!, accs, G, m, grads.s, G, t0)
@@ -703,7 +708,7 @@ function _initials_back!(ks, m̄, m, s̄, G, t0)
     end
     return nothing
 end
-_init_back!(grads, m::_Drawless, s, history, t0) = nothing
+_init_back!(grads, m::_Drawless, s, history, t0, coupling = nothing) = nothing
 # Its flows act on the values alone, so the reverse pass needs no record of
 # its state.
 _reads_state(::_Drawless) = false

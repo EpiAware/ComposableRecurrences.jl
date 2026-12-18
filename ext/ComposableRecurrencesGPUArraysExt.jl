@@ -3,7 +3,7 @@ module ComposableRecurrencesGPUArraysExt
 using ComposableRecurrences: ComposableRecurrences, Allocate, Pairwise,
     Parallel, Pressure, Secondary, Serial, Step, Threaded, TimeVarying,
     _AllocateImports, _FixedKernel, _OldestFirstPairwise, _Ragged, _Piecewise,
-    _PIECEWISE_DEVICE, cotangent
+    cotangent
 using GPUArrays: AbstractGPUArray, AbstractGPUSparseMatrix,
     AbstractGPUSparseMatrixCSR, AnyGPUArray, csr_type
 using KernelAbstractions: get_backend
@@ -21,6 +21,13 @@ function CR._resolve(
 end
 CR._on_gpu(::AnyGPUArray) = true
 
+function CR._seed_history(h::Number, like::AnyGPUArray{<:Any, 1})
+    return fill!(similar(like, typeof(h), 1), h)
+end
+function CR._seed_history(h::Number, like::AnyGPUArray{<:Any, 2})
+    return fill!(similar(like, typeof(h), 1, 1), h)
+end
+
 # Transpose a view of the rows, so they are copied once.
 function CR._public(H::AnyGPUArray, rows, h::AbstractMatrix)
     return permutedims(view(H, rows, :))
@@ -29,7 +36,7 @@ end
 # == pressure on device arrays ==
 
 CR._device_ready(op::CR._Pressure) = CR._device_ready(op.r)
-function CR._pressure_run(
+function CR._device_pressure_run(
         ::Type{Tp}, r, y::AnyGPUArray, h, τ0, L, D, S, T, keep::Val
     ) where {Tp}
     coupling = r.coupling
@@ -58,9 +65,13 @@ function _pressure_out!(k, out, P, coupling, g, p, q, H, t, τ, L, D)
     return nothing
 end
 const _DevicePressureCache = NamedTuple{
-    (:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:Tuple{AnyGPUArray, Vararg{Any}},
+    (:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:Tuple{
+        AnyGPUArray, Vararg{Any},
+    },
 }
-function CR.pullback!(grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache)
+function CR.pullback!(
+        grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache
+    )
     CR._count_pullback()
     (; H, P, kernel, h, τ0, L, D, S, T) = c
     coupling = op.r.coupling
@@ -73,7 +84,11 @@ function CR.pullback!(grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache
     pbufs = CR._pressure_buffers(C̄, coupling, Tp)
     pr = (; P)
     p̄, q̄ = CR._zeros(H, Tp, S), CR._zeros(H, Tp, S)
-    acc = (; C̄ = CR._coupling_slots(C̄, coupling), ḡ = CR._kernel_slots(ḡ, kernel))
+    acc = (
+        ; C̄ = CR._coupling_slots(C̄, coupling), ḡ = CR._kernel_slots(
+            ḡ, kernel
+        ),
+    )
     work = CR._work(CR._StepLoop(), H, S * CR._kwork(kernel, S, L))
     accs = CR._accumulators(Serial(), H, S, work, acc)
     for (ts, g, j) in CR._kernel_runs(kernel, τ0, T)
@@ -113,7 +128,8 @@ end
 # A fixed kernel's pullback over every stratum on device arrays, as a
 # route's kernel runs it; the host loop cannot index them.
 function CR._kernel_back!(
-        kbuf, ḡ, g::_FixedKernel, p̄::AnyGPUArray, H, H̄, t, τ, L
+        kbuf, ḡ, g::Union{_FixedKernel, CR.Gather{<:CR.PerStratum}},
+        p̄::AnyGPUArray, H, H̄, t, τ, L
     )
     return CR._device_kernel_back!(
         kbuf, ḡ, g, p̄, H, H̄, t, τ, L
@@ -168,7 +184,9 @@ end
 # Device arrays reverse by indexing with a reversed range, one gather,
 # where `reverse` would index each entry from the host.
 function CR._reverse_dim(x::AnyGPUArray, d)
-    return x[ntuple(i -> i == d ? (size(x, i):-1:1) : Colon(), Val(ndims(x)))...]
+    return x[
+        ntuple(i -> i == d ? (size(x, i):-1:1) : Colon(), Val(ndims(x)))...,
+    ]
 end
 
 # A call on device inputs reads its kernel, coupling, modifiers, other
@@ -176,7 +194,6 @@ end
 # the device too. Integer arrays, such as `Allocate`'s groups, are copied
 # where a loop needs them.
 function CR._check_device(::AnyGPUArray, parts)
-    _piecewise_leaf(parts) && throw(ArgumentError(_PIECEWISE_DEVICE))
     _host_leaf(parts) && throw(
         ArgumentError(
             "the inputs live on a device but a kernel, coupling, modifier " *
@@ -219,15 +236,6 @@ _host_leaf(x::Tuple) = any(_host_leaf, x)
 function _host_leaf(x::T) where {T}
     isstructtype(T) || return false
     return any(i -> _host_leaf(getfield(x, i)), 1:fieldcount(T))
-end
-
-_piecewise_leaf(::_Piecewise) = true
-const _NoPiecewise = Union{AbstractArray, Number, Symbol, Nothing, Function, Type, Module}
-_piecewise_leaf(::_NoPiecewise) = false
-_piecewise_leaf(x::Tuple) = any(_piecewise_leaf, x)
-function _piecewise_leaf(x::T) where {T}
-    isstructtype(T) || return false
-    return any(i -> _piecewise_leaf(getfield(x, i)), 1:fieldcount(T))
 end
 
 # The longest column of a ragged kernel whose offsets live on a device, as
@@ -378,7 +386,9 @@ end
 function CR._coupling_steps(
         C̄, C::AbstractGPUSparseMatrixCSR, kernel, H::AnyGPUArray, pr
     )
-    tptr, tcol, perm, rows = _csr_transpose(Array(C.rowPtr), Array(C.colVal), size(C))
+    tptr, tcol, perm, rows = _csr_transpose(
+        Array(C.rowPtr), Array(C.colVal), size(C)
+    )
     dev(x) = copyto!(similar(C.colVal, length(x)), x)
     Q̄ = CR.cotangent(C̄, :nzVal) === nothing ? nothing :
         fill!(similar(pr.P), false)

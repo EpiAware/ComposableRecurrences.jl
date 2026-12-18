@@ -1,0 +1,163 @@
+# A `ReverseDiff` rule for the operators with a `pullback!`: a call with
+# tracked leaves runs on their values and records one node on the tape, whose
+# reverse pass is the operator's own `pullback!`. Taping the loop instead
+# records several tracked operations for each step.
+module ComposableRecurrencesReverseDiffExt
+
+using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
+    _is_leaf, _leaf_paths, _rebuild_leaves, _run_forward, _run_pullback!,
+    _tape_apply
+using ReverseDiff: ReverseDiff,
+    SpecialInstruction,
+    TrackedArray,
+    TrackedReal,
+    value
+
+# A tracked leaf holds floats in a dense array or as a number, as the rules do.
+function ComposableRecurrences._tracked_leaf(
+        ::Type{<:TrackedArray{<:Base.IEEEFloat, <:Any, <:Any, <:Array}}
+    )
+    return true
+end
+ComposableRecurrences._tracked_leaf(
+    ::Type{<:TrackedReal{<:Base.IEEEFloat}}
+) = true
+# The operators whose call returns one array.
+function ComposableRecurrences._tape_op(
+        ::Type{<:Union{Recurrence, Convolution}}
+    )
+    return true
+end
+
+_val(x) = x
+_val(x::Union{TrackedArray, TrackedReal}) = value(x)
+
+# The type of `T` with each tracked array or number as the one it holds, the
+# type of the value the call runs on. A type that cannot be rebuilt from its
+# parameters stays as it is.
+function _primal_type(::Type{T}) where {T}
+    T <: TrackedArray && return T.parameters[4]
+    T <: TrackedReal && return T.parameters[1]
+    (T isa DataType && isconcretetype(T) && !isempty(T.parameters)) || return T
+    P = try
+        T.name.wrapper{map(_primal_parameter, T.parameters)...}
+    catch
+        return T
+    end
+    return isconcretetype(P) && fieldcount(P) == fieldcount(T) ? P : T
+end
+_primal_parameter(p) = p isa Type ? _primal_type(p) : p
+# The call's operator and arguments rebuilt around the leaves' values.
+@generated function _rebuild_values(::Type{X}, vals::Tuple) where {X}
+    return :(_rebuild_leaves($(_primal_type(X)), vals))
+end
+
+# The mirror `pullback!` accumulates a leaf's cotangent into, `nothing` for a
+# leaf that is not tracked.
+_mirror(::Any, v) = nothing
+_mirror(::TrackedArray, v) = zero(v)
+_mirror(::TrackedReal, v) = Ref(zero(v))
+# The cotangent of a leaf from its mirror.
+_cotangent(::Any, m) = nothing
+_cotangent(::TrackedArray, m) = m
+_cotangent(::TrackedReal, m) = m[]
+
+# `map` over the leaves, unrolled so that the result is concretely typed at
+# any number of leaves.
+@generated function _map_leaves(f, xs::Tuple{Vararg{Any, N}}) where {N}
+    return :(($((:(f(xs[$i])) for i in 1:N)...),))
+end
+@generated function _map_leaves(
+        f, xs::Tuple{Vararg{Any, N}}, ys::Tuple
+    ) where {N}
+    return :(($((:(f(xs[$i], ys[$i])) for i in 1:N)...),))
+end
+
+# The mirrors of the operator and its arguments, assembled from the leaves'
+# mirrors `ms` along the leaf paths of `X`. An operator or argument whose
+# leaves are all untracked mirrors as `nothing`.
+@generated function _assemble(::Type{X}, ms::Tuple) where {X}
+    k = Ref(0)
+    function build(T)
+        _is_leaf(T) && return :(ms[$(k[] += 1)])
+        T === Nothing && return :nothing
+        parts = [build(fieldtype(T, i)) for i in 1:fieldcount(T)]
+        T <: Tuple && return :(($(parts...),))
+        return :(NamedTuple{$(fieldnames(T))}(($(parts...),)))
+    end
+    tops = map(fieldtypes(X)) do T
+        n = length(_leaf_paths(T))
+        none = all(i -> fieldtype(ms, k[] + i) === Nothing, 1:n)
+        none ? (k[] += n; :nothing) : build(T)
+    end
+    return :(($(tops...),))
+end
+
+# What a recorded call keeps for its reverse pass and for a recompiled
+# forward pass: the call's values, and the cache of its last forward pass.
+mutable struct _Back{X, L <: Tuple}
+    cache::Any
+    args::Any
+    leaves::L
+end
+# The leaves of a recompiled tape's forward pass: its tracked inputs as they
+# are now, and every other leaf as recorded, since a compiled tape may hold
+# another form of an array that is not tracked.
+_current(::Union{TrackedArray, TrackedReal}, now) = now
+_current(recorded, now) = recorded
+
+# Runs the forward pass on the leaves' current values.
+function _forward!(back::_Back{X}, leaves) where {X}
+    vals = _map_leaves(_val, leaves)
+    args = _rebuild_values(X, vals)
+    y, cache = _run_forward(args...)
+    y isa AbstractArray{<:Base.IEEEFloat} || throw(
+        ArgumentError(
+            "a recorded call returns one array of floats, got $(typeof(y))"
+        )
+    )
+    back.cache = cache
+    back.args = args
+    return y
+end
+
+function (back::_Back{X})(ȳ, leaves) where {X}
+    vals = _map_leaves(_val, leaves)
+    ms = _map_leaves(_mirror, leaves, vals)
+    mirrors = _assemble(X, ms)
+    grads = (; piece = first(mirrors), y = copy(ȳ), args = Base.tail(mirrors))
+    _run_pullback!(grads, first(back.args), back.cache)
+    return _map_leaves(_cotangent, leaves, ms)
+end
+
+function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
+    return ReverseDiff.track(_tape_apply, X, leaves...)
+end
+
+# A recompiled tape runs its forward pass again, so the cache for the reverse
+# pass is replaced too.
+@noinline function ReverseDiff.special_forward_exec!(
+        instruction::SpecialInstruction{typeof(_tape_apply)}
+    )
+    output, input = instruction.output, instruction.input
+    ReverseDiff.pull_value!.(input)
+    back = instruction.cache[1].back
+    now = _map_leaves(_current, back.leaves, Base.tail(input))
+    ReverseDiff.value!(output, _forward!(back, now))
+    return nothing
+end
+
+ReverseDiff.@grad function _tape_apply(X::Type, leaves...)
+    back = _Back{X, typeof(leaves)}(nothing, nothing, leaves)
+    y = _forward!(back, leaves)
+    return y, _Pullback(back, leaves)
+end
+
+# The pullback ReverseDiff stores: the call's state and its tracked inputs.
+struct _Pullback{B, L}
+    back::B
+    leaves::L
+end
+(p::_Pullback)(ȳ) = (nothing, p.back(ȳ, p.leaves)...)
+
+end

@@ -1,4 +1,6 @@
 [deps]
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 ADFixtures = "09061bce-e10c-4c3e-b2cd-e198b26477f6"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
@@ -26,20 +28,27 @@ LogExpFunctions = "2ab3a3ac-af41-5b50-aa03-7779005ae688"
 LowLevelParticleFilters = "d9d29d28-c116-5dba-9239-57a5fe23875b"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
+ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "c9b85732dc38f11a479b7b403c1cf5ff88fcfefb"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "55e78bfa1e180d26549056fb2b7f8319771e2b66"}
 ADFixtures = {path = "../test/ADFixtures"}
 ComposableRecurrences = {path = ".."}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "5b50d3a1a94715f6ac74c64e73822e713bedef48"}
 
 [compat]
+EpiAwareADTools = "0.2.5"
+ConvolvedDistributions = "0.5"
 ADTypes = "1"
 Adapt = "4"
 AlgebraOfGraphics = "0.13"
 CairoMakie = "0.15"
-CensoredDistributions = "0.2.22"
+CensoredDistributions = "0.3"
 Chairmarks = "1"
 DataFramesMeta = "0.15"
 DifferentiationInterface = "0.7"
@@ -49,7 +58,7 @@ Documenter = "1"
 DocumenterCitations = "1"
 DocumenterVitepress = "0.3"
 Enzyme = "0.13"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"
 ForwardDiff = "0.10, 1"
 Interfaces = "0.3"
 JLArrays = "0.3.3, 0.4, 0.5"
@@ -60,6 +69,7 @@ LogExpFunctions = "0.3, 1"
 LowLevelParticleFilters = "3.40"
 Mooncake = "0.5.70"
 Plots = "1"
+ReverseDiff = "1.18"
 SpecialFunctions = "2"
 StaticArrays = "1"
 Statistics = "1"

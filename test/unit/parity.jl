@@ -45,7 +45,9 @@ end
     for S in (1, 3, 40)
         b, u, R, h = pair(S)
         @test u(R; history = h) ≈ b(R; history = h)
-        threaded(r) = with(() -> r(R; history = h), CR.EXECUTOR => CR.Threaded())
+        threaded(r) = with(
+            () -> r(R; history = h), CR.EXECUTOR => CR.Threaded()
+        )
         @test threaded(u) ≈ threaded(b)
         # Recorded: the pools, the values drawn and what they leave.
         tb = b(R; history = h, record = CR.Trace())

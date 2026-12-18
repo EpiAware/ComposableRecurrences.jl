@@ -18,7 +18,9 @@ loss(op) = R -> sum(op(R; history = fill(5.0, 3)))
 R = fill(1.4, 60)
 (
     operator = @b(ForwardDiff.gradient($(loss(r)), $R), seconds = 0.2).time,
-    no_adjoint = @b(ForwardDiff.gradient($(loss(NoAdjoint(r))), $R), seconds = 0.2).time,
+    no_adjoint = @b(
+        ForwardDiff.gradient($(loss(NoAdjoint(r))), $R), seconds = 0.2
+    ).time,
 )
 ```
 

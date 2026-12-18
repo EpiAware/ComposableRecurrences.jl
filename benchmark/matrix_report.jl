@@ -130,13 +130,20 @@ end
 
 function metadata_section(io, run)
     println(io, "## Runs\n")
-    println(io, "| Tier and target | Label | Revision | Julia | Threads | Rules | Load start → end | Versions |")
+    println(
+        io,
+        "| Tier and target | Label | Revision | Julia | Threads | Rules | " *
+            "Load start → end | Versions |"
+    )
     println(io, "|:--|:--|:--|:--|--:|:--|:--|:--|")
     for (t, m) in sort(collect(run.meta); by = first)
         vs = join(
             [
                 "$k $(m[k])" for k in (
-                        "ComposableRecurrences", "Mooncake", "Enzyme", "ForwardDiff",
+                        "ComposableRecurrences",
+                        "Mooncake",
+                        "Enzyme",
+                        "ForwardDiff",
                     ) if haskey(m, k)
             ], ", "
         )
@@ -179,7 +186,9 @@ function timings_section(io, run, tier)
             _isprimal(t) && return s
             return s * " · " * fmt_ratio(med / best)
         end
-        println(io, "| ", c, " | ", sz, " | ", np, " | ", join(cells, " | "), " |")
+        println(
+            io, "| ", c, " | ", sz, " | ", np, " | ", join(cells, " | "), " |"
+        )
     end
     return println(io)
 end
@@ -196,7 +205,11 @@ function gain_section(io, run, tier)
         for r in run.rows
             r["tier"] == tier && r["arm"] == "rule" && _ok(r) &&
                 r["target"] in norules || continue
-            n = get(ix, (tier, r["case"], r["size"], r["target"], "NoAdjoint"), nothing)
+            n = get(
+                ix,
+                (tier, r["case"], r["size"], r["target"], "NoAdjoint"),
+                nothing
+            )
             n !== nothing && _ok(n) &&
                 push!(gains, _num(n, "median_ns") / _num(r, "median_ns"))
         end
@@ -220,7 +233,9 @@ function gain_section(io, run, tier)
             r = get(ix, (tier, c, sz, t, "rule"), nothing)
             n = get(ix, (tier, c, sz, t, "NoAdjoint"), nothing)
             (r === nothing || n === nothing) && return ""
-            _ok(r) && _ok(n) || return _short(_ok(r) ? n["status"] : r["status"])
+            _ok(r) && _ok(n) || return _short(
+                _ok(r) ? n["status"] : r["status"]
+            )
             g = _num(n, "median_ns") / _num(r, "median_ns")
             flag = _rules(run, t) && g < RULE_BAR ? " ⚠" : ""
             return fmt_ratio(g) * flag
@@ -236,7 +251,9 @@ function baselines_section(io, run, tier)
     ix = index(run)
     extra = unique(
         (r["case"], r["arm"]) for r in run.rows
-            if r["tier"] == tier && !(get(r, "arm", "") in ("", "rule", "NoAdjoint"))
+            if r["tier"] == tier && !(
+                get(r, "arm", "") in ("", "rule", "NoAdjoint")
+            )
     )
     isempty(extra) && return
     println(io, "## Against code without the package, tier `", tier, "`\n")
@@ -245,7 +262,9 @@ function baselines_section(io, run, tier)
         "Every arm computes the same loss.\n"
     )
     for c in unique(first.(extra))
-        armnames = vcat(["rule", "NoAdjoint"], [a for (k, a) in extra if k == c])
+        armnames = vcat(
+            ["rule", "NoAdjoint"], [a for (k, a) in extra if k == c]
+        )
         println(io, "| Case | Size | Target | ", join(armnames, " | "), " |")
         println(io, "|:--|:--|:--|", repeat("--:|", length(armnames)))
         for (cc, sz, _) in cases_in(run, tier)
@@ -261,7 +280,18 @@ function baselines_section(io, run, tier)
                     return fmt_time(med) * " · " *
                         fmt_ratio(med / _num(ref, "median_ns"))
                 end
-                println(io, "| ", c, " | ", sz, " | ", t, " | ", join(cells, " | "), " |")
+                println(
+                    io,
+                    "| ",
+                    c,
+                    " | ",
+                    sz,
+                    " | ",
+                    t,
+                    " | ",
+                    join(cells, " | "),
+                    " |"
+                )
             end
         end
         println(io)
@@ -300,7 +330,9 @@ function executor_section(io, run, tier)
             r = get(ix, (tier, c, sz, t, "rule"), nothing)
             b = get(ix, (tier, c, sz, _base(t), "rule"), nothing)
             (r === nothing || b === nothing) && return ""
-            _ok(r) && _ok(b) || return _short(_ok(r) ? b["status"] : r["status"])
+            _ok(r) && _ok(b) || return _short(
+                _ok(r) ? b["status"] : r["status"]
+            )
             return fmt_ratio(_num(b, "median_ns") / _num(r, "median_ns"))
         end
         all(isempty, cells) && continue
@@ -380,7 +412,11 @@ function opportunities_section(io, run)
     for r in run.rows
         _ok(r) && r["target"] == "Mooncake reverse" && r["arm"] == "rule" ||
             continue
-        e = get(ix, (r["tier"], r["case"], r["size"], "Enzyme reverse", r["arm"]), nothing)
+        e = get(
+            ix,
+            (r["tier"], r["case"], r["size"], "Enzyme reverse", r["arm"]),
+            nothing
+        )
         (e === nothing || !_ok(e)) && continue
         x = _num(e, "median_ns") / _num(r, "median_ns")
         (x > 2 || x < 0.5) && push!(
@@ -423,7 +459,10 @@ function regressions_section(io, run, prev)
         p === nothing && continue
         label = join(_key(r)[2:end], " ")
         if _ok(r) != _ok(p)
-            push!(status, "| $label | $(_short(p["status"])) | $(_short(r["status"])) |")
+            push!(
+                status,
+                "| $label | $(_short(p["status"])) | $(_short(r["status"])) |"
+            )
             continue
         end
         _ok(r) || continue
@@ -439,7 +478,9 @@ function regressions_section(io, run, prev)
         end
     end
     println(io)
-    head = "| Cell | Before | After | Median ratio | Min ratio | Allocations |\n" *
+    head = (
+        "| Cell | Before | After | Median ratio | Min ratio | Allocations |\n"
+    ) *
         "|:--|--:|--:|--:|--:|--:|"
     for (title, lines) in (("Slower", worse), ("Faster", better))
         println(
@@ -468,15 +509,27 @@ function pending_section(io, run)
     isempty(ps) && return
     println(io, "## Pending\n")
     for r in ps
-        what = isempty(r["case"]) ? "target " * r["target"] : "case " * r["case"]
-        println(io, "- ", what, ": waits on ", replace(r["status"], "pending: " => ""))
+        what = isempty(r["case"]) ? "target " * r["target"] : "case " * r[
+                "case",
+            ]
+        println(
+            io,
+            "- ",
+            what,
+            ": waits on ",
+            replace(r["status"], "pending: " => "")
+        )
     end
     return println(io)
 end
 
 function details_section(io, run)
     println(io, "<details><summary>Every cell</summary>\n")
-    println(io, "| Tier | Case | Size | Target | Arm | Status | Min | Median | Allocs | Memory | First call (s) | Rel. error | Checked against |")
+    println(
+        io,
+        "| Tier | Case | Size | Target | Arm | Status | Min | Median | " *
+            "Allocs | Memory | First call (s) | Rel. error | Checked against |"
+    )
     println(io, "|:--|:--|:--|:--|:--|:--|--:|--:|--:|--:|--:|--:|:--|")
     for r in run.rows
         isempty(get(r, "case", "")) && continue
@@ -699,7 +752,9 @@ function docs_csv(run)
         for sz in sizes, target in vcat(["primal"], GRADIENT_ORDER)
             ref = nothing
             for ((c, arm), name) in methods
-                name == refname && (ref = get(ix, ("docs", c, sz, target, arm), nothing))
+                name == refname && (
+                    ref = get(ix, ("docs", c, sz, target, arm), nothing)
+                )
             end
             (ref === nothing || !_ok(ref)) && continue
             for ((c, arm), name) in methods
@@ -717,9 +772,13 @@ function docs_csv(run)
                             num("median_ns"),
                             num("min_ns"), ok ? r["allocs"] : "",
                             ok ? @sprintf(
-                                    "%.3f", _num(r, "median_ns") / _num(ref, "median_ns")
+                                    "%.3f", _num(r, "median_ns") / _num(
+                                        ref, "median_ns"
+                                    )
                                 ) : "",
-                            r["relerr"], r["check"], first(get(m, "rev", ""), 8),
+                            r["relerr"], r["check"], first(
+                                get(m, "rev", ""), 8
+                            ),
                             get(m, "rules", ""), c, get(m, "julia", ""),
                             replace(get(m, "cpu", ""), ',' => ' '),
                         ], ','
@@ -761,7 +820,9 @@ function extension_csv(run)
     println(io, join(EXTENSION_COLUMNS, ','))
     ix = index(run)
     sizes = unique(r["size"] for r in run.rows if r["tier"] == "extension")
-    for (model, routes) in EXTENSION_MODELS, target in ["primal"; GRADIENT_ORDER]
+    for (model, routes) in EXTENSION_MODELS, target in [
+                "primal"; GRADIENT_ORDER
+            ]
         m = get(run.meta, "extension " * target, nothing)
         m === nothing && continue
         for sz in sizes, ((case, arm), route) in routes

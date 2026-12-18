@@ -22,7 +22,9 @@ end
             CR.Redistribute(K, θ[1]),
             CR.Depletion(
                 PerStratum(θ[2:4]), CR.Hazard(θ[5]);
-                pools = (S = PerStratum(max.(θ[2:4] .- vec(sum(h; dims = 2)), 0)),)
+                pools = (
+                    S = PerStratum(max.(θ[2:4] .- vec(sum(h; dims = 2)), 0)),
+                )
             ),
             CR.Transform(+, θ[6]),
             CR.Transform(clamp, 0.0, θ[7]),
@@ -69,9 +71,13 @@ end
     @test ca(R) == cb(R)
     # And for modifier parameters.
     for build in (
-            b -> CR.Transform(+, b), b -> CR.Depletion(b), b -> CR.Transform(clamp, 0.0, b),
+            b -> CR.Transform(+, b), b -> CR.Depletion(b), b -> CR.Transform(
+                clamp, 0.0, b
+            ),
         )
-        ma, mb = build(TimeVarying(PerStratum(B))), build(PerStratum(TimeVarying(B)))
+        ma, mb = build(TimeVarying(PerStratum(B))), build(
+                PerStratum(TimeVarying(B))
+            )
         @test typeof(ma) === typeof(mb)
         g = [0.3, 0.2, 0.1]
         @test Recurrence(g; modifiers = (ma,))(R; history = h) ==
@@ -92,7 +98,9 @@ end
                 PerStratum([100.0, 50.0]), CR.Hazard(1.5);
                 pools = (S = PerStratum([97.0, 46.0]),)
             ),
-            CR.Transform(+, 0.5), CR.Transform(clamp, 0.0, 5.0), CR.Redistribute(K, 0.1),
+            CR.Transform(
+                +, 0.5
+            ), CR.Transform(clamp, 0.0, 5.0), CR.Redistribute(K, 0.1),
         )
         r = Recurrence([0.5, 0.5]; modifiers = (m,))
         @test (@inferred r(fill(1.1, 2, 6); history = ones(2, 2))) isa
@@ -174,7 +182,9 @@ end
     )
     # A resumed call checks the same rows.
     good = Recurrence([0.4, 0.3]; modifiers = (Mix(PerStratum(ones(3))),))
-    (; state) = good(fill(1.2, 3, 4); history = ones(3, 2), record = CR.Resume())
+    (; state) = good(
+        fill(1.2, 3, 4); history = ones(3, 2), record = CR.Resume()
+    )
     short = Recurrence([0.4, 0.3]; modifiers = (Mix(PerStratum(ones(2))),))
     @test_throws DimensionMismatch("a has 2 rows, expected 3") short(
         fill(1.2, 3, 8); state

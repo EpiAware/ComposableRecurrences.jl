@@ -10,7 +10,9 @@
     # a primitive M the growth per generation tends to ρ(M), the
     # reproduction number of the multi-type process.
     M = [1.2 0.4 0.1; 0.3 0.6 0.2; 0.1 0.2 0.5]
-    y = Recurrence([1.0]; coupling = M)(1.0; history = [1.0; 0.0; 0.0;;], stop = 60)
+    y = Recurrence([1.0]; coupling = M)(
+        1.0; history = [1.0; 0.0; 0.0;;], stop = 60
+    )
     ρ = maximum(abs, eigvals(M))
     @test norm(y[:, end]) / norm(y[:, end - 1]) ≈ ρ rtol = 1.0e-10
     @test y[:, end] / sum(y[:, end]) ≈
@@ -77,7 +79,9 @@ end
         A[2, j, :] = q .* k
     end
     K = R * dropdims(sum(A; dims = 3); dims = 3)
-    @test vec(total(Recurrence(Pairwise(A)), x0)) ≈ (I - K) \ (K * x0) rtol = 1.0e-8
+    @test vec(
+        total(Recurrence(Pairwise(A)), x0)
+    ) ≈ (I - K) \ (K * x0) rtol = 1.0e-8
 end
 
 @testitem "Use case: population measures as a gain" tags = [:usecase] begin
@@ -108,7 +112,11 @@ end
     # probability its gain. The chain equals one Convolution of the
     # convolved delays, with gain h f.
     conv(a, b) = [
-        sum(a[i + 1] * b[n - i + 1] for i in max(0, n - length(b) + 1):min(n, length(a) - 1))
+        sum(
+            a[i + 1] * b[n - i + 1] for i in max(0, n - length(b) + 1):min(
+                    n, length(a) - 1
+                )
+        )
             for n in 0:(length(a) + length(b) - 2)
     ]
     d_onset = [0.0, 0.2, 0.5, 0.3]
@@ -120,7 +128,9 @@ end
     admissions = Convolution(d_admit)(onsets; gain = h)
     deaths = Convolution(d_death)(admissions; gain = f)
     @test deaths ≈
-        Convolution(conv(conv(d_onset, d_admit), d_death))(infections; gain = h * f)
+        Convolution(conv(conv(d_onset, d_admit), d_death))(
+        infections; gain = h * f
+    )
     # Every infection's delays fall inside the window, so totals scale by
     # the probabilities.
     @test sum(onsets) ≈ sum(infections)

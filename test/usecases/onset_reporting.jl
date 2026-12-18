@@ -16,7 +16,9 @@
     unpack(θ) = (θ[1:D], θ[(D + 1):end])
     θ0 = vcat(logit_h0, γ)
     ∇ref = ReferenceAD.gradient(
-        θ -> sum(W .* B.onset_report_cdf_table(unpack(θ)..., grid_start, u_lo, u_hi)),
+        θ -> sum(
+            W .* B.onset_report_cdf_table(unpack(θ)..., grid_start, u_lo, u_hi)
+        ),
         θ0
     )
 
@@ -29,11 +31,15 @@
         ]
     end
     function cdf_table(logit_h0, γ)
-        survival = Recurrence([1.0])(1 .- hazards(logit_h0, γ); history = ones(nu, 1))
+        survival = Recurrence([1.0])(
+            1 .- hazards(logit_h0, γ); history = ones(nu, 1)
+        )
         return 1 .- permutedims(survival)
     end
     @test cdf_table(logit_h0, γ) ≈ ref
-    @test ReferenceAD.gradient(θ -> sum(W .* cdf_table(unpack(θ)...)), θ0) ≈ ∇ref
+    @test ReferenceAD.gradient(
+        θ -> sum(W .* cdf_table(unpack(θ)...)), θ0
+    ) ≈ ∇ref
 
     # anchor(u) = Σ_d g(u, d) a[min(u + d, na)] reads forward from u, so it is
     # the transpose of a convolution with onset date u's pmf in column u of
@@ -58,5 +64,7 @@
         return c'(a; tail = fill(a[end], D - 1), start = u_lo, stop = u_hi)
     end
     @test anchor(logit_h0, γ, a) ≈ refa
-    @test ReferenceAD.gradient(θ -> sum(wa .* anchor(unpacka(θ)...)), θa) ≈ ∇refa
+    @test ReferenceAD.gradient(
+        θ -> sum(wa .* anchor(unpacka(θ)...)), θa
+    ) ≈ ∇refa
 end

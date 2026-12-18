@@ -14,14 +14,18 @@
         at(t) = vs[segment(starts, t)]
         v = first(vs)
         v isa Real && return [at(t) for t in 1:T]
-        v isa PerStratum && return PerStratum(dense(starts .=> map(x -> x.x, vs), T))
+        v isa PerStratum && return PerStratum(
+            dense(starts .=> map(x -> x.x, vs), T)
+        )
         if v isa AbstractVector
             n = maximum(length, vs)
             return reduce(hcat, [pad(at(t), n) for t in 1:T])
         end
         return cat([at(t) for t in 1:T]...; dims = ndims(v) + 1)
     end
-    both(ps, T, I = CR.Secondary()) = (TimeVarying(ps, I), TimeVarying(dense(ps, T), I))
+    both(ps, T, I = CR.Secondary()) = (
+        TimeVarying(ps, I), TimeVarying(dense(ps, T), I),
+    )
 
     const T = 24
     const G = [[0.5, 0.3, 0.2], [0.2, 0.6, 0.1, 0.05], [0.1, 0.1, 0.4]]
@@ -61,13 +65,19 @@ end
     @test_throws ArgumentError TimeVarying([1 => 1.0, 4 => 2.0, 3 => 3.0])
     @test_throws ArgumentError TimeVarying([1.0 => 1.0])
     @test_throws ArgumentError TimeVarying(Pair{Int, Float64}[])
-    @test_throws DimensionMismatch TimeVarying([1 => ones(2, 2), 3 => ones(3, 3)])
+    @test_throws DimensionMismatch TimeVarying(
+        [1 => ones(2, 2), 3 => ones(3, 3)]
+    )
     @test_throws ArgumentError TimeVarying([1 => 1.0, 3 => [1.0]])
     # The slots check their shapes and indexing as for a dense array.
     @test_throws ArgumentError Recurrence(TimeVarying([1 => 0.5, 3 => 0.2]))
-    @test_throws ArgumentError Recurrence(TimeVarying([1 => Pairwise(ones(2, 2, 2))]))
+    @test_throws ArgumentError Recurrence(
+        TimeVarying([1 => Pairwise(ones(2, 2, 2))])
+    )
     @test_throws ArgumentError Recurrence([0.5]; coupling = TimeVarying(KS))
-    @test_throws ArgumentError CR.Transform(+, TimeVarying([1 => 1.0, 3 => 2.0], Primary()))
+    @test_throws ArgumentError CR.Transform(
+        +, TimeVarying([1 => 1.0, 3 => 2.0], Primary())
+    )
     @test_throws DimensionMismatch Recurrence(TimeVarying(GS))(
         ones(3, 4); history = ones(3, 3)
     )
@@ -86,7 +96,9 @@ end
     @test a.x.x == [0.5 0.2; 0.5 0.8]
     @test TimeVarying(Pair{Int, Any}[1 => 1, 4 => 2.5]).x.x == [1.0, 2.5]
     # `Pairwise` of change points is refused, as are Pairwise values above.
-    @test_throws ArgumentError Pairwise(TimeVarying([1 => [1.0, 2.0], 3 => [3.0, 4.0]]))
+    @test_throws ArgumentError Pairwise(
+        TimeVarying([1 => [1.0, 2.0], 3 => [3.0, 4.0]])
+    )
     # `TimeVarying` takes neither another `TimeVarying` nor a value with no
     # time axis.
     @test_throws "cannot wrap another TimeVarying" TimeVarying(
@@ -100,20 +112,26 @@ end
     using Base.ScopedValues: with
     CR = ComposableRecurrences
     (; KS, GS, X, T, both) = PiecewiseChecks
-    for I in (CR.Secondary(), CR.Primary()), ps in (KS, GS), start in (1, 6, 9, 15)
+    for I in (CR.Secondary(), CR.Primary()), ps in (KS, GS), start in (
+                1, 6, 9, 15,
+            )
         p, d = both(ps, T, I)
         h = I isa CR.Primary ? nothing : X[:, 1:3]
         for stop in (start - 1, start + 2, T)
             @test Convolution(p)(X; history = h, start, stop) ≈
                 Convolution(d)(X; history = h, start, stop)
         end
-        ps === KS && @test Convolution(p)(X[1, :]; start) ≈ Convolution(d)(X[1, :]; start)
+        ps === KS && @test Convolution(p)(X[1, :]; start) ≈ Convolution(d)(
+            X[1, :]; start
+        )
         @test Convolution(p)(X; history = h, gain = 0.5, add = 1.0) ≈
             Convolution(d)(X; history = h, gain = 0.5, add = 1.0)
         @test CR.contributions(Convolution(p), X; history = h, start) ≈
             CR.contributions(Convolution(d), X; history = h, start)
         with(CR.EXECUTOR => CR.Threaded(; min_work = 0, ntasks = 2)) do
-            @test Convolution(p)(X; history = h) ≈ Convolution(d)(X; history = h)
+            @test Convolution(p)(X; history = h) ≈ Convolution(d)(
+                X; history = h
+            )
         end
     end
     # Dual numbers take the same loops.
@@ -147,7 +165,9 @@ end
         rp, rd = Recurrence(p; coupling = K), Recurrence(d; coupling = K)
         y1, st = rp(R; seed..., stop = 8, record = CR.Resume())
         @test hcat(y1, rp(R; state = st)) ≈ rd(R; seed...)
-        ps === KS && @test Recurrence(p)(R[1, :]; history = H[1, :], start = 5) ≈
+        ps === KS && @test Recurrence(
+            p
+        )(R[1, :]; history = H[1, :], start = 5) ≈
             Recurrence(d)(R[1, :]; history = H[1, :], start = 5)
     end
     p, d = both(GS, T)
@@ -163,7 +183,9 @@ end
     # The last value holds past the dense array's end.
     long = vcat(R[1, :], R[1, :])
     d2 = TimeVarying(PiecewiseChecks.dense(KS, 2T))
-    @test Recurrence(p)(long; history = H[1, :]) ≈ Recurrence(d2)(long; history = H[1, :])
+    @test Recurrence(p)(long; history = H[1, :]) ≈ Recurrence(d2)(
+        long; history = H[1, :]
+    )
 end
 
 @testitem "Change points: one segment, a change after stop, a change every step" setup = [PiecewiseChecks] begin
@@ -182,15 +204,21 @@ end
         @test Convolution(p)(X; history = h, start = 5, stop = 9) ≈
             Convolution(d)(X; history = h, start = 5, stop = 9)
         start = ix isa CR.Primary ? 5 : 1
-        @test Recurrence(p)(R; history = H, start) ≈ Recurrence(d)(R; history = H, start)
+        @test Recurrence(p)(R; history = H, start) ≈ Recurrence(d)(
+            R; history = H, start
+        )
     end
     # One segment is the fixed kernel.
     p = TimeVarying([1 => G[2]])
-    @test Convolution(p)(X; history = X[:, 1:3]) ≈ Convolution(G[2])(X; history = X[:, 1:3])
+    @test Convolution(p)(X; history = X[:, 1:3]) ≈ Convolution(G[2])(
+        X; history = X[:, 1:3]
+    )
     @test Recurrence(p)(R; history = H) ≈ Recurrence(G[2])(R; history = H)
     p = TimeVarying([1 => G[2]], CR.Primary())
     @test Convolution(p)(X) ≈ Convolution(G[2])(X)
-    @test Recurrence(p)(R; history = H, start = 5) ≈ Recurrence(G[2])(R; history = H, start = 5)
+    @test Recurrence(p)(R; history = H, start = 5) ≈ Recurrence(G[2])(
+        R; history = H, start = 5
+    )
 end
 
 @testitem "Change points: couplings and parameters equal the dense form" setup = [PiecewiseChecks] begin
@@ -208,7 +236,10 @@ end
     for (mp, md) in (
             ((Transform(+, ap),), (Transform(+, ad),)),
             ((Transform(+, bp),), (Transform(+, bd),)),
-            ((Depletion(np; pools = (S = 50.0,)),), (Depletion(nd; pools = (S = 50.0,)),)),
+            (
+                (Depletion(np; pools = (S = 50.0,)),),
+                (Depletion(nd; pools = (S = 50.0,)),),
+            ),
             ((Transform(*, bp),), (Transform(*, bd),)),
             ((Transform(clamp, ap, 2.0),), (Transform(clamp, ad, 2.0),)),
         )
@@ -219,7 +250,9 @@ end
     ints = [1 => PerStratum([60, 70]), 12 => PerStratum([80, 90])]
     floats = [1 => PerStratum([60.0, 70.0]), 12 => PerStratum([80.0, 90.0])]
     ni, nf = TimeVarying(ints), TimeVarying(PiecewiseChecks.dense(floats, T))
-    run(N) = Recurrence(g; modifiers = (Depletion(N; pools = (S = 50.0,)),))(R; history = H)
+    run(N) = Recurrence(g; modifiers = (Depletion(N; pools = (S = 50.0,)),))(
+        R; history = H
+    )
     @test run(ni) ≈ run(nf)
     @test CR.param(ap, 1, 8) == 0.3 && CR.param(ap, 1, 9) == -0.1
     @test CR.param(bp, 2, 30) == 0.0
@@ -255,15 +288,25 @@ end
         seed = ix isa CR.Primary ? 5 : start
         r = Recurrence(TimeVarying(ps, ix); coupling = ps === GS ? I : K)
         @test pullback_matches(r, recargs(R, nothing, H; start = seed)...)
-        @test constant_kernel_matches(r, recargs(R, nothing, H; start = seed)...)
+        @test constant_kernel_matches(
+            r, recargs(R, nothing, H; start = seed)...
+        )
     end
     g = [0.5, 0.3, 0.2]
     C = TimeVarying([1 => [0.9 0.1; 0.2 0.8], 8 => [0.6 0.0; 0.1 0.5]])
-    @test pullback_matches(Recurrence(g; coupling = C), recargs(R, nothing, H)...)
+    @test pullback_matches(
+        Recurrence(g; coupling = C), recargs(R, nothing, H)...
+    )
     a = TimeVarying([1 => 0.3, 9 => -0.1])
     b = TimeVarying([1 => PerStratum([0.1, 0.2]), 5 => PerStratum([0.3, 0.0])])
-    mods = (CR.Transform(+, a), CR.Transform(+, b), CR.Transform(*, Derived(exp, a)))
-    @test pullback_matches(Recurrence(g; modifiers = mods), recargs(R, nothing, H)...)
+    mods = (
+        CR.Transform(+, a), CR.Transform(+, b), CR.Transform(
+            *, Derived(exp, a)
+        ),
+    )
+    @test pullback_matches(
+        Recurrence(g; modifiers = mods), recargs(R, nothing, H)...
+    )
     # The lag contributions, and a route that reads its kernel step by step.
     for ix in (CR.Secondary(), CR.Primary()), ps in (KS, GS)
         (ix isa CR.Primary) == (ps === GS) || continue
@@ -279,7 +322,9 @@ end
     end
     ex = CR.Threaded(; min_work = 0, ntasks = 2)
     with(CR.EXECUTOR => ex) do
-        @test pullback_matches(Recurrence(TimeVarying(KS)), recargs(R, nothing, H)...)
+        @test pullback_matches(
+            Recurrence(TimeVarying(KS)), recargs(R, nothing, H)...
+        )
         c = Convolution(TimeVarying(GS))
         @test pullback_matches(c, X, true, nothing, X[:, 1:2], 1, nothing)
     end
@@ -292,13 +337,17 @@ end
     # step, and in reverse its cotangent, across each change point of its
     # kernel; a gain, an add input and a late start shift what it carries.
     GS1 = [t => PerStratum(g.x[1:1, :]) for (t, g) in GS]
-    for ix in (CR.Secondary(), CR.Primary()), ps in (KS, GS1), start in (1, 5, 8)
+    for ix in (CR.Secondary(), CR.Primary()), ps in (KS, GS1), start in (
+                1, 5, 8,
+            )
         r = Recurrence(TimeVarying(ps, ix))
         one_row = ps === KS
         h = one_row ? H[1, :] : H[1:1, :]
         gain = one_row ? R[1, :] : R[1:1, :]
         seed = ix isa CR.Primary ? max(start, 5) : start
-        @test pullback_matches(r, recargs(gain, 0.1 .* gain, h; start = seed)...)
+        @test pullback_matches(
+            r, recargs(gain, 0.1 .* gain, h; start = seed)...
+        )
         @test pullback_matches(r, recargs(gain, nothing, h; start = seed)...)
     end
     # Fixed kernels, from a late start, and with no history at all.
@@ -313,7 +362,9 @@ end
         @test pullback_matches(r, recargs(gain, 0.1 .* gain, empty)...)
     end
     # A kernel with no lags reads no last value.
-    @test pullback_matches(Recurrence(Float64[]), recargs(R[1, :], R[1, :], zeros(0))...)
+    @test pullback_matches(
+        Recurrence(Float64[]), recargs(R[1, :], R[1, :], zeros(0))...
+    )
 end
 
 @testitem "Change points: in-order reverse sums equal the @simd ones" begin
@@ -333,4 +384,21 @@ end
     CR._tail_back!(w̄2, X̄2, big.(w), big.(H), 0.4, 1, 8, 1, 3)
     @test w̄2 ≈ w̄
     @test X̄2 ≈ X̄
+end
+
+@testitem "Piecewise: a kernel read oldest first is rebuilt from its parts" begin
+    using ComposableRecurrences
+    using ConstructionBase: constructorof
+    CR = ComposableRecurrences
+    g = CR._oldest_first(TimeVarying([1 => [0.2, 0.3], 5 => [0.3, 0.2]]))
+    h = constructorof(typeof(g))(g.ks, g.starts)
+    @test h isa typeof(g)
+    @test h.cols == g.cols
+end
+
+@testitem "Recurrence: an empty history takes the layout of the input and a fixed number of strata" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    @test size(CR._fixed_history(ones(3), Val(2))) == (2, 0)
+    @test size(CR._fixed_history(ones(3), nothing)) == (0,)
 end
