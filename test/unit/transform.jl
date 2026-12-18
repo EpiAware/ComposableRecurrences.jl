@@ -648,3 +648,47 @@ end
     )
     @test c.v && c.s && c.θ
 end
+
+@testitem "Transform(max/min/clamp) preserves NaN and ForwardDiff gradients" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    _relu(v) = max(v, zero(v))
+    h = ones(4, 1)
+    add = [-1.0 2.0 -0.5; 0.5 -3.0 1.5; NaN 1.0 -2.0; 2.0 NaN 0.0]
+    r_max = Recurrence([1.0]; modifiers = (CR.Transform(max, 0.0),))
+    r_relu = Recurrence([1.0]; modifiers = (CR.Transform(_relu),))
+    @test isequal(r_max(; history = h, add), r_relu(; history = h, add))
+    @test isequal(
+        CR._step(CR.Transform(max, NaN), 1.0, nothing, 1, 1),
+        (NaN, nothing)
+    )
+    @test isequal(
+        CR._step(CR.Transform(min, NaN), 1.0, nothing, 1, 1),
+        (NaN, nothing)
+    )
+    @test isequal(
+        CR._step(CR.Transform(clamp, 0.0, 2.0), NaN, nothing, 1, 1),
+        (NaN, nothing)
+    )
+    @test CR._step(CR.Transform(max, 0), -1.0f0, nothing, 1, 1) ===
+        (0.0f0, nothing)
+    add_fin = [0.2 -0.5 1.5; -1.0 0.8 -0.2]
+    h_fin = ones(2, 1)
+    g1 = ForwardDiff.gradient(
+        θ -> sum(
+            Recurrence([1.0]; modifiers = (CR.Transform(max, θ[1]),))(;
+                history = h_fin, add = add_fin
+            )
+        ),
+        [0.0]
+    )
+    g2 = ForwardDiff.gradient(
+        θ -> sum(
+            Recurrence([1.0]; modifiers = (CR.Transform(v -> max(v, θ[1])),))(;
+                history = h_fin, add = add_fin
+            )
+        ),
+        [0.0]
+    )
+    @test g1 ≈ g2
+end
