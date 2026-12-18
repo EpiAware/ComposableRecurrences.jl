@@ -309,6 +309,7 @@ const TUTORIALS = Pair{String, Any}[
 # How-to guides: task pages and the FAQ, under `docs/src/how-to/`.
 const HOW_TO_GUIDES = Pair{String, Any}[
     "FAQ" => "faq.md",
+    "Avoiding common performance pitfalls" => "performance-pitfalls.md",
 ]
 
 # Explanation: concept pages, under `docs/src/explanation/`.
