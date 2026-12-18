@@ -98,7 +98,9 @@ _sink_traces(rec::Tuple) = map(R -> R.out, rec)
 # A trace sink keeps no records.
 _record!(::Union{_TraceSink, _NoTrace}, v, s, t, k) = nothing
 @inline _trace_step!(::_NoTrace, m, v, s, v′, s′, τ, t, k) = nothing
-_stage_rec!(::_NoTrace, m, v, s, τ, t) = _stage!(m, v, s, τ)
+_stage_rec!(::_NoTrace, m, v, s, τ, t, coupling = nothing) = _stage!(
+    m, v, s, τ, coupling
+)
 # Stratum `k`'s trace of a pointwise modifier at step `t`, into its rows of
 # the step's column.
 @inline function _trace_step!(R::_TraceSink, m, v, s, v′, s′, τ, t, k)
@@ -294,7 +296,8 @@ end
 # cotangent, as a state trace does, and its buffers stay zero for
 # `_trace_in!`.
 function _trace_out!(
-        R::_TracedRecord, m::_TracedImports, m̄, v̄, s̄, v, s, τ, t, rest, y
+        R::_TracedRecord, m::_TracedImports, m̄, v̄, s̄, v, s, τ, t, rest, y,
+        coupling = nothing
     )
     R.live || return nothing
     n, col = length(s̄), view(R.T̄, :, t)
@@ -305,7 +308,8 @@ function _trace_out!(
         return nothing
     end
     _trace_back!(
-        R, m, m̄, v̄, s̄, col, v, s, nothing, nothing, τ, _column(R.A, t)
+        R, m, m̄, v̄, s̄, col, v, s, nothing, nothing, τ, _column(R.A, t),
+        coupling
     )
     return nothing
 end
