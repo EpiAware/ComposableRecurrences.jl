@@ -502,6 +502,9 @@ end
 # the kernel with a contiguous, oldest-first window.
 _oldest_first(g::AbstractVector) = _reverse_dim(g, 1)
 _oldest_first(g::PerStratum) = PerStratum(_reverse_dim(g.x, 2))
+function _oldest_first(g::Gather{<:PerStratum})
+    return Gather(PerStratum(_reverse_dim(g.p.x, 2)), g.rows)
+end
 function _oldest_first(g::Pairwise)
     return _OldestFirstPairwise(_reverse_dim(permutedims(g.x, (3, 2, 1)), 1))
 end
@@ -571,6 +574,9 @@ Base.@propagate_inbounds _add_at!(x̄, v, i) = (x̄[i] += v; nothing)
 # A native loop: at these lengths a BLAS call costs more than the arithmetic.
 _kdot(g::AbstractVector, H, t, τ, L, a) = _window_sum(g, H, t, L, a)
 _kdot(g::PerStratum, H, t, τ, L, a) = _window_sum(view(g.x, a, :), H, t, L, a)
+function _kdot(g::Gather{<:PerStratum}, H, t, τ, L, a)
+    return @inbounds _window_sum(view(g.p.x, g.rows[a], :), H, t, L, a)
+end
 # A run of independent strata with no modifiers. One stratum carries its last
 # value in a register; more interleave. Other number types keep one
 # out-of-line loop, where the split gains nothing and costs `Enzyme` more.
@@ -579,13 +585,17 @@ struct _Chained{G}
 end
 _chain(g, ms, ::Type) = g
 function _chain(
-        g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:_IEEEFloat}
+        g::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, ::Tuple{},
+        ::Type{<:_IEEEFloat}
     )
     return _Chained(g)
 end
 # Stratum `k`'s weights, oldest lag first.
 _stratum_weights(g::AbstractVector, k) = g
 _stratum_weights(g::PerStratum, k) = view(g.x, k, :)
+function _stratum_weights(g::Gather{<:PerStratum}, k)
+    return @inbounds view(g.p.x, g.rows[k], :)
+end
 # Both sums start from `+0.0`, so they agree on signed zeros with the
 # general step.
 @inline function _kdot(c::_Chained, H, t, τ, L, a)
@@ -1955,9 +1965,9 @@ end
 # Only a buffer in host memory, as it is read without bounds checks, and a
 # fixed or per-stratum kernel.
 _carries(g, H) = false
-_carries(::Union{AbstractVector, PerStratum}, ::Array) = true
+_carries(::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, ::Array) = true
 function _carries(
-        ::Union{AbstractVector, PerStratum},
+        ::Union{AbstractVector, PerStratum, Gather{<:PerStratum}},
         ::Transpose{<:_IEEEFloat, <:Matrix}
     )
     return true

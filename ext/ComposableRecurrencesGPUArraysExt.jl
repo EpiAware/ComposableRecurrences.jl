@@ -128,7 +128,8 @@ end
 # A fixed kernel's pullback over every stratum on device arrays, as a
 # route's kernel runs it; the host loop cannot index them.
 function CR._kernel_back!(
-        kbuf, ḡ, g::_FixedKernel, p̄::AnyGPUArray, H, H̄, t, τ, L
+        kbuf, ḡ, g::Union{_FixedKernel, CR.Gather{<:CR.PerStratum}},
+        p̄::AnyGPUArray, H, H̄, t, τ, L
     )
     return CR._device_kernel_back!(
         kbuf, ḡ, g, p̄, H, H̄, t, τ, L

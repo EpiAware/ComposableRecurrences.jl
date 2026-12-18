@@ -163,7 +163,7 @@ function _reverse!(ex, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, s
         )
     end
     _reduce!(accs)
-    _kernel_finish!(ḡ, kbuf)
+    _kernel_finish!(ḡ, kbuf, kernel)
     # An `Init` that reads the outputs adds into the history rows of `H̄`,
     # so the history is scattered after it.
     if s0 === nothing
@@ -1080,6 +1080,10 @@ end
 function _kernel_buffer(ḡ, kernel::PerStratum, H, S, L)
     return cotangent(ḡ, :x) === nothing ? nothing : _zeros(H, eltype(H), S, L)
 end
+function _kernel_buffer(ḡ, kernel::Gather{<:PerStratum}, H, S, L)
+    x̄ = cotangent(cotangent(ḡ, :p), :x)
+    return x̄ === nothing ? nothing : _zeros(H, eltype(H), S, L)
+end
 function _kernel_buffer(ḡ, kernel::_OldestFirstPairwise, H, S, L)
     return cotangent(ḡ, :x) === nothing ? nothing : _zeros(
             H, eltype(H), L, S, S
@@ -1097,6 +1101,13 @@ end
 @inline function _kernel_back_at!(kbuf, ḡ, g::PerStratum, a, H, H̄, t, τ, L, k)
     kb = kbuf === nothing ? nothing : view(kbuf, k, :)
     _window_back!(kb, view(g.x, k, :), a, H, H̄, t, L, k)
+    return nothing
+end
+@inline function _kernel_back_at!(
+        kbuf, ḡ, g::Gather{<:PerStratum}, a, H, H̄, t, τ, L, k
+    )
+    kb = kbuf === nothing ? nothing : view(kbuf, k, :)
+    _window_back!(kb, @inbounds(view(g.p.x, g.rows[k], :)), a, H, H̄, t, L, k)
     return nothing
 end
 # Every stratum's pullback, as a route's kernel runs it.
@@ -1222,7 +1233,24 @@ Base.@propagate_inbounds function _add_weight!(
 end
 
 # Add the oldest-first buffer into the lag-first kernel cotangent.
+_kernel_finish!(ḡ, kbuf, ::Any) = _kernel_finish!(ḡ, kbuf)
 _kernel_finish!(ḡ, ::Nothing) = nothing
+function _kernel_finish!(
+        ḡ::NamedTuple, kbuf::AbstractMatrix, g::Gather{<:PerStratum}
+    )
+    Ḡ = cotangent(cotangent(ḡ, :p), :x)
+    Ḡ === nothing && return nothing
+    L = size(kbuf, 2)
+    if _on_gpu(kbuf)
+        _add_rows!(Ḡ, view(kbuf, :, L:-1:1), g.rows)
+        return nothing
+    end
+    rows = g.rows
+    for i in 1:L, k in axes(kbuf, 1)
+        @inbounds Ḡ[rows[k], i] += kbuf[k, L + 1 - i]
+    end
+    return nothing
+end
 # Host arrays add in loops, which allocate nothing, whatever their wrapper;
 # device arrays add in one array operation each, which runs where they live.
 function _kernel_finish!(ḡ::AbstractVector, kbuf::AbstractMatrix)
