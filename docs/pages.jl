@@ -62,6 +62,7 @@ pages = [
     ],
     "How-to guides" => [
         "FAQ" => "how-to/faq.md",
+        "Avoiding common performance pitfalls" => "how-to/performance-pitfalls.md",
     ],
     "Explanation" => [
         "API overview" => "explanation/api-overview.md",
