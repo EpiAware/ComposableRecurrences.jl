@@ -3007,7 +3007,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
-    "Growth rate at a very small reproduction number" => (:_rescued,),
+    "Growth rate at a very small reproduction number" => (:_overflows,),
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>
         (:_Reversed,),
@@ -3977,8 +3977,18 @@ function backend_broken_scenarios()
     mixed = "Growth rate and profile of strata that mix"
     why = "a compiled tape does not replay the value-dependent iteration " *
         "of the growth solve"
+    # The sums of a very small reproduction number are scaled where `exp(-ρ l)`
+    # would overflow, a choice read from the value of the rate: a tape
+    # recorded at the zero vector takes the unscaled sums, which at the
+    # scenario's parameters are NaN.
+    small = "Growth rate at a very small reproduction number"
+    scaled = "a compiled tape does not replay the choice of scaling the " *
+        "sums of the growth solve"
     return Dict(
-        "ReverseDiff (compiled)" => Dict(mixed => why, "NoAdjoint " * mixed => why),
+        "ReverseDiff (compiled)" => Dict(
+            mixed => why, "NoAdjoint " * mixed => why,
+            small => scaled, "NoAdjoint " * small => scaled,
+        ),
         "Reactant" => _by_name(REACTANT_BROKEN),
         "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
         "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
