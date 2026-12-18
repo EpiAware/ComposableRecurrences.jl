@@ -2261,8 +2261,17 @@ Return `Σ_r λ_r g_r` for scaled identity couplings `Cs` and vector kernels `gs
 ComposableRecurrences._scratch
 
 ```julia
-_scratch(x, ::Type, L) -> Any
-_scratch(x, ::Type, L, B) -> Any
+_scratch(
+    x,
+    ::Type,
+    L
+) -> ComposableRecurrences._SurvivalScratch{_A, _B, A, V} where {_A, _B, A<:(Array{T, 3} where T), V<:(Vector)}
+_scratch(
+    x,
+    ::Type,
+    L,
+    B
+) -> ComposableRecurrences._SurvivalScratch{_A, _B, A, V} where {_A, _B, A<:(Array{T, 3} where T), V<:(Vector)}
 
 ```
 
@@ -2443,7 +2452,7 @@ Return whether `rate` has one value per stratum, as a `Val`.
 ComposableRecurrences._stratified_type
 
 ```julia
-_stratified_type(_::Type) -> Union{Missing, Bool}
+_stratified_type(_::Type) -> Bool
 
 ```
 

@@ -17,7 +17,7 @@ ComposableRecurrences
 
 |                                `blocks(m)` |                                           scope |                                                                  written as |
 | ------------------------------------------:| -----------------------------------------------:| ---------------------------------------------------------------------------:|
-| `(1, 1)`, the default with a `step` method |                                     one stratum |                                               `step(m, θ, v, s)` on scalars |
+| `(1, 1)`, the default with a `step` method |                                     one stratum |   `step(m, θ, v, s)` on scalars (or 1-tuples when `tuple_blocks(m) = true`) |
 |                                 `(nv, ns)` | one group of `nv` values and `ns` state entries |                                                `step(m, θ, v, s)` on tuples |
 |         `nothing`, the default without one |                           every stratum at once | [the roles](/developer/extending-steps#extending-roles), the advanced route |
 

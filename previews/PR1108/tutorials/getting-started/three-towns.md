@@ -53,7 +53,7 @@ one_town = Recurrence(gi)(fill(1.8, T); history = one_seed)
 end
 ```
 
-![](mubjzgr.png){width=600px height=280px}
+![](oujcthw.png){width=600px height=280px}
 
 Infections grow by about 20% a day.
 
@@ -69,14 +69,16 @@ where $C_t$ is the number of reports on day $t$. The weight of the delay on lag 
 delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
 one_report = delay(one_town; gain = 0.4, history = one_seed)
 
-@chain long([one_town one_report]', ["Infections", "Reports"]; name = :series) begin
+@chain long(
+    [one_town one_report]', ["Infections", "Reports"]; name = :series
+) begin
     data(_) * mapping(:day, :count, color = :series => "") *
         visual(Lines, linewidth = 2)
     draw(_; axis = (xlabel = "Day", ylabel = "Daily count"), figure = small)
 end
 ```
 
-![](errfppa.png){width=600px height=280px}
+![](lnnkcre.png){width=600px height=280px}
 
 While infections grow, the reports of a day are about a quarter of its infections, less than $\rho$, as they are a share of the smaller numbers of earlier days.
 
@@ -101,7 +103,8 @@ towns = ["A", "B", "C"]
 pop = [60_000.0, 25_000.0, 10_000.0]
 dist = [0.0 20.0 45.0; 20.0 0.0 30.0; 45.0 30.0 0.0]
 gravity = [a == b ? 0.0 : pop[b] / dist[a, b]^2 for a in 1:3, b in 1:3]
-K = 0.998 * [a == b for a in 1:3, b in 1:3] + 0.002 * gravity ./ sum(gravity; dims = 2)
+K = 0.998 * [a == b for a in 1:3, b in 1:3] +
+    0.002 * gravity ./ sum(gravity; dims = 2)
 
 seed = [fill(10.0, 1, 6); zeros(2, 6)]
 coupled = Recurrence(gi; coupling = K)(fill(1.8, 3, T); history = seed)
@@ -116,7 +119,7 @@ coupled = Recurrence(gi; coupling = K)(fill(1.8, 3, T); history = seed)
 end
 ```
 
-![](wvnziac.png){width=600px height=280px}
+![](zrtnsqw.png){width=600px height=280px}
 
 Towns B and C start from the infections that town A passes on, and then grow at about the rate of town A.
 
@@ -131,7 +134,8 @@ S_t = S_{t-1} \, e^{-\lambda_t},$$
 where $v_t$ is the number of new infections before depletion and $\lambda_t$ the hazard.
 
 ```julia
-one_depleted = Recurrence(gi; modifiers = (Depletion(pop[1]),))(fill(1.8, T); history = one_seed)
+depleting = Recurrence(gi; modifiers = (Depletion(pop[1]),))
+one_depleted = depleting(fill(1.8, T); history = one_seed)
 
 @chain DataFrame(day = 1:T, count = one_depleted) begin
     data(_) * mapping(:day, :count) * visual(Lines, linewidth = 2)
@@ -139,7 +143,7 @@ one_depleted = Recurrence(gi; modifiers = (Depletion(pop[1]),))(fill(1.8, T); hi
 end
 ```
 
-![](njydlhy.png){width=600px height=280px}
+![](ndfwrxn.png){width=600px height=280px}
 
 Infections peak on day 36, and 73% of the town is infected by day 75.
 
@@ -153,7 +157,10 @@ $$R_t = 1.8 - \min\Big(\max\Big(\frac{t - 50}{6}, 0\Big), 1\Big).$$
 intervention = [1.8 - clamp((t - 50) / 6, 0, 1) for t in 1:T]
 one_intervened = Recurrence(gi)(intervention; history = one_seed)
 
-@chain long([one_town one_intervened]', ["No intervention", "Intervention"]; name = :series) begin
+@chain long(
+    [one_town one_intervened]', ["No intervention", "Intervention"];
+    name = :series
+) begin
     data(_) * mapping(:day, :count, color = :series => "") *
         visual(Lines, linewidth = 2)
     draw(
@@ -163,7 +170,7 @@ one_intervened = Recurrence(gi)(intervention; history = one_seed)
 end
 ```
 
-![](webkpzy.png){width=600px height=280px}
+![](wgomdde.png){width=600px height=280px}
 
 The two runs are equal to day 50. With the intervention infections peak on day 53, when the reproduction number is 1.3, and fall by about 6% a day once it is 0.8.
 
@@ -184,7 +191,9 @@ The susceptible pool $S_{t,i}$ of town $i$ starts at $N_i$, and [`PerStratum(pop
 ```julia
 R = [1.8 - clamp((t - 50) / 6, 0, 1) for _ in towns, t in 1:T]
 
-renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
+renewal = Recurrence(
+    gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),)
+)
 infections = renewal(R; history = seed)
 reports = delay(infections; gain = 0.4, history = seed)
 round.(Int, vec(sum(infections; dims = 2)))
@@ -206,15 +215,23 @@ susceptible = 1 .- cumsum(infections; dims = 2) ./ pop
         ("Reports", "Daily count") => reports,
         ("Susceptible", "Susceptible share") => susceptible,
     ] begin
-    map((((series, panel), x),) -> @transform(long(x, towns), :series = series, :panel = panel), _)
+    map(
+        (((series, panel), x),) -> @transform(
+            long(x, towns), :series = series, :panel = panel
+        ),
+        _
+    )
     reduce(vcat, _)
-    data(_) * mapping(:day, :count => "", color = :series => "", row = :panel, col = :town) *
+    data(_) *
+        mapping(
+            :day, :count => "", color = :series => "", row = :panel, col = :town
+        ) *
         visual(Lines, linewidth = 2)
     draw(_; axis = (xlabel = "Day",), facet = (; linkyaxes = :rowwise))
 end
 ```
 
-![](vugkeeb.png){width=600px height=450px}
+![](njsashw.png){width=600px height=450px}
 
 Town A peaks on day 36, before the intervention. Towns B and C peak on day 50, against days 53 and 51 without the intervention. By day 75, 49% of town B and 54% of town C are infected, against 73% without it.
 
@@ -226,11 +243,17 @@ $$D_{t,i} = \max\Big(\max\Big(\frac{S_{t-1,i}}{N_i}, 0\Big), 10^{-6}\Big) \, v_{
 S_{t,i} = S_{t-1,i} - D_{t,i}, \qquad
 I_{t,i} = D_{t,i} + \iota_{t,i},$$
 
-where $D_{t,i}$ is the number drawn from the pool and $\iota_{t,i}$ the imported infections. Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](/tutorials/transmission/imported-cases#tutorial-imports). The change is one line of the model.
+where $D_{t,i}$ is the number drawn from the pool and $\iota_{t,i}$ the imported infections. Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](/tutorials/transmission/imported-cases#tutorial-imports). The change is the `modifiers` argument of the model.
 
 ```diff
--renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
-+renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop), Floor()), Transform(+, TimeVarying(PerStratum(ι)))))
+ renewal = Recurrence(
+     gi; coupling = K,
+-    modifiers = (Depletion(PerStratum(pop)),)
++    modifiers = (
++        Depletion(PerStratum(pop), Floor()),
++        Transform(+, TimeVarying(PerStratum(ι))),
++    )
+ )
 ```
 
 A hand-written loop of the changed model gives the same infections.
@@ -252,7 +275,7 @@ function loop_renewal(R, seed, gi, K, pop, ι)  # changed: imports passed in
         end
         for a in 1:S
             v = R[a, t] * sum(K[a, b] * p[b] for b in 1:S)  # changed
-            drawn = max(max(pool[a] / pop[a], 0), 1e-6) * v  # changed: floored form
+            drawn = max(max(pool[a] / pop[a], 0), 1e-6) * v  # changed: floor
             pool[a] -= drawn  # changed
             y[a, m + t] = drawn + ι[a, t]  # changed: imports after depletion
         end
@@ -264,9 +287,13 @@ end
 ι[3, 1:10] .= 5.0
 extended = Recurrence(
     gi; coupling = K,
-    modifiers = (Depletion(PerStratum(pop), Floor()), Transform(+, TimeVarying(PerStratum(ι))))
+    modifiers = (
+        Depletion(PerStratum(pop), Floor()),
+        Transform(+, TimeVarying(PerStratum(ι))),
+    )
 )
-maximum(abs, extended(R; history = seed) .- loop_renewal(R, seed, gi, K, pop, ι))
+looped = loop_renewal(R, seed, gi, K, pop, ι)
+maximum(abs, extended(R; history = seed) .- looped)
 ```
 >
 >
@@ -293,7 +320,8 @@ enzyme = AutoEnzyme(;
 )
 backends = (AutoForwardDiff(), AutoMooncake(; config = nothing), enzyme)
 ∂R, ∂R_mooncake, ∂R_enzyme = (DI.gradient(loss, b, R) for b in backends)
-isapprox(∂R_mooncake, ∂R; atol = 1.0e-8) && isapprox(∂R_enzyme, ∂R; atol = 1.0e-8)
+agrees(g) = isapprox(g, ∂R; atol = 1.0e-8)
+agrees(∂R_mooncake) && agrees(∂R_enzyme)
 ```
 
 ```ansi
@@ -318,7 +346,7 @@ round.(vec(sum(∂R; dims = 2)); digits = 1)
 end
 ```
 
-![](lzcgjos.png){width=600px height=450px}
+![](mjnjjzh.png){width=600px height=450px}
 
 The three gradients agree to an absolute `1e-8`. The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention. It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 
@@ -330,6 +358,6 @@ The timed model is the three-town model over 200 days, with a generation interva
 performance_plot("naive vs package")
 ```
 
-![](gutpwul.png){width=800px height=460px}
+![](bnqxwtx.png){width=800px height=460px}
 
 [Performance](/benchmarks/performance#benchmarks-hand-written) compares the model of every tutorial with a hand-written loop in the same way.

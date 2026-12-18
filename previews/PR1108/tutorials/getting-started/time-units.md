@@ -30,7 +30,8 @@ $$p_l = P\big(l \Delta \le D < (l + 1) \Delta\big), \qquad l = 0, \dots, L - 1,$
 where $D$ is the delay in its own unit and $\Delta$ is the lag width in that unit. $\Delta$ is the `width` keyword of [`delay_masses`](/lib/public#ComposableRecurrences.delay_masses), and `Recurrence` and [`Convolution`](/lib/public#ComposableRecurrences.Convolution) pass it on. It is 1 by default, so a delay in days gives masses on days.
 
 ```julia
-Recurrence(gi; lags = 15).kernel ≈ ComposableRecurrences.delay_masses(gi, 15)[2:end]
+masses = ComposableRecurrences.delay_masses(gi, 15)
+Recurrence(gi; lags = 15).kernel ≈ masses[2:end]
 ```
 
 ```ansi

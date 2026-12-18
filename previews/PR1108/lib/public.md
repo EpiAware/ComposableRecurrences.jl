@@ -310,7 +310,19 @@ call covers the absolute times `start:stop`:
     that is zero from some time on can be passed up to that time, as in
     `c(x[:, 1:(t0 - 1)]; stop = T)`.
 
-The output has the layout of `x` and length `stop - start + 1`.
+  - `at`: the times to return, a vector of absolute times, in the order and
+    with the repeats given, in place of `start:stop`.
+    The output is the call's output at those times: a vector, or an `S × J`
+    matrix for `S × T` inputs.
+    For `S × T` inputs it may instead be a vector of `S` vectors of times, one
+    for each stratum, and the output is then a vector of `S` vectors.
+    Only the outputs asked for are summed when they are few, under a
+    sixty-fourth of the last time, and the call is otherwise one run to the
+    last time, kept at `at`.
+    It is not used with `start` or `stop`.
+
+The output has the layout of `x` and length `stop - start + 1`, or the times
+in `at`.
 
 # Arguments
 - `kernel`: the kernel, lag 0 first, or a kernel of
@@ -344,6 +356,21 @@ Convolution(delay)(ones(8); history = ones(3), gain = 0.4, add = 1.0)
  1.4
  1.4
  1.4
+```
+
+The outputs at the times of the observations alone:
+
+```jldoctest
+using ComposableRecurrences
+delay = Convolution([0.0, 0.5, 0.3, 0.2])
+delay(collect(1.0:8.0); history = ones(3), at = [8, 2, 8])
+
+# output
+
+3-element Vector{Float64}:
+ 6.3
+ 1.0
+ 6.3
 ```
 
 ## `ConvolutionMethod`
@@ -588,7 +615,8 @@ It is the default method, and takes every kernel and number type.
 # Examples
 ```jldoctest
 using ComposableRecurrences
-Convolution([0.5, 0.5]; method = ComposableRecurrences.Direct())([1.0, 2.0, 4.0])
+direct = Convolution([0.5, 0.5]; method = ComposableRecurrences.Direct())
+direct([1.0, 2.0, 4.0])
 
 # output
 
@@ -732,7 +760,8 @@ A `NaN` or `Inf` input makes every output its block's transform reaches
 ```jldoctest; setup = :(using ComposableRecurrences, FFTW)
 k = [0.1, 0.4, 0.3, 0.2]
 x = collect(1.0:6.0)
-Convolution(k; method = ComposableRecurrences.FFTMethod())(x) ≈ Convolution(k)(x)
+fft = Convolution(k; method = ComposableRecurrences.FFTMethod())
+fft(x) ≈ Convolution(k)(x)
 
 # output
 
@@ -1652,6 +1681,11 @@ include_history)`, it covers the absolute times `start:stop` and returns
     a named tuple of `y` and those parts
     ([What a call returns](@ref explanation-returns)).
   - `include_history`: `true` for the history followed by the run.
+  - `at`: the times to return, a vector of absolute times, or for strata one
+    vector of times for each stratum, as for a
+    [`Convolution`](@ref).
+    The run goes to the last of the times and returns the outputs at them
+    only; it is not used with `stop`, `record` or `include_history`.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -3794,6 +3828,71 @@ grads.p, grads.piece
 ([0.9, 0.1], [1.0 2.0; 0.0 0.0])
 ```
 
+## `second_moment`
+
+Return the operator that gives the mean and the variance of each step of the
+renewal `r`, from the variance of the offspring law `offspring`.
+
+Each case infected at lag ``\tau`` back has a number of offspring of mean
+``R_t`` and variance ``v`` and passes each on to the step with probability
+``g_\tau``, the kernel's weight, as a thinning.
+The new cases of a step are then, given the past,
+
+```math
+I_t = \sum_{\tau} \sum_{k=1}^{I_{t-\tau}} Z_{k\tau}, \qquad
+\mathbb{E}[I_t \mid \text{past}] = R_t \sum_\tau g_\tau I_{t-\tau}, \qquad
+\operatorname{Var}[I_t \mid \text{past}] = \sum_\tau I_{t-\tau}
+\big(g_\tau^2 v + g_\tau (1 - g_\tau) R_t\big),
+```
+
+where ``Z_{k\tau}`` is the offspring of one case that reaches step ``t``.
+Offspring that reach different steps are taken as independent given the past,
+as in a renewal likelihood.
+The law of total variance then gives the mean ``m_t`` and the covariance
+``P_t`` of the last ``L`` steps, for kernel length ``L``, by a recurrence in
+the window of steps: with ``w`` the window of means and ``a_t = R_t g``,
+
+```math
+m_t = a_t^\top w, \qquad
+\operatorname{Var}[I_t] = a_t^\top P\, a_t +
+\sum_\tau w_\tau \big(g_\tau^2 v + g_\tau (1 - g_\tau) R_t\big),
+```
+
+and ``\operatorname{Cov}[I_t, I_{t-k}] = (P a_t)_k``.
+The history is given, so its covariance is zero.
+
+With a Poisson offspring law, ``v = R_t``, so the variance given the past
+equals its mean.
+
+# Arguments
+- `r`: a [`Recurrence`](@ref) with a vector kernel, the identity coupling and no
+  modifiers.
+- `offspring`: the variance of the offspring law, a number or one per step, or
+  a distribution whose variance is read (with Distributions loaded).
+
+The returned operator takes the gain, a vector with one entry per step, and the
+`history` keyword, a vector of at least the kernel's length, oldest first, as
+`r` does.
+It returns `(; mean, variance)`, each with one entry per step.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+r = Recurrence([0.5, 0.3])
+# Offspring of variance 2.0 with reproduction numbers 1.1 to 1.3, from a
+# history of 1 then 0.5.
+m = CR.second_moment(r, 2.0)([1.1, 1.2, 1.3]; history = [1.0, 0.5])
+round.(m.variance; digits = 3)
+
+# output
+
+3-element Vector{Float64}:
+ 0.798
+ 0.987
+ 1.504
+```
+
 ## `select`
 
 Return the [`ComposableRecurrences.State`](@ref), or the parameter, whose
@@ -4078,6 +4177,33 @@ CR.trace_rows(m, 3)
 # output
 
 (pattern = 3, imports = 3)
+```
+
+## `tuple_blocks`
+
+Return whether a modifier with [`ComposableRecurrences.blocks`](@ref) `(1, 1)`
+receives and returns 1-tuples `(v,)` and `(s,)` in
+[`ComposableRecurrences.init`](@ref), [`ComposableRecurrences.step`](@ref),
+[`ComposableRecurrences.step_pullback`](@ref) and
+[`ComposableRecurrences.trace`](@ref), instead of scalars.
+
+The default is `false`, so `(1, 1)` modifiers use the scalar pointwise ABI.
+Declaring `ComposableRecurrences.tuple_blocks(::MyModifier) = true` routes
+the modifier through the `Val((1, 1))` group path so modifiers that span
+multiple `(nv, ns)` shapes under a type parameter can use a uniform tuple ABI.
+
+# Arguments
+- `m`: the modifier.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+CR.tuple_blocks(CR.Transform(clamp, 0.0, 1.0))
+
+# output
+
+false
 ```
 
 ## `window_sums`
