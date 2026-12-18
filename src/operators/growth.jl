@@ -221,8 +221,9 @@ _history_lags(L) = collect(L:-1:1)
 @doc raw"""
 Return `M(ρ) v`, `-M'(ρ) v` and a log scale `s` from two steps at time `at`:
 one from the history `v exp(ρ (l - L))` and one from that history times its
-lags. The first two are the values times `exp(-s)`, and `s` is zero unless
-`exp(-ρ l)` could overflow (see `_overflows`).
+lags.
+The first two are the values times `exp(-s)`.
+`s` is zero unless `exp(-ρ l)` could overflow (see `_overflows`).
 """
 function _discounted(lin, gain, at, v::Number, ρ, L)
     _overflows(ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
@@ -283,9 +284,9 @@ function _log_scale(kernel::AbstractVector{<:Real}, ρ, s)
 end
 @doc raw"""
 Return `exp(x)` with `x` held at most at `top`, which `_exp_top` gives, so
-that a zero weight times it is zero where `exp(x)` would overflow. The cut
-is on the argument, so that a reverse pass never meets an overflow. A NaN
-stays NaN.
+that a zero weight times it is zero where `exp(x)` would overflow.
+The cut is on the argument, so that a reverse pass never meets an overflow.
+A NaN stays NaN.
 """
 _capped_exp(x, top) = exp(min(x, top))
 @doc raw"""
