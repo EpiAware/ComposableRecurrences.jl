@@ -1476,15 +1476,17 @@ _tape(x) = x
 
 # A resumed call skips `Init`, so it runs the checks `Init` would: each
 # modifier's `nstate` entries, and its fields and parts against the strata.
-function _check_states(modifiers, s0, S)
+function _check_states(modifiers, s0, S, coupling = nothing)
     ms = Tuple(modifiers)
     at = ntuple(identity, Val(length(ms)))
-    _tuples_foreach((m, s, i) -> _check_state(m, s, S, i), ms, Tuple(s0), at)
+    _tuples_foreach(
+        (m, s, i) -> _check_state(m, s, S, i, coupling), ms, Tuple(s0), at
+    )
     return nothing
 end
-function _check_state(m, s, S, i)
+function _check_state(m, s, S, i, coupling = nothing)
     _check_modifier_params(m, S)
-    _check_modifier_strata(m, S)
+    _check_modifier_strata(m, S, coupling)
     n = nstate(m, S)
     length(s) == n || _bad_state(m, s, S, n, i)
     return nothing
@@ -1532,7 +1534,7 @@ function _checked_call(r::Recurrence, gain, add, h, s0, τ0, stop)
                 "$(length(modifiers)) modifiers"
         )
     )
-    s0 === nothing || _check_states(modifiers, s0, S)
+    s0 === nothing || _check_states(modifiers, s0, S, coupling)
     stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
     τ0 >= 1 || throw(ArgumentError("start ($τ0) must be at least 1"))
     stop >= τ0 - 1 || throw(
@@ -1800,28 +1802,28 @@ _states_at(R::AbstractVector, t) = R
 
 # Run vector-level modifiers in tuple order, recording their inputs, or
 # writing their traces into trace sinks.
-_stages_rec!(::Tuple{}, ::Tuple{}, ::Tuple{}, v, τ, t) = nothing
-function _stages_rec!(ms::Tuple, states::Tuple, rec::Tuple, v, τ, t)
-    _stage_rec!(first(rec), first(ms), v, first(states), τ, t)
+_stages_rec!(::Tuple{}, ::Tuple{}, ::Tuple{}, v, τ, t, coupling = nothing) = nothing
+function _stages_rec!(ms::Tuple, states::Tuple, rec::Tuple, v, τ, t, coupling = nothing)
+    _stage_rec!(first(rec), first(ms), v, first(states), τ, t, coupling)
     return _stages_rec!(
-        Base.tail(ms), Base.tail(states), Base.tail(rec), v, τ, t
+        Base.tail(ms), Base.tail(states), Base.tail(rec), v, τ, t, coupling
     )
 end
-function _stage_rec!(R, m, v, s, τ, t)
+function _stage_rec!(R, m, v, s, τ, t, coupling = nothing)
     _copy_column!(R.V, v, t)
     _record_states!(R.S, s, t)
-    _stage!(m, v, s, τ)
+    _stage!(m, v, s, τ, coupling)
     _record_states!(R.A, s, t)
     return nothing
 end
 
 # Each modifier's starting state before the call's first time `τ0`, in a
 # vector at the buffer eltype.
-function _init_state(::Type{Tp}, m, h, S, τ0) where {Tp}
+function _init_state(::Type{Tp}, m, h, S, τ0, coupling = nothing) where {Tp}
     _check_modifier_params(m, S)
-    _check_modifier_strata(m, S)
+    _check_modifier_strata(m, S, coupling)
     s = _zeros(h, Tp, nstate(m, S))
-    _init!(m, s, h, τ0)
+    _init!(m, s, h, τ0, coupling)
     return s
 end
 
@@ -2209,9 +2211,9 @@ end
             v, pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D
         )
         if rec === nothing
-            _stages!(modifiers, states, v, τ)
+            _stages!(modifiers, states, v, τ, coupling)
         else
-            _stages_rec!(modifiers, states, rec, v, τ, t)
+            _stages_rec!(modifiers, states, rec, v, τ, t, coupling)
         end
         _each!(_store_body!, Serial(), H, S, S, H, v, D + t)
     end
@@ -2344,7 +2346,7 @@ function _strata_major_steps!(Hs, r, ms::Tuple, gain, add, h, τ0, L, D, S, T)
     Tp = eltype(Hs)
     H = transpose(Hs)
     kernel = _run_kernel(Tp, r.kernel, h, S)
-    states = map(m -> _init_state(Tp, m, h, S, τ0), ms)
+    states = map(m -> _init_state(Tp, m, h, S, τ0, r.coupling), ms)
     _series_body!(
         1:_nunits(ms, S), Serial(), H, nothing, gain, add, r.coupling, kernel,
         nothing, nothing, ms, states, nothing, τ0, L, D, T
@@ -2432,7 +2434,7 @@ function _run_on(
     # Parameters that read the outputs are bound to this call's buffer.
     modifiers = _bind(r.modifiers, H, nothing, o - τ0 + 1)
     states = if s0 === nothing
-        map(m -> _init_state(Tp, m, h, S, τ0), modifiers)
+        map(m -> _init_state(Tp, m, h, S, τ0, coupling), modifiers)
     else
         map(s -> _run_state(taken, Tp, s), s0)
     end

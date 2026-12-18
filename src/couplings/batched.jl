@@ -57,6 +57,7 @@ function _check_coupling(C::Batched, S)
     )
     return nothing
 end
+_batch_size(C::Batched) = size(C.K, 1)
 _device_coupling(C::Batched) = _on_gpu(C.K)
 _describe(C::Batched) = string("Batched(", _describe(C.K), ")")
 
