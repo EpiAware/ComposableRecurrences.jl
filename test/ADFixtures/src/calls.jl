@@ -68,6 +68,7 @@ const UNREACHED = Set(
         "Incidence variance from an offspring variance",
         "Growth rate from a reproduction number",
         "Growth rate and profile of strata that mix",
+        "Growth rate at a very small reproduction number",
     ]
 )
 

@@ -223,3 +223,68 @@ end
     )
     @test CR._array_of(routes) == [0.5 0.1; 0.1 0.5]
 end
+
+@testitem "growth: very small reproduction numbers with a long kernel" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # Euler–Lotka in logs, as the sum itself overflows: `log(R Σ k_l e^{-ρ l})`.
+    function residual(R, k, ρ)
+        t = [log(x) - ρ * l for (l, x) in enumerate(k) if x > 0]
+        top = maximum(t)
+        return log(R) + top + log(sum(exp.(t .- top)))
+    end
+    spike = vcat(1.0, zeros(40))
+    tail = vcat(1.0, fill(1.0e-20, 40))
+    pair = vcat(0.5, 0.5, zeros(197))
+    pair_root(R) = -log((sqrt(1 + 8 / R) - 1) / 2)
+    cases = (
+        (spike, 1.0e-10, log(1.0e-10)),
+        (tail, 1.0e-10, nothing),
+        (pair, 1.0e-6, pair_root(1.0e-6)),
+        (vcat(0.5, 0.5, zeros(10)), 1.0e-6, pair_root(1.0e-6)),
+    )
+    for (k, R, root) in cases
+        # A gain of one value and a gain over time take the same sums.
+        for gain in (R, [R])
+            ρ = CR.growth(Recurrence(k), gain).rate
+            root === nothing || @test ρ ≈ root
+            @test abs(residual(R, k, ρ)) < 1.0e-8
+        end
+        @test CR.growth_gain(Recurrence(k), CR.growth(Recurrence(k), R).rate) ≈
+            R rtol = 1.0e-8
+    end
+    # The growth gain is finite at a very negative rate.
+    @test CR.growth_gain(Recurrence(pair), pair_root(1.0e-6)) ≈ 1.0e-6
+    # A rate that is not solvable is still NaN.
+    @test isnan(CR.growth(Recurrence(zeros(41)), 1.0e-10).rate)
+    @test isnan(CR.growth(Recurrence(spike), 0.0).rate)
+    # Other float types.
+    @test CR.growth(Recurrence(Float32.(pair)), 1.0f-6).rate isa Float32
+    @test CR.growth(Recurrence(Float32.(pair)), 1.0f-6).rate ≈
+        Float32(pair_root(1.0e-6)) rtol = 1.0f-4
+end
+
+@testitem "growth: its derivative at a very small reproduction number" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    pair(g) = vcat(g, zeros(197))
+    g = [0.5, 0.5]
+    R = 1.0e-6
+    rate(R, k) = CR.growth(Recurrence(k), R).rate
+    r = rate(R, pair(g))
+    # With weights `k_1 = k_2 = 1/2` the implicit derivatives are
+    # `∂ρ/∂R = A / (R B)` and `∂ρ/∂k_l = e^{-ρ l} / B`.
+    E = exp.(-r .* (1:2))
+    A, B = sum(g .* E), sum((1:2) .* g .* E)
+    θ = vcat(R, g)
+    ∇ = ForwardDiff.gradient(θ -> rate(θ[1], pair(θ[2:3])), θ)
+    @test ∇[1] ≈ A / (R * B)
+    @test ∇[2:3] ≈ E ./ B
+    # A gain over time takes the same derivative.
+    @test ForwardDiff.derivative(R -> CR.growth(Recurrence(pair(g)), [R]).rate, R) ≈
+        A / (R * B)
+    # And so does the growth gain.
+    @test ForwardDiff.derivative(
+        ρ -> CR.growth_gain(Recurrence(pair(g)), ρ), r
+    ) ≈ R * B / A
+end
