@@ -219,25 +219,96 @@ Return the lag each column of an `L`-step history holds at the step after it.
 _history_lags(L) = collect(L:-1:1)
 
 @doc raw"""
-Return `M(ρ) v` and `-M'(ρ) v` from two steps at time `at`: one from the
-history `v exp(ρ (l - L))` and one from that history times its lags.
+Return `M(ρ) v`, `-M'(ρ) v` and a log scale `s` from two steps at time `at`:
+one from the history `v exp(ρ (l - L))` and one from that history times its
+lags.
+The first two are the values times `exp(-s)`.
+`s` is zero unless `exp(-ρ l)` could overflow (see `_overflows`).
 """
 function _discounted(lin, gain, at, v::Number, ρ, L)
+    _overflows(ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp(-ρ)
     m = e * only(lin(gain; history = h, start = at, stop = at))
     d = e * only(
         lin(gain; history = h .* _history_lags(L), start = at, stop = at)
     )
-    return m, d
+    return m, d, _no_scale(ρ)
 end
 function _discounted(lin, gain, at, v::AbstractVector, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp.(-ρ)
     m = e .* vec(lin(gain; history = h, start = at, stop = at))
-    hl = h .* transpose(_like(h, _history_lags(L)))
+    hl = h .* transpose(_history_lags(L))
     d = e .* vec(lin(gain; history = hl, start = at, stop = at))
-    return m, d
+    return m, d, false
+end
+
+# At a very negative rate `exp(-ρ l)` overflows at long lags, and a zero
+# weight times it is NaN. The sums are then taken scaled by their largest
+# term, `exp(-s)` with `s` its logarithm. Newton works on `log m`, so
+# `log m = s + log m'` and `m / d = m' / d'` leave the step as it was. The
+# scale is read from values with no derivative, and the sums are not also
+# taken unscaled, as a reverse pass through the overflow would be NaN. A
+# value that is not known when traced takes the sums as they are.
+@doc raw"""
+Return whether `exp(-ρ l)` for the lags up to `L` is large enough to
+overflow, or to underflow, in a sum, from the value of `ρ` with no
+derivative.
+"""
+function _overflows(ρ::Real, L)
+    p = _primal_value(ρ)
+    return abs(p) * L > log(floatmax(typeof(p))) / 2
+end
+_overflows(ρ, L) = false
+@doc raw"""
+Return the scale of sums taken as they are: zero in the float type of `ρ`,
+and `false` for a value that is not known when traced.
+"""
+_no_scale(ρ::Real) = zero(_primal_value(ρ))
+_no_scale(ρ) = false
+@doc raw"""
+Return the logarithm of the largest term of `Σ k_l exp(-ρ l)` from the
+values of a kernel vector with no derivative, and `s` for a kernel read any
+other way, which is not scaled.
+"""
+_log_scale(kernel, ρ, s) = s
+function _log_scale(kernel::AbstractVector{<:Real}, ρ, s)
+    p = _primal_value(ρ)
+    top = oftype(s, -Inf)
+    for (l, x) in pairs(kernel)
+        w = _primal_value(x)
+        top = ifelse(w > 0, max(top, oftype(s, log(w) - p * l)), top)
+    end
+    return ifelse(isfinite(top), top, s)
+end
+@doc raw"""
+Return `exp(x)` with `x` held at most at `top`, which `_exp_top` gives, so
+that a zero weight times it is zero where `exp(x)` would overflow.
+The cut is on the argument, so that a reverse pass never meets an overflow.
+A NaN stays NaN.
+"""
+_capped_exp(x, top) = exp(min(x, top))
+@doc raw"""
+Return the largest argument of `exp` for sums of `n` terms in the float type
+of `s`, that leaves room to weight and add the terms.
+"""
+function _exp_top(s::T, n) where {T}
+    return log(floatmax(T)) - 2 * log(T(n + 1))
+end
+@doc raw"""
+Return the sums of `_discounted` times `exp(-s)` and `s`, from a history
+scaled the same way and held below the largest float over the lags.
+"""
+function _discounted_scaled(lin, gain, at, v::Number, ρ, L)
+    s = _log_scale(lin.kernel, ρ, _no_scale(ρ))
+    h = v .* _capped_exp.(ρ .* _steps_to_last(L) .- s, _exp_top(s, L))
+    e = exp(-ρ)
+    m = e * only(lin(gain; history = h, start = at, stop = at))
+    d = e * only(
+        lin(gain; history = h .* _history_lags(L), start = at, stop = at)
+    )
+    return m, d, s
 end
 
 # One series with a kernel vector and a number as its gain sums its lags
@@ -246,9 +317,18 @@ const _PlainRenewal = Recurrence{
     <:AbstractVector{<:Real}, <:UniformScaling, Tuple{},
 }
 function _discounted(lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L)
+    _overflows(ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
     m, d = _lag_sums(lin.kernel, ρ, 1)
     c = lin.coupling.λ * gain * v
-    return c * m, c * d
+    return c * m, c * d, _no_scale(ρ)
+end
+function _discounted_scaled(
+        lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L
+    )
+    s = _log_scale(lin.kernel, ρ, _no_scale(ρ))
+    m, d = _lag_sums(lin.kernel, ρ, 1, s)
+    c = lin.coupling.λ * gain * v
+    return c * m, c * d, s
 end
 
 @doc raw"""
@@ -340,6 +420,10 @@ function _newton_step(m::Real, d::Real)
     return _log_step(m, d)
 end
 @doc raw"""
+Return the Newton step from the sums `m` and `d` that carry the scale `s`.
+"""
+_newton_step(m, d, s) = _newton_step(m, d) + s * (m / d)
+@doc raw"""
 Return the Newton step `log(m) m / d` without checking that `m` has a
 logarithm.
 """
@@ -354,6 +438,14 @@ function _newton_iterate(ρ::Number, m, d)
 end
 function _newton_iterate(ρ, m, d)
     Δ = _newton_step.(m, d)
+    return ρ .+ Δ, Δ
+end
+function _newton_iterate(ρ::Number, m, d, s)
+    Δ = _newton_step(m, d, s)
+    return ρ + Δ, Δ
+end
+function _newton_iterate(ρ, m, d, s)
+    Δ = _newton_step.(m, d, s)
     return ρ .+ Δ, Δ
 end
 
@@ -396,8 +488,8 @@ Return the next Newton iterate of the rate from `x`, for strata that do not
 mix.
 """
 function _rate_step(x, lin, gain, at, v, L)
-    m, d = _discounted(lin, gain, at, v, first(x), L)
-    return _newton_iterate(first(x), m, d)
+    m, d, s = _discounted(lin, gain, at, v, first(x), L)
+    return _newton_iterate(first(x), m, d, s)
 end
 
 @doc raw"""
@@ -407,31 +499,36 @@ carries the derivative.
 function _growth_step(::Val{false}, ::Val{false}, lin, gain, at, ρ)
     L = _nlags(lin.kernel)
     v = one(_growth_float(lin, gain))
-    m, d = _discounted(lin, gain, at, v, ρ, L)
-    return (; rate = ρ + log(m) * m / d, profile = true)
+    m, d, s = _discounted(lin, gain, at, v, ρ, L)
+    return (; rate = ρ + (s + log(m)) * m / d, profile = true)
 end
 function _growth_step(::Val{false}, ::Val{true}, lin, gain, at, ρ)
     L = _nlags(lin.kernel)
     v = one.(_growth_zeros(_growth_float(lin, gain), ρ, length(ρ)))
-    m, d = _discounted(lin, gain, at, v, ρ, L)
-    return (; rate = ρ .+ log.(m) .* m ./ d, profile = true)
+    m, d, s = _discounted(lin, gain, at, v, ρ, L)
+    return (; rate = ρ .+ (s .+ log.(m)) .* m ./ d, profile = true)
 end
 
+@doc raw"""
+Return `x` times `exp(-s)`, which is `x` when `s` is zero.
+"""
+_descaled(x, s) = x * exp(-s)
+_descaled(x, ::Bool) = x
 @doc raw"""
 Return the scale of the gain at which `lin` grows at `rate`, as `growth_gain`
 does.
 """
 function _growth_gain(::Val{false}, ::Val{false}, lin, rate, at)
     ρ = float(rate) * one(_growth_float(lin))
-    m, _ = _discounted(lin, true, at, one(ρ), ρ, _nlags(lin.kernel))
-    return inv(m)
+    m, _, s = _discounted(lin, true, at, one(ρ), ρ, _nlags(lin.kernel))
+    return _descaled(inv(m), s)
 end
 function _growth_gain(::Val{false}, ::Val{true}, lin, rate, at)
     S = rate isa AbstractVector ? length(rate) : _growth_strata(lin)
     T = _growth_float(lin, rate)
     ρ = _growth_zeros(T, _growth_exemplar(lin, rate), S) .+ rate
-    m, _ = _discounted(lin, true, at, one.(ρ), ρ, _nlags(lin.kernel))
-    return inv.(m)
+    m, _, s = _discounted(lin, true, at, one.(ρ), ρ, _nlags(lin.kernel))
+    return _descaled.(inv.(m), s)
 end
 
 # == Strata that mix ==
@@ -489,6 +586,17 @@ function _lag_sums(k::AbstractVector, ρ, j)
     w = d = zero(promote_type(typeof(q), eltype(k)))
     for (l, x) in pairs(k)
         e *= q
+        w += x * e
+        d += l * x * e
+    end
+    return w, d
+end
+# The same scaled by `exp(-s)`, a term at a time so that no power overflows.
+function _lag_sums(k::AbstractVector, ρ, j, s)
+    top = _exp_top(s, length(k))
+    w = d = zero(promote_type(typeof(exp(-ρ - s)), eltype(k)))
+    for (l, x) in pairs(k)
+        e = _capped_exp(-ρ * l - s, top)
         w += x * e
         d += l * x * e
     end

@@ -32,6 +32,27 @@ end
 _val(x) = x
 _val(x::Union{TrackedArray, TrackedReal}) = value(x)
 
+# The scale of the growth sums is read from values with no derivative, and
+# a tracked number's value is read in its place.
+function ComposableRecurrences._no_scale(ρ::TrackedReal)
+    return zero(value(ρ))
+end
+function ComposableRecurrences._log_scale(
+        kernel::AbstractVector{<:Real}, ρ::TrackedReal, s
+    )
+    return ComposableRecurrences._log_scale(kernel, value(ρ), s)
+end
+function ComposableRecurrences._log_scale(
+        kernel::TrackedArray, ρ::Real, s
+    )
+    return ComposableRecurrences._log_scale(value(kernel), ρ, s)
+end
+function ComposableRecurrences._log_scale(
+        kernel::TrackedArray, ρ::TrackedReal, s
+    )
+    return ComposableRecurrences._log_scale(value(kernel), value(ρ), s)
+end
+
 # The type of `T` with each tracked array or number as the one it holds, the
 # type of the value the call runs on. A type that cannot be rebuilt from its
 # parameters stays as it is.

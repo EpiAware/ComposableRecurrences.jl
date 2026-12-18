@@ -2811,6 +2811,16 @@ function _growth_strata(w, θ)
     return out.rate^2 + sum(WG .* out.profile)
 end
 
+# The same at a very small reproduction number with a kernel of two weights
+# and a long tail of zeros. The root is near -7 and `exp(7 l)` overflows
+# from lag 102, so the sums are scaled by their largest term.
+const TAIL = 197
+function _growth_small(w, θ)
+    logR, logg = _unpack(θ, (1,), (2,))
+    r = Recurrence(vcat(exp.(logg), zeros(TAIL)))
+    return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
+end
+
 push!(
     _SCENARIOS,
     (
@@ -2822,6 +2832,10 @@ push!(
         () -> _flat(
             [log(1.6), log(0.9), log(1.2)], repeat(log.(G0)', S), zeros(S, S)
         ),
+    ),
+    (
+        "Growth rate at a very small reproduction number", _growth_small,
+        () -> _flat([log(1.0e-6)], [log(0.5), log(0.5)]),
     ),
 )
 
@@ -2993,6 +3007,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
+    "Growth rate at a very small reproduction number" => (:_overflows,),
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>
         (:_Reversed,),
@@ -3962,8 +3977,18 @@ function backend_broken_scenarios()
     mixed = "Growth rate and profile of strata that mix"
     why = "a compiled tape does not replay the value-dependent iteration " *
         "of the growth solve"
+    # The sums of a very small reproduction number are scaled where `exp(-ρ l)`
+    # would overflow, a choice read from the value of the rate: a tape
+    # recorded at the zero vector takes the unscaled sums, which at the
+    # scenario's parameters are NaN.
+    small = "Growth rate at a very small reproduction number"
+    scaled = "a compiled tape does not replay the choice of scaling the " *
+        "sums of the growth solve"
     return Dict(
-        "ReverseDiff (compiled)" => Dict(mixed => why, "NoAdjoint " * mixed => why),
+        "ReverseDiff (compiled)" => Dict(
+            mixed => why, "NoAdjoint " * mixed => why,
+            small => scaled, "NoAdjoint " * small => scaled,
+        ),
         "Reactant" => _by_name(REACTANT_BROKEN),
         "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
         "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
@@ -4121,6 +4146,7 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
     growth = "Growth rate from a reproduction number"
+    small = "Growth rate at a very small reproduction number"
     mixed = "Growth rate and profile of strata that mix"
     variance = "Incidence variance from an offspring variance"
     # With the pure step, a coupling or a modifier written with `forward!`
@@ -4128,7 +4154,7 @@ function backend_plain_scenarios()
     if PURE_STEP
         plain = Set(
             [
-                growth, mixed, variance, coupling,
+                growth, small, mixed, variance, coupling,
                 "Recurrence user coupling without a pullback",
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
@@ -4146,8 +4172,8 @@ function backend_plain_scenarios()
         )
     end
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling, growth, mixed, variance]),
-        "Mooncake reverse" => Set([growth, mixed, variance]),
+        "Enzyme reverse" => Set([coupling, growth, small, mixed, variance]),
+        "Mooncake reverse" => Set([growth, small, mixed, variance]),
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
     short = (
@@ -4156,8 +4182,8 @@ function backend_plain_scenarios()
     )
     return Dict(
         "Enzyme reverse" =>
-            Set([coupling, occupancy, short, growth, mixed, variance]),
-        "Mooncake reverse" => Set([occupancy, growth, mixed, variance]),
+            Set([coupling, occupancy, short, growth, small, mixed, variance]),
+        "Mooncake reverse" => Set([occupancy, growth, small, mixed, variance]),
     )
 end
 
