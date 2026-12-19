@@ -3034,6 +3034,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:table_lag_map,),
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
+    "Recurrence kernel on a few lags (Lags)" => (:Lags,),
+    "Recurrence per-stratum kernel on a few lags with a coupling (Lags)" =>
+        (:Lags,),
     "Recurrence with a value for each stratum as its history" =>
         (:strata_history,),
     "Convolution with a value for each stratum as its history" =>
