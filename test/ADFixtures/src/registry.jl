@@ -3977,18 +3977,8 @@ function backend_broken_scenarios()
     mixed = "Growth rate and profile of strata that mix"
     why = "a compiled tape does not replay the value-dependent iteration " *
         "of the growth solve"
-    # The sums of a very small reproduction number are scaled where `exp(-ρ l)`
-    # would overflow, a choice read from the value of the rate: a tape
-    # recorded at the zero vector takes the unscaled sums, which at the
-    # scenario's parameters are NaN.
-    small = "Growth rate at a very small reproduction number"
-    scaled = "a compiled tape does not replay the choice of scaling the " *
-        "sums of the growth solve"
     return Dict(
-        "ReverseDiff (compiled)" => Dict(
-            mixed => why, "NoAdjoint " * mixed => why,
-            small => scaled, "NoAdjoint " * small => scaled,
-        ),
+        "ReverseDiff (compiled)" => Dict(mixed => why, "NoAdjoint " * mixed => why),
         "Reactant" => _by_name(REACTANT_BROKEN),
         "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
         "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
