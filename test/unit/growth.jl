@@ -319,11 +319,12 @@ end
     )
     @test CR.growth(varying, PerStratum([R, R])).rate ≈ root
     @test CR.growth_gain(varying, root) ≈ R rtol = 1.0e-8
-    # One series with a kernel over time, read at its time.
-    series = Recurrence(TimeVarying(hcat(long, 0.9 .* long)))
-    @test CR.growth(series, R).rate ≈ root
-    @test CR.growth(series, R; at = 2).rate ≈ pair_root(R / 0.9)
-    @test CR.growth_gain(series, root) ≈ R rtol = 1.0e-8
+    # Strata that do not mix with a kernel over time, read at its time.
+    over = Recurrence(TimeVarying(PerStratum(cat(G, 0.9 .* G; dims = 3))))
+    @test CR.growth(over, PerStratum([R, R])).rate ≈ [root, root]
+    @test CR.growth(over, PerStratum([R, R]); at = 2).rate ≈
+        fill(pair_root(0.9 * R), 2)
+    @test CR.growth_gain(over, [root, root]) ≈ [R, R] rtol = 1.0e-8
     # Strata that do not mix, with a kernel each.
     strata = Recurrence(PerStratum(hcat(vcat(g', g'), zeros(2, tail))))
     rates = CR.growth(strata, PerStratum([R, R])).rate
@@ -342,8 +343,9 @@ end
     @test ForwardDiff.derivative(
         x -> CR.growth(varying, PerStratum([x, x])).rate, R
     ) ≈ A / (R * B)
-    @test ForwardDiff.derivative(x -> CR.growth(series, x).rate, R) ≈
-        A / (R * B)
+    @test ForwardDiff.derivative(
+        x -> CR.growth(over, PerStratum([x, x])).rate[1], R
+    ) ≈ A / (R * B)
     @test ForwardDiff.derivative(ρ -> CR.growth_gain(plain, ρ), root) ≈
         R * B / A
     # A rate that is not solvable is still NaN.
