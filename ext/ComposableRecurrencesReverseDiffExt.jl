@@ -37,20 +37,8 @@ _val(x::Union{TrackedArray, TrackedReal}) = value(x)
 function ComposableRecurrences._no_scale(ρ::TrackedReal)
     return zero(value(ρ))
 end
-function ComposableRecurrences._log_scale(
-        kernel::AbstractVector{<:Real}, ρ::TrackedReal, s
-    )
-    return ComposableRecurrences._log_scale(kernel, value(ρ), s)
-end
-function ComposableRecurrences._log_scale(
-        kernel::TrackedArray, ρ::Real, s
-    )
-    return ComposableRecurrences._log_scale(value(kernel), ρ, s)
-end
-function ComposableRecurrences._log_scale(
-        kernel::TrackedArray, ρ::TrackedReal, s
-    )
-    return ComposableRecurrences._log_scale(value(kernel), value(ρ), s)
+function ComposableRecurrences._peak_value(x::TrackedReal)
+    return ComposableRecurrences._peak_value(value(x))
 end
 
 # The type of `T` with each tracked array or number as the one it holds, the

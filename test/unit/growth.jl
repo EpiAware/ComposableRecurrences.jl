@@ -288,3 +288,65 @@ end
         ρ -> CR.growth_gain(Recurrence(pair(g)), ρ), r
     ) ≈ R * B / A
 end
+
+@testitem "growth: strata that mix, and other kernels, at a very small reproduction number" begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra
+    CR = ComposableRecurrences
+    tail = 197
+    g = [0.5, 0.5]
+    pair_root(R) = -log((sqrt(1 + 8 / R) - 1) / 2)
+    R = 1.0e-6
+    root = pair_root(R)
+    # Rows that sum to one have the largest eigenvalue one, so strata that
+    # mix take the rate of one series with the same kernel.
+    K = [0.7 0.3; 0.4 0.6]
+    long = vcat(g, zeros(tail))
+    plain = Recurrence(long; coupling = K)
+    out = CR.growth(plain, PerStratum([R, R]))
+    @test out.rate ≈ root
+    @test sum(out.profile) ≈ 1
+    @test CR.growth_gain(plain, root) ≈ R rtol = 1.0e-8
+    # A kernel for each stratum, through the entries of the matrix.
+    each = Recurrence(
+        PerStratum(hcat(vcat(g', g'), zeros(2, tail))); coupling = K
+    )
+    @test CR.growth(each, PerStratum([R, R])).rate ≈ root
+    @test CR.growth_gain(each, root) ≈ R rtol = 1.0e-8
+    # A kernel over time takes a step of the recurrence for the matrix.
+    G = hcat(vcat(g', g'), zeros(2, tail))
+    varying = Recurrence(
+        TimeVarying(PerStratum(cat(G, 0.9 .* G; dims = 3))); coupling = K
+    )
+    @test CR.growth(varying, PerStratum([R, R])).rate ≈ root
+    @test CR.growth_gain(varying, root) ≈ R rtol = 1.0e-8
+    # One series with a kernel over time, read at its time.
+    series = Recurrence(TimeVarying(hcat(long, 0.9 .* long)))
+    @test CR.growth(series, R).rate ≈ root
+    @test CR.growth(series, R; at = 2).rate ≈ pair_root(R / 0.9)
+    @test CR.growth_gain(series, root) ≈ R rtol = 1.0e-8
+    # Strata that do not mix, with a kernel each.
+    strata = Recurrence(PerStratum(hcat(vcat(g', g'), zeros(2, tail))))
+    rates = CR.growth(strata, PerStratum([R, R])).rate
+    @test rates ≈ [root, root]
+    @test CR.growth_gain(strata, rates) ≈ [R, R] rtol = 1.0e-8
+    # Strata that do not mix, with one kernel and a gain each.
+    shared = CR.growth(Recurrence(long), PerStratum([R, 1.0e-3])).rate
+    @test shared ≈ [root, pair_root(1.0e-3)]
+    # Derivatives are the implicit ones, as for a series.
+    E = exp.(-root .* (1:2))
+    A, B = sum(g .* E), sum((1:2) .* g .* E)
+    dR = ForwardDiff.derivative(
+        x -> CR.growth(plain, PerStratum([x, x])).rate, R
+    )
+    @test dR ≈ A / (R * B)
+    @test ForwardDiff.derivative(
+        x -> CR.growth(varying, PerStratum([x, x])).rate, R
+    ) ≈ A / (R * B)
+    @test ForwardDiff.derivative(x -> CR.growth(series, x).rate, R) ≈
+        A / (R * B)
+    @test ForwardDiff.derivative(ρ -> CR.growth_gain(plain, ρ), root) ≈
+        R * B / A
+    # A rate that is not solvable is still NaN.
+    dead = Recurrence(zeros(41); coupling = K)
+    @test isnan(CR.growth(dead, PerStratum([R, R])).rate)
+end

@@ -236,6 +236,7 @@ function _discounted(lin, gain, at, v::Number, ρ, L)
     return m, d, _no_scale(ρ)
 end
 function _discounted(lin, gain, at, v::AbstractVector, ρ, L)
+    _overflows(ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp.(-ρ)
     m = e .* vec(lin(gain; history = h, start = at, stop = at))
@@ -257,9 +258,10 @@ overflow, or to underflow, in a sum, from the value of `ρ` with no
 derivative.
 """
 function _overflows(ρ::Real, L)
-    p = _primal_value(ρ)
+    p = _peak_value(ρ)
     return abs(p) * L > log(floatmax(typeof(p))) / 2
 end
+_overflows(ρ::AbstractVector{<:Real}, L) = any(r -> _overflows(r, L), ρ)
 _overflows(ρ, L) = false
 @doc raw"""
 Return the scale of sums taken as they are: zero in the float type of `ρ`,
@@ -268,17 +270,68 @@ and `false` for a value that is not known when traced.
 _no_scale(ρ::Real) = zero(_primal_value(ρ))
 _no_scale(ρ) = false
 @doc raw"""
-Return the logarithm of the largest term of `Σ k_l exp(-ρ l)` from the
-values of a kernel vector with no derivative, and `s` for a kernel read any
-other way, which is not scaled.
+Return the value of `x` with no derivative, for a number that a tape backend
+tracks as well.
 """
-_log_scale(kernel, ρ, s) = s
-function _log_scale(kernel::AbstractVector{<:Real}, ρ, s)
-    p = _primal_value(ρ)
+_peak_value(x) = _primal_value(x)
+@doc raw"""
+Return the largest weight at each lag of a kernel, from values with no
+derivative, or `nothing` for a kernel read any other way.
+`at` picks the time of a time-varying kernel and `j` the stratum, or all
+strata when `nothing`.
+"""
+_lag_peaks(kernel, at, j) = nothing
+_lag_peaks(k::AbstractVector{<:Real}, at, j) = map(_peak_value, k)
+function _lag_peaks(k::Union{PerStratum, Pairwise}, at, j)
+    k.x isa AbstractArray{<:Real} || return nothing
+    return _peaks(k.x, ndims(k.x), j)
+end
+_lag_peaks(k::Gather, at, j) = _lag_peaks(k.p, at, nothing)
+function _lag_peaks(k::TimeVarying, at, j)
+    A = _weight_array(k.x)
+    A === nothing && return nothing
+    d = ndims(A)
+    d >= 2 || return nothing
+    return _peaks(selectdim(A, d, clamp(at, 1, size(A, d))), d - 1, j)
+end
+function _lag_peaks(R::_Routes, at, j)
+    ps = map(k -> _lag_peaks(k, at, j), R.kernels)
+    any(isnothing, ps) && return nothing
+    L = maximum(length, ps)
+    return [maximum(p -> l <= length(p) ? p[l] : zero(p[1]), ps) for l in 1:L]
+end
+_weight_array(x) = nothing
+_weight_array(x::AbstractArray{<:Real}) = x
+_weight_array(x::PerStratum{<:AbstractArray{<:Real}}) = x.x
+# The largest weight at each lag in dimension `d` of `A`, of stratum `j` in
+# dimension one when given.
+function _peaks(A, d, j)
+    pick = j !== nothing && d > 1 && j <= size(A, 1)
+    B = pick ? selectdim(A, 1, j) : A
+    e = pick ? d - 1 : d
+    return [maximum(_peak_value, selectdim(B, e, l)) for l in axes(B, e)]
+end
+@doc raw"""
+Return the logarithm of the largest term of `Σ k_l exp(-ρ l)` from the
+weights of a kernel with no derivative, and `s` for a kernel read any other
+way, which is not scaled.
+A vector `ρ` gives the logarithm for each stratum.
+"""
+function _log_scale(kernel, ρ::Number, s, at)
+    return _scale_from(_lag_peaks(kernel, at, nothing), ρ, s)
+end
+function _log_scale(kernel, ρ::AbstractVector, s, at)
+    return map(eachindex(ρ)) do j
+        r = ρ[j]
+        _scale_from(_lag_peaks(kernel, at, j), r, zero(_peak_value(r)))
+    end
+end
+_scale_from(::Nothing, ρ, s) = s
+function _scale_from(peaks, ρ, s)
+    p = _peak_value(ρ)
     top = oftype(s, -Inf)
-    for (l, x) in pairs(kernel)
-        w = _primal_value(x)
-        top = ifelse(w > 0, max(top, oftype(s, log(w) - p * l)), top)
+    for (l, x) in pairs(peaks)
+        top = ifelse(x > 0, max(top, oftype(s, log(x) - p * l)), top)
     end
     return ifelse(isfinite(top), top, s)
 end
@@ -293,21 +346,33 @@ _capped_exp(x, top) = exp(min(x, top))
 Return the largest argument of `exp` for sums of `n` terms in the float type
 of `s`, that leaves room to weight and add the terms.
 """
-function _exp_top(s::T, n) where {T}
+function _exp_top(s::T, n) where {T <: Real}
     return log(floatmax(T)) - 2 * log(T(n + 1))
 end
+_exp_top(s::AbstractArray, n) = _exp_top(first(s), n)
 @doc raw"""
 Return the sums of `_discounted` times `exp(-s)` and `s`, from a history
 scaled the same way and held below the largest float over the lags.
 """
 function _discounted_scaled(lin, gain, at, v::Number, ρ, L)
-    s = _log_scale(lin.kernel, ρ, _no_scale(ρ))
+    s = _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
     h = v .* _capped_exp.(ρ .* _steps_to_last(L) .- s, _exp_top(s, L))
     e = exp(-ρ)
     m = e * only(lin(gain; history = h, start = at, stop = at))
     d = e * only(
         lin(gain; history = h .* _history_lags(L), start = at, stop = at)
     )
+    return m, d, s
+end
+
+function _discounted_scaled(lin, gain, at, v::AbstractVector, ρ, L)
+    s = _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
+    ts = transpose(_like(v, _steps_to_last(L)))
+    h = v .* _capped_exp.(ρ .* ts .- s, _exp_top(s, L))
+    e = exp.(-ρ)
+    m = e .* vec(lin(gain; history = h, start = at, stop = at))
+    hl = h .* transpose(_history_lags(L))
+    d = e .* vec(lin(gain; history = hl, start = at, stop = at))
     return m, d, s
 end
 
@@ -325,7 +390,7 @@ end
 function _discounted_scaled(
         lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L
     )
-    s = _log_scale(lin.kernel, ρ, _no_scale(ρ))
+    s = _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
     m, d = _lag_sums(lin.kernel, ρ, 1, s)
     c = lin.coupling.λ * gain * v
     return c * m, c * d, s
@@ -567,6 +632,66 @@ function _applied(lin, gain, at, v, ρ, L)
     return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
 end
 
+# Where `exp(-ρ l)` could overflow, the matrix and its lagged and applied
+# products are taken scaled by `exp(-s)`, with `s` read from the weights of
+# the kernel. A scale of `nothing` takes them as they are.
+@doc raw"""
+Return the log scale of the sums for strata that mix at `ρ`, or `nothing`
+when `exp(-ρ l)` cannot overflow.
+"""
+function _mixed_scale(lin, ρ, L, at)
+    _overflows(ρ, L) || return nothing
+    return _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
+end
+@doc raw"""
+Return `x` as `M(ρ)`, `M(ρ) v` or `-M'(ρ) v` of the true size from the one
+scaled by `exp(-s)`.
+"""
+_unscale(x, ::Nothing) = x
+_unscale(x, s) = x .* exp(s)
+@doc raw"""
+Return the history of `v` over `L` steps at rate `ρ` times `exp(-s)`, held
+below the largest float.
+"""
+function _growth_history(v, ρ, L, ::Nothing)
+    return exponential_history(v, ρ, L)
+end
+function _growth_history(v::AbstractVector, ρ, L, s)
+    ts = transpose(_like(v, _steps_to_last(L)))
+    return v .* _capped_exp.(ρ .* ts .- s, _exp_top(s, L))
+end
+@doc raw"""
+Return `M(ρ)` times `exp(-s)`, a column per stratum's unit profile.
+"""
+function _matrix_at(lin, gain, at, ρ, L, S, ::Nothing)
+    return _discounted_matrix(lin, gain, at, ρ, L, S)
+end
+function _matrix_at(lin, gain, at, ρ, L, S, s)
+    cols = map(1:S) do j
+        T = typeof(ρ)
+        v = [i == j ? one(T) : zero(T) for i in 1:S]
+        h = _growth_history(v, ρ, L, s)
+        exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
+    end
+    return reduce(hcat, cols)
+end
+@doc raw"""
+Return `-M'(ρ) v` times `exp(-s)`.
+"""
+_lagged_at(lin, gain, at, v, ρ, L, ::Nothing) = _lagged(lin, gain, at, v, ρ, L)
+function _lagged_at(lin, gain, at, v, ρ, L, s)
+    h = _growth_history(v, ρ, L, s) .* transpose(_history_lags(L))
+    return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
+end
+@doc raw"""
+Return `M(ρ) v` times `exp(-s)`.
+"""
+_applied_at(lin, gain, at, v, ρ, L, ::Nothing) = _applied(lin, gain, at, v, ρ, L)
+function _applied_at(lin, gain, at, v, ρ, L, s)
+    h = _growth_history(v, ρ, L, s)
+    return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
+end
+
 # An array kernel with a matrix coupling gives `M(ρ)` entry by entry,
 # `γ_i K_ij Σ_l k_{j,l} exp(-ρ l)`, without a step of the recurrence.
 const _ArrayKernel = Union{
@@ -612,6 +737,41 @@ function _lag_sums(k::PerStratum, ρ, j)
         d += l * k.x[j, l] * e
     end
     return w, d
+end
+# The same scaled by `exp(-s)`.
+function _lag_sums(k::PerStratum, ρ, j, s)
+    top = _exp_top(s, size(k.x, 2))
+    w = d = zero(promote_type(typeof(exp(-ρ - s)), eltype(k.x)))
+    for l in axes(k.x, 2)
+        e = _capped_exp(-ρ * l - s, top)
+        w += k.x[j, l] * e
+        d += l * k.x[j, l] * e
+    end
+    return w, d
+end
+function _matrix_at(lin::_DenseMixed, gain, at, ρ, L, S, ::Nothing)
+    return _discounted_matrix(lin, gain, at, ρ, L, S)
+end
+function _lagged_at(lin::_DenseMixed, gain, at, v, ρ, L, ::Nothing)
+    return _lagged(lin, gain, at, v, ρ, L)
+end
+function _applied_at(lin::_DenseMixed, gain, at, v, ρ, L, ::Nothing)
+    return _applied(lin, gain, at, v, ρ, L)
+end
+function _matrix_at(lin::_DenseMixed, gain, at, ρ, L, S, s)
+    K = lin.coupling
+    w = [first(_lag_sums(lin.kernel, ρ, j, s)) for j in 1:S]
+    return [_at(gain, i, at) * K[i, j] * w[j] for i in 1:S, j in 1:S]
+end
+function _lagged_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
+    K = lin.coupling
+    d = [last(_lag_sums(lin.kernel, ρ, j, s)) * v[j] for j in eachindex(v)]
+    return [_at(gain, i, at) * _row_dot(K, i, d) for i in eachindex(v)]
+end
+function _applied_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
+    K = lin.coupling
+    w = [first(_lag_sums(lin.kernel, ρ, j, s)) * v[j] for j in eachindex(v)]
+    return [_at(gain, i, at) * _row_dot(K, i, w) for i in eachindex(v)]
 end
 function _discounted_matrix(
         lin::_DenseMixed, gain, at, ρ, L::Integer, S::Integer
@@ -719,17 +879,41 @@ Return the next Newton iterate of the rate on `log λ(ρ)` from `x`, for strata
 that mix.
 """
 function _eigen_step(x, lin, gain, at, L, S)
+    s = _mixed_scale(lin, first(x), L, at)
+    s === nothing || return _eigen_step_scaled(x, lin, gain, at, L, S, s)
     M = _discounted_matrix(lin, gain, at, first(x), L, S)
     λ, v, u = _dominant(M)
     Dv = _lagged(lin, gain, at, v, first(x), L)
     return _newton_iterate(first(x), λ, dot(u, Dv) / dot(u, v))
+end
+@doc raw"""
+Return the Newton iterate from the matrix scaled by `exp(-s)`, and again by
+its largest entry so that adding the identity in the power iteration leaves
+the eigenvector as it was.
+"""
+function _eigen_step_scaled(x, lin, gain, at, L, S, s)
+    ρ = first(x)
+    M = _matrix_at(lin, gain, at, ρ, L, S, s)
+    c = _entry_peak(M)
+    λ, v, u = _dominant(M ./ c)
+    Dv = _lagged_at(lin, gain, at, v, ρ, L, s) ./ c
+    return _newton_iterate(ρ, λ, dot(u, Dv) / dot(u, v), s + log(c))
+end
+@doc raw"""
+Return the largest entry of `M` with no derivative, or one when it has no
+positive, finite entry.
+"""
+function _entry_peak(M)
+    c = maximum(_peak_value, M)
+    return ifelse((c > 0) & isfinite(c), c, one(c))
 end
 
 @doc raw"""
 Return `M(ρ)` with no derivative.
 """
 function _primal_matrix(lin, gain, at, ρ, L, S)
-    return _fixed(_discounted_matrix(lin, gain, at, ρ, L, S))
+    s = _mixed_scale(lin, ρ, L, at)
+    return _fixed(_unscale(_matrix_at(lin, gain, at, ρ, L, S, s), s))
 end
 @doc raw"""
 Return `ρ`, the profile at `ρ` unless given, and the inverse Jacobian of `F`
@@ -740,7 +924,8 @@ function _eigen_jacobian(
         v = _dominant(_primal_matrix(lin, gain, at, ρ, L, S))[2]
     )
     M = _primal_matrix(lin, gain, at, ρ, L, S)
-    Dv = _fixed(_lagged(lin, gain, at, v, ρ, L))
+    s = _mixed_scale(lin, ρ, L, at)
+    Dv = _fixed(_unscale(_lagged_at(lin, gain, at, v, ρ, L, s), s))
     # Filled block by block in an array like `M`, so that it takes the
     # number type of the entries, tracked or not. The last row is a view
     # with two ranges: a traced array cannot take a row written through a
@@ -771,7 +956,9 @@ _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
 # Jacobian held fixed, so only `M(ρ) v` is in the callers' number types.
 function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     S = length(v)
-    Mv = _applied(lin, gain, at, v, ρ, _nlags(lin.kernel))
+    L = _nlags(lin.kernel)
+    s = _mixed_scale(lin, ρ, L, at)
+    Mv = _unscale(_applied_at(lin, gain, at, v, ρ, L, s), s)
     Δ = _newton_pair(Jinv, Mv .- v)
     return (; rate = ρ - Δ[S + 1], profile = v .- view(Δ, 1:S))
 end
@@ -779,7 +966,13 @@ end
 function _growth_gain(::Val{true}, stratified, lin, rate, at)
     ρ = float(rate) * one(_growth_float(lin))
     S = _growth_strata(lin)
-    M = _discounted_matrix(lin, true, at, ρ, _nlags(lin.kernel), S)
-    # No Newton step follows, so the eigenvalue is found to the precision.
-    return inv(first(_dominant(M, 8 * _growth_tol(M)^2)))
+    L = _nlags(lin.kernel)
+    s = _mixed_scale(lin, ρ, L, at)
+    M = _matrix_at(lin, true, at, ρ, L, S, s)
+    s === nothing && return inv(first(_dominant(M, 8 * _growth_tol(M)^2)))
+    # The matrix is scaled by its largest entry as well, to keep the power
+    # iteration as it was.
+    c = _entry_peak(M)
+    λ = first(_dominant(M ./ c, 8 * _growth_tol(M)^2))
+    return _descaled(inv(λ), s + log(c))
 end

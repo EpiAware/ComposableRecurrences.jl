@@ -2821,6 +2821,56 @@ function _growth_small(w, θ)
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
 end
 
+# The same for strata that mix, with the kernel of each stratum a long tail
+# of zeros after two weights: through the entries of the matrix when the
+# kernel is an array, and through a step of the recurrence when it is not.
+# The reproduction number of each stratum is about `1.0e-6`.
+const _SMALL_R = log(1.0e-6)
+function _small_coupling(logK)
+    return K0 .* exp.(logK)
+end
+function _growth_small_mixed(w, θ)
+    logR, logg, logK = _unpack(θ, (S,), (2,), (S, S))
+    r = Recurrence(
+        vcat(exp.(logg), zeros(TAIL)); coupling = _small_coupling(logK)
+    )
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+function _growth_small_mixed_strata(w, θ)
+    logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
+    r = Recurrence(
+        PerStratum(hcat(exp.(logG), zeros(S, TAIL)));
+        coupling = _small_coupling(logK)
+    )
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+function _growth_small_mixed_varying(w, θ)
+    logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
+    G = hcat(exp.(logG), zeros(S, TAIL))
+    r = Recurrence(
+        TimeVarying(PerStratum(cat(G, 0.9 .* G; dims = 3)));
+        coupling = _small_coupling(logK)
+    )
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+# One series whose kernel varies over time, and strata that do not mix with
+# a kernel each.
+function _growth_small_varying(w, θ)
+    logR, logg = _unpack(θ, (1,), (2,))
+    g = vcat(exp.(logg), zeros(TAIL))
+    r = Recurrence(TimeVarying(hcat(g, 0.9 .* g)))
+    return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
+end
+function _growth_small_each(w, θ)
+    logR, logG = _unpack(θ, (S,), (S, 2))
+    r = Recurrence(PerStratum(hcat(exp.(logG), zeros(S, TAIL))))
+    rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
+    return sum(WG .* rate .^ 2)
+end
+
 push!(
     _SCENARIOS,
     (
@@ -2836,6 +2886,34 @@ push!(
     (
         "Growth rate at a very small reproduction number", _growth_small,
         () -> _flat([log(1.0e-6)], [log(0.5), log(0.5)]),
+    ),
+    (
+        "Growth rate of strata that mix at a very small reproduction number",
+        _growth_small_mixed,
+        () -> _flat(fill(_SMALL_R, S), [log(0.5), log(0.5)], zeros(S, S)),
+    ),
+    (
+        "Growth rate of strata that mix with a kernel each at a very small " *
+            "reproduction number",
+        _growth_small_mixed_strata,
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
+    ),
+    (
+        "Growth rate of strata that mix with a kernel over time at a very " *
+            "small reproduction number",
+        _growth_small_mixed_varying,
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
+    ),
+    (
+        "Growth rate with a kernel over time at a very small reproduction " *
+            "number",
+        _growth_small_varying,
+        () -> _flat([_SMALL_R], [log(0.5), log(0.5)]),
+    ),
+    (
+        "Growth rate of each stratum at a very small reproduction number",
+        _growth_small_each,
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2)),
     ),
 )
 
@@ -3008,6 +3086,16 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a reproduction number" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
+    "Growth rate of strata that mix at a very small reproduction number" =>
+        (:_lag_peaks,),
+    "Growth rate of strata that mix with a kernel each at a very small " *
+        "reproduction number" => (:_lag_peaks,),
+    "Growth rate of strata that mix with a kernel over time at a very " *
+        "small reproduction number" => (:_lag_peaks,),
+    "Growth rate with a kernel over time at a very small reproduction " *
+        "number" => (:_lag_peaks,),
+    "Growth rate of each stratum at a very small reproduction number" =>
+        (:_lag_peaks,),
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>
         (:_Reversed,),
@@ -4136,7 +4224,17 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
     growth = "Growth rate from a reproduction number"
-    small = "Growth rate at a very small reproduction number"
+    small = [
+        "Growth rate at a very small reproduction number",
+        "Growth rate of strata that mix at a very small reproduction number",
+        "Growth rate of strata that mix with a kernel each at a very small " *
+            "reproduction number",
+        "Growth rate of strata that mix with a kernel over time at a very " *
+            "small reproduction number",
+        "Growth rate with a kernel over time at a very small reproduction " *
+            "number",
+        "Growth rate of each stratum at a very small reproduction number",
+    ]
     mixed = "Growth rate and profile of strata that mix"
     variance = "Incidence variance from an offspring variance"
     # With the pure step, a coupling or a modifier written with `forward!`
@@ -4144,7 +4242,7 @@ function backend_plain_scenarios()
     if PURE_STEP
         plain = Set(
             [
-                growth, small, mixed, variance, coupling,
+                growth, small..., mixed, variance, coupling,
                 "Recurrence user coupling without a pullback",
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
@@ -4162,8 +4260,8 @@ function backend_plain_scenarios()
         )
     end
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling, growth, small, mixed, variance]),
-        "Mooncake reverse" => Set([growth, small, mixed, variance]),
+        "Enzyme reverse" => Set([coupling, growth, small..., mixed, variance]),
+        "Mooncake reverse" => Set([growth, small..., mixed, variance]),
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
     short = (
@@ -4172,8 +4270,11 @@ function backend_plain_scenarios()
     )
     return Dict(
         "Enzyme reverse" =>
-            Set([coupling, occupancy, short, growth, small, mixed, variance]),
-        "Mooncake reverse" => Set([occupancy, growth, small, mixed, variance]),
+            Set(
+            [coupling, occupancy, short, growth, small..., mixed, variance]
+        ),
+        "Mooncake reverse" =>
+            Set([occupancy, growth, small..., mixed, variance]),
     )
 end
 
