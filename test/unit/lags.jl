@@ -64,12 +64,16 @@ end
 end
 
 @testitem "Lags: the rule's reverse pass matches ForwardDiff" setup = [LagsCases, AdjointCheck] begin
-    r = Recurrence(Lags(lags, w))
-    @test CR.uses_adjoint(r, CR.Run())
-    @test pullback_matches(
-        r, CR._run_args(r, R1, h1, nothing, nothing, 1)...,
-        nothing
-    )
+    # One series runs one, two or more lags in its own loop.
+    for k in (Lags([7], [0.9]), Lags([1, 7], [0.5, 0.4]), Lags(lags, w))
+        r = Recurrence(k)
+        @test r(R1; history = h1) ≈
+            Recurrence(dense_of(k.lags, k.x))(R1; history = h1)
+        @test CR.uses_adjoint(r, CR.Run())
+        @test pullback_matches(
+            r, CR._run_args(r, R1, h1, nothing, nothing, 1)..., nothing
+        )
+    end
     for x in (w, PerStratum(W)), kw in couplings
         a = Recurrence(Lags(lags, x); kw...)
         args = CR._run_args(a, RS, HS, nothing, nothing, 1)
@@ -117,6 +121,7 @@ end
         Pairwise(fill(0.1, 3, 3) => Lags([1], [1.0]))
     )
     @test_throws ArgumentError Recurrence(TimeVarying(Lags([1], [1.0])))
+    @test_throws MethodError PerStratum(Lags([1], [1.0]))
     r = Recurrence(Lags(lags, PerStratum(W)))
     @test_throws DimensionMismatch r(ones(2, T); history = ones(2, 7))
     @test occursin("Lags", sprint(show, MIME"text/plain"(), r))
