@@ -577,6 +577,21 @@ function _diagonal(w, θ)
     return sum(WS .* w(r)(R; history = exp.(logh)))
 end
 
+# A kernel with weights on a few lags, shared and per stratum: each step
+# reads only the lags given.
+function _sparse_lags(w, θ)
+    g, logh, logR = _unpack(θ, (2,), (L,), (T,))
+    r = Recurrence(ComposableRecurrences.Lags([1, L], g))
+    y = w(r)(exp.(logR); history = exp.(logh))
+    return sum(W1 .* log.(y))
+end
+function _sparse_lags_strata(w, θ)
+    G, logh, R = _unpack(θ, (S, 2), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([2, L], PerStratum(G))
+    r = Recurrence(kernel; coupling = K0)
+    return sum(WS .* w(r)(R; history = exp.(logh)))
+end
+
 function _pairwise(w, θ)
     P, logh, R = _unpack(θ, (S, S, L), (S, L), (S, T))
     r = Recurrence(Pairwise(P))
@@ -2147,6 +2162,15 @@ const _SCENARIOS = [
     (
         "Recurrence per-stratum kernel, Diagonal coupling", _diagonal,
         () -> _flat([0.9, 1.0, 1.1], repeat(G0', S), zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Recurrence kernel on a few lags (Lags)", _sparse_lags,
+        () -> _flat([0.6, 0.3], zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
+        _sparse_lags_strata,
+        () -> _flat([0.5 0.3; 0.4 0.4; 0.6 0.2], zeros(S, L), 1 .+ LOGR),
     ),
     (
         "Recurrence pairwise kernel", _pairwise,
