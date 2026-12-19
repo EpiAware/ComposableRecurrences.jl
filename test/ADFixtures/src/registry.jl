@@ -3954,7 +3954,18 @@ function backend_broken_scenarios()
             "beside floats in the copy of a constant Depletion that " *
             "Julia 1.13 makes under code coverage"
     )
+    # The growth of strata that mix solves for its root by a Newton loop
+    # and a power iteration that run until they settle: value-dependent
+    # iteration, which a compiled tape does not replay. A tape recorded at
+    # the zero vector runs 6 power steps, where the scenario's parameters
+    # need 40.
+    mixed = "Growth rate and profile of strata that mix"
+    why = "a compiled tape does not replay the value-dependent iteration " *
+        "of the growth solve"
     return Dict(
+        "ReverseDiff (compiled)" => Dict(
+            mixed => why, "NoAdjoint " * mixed => why
+        ),
         "Reactant" => _by_name(REACTANT_BROKEN),
         "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
         "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
