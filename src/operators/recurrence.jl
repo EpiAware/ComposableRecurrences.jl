@@ -1812,8 +1812,14 @@ _states_at(R::AbstractVector, t) = R
 
 # Run vector-level modifiers in tuple order, recording their inputs, or
 # writing their traces into trace sinks.
-_stages_rec!(::Tuple{}, ::Tuple{}, ::Tuple{}, v, τ, t, coupling = nothing) = nothing
-function _stages_rec!(ms::Tuple, states::Tuple, rec::Tuple, v, τ, t, coupling = nothing)
+function _stages_rec!(
+        ::Tuple{}, ::Tuple{}, ::Tuple{}, v, τ, t, coupling = nothing
+    )
+    return nothing
+end
+function _stages_rec!(
+        ms::Tuple, states::Tuple, rec::Tuple, v, τ, t, coupling = nothing
+    )
     _stage_rec!(first(rec), first(ms), v, first(states), τ, t, coupling)
     return _stages_rec!(
         Base.tail(ms), Base.tail(states), Base.tail(rec), v, τ, t, coupling
@@ -1965,7 +1971,8 @@ end
 # Only a buffer in host memory, as it is read without bounds checks, and a
 # fixed or per-stratum kernel.
 _carries(g, H) = false
-_carries(::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, ::Array) = true
+_carries(::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, ::Array) =
+    true
 function _carries(
         ::Union{AbstractVector, PerStratum, Gather{<:PerStratum}},
         ::Transpose{<:_IEEEFloat, <:Matrix}

@@ -833,7 +833,9 @@ end
         )
     )
     rd = adapt(JLArray, r)
-    out_dev = rd(JLArray(R); history = JLArray(H), stop = 5, record = CR.Resume())
+    out_dev = rd(
+        JLArray(R); history = JLArray(H), stop = 5, record = CR.Resume()
+    )
     st_host = adapt(Array, out_dev.state)
     @test st_host isa CR.State
     @test st_host.history isa Matrix{Float64}

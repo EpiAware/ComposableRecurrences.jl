@@ -168,7 +168,11 @@ _no_times(::Nothing) = nothing
 _no_parts(x::AbstractMatrix) = similar(x, 0, 0)
 # A step's outputs are the next modifier's inputs, or the buffer's row for the
 # last.
-_traces(::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, H, D, S, T, τ0, coupling) = ()
+function _traces(
+        ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, H, D, S, T, τ0, coupling
+    )
+    return ()
+end
 function _traces(
         ms::Tuple, rec::Tuple, finals::Tuple, picks::Tuple, H, D, S, T, τ0,
         coupling
@@ -343,7 +347,8 @@ end
 # compute it again. `v′` and `s′` are the step's outputs from the records,
 # which a stratum's or group's pullback reads.
 function _trace_back!(
-        R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ, after = nothing, coupling = nothing
+        R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ, after = nothing,
+        coupling = nothing
     )
     R.V̄ .= zero(eltype(R.V̄))
     R.S̄ .= zero(eltype(R.S̄))
