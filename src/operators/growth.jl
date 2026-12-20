@@ -226,7 +226,7 @@ The first two are the values times `exp(-s)`.
 `s` is zero unless `exp(-ρ l)` could overflow (see `_overflows`).
 """
 function _discounted(lin, gain, at, v::Number, ρ, L)
-    _overflows(ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
+    _scaled(lin, ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp(-ρ)
     m = e * only(lin(gain; history = h, start = at, stop = at))
@@ -236,7 +236,7 @@ function _discounted(lin, gain, at, v::Number, ρ, L)
     return m, d, _no_scale(ρ)
 end
 function _discounted(lin, gain, at, v::AbstractVector, ρ, L)
-    _overflows(ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
+    _scaled(lin, ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp.(-ρ)
     m = e .* vec(lin(gain; history = h, start = at, stop = at))
@@ -263,6 +263,23 @@ function _overflows(ρ::Real, L)
 end
 _overflows(ρ::AbstractVector{<:Real}, L) = any(r -> _overflows(r, L), ρ)
 _overflows(ρ, L) = false
+@doc raw"""
+Return whether the sums at rate `ρ` are taken scaled: when `exp(-ρ l)` could
+overflow, and always on a tape that replays them, where the rate at another
+point could need the scale.
+"""
+_scaled(lin, ρ, L) = _recompute_active(lin.kernel, ρ) || _overflows(ρ, L)
+@doc raw"""
+Return the log scale of the sums at rate `ρ` from the weights of the kernel
+of `lin`, zero where they do not overflow, as a value a tape recomputes.
+"""
+function _scale_of(lin, ρ, L, at)
+    return _recomputed(_scale_value, lin.kernel, ρ, L, at)
+end
+function _scale_value(kernel, ρ, L, at)
+    _overflows(ρ, L) || return _no_scale(ρ)
+    return _log_scale(kernel, ρ, _no_scale(ρ), at)
+end
 @doc raw"""
 Return the scale of sums taken as they are: zero in the float type of `ρ`,
 and `false` for a value that is not known when traced.
@@ -365,7 +382,8 @@ _capped_exp(x, top) = exp(min(x, top))
 Return the largest argument of `exp` for sums of `n` terms in the float type
 of `s`, that leaves room to weight and add the terms.
 """
-function _exp_top(s::T, n) where {T <: Real}
+function _exp_top(s::Real, n)
+    T = typeof(_peak_value(s))
     return log(floatmax(T)) - 2 * log(T(n + 1))
 end
 _exp_top(s::AbstractArray, n) = _exp_top(first(s), n)
@@ -374,7 +392,7 @@ Return the sums of `_discounted` times `exp(-s)` and `s`, from a history
 scaled the same way and held below the largest float over the lags.
 """
 function _discounted_scaled(lin, gain, at, v::Number, ρ, L)
-    s = _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
+    s = _scale_of(lin, ρ, L, at)
     h = v .* _capped_exp.(ρ .* _steps_to_last(L) .- s, _exp_top(s, L))
     e = exp(-ρ)
     m = e * only(lin(gain; history = h, start = at, stop = at))
@@ -385,7 +403,7 @@ function _discounted_scaled(lin, gain, at, v::Number, ρ, L)
 end
 
 function _discounted_scaled(lin, gain, at, v::AbstractVector, ρ, L)
-    s = _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
+    s = _scale_of(lin, ρ, L, at)
     ts = transpose(_like(v, _steps_to_last(L)))
     h = v .* _capped_exp.(ρ .* ts .- s, _exp_top(s, L))
     e = exp.(-ρ)
@@ -401,7 +419,7 @@ const _PlainRenewal = Recurrence{
     <:AbstractVector{<:Real}, <:UniformScaling, Tuple{},
 }
 function _discounted(lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L)
-    _overflows(ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
+    _scaled(lin, ρ, L) && return _discounted_scaled(lin, gain, at, v, ρ, L)
     m, d = _lag_sums(lin.kernel, ρ, 1)
     c = lin.coupling.λ * gain * v
     return c * m, c * d, _no_scale(ρ)
@@ -409,7 +427,7 @@ end
 function _discounted_scaled(
         lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L
     )
-    s = _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
+    s = _scale_of(lin, ρ, L, at)
     m, d = _lag_sums(lin.kernel, ρ, 1, s)
     c = lin.coupling.λ * gain * v
     return c * m, c * d, s
@@ -659,8 +677,8 @@ Return the log scale of the sums for strata that mix at `ρ`, or `nothing`
 when `exp(-ρ l)` cannot overflow.
 """
 function _mixed_scale(lin, ρ, L, at)
-    _overflows(ρ, L) || return nothing
-    return _log_scale(lin.kernel, ρ, _no_scale(ρ), at)
+    _scaled(lin, ρ, L) || return nothing
+    return _scale_of(lin, ρ, L, at)
 end
 @doc raw"""
 Return `x` as `M(ρ)`, `M(ρ) v` or `-M'(ρ) v` of the true size from the one
@@ -697,7 +715,9 @@ end
 @doc raw"""
 Return `-M'(ρ) v` times `exp(-s)`.
 """
-_lagged_at(lin, gain, at, v, ρ, L, ::Nothing) = _lagged(lin, gain, at, v, ρ, L)
+function _lagged_at(lin, gain, at, v, ρ, L, ::Nothing)
+    return _lagged(lin, gain, at, v, ρ, L)
+end
 function _lagged_at(lin, gain, at, v, ρ, L, s)
     g = _growth_history(v, ρ, L, s)
     h = g .* transpose(_like(g, _history_lags(L)))
@@ -706,7 +726,9 @@ end
 @doc raw"""
 Return `M(ρ) v` times `exp(-s)`.
 """
-_applied_at(lin, gain, at, v, ρ, L, ::Nothing) = _applied(lin, gain, at, v, ρ, L)
+function _applied_at(lin, gain, at, v, ρ, L, ::Nothing)
+    return _applied(lin, gain, at, v, ρ, L)
+end
 function _applied_at(lin, gain, at, v, ρ, L, s)
     h = _growth_history(v, ρ, L, s)
     return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))

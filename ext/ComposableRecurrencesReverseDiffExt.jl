@@ -173,29 +173,33 @@ end
 # output is the call's values in one vector, and its reverse pass adds
 # nothing to any input.
 function ComposableRecurrences._recompute_apply(
-        ::Type{X}, template, leaves...
+        ::Type{X}, leaves...
     ) where {X}
-    return ReverseDiff.track(_recompute_apply, X, template, leaves...)
+    template = _recompute_value(X, _map_leaves(_val, leaves))
+    return ReverseDiff.track(_recompute_node, X, leaves...), template
 end
 
-function _recompute(::Type{X}, leaves) where {X}
-    args = _rebuild_values(X, _map_leaves(_val, leaves))
-    return _pack(first(args)(Base.tail(args)...))
+function _recompute_node end
+
+function _recompute_value(::Type{X}, vals) where {X}
+    args = _rebuild_values(X, vals)
+    return first(args)(Base.tail(args)...)
 end
+_recompute(::Type{X}, vals) where {X} = _pack(_recompute_value(X, vals))
 
 @noinline function ReverseDiff.special_forward_exec!(
-        instruction::SpecialInstruction{typeof(_recompute_apply)}
+        instruction::SpecialInstruction{typeof(_recompute_node)}
     )
     output, input = instruction.output, instruction.input
     ReverseDiff.pull_value!.(input)
     zp = instruction.cache[1]
-    now = _map_leaves(_current, zp.leaves, Base.tail(Base.tail(input)))
-    ReverseDiff.value!(output, _recompute(first(input), now))
+    now = _map_leaves(_current, zp.leaves, Base.tail(input))
+    ReverseDiff.value!(output, _recompute(first(input), _map_leaves(_val, now)))
     return nothing
 end
 
-ReverseDiff.@grad function _recompute_apply(X::Type, template, leaves...)
-    return _recompute(X, leaves), _NoPullback(leaves)
+ReverseDiff.@grad function _recompute_node(X::Type, leaves...)
+    return _recompute(X, _map_leaves(_val, leaves)), _NoPullback(leaves)
 end
 
 struct _NoPullback{L}
@@ -205,7 +209,7 @@ _zero_cotangent(x::TrackedArray) = zero(value(x))
 _zero_cotangent(x::TrackedReal) = zero(value(x))
 _zero_cotangent(_) = nothing
 function (p::_NoPullback)(ȳ)
-    return (nothing, nothing, _map_leaves(_zero_cotangent, p.leaves)...)
+    return (nothing, _map_leaves(_zero_cotangent, p.leaves)...)
 end
 
 end
