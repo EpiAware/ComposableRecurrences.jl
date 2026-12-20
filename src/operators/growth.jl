@@ -416,11 +416,13 @@ _lag_weights(x, j) = nothing
 function _lag_peaks(k::TimeVarying, at, j)
     _peaks_readable(k.x) || return nothing
     n = _peak_times(k.x)
-    return map(1:_nlags(k)) do l
-        c = _peak_column(k, at, l)
-        p = _column_peak(k.x, clamp(c, 1, n), l, j)
-        ifelse(c >= 1, p, zero(p))
-    end
+    return [_lag_peak(k, at, l, j, n) for l in 1:_nlags(k)]
+end
+# The peak of lag `l`, zero where its column is before time 1.
+function _lag_peak(k, at, l, j, n)
+    c = _peak_column(k, at, l)
+    p = _column_peak(k.x, clamp(c, 1, n), l, j)
+    return ifelse(c >= 1, p, zero(p))
 end
 # A computed kernel has the peaks of the weights the step fills, from the
 # cohorts up to `at`.
@@ -436,11 +438,11 @@ Return whether the weights of a kernel over time are real numbers whose
 peaks `_column_peak` reads.
 """
 _peaks_readable(x) = false
-_peaks_readable(::AbstractMatrix{<:Real}) = true
-_peaks_readable(::PerStratum{<:AbstractArray{<:Real, 3}}) = true
-_peaks_readable(::Pairwise{<:AbstractArray{<:Real, 4}}) = true
-_peaks_readable(x::_Ragged) = x.values isa AbstractVector{<:Real}
-_peaks_readable(x::_Columns) = eltype(x.columns) <: AbstractVector{<:Real}
+_peaks_readable(::AbstractMatrix{<:Number}) = true
+_peaks_readable(::PerStratum{<:AbstractArray{<:Number, 3}}) = true
+_peaks_readable(::Pairwise{<:AbstractArray{<:Number, 4}}) = true
+_peaks_readable(x::_Ragged) = x.values isa AbstractVector{<:Number}
+_peaks_readable(x::_Columns) = eltype(x.columns) <: AbstractVector{<:Number}
 _peaks_readable(p::_Piecewise) = _peaks_readable(p.x)
 @doc raw"""
 Return the number of times the weights of a kernel over time cover.
