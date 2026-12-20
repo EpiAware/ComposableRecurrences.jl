@@ -1,7 +1,8 @@
 module ComposableRecurrencesKernelAbstractionsExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
-    Convolution, Depletion, Derived, Flow, Gather, Increments, Normalised,
+    Convolution, Depletion, Derived, Flow, Gather, Increments, Lags,
+    Normalised,
     Pairwise, Parallel, PerStratum,
     Recent, Recurrence, Redistribute, State, TimeVarying, Transform,
     _AllocateImports, _BoundRecent, _Columns, _Contributions, _DrawFrom,
@@ -53,7 +54,7 @@ const _Adapted = Union{
     _Routes, _RouteKernels, _RouteBuffers, _TransposedConvolution, Recent,
     Survival, _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather,
     Increments, Normalised, Batched, _WithState, _WithTrace, _WindowSums,
-    _StackRows, _SplitRows,
+    _StackRows, _SplitRows, Lags,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(

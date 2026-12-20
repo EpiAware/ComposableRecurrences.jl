@@ -256,11 +256,15 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
                     "got $(repr(method))"
             )
         )
+        _check_conv_kernel(kernel)
         _check_kernel_shape(kernel)
         _check_one_based(kernel)
         return new{K, typeof(method)}(kernel)
     end
 end
+
+# A kernel a Convolution cannot read, such as `Lags`, throws here.
+_check_conv_kernel(kernel) = nothing
 
 # A kernel of weights on the lags `lags`, as the kernel from lag 0: zeros
 # on the lags before the first, so every body, the transpose and the terms
