@@ -274,7 +274,7 @@ Return the log scale of the sums at rate `ρ` from the weights of the kernel
 of `lin`, zero where they do not overflow, as a value a tape recomputes.
 """
 function _scale_of(lin, ρ, L, at)
-    return _recomputed(_scale_value, lin.kernel, ρ, L, at)
+    return _fixed(_recomputed(_scale_value, lin.kernel, ρ, L, at))
 end
 function _scale_value(kernel, ρ, L, at)
     _overflows(ρ, L) || return _no_scale(ρ)
@@ -299,9 +299,9 @@ derivative, or `nothing` for a kernel read any other way.
 strata when `nothing`.
 """
 _lag_peaks(kernel, at, j) = nothing
-_lag_peaks(k::AbstractVector{<:Real}, at, j) = map(_peak_value, k)
+_lag_peaks(k::AbstractVector{<:Number}, at, j) = map(_peak_value, k)
 function _lag_peaks(k::Union{PerStratum, Pairwise}, at, j)
-    k.x isa AbstractArray{<:Real} || return nothing
+    k.x isa AbstractArray{<:Number} || return nothing
     return _peaks(k.x, ndims(k.x), j)
 end
 # The peaks of a gathered kernel are those of all the strata it gathers from,
@@ -318,8 +318,8 @@ function _lag_peaks(k::Lags, at, j)
     end
     return peaks
 end
-_lag_weights(x::AbstractVector{<:Real}, j) = map(_peak_value, x)
-function _lag_weights(x::PerStratum{<:AbstractMatrix{<:Real}}, j)
+_lag_weights(x::AbstractVector{<:Number}, j) = map(_peak_value, x)
+function _lag_weights(x::PerStratum{<:AbstractMatrix{<:Number}}, j)
     return _peaks(x.x, 2, j)
 end
 _lag_weights(x, j) = nothing
@@ -337,15 +337,20 @@ function _lag_peaks(R::_Routes, at, j)
     return [maximum(p -> l <= length(p) ? p[l] : zero(p[1]), ps) for l in 1:L]
 end
 _weight_array(x) = nothing
-_weight_array(x::AbstractArray{<:Real}) = x
-_weight_array(x::PerStratum{<:AbstractArray{<:Real}}) = x.x
+_weight_array(x::AbstractArray{<:Number}) = x
+_weight_array(x::PerStratum{<:AbstractArray{<:Number}}) = x.x
 # The largest weight at each lag in dimension `d` of `A`, of stratum `j` in
 # dimension one when given.
 function _peaks(A, d, j)
     pick = j !== nothing && d > 1 && j <= size(A, 1)
     B = pick ? selectdim(A, 1, j) : A
     e = pick ? d - 1 : d
-    return [maximum(_peak_value, selectdim(B, e, l)) for l in axes(B, e)]
+    values = _peak_value.(B)
+    others = Tuple(i for i in 1:ndims(B) if i != e)
+    isempty(others) && return values
+    # One reduction, not a vector of one maximum a lag, which a traced
+    # program takes where a join of that many equal parts is a crash.
+    return vec(maximum(values; dims = others))
 end
 @doc raw"""
 Return the logarithm of the largest term of `Σ k_l exp(-ρ l)` from the
@@ -367,7 +372,8 @@ function _scale_from(peaks, ρ, s)
     p = _peak_value(ρ)
     top = oftype(s, -Inf)
     for (l, x) in pairs(peaks)
-        top = ifelse(x > 0, max(top, oftype(s, log(x) - p * l)), top)
+        lx = log(ifelse(x > 0, x, one(x)))
+        top = ifelse(x > 0, max(top, oftype(s, lx - p * l)), top)
     end
     return ifelse(isfinite(top), top, s)
 end
@@ -382,11 +388,16 @@ _capped_exp(x, top) = exp(min(x, top))
 Return the largest argument of `exp` for sums of `n` terms in the float type
 of `s`, that leaves room to weight and add the terms.
 """
-function _exp_top(s::Real, n)
-    T = typeof(_peak_value(s))
+function _exp_top(s, n)
+    T = _primal_float(s)
     return log(floatmax(T)) - 2 * log(T(n + 1))
 end
-_exp_top(s::AbstractArray, n) = _exp_top(first(s), n)
+@doc raw"""
+Return the float type of a number or array of numbers, from its value with
+no derivative, as a type of traced numbers gives it.
+"""
+_primal_float(x::Number) = typeof(_peak_value(x))
+_primal_float(x::AbstractArray) = _primal_float(first(x))
 @doc raw"""
 Return the sums of `_discounted` times `exp(-s)` and `s`, from a history
 scaled the same way and held below the largest float over the lags.
@@ -707,13 +718,17 @@ function _matrix_at(lin, gain, at, ρ, L, S, ::Nothing)
     return _discounted_matrix(lin, gain, at, ρ, L, S)
 end
 function _matrix_at(lin, gain, at, ρ, L, S, s)
-    cols = map(1:S) do j
-        T = typeof(ρ)
-        v = [i == j ? one(T) : zero(T) for i in 1:S]
-        h = _growth_history(v, ρ, L, s)
-        exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
+    n = _growth_strata(lin, gain)
+    T = _primal_float(ρ)
+    unit(j) = [ifelse(i == j, one(T), zero(T)) for i in 1:n]
+    # The columns are added as outer products, not joined, which a traced
+    # program takes without a concatenation of equal parts.
+    M = _applied_at(lin, gain, at, unit(1), ρ, L, s) .* transpose(unit(1))
+    for j in 2:n
+        col = _applied_at(lin, gain, at, unit(j), ρ, L, s)
+        M = M .+ col .* transpose(unit(j))
     end
-    return reduce(hcat, cols)
+    return M
 end
 @doc raw"""
 Return `-M'(ρ) v` times `exp(-s)`.
@@ -806,7 +821,10 @@ end
 function _matrix_at(lin::_DenseMixed, gain, at, ρ, L, S, s)
     K = lin.coupling
     w = [first(_lag_sums(lin.kernel, ρ, j, s)) for j in 1:S]
-    return [_at(gain, i, at) * K[i, j] * w[j] for i in 1:S, j in 1:S]
+    a = [_at(gain, i, at) for i in 1:S]
+    # As an outer product, which a traced program takes where a matrix of
+    # scalars joined entry by entry is a concatenation of equal parts.
+    return (a .* K) .* transpose(w)
 end
 function _lagged_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
     K = lin.coupling
