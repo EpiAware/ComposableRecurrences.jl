@@ -966,7 +966,11 @@ function _gain_back!(ḡ::_ParamSlots, gain, v, k, t)
 end
 
 # `grads.after` and `grads.pass` go to a modifier that asks (`_pass_buffer`).
-_stages_back!(::Tuple{}, m̄s, rec, s̄s, bufs, v̄, τ, t, y, coupling = nothing) = nothing
+function _stages_back!(
+        ::Tuple{}, m̄s, rec, s̄s, bufs, v̄, τ, t, y, coupling = nothing
+    )
+    return nothing
+end
 function _stages_back!(
         ms::Tuple, m̄s, rec, s̄s, bufs, v̄, τ, t, y, coupling = nothing
     )

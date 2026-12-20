@@ -166,7 +166,8 @@ end
     r_gather = Recurrence(Gather(G, rows))
     r_direct = Recurrence(PerStratum(G.x[rows, :]))
     h = ones(3000, 52)
-    @test r_gather(; history = h, stop = 12) == r_direct(; history = h, stop = 12)
+    @test r_gather(; history = h, stop = 12) ==
+        r_direct(; history = h, stop = 12)
     alloc_gather = @allocated r_gather(; history = h, stop = 12)
     alloc_direct = @allocated r_direct(; history = h, stop = 12)
     @test alloc_gather < alloc_direct

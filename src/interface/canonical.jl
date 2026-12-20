@@ -466,7 +466,9 @@ function _init_body!(k, s, m, history, t0)
     @inbounds s[k] = init(_in_step(m), θ, _history_row(history, k))
     return nothing
 end
-function _init_states!(::Val{B}, m, s, history, t0, coupling = nothing) where {B}
+function _init_states!(
+        ::Val{B}, m, s, history, t0, coupling = nothing
+    ) where {B}
     nv, ns = B
     ns == 0 && return nothing
     G = length(s) ÷ ns

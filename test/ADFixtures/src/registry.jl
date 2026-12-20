@@ -3990,7 +3990,9 @@ function backend_broken_scenarios()
     why = "a compiled tape does not replay the value-dependent iteration " *
         "of the growth solve"
     return Dict(
-        "ReverseDiff (compiled)" => Dict(mixed => why, "NoAdjoint " * mixed => why),
+        "ReverseDiff (compiled)" => Dict(
+            mixed => why, "NoAdjoint " * mixed => why
+        ),
         "Reactant" => _by_name(REACTANT_BROKEN),
         "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
         "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),

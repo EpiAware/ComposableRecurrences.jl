@@ -1222,7 +1222,9 @@ function _split_pullback!(::Nothing, grads, m, v, s, t, coupling = nothing)
     _written(m, pullback!(grads, m, Step(), v, s, t))
     return nothing
 end
-function _split_pullback!(::Val{B}, grads, m, v, s, t, coupling = nothing) where {B}
+function _split_pullback!(
+        ::Val{B}, grads, m, v, s, t, coupling = nothing
+    ) where {B}
     layout = _group_layout(Val(B), length(v), coupling)
     G = _ngroups_of(layout)
     accs = _accumulators(Serial(), v, G, G, _param_slots(grads.piece, m))

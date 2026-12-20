@@ -469,7 +469,8 @@ end
     CR.blocks(::TupleSmooth) = (1, 1)
     CR.tuple_blocks(::TupleSmooth) = true
     function CR.init(::TupleSmooth, θ, history)
-        history isa Tuple{Any} || error("expected 1-tuple history, got $(typeof(history))")
+        history isa Tuple{Any} ||
+            error("expected 1-tuple history, got $(typeof(history))")
         return (last(only(history)),)
     end
     function CR.step(::TupleSmooth, θ, v, s)
@@ -531,7 +532,11 @@ end
     a = [0.2, 0.5, 0.8]
     W = reshape(range(0.1, 1.0; length = 18), 3, 6)
 
-    rec(θ) = Recurrence(g; modifiers = (TupleSmooth(PerStratum(θ)),))(R; history = h)
+    function rec(θ)
+        return Recurrence(g; modifiers = (TupleSmooth(PerStratum(θ)),))(
+            R; history = h
+        )
+    end
     ref(θ) = first(naive_smooth(g, R, h, θ))
     @test rec(a) ≈ ref(a)
     @test ReferenceAD.gradient(θ -> sum(W .* rec(θ)), a) ≈
@@ -552,7 +557,8 @@ end
         )
     )
     ref_tr_loss(θ) = sum(Wt .* last(naive_smooth(g, R, h, θ)))
-    @test ReferenceAD.gradient(tr_loss, a) ≈ ReferenceAD.gradient(ref_tr_loss, a)
+    @test ReferenceAD.gradient(tr_loss, a) ≈
+        ReferenceAD.gradient(ref_tr_loss, a)
 
     # Single series (1D)
     y1 = Recurrence(g; modifiers = (TupleSmooth(0.3),))(
