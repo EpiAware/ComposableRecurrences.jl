@@ -118,7 +118,7 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
     advance!, couple, couple_pullback, Executor, ConvolutionMethod, LagMap,
-    ExponentForm, AbstractOperator, second_moment, tuple_blocks
+    ExponentForm, AbstractOperator, second_moment, tuple_blocks, Lags
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -229,6 +229,8 @@ include("kernels/walk.jl")
 include("kernels/computed.jl")
 # A kernel shared by strata, read at each stratum's row of a smaller one.
 include("kernels/gathered.jl")
+# A kernel with weights on a few lags, each step reading only those.
+include("kernels/lags.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")

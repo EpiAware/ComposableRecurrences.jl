@@ -1,8 +1,8 @@
 module ComposableRecurrencesFunctorsExt
 
-using ComposableRecurrences: ComposableRecurrences, Allocate, Gather,
-    _Flat, _OldestFirstPiecewise, _Ones, _Piecewise, _Ragged, _WindowSums,
-    _allocate_flat
+using ComposableRecurrences: ComposableRecurrences, Allocate, Gather, Lags,
+    _Checked, _Flat, _OldestFirstPiecewise, _Ones, _Piecewise, _Ragged,
+    _WindowSums, _allocate_flat
 using Functors: Functors, fmap
 
 # Structures holding integer index vectors keep those index fields untouched
@@ -18,6 +18,9 @@ function Functors.functor(::Type{<:_OldestFirstPiecewise{I}}, g) where {I}
 end
 function Functors.functor(::Type{<:Gather}, g)
     return (; p = g.p), y -> Gather(y.p, g.rows)
+end
+function Functors.functor(::Type{<:Lags}, g)
+    return (; x = g.x), y -> Lags(_Checked(), g.lags, y.x, g.depth)
 end
 function Functors.functor(::Type{<:Allocate}, m)
     return (; total = m.total, imports = m.imports),
