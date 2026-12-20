@@ -101,7 +101,7 @@ function CR.pullback!(
         end
     end
     CR._reduce!(accs)
-    CR._kernel_finish!(ḡ, kbuf)
+    CR._kernel_finish!(ḡ, kbuf, kernel)
     CR._gather_outputs!(ȳ, H̄, D)
     CR._scatter_history!(h̄, H̄, h, D)
     return nothing
@@ -134,6 +134,20 @@ function CR._kernel_back!(
     return CR._device_kernel_back!(
         kbuf, ḡ, g, p̄, H, H̄, t, τ, L
     )
+end
+
+# A kernel on a few lags: one stratum per kernel index, or for weights that
+# mix strata one sender per kernel index.
+function CR._kernel_back!(
+        kbuf, ḡ, g::CR.Lags, p̄::AnyGPUArray, H, H̄, t, τ, L
+    )
+    return CR._device_kernel_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
+end
+function CR._kernel_back!(
+        kbuf, ḡ, g::CR._LagsOf{CR._PairwiseKernel}, p̄::AnyGPUArray, H, H̄, t,
+        τ, L
+    )
+    return CR._device_pairwise_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
 end
 
 # A pairwise kernel's pullback on device arrays, one sender per kernel

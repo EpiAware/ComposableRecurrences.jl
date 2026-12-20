@@ -130,6 +130,7 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
             kernel::K, coupling::C, modifiers::M, names::Val = Val(nothing)
         ) where {K, C, M <: Tuple}
         _check_kernel_shape(kernel)
+        _check_from_lag_one(kernel)
         _check_coupling_shape(coupling)
         _check_pairwise_coupling(kernel, coupling)
         _check_secondary(coupling, modifiers)
@@ -1848,7 +1849,7 @@ _independent(coupling, kernel, modifiers, rec, H) = false
 function _independent(
         ::_PointwiseCoupling, kernel, modifiers::Tuple, rec, H
     )
-    return !(kernel isa _PairwiseKernel) && _all_series(modifiers, rec, H) &&
+    return !_reads_strata(kernel) && _all_series(modifiers, rec, H) &&
         !_reads_across(modifiers)
 end
 
