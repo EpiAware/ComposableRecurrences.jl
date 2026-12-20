@@ -1632,4 +1632,14 @@ Base.@nospecializeinfer function Reactant.make_tracer(
     return prev
 end
 
+# The sums of a growth solve are scaled by the largest term of their weights
+# whenever the rate is traced, as it is not known whether `exp(-ρ l)`
+# overflows. The scale is zero where it does not, so the sums are the same.
+ComposableRecurrences._overflows(::TracedRNumber, L) = true
+ComposableRecurrences._overflows(::AnyTracedRArray, L) = true
+ComposableRecurrences._no_scale(ρ::TracedRNumber) = zero(ρ)
+ComposableRecurrences._no_scale(ρ::AnyTracedRArray) = zero(ρ)
+ComposableRecurrences._primal_float(::TracedRNumber{T}) where {T} = T
+ComposableRecurrences._primal_float(::AnyTracedRArray{T}) where {T} = T
+
 end

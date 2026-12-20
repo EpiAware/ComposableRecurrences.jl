@@ -58,6 +58,10 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
+| Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
+| Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
+| Growth rate of strata that mix with a kernel each at a very small reproduction number | works (278.0 s / 773.1 µs) | works (183.3 s / 894.1 µs) |
+| Growth rate of strata that mix with a kernel over time at a very small reproduction number | works (103.8 s / 490.3 µs) | works (119.1 s / 721.9 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
 | Recurrence time-varying kernel and coupling | works (3.7 s / 8.7 µs) | works (1.9 s / 46.5 µs) |
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
@@ -542,6 +546,14 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence kernel on a few lags (Lags) | reverse | cpu | 12 | works | 8.1e-16 | 3.0 | 9.4 | 4.8 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 12.5 | 9.4 | 0.9 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 1.1e-14 | 1.3 | 72.7 | 15.8 |  |  |
+| registry | Growth rate at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 58.7 | 107.1 | 10.6 |  |  |
+| registry | Growth rate at a very small reproduction number | reverse | cpu | 12 | works | 3.7e-16 | 4.9 | 90.6 | 24.9 |  |  |
+| registry | Growth rate of strata that mix at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 60.7 | 159.7 | 93.6 |  |  |
+| registry | Growth rate of strata that mix at a very small reproduction number | reverse | cpu | 12 | works | 7.4e-16 | 13.1 | 182.0 | 241.1 |  |  |
+| registry | Growth rate of strata that mix with a kernel each at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 278.0 | 773.1 | 149.0 |  |  |
+| registry | Growth rate of strata that mix with a kernel each at a very small reproduction number | reverse | cpu | 12 | works | 7.4e-16 | 183.3 | 894.1 | 402.3 |  |  |
+| registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 103.8 | 490.3 | 275.5 |  |  |
+| registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 6.4e-16 | 119.1 | 721.9 | 2494.5 |  |  |
 
 ## The Reactant extension
 
