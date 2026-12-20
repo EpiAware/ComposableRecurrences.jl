@@ -288,8 +288,8 @@ works	0.0e+00	1.2	7.3	2.0				Convolution at a few times of each stratum of long 
 works	2.1e-16	1.3	55.1	1329.3				Convolution at a few times of each stratum of long series	reverse	registry	cpu	12	0.0
 works	1.8e-16	9.4	9.2	0.4				Recurrence at chosen times	forward	registry	cpu	12	0.0
 works	5.2e-16	1.3	7.5	7.9				Recurrence at chosen times	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching unwrapped_eltype(::Type{Any}) The function `unwrapped_eltype` exists, but no method is defined for this combination of argument types. Closest candidates are:   unwrapped_eltype(!Matched::Type{Reactant.TracedRNumber{T}}) where T    @ Reactant ~/.julia/packages/Reactan	Incidence variance from an offspring variance	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching unwrapped_eltype(::Type{Any}) The function `unwrapped_eltype` exists, but no method is defined for this combination of argument types. Closest candidates are:   unwrapped_eltype(!Matched::Type{Reactant.TracedRNumber{T}}) where T    @ Reactant ~/.julia/packages/Reactan	Incidence variance from an offspring variance	reverse	registry	cpu	12	0.0
+works	1.7e-16	30.0	14.7	1.3				Incidence variance from an offspring variance	forward	registry	cpu	12	0.0
+works	3.7e-16	2.9	10.7	3.6				Incidence variance from an offspring variance	reverse	registry	cpu	12	0.0
 works	0.0e+00	10.3	4.3	0.1				control	forward	cases	cpu	20	0.0
 works	0.0e+00	5.2	4.6	0.6				control	reverse	cases	cpu	20	0.0
 works	2.0e-16	21.1	6.8	0.4				rec_single	forward	cases	cpu	20	0.0
