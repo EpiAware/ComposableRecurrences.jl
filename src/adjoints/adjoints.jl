@@ -469,6 +469,53 @@ end
     return :(_tape_apply($X, $(leaves...)))
 end
 
+# == Values a tape recomputes ==
+
+# A tape records a call at one point. A value found by a search with no
+# derivative, as the root of a growth solve is, is a constant of that
+# recording, so a compiled tape that replays it at another point would use
+# the root of the first. A backend that records calls on a tape adds a method
+# of `_recompute_apply(X, template, leaves...)` that records the call of the
+# function and arguments of type `X` as a node that runs again on each replay
+# and has no derivative; `template` is the value of the call at the first
+# point, whose shape the node's flat output takes.
+function _recompute_apply end
+@generated function _recomputed(f, args::Vararg{Any, N}) where {N}
+    X = Tuple{f, args...}
+    roots = (:f, (:(args[$i]) for i in 1:N)...)
+    paths = _leaf_paths(X)
+    leaves = map(p -> _path_expr(roots[first(p)], Base.tail(p)), paths)
+    types = map(p -> _path_type(X, p), paths)
+    return quote
+        y = f(args...)
+        if _recompute_ok($(Tuple{types...}))
+            return _unpack(y, _recompute_apply($X, y, $(leaves...)), 1)[1]
+        end
+        return y
+    end
+end
+Base.@assume_effects :foldable function _recompute_ok(::Type{L}) where {L}
+    return any(_tracked_leaf, fieldtypes(L))
+end
+# The values of a call's result in one vector, and the result rebuilt from
+# such a vector along the shape of a template.
+_pack(y::Number) = [float(y)]
+_pack(y::AbstractArray) = float.(vec(y))
+_pack(y::Tuple) = reduce(vcat, map(_pack, y))
+_unpack(::Number, Y, i) = (Y[i], i + 1)
+function _unpack(t::AbstractArray, Y, i)
+    n = length(t)
+    return reshape(Y[i:(i + n - 1)], size(t)), i + n
+end
+function _unpack(t::Tuple, Y, i)
+    parts = ()
+    for x in t
+        part, i = _unpack(x, Y, i)
+        parts = (parts..., part)
+    end
+    return parts, i
+end
+
 # == Why a call takes plain AD ==
 
 # Says once per message why gradients take plain AD. Keyed on the message, so
