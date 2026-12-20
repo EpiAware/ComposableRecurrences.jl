@@ -318,7 +318,7 @@
 11.1	40	JLArrays: the rule passes of a convolution's transpose match the CPU
 9.8	24	JLArrays: the rule passes of a coupling over time match the CPU
 29.1	80	JLArrays: the rule passes of a fixed convolution and of a recurrence match the CPU
-4.5	14	JLArrays: the rule passes of a kernel on a few lags match the CPU
+26.7	14	JLArrays: the rule passes of a kernel on a few lags match the CPU
 6.1	14	JLArrays: the rule passes of a kernel shared by strata match the CPU
 123.8	225	JLArrays: the rule passes of built-in modifiers match the CPU
 21.7	55	JLArrays: the rule passes of computed kernels match the CPU
@@ -333,9 +333,9 @@
 2.8	14	JLArrays: views and reshapes of device arrays run on the device
 4.4	56	JLArrays: wrappers and built-in modifiers adapt every array they hold
 1.9	1	KernelAbstractions alone adapts wrappers and modifiers
-2.4	21	Lags: checks, depth and float conversion
-8.7	18	Lags: runs and grows as the dense kernel with zeros between the lags
-16.1	16	Lags: the rule's reverse pass matches ForwardDiff
+13.3	21	Lags: checks, depth and float conversion
+62.6	18	Lags: runs and grows as the dense kernel with zeros between the lags
+114.0	16	Lags: the rule's reverse pass matches ForwardDiff
 1.9	8	Linear parts: a declared coupling runs as its matrix
 1.9	7	Linear parts: a declared modifier runs as its matrix
 28.2	1	Loading: recurrences run without precompiled modules

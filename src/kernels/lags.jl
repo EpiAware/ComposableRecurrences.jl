@@ -4,7 +4,8 @@
     Lags(lags, w)
 
 A kernel with weights on the lags `lags` alone, every other lag weighing
-zero. In a [`Recurrence`](@ref)
+zero.
+In a [`Recurrence`](@ref)
 
 ```math
 p_{t,i} = \sum_{j=1}^{n} w_{i,j}\, y_{t-l_j,i},
