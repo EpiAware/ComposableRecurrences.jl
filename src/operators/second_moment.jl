@@ -123,7 +123,7 @@ function (sm::_SecondMoment)(
         v = _offspring_variance(sm.offspring, t)
         a = R .* g
         Pa = P * a
-        noise = sum(k -> w[k] * (g[k]^2 * v + g[k] * (1 - g[k]) * R), 1:L)
+        noise = sum(w .* (g .^ 2 .* v .+ g .* (1 .- g) .* R))
         μ[t] = dot(a, w)
         σ²[t] = dot(a, Pa) + noise
         Pn = zeros(T, L, L)
@@ -145,6 +145,10 @@ _variance_type(v::AbstractVector{<:Number}) = eltype(v)
 
 # The element type of the moments, from the types of the products and sums
 # that make them, which also holds for number types that do not promote.
-function _moment_type(::Type{G}, ::Type{R}, ::Type{H}, ::Type{V}) where {G, R, H, V}
-    return Base.promote_op(+, Base.promote_op(*, G, R), Base.promote_op(*, H, V))
+function _moment_type(
+        ::Type{G}, ::Type{R}, ::Type{H}, ::Type{V}
+    ) where {G, R, H, V}
+    return Base.promote_op(
+        +, Base.promote_op(*, G, R), Base.promote_op(*, H, V)
+    )
 end
