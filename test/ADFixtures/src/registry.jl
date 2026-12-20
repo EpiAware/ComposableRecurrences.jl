@@ -2955,6 +2955,26 @@ function _growth_small_over_time(w, θ)
     r = Recurrence(TimeVarying(hcat(2 .* k, k)))
     return _growth_of(r, exp(only(logR)), 2)
 end
+# Read by cohort, from the change point or column of each lag's cohort.
+function _growth_small_cohort_change_points(w, θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    r = Recurrence(
+        TimeVarying(
+            [1 => 2 .* k, 3 => k], ComposableRecurrences.Primary()
+        )
+    )
+    return _growth_of(r, exp(only(logR)), _TAILED + 1)
+end
+# The first cohort has every lag, and the rest the first two, so lag `l`
+# is read from a column of its own length.
+function _growth_small_cohort_columns(w, θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    cols = vcat([k], [k[1:2] for _ in 1:_TAILED])
+    r = Recurrence(TimeVarying(cols, ComposableRecurrences.Primary()))
+    return _growth_of(r, exp(only(logR)), _TAILED + 1)
+end
 function _growth_small_columns(w, θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
     k = _tailed(logg, logt)
@@ -3031,6 +3051,16 @@ push!(
         _growth_small_columns, () -> _small_tailed(),
     ),
     (
+        "Growth rate of a kernel by cohort given by change points at a very " *
+            "small reproduction number",
+        _growth_small_cohort_change_points, () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of a kernel by cohort given by columns at a very small " *
+            "reproduction number",
+        _growth_small_cohort_columns, () -> _small_tailed(),
+    ),
+    (
         "Growth rate of strata that mix with a pairwise kernel over time at " *
             "a very small reproduction number",
         _growth_small_pairwise,
@@ -3053,6 +3083,10 @@ const GROWTH_FORMS = [
         "reproduction number",
     "Growth rate of strata that mix with a pairwise kernel over time at " *
         "a very small reproduction number",
+    "Growth rate of a kernel by cohort given by change points at a very " *
+        "small reproduction number",
+    "Growth rate of a kernel by cohort given by columns at a very small " *
+        "reproduction number",
 ]
 
 # The same over windows given by their first and last times: a gap, two
