@@ -81,8 +81,10 @@
     function (c::Chunked)(
             gain = true; history = nothing, state = nothing, add = nothing,
             start = state === nothing ? 1 : state.t, stop = nothing,
-            record = nothing, include_history = false
+            record = nothing, include_history = false, at = nothing
         )
+        # The outputs at chosen times are the whole run's, gathered.
+        at === nothing || (stop = CR._last_time(at))
         r = c.to(c.r)
         gain, add, history = c.to(gain), c.to(add), c.to(history)
         asked = markers(record)
@@ -99,7 +101,8 @@
             out = map(joined, out, next)
         end
         out = c.from(out)
-        record === nothing && return out.y
+        record === nothing && return at === nothing ? out.y :
+            CR._gather(out.y, at, start)
         any(m -> m isa Resume, asked) && return out
         return Base.structdiff(out, (; state = nothing))
     end

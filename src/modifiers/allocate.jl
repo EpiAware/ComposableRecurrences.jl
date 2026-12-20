@@ -358,7 +358,7 @@ function pullback!(
     return nothing
 end
 
-function _check_modifier_strata(m::Allocate, S)
+function _check_modifier_strata(m::Allocate, S, coupling = nothing)
     _check_imports(m.imports, _check_partition(m, S))
     return nothing
 end
