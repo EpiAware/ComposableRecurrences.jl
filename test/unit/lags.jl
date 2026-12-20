@@ -263,6 +263,10 @@ end
     r = Recurrence(Lags([2, 52], [0.5, 0.5]))
     h = collect(1.0:52.0)
     @test r(; history = h, stop = 1) ≈ [0.5 * h[51] + 0.5 * h[1]]
+    # One series with a 1 × s history takes over its buffer as its output.
+    y = r(; history = reshape(h, 1, :), add = R1)
+    @test y isa Matrix && size(y) == (1, T)
+    @test vec(y) ≈ r(; history = h, add = R1)
     # Floats convert, the lags stay integers.
     r = Recurrence(Lags(lags, PerStratum(W)))
     r32 = CR.convert_floats(Float32, r)
