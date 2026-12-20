@@ -69,7 +69,7 @@ Newton step from it.
 """
 function _growth_solve(lin, gain, at)
     mixes, stratified = _mixes(lin), _stratified(lin, gain)
-    root = _growth_root(mixes, stratified, lin, gain, at)
+    root = _recomputed(_growth_root, mixes, stratified, lin, gain, at)
     return _growth_step(mixes, stratified, lin, gain, at, root)
 end
 

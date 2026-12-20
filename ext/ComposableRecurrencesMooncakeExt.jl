@@ -7,7 +7,7 @@ module ComposableRecurrencesMooncakeExt
 using ADTypes: AutoMooncake
 using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_flow_parts, _check_form, _check_given, _check_nonnegative,
-    _checked_call, _growth_root, _tape_apply,
+    _checked_call, _growth_root, _recompute_apply, _tape_apply,
     _check_parts, _check_pieces, _check_secondary, _check_unit,
     _convolve_masses, _convolve_masses_back!, _current,
     _fft_convolve!, _fft_convolve_back!, _flat_groups,
@@ -133,6 +133,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # Mooncake, and a derived rule for it walks the types of that backend.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_tape_apply), Vararg,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_recompute_apply), Vararg,
 }
 # Nor is its check that only the kernel takes `Primary()` indexing.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
