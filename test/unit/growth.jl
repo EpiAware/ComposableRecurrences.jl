@@ -281,8 +281,9 @@ end
     @test ∇[1] ≈ A / (R * B)
     @test ∇[2:3] ≈ E ./ B
     # A gain over time takes the same derivative.
-    @test ForwardDiff.derivative(R -> CR.growth(Recurrence(pair(g)), [R]).rate, R) ≈
-        A / (R * B)
+    @test ForwardDiff.derivative(
+        R -> CR.growth(Recurrence(pair(g)), [R]).rate, R
+    ) ≈ A / (R * B)
     # And so does the growth gain.
     @test ForwardDiff.derivative(
         ρ -> CR.growth_gain(Recurrence(pair(g)), ρ), r
