@@ -63,3 +63,19 @@ end
         [1.0, 1.0]; history = [1.0, 2.0]
     )
 end
+
+@testitem "second_moment: the result type follows the inputs" begin
+    using Test
+    CR = ComposableRecurrences
+    for kernel in ([1.0], [0.5, 0.3], [0.5, 0.3, 0.2])
+        sm = CR.second_moment(Recurrence(kernel), 2.0)
+        h = fill(1.0, length(kernel))
+        m = @inferred sm([1.1, 1.2, 1.3]; history = h)
+        @test m.mean isa Vector{Float64}
+        @test m.variance isa Vector{Float64}
+    end
+    sm = CR.second_moment(Recurrence([0.5, 0.3]), 2.0f0)
+    m = sm(Float32[1.1, 1.2]; history = Float32[1, 0.5])
+    @test m.variance isa Vector{Float32}
+    @test isempty(sm(Float32[]; history = Float32[1, 0.5]).mean)
+end

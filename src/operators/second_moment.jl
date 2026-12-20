@@ -110,7 +110,7 @@ function (sm::_SecondMoment)(
     )
     sm.offspring isa AbstractVector && length(sm.offspring) != length(gain) &&
         throw(ArgumentError("one offspring variance per step is needed"))
-    T = promote_type(
+    T = _moment_type(
         eltype(g), eltype(gain), eltype(history), _variance_type(sm.offspring)
     )
     # `w` holds the last `L` means, newest first; `P` their covariance.
@@ -142,3 +142,9 @@ function (sm::_SecondMoment)(
 end
 _variance_type(v::Number) = typeof(v)
 _variance_type(v::AbstractVector{<:Number}) = eltype(v)
+
+# The element type of the moments, from the types of the products and sums
+# that make them, which also holds for number types that do not promote.
+function _moment_type(::Type{G}, ::Type{R}, ::Type{H}, ::Type{V}) where {G, R, H, V}
+    return Base.promote_op(+, Base.promote_op(*, G, R), Base.promote_op(*, H, V))
+end

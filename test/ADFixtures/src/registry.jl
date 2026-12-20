@@ -4007,11 +4007,6 @@ const REACTANT_BROKEN = Dict(
         "Convolution kernel from a held hazard given by change points",
         "Recurrence kernel shortened by a survival on change points",
     ],
-    # `second_moment` allocates its arrays from the promoted element type,
-    # which is `Any` for traced numbers.
-    "an array allocated from the element type of traced numbers" => [
-        "Incidence variance from an offspring variance",
-    ],
     # A distribution's constructor takes only real parameters.
     "Distributions from traced parameters" => [
         "Convolution Poisson delay distribution",
