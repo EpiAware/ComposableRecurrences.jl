@@ -383,7 +383,9 @@ end
 
 # The matrix is checked against the strata, and its columns, once per call,
 # not on every step.
-function _check_modifier_strata(m::Redistribute{L}, S) where {L}
+function _check_modifier_strata(
+        m::Redistribute{L}, S, coupling = nothing
+    ) where {L}
     _check_coupling(m.M, S)
     _check_columns(_movement_array(m.M), L)
     _check_intensity_strata(m.M, S)

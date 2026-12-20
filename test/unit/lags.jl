@@ -1,0 +1,142 @@
+# Lags: a kernel with weights on a few lags. Its runs, pressures, growth and
+# reverse pass against the dense kernel with zeros between the lags, its
+# runs and rule on JLArrays, and its checks.
+
+@testsnippet LagsCases begin
+    using ComposableRecurrences
+    using ComposableRecurrences: ComposableRecurrences as CR, Lags
+    using LinearAlgebra: Diagonal
+    const lags = [1, 3, 7]
+    const w = [0.3, 0.2, 0.4]
+    const W = [0.3 0.2 0.4; 0.1 0.5 0.2; 0.4 0.1 0.3]
+    const S, T = 3, 20
+    # The dense kernel with the same weights, zero between the lags.
+    function dense_of(lags, w::AbstractVector)
+        k = zeros(eltype(w), maximum(lags))
+        k[lags] .= w
+        return k
+    end
+    function dense_of(lags, W::PerStratum)
+        k = zeros(eltype(W.x), size(W.x, 1), maximum(lags))
+        k[:, lags] .= W.x
+        return PerStratum(k)
+    end
+    R1 = 1 .+ 0.1 .* sin.(1:T)
+    h1 = 1 .+ 0.05 .* (1:7)
+    RS = 1 .+ 0.1 .* sin.((1:S) .+ (1:T)')
+    HS = 1 .+ 0.05 .* ((1:S) .+ (1:7)')
+    # Shared and per-stratum weights, with a dense or `Diagonal` coupling
+    # or a modifier.
+    cases = (
+        (w, (; coupling = fill(0.3, S, S))),
+        (PerStratum(W), (; coupling = Diagonal([0.9, 1.0, 1.1]))),
+        (PerStratum(W), (; modifiers = (CR.Depletion(200.0),))),
+    )
+end
+
+@testitem "Lags: runs and grows as the dense kernel with zeros between the lags" setup = [LagsCases] begin
+    r = Recurrence(Lags(lags, w))
+    d = Recurrence(dense_of(lags, w))
+    @test r(R1; history = h1) ≈ d(R1; history = h1)
+    @test r(; history = h1, add = R1) ≈ d(; history = h1, add = R1)
+    for (x, kw) in cases
+        a = Recurrence(Lags(lags, x); kw...)
+        b = Recurrence(dense_of(lags, x); kw...)
+        rec = (CR.Resume(), CR.Pressure())
+        ya = a(RS; history = HS, record = rec)
+        yb = b(RS; history = HS, record = rec)
+        @test ya.y ≈ yb.y
+        @test ya.pressure ≈ yb.pressure
+        @test CR.pressure(a, ya.y; history = HS) ≈ ya.pressure
+        # Resumed part-way, it continues the whole run; time is absolute.
+        first_half = a(RS; history = HS, stop = 8, record = CR.Resume())
+        @test a(RS; state = first_half.state) ≈ ya.y[:, 9:end]
+    end
+    # Growth runs the operator, so it reads only the lags too.
+    @test CR.growth(r, 1.2).rate ≈ CR.growth(d, 1.2).rate
+    @test CR.growth_gain(r, 0.05) ≈ CR.growth_gain(d, 0.05)
+    a = Recurrence(Lags(lags, PerStratum(W)); coupling = fill(0.3, S, S))
+    b = Recurrence(dense_of(lags, PerStratum(W)); coupling = fill(0.3, S, S))
+    ga, gb = CR.growth(a, 1.1), CR.growth(b, 1.1)
+    @test ga.rate ≈ gb.rate
+    @test ga.profile ≈ gb.profile
+end
+
+@testitem "Lags: the rule's reverse pass matches ForwardDiff" setup = [LagsCases, AdjointCheck] begin
+    # One series runs one, two or more lags in its own loop.
+    for k in (Lags([7], [0.9]), Lags([1, 7], [0.5, 0.4]), Lags(lags, w))
+        r = Recurrence(k)
+        @test r(R1; history = h1) ≈
+            Recurrence(dense_of(k.lags, k.x))(R1; history = h1)
+        @test CR.uses_adjoint(r, CR.Run())
+        @test pullback_matches(
+            r, CR._run_args(r, R1, h1, nothing, nothing, 1)..., nothing
+        )
+    end
+    for (x, kw) in cases
+        a = Recurrence(Lags(lags, x); kw...)
+        args = CR._run_args(a, RS, HS, nothing, nothing, 1)
+        @test CR.uses_adjoint(a, CR.Run())
+        @test pullback_matches(a, args..., nothing)
+    end
+    # The weights' gradient is the dense kernel's at the lags read.
+    f(v) = sum(Recurrence(Lags(lags, v))(R1; history = h1))
+    g(k) = sum(Recurrence(k)(R1; history = h1))
+    @test ForwardDiff.gradient(f, w) ≈
+        ForwardDiff.gradient(g, dense_of(lags, w))[lags]
+end
+
+@testitem "Lags: checks, depth and float conversion" setup = [LagsCases] begin
+    using Functors
+    @test_throws "starts at lag 1" Lags([0, 2], [1.0, 1.0])
+    @test_throws "increasing" Lags([3, 2], [1.0, 1.0])
+    @test_throws "increasing" Lags([2, 2], [1.0, 1.0])
+    @test_throws "at least one lag" Lags(Int[], Float64[])
+    @test_throws DimensionMismatch Lags([1, 2], [1.0])
+    @test_throws DimensionMismatch Lags([1, 2], PerStratum(ones(3, 3)))
+    @test_throws "integer lags" Lags([1.0, 2.0], [1.0, 1.0])
+    @test_throws "Lags weights" Lags([1, 2], TimeVarying(ones(2, 5)))
+    @test_throws "Convolution kernel is dense" Convolution(Lags([1], [1.0]))
+    @test_throws "route's kernel is dense" Recurrence(
+        Pairwise(fill(0.1, 3, 3) => Lags([1], [1.0]))
+    )
+    @test_throws ArgumentError Recurrence(TimeVarying(Lags([1], [1.0])))
+    @test_throws MethodError PerStratum(Lags([1], [1.0]))
+    r = Recurrence(Lags(lags, PerStratum(W)))
+    @test_throws DimensionMismatch r(ones(2, T); history = ones(2, 7))
+    @test occursin("Lags", sprint(show, MIME"text/plain"(), r))
+    # Each step does the work of the lags read, in a buffer as deep as the
+    # largest.
+    k = Lags([52], [1.0])
+    @test CR._nlags(k) == 52
+    @test CR._kwork(k, 1, 52) == 1
+    # The buffer still reaches back to the largest lag.
+    r = Recurrence(Lags([2, 52], [0.5, 0.5]))
+    h = collect(1.0:52.0)
+    @test r(; history = h, stop = 1) ≈ [0.5 * h[51] + 0.5 * h[1]]
+    # Floats convert, the lags stay integers.
+    r = Recurrence(Lags(lags, PerStratum(W)))
+    r32 = CR.convert_floats(Float32, r)
+    @test r32.kernel.lags == lags
+    @test eltype(r32.kernel.lags) == Int
+    @test eltype(r32.kernel.x.x) == Float32
+    @test eltype(r32(Float32.(RS); history = Float32.(HS))) == Float32
+end
+
+@testitem "JLArrays: the rule passes of a kernel on a few lags match the CPU" setup = [DeviceRules] begin
+    using ComposableRecurrences: Lags
+    S = 5
+    # Shared weights with independent strata, and weights per stratum with
+    # strata a dense coupling mixes.
+    cases = (
+        (Lags([1, L], pmf[[1, L]]), I),
+        (Lags([2, L], PerStratum(repeat(pmf[[2, L]]', S))), dense(S)),
+    )
+    for (kernel, coupling) in cases
+        host = recurrence_case(coupling, S, false; kernel)
+        device = recurrence_case(coupling, S, true; kernel)
+        @test device[1].kernel.lags isa JLArray
+        @test inferred_route(device[1], device[2]...) === Val(:rule)
+        matches_host(host..., device..., S)
+    end
+end

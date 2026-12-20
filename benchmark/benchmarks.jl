@@ -287,6 +287,31 @@ _selected("primal") && let body = BenchmarkGroup(), T = 200, L = 20
     SUITE["Convolution body"] = body
 end
 
+# The seasonal reproducer of issue #1140: one series that reads lag 52, or
+# lags 1 and 52, as a dense kernel and as `Lags`, beside a dense lag-1 kernel.
+# A `Lags` step reads only its lags, so lag 52 costs about what lag 2 does.
+if _selected("primal") && isdefined(ComposableRecurrences, :Lags)
+    let lags = BenchmarkGroup(), T = 200
+        add = sin.(1:T)
+        h1, h52 = ones(1, 1), ones(1, 52)
+        Lags = ComposableRecurrences.Lags
+        cases = (
+            ("dense lag 1", Recurrence([1.0]), h1),
+            ("dense lag 52", Recurrence(vcat(zeros(51), 1.0)), h52),
+            ("Lags lag 52", Recurrence(Lags([52], [1.0])), h52),
+            ("dense lags 1 and 52", Recurrence(vcat(0.5, zeros(50), 0.5)), h52),
+            ("Lags lags 1 and 52", Recurrence(Lags([1, 52], [0.5, 0.5])), h52),
+        )
+        for (name, r, h) in cases
+            lags[name] = @benchmarkable(
+                $r(; history = $h, add = $add),
+                evals = 100, seconds = 1, gctrial = false
+            )
+        end
+        SUITE["Seasonal lags"] = lags
+    end
+end
+
 # Direct against FFT lag sums, forward and Mooncake gradient, either side of
 # the crossover: FFT pays only for long kernels.
 using FFTW: FFTW

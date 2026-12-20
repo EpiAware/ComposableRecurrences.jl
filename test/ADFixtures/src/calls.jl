@@ -165,6 +165,7 @@ const COVER = [
     "Recurrence grouped totals with imports and a spill (Allocate)",
     "Recurrence Redistribute of a movement read from recent outputs",
     "Recurrence per-stratum kernel, Diagonal coupling",
+    "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
     "Recurrence pairwise kernel",
     "Recurrence returning its state",
     "Convolution ragged kernel of views into the parameters",

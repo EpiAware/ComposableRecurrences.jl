@@ -46,8 +46,10 @@ nothing #hide
 # \end{aligned}
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``.
-# ``v_t`` is the number of new infections before depletion, ``\sigma`` the susceptibility of the protected pool relative to the susceptible pool, ``d_t`` the doses offered on day ``t`` and ``q_t`` the doses given.
+# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight on lag ``l`` of the generation interval.
+# Here ``v_t`` is the number of new infections before depletion.
+# In addition, ``\sigma`` is the susceptibility of the protected pool relative to the susceptible pool.
+# Finally, ``d_t`` is the doses offered on day ``t`` and ``q_t`` the doses given.
 # The doses given are at most the people left in ``S``.
 #
 # A [`Depletion`](@ref ComposableRecurrences.Depletion) holds both pools, `:S` and `:V`.

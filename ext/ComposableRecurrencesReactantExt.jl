@@ -453,11 +453,11 @@ end
 # A whole-step trace fills a fresh column, then records it at the traced
 # step: a view of the column at a traced step is not traced.
 function ComposableRecurrences._trace_column!(
-        R, m, v, s, τ, t::TracedRNumber
+        R, m, v, s, τ, t::TracedRNumber, coupling = nothing
     )
     CR = ComposableRecurrences
     col = CR._zeros(R.out, eltype(R.out), size(R.out, 1))
-    CR._trace!(col, m, R.v, R.s, v, s, τ)
+    CR._trace!(col, m, R.v, R.s, v, s, τ, coupling)
     CR._copy_column!(R.out, col, t)
     return nothing
 end
@@ -1278,7 +1278,8 @@ function ComposableRecurrences._host_trace_primal(
 end
 
 function ComposableRecurrences._trace_of(
-        keep::Bool, m, R, rest, final, H::AnyTracedRArray, D, S, T, τ0
+        keep::Bool, m, R, rest, final, H::AnyTracedRArray, D, S, T, τ0,
+        coupling = nothing
     )
     CR = ComposableRecurrences
     return @allowscalar begin
@@ -1286,10 +1287,11 @@ function ComposableRecurrences._trace_of(
         if keep && !CR.isstateless(m)
             for t in 1:(T - 1)
                 CR._trace_at!(
-                    out, m, R, rest, CR._states_at(R.S, t + 1), H, D, t, τ0
+                    out, m, R, rest, CR._states_at(R.S, t + 1), H, D, t, τ0,
+                    coupling
                 )
             end
-            CR._trace_at!(out, m, R, rest, final, H, D, T, τ0)
+            CR._trace_at!(out, m, R, rest, final, H, D, T, τ0, coupling)
         end
         out
     end
