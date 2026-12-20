@@ -59,6 +59,7 @@ round(rate; digits = 4), round.(profile; digits = 3), grows
 """
 function growth(r::Recurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r)
+    _check_growth_at(lin.kernel, at)
     _one_stratum(lin.kernel, lin.coupling, gain) &&
         return _growth_one(lin, gain, Int(at))
     return _growth(_growth_float(lin, gain), lin, gain, Int(at))
@@ -136,6 +137,7 @@ round(R; digits = 4), CR.growth(r, R).rate ≈ 0.1
 """
 function growth_gain(r::Recurrence, rate; at::Integer = 1)
     lin = _growth_core(r)
+    _check_growth_at(lin.kernel, at)
     stratified = _either(_stratified(lin, true), _stratified_rate(rate))
     T = _growth_float(lin, rate)
     return _growth_gain_at(T, _mixes(lin), stratified, lin, rate, Int(at))
@@ -143,6 +145,35 @@ end
 function _growth_gain_at(::Type, mixes, stratified, lin, rate, at)
     return _growth_gain(mixes, stratified, lin, rate, at)
 end
+
+# A kernel by cohort reads lag `l` of the step at `at` from the cohort at
+# `at - l`, so every lag has a cohort from time 1 only after `L` steps.
+@doc raw"""
+Throw an `ArgumentError` when the step at `at` reads a cohort before time 1
+of a kernel indexed by cohort (`Primary()` or computed).
+"""
+function _check_growth_at(kernel, at)
+    _by_cohort(kernel) || return nothing
+    L = _nlags(kernel)
+    at > L || _growth_at_error(at, L)
+    return nothing
+end
+@noinline function _growth_at_error(at, L)
+    throw(
+        ArgumentError(
+            "growth at time $at reads lag l of a Primary() or computed " *
+                "kernel from the cohort at $at - l, and a cohort before " *
+                "time 1 has no weights; take at > $L, the number of lags"
+        )
+    )
+end
+@doc raw"""
+Return whether a kernel reads some lag from the column of its cohort's time.
+"""
+_by_cohort(k) = false
+_by_cohort(::TimeVarying{Primary}) = true
+_by_cohort(k::Gather) = _by_cohort(k.p)
+_by_cohort(R::_Routes) = any(_by_cohort, R.kernels)
 
 # == The linear core ==
 
@@ -167,8 +198,27 @@ Return whether the gain or kernel has a row per stratum, as a `Val` read from
 the types.
 """
 function _stratified(r::Recurrence, gain)
-    return _either(_has_strata(r.kernel), _has_strata(gain))
+    return _either(_kernel_strata(r.kernel), _has_strata(gain))
 end
+# A kernel over time has time on its last axis, so an `L × T` matrix is one
+# series, as are its columns and change points of lag vectors, while
+# `PerStratum` and `Pairwise` give the strata.
+@doc raw"""
+Return whether a kernel has a row per stratum, as a `Val` read from its type.
+"""
+_kernel_strata(k) = _has_strata(k)
+_kernel_strata(k::TimeVarying) = _over_time_strata(k.x)
+_over_time_strata(x) = _has_strata(x)
+_over_time_strata(::AbstractMatrix) = Val(false)
+_over_time_strata(p::_Piecewise) = _over_time_strata(p.x)
+@doc raw"""
+Return the number of strata a kernel has rows for, or `nothing`.
+"""
+_kernel_rows(k) = _rows_of(k)
+_kernel_rows(k::TimeVarying) = _over_time_rows(k.x)
+_over_time_rows(x) = _rows_of(x)
+_over_time_rows(::AbstractMatrix) = nothing
+_over_time_rows(p::_Piecewise) = _over_time_rows(p.x)
 @doc raw"""
 Return whether `x` has a row per stratum, as a `Val` read from its type.
 """
@@ -187,10 +237,14 @@ Return the number of strata, from the first of `xs`, the kernel and the
 coupling that has a row per stratum.
 """
 function _growth_strata(r::Recurrence, xs...)
-    for x in (xs..., r.kernel, r.coupling)
+    for x in xs
         n = _rows_of(x)
         n === nothing || return n
     end
+    n = _kernel_rows(r.kernel)
+    n === nothing || return n
+    n = _rows_of(r.coupling)
+    n === nothing || return n
     throw(
         ArgumentError(
             "growth cannot tell the number of strata from the gain, kernel " *
@@ -352,22 +406,73 @@ function _lag_weights(x::PerStratum{<:AbstractMatrix{<:Number}}, j)
     return _peaks(x.x, 2, j)
 end
 _lag_weights(x, j) = nothing
+# A kernel over time has, at each lag `l`, the weight the step at `at` reads:
+# in the column of time `at` (`Secondary()`), or of the cohort's own time
+# `at - l` (`Primary()`). A lag whose column is before time 1 is not read.
 function _lag_peaks(k::TimeVarying, at, j)
-    A = _weight_array(k.x)
-    A === nothing && return nothing
-    d = ndims(A)
-    d >= 2 || return nothing
-    return _peaks(selectdim(A, d, clamp(at, 1, size(A, d))), d - 1, j)
+    _peaks_readable(k.x) || return nothing
+    n = _peak_times(k.x)
+    return map(1:_nlags(k)) do l
+        c = _peak_column(k, at, l)
+        p = _column_peak(k.x, clamp(c, 1, n), l, j)
+        ifelse(c >= 1, p, zero(p))
+    end
 end
+# A computed kernel has the peaks of the weights the step fills, from the
+# cohorts up to `at`.
+function _lag_peaks(k::_ComputedKernel, at, j)
+    at > 1 || return nothing
+    K, _ = _fill_kernel(k, 1, at, at, Val(false))
+    return _lag_peaks(_dense_kernel(K), at, j)
+end
+_peak_column(::TimeVarying{Secondary}, at, l) = at
+_peak_column(::TimeVarying{Primary}, at, l) = at - l
+@doc raw"""
+Return whether the weights of a kernel over time are real numbers whose
+peaks `_column_peak` reads.
+"""
+_peaks_readable(x) = false
+_peaks_readable(::AbstractMatrix{<:Real}) = true
+_peaks_readable(::PerStratum{<:AbstractArray{<:Real, 3}}) = true
+_peaks_readable(::Pairwise{<:AbstractArray{<:Real, 4}}) = true
+_peaks_readable(x::_Ragged) = x.values isa AbstractVector{<:Real}
+_peaks_readable(x::_Columns) = eltype(x.columns) <: AbstractVector{<:Real}
+_peaks_readable(p::_Piecewise) = _peaks_readable(p.x)
+@doc raw"""
+Return the number of times the weights of a kernel over time cover.
+"""
+_peak_times(A::AbstractArray) = size(A, ndims(A))
+_peak_times(x::Union{PerStratum, Pairwise}) = _peak_times(x.x)
+_peak_times(x::_AnyRagged) = _ncols(x)
+_peak_times(::_Piecewise) = typemax(Int)
+@doc raw"""
+Return the largest weight on lag `l` in column `c` of the weights of a
+kernel over time, of stratum `j` when given, with no derivative.
+"""
+function _column_peak(A::AbstractMatrix, c, l, j)
+    return _peak_value(A[min(l, size(A, 1)), c]) * (l <= size(A, 1))
+end
+function _column_peak(x::PerStratum, c, l, j)
+    A = x.x
+    pick = j !== nothing && j <= size(A, 1)
+    return maximum(_peak_value, view(A, pick ? (j:j) : (:), l, c))
+end
+function _column_peak(x::Pairwise, c, l, j)
+    A = x.x
+    pick = j !== nothing && j <= size(A, 1)
+    return maximum(_peak_value, view(A, pick ? (j:j) : (:), :, l, c))
+end
+function _column_peak(x::_AnyRagged, c, l, j)
+    col = _colview(x, c)
+    return _peak_value(col[min(l, length(col))]) * (l <= length(col))
+end
+_column_peak(p::_Piecewise, c, l, j) = _column_peak(p.x, _segment(p, c), l, j)
 function _lag_peaks(R::_Routes, at, j)
     ps = map(k -> _lag_peaks(k, at, j), R.kernels)
     any(isnothing, ps) && return nothing
     L = maximum(length, ps)
     return [maximum(p -> l <= length(p) ? p[l] : zero(p[1]), ps) for l in 1:L]
 end
-_weight_array(x) = nothing
-_weight_array(x::AbstractArray{<:Number}) = x
-_weight_array(x::PerStratum{<:AbstractArray{<:Number}}) = x.x
 # The largest weight at each lag in dimension `d` of `A`, of stratum `j` in
 # dimension one when given.
 function _peaks(A, d, j)
