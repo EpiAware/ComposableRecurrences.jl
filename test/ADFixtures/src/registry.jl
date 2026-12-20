@@ -2990,6 +2990,7 @@ const _PROBES = Dict{Symbol, Function}(
 # that uses a new feature, named by a public or internal name that came
 # with it, e.g. `"..." => (:Transform,)`.
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
+    "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Convolution lag contributions by input time" => (:_term_column,),
@@ -4116,12 +4117,13 @@ function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
     growth = "Growth rate from a reproduction number"
     mixed = "Growth rate and profile of strata that mix"
+    variance = "Incidence variance from an offspring variance"
     # With the pure step, a coupling or a modifier written with `forward!`
     # and no `pullback!` takes plain AD on every backend.
     if PURE_STEP
         plain = Set(
             [
-                growth, mixed, coupling,
+                growth, mixed, variance, coupling,
                 "Recurrence user coupling without a pullback",
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
@@ -4139,8 +4141,8 @@ function backend_plain_scenarios()
         )
     end
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling, growth, mixed]),
-        "Mooncake reverse" => Set([growth, mixed]),
+        "Enzyme reverse" => Set([coupling, growth, mixed, variance]),
+        "Mooncake reverse" => Set([growth, mixed, variance]),
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
     short = (
@@ -4148,8 +4150,9 @@ function backend_plain_scenarios()
             "(occupancy)"
     )
     return Dict(
-        "Enzyme reverse" => Set([coupling, occupancy, short, growth, mixed]),
-        "Mooncake reverse" => Set([occupancy, growth, mixed]),
+        "Enzyme reverse" =>
+            Set([coupling, occupancy, short, growth, mixed, variance]),
+        "Mooncake reverse" => Set([occupancy, growth, mixed, variance]),
     )
 end
 

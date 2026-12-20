@@ -152,3 +152,32 @@ end
         @test Array(x̄1) ≈ x̄0
     end
 end
+
+@testitem "window_sums: non-finite values outside a window do not taint finite windows" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    x = [1.0, Inf, 2.0, -Inf, 3.0, NaN, 4.0]
+    @test isequal(
+        CR.window_sums(x, [1, 3, 5, 7], [1, 3, 5, 7]),
+        [1.0, 2.0, 3.0, 4.0]
+    )
+    @test isequal(
+        CR.window_sums(x, [1, 2, 3, 4], [1, 2, 3, 4]),
+        [1.0, Inf, 2.0, -Inf]
+    )
+    X = [1.0 Inf 2.0 3.0; 4.0 5.0 NaN 6.0]
+    @test isequal(CR.window_sums(X, [1, 3], [1, 4]), [1.0 5.0; 4.0 NaN])
+    @test isequal(
+        CR.window_sums(permutedims(X), [1, 3], [1, 4]; dims = 1),
+        permutedims([1.0 5.0; 4.0 NaN])
+    )
+    # Non-finite cotangents in one window do not taint other times' cotangents.
+    op = CR._WindowSums([1, 3], 4, 1, [1, 3])
+    x̄ = zeros(4)
+    CR._window_sums_back!(x̄, op, CR._windows(op), [Inf, 2.0])
+    @test isequal(x̄, [Inf, 0.0, 2.0, 0.0])
+    X̄ = zeros(2, 4)
+    op2 = CR._WindowSums([1, 3], 4, 2, [1, 3])
+    CR._window_sums_back!(X̄, op2, CR._windows(op2), [Inf 2.0; 3.0 NaN])
+    @test isequal(X̄, [Inf 0.0 2.0 0.0; 3.0 0.0 NaN 0.0])
+end

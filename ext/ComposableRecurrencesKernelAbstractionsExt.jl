@@ -3,14 +3,14 @@ module ComposableRecurrencesKernelAbstractionsExt
 using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     Convolution, Depletion, Derived, Flow, Gather, Increments, Normalised,
     Pairwise, Parallel, PerStratum,
-    Recent, Recurrence, Redistribute, TimeVarying, Transform,
+    Recent, Recurrence, Redistribute, State, TimeVarying, Transform,
     _AllocateImports, _BoundRecent, _Columns, _Contributions, _DrawFrom,
     _DrawInto, _Flat, _InKernel, _RowAt, _Movement, _OldestFirstPairwise,
     _Piecewise, _Ragged, _RouteBuffers, _RouteKernels,
     _Routes, _SplitRows, _StackRows, _TransposedConvolution, Serial,
     _WindowSums, _WithState, _WithTrace, _kernel_args, _Owned, _ArrayStack,
     _ScalarStack, Survival, _KernelWeights, _LocalRoute, _WalkScratch,
-    _Pressure, _ParamSlots
+    _Pressure, _ParamSlots, _RowsHistory
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
 using KernelAbstractions: @index, @kernel
@@ -106,6 +106,16 @@ end
 function Adapt.adapt_structure(to, m::Allocate)
     return constructorof(typeof(m))(
         m.strata, m.offsets, adapt(to, m.total), adapt(to, m.imports)
+    )
+end
+
+# A checkpointed state moves its history and modifier states; `owned` holds
+# only while `history` still views a host buffer.
+function Adapt.adapt_structure(to, s::State)
+    history = adapt(to, s.history)
+    return State(
+        history, adapt(to, s.states), adapt(to, s.t), s.widths,
+        s.owned && history isa _RowsHistory
     )
 end
 

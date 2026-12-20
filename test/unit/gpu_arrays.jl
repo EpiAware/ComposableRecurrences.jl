@@ -816,6 +816,43 @@ end
     @test Array(crd(JLArray(R))) ≈ cr(R)
 end
 
+@testitem "JLArrays: adapting a State moves history and modifier states between host and device" begin
+    using Adapt: adapt
+    using ComposableRecurrences
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using ComposableRecurrences: Allocate, Depletion
+    using JLArrays
+    JLArrays.allowscalar(false)
+    g, K = [0.4, 0.3, 0.2, 0.1], [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]
+    R, H = fill(1.1, 3, 10), ones(3, 4)
+    r = Recurrence(
+        g; coupling = K,
+        modifiers = (
+            Depletion(PerStratum([60.0, 50.0, 40.0])),
+            Allocate([1:2, 3:3], TimeVarying(fill(9.0, 10))),
+        )
+    )
+    rd = adapt(JLArray, r)
+    out_dev = rd(JLArray(R); history = JLArray(H), stop = 5, record = CR.Resume())
+    st_host = adapt(Array, out_dev.state)
+    @test st_host isa CR.State
+    @test st_host.history isa Matrix{Float64}
+    @test st_host.states isa Tuple{Vector{Float64}, Vector{Float64}}
+    @test st_host.t == 6
+    @test st_host.widths == (1, 1)
+    @test !st_host.owned
+    out_cpu = r(R; history = H, stop = 5, record = CR.Resume())
+    @test out_cpu.state.owned
+    @test r(R; state = st_host) ≈ r(R; state = out_cpu.state)
+    st_dev = adapt(JLArray, out_cpu.state)
+    @test st_dev isa CR.State
+    @test st_dev.history isa AbstractMatrix{Float64}
+    @test !(st_dev.history isa Array)
+    @test all(s -> s isa JLArray, st_dev.states)
+    @test !st_dev.owned
+    @test Array(rd(JLArray(R); state = st_dev)) ≈ r(R; state = out_cpu.state)
+end
+
 @testitem "JLArrays: a buffer deeper than the kernel runs and resumes on the device" begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR

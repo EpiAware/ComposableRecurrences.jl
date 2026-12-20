@@ -191,7 +191,7 @@ function pullback!(grads, op::_Pressure, ::Run, c)
             _kernel_back!(kb, ḡ, g, p̄, H, H̄, t + D - L, τ, L)
         end
     end
-    _kernel_finish!(ḡ, kbuf)
+    _kernel_finish!(ḡ, kbuf, kernel)
     _gather_outputs!(ȳ, H̄, D)
     _scatter_history!(h̄, H̄, h, D)
     return nothing

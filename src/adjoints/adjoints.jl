@@ -192,6 +192,7 @@ end
 function _route_val(op, args::Vararg{Any, N}) where {N}
     _type_adjoint(op) || return Val(:plain)
     (_gate(op, args...) || _device_gate(op, args...)) && return Val(:rule)
+    _tape_gate(op, args...) && return Val(:tape)
     return Val(_dense_gate(op, args...) ? :dense : :plain)
 end
 
@@ -242,6 +243,9 @@ _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(
     op, args...
 )
 _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
+_route(::Val{:tape}, op, args::Vararg{Any, N}) where {N} = _tape_call(
+    op, args...
+)
 # The rule reads a range or a lazy wrapper as the `Array` of its values. The
 # copy is made here, outside the rule, so a backend differentiates it.
 function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
@@ -428,6 +432,41 @@ _path_type(T, p) = isempty(p) ? T : _path_type(
         _dense_type(L) === L ? leaf : :(_dense_leaf($leaf))
     end
     return :(_rebuild_leaves($(_dense_type(X)), ($(leaves...),)))
+end
+
+# == Tape backends ==
+
+# A backend that records a call as one node on a tape of its own, as
+# `ReverseDiff` does, adds methods for the three hooks below. A leaf of type
+# `L` is tracked when `_tracked_leaf(L)`, an operator of type `O` may be
+# recorded when `_tape_op(O)`, and `_tape_apply(X, leaves...)` records the call
+# on the leaves of a value of type `X`, as `_ad` does for the rules.
+_tracked_leaf(::Type) = false
+_tape_op(::Type) = false
+function _tape_apply end
+# Whether a call is recorded: the operator allows it, a leaf is tracked and
+# every other leaf is one the rules take. The generator only reads the leaf
+# types; the hooks run in an ordinary function, as a generator does not see
+# methods that an extension adds after it.
+@generated function _tape_gate(op, args::Vararg{Any, N}) where {N}
+    X = Tuple{op, args...}
+    leaves = map(p -> _path_type(X, p), _leaf_paths(X))
+    return :(_tape_leaves_ok($op, $(Tuple{leaves...})))
+end
+Base.@assume_effects :foldable function _tape_leaves_ok(
+        ::Type{O}, ::Type{L}
+    ) where {O, L}
+    _tape_op(O) || return false
+    leaves = fieldtypes(L)
+    return any(_tracked_leaf, leaves) && all(
+        T -> _tracked_leaf(T) || _ok(T), leaves
+    )
+end
+@generated function _tape_call(op, args::Vararg{Any, N}) where {N}
+    X = Tuple{op, args...}
+    roots = (:op, (:(args[$i]) for i in 1:N)...)
+    leaves = map(p -> _path_expr(roots[first(p)], Base.tail(p)), _leaf_paths(X))
+    return :(_tape_apply($X, $(leaves...)))
 end
 
 # == Why a call takes plain AD ==
