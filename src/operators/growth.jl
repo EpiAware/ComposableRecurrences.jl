@@ -40,6 +40,8 @@ An input with no rate gives `NaN`.
 
 # Keyword Arguments
 - `at`: the absolute time of the step; `1` by default.
+  A kernel by cohort, `Primary()` or computed, reads lag `l` from the
+  cohort at `at - l`, so `at` is then more than its number of lags.
 
 # Examples
 ```jldoctest
@@ -120,7 +122,7 @@ value per stratum.
 - `rate`: the rate per step, or one per stratum when strata do not mix.
 
 # Keyword Arguments
-- `at`: the absolute time of the step; `1` by default.
+- `at`: the absolute time of the step, as for `growth`; `1` by default.
 
 # Examples
 ```jldoctest
@@ -333,7 +335,9 @@ end
 # `log m = s + log m'` and `m / d = m' / d'` leave the step as it was. The
 # scale is read from values with no derivative, and the sums are not also
 # taken unscaled, as a reverse pass through the overflow would be NaN. A
-# value that is not known when traced takes the sums as they are.
+# tracing backend, whose values are not known when traced, adds methods that
+# always scale the sums (see the Reactant extension); a number type with
+# neither takes the sums as they are.
 @doc raw"""
 Return whether `exp(-ρ l)` for the lags up to `L` is large enough to
 overflow, or to underflow, in a sum, from the value of `ρ` with no
@@ -364,7 +368,7 @@ function _scale_value(kernel, ρ, L, at)
 end
 @doc raw"""
 Return the scale of sums taken as they are: zero in the float type of `ρ`,
-and `false` for a value that is not known when traced.
+and `false` for a number type that is not scaled.
 """
 _no_scale(ρ::Real) = zero(_primal_value(ρ))
 _no_scale(ρ::AbstractVector{<:Real}) = map(_no_scale, ρ)
