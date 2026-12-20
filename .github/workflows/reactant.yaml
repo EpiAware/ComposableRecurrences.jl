@@ -54,10 +54,13 @@ jobs:
       # The committed registry rows agree with the registry's Reactant lists,
       # which a smoke run of a few scenarios would not show.
       - run: julia --project=test/reactant --startup-file=no test/reactant/registry.jl test/reactant/results.tsv
-      - run: mv test/reactant/results.tsv "$RUNNER_TEMP/committed.tsv"
+      - id: committed
+        run: mv test/reactant/results.tsv "$RUNNER_TEMP/committed.tsv"
       - run: julia --project=test/reactant --startup-file=no test/reactant/runtests.jl
       - name: Compare with the committed results
-        if: ${{ !cancelled() }}
+        # Only once the committed rows were moved aside, so a failed row
+        # check above is not also reported as a missing committed.tsv.
+        if: ${{ !cancelled() && steps.committed.outcome == 'success' }}
         run: |
           julia --startup-file=no test/reactant/compare.jl \
             "$RUNNER_TEMP/committed.tsv" test/reactant/results.tsv --subset \
@@ -75,7 +78,9 @@ jobs:
             Recurrence renewal;Recurrence strata, coupling and depletion;Convolution delay with history;Recurrence effective reproduction number from its pressure
         run: julia --project=test/reactant --startup-file=no test/reactant/runtests.jl
       - name: Compare the kernel run with the committed results
-        if: ${{ !cancelled() }}
+        # Only once the committed rows were moved aside, so a failed row
+        # check above is not also reported as a missing committed.tsv.
+        if: ${{ !cancelled() && steps.committed.outcome == 'success' }}
         run: |
           julia --startup-file=no test/reactant/compare.jl \
             "$RUNNER_TEMP/committed.tsv" test/reactant/results-kernel.tsv --subset \
@@ -103,14 +108,17 @@ jobs:
       # The committed registry rows agree with the registry's Reactant lists.
       - run: julia --project=test/reactant --startup-file=no test/reactant/registry.jl test/reactant/results.tsv
       # Moved, so a run that writes no results fails the comparison.
-      - run: mv test/reactant/results.tsv "$RUNNER_TEMP/committed.tsv"
+      - id: committed
+        run: mv test/reactant/results.tsv "$RUNNER_TEMP/committed.tsv"
       # The test set marks expected failures broken, so any failure or an
       # unexpected pass fails this step and the job; the comparison below
       # still runs and reports which cells changed.
       # Each case's subprocess takes the coverage flag from `Base.julia_cmd()`.
       - run: julia --project=test/reactant --startup-file=no --code-coverage=user test/reactant/runtests.jl
       - name: Compare with the committed results
-        if: ${{ !cancelled() }}
+        # Only once the committed rows were moved aside, so a failed row
+        # check above is not also reported as a missing committed.tsv.
+        if: ${{ !cancelled() && steps.committed.outcome == 'success' }}
         run: |
           julia --startup-file=no test/reactant/compare.jl \
             "$RUNNER_TEMP/committed.tsv" test/reactant/results.tsv \
