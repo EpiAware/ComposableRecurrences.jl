@@ -2924,6 +2924,49 @@ function _growth_small_mixed_varying(θ)
     return out.rate^2 + sum(WG .* out.profile)
 end
 
+# The same for each other form of kernel, with a weight at the last lag so
+# small that its term is the largest only once `exp(-ρ l)` overflows: the
+# sums are then scaled by the weights the step reads, or the rate is lost.
+# The rate is near -3.5, and the growth gain is taken at -3.5 as well.
+_tailed(logg, logt) = vcat(exp.(logg), zeros(TAIL - 1), exp.(logt))
+const _TAILED = TAIL + 2
+const _SMALL_RATE = -3.5
+function _growth_of(r, R, at)
+    CR = ComposableRecurrences
+    return CR.growth(r, R; at).rate^2 + log(CR.growth_gain(r, _SMALL_RATE; at))
+end
+function _growth_small_computed(w, θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    primary = ComposableRecurrences.Primary()
+    k = TimeVarying(Derived(identity, _tailed(logg, logt)), primary)
+    return _growth_of(Recurrence(k), exp(only(logR)), _TAILED + 1)
+end
+function _growth_small_change_points(w, θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    r = Recurrence(TimeVarying([1 => 2 .* k, 3 => k]))
+    return _growth_of(r, exp(only(logR)), 3)
+end
+function _growth_small_over_time(w, θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    r = Recurrence(TimeVarying(_tailed(logg, logt) * [2.0 1.0]))
+    return _growth_of(r, exp(only(logR)), 2)
+end
+function _growth_small_columns(w, θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    r = Recurrence(TimeVarying([2 .* k, k]))
+    return _growth_of(r, exp(only(logR)), 2)
+end
+function _growth_small_pairwise(w, θ)
+    logR, logg, logt, logK = _unpack(θ, (S,), (2,), (1,), (S, S))
+    k = _tailed(logg, logt)
+    W = vec(_small_coupling(logK)) * transpose(vcat(k, 0.9 .* k))
+    r = Recurrence(TimeVarying(Pairwise(reshape(W, S, S, _TAILED, 2))))
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+
 push!(
     _SCENARIOS,
     (
@@ -2964,7 +3007,50 @@ push!(
         OperatorFree(_growth_small_mixed_varying),
         () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
     ),
+    (
+        "Growth rate of a computed kernel at a very small reproduction " *
+            "number",
+        _growth_small_computed, () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of a kernel given by change points at a very small " *
+            "reproduction number",
+        _growth_small_change_points, () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of one series with a kernel over time at a very small " *
+            "reproduction number",
+        _growth_small_over_time, () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of one series with kernel columns at a very small " *
+            "reproduction number",
+        _growth_small_columns, () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of strata that mix with a pairwise kernel over time at " *
+            "a very small reproduction number",
+        _growth_small_pairwise,
+        () -> _flat(
+            fill(_SMALL_R, S), [log(0.5), log(0.5)], [log(1.0e-300)],
+            zeros(S, S)
+        ),
+    ),
 )
+_small_tailed() = _flat([_SMALL_R], [log(0.5), log(0.5)], [log(1.0e-300)])
+
+# The scenarios of the growth rate of each other form of kernel.
+const GROWTH_FORMS = [
+    "Growth rate of a computed kernel at a very small reproduction number",
+    "Growth rate of a kernel given by change points at a very small " *
+        "reproduction number",
+    "Growth rate of one series with a kernel over time at a very small " *
+        "reproduction number",
+    "Growth rate of one series with kernel columns at a very small " *
+        "reproduction number",
+    "Growth rate of strata that mix with a pairwise kernel over time at " *
+        "a very small reproduction number",
+]
 
 # The same over windows given by their first and last times: a gap, two
 # that overlap, one that starts before the series, an empty one and one
@@ -3142,6 +3228,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         "reproduction number" => (:_lag_peaks,),
     "Growth rate of strata that mix with a kernel over time at a very " *
         "small reproduction number" => (:_lag_peaks,),
+    (name => (:_peak_column,) for name in GROWTH_FORMS)...,
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>
         (:_Reversed,),
@@ -4259,6 +4346,7 @@ function backend_plain_scenarios()
         "Growth rate of strata that mix at a very small reproduction number",
         "Growth rate of strata that mix with a kernel each at a very small " *
             "reproduction number",
+        GROWTH_FORMS...,
     ]
     mixed = "Growth rate and profile of strata that mix"
     variance = "Incidence variance from an offspring variance"

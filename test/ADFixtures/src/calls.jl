@@ -75,6 +75,7 @@ const UNREACHED = Set(
             "reproduction number",
         "Growth rate of strata that mix with a kernel over time at a very " *
             "small reproduction number",
+        GROWTH_FORMS...,
     ]
 )
 
