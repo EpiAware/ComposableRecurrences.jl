@@ -352,3 +352,32 @@ end
     dead = Recurrence(zeros(41); coupling = K)
     @test isnan(CR.growth(dead, PerStratum([R, R])).rate)
 end
+
+@testitem "growth: the scale of the sums is type stable, and Lags is scaled" begin
+    using ComposableRecurrences, Test
+    CR = ComposableRecurrences
+    tail = 197
+    g = [0.5, 0.5]
+    pair_root(R) = -log((sqrt(1 + 8 / R) - 1) / 2)
+    strata = Recurrence(PerStratum(hcat(vcat(g', g'), zeros(2, tail))))
+    L = CR._nlags(strata.kernel)
+    v = ones(2)
+    for ρ in ([0.1, 0.2], [-1.0, -2.0])
+        m, d, s = @inferred CR._discounted(strata, true, 1, v, ρ, L)
+        @test s isa Vector{Float64}
+        @test length(s) == 2
+    end
+    m, d, s = CR._discounted(strata, true, 1, v, [0.1, 0.2], L)
+    @test all(iszero, s)
+    # A kernel that reads a few lags is scaled as the vector kernel is.
+    R = 1.0e-6
+    lags = CR.Lags([1, 2, tail + 2], [0.5, 0.5, 0.0])
+    @test CR.growth(Recurrence(lags), R).rate ≈ pair_root(R)
+    @test CR.growth_gain(Recurrence(lags), pair_root(R)) ≈ R rtol = 1.0e-8
+    each = CR.Lags(
+        [1, 2, tail + 2],
+        PerStratum([0.5 0.5 0.0; 0.5 0.5 0.0])
+    )
+    @test CR.growth(Recurrence(each), PerStratum([R, R])).rate ≈
+        [pair_root(R), pair_root(R)]
+end

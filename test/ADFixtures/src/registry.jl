@@ -2850,6 +2850,13 @@ end
 # kernel is an array, and through a step of the recurrence when it is not.
 # The reproduction number of each stratum is about `1.0e-6`.
 const _SMALL_R = log(1.0e-6)
+# A matrix of two weights a stratum padded by a tail of zeros, as a product so
+# that every backend takes it, and the same kernel over two times.
+const _PAD = [1.0 0.0 zeros(1, TAIL); 0.0 1.0 zeros(1, TAIL)]
+_padded(G) = G * _PAD
+function _over_time(G)
+    return reshape(vcat(vec(G), 0.9 .* vec(G)), size(G, 1), size(G, 2), 2)
+end
 function _small_coupling(logK)
     return K0 .* exp.(logK)
 end
@@ -2864,7 +2871,7 @@ end
 function _growth_small_mixed_strata(w, θ)
     logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
     r = Recurrence(
-        PerStratum(hcat(exp.(logG), zeros(S, TAIL)));
+        PerStratum(_padded(exp.(logG)));
         coupling = _small_coupling(logK)
     )
     out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
@@ -2872,9 +2879,9 @@ function _growth_small_mixed_strata(w, θ)
 end
 function _growth_small_mixed_varying(w, θ)
     logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
-    G = hcat(exp.(logG), zeros(S, TAIL))
+    G = _padded(exp.(logG))
     r = Recurrence(
-        TimeVarying(PerStratum(cat(G, 0.9 .* G; dims = 3)));
+        TimeVarying(PerStratum(_over_time(G)));
         coupling = _small_coupling(logK)
     )
     out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
@@ -2884,14 +2891,14 @@ end
 # a kernel each.
 function _growth_small_varying(w, θ)
     logR, logG = _unpack(θ, (S,), (S, 2))
-    G = hcat(exp.(logG), zeros(S, TAIL))
-    r = Recurrence(TimeVarying(PerStratum(cat(G, 0.9 .* G; dims = 3))))
+    G = _padded(exp.(logG))
+    r = Recurrence(TimeVarying(PerStratum(_over_time(G))))
     rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
     return sum(WG .* rate .^ 2)
 end
 function _growth_small_each(w, θ)
     logR, logG = _unpack(θ, (S,), (S, 2))
-    r = Recurrence(PerStratum(hcat(exp.(logG), zeros(S, TAIL))))
+    r = Recurrence(PerStratum(_padded(exp.(logG))))
     rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
     return sum(WG .* rate .^ 2)
 end

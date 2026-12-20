@@ -240,9 +240,9 @@ function _discounted(lin, gain, at, v::AbstractVector, ρ, L)
     h = exponential_history(v, ρ, L)
     e = exp.(-ρ)
     m = e .* vec(lin(gain; history = h, start = at, stop = at))
-    hl = h .* transpose(_history_lags(L))
+    hl = h .* transpose(_like(h, _history_lags(L)))
     d = e .* vec(lin(gain; history = hl, start = at, stop = at))
-    return m, d, false
+    return m, d, _no_scale(ρ)
 end
 
 # At a very negative rate `exp(-ρ l)` overflows at long lags, and a zero
@@ -268,6 +268,7 @@ Return the scale of sums taken as they are: zero in the float type of `ρ`,
 and `false` for a value that is not known when traced.
 """
 _no_scale(ρ::Real) = zero(_primal_value(ρ))
+_no_scale(ρ::AbstractVector{<:Real}) = map(_no_scale, ρ)
 _no_scale(ρ) = false
 @doc raw"""
 Return the value of `x` with no derivative, for a number that a tape backend
@@ -286,7 +287,25 @@ function _lag_peaks(k::Union{PerStratum, Pairwise}, at, j)
     k.x isa AbstractArray{<:Real} || return nothing
     return _peaks(k.x, ndims(k.x), j)
 end
+# The peaks of a gathered kernel are those of all the strata it gathers from,
+# at least those of the ones it picks, so its scale can only be too large:
+# a stratum whose weights are many orders below the largest of the others
+# has its sums scaled below the smallest float, and the solve gives NaN for it.
 _lag_peaks(k::Gather, at, j) = _lag_peaks(k.p, at, nothing)
+function _lag_peaks(k::Lags, at, j)
+    w = _lag_weights(k.x, j)
+    w === nothing && return nothing
+    peaks = zeros(eltype(w), k.depth)
+    for (i, l) in enumerate(k.lags)
+        peaks[l] = w[i]
+    end
+    return peaks
+end
+_lag_weights(x::AbstractVector{<:Real}, j) = map(_peak_value, x)
+function _lag_weights(x::PerStratum{<:AbstractMatrix{<:Real}}, j)
+    return _peaks(x.x, 2, j)
+end
+_lag_weights(x, j) = nothing
 function _lag_peaks(k::TimeVarying, at, j)
     A = _weight_array(k.x)
     A === nothing && return nothing
@@ -371,7 +390,7 @@ function _discounted_scaled(lin, gain, at, v::AbstractVector, ρ, L)
     h = v .* _capped_exp.(ρ .* ts .- s, _exp_top(s, L))
     e = exp.(-ρ)
     m = e .* vec(lin(gain; history = h, start = at, stop = at))
-    hl = h .* transpose(_history_lags(L))
+    hl = h .* transpose(_like(h, _history_lags(L)))
     d = e .* vec(lin(gain; history = hl, start = at, stop = at))
     return m, d, s
 end
@@ -680,7 +699,8 @@ Return `-M'(ρ) v` times `exp(-s)`.
 """
 _lagged_at(lin, gain, at, v, ρ, L, ::Nothing) = _lagged(lin, gain, at, v, ρ, L)
 function _lagged_at(lin, gain, at, v, ρ, L, s)
-    h = _growth_history(v, ρ, L, s) .* transpose(_history_lags(L))
+    g = _growth_history(v, ρ, L, s)
+    h = g .* transpose(_like(g, _history_lags(L)))
     return exp(-ρ) .* vec(lin(gain; history = h, start = at, stop = at))
 end
 @doc raw"""
