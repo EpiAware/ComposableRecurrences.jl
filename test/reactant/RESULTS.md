@@ -58,6 +58,11 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
+| Recurrence time-varying kernel on a few lags with a coupling (Lags) | works (40.7 s / 20.9 µs) | works (6.0 s / 29.6 µs) |
+| Recurrence Primary kernel on a few lags per stratum (Lags) | works (36.7 s / 22.0 µs) | works (5.5 s / 25.7 µs) |
+| Recurrence time-varying pairwise kernel on a few lags (Lags) | works (6.5 s / 21.2 µs) | works (2.5 s / 56.6 µs) |
+| Recurrence routes on a few lags (Lags) | works (9.9 s / 13.6 µs) | works (2.7 s / 61.1 µs) |
+| Convolution kernel on a few lags and its transpose (Lags) | works (15.1 s / 15.1 µs) | works (2.7 s / 43.8 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
 | Recurrence time-varying kernel and coupling | works (3.7 s / 8.7 µs) | works (1.9 s / 46.5 µs) |
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
@@ -542,6 +547,16 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence kernel on a few lags (Lags) | reverse | cpu | 12 | works | 8.1e-16 | 3.0 | 9.4 | 4.8 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 12.5 | 9.4 | 0.9 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 1.1e-14 | 1.3 | 72.7 | 15.8 |  |  |
+| registry | Recurrence time-varying kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 9.9e-16 | 40.7 | 20.9 | 2.4 |  |  |
+| registry | Recurrence time-varying kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 4.2e-15 | 6.0 | 29.6 | 59.4 |  |  |
+| registry | Recurrence Primary kernel on a few lags per stratum (Lags) | forward | cpu | 12 | works | 0.0e+00 | 36.7 | 22.0 | 1.5 |  |  |
+| registry | Recurrence Primary kernel on a few lags per stratum (Lags) | reverse | cpu | 12 | works | 0.0e+00 | 5.5 | 25.7 | 61.7 |  |  |
+| registry | Recurrence time-varying pairwise kernel on a few lags (Lags) | forward | cpu | 12 | works | 3.1e-16 | 6.5 | 21.2 | 1.7 |  |  |
+| registry | Recurrence time-varying pairwise kernel on a few lags (Lags) | reverse | cpu | 12 | works | 4.2e-15 | 2.5 | 56.6 | 168.2 |  |  |
+| registry | Recurrence routes on a few lags (Lags) | forward | cpu | 12 | works | 0.0e+00 | 9.9 | 13.6 | 3.2 |  |  |
+| registry | Recurrence routes on a few lags (Lags) | reverse | cpu | 12 | works | 7.9e-15 | 2.7 | 61.1 | 42.8 |  |  |
+| registry | Convolution kernel on a few lags and its transpose (Lags) | forward | cpu | 12 | works | 2.8e-16 | 15.1 | 15.1 | 3.7 |  |  |
+| registry | Convolution kernel on a few lags and its transpose (Lags) | reverse | cpu | 12 | works | 8.5e-16 | 2.7 | 43.8 | 83.0 |  |  |
 
 ## The Reactant extension
 

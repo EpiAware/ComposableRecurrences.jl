@@ -350,3 +350,13 @@ works	0.0e+00	30.1	8.2	0.4				Recurrence kernel on a few lags (Lags)	forward	reg
 works	8.1e-16	3.0	9.4	4.8				Recurrence kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
 works	4.3e-16	12.5	9.4	0.9				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0
 works	1.1e-14	1.3	72.7	15.8				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	reverse	registry	cpu	12	0.0
+works	9.9e-16	40.7	20.9	2.4				Recurrence time-varying kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0
+works	4.2e-15	6.0	29.6	59.4				Recurrence time-varying kernel on a few lags with a coupling (Lags)	reverse	registry	cpu	12	0.0
+works	0.0e+00	36.7	22.0	1.5				Recurrence Primary kernel on a few lags per stratum (Lags)	forward	registry	cpu	12	0.0
+works	0.0e+00	5.5	25.7	61.7				Recurrence Primary kernel on a few lags per stratum (Lags)	reverse	registry	cpu	12	0.0
+works	3.1e-16	6.5	21.2	1.7				Recurrence time-varying pairwise kernel on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	4.2e-15	2.5	56.6	168.2				Recurrence time-varying pairwise kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	0.0e+00	9.9	13.6	3.2				Recurrence routes on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	7.9e-15	2.7	61.1	42.8				Recurrence routes on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	2.8e-16	15.1	15.1	3.7				Convolution kernel on a few lags and its transpose (Lags)	forward	registry	cpu	12	0.0
+works	8.5e-16	2.7	43.8	83.0				Convolution kernel on a few lags and its transpose (Lags)	reverse	registry	cpu	12	0.0
