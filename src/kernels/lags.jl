@@ -15,7 +15,8 @@ with ``l_j`` = `lags[j]`, ``w_{i,j}`` the weight on that lag for stratum
 It is the dense kernel `k` with `k[lags] = w` and zeros elsewhere, but each
 step reads only the ``n`` lags given, so a seasonal model that reads lag
 `s`, or lags `[1, s]`, costs the same per step whatever `s` is.
-The buffer still holds the last `maximum(lags)` outputs.
+The buffer still holds the last `maximum(lags)` outputs, which the kernel
+keeps as its `depth`.
 
 # Arguments
 - `lags`: the lags read, positive and increasing integers.

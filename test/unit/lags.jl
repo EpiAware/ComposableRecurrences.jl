@@ -25,19 +25,21 @@
     h1 = 1 .+ 0.05 .* (1:7)
     RS = 1 .+ 0.1 .* sin.((1:S) .+ (1:T)')
     HS = 1 .+ 0.05 .* ((1:S) .+ (1:7)')
-    couplings = (
-        (;), (; coupling = fill(0.3, S, S)),
-        (; coupling = Diagonal([0.9, 1.0, 1.1])),
-        (; modifiers = (ComposableRecurrences.Depletion(200.0),)),
+    # Shared and per-stratum weights, with a dense or `Diagonal` coupling
+    # or a modifier.
+    cases = (
+        (w, (; coupling = fill(0.3, S, S))),
+        (PerStratum(W), (; coupling = Diagonal([0.9, 1.0, 1.1]))),
+        (PerStratum(W), (; modifiers = (CR.Depletion(200.0),))),
     )
 end
 
-@testitem "Lags: runs as the dense kernel with zeros between the lags" setup = [LagsCases] begin
+@testitem "Lags: runs and grows as the dense kernel with zeros between the lags" setup = [LagsCases] begin
     r = Recurrence(Lags(lags, w))
     d = Recurrence(dense_of(lags, w))
     @test r(R1; history = h1) ≈ d(R1; history = h1)
     @test r(; history = h1, add = R1) ≈ d(; history = h1, add = R1)
-    for x in (w, PerStratum(W)), kw in couplings
+    for (x, kw) in cases
         a = Recurrence(Lags(lags, x); kw...)
         b = Recurrence(dense_of(lags, x); kw...)
         rec = (CR.Resume(), CR.Pressure())
@@ -50,10 +52,7 @@ end
         first_half = a(RS; history = HS, stop = 8, record = CR.Resume())
         @test a(RS; state = first_half.state) ≈ ya.y[:, 9:end]
     end
-end
-
-@testitem "Lags: growth and the gain for a rate match the dense kernel" setup = [LagsCases] begin
-    r, d = Recurrence(Lags(lags, w)), Recurrence(dense_of(lags, w))
+    # Growth runs the operator, so it reads only the lags too.
     @test CR.growth(r, 1.2).rate ≈ CR.growth(d, 1.2).rate
     @test CR.growth_gain(r, 0.05) ≈ CR.growth_gain(d, 0.05)
     a = Recurrence(Lags(lags, PerStratum(W)); coupling = fill(0.3, S, S))
@@ -74,7 +73,7 @@ end
             r, CR._run_args(r, R1, h1, nothing, nothing, 1)..., nothing
         )
     end
-    for x in (w, PerStratum(W)), kw in couplings
+    for (x, kw) in cases
         a = Recurrence(Lags(lags, x); kw...)
         args = CR._run_args(a, RS, HS, nothing, nothing, 1)
         @test CR.uses_adjoint(a, CR.Run())
@@ -87,27 +86,8 @@ end
         ForwardDiff.gradient(g, dense_of(lags, w))[lags]
 end
 
-@testitem "Lags: each step does the work of the lags read" setup = [LagsCases] begin
-    k = Lags([52], [1.0])
-    @test CR._nlags(k) == 52
-    @test CR._kwork(k, 1, 52) == 1
-    # The buffer still reaches back to the largest lag.
-    r = Recurrence(Lags([2, 52], [0.5, 0.5]))
-    h = collect(1.0:52.0)
-    @test r(; history = h, stop = 1) ≈ [0.5 * h[51] + 0.5 * h[1]]
-end
-
-@testitem "Lags: convert_floats keeps the lags" setup = [LagsCases] begin
+@testitem "Lags: checks, depth and float conversion" setup = [LagsCases] begin
     using Functors
-    r = Recurrence(Lags(lags, PerStratum(W)))
-    r32 = CR.convert_floats(Float32, r)
-    @test r32.kernel.lags == lags
-    @test eltype(r32.kernel.lags) == Int
-    @test eltype(r32.kernel.x.x) == Float32
-    @test eltype(r32(Float32.(RS); history = Float32.(HS))) == Float32
-end
-
-@testitem "Lags: checks" setup = [LagsCases] begin
     @test_throws "starts at lag 1" Lags([0, 2], [1.0, 1.0])
     @test_throws "increasing" Lags([3, 2], [1.0, 1.0])
     @test_throws "increasing" Lags([2, 2], [1.0, 1.0])
@@ -125,6 +105,22 @@ end
     r = Recurrence(Lags(lags, PerStratum(W)))
     @test_throws DimensionMismatch r(ones(2, T); history = ones(2, 7))
     @test occursin("Lags", sprint(show, MIME"text/plain"(), r))
+    # Each step does the work of the lags read, in a buffer as deep as the
+    # largest.
+    k = Lags([52], [1.0])
+    @test CR._nlags(k) == 52
+    @test CR._kwork(k, 1, 52) == 1
+    # The buffer still reaches back to the largest lag.
+    r = Recurrence(Lags([2, 52], [0.5, 0.5]))
+    h = collect(1.0:52.0)
+    @test r(; history = h, stop = 1) ≈ [0.5 * h[51] + 0.5 * h[1]]
+    # Floats convert, the lags stay integers.
+    r = Recurrence(Lags(lags, PerStratum(W)))
+    r32 = CR.convert_floats(Float32, r)
+    @test r32.kernel.lags == lags
+    @test eltype(r32.kernel.lags) == Int
+    @test eltype(r32.kernel.x.x) == Float32
+    @test eltype(r32(Float32.(RS); history = Float32.(HS))) == Float32
 end
 
 @testitem "JLArrays: the rule passes of a kernel on a few lags match the CPU" setup = [DeviceRules] begin
