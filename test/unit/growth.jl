@@ -460,6 +460,16 @@ end
         ("over time, later", TimeVarying(hcat(0.5 .* k, k)), 2),
         ("by cohort", TimeVarying(repeat(k, 1, L + 1), primary), L + 1),
         ("lags", CR.Lags([1, 2, L], [0.5, 0.5, 1.0e-300]), 1),
+        (
+            "change points by cohort",
+            TimeVarying([1 => k, 3 => k], primary), L + 1,
+        ),
+        # The first cohort has every lag and the rest the first two, which
+        # at `L + 1` read `k` again.
+        (
+            "columns by cohort",
+            TimeVarying(vcat([k], [k[1:2] for _ in 1:L]), primary), L + 1,
+        ),
     )
     @testset "$name" for (name, kernel, at) in series
         r = Recurrence(kernel)
@@ -586,4 +596,52 @@ end
     r = Recurrence(TimeVarying(W, CR.Primary()))
     @test CR.growth(r, 1.0; at = 4).rate ≈
         CR.growth(Recurrence([3.0, 2.0]), 1.0).rate
+end
+
+@testitem "growth: a kernel whose weights are not read is scaled through its step" begin
+    using ComposableRecurrences, LinearAlgebra
+    CR = ComposableRecurrences
+    k = vcat(0.5, 0.5, zeros(196), 1.0e-300)
+    L = length(k)
+    ρ = -3.5
+    G = vcat(k', 0.5 .* k')
+    # The scale read through the step is the one read from the weights, for
+    # one series and for each stratum of a kernel each; for a pairwise
+    # kernel it reads each stratum's row sum, within `log S` of its peak.
+    forms = (
+        ("vector", k, 1, nothing, true),
+        ("per stratum", PerStratum(G), 1, 2, true),
+        (
+            "change points by cohort",
+            TimeVarying([1 => k, 3 => 0.5 .* k], CR.Primary()), L + 1,
+            nothing, true,
+        ),
+        (
+            "pairwise",
+            Pairwise(reshape(kron([0.7 0.3; 0.4 0.6], k'), 2, 2, L)), 1, 2,
+            false,
+        ),
+    )
+    @testset "$name" for (name, kernel, at, n, exact) in forms
+        lin = CR._growth_core(Recurrence(kernel))
+        js = n === nothing ? (nothing,) : (nothing, 1:n...)
+        for j in js
+            peaks = CR._scale_from(CR._lag_peaks(kernel, at, j), ρ, 0.0)
+            step = CR._step_scale(lin, ρ, 0.0, at, j, n)
+            @test isfinite(step)
+            if exact
+                @test step ≈ peaks rtol = 1.0e-12
+            else
+                @test peaks - 1.0e-12 <= step <= peaks + log(n) + 1.0e-12
+            end
+        end
+    end
+    # A kernel whose peaks are not read takes the scale through its step,
+    # and one with no positive weight keeps the scale it was given.
+    lin = CR._growth_core(Recurrence(k))
+    @test CR._kernel_scale(lin, ρ, 0.0, 1, nothing, nothing) ≈
+        CR._step_scale(lin, ρ, 0.0, 1, nothing, nothing)
+    @test CR._step_scale(
+        CR._growth_core(Recurrence(zeros(L))), ρ, 0.0, 1, nothing, nothing
+    ) == 0.0
 end
