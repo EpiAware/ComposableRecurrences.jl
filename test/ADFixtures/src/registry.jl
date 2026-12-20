@@ -2949,7 +2949,10 @@ function _growth_small_change_points(w, θ)
 end
 function _growth_small_over_time(w, θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
-    r = Recurrence(TimeVarying(_tailed(logg, logt) * [2.0 1.0]))
+    k = _tailed(logg, logt)
+    # Joined as columns: a traced vector times a host matrix is joined entry
+    # by entry under Reactant.
+    r = Recurrence(TimeVarying(hcat(2 .* k, k)))
     return _growth_of(r, exp(only(logR)), 2)
 end
 function _growth_small_columns(w, θ)

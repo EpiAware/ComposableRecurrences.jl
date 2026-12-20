@@ -413,10 +413,52 @@ _lag_weights(x, j) = nothing
 # A kernel over time has, at each lag `l`, the weight the step at `at` reads:
 # in the column of time `at` (`Secondary()`), or of the cohort's own time
 # `at - l` (`Primary()`). A lag whose column is before time 1 is not read.
+# The peaks are read with array operations where the weights are dense, not
+# as one value a lag, which a traced program joins with a crash.
 function _lag_peaks(k::TimeVarying, at, j)
     _peaks_readable(k.x) || return nothing
-    n = _peak_times(k.x)
+    return _time_peaks(k, k.x, at, j)
+end
+# A kernel read at time `at` has the peaks of its weights at that time.
+function _time_peaks(::TimeVarying{Secondary}, x, at, j)
+    return _lag_peaks(_weights_at(x, min(at, _peak_times(x))), at, j)
+end
+# A kernel read by cohort gathers lag `l` from the column of time `at - l`.
+const _DenseOverTime = Union{AbstractMatrix, PerStratum, Pairwise}
+function _time_peaks(::TimeVarying{Primary}, x::_DenseOverTime, at, j)
+    A = x isa AbstractMatrix ? x : x.x
+    L = size(A, ndims(A) - 1)
+    c = at .- (1:L)
+    idx = CartesianIndex.(1:L, clamp.(c, 1, size(A, ndims(A))))
+    p = _gathered_peaks(x, A, idx, j)
+    return all(>=(1), c) ? p : p .* (c .>= 1)
+end
+function _time_peaks(k::TimeVarying{Primary}, x, at, j)
+    n = _peak_times(x)
     return [_lag_peak(k, at, l, j, n) for l in 1:_nlags(k)]
+end
+@doc raw"""
+Return the weights of a kernel over time at time `c`, as a kernel.
+"""
+_weights_at(A::AbstractMatrix, c) = A[:, c]
+_weights_at(x::PerStratum, c) = PerStratum(x.x[:, :, c])
+_weights_at(x::Pairwise, c) = Pairwise(x.x[:, :, :, c])
+_weights_at(x::_AnyRagged, c) = collect(_colview(x, c))
+_weights_at(p::_Piecewise, c) = _weights_at(p.x, _segment(p, c))
+@doc raw"""
+Return the largest weight at each lag of the entries `idx` of the weights
+over time `A`, of stratum `j` when given, with no derivative.
+"""
+_gathered_peaks(::AbstractMatrix, A, idx, j) = _peak_value.(A[idx])
+function _gathered_peaks(::PerStratum, A, idx, j)
+    pick = j !== nothing && j <= size(A, 1)
+    B = _peak_value.(A[pick ? (j:j) : (:), idx])
+    return vec(maximum(B; dims = 1))
+end
+function _gathered_peaks(::Pairwise, A, idx, j)
+    pick = j !== nothing && j <= size(A, 1)
+    B = _peak_value.(A[pick ? (j:j) : (:), :, idx])
+    return vec(maximum(B; dims = (1, 2)))
 end
 # The peak of lag `l`, zero where its column is before time 1.
 function _lag_peak(k, at, l, j, n)
