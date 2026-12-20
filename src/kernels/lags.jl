@@ -582,6 +582,40 @@ function _strata_back!(ks, X̄, c̄, c::Lags, X, Ȳ, m, start)
     end
     return nothing
 end
+# Fixed weights add one lag at a time over the outputs it reaches, each pass a
+# contiguous multiply-add, as the dense kernel's series loop does. The arrays
+# are distinct, or in a transpose the same rows of one (`ivdep`).
+function _convolve_body!(k, Y, c::_FixedLags, X, m, start)
+    T = size(Y, 1)
+    @inbounds for j in 1:T
+        Y[j, k] = zero(eltype(Y))
+    end
+    for i in eachindex(c.lags)
+        l, w = @inbounds(c.lags[i]), @inbounds(_lag_weight(c, k, i))
+        o = m + start - 1 - l
+        @inbounds @simd ivdep for j in max(1, 1 - o):T
+            Y[j, k] = muladd(w, X[o + j, k], Y[j, k])
+        end
+    end
+    return nothing
+end
+function _strata_back!(ks, X̄, c̄, c::_FixedLags, X, Ȳ, m, start)
+    x̄ = _lags_mirror(c̄)
+    T = size(Ȳ, 1)
+    for k in ks, i in eachindex(c.lags)
+        l, w = @inbounds(c.lags[i]), @inbounds(_lag_weight(c, k, i))
+        o = m + start - 1 - l
+        acc = zero(eltype(X̄))
+        @inbounds @simd ivdep for j in max(1, 1 - o):T
+            a = Ȳ[j, k]
+            acc = muladd(a, X[o + j, k], acc)
+            X̄[o + j, k] = muladd(w, a, X̄[o + j, k])
+        end
+        _add_lag_weight!(x̄, c.x, acc, k, k, i, l, start)
+    end
+    return nothing
+end
+
 # Each stratum writes only its own rows of per-stratum weights' cotangent.
 _conv_slots(c̄, c::Lags) = _conv_lag_slots(c̄, c.x)
 _conv_lag_slots(c̄, x) = c̄
