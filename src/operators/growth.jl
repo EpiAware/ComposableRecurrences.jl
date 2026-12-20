@@ -693,6 +693,9 @@ below the largest float.
 function _growth_history(v, ρ, L, ::Nothing)
     return exponential_history(v, ρ, L)
 end
+function _growth_history(v::AbstractVector, ρ, L, ::Nothing)
+    return exponential_history(v, ρ, L)
+end
 function _growth_history(v::AbstractVector, ρ, L, s)
     ts = transpose(_like(v, _steps_to_last(L)))
     return v .* _capped_exp.(ρ .* ts .- s, _exp_top(s, L))

@@ -4084,6 +4084,17 @@ _coverage() = Base.JLOptions().code_coverage != 0
 # package runs, or in the scenario's own code. `test/reactant/` runs the
 # scenarios without their twins, so only the scenario names are listed.
 const REACTANT_BROKEN = Dict(
+    # Whether the sums of a growth solve overflow is decided on the values
+    # of the rate, which a traced run does not have, so it takes them as they
+    # are and a rate far below zero gives NaN.
+    "the overflow of the growth sums is decided on values" => [
+        "Growth rate at a very small reproduction number",
+        "Growth rate of strata that mix at a very small reproduction number",
+        "Growth rate of strata that mix with a kernel each at a very small " *
+            "reproduction number",
+        "Growth rate of strata that mix with a kernel over time at a very " *
+            "small reproduction number",
+    ],
     # The modifier is a user's, written with `if` on its values, which a
     # traced comparison cannot drive; written with `ifelse` it traces.
     "a user modifier branches with `if` on a traced value" => [
