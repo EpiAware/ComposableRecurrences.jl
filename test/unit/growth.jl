@@ -381,3 +381,19 @@ end
     @test CR.growth(Recurrence(each), PerStratum([R, R])).rate ≈
         [pair_root(R), pair_root(R)]
 end
+
+@testitem "growth: a gathered stratum far below the others is scaled by its own weights" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    tail = 197
+    R = 1.0e-6
+    W = [0.5 0.5 zeros(1, tail); 1.0e-300 1.0e-300 zeros(1, tail)]
+    gathered = Recurrence(CR.Gather(PerStratum(W), [2, 1]))
+    rate = CR.growth(gathered, PerStratum([R, R])).rate
+    each = [
+        CR.growth(Recurrence(PerStratum(W[i:i, :])), PerStratum([R])).rate[1]
+            for i in (2, 1)
+    ]
+    @test all(isfinite, rate)
+    @test rate ≈ each
+end

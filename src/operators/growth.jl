@@ -304,11 +304,12 @@ function _lag_peaks(k::Union{PerStratum, Pairwise}, at, j)
     k.x isa AbstractArray{<:Real} || return nothing
     return _peaks(k.x, ndims(k.x), j)
 end
-# The peaks of a gathered kernel are those of all the strata it gathers from,
-# at least those of the ones it picks, so its scale can only be too large:
-# a stratum whose weights are many orders below the largest of the others
-# has its sums scaled below the smallest float, and the solve gives NaN for it.
-_lag_peaks(k::Gather, at, j) = _lag_peaks(k.p, at, nothing)
+# A gathered kernel has the peaks of the row each stratum reads, so a stratum
+# whose weights are many orders below those of the others is scaled by its own.
+# With no stratum given the scale is the largest over every row of `p`.
+function _lag_peaks(k::Gather, at, j)
+    return _lag_peaks(k.p, at, j === nothing ? nothing : k.rows[j])
+end
 function _lag_peaks(k::Lags, at, j)
     w = _lag_weights(k.x, j)
     w === nothing && return nothing
