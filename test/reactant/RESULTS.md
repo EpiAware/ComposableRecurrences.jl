@@ -5,6 +5,7 @@ Run on 2026-12-02, Julia 1.12.7, Reactant 0.2.310, ReactantCore 0.1.28, Enzyme 0
 Later rows run on 2026-12-05, Julia 1.12.7, Reactant 0.2.311, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-14, Julia 1.13.5, Reactant 0.2.314, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-15, Julia 1.12.7, Reactant 0.2.315, ReactantCore 0.1.28, Enzyme 0.13.220.
+Later rows run on 2026-12-20, Julia 1.12.7, Reactant 0.2.318, ReactantCore 0.1.28, Enzyme 0.13.220.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -22,7 +23,6 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence renewal | works (56.6 s / 11.9 µs) | works (3.6 s / 10.6 µs) |
 | Recurrence renewal with its gain as a parameter | works (3.5 s / 8.7 µs) | works (1.7 s / 12.7 µs) |
 | Recurrence one-lag scan with its gain as a parameter | works (2.8 s / 8.3 µs) | works (1.5 s / 13.0 µs) |
-| Recurrence AR(1) with a scalar gain, a history and innovations | works (36.6 s / 5.7 µs) | works (2.9 s / 9.1 µs) |
 | Recurrence one-lag scan with a number as its history | works (2.4 s / 9.7 µs) | works (1.4 s / 9.3 µs) |
 | Convolution with a number as its history | works (9.1 s / 8.6 µs) | works (1.2 s / 7.6 µs) |
 | Recurrence with a value for each stratum as its history | works (50.1 s / 12.7 µs) | error: CompilationError |
@@ -56,6 +56,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence grouped totals with time-varying imports (Allocate) | works (7.8 s / 17.8 µs) | works (2.3 s / 40.5 µs) |
 | Recurrence sparse coupling | error: MethodError | error: MethodError |
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
+| Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
+| Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
 | Recurrence time-varying kernel and coupling | works (3.7 s / 8.7 µs) | works (1.9 s / 46.5 µs) |
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
@@ -536,6 +538,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | rec_cp_traced | reverse | cpu | 400 | works | 1.2e-15 | 13.5 | 1281.8 | 83.6 |  |  |
 | cases | rec_sparse | forward | cpu | 400 | works | 3.7e-16 | 2.7 | 13.2 | 15.2 |  |  |
 | cases | rec_sparse | reverse | cpu | 400 | works | 1.0e-15 | 1.5 | 350.8 | 10959.0 |  |  |
+| registry | Recurrence kernel on a few lags (Lags) | forward | cpu | 12 | works | 0.0e+00 | 30.1 | 8.2 | 0.4 |  |  |
+| registry | Recurrence kernel on a few lags (Lags) | reverse | cpu | 12 | works | 8.1e-16 | 3.0 | 9.4 | 4.8 |  |  |
+| registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 12.5 | 9.4 | 0.9 |  |  |
+| registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 1.1e-14 | 1.3 | 72.7 | 15.8 |  |  |
 
 ## The Reactant extension
 

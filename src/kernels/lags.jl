@@ -84,10 +84,10 @@ function _check_lags_kernel(lags, x)
     _check_lag_weights(x, length(l))
     return last(l)
 end
-function _check_lag_weights(x::AbstractVector{<:Real}, n)
+function _check_lag_weights(x::AbstractVector{<:Number}, n)
     return _check_lag_count(length(x), n)
 end
-function _check_lag_weights(x::PerStratum{<:AbstractMatrix{<:Real}}, n)
+function _check_lag_weights(x::PerStratum{<:AbstractMatrix{<:Number}}, n)
     return _check_lag_count(size(x.x, 2), n)
 end
 function _check_lag_weights(x, n)
