@@ -223,3 +223,161 @@ end
     )
     @test CR._array_of(routes) == [0.5 0.1; 0.1 0.5]
 end
+
+@testitem "growth: very small reproduction numbers with a long kernel" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # Euler–Lotka in logs, as the sum itself overflows: `log(R Σ k_l e^{-ρ l})`.
+    function residual(R, k, ρ)
+        t = [log(x) - ρ * l for (l, x) in enumerate(k) if x > 0]
+        top = maximum(t)
+        return log(R) + top + log(sum(exp.(t .- top)))
+    end
+    spike = vcat(1.0, zeros(40))
+    tail = vcat(1.0, fill(1.0e-20, 40))
+    pair = vcat(0.5, 0.5, zeros(197))
+    pair_root(R) = -log((sqrt(1 + 8 / R) - 1) / 2)
+    cases = (
+        (spike, 1.0e-10, log(1.0e-10)),
+        (tail, 1.0e-10, nothing),
+        (pair, 1.0e-6, pair_root(1.0e-6)),
+        (vcat(0.5, 0.5, zeros(10)), 1.0e-6, pair_root(1.0e-6)),
+    )
+    for (k, R, root) in cases
+        # A gain of one value and a gain over time take the same sums.
+        for gain in (R, [R])
+            ρ = CR.growth(Recurrence(k), gain).rate
+            root === nothing || @test ρ ≈ root
+            @test abs(residual(R, k, ρ)) < 1.0e-8
+        end
+        @test CR.growth_gain(Recurrence(k), CR.growth(Recurrence(k), R).rate) ≈
+            R rtol = 1.0e-8
+    end
+    # The growth gain is finite at a very negative rate.
+    @test CR.growth_gain(Recurrence(pair), pair_root(1.0e-6)) ≈ 1.0e-6
+    # A rate that is not solvable is still NaN.
+    @test isnan(CR.growth(Recurrence(zeros(41)), 1.0e-10).rate)
+    @test isnan(CR.growth(Recurrence(spike), 0.0).rate)
+    # Other float types.
+    @test CR.growth(Recurrence(Float32.(pair)), 1.0f-6).rate isa Float32
+    @test CR.growth(Recurrence(Float32.(pair)), 1.0f-6).rate ≈
+        Float32(pair_root(1.0e-6)) rtol = 1.0f-4
+end
+
+@testitem "growth: its derivative at a very small reproduction number" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    pair(g) = vcat(g, zeros(197))
+    g = [0.5, 0.5]
+    R = 1.0e-6
+    rate(R, k) = CR.growth(Recurrence(k), R).rate
+    r = rate(R, pair(g))
+    # With weights `k_1 = k_2 = 1/2` the implicit derivatives are
+    # `∂ρ/∂R = A / (R B)` and `∂ρ/∂k_l = e^{-ρ l} / B`.
+    E = exp.(-r .* (1:2))
+    A, B = sum(g .* E), sum((1:2) .* g .* E)
+    θ = vcat(R, g)
+    ∇ = ForwardDiff.gradient(θ -> rate(θ[1], pair(θ[2:3])), θ)
+    @test ∇[1] ≈ A / (R * B)
+    @test ∇[2:3] ≈ E ./ B
+    # A gain over time takes the same derivative.
+    @test ForwardDiff.derivative(R -> CR.growth(Recurrence(pair(g)), [R]).rate, R) ≈
+        A / (R * B)
+    # And so does the growth gain.
+    @test ForwardDiff.derivative(
+        ρ -> CR.growth_gain(Recurrence(pair(g)), ρ), r
+    ) ≈ R * B / A
+end
+
+@testitem "growth: strata that mix, and other kernels, at a very small reproduction number" begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra
+    CR = ComposableRecurrences
+    tail = 197
+    g = [0.5, 0.5]
+    pair_root(R) = -log((sqrt(1 + 8 / R) - 1) / 2)
+    R = 1.0e-6
+    root = pair_root(R)
+    # Rows that sum to one have the largest eigenvalue one, so strata that
+    # mix take the rate of one series with the same kernel.
+    K = [0.7 0.3; 0.4 0.6]
+    long = vcat(g, zeros(tail))
+    plain = Recurrence(long; coupling = K)
+    out = CR.growth(plain, PerStratum([R, R]))
+    @test out.rate ≈ root
+    @test sum(out.profile) ≈ 1
+    @test CR.growth_gain(plain, root) ≈ R rtol = 1.0e-8
+    # A kernel for each stratum, through the entries of the matrix.
+    each = Recurrence(
+        PerStratum(hcat(vcat(g', g'), zeros(2, tail))); coupling = K
+    )
+    @test CR.growth(each, PerStratum([R, R])).rate ≈ root
+    @test CR.growth_gain(each, root) ≈ R rtol = 1.0e-8
+    # A kernel over time takes a step of the recurrence for the matrix.
+    G = hcat(vcat(g', g'), zeros(2, tail))
+    varying = Recurrence(
+        TimeVarying(PerStratum(cat(G, 0.9 .* G; dims = 3))); coupling = K
+    )
+    @test CR.growth(varying, PerStratum([R, R])).rate ≈ root
+    @test CR.growth_gain(varying, root) ≈ R rtol = 1.0e-8
+    # Strata that do not mix with a kernel over time, read at its time.
+    over = Recurrence(TimeVarying(PerStratum(cat(G, 0.9 .* G; dims = 3))))
+    @test CR.growth(over, PerStratum([R, R])).rate ≈ [root, root]
+    @test CR.growth(over, PerStratum([R, R]); at = 2).rate ≈
+        fill(pair_root(0.9 * R), 2)
+    @test CR.growth_gain(over, [root, root]) ≈ [R, R] rtol = 1.0e-8
+    # Strata that do not mix, with a kernel each.
+    strata = Recurrence(PerStratum(hcat(vcat(g', g'), zeros(2, tail))))
+    rates = CR.growth(strata, PerStratum([R, R])).rate
+    @test rates ≈ [root, root]
+    @test CR.growth_gain(strata, rates) ≈ [R, R] rtol = 1.0e-8
+    # Strata that do not mix, with one kernel and a gain each.
+    shared = CR.growth(Recurrence(long), PerStratum([R, 1.0e-3])).rate
+    @test shared ≈ [root, pair_root(1.0e-3)]
+    # Derivatives are the implicit ones, as for a series.
+    E = exp.(-root .* (1:2))
+    A, B = sum(g .* E), sum((1:2) .* g .* E)
+    dR = ForwardDiff.derivative(
+        x -> CR.growth(plain, PerStratum([x, x])).rate, R
+    )
+    @test dR ≈ A / (R * B)
+    @test ForwardDiff.derivative(
+        x -> CR.growth(varying, PerStratum([x, x])).rate, R
+    ) ≈ A / (R * B)
+    @test ForwardDiff.derivative(
+        x -> CR.growth(over, PerStratum([x, x])).rate[1], R
+    ) ≈ A / (R * B)
+    @test ForwardDiff.derivative(ρ -> CR.growth_gain(plain, ρ), root) ≈
+        R * B / A
+    # A rate that is not solvable is still NaN.
+    dead = Recurrence(zeros(41); coupling = K)
+    @test isnan(CR.growth(dead, PerStratum([R, R])).rate)
+end
+
+@testitem "growth: the scale of the sums is type stable, and Lags is scaled" begin
+    using ComposableRecurrences, Test
+    CR = ComposableRecurrences
+    tail = 197
+    g = [0.5, 0.5]
+    pair_root(R) = -log((sqrt(1 + 8 / R) - 1) / 2)
+    strata = Recurrence(PerStratum(hcat(vcat(g', g'), zeros(2, tail))))
+    L = CR._nlags(strata.kernel)
+    v = ones(2)
+    for ρ in ([0.1, 0.2], [-1.0, -2.0])
+        m, d, s = @inferred CR._discounted(strata, true, 1, v, ρ, L)
+        @test s isa Vector{Float64}
+        @test length(s) == 2
+    end
+    m, d, s = CR._discounted(strata, true, 1, v, [0.1, 0.2], L)
+    @test all(iszero, s)
+    # A kernel that reads a few lags is scaled as the vector kernel is.
+    R = 1.0e-6
+    lags = CR.Lags([1, 2, tail + 2], [0.5, 0.5, 0.0])
+    @test CR.growth(Recurrence(lags), R).rate ≈ pair_root(R)
+    @test CR.growth_gain(Recurrence(lags), pair_root(R)) ≈ R rtol = 1.0e-8
+    each = CR.Lags(
+        [1, 2, tail + 2],
+        PerStratum([0.5 0.5 0.0; 0.5 0.5 0.0])
+    )
+    @test CR.growth(Recurrence(each), PerStratum([R, R])).rate ≈
+        [pair_root(R), pair_root(R)]
+end
