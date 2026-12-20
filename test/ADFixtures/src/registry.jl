@@ -4287,8 +4287,6 @@ function backend_plain_scenarios()
         "Growth rate of strata that mix at a very small reproduction number",
         "Growth rate of strata that mix with a kernel each at a very small " *
             "reproduction number",
-        "Growth rate of strata that mix with a kernel over time at a very " *
-            "small reproduction number",
     ]
     mixed = "Growth rate and profile of strata that mix"
     variance = "Incidence variance from an offspring variance"

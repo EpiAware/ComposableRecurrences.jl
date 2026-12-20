@@ -387,7 +387,19 @@ round(on_device; digits = 2)
 # batched_filter(on_gpu, map(Float32, truth), cases, history_gpu)
 # ```
 #
-# This page is built without a GPU, so the block above does not run here.
+# On Apple silicon, Metal.jl gives the same filter on the Mac's GPU.
+# Metal has no double precision, so `convert_floats` to `Float32` is required here, not just faster.
+#
+# ```julia
+# using Metal, KernelAbstractions, Functors
+# using ComposableRecurrences: convert_floats
+# P = 100_000
+# on_mac = adapt(MtlArray, convert_floats(Float32, renewal))
+# history_mac = MtlArray(Float32.(repeat(permutedims(seed), P)))
+# batched_filter(on_mac, map(Float32, truth), cases, history_mac)
+# ```
+#
+# This page is built without a GPU, so the blocks above do not run here.
 # In the [GPU tests](https://github.com/EpiAware/ComposableRecurrences.jl/tree/main/test/cuda), `particle_filter.jl` checks the estimate against the host's and `particle_filter_timings.jl` times one pass.
 # On an NVIDIA RTX 2070, in milliseconds:
 #
