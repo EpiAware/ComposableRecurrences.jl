@@ -629,7 +629,8 @@ plot_posterior(case, case_truth)
 # - With a reporting delay or a reporting probability, the infections are latent.
 # - With a reproduction number for each infecting stratum under a coupling, the mean is a sum over several unknowns.
 # - With depletion by a hazard, the mean is not linear in ``R_w``.
-# - A prior that links the ``R_w`` of different windows, such as a random walk on ``\log R_t``. The joint prior is then not a product of gamma densities.
+# - A prior that links the ``R_w`` of different windows, such as a random walk on ``\log R_t``.
+#   The joint prior is then not a product of gamma densities.
 # - An unknown generation interval.
 #
 # These need another fitting approach.

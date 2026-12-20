@@ -98,7 +98,9 @@ end
 # The strata, or groups, reverse as a step's do: in order on the host and as
 # one kernel on device arrays, where those that share a parameter add into
 # stacked copies of its cotangent. Each writes its own history rows.
-function _init_units_back!(::Nothing, m̄, h̄, m, s̄, history, t0, coupling = nothing)
+function _init_units_back!(
+        ::Nothing, m̄, h̄, m, s̄, history, t0, coupling = nothing
+    )
     S = length(s̄)
     accs = _accumulators(Serial(), s̄, S, S, _param_slots(m̄, m))
     _reduce_blocks!(

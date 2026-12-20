@@ -136,7 +136,9 @@ end
         each = Recurrence(
             g; coupling = Kb, modifiers = (BatchPair(PerStratum(ab)),)
         )
-        one = each(R[:, b, :]; history = h[:, b, :], record = (Resume(), Trace()))
+        one = each(
+            R[:, b, :]; history = h[:, b, :], record = (Resume(), Trace())
+        )
         @test out.y[:, b, :] ≈ one.y
     end
     part = rb(R; history = h, stop = 2, record = Resume())
