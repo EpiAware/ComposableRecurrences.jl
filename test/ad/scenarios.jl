@@ -254,8 +254,8 @@ end
     for list in lists
         for (backend, entries) in list
             @test backend in backends
-            keyed = entries isa AbstractDict ? keys(entries) : entries
-            @test Set(keyed) ⊆ names
+            listed = entries isa AbstractDict ? keys(entries) : entries
+            @test Set(listed) ⊆ names
         end
     end
 end

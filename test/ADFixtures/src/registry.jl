@@ -577,6 +577,21 @@ function _diagonal(w, θ)
     return sum(WS .* w(r)(R; history = exp.(logh)))
 end
 
+# A kernel with weights on a few lags, shared and per stratum: each step
+# reads only the lags given.
+function _sparse_lags(w, θ)
+    g, logh, logR = _unpack(θ, (2,), (L,), (T,))
+    r = Recurrence(ComposableRecurrences.Lags([1, L], g))
+    y = w(r)(exp.(logR); history = exp.(logh))
+    return sum(W1 .* log.(y))
+end
+function _sparse_lags_strata(w, θ)
+    G, logh, R = _unpack(θ, (S, 2), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([2, L], PerStratum(G))
+    r = Recurrence(kernel; coupling = K0)
+    return sum(WS .* w(r)(R; history = exp.(logh)))
+end
+
 function _pairwise(w, θ)
     P, logh, R = _unpack(θ, (S, S, L), (S, L), (S, T))
     r = Recurrence(Pairwise(P))
@@ -2149,6 +2164,15 @@ const _SCENARIOS = [
         () -> _flat([0.9, 1.0, 1.1], repeat(G0', S), zeros(S, L), 1 .+ LOGR),
     ),
     (
+        "Recurrence kernel on a few lags (Lags)", _sparse_lags,
+        () -> _flat([0.6, 0.3], zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
+        _sparse_lags_strata,
+        () -> _flat([0.5 0.3; 0.4 0.4; 0.6 0.2], zeros(S, L), 1 .+ LOGR),
+    ),
+    (
         "Recurrence pairwise kernel", _pairwise,
         () -> _flat(fill(0.1, S, S, L), zeros(S, L), 1 .+ LOGR),
     ),
@@ -3010,6 +3034,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:table_lag_map,),
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
+    "Recurrence kernel on a few lags (Lags)" => (:Lags,),
+    "Recurrence per-stratum kernel on a few lags with a coupling (Lags)" =>
+        (:Lags,),
     "Recurrence with a value for each stratum as its history" =>
         (:strata_history,),
     "Convolution with a value for each stratum as its history" =>
@@ -4009,11 +4036,6 @@ const REACTANT_BROKEN = Dict(
     "`Pair.(starts, values)` over a traced array" => [
         "Convolution kernel from a held hazard given by change points",
         "Recurrence kernel shortened by a survival on change points",
-    ],
-    # `second_moment` allocates its arrays from the promoted element type,
-    # which is `Any` for traced numbers.
-    "an array allocated from the element type of traced numbers" => [
-        "Incidence variance from an offspring variance",
     ],
     # A distribution's constructor takes only real parameters.
     "Distributions from traced parameters" => [

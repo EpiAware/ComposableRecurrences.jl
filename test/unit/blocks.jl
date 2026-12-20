@@ -532,9 +532,11 @@ end
     a = [0.2, 0.5, 0.8]
     W = reshape(range(0.1, 1.0; length = 18), 3, 6)
 
-    rec(θ) = Recurrence(g; modifiers = (TupleSmooth(PerStratum(θ)),))(
-        R; history = h
-    )
+    function rec(θ)
+        return Recurrence(g; modifiers = (TupleSmooth(PerStratum(θ)),))(
+            R; history = h
+        )
+    end
     ref(θ) = first(naive_smooth(g, R, h, θ))
     @test rec(a) ≈ ref(a)
     @test ReferenceAD.gradient(θ -> sum(W .* rec(θ)), a) ≈

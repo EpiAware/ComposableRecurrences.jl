@@ -9,7 +9,7 @@ const MATHS_ALLOW = (
     # Roles are singleton tags; each operator or modifier docstring states
     # what it computes in that role.
     :Run, :Step, :Init, :Pressure,
-    # A trait with a default of `false`, read by the modifier ABI.
+    # A Bool trait with nothing to compute.
     :tuple_blocks,
 )
 

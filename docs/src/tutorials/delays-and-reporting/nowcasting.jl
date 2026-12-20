@@ -243,8 +243,12 @@ round.(extrema(recent_coverage); digits = 3)
 #
 # ::: details Normalising the masses and the operators that build them
 #
-# The masses ``m_{s,d}`` sum to one less the share of reports made after delay ``D``, so ``w_{s,d}`` divides them by their sum and each ``w_{s,\cdot}`` sums to one over ``d = 0, \dots, D``.
-# [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay, and [`Normalised`](@ref ComposableRecurrences.Normalised) the masses over their sum.
+# The masses ``m_{s,d}`` sum to one less the share of reports made after delay ``D``.
+# So ``w_{s,d}`` divides them by their sum, and each ``w_{s,\cdot}`` then sums to one over the delays ``d = 0, \dots, D`` in turn.
+# The operator [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts.
+# The operator [`Survival`](@ref ComposableRecurrences.Survival) computes the product.
+# The operator [`Increments`](@ref ComposableRecurrences.Increments) computes the mass at each delay.
+# The operator [`Normalised`](@ref ComposableRecurrences.Normalised) divides the masses by their sum.
 #
 # :::
 #

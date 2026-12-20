@@ -48,12 +48,15 @@ nothing #hide
 # ```
 #
 # where ``I_t`` is the number of infections on day ``t``, ``S_t`` the number of susceptible people and ``C_t`` the number of reported cases.
-# ``g_l`` is the probability that the generation interval is ``l`` days, ``R`` the basic reproduction number, ``\sigma`` the standard deviation of the log transmission noise and ``\rho`` the reporting probability.
+# ``g_l`` is the probability that the generation interval is ``l`` days.
+# ``R`` is the basic reproduction number, ``\sigma`` the standard deviation of the log transmission noise and ``\rho`` the reporting probability.
 # The latent state on day ``t`` is ``x_t = (I_{t-L+1}, \dots, I_t, S_t)``, and the parameters are ``\theta = (R, \rho, \sigma)``.
 #
 # The model is three objects, one for each of its parts.
-# `renewal` is the second to fourth lines given the gain ``R \, e^{\sigma \epsilon_t}``: a [`Recurrence`](@ref) with a [`Depletion`](@ref ComposableRecurrences.Depletion) modifier.
-# `transmission` returns the gain from the parameters and a noise draw, and draws nothing itself.
+# `renewal` is the second to fourth lines given the gain ``R \, e^{\sigma \epsilon_t}``.
+# It is a [`Recurrence`](@ref) with a [`Depletion`](@ref ComposableRecurrences.Depletion) modifier.
+# `transmission` returns the gain from the parameters and a noise draw.
+# It draws nothing itself.
 # `count_logpdf` is the log density of the last line.
 
 generation_interval = [0.1, 0.3, 0.3, 0.2, 0.1]

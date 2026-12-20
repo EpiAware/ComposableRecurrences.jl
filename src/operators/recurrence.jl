@@ -1971,8 +1971,11 @@ end
 # Only a buffer in host memory, as it is read without bounds checks, and a
 # fixed or per-stratum kernel.
 _carries(g, H) = false
-_carries(::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, ::Array) =
-    true
+function _carries(
+        ::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, ::Array
+    )
+    return true
+end
 function _carries(
         ::Union{AbstractVector, PerStratum, Gather{<:PerStratum}},
         ::Transpose{<:_IEEEFloat, <:Matrix}

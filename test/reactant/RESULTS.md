@@ -141,7 +141,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Convolution at a few times of each stratum of long series | works (1.2 s / 7.3 µs) | works (1.3 s / 55.1 µs) |
 | Recurrence at chosen times | works (9.4 s / 9.2 µs) | works (1.3 s / 7.5 µs) |
 | Window sums of a constant series times a parameter | works (22.7 s / 7.7 µs) | works (3.0 s / 3.6 µs) |
-| Incidence variance from an offspring variance | error: MethodError | error: MethodError |
+| Incidence variance from an offspring variance | works (30.0 s / 14.7 µs) | works (2.9 s / 10.7 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 14.6 µs) | works (1.4 s / 12.0 µs) |
@@ -478,8 +478,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Convolution at a few times of each stratum of long series | reverse | cpu | 12 | works | 2.1e-16 | 1.3 | 55.1 | 1329.3 |  |  |
 | registry | Recurrence at chosen times | forward | cpu | 12 | works | 1.8e-16 | 9.4 | 9.2 | 0.4 |  |  |
 | registry | Recurrence at chosen times | reverse | cpu | 12 | works | 5.2e-16 | 1.3 | 7.5 | 7.9 |  |  |
-| registry | Incidence variance from an offspring variance | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching unwrapped_eltype(::Type{Any}) The function `unwrapped_eltype` exists, but no method is defined for this combination of argument  |
-| registry | Incidence variance from an offspring variance | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching unwrapped_eltype(::Type{Any}) The function `unwrapped_eltype` exists, but no method is defined for this combination of argument  |
+| registry | Incidence variance from an offspring variance | forward | cpu | 12 | works | 1.7e-16 | 30.0 | 14.7 | 1.3 |  |  |
+| registry | Incidence variance from an offspring variance | reverse | cpu | 12 | works | 3.7e-16 | 2.9 | 10.7 | 3.6 |  |  |
 | cases | control | forward | cpu | 20 | works | 0.0e+00 | 10.3 | 4.3 | 0.1 |  |  |
 | cases | control | reverse | cpu | 20 | works | 0.0e+00 | 5.2 | 4.6 | 0.6 |  |  |
 | cases | rec_single | forward | cpu | 20 | works | 2.0e-16 | 21.1 | 6.8 | 0.4 |  |  |
