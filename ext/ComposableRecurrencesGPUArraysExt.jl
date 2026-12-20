@@ -144,7 +144,7 @@ function CR._kernel_back!(
     return CR._device_kernel_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
 end
 function CR._kernel_back!(
-        kbuf, ḡ, g::CR._LagsOf{CR._PairwiseKernel}, p̄::AnyGPUArray, H, H̄, t,
+        kbuf, ḡ, g::CR._LagsOf{CR._LagPairwise}, p̄::AnyGPUArray, H, H̄, t,
         τ, L
     )
     return CR._device_pairwise_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)

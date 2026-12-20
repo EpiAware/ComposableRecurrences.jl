@@ -216,6 +216,10 @@ _kernel_adjoint(k::Lags) = _kernel_adjoint(k.x)
 _no_adjoint_kernel(k::Lags) = _no_adjoint_kernel(k.x)
 # Weights that mix strata read every stratum's lags.
 _reads_strata(k) = k isa _PairwiseKernel
+
+# The pairwise weights a `Lags` kernel holds; the oldest-first copy of a dense
+# pairwise kernel is made only for a kernel outside `Lags`.
+const _LagPairwise = Union{Pairwise, TimeVarying{<:Any, <:Pairwise}}
 _reads_strata(k::Lags) = _reads_strata(k.x)
 _kwork(g::Lags, S, L) = length(g.lags) * (_reads_strata(g) ? S : 1)
 _mixes(k::Lags, J::UniformScaling) = _mixes(k.x, J)
@@ -266,7 +270,7 @@ Base.@propagate_inbounds _lag_weight(g::_FixedLags, a, j) =
     return acc
 end
 # Weights that mix strata read each sender's lags in turn.
-@inline function _kdot(g::_LagsOf{_PairwiseKernel}, H, t, τ, L, a)
+@inline function _kdot(g::_LagsOf{_LagPairwise}, H, t, τ, L, a)
     acc = zero(eltype(H))
     for b in axes(H, 2)
         @inbounds for j in eachindex(g.lags)
@@ -432,7 +436,7 @@ end
 # Weights that mix strata: every receiver's pullback, on the calling task,
 # as each writes every sender's rows.
 function _kernel_back!(
-        kbuf, ḡ, g::_LagsOf{_PairwiseKernel}, p̄, H, H̄, t, τ, L
+        kbuf, ḡ, g::_LagsOf{_LagPairwise}, p̄, H, H̄, t, τ, L
     )
     for b in axes(H, 2)
         _lags_sender_back!(b, kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
@@ -440,7 +444,7 @@ function _kernel_back!(
     return nothing
 end
 function _kernels_back!(
-        accs, kbuf, kernel::_LagsOf{_PairwiseKernel}, p̄, H, H̄, t, τ, L
+        accs, kbuf, kernel::_LagsOf{_LagPairwise}, p̄, H, H̄, t, τ, L
     )
     _kernel_back!(kbuf, _own(first(accs).ḡ), kernel, p̄, H, H̄, t, τ, L)
     return nothing
@@ -462,7 +466,7 @@ function _lags_sender_back!(b, kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
     return nothing
 end
 function _pairwise_sender_back!(
-        b, kbuf, ḡ, g::_LagsOf{_PairwiseKernel}, p̄, H, H̄, t, τ, L
+        b, kbuf, ḡ, g::_LagsOf{_LagPairwise}, p̄, H, H̄, t, τ, L
     )
     return _lags_sender_back!(b, kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
 end
