@@ -372,3 +372,7 @@ works	1.5e-16	22.3	47.3	33.3				Growth rate of one series with kernel columns at
 works	2.9e-16	19.6	49.5	82.7				Growth rate of one series with kernel columns at a very small reproduction number	reverse	registry	cpu	12	0.0
 works	1.4e-16	407.3	1116.5	595.1				Growth rate of strata that mix with a pairwise kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
 works	2.1e-14	446.7	1593.3	2522.1				Growth rate of strata that mix with a pairwise kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	0.0e+00	110.5	57.9	46.7				Growth rate of a kernel by cohort given by change points at a very small reproduction number	forward	registry	cpu	12	0.0
+works	5.9e-16	31.7	83.6	197.5				Growth rate of a kernel by cohort given by change points at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	1.5e-16	46.8	82.1	64.0				Growth rate of a kernel by cohort given by columns at a very small reproduction number	forward	registry	cpu	12	0.0
+works	2.9e-16	47.5	85.4	161.7				Growth rate of a kernel by cohort given by columns at a very small reproduction number	reverse	registry	cpu	12	0.0
