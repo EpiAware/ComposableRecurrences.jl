@@ -199,7 +199,11 @@ end
         ) for c in MatrixCases.CASES for arm in MatrixCases.arms(c)
     )
     @test MatrixCases.LOCAL_CASES ⊆ Set(c.name for c in MatrixCases.CASES)
-    @test length(ADFixtures.scenarios()) == 2 * length(ADFixtures._SCENARIOS)
+    # Every scenario has a `NoAdjoint` twin except those with no operator to
+    # wrap.
+    twinless = ADFixtures.twinless_scenarios()
+    @test length(ADFixtures.scenarios()) ==
+        2 * length(ADFixtures._SCENARIOS) - length(twinless)
     # The forward modes, ForwardDiff and ReverseDiff test the scenarios
     # without their twins.
     rules = ADFixtures.scenarios(; category = :rules)
@@ -231,7 +235,7 @@ end
     for (backend, plain) in ADFixtures.backend_plain_scenarios()
         kept = Set(s.name for s in ADFixtures.scenarios(; backend))
         @test setdiff(Set(s.name for s in ADFixtures.scenarios()), kept) ==
-            Set("NoAdjoint " .* plain)
+            Set("NoAdjoint " .* setdiff(plain, twinless))
         @test plain ⊆ kept
     end
     names = Set(s.name for s in ADFixtures.scenarios())

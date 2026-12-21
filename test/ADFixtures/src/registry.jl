@@ -3985,6 +3985,14 @@ const _TWINS = Tuple{String, Any, Any, Bool}[
         !(prefix == "NoAdjoint " && entry[2] isa OperatorFree)
 ]
 
+@doc raw"""
+    twinless_scenarios()
+
+The names of the scenarios that have no `NoAdjoint` twin, because their
+function takes only the parameters and so has no operator to wrap.
+"""
+twinless_scenarios() = Set(e[1] for e in _SCENARIOS if e[2] isa OperatorFree)
+
 # Each scenario runs once through its call, and a twin once more through
 # `NoAdjoint`. Only a reverse-mode backend with its own rule tells the two
 # apart: under ForwardDiff and ReverseDiff the dual or tracked fields fail
