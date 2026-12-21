@@ -29,4 +29,21 @@ A traced call ignores the set [executor](@ref executors), and Enzyme differentia
 
 :::
 
+## What does not trace, and why
+
+A sparse coupling built from traced nonzeros traces, and so do change points written as `Pair.(starts, values)` over traced values.
+Three things do not trace.
+Each has a way round it.
+
+- **A user modifier that branches with `if` on a traced value.**
+  A traced program cannot follow a branch on a value it does not have.
+  Write the same modifier with `ifelse`, which picks between two values and traces.
+- **A Distributions.jl constructor given traced parameters.**
+  The constructors take only real numbers.
+  Build the kernel outside the traced function, or pass its weights.
+  The scenarios with a Poisson or negative binomial delay fail for this reason.
+- **A reverse pass over a value for each stratum as the history.**
+  Reactant's optimiser gives an invalid program for that gradient.
+  The forward call traces, and the bug is for Reactant to fix.
+
 The [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) records which scenarios compile and match.

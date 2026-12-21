@@ -158,7 +158,8 @@ An infection in town ``j`` on day ``s`` causes ``K_{ij} \, g_l \, e_{s+l,i}`` in
 R^c_{s,j} = \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, e_{s+l,i}.
 ```
 
-The sum over ``i`` is the matrix product ``K^\top e``, and the sum over ``l`` reads later days, so it is the transpose of the convolution with ``g`` on lags ``1, \dots, L``.
+The sum over ``i`` is the matrix product ``K^\top e``.
+The sum over ``l`` reads later days, so it is the transpose of the convolution with ``g`` on lags ``1, \dots, L``.
 The days after ``T`` are not in the run.
 `tail` supplies them, here as the values of day ``T``.
 
@@ -214,7 +215,8 @@ W_{s,i} = e_{s,i} \sum_{m=1}^{3} K_{mi} \sum_{l=1}^{L} g_l \, W_{s+l,m} + e_{s,i
 Z_{s,j} = 1 + \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, W_{s+l,i},
 ```
 
-which is the form of a [`Recurrence`](@ref) with kernel ``g``, coupling ``K^\top``, gain ``e`` and add input ``e``, read at times ``s + l`` in place of ``s - l``.
+which is the form of a [`Recurrence`](@ref) with kernel ``g``, coupling ``K^\top``, gain ``e`` and add input ``e``.
+It reads at times ``s + l`` in place of ``s - l``.
 `reverse` of a recurrence is that run.
 Its `tail`, the values after the last day, is zero by default, which is the terminal condition above.
 

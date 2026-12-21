@@ -84,9 +84,9 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # The posterior is not exact in the following cases.
 #
 # - When the generation interval is uncertain, the posterior is a mixture of gamma distributions over the distribution of ``g``.
-# - Cases are reported with a delay or with a probability below one. ``\Lambda_t`` then depends on infections that are not observed.
-# - The most recent counts are incomplete. ``\sum_{t \in w} I_t`` is then too small in the last windows, and the posterior is biased downwards.
-# - The incidence before day 1 is not known. ``\Lambda_t`` is then too small on the first ``L`` days, and the posterior is biased upwards.
+# - Cases are reported with a delay or with a probability below one, so ``\Lambda_t`` depends on infections that are not observed.
+# - The most recent counts are incomplete, so ``\sum_{t \in w} I_t`` is too small in the last windows and the posterior is biased downwards.
+# - The incidence before day 1 is not known, so ``\Lambda_t`` is too small on the first ``L`` days and the posterior is biased upwards.
 #
 # :::
 #

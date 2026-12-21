@@ -159,7 +159,8 @@ A parameter then differs over one factor only, and a `PerStratum` of it would re
 u_{t,k} = p_{t, r_k},
 ```
 
-where ``u_{t,k}`` is the value stratum ``k`` reads at time ``t``, ``p`` the stored parameter with a row per level and ``r_k`` = `rows[k]` the level of stratum ``k``.
+where ``u_{t,k}`` is the value stratum ``k`` reads at time ``t``.
+The stored parameter ``p`` has a row per level, and ``r_k`` = `rows[k]` is the level of stratum ``k``.
 Here four strata are two ages in each of two places, with a susceptibility per age and a population per place:
 
 ```@example shapes
