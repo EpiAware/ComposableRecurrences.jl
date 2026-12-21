@@ -86,6 +86,7 @@ pages = [
             "Functors" => "extensions/functors.md",
             "GPUArrays + KernelAbstractions" => "extensions/gpuarrays.md",
             "LogExpFunctions" => "extensions/log-exp-functions.md",
+            "Mooncake + ReverseDiff" => "extensions/mooncake-reverse-diff.md",
             "Reactant" => "extensions/reactant.md",
             "ReverseDiff" => "extensions/reverse-diff.md",
         ],

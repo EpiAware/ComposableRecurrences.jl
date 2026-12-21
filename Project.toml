@@ -46,6 +46,7 @@ ComposableRecurrencesGPUArraysExt = ["GPUArrays", "KernelAbstractions"]
 ComposableRecurrencesKernelAbstractionsExt = ["Adapt", "KernelAbstractions"]
 ComposableRecurrencesLogExpFunctionsExt = "LogExpFunctions"
 ComposableRecurrencesMooncakeExt = ["ADTypes", "Mooncake", "Random"]
+ComposableRecurrencesMooncakeReverseDiffExt = ["Mooncake", "ReverseDiff"]
 ComposableRecurrencesReactantExt = "Reactant"
 ComposableRecurrencesReactantKernelAbstractionsExt = ["Adapt", "KernelAbstractions", "Reactant"]
 ComposableRecurrencesReverseDiffExt = "ReverseDiff"
