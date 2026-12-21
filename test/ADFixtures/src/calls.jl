@@ -67,6 +67,7 @@ const UNREACHED = Set(
         "Convolution lag contributions of a table cut at a report day",
         "Incidence variance from an offspring variance",
         "Growth rate from a reproduction number",
+        "Growth rate of one stratum",
         "Growth rate and profile of strata that mix",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",

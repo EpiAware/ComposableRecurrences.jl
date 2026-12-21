@@ -6,6 +6,7 @@ Later rows run on 2026-12-05, Julia 1.12.7, Reactant 0.2.311, ReactantCore 0.1.2
 Later rows run on 2026-12-14, Julia 1.13.5, Reactant 0.2.314, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-15, Julia 1.12.7, Reactant 0.2.315, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-20, Julia 1.12.7, Reactant 0.2.318, ReactantCore 0.1.28, Enzyme 0.13.220.
+Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.28, Enzyme 0.13.220.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -58,10 +59,6 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
-| Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
-| Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
-| Growth rate of strata that mix with a kernel each at a very small reproduction number | works (278.0 s / 773.1 µs) | works (183.3 s / 894.1 µs) |
-| Growth rate of strata that mix with a kernel over time at a very small reproduction number | works (103.8 s / 490.3 µs) | works (119.1 s / 721.9 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
 | Recurrence time-varying kernel and coupling | works (3.7 s / 8.7 µs) | works (1.9 s / 46.5 µs) |
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
@@ -149,7 +146,12 @@ Total run time 49.9 min, timeout 600 s a case.
 | Window sums of a constant series times a parameter | works (22.7 s / 7.7 µs) | works (3.0 s / 3.6 µs) |
 | Incidence variance from an offspring variance | works (30.0 s / 14.7 µs) | works (2.9 s / 10.7 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
+| Growth rate of one stratum | works (52.7 s / 8.5 µs) | works (4.1 s / 12.3 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
+| Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
+| Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
+| Growth rate of strata that mix with a kernel each at a very small reproduction number | works (278.0 s / 773.1 µs) | works (183.3 s / 894.1 µs) |
+| Growth rate of strata that mix with a kernel over time at a very small reproduction number | works (103.8 s / 490.3 µs) | works (119.1 s / 721.9 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 14.6 µs) | works (1.4 s / 12.0 µs) |
 | Recurrence user coupling without a pullback | works (2.4 s / 9.2 µs) | works (1.6 s / 50.1 µs) |
 | Recurrence per-stratum modifier without a pullback | works (3.0 s / 11.9 µs) | works (1.6 s / 16.3 µs) |
@@ -432,6 +434,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Window sums of a constant series times a parameter | reverse | cpu | 12 | works | 0.0e+00 | 3.0 | 3.6 | 1.4 |  |  |
 | registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 6.9 | 10.2 | 0.4 |  |  |
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 2.0 | 10.0 | 4.7 |  |  |
+| registry | Growth rate of one stratum | forward | cpu | 12 | works | 1.2e-15 | 52.7 | 8.5 | 0.5 |  |  |
+| registry | Growth rate of one stratum | reverse | cpu | 12 | works | 7.9e-16 | 4.1 | 12.3 | 3.1 |  |  |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 41.1 | 211.2 | 12.5 |  |  |
 | registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 7.5 | 218.6 | 66.3 |  |  |
 | registry | Window sums over gapped and overlapping windows | forward | cpu | 12 | works | 2.0e-16 | 1.3 | 14.6 | 1.4 |  |  |
