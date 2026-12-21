@@ -442,23 +442,6 @@ function Parallel(backend::B; min_work = 0) where {B}
     return Parallel{B}(backend, Int(min_work))
 end
 
-# A loop on a backend that no extension runs kernels on: an empty loop does
-# nothing and any other fails with this message. The KernelAbstractions
-# extension adds the method for its backends. The loop over the executor kinds
-# calls this when it holds a `Parallel`, so a build with no kernels, as a
-# trimmed one, still has a method to call.
-@noinline function each!(
-        body, ex::Parallel, n, work, args::Vararg{Any, N}
-    ) where {N}
-    n == 0 && return nothing
-    throw(
-        ArgumentError(
-            "the `Parallel` executor runs a loop only on a " *
-                "KernelAbstractions backend, load KernelAbstractions"
-        )
-    )
-end
-
 # == Running operator loops ==
 
 # The work a loop of each kind passes for `w` multiply-adds on elements like

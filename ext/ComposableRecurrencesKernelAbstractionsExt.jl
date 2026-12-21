@@ -14,7 +14,7 @@ using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     _Pressure, _ParamSlots, _RowsHistory
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
-using KernelAbstractions: Backend, @index, @kernel
+using KernelAbstractions: @index, @kernel
 
 # One kernel for every per-index body: thread `k` runs `body(k, args...)`.
 # A number argument is read as its value, as a traced one reaches a kernel
@@ -27,7 +27,7 @@ _kernel_value(x) = x
 _kernel_value(x::Number) = x[]
 
 function ComposableRecurrences.each!(
-        body::F, ex::Parallel{<:Backend}, n, work, args::Vararg{Any, N}
+        body::F, ex::Parallel, n, work, args::Vararg{Any, N}
     ) where {F, N}
     n == 0 && return nothing
     work < ex.min_work &&
