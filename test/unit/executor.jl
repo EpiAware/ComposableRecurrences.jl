@@ -74,6 +74,8 @@ end
         @test Array(pd) == p
     end
     @test CR.each!(window_dot!, CR.Parallel(nothing), 0, 0) === nothing
+    # A backend with no kernels fails for any other loop.
+    @test_throws ArgumentError CR.each!(window_dot!, CR.Parallel(nothing), 1, 1)
 end
 
 @testitem "Parallel: arrays on a device select it" tags = [:threads] begin
