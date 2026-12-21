@@ -6,6 +6,7 @@ Later rows run on 2026-12-05, Julia 1.12.7, Reactant 0.2.311, ReactantCore 0.1.2
 Later rows run on 2026-12-14, Julia 1.13.5, Reactant 0.2.314, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-15, Julia 1.12.7, Reactant 0.2.315, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-20, Julia 1.12.7, Reactant 0.2.318, ReactantCore 0.1.28, Enzyme 0.13.220.
+Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.28, Enzyme 0.13.220.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -58,10 +59,6 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
-| Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
-| Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
-| Growth rate of strata that mix with a kernel each at a very small reproduction number | works (278.0 s / 773.1 µs) | works (183.3 s / 894.1 µs) |
-| Growth rate of strata that mix with a kernel over time at a very small reproduction number | works (103.8 s / 490.3 µs) | works (119.1 s / 721.9 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
 | Recurrence time-varying kernel and coupling | works (3.7 s / 8.7 µs) | works (1.9 s / 46.5 µs) |
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
@@ -83,6 +80,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence reversed in time, with a coupling over time and depletion | works (7.9 s / 18.5 µs) | works (2.0 s / 81.8 µs) |
 | Recurrence reversed in time, then a transposed convolution | works (8.0 s / 11.6 µs) | works (2.0 s / 10.5 µs) |
 | Convolution transpose of a Primary kernel with a tail | works (3.9 s / 7.8 µs) | works (1.7 s / 64.0 µs) |
+| Convolution transpose of a constant series | works (33.8 s / 8.9 µs) | works (4.3 s / 21.7 µs) |
 | Convolution transpose of normalised increments of a table | works (56.2 s / 19.1 µs) | works (2.5 s / 188.9 µs) |
 | Convolution increments of a table per stratum | works (4.0 s / 78.7 µs) | works (3.4 s / 132.4 µs) |
 | Recurrence ragged Primary kernel | works (4.2 s / 9.5 µs) | works (2.3 s / 15.6 µs) |
@@ -150,6 +148,10 @@ Total run time 49.9 min, timeout 600 s a case.
 | Incidence variance from an offspring variance | works (30.0 s / 14.7 µs) | works (2.9 s / 10.7 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
+| Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
+| Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
+| Growth rate of strata that mix with a kernel each at a very small reproduction number | works (278.0 s / 773.1 µs) | works (183.3 s / 894.1 µs) |
+| Growth rate of strata that mix with a kernel over time at a very small reproduction number | works (103.8 s / 490.3 µs) | works (119.1 s / 721.9 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 14.6 µs) | works (1.4 s / 12.0 µs) |
 | Recurrence user coupling without a pullback | works (2.4 s / 9.2 µs) | works (1.6 s / 50.1 µs) |
 | Recurrence per-stratum modifier without a pullback | works (3.0 s / 11.9 µs) | works (1.6 s / 16.3 µs) |
@@ -312,6 +314,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence reversed in time, then a transposed convolution | reverse | cpu | 12 | works | 2.8e-15 | 2.0 | 10.5 | 10.2 |  |  |
 | registry | Convolution transpose of a Primary kernel with a tail | forward | cpu | 12 | works | 7.8e-16 | 3.9 | 7.8 | 1.1 |  |  |
 | registry | Convolution transpose of a Primary kernel with a tail | reverse | cpu | 12 | works | 7.0e-15 | 1.7 | 64.0 | 46.9 |  |  |
+| registry | Convolution transpose of a constant series | forward | cpu | 12 | works | 3.3e-16 | 33.8 | 8.9 | 1.5 |  |  |
+| registry | Convolution transpose of a constant series | reverse | cpu | 12 | works | 2.5e-14 | 4.3 | 21.7 | 11.4 |  |  |
 | registry | Convolution transpose of normalised increments of a table | forward | cpu | 12 | works | 9.4e-16 | 56.2 | 19.1 | 1.3 |  |  |
 | registry | Convolution transpose of normalised increments of a table | reverse | cpu | 12 | works | 4.4e-04 | 2.5 | 188.9 | 68.1 |  |  |
 | registry | Convolution increments of a table per stratum | forward | cpu | 12 | works | 3.9e-15 | 4.0 | 78.7 | 1.0 |  |  |

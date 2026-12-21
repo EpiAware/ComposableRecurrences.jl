@@ -116,6 +116,8 @@ works	1.9e-16	8.0	11.6	1.2				Recurrence reversed in time, then a transposed con
 works	2.8e-15	2.0	10.5	10.2				Recurrence reversed in time, then a transposed convolution	reverse	registry	cpu	12	0.0
 works	7.8e-16	3.9	7.8	1.1				Convolution transpose of a Primary kernel with a tail	forward	registry	cpu	12	0.0
 works	7.0e-15	1.7	64.0	46.9				Convolution transpose of a Primary kernel with a tail	reverse	registry	cpu	12	0.0
+works	3.3e-16	33.8	8.9	1.5				Convolution transpose of a constant series	forward	registry	cpu	12	0.0
+works	2.5e-14	4.3	21.7	11.4				Convolution transpose of a constant series	reverse	registry	cpu	12	0.0
 works	9.4e-16	56.2	19.1	1.3				Convolution transpose of normalised increments of a table	forward	registry	cpu	12	0.0
 works	4.4e-04	2.5	188.9	68.1				Convolution transpose of normalised increments of a table	reverse	registry	cpu	12	0.0
 works	3.9e-15	4.0	78.7	1.0				Convolution increments of a table per stratum	forward	registry	cpu	12	0.0

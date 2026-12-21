@@ -83,6 +83,7 @@ pages = [
             "Distributions" => "extensions/distributions.md",
             "Enzyme" => "extensions/enzyme.md",
             "FFTW" => "extensions/fftw.md",
+            "FillArrays" => "extensions/fill-arrays.md",
             "Functors" => "extensions/functors.md",
             "GPUArrays + KernelAbstractions" => "extensions/gpuarrays.md",
             "LogExpFunctions" => "extensions/log-exp-functions.md",

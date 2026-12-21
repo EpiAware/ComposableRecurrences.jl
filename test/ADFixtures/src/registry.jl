@@ -10,6 +10,7 @@ using ComposableRecurrences: Derived, Recent, FFTMethod
 using ComposableRecurrences: ComposableRecurrences, NoAdjoint
 using Distributions: NegativeBinomial, Poisson
 using LinearAlgebra: Diagonal, I, mul!
+using FillArrays: Fill
 using SparseArrays: SparseMatrixCSC, sparse
 
 # The benchmark history loads these fixtures with the last few tagged
@@ -775,6 +776,19 @@ function _forward_sum(w, θ)
     c = Convolution(TimeVarying(G, ComposableRecurrences.Primary()))
     y = w(transpose(c))(X; tail = repeat(X[:, end], 1, L - 1), start = 2)
     return sum(WS[:, 2:end] .* y)
+end
+
+# The transpose of a fixed-kernel convolution applied to a constant series,
+# over a window, for a kernel per stratum and a shared one. A constant series
+# takes the cumulative sum of the kernel; the level is a parameter.
+function _transpose_constant(w, θ)
+    G, g, v = _unpack(θ, (S, L), (L,), (1,))
+    each = w(transpose(Convolution(PerStratum(exp.(G)))))
+    shared = w(transpose(Convolution(exp.(g))))
+    x = Fill(only(v), S, T)
+    y = each(x; start = 2, stop = T - 1)
+    z = shared(x)
+    return sum(WS[:, 2:(end - 1)] .* y) + sum(WS .* z)
 end
 
 # The delay mass from a table of its cumulative distribution, its
@@ -2274,6 +2288,10 @@ const _SCENARIOS = [
     (
         "Convolution transpose of a Primary kernel with a tail", _forward_sum,
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR),
+    ),
+    (
+        "Convolution transpose of a constant series", _transpose_constant,
+        () -> _flat(fill(log(0.3), S, L), fill(log(0.3), L), [1.3]),
     ),
     (
         "Convolution transpose of normalised increments of a table",
@@ -3911,6 +3929,8 @@ _REQUIRES["Convolution Poisson delay distribution on a step of two units"] =
     (:delay_masses, :delay_width)
 
 _REQUIRES["Convolution transpose of a Primary kernel with a tail"] =
+    (:_TransposedConvolution,)
+_REQUIRES["Convolution transpose of a constant series"] =
     (:_TransposedConvolution,)
 
 _requires(name) = get(_REQUIRES, name, ())
