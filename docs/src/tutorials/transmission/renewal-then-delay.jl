@@ -47,7 +47,8 @@ nothing #hide
 # R_t = \begin{cases} 1.4, & t \le 30, \\ 0.9, & 30 < t \le 50, \\ 1.2, & t > 50, \end{cases}
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``, with ``L = 5`` lags.
+# where ``I_t`` is the number of infections on day ``t`` and ``R_t`` the reproduction number.
+# The weight of the generation interval on lag ``l`` is ``g_l``, with ``L = 5`` lags.
 # ``R_t`` is the gain of the [`Recurrence`](@ref) and ``g`` its kernel.
 # The history is 5 infections on the day before day 1, and the run covers ``T = 80`` days.
 

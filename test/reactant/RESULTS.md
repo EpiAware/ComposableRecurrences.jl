@@ -54,7 +54,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence Redistribute of a movement read from recent outputs | works (7.7 s / 13.8 µs) | works (2.5 s / 159.8 µs) |
 | Recurrence dense coupling, Redistribute and imports as Matrix | works (14.2 s / 43.1 µs) | works (4.4 s / 195.3 µs) |
 | Recurrence grouped totals with time-varying imports (Allocate) | works (7.8 s / 17.8 µs) | works (2.3 s / 40.5 µs) |
-| Recurrence sparse coupling | error: MethodError | error: MethodError |
+| Recurrence sparse coupling | works (34.8 s / 8.9 µs) | works (2.8 s / 12.5 µs) |
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
@@ -100,7 +100,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence bed cap with a stay that is not geometric | works (10.6 s / 10.2 µs) | works (1.8 s / 89.8 µs) |
 | Recurrence capacity, weekly budget with a queue | works (5.3 s / 10.1 µs) | works (2.6 s / 67.1 µs) |
 | Recurrence trace of the importation (Redistribute) | works (7.6 s / 11.9 µs) | works (2.1 s / 40.1 µs) |
-| Recurrence trace through a sparse coupling | error: MethodError | error: MethodError |
+| Recurrence trace through a sparse coupling | works (11.5 s / 10.1 µs) | works (2.0 s / 130.2 µs) |
 | Recurrence trace of a protected pool | works (3.7 s / 11.4 µs) | works (2.7 s / 87.6 µs) |
 | Recurrence trace of pointwise modifiers | works (5.3 s / 21.4 µs) | works (2.3 s / 97.2 µs) |
 | Recurrence default traces of user modifiers | works (6.6 s / 21.2 µs) | works (2.8 s / 40.7 µs) |
@@ -117,8 +117,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence depletion with smoothly truncated draws | works (3.5 s / 12.9 µs) | works (1.9 s / 88.1 µs) |
 | Recurrence in Float32 | works (4.4 s / 10.3 µs) | works (1.5 s / 13.2 µs) |
 | Recurrence routes folded on scaled identities | works (4.5 s / 9.1 µs) | works (1.7 s / 20.4 µs) |
-| Recurrence routes, dense and sparse | error: MethodError | error: MethodError |
-| Recurrence routes in a buffer deeper than the kernels | error: MethodError | error: MethodError |
+| Recurrence routes, dense and sparse | works (8.7 s / 48.4 µs) | works (1.5 s / 69.5 µs) |
+| Recurrence routes in a buffer deeper than the kernels | works (2.3 s / 50.5 µs) | works (1.6 s / 62.9 µs) |
 | Recurrence with a buffer deeper than the kernel | works (2.7 s / 10.5 µs) | works (1.6 s / 52.2 µs) |
 | Recurrence feedback from recent outputs | works (5.1 s / 11.8 µs) | works (2.0 s / 52.3 µs) |
 | Recurrence removals from recent outputs | works (5.9 s / 12.0 µs) | works (2.2 s / 80.0 µs) |
@@ -139,8 +139,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence negative binomial generation interval per stratum | error: MethodError | error: MethodError |
 | Recurrence negative binomial generation interval per pair of strata | error: MethodError | error: MethodError |
 | Convolution of one series per stratum as a tuple | works (6.3 s / 8.5 µs) | works (1.5 s / 13.4 µs) |
-| Convolution kernel from a held hazard given by change points | error: MethodError | error: MethodError |
-| Recurrence kernel shortened by a survival on change points | error: MethodError | error: MethodError |
+| Convolution kernel from a held hazard given by change points | works (11.1 s / 7.2 µs) | works (1.5 s / 8.3 µs) |
+| Recurrence kernel shortened by a survival on change points | works (4.8 s / 6.4 µs) | works (1.7 s / 33.7 µs) |
 | Convolution kernel from a hazard and a survival | works (3.3 s / 9.4 µs) | works (1.9 s / 39.0 µs) |
 | Kernel weights of a survival against a delay and calendar hazard | works (2.4 s / 10.1 µs) | works (2.2 s / 38.6 µs) |
 | Convolution lag contributions of a kernel from a calendar hazard | works (6.2 s / 58.3 µs) | works (3.5 s / 58.1 µs) |
@@ -173,7 +173,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence whole-step modifier branching at a tie over five steps (occupancy) | error: TypeError in `forward!` | error: TypeError in `forward!` |
 | Recurrence user coupling declared linear | works (2.5 s / 10.6 µs) | works (1.6 s / 51.6 µs) |
 | Recurrence rank-one user coupling declared linear | works (2.6 s / 11.7 µs) | works (1.8 s / 54.5 µs) |
-| Recurrence sparse user coupling declared linear | error: MethodError | error: MethodError |
+| Recurrence sparse user coupling declared linear | works (4.3 s / 8.8 µs) | works (1.3 s / 13.1 µs) |
 | Recurrence whole-step modifier declared linear | works (3.0 s / 10.3 µs) | works (1.7 s / 50.4 µs) |
 
 ## Hand-written cases
@@ -271,8 +271,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence dense coupling, Redistribute and imports as Matrix | reverse | cpu | 12 | works | 2.0e-04 | 4.4 | 195.3 | 172.0 |  |  |
 | registry | Recurrence grouped totals with time-varying imports (Allocate) | forward | cpu | 12 | works | 4.5e-16 | 7.8 | 17.8 | 2.2 |  |  |
 | registry | Recurrence grouped totals with time-varying imports (Allocate) | reverse | cpu | 12 | works | 1.9e-05 | 2.3 | 40.5 | 111.7 |  |  |
-| registry | Recurrence sparse coupling | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
-| registry | Recurrence sparse coupling | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
+| registry | Recurrence sparse coupling | forward | cpu | 12 | works | 5.9e-16 | 34.8 | 8.9 | 1.3 |  |  |
+| registry | Recurrence sparse coupling | reverse | cpu | 12 | works | 3.5e-15 | 2.8 | 12.5 | 18.8 |  |  |
 | registry | Recurrence per-stratum kernel, Diagonal coupling | forward | cpu | 12 | works | 0.0e+00 | 5.5 | 11.7 | 1.1 |  |  |
 | registry | Recurrence per-stratum kernel, Diagonal coupling | reverse | cpu | 12 | works | 9.1e-14 | 1.7 | 12.1 | 31.3 |  |  |
 | registry | Recurrence pairwise kernel | forward | cpu | 12 | works | 5.7e-16 | 4.6 | 37.1 | 1.9 |  |  |
@@ -341,8 +341,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence capacity, weekly budget with a queue | reverse | cpu | 12 | works | 1.4e-14 | 2.6 | 67.1 | 116.3 |  |  |
 | registry | Recurrence trace of the importation (Redistribute) | forward | cpu | 12 | works | 6.8e-16 | 7.6 | 11.9 | 3.9 |  |  |
 | registry | Recurrence trace of the importation (Redistribute) | reverse | cpu | 12 | works | 1.0e-14 | 2.1 | 40.1 | 71.7 |  |  |
-| registry | Recurrence trace through a sparse coupling | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
-| registry | Recurrence trace through a sparse coupling | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
+| registry | Recurrence trace through a sparse coupling | forward | cpu | 12 | works | 4.2e-16 | 11.5 | 10.1 | 3.3 |  |  |
+| registry | Recurrence trace through a sparse coupling | reverse | cpu | 12 | works | 4.2e-15 | 2.0 | 130.2 | 70.8 |  |  |
 | registry | Recurrence trace of a protected pool | forward | cpu | 12 | works | 2.1e-16 | 3.7 | 11.4 | 4.9 |  |  |
 | registry | Recurrence trace of a protected pool | reverse | cpu | 12 | works | 3.8e-15 | 2.7 | 87.6 | 190.3 |  |  |
 | registry | Recurrence trace of pointwise modifiers | forward | cpu | 12 | works | 1.1e-16 | 5.3 | 21.4 | 3.4 |  |  |
@@ -375,10 +375,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence in Float32 | reverse | cpu | 12 | works | 1.9e-06 | 1.5 | 13.2 | 30.5 |  |  |
 | registry | Recurrence routes folded on scaled identities | forward | cpu | 12 | works | 1.3e-15 | 4.5 | 9.1 | 1.9 |  |  |
 | registry | Recurrence routes folded on scaled identities | reverse | cpu | 12 | works | 1.4e-14 | 1.7 | 20.4 | 33.0 |  |  |
-| registry | Recurrence routes, dense and sparse | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
-| registry | Recurrence routes, dense and sparse | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
-| registry | Recurrence routes in a buffer deeper than the kernels | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
-| registry | Recurrence routes in a buffer deeper than the kernels | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
+| registry | Recurrence routes, dense and sparse | forward | cpu | 12 | works | 1.2e-15 | 8.7 | 48.4 | 2.6 |  |  |
+| registry | Recurrence routes, dense and sparse | reverse | cpu | 12 | works | 3.7e-15 | 1.5 | 69.5 | 39.5 |  |  |
+| registry | Recurrence routes in a buffer deeper than the kernels | forward | cpu | 12 | works | 2.6e-16 | 2.3 | 50.5 | 1.9 |  |  |
+| registry | Recurrence routes in a buffer deeper than the kernels | reverse | cpu | 12 | works | 7.6e-15 | 1.6 | 62.9 | 46.2 |  |  |
 | registry | Recurrence with a buffer deeper than the kernel | forward | cpu | 12 | works | 5.2e-16 | 2.7 | 10.5 | 2.6 |  |  |
 | registry | Recurrence with a buffer deeper than the kernel | reverse | cpu | 12 | works | 3.2e-15 | 1.6 | 52.2 | 60.8 |  |  |
 | registry | Recurrence feedback from recent outputs | forward | cpu | 12 | works | 9.0e-16 | 5.1 | 11.8 | 2.6 |  |  |
@@ -419,10 +419,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence negative binomial generation interval per pair of strata | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.NegativeBinomial(::Reactant.TracedRNumber{Float64}, ::Reactant.TracedRNumber{Float64}) The type `Distributions.Neg |
 | registry | Convolution of one series per stratum as a tuple | forward | cpu | 12 | works | 4.4e-16 | 6.3 | 8.5 | 2.5 |  |  |
 | registry | Convolution of one series per stratum as a tuple | reverse | cpu | 12 | works | 1.8e-14 | 1.5 | 13.4 | 52.6 |  |  |
-| registry | Convolution kernel from a held hazard given by change points | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Typ |
-| registry | Convolution kernel from a held hazard given by change points | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Typ |
-| registry | Recurrence kernel shortened by a survival on change points | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Typ |
-| registry | Recurrence kernel shortened by a survival on change points | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Typ |
+| registry | Convolution kernel from a held hazard given by change points | forward | cpu | 12 | works | 8.8e-16 | 11.1 | 7.2 | 2.0 |  |  |
+| registry | Convolution kernel from a held hazard given by change points | reverse | cpu | 12 | works | 3.1e-15 | 1.5 | 8.3 | 31.2 |  |  |
+| registry | Recurrence kernel shortened by a survival on change points | forward | cpu | 12 | works | 1.9e-15 | 4.8 | 6.4 | 1.9 |  |  |
+| registry | Recurrence kernel shortened by a survival on change points | reverse | cpu | 12 | works | 1.7e-14 | 1.7 | 33.7 | 30.8 |  |  |
 | registry | Convolution kernel from a hazard and a survival | forward | cpu | 12 | works | 1.4e-16 | 3.3 | 9.4 | 1.6 |  |  |
 | registry | Convolution kernel from a hazard and a survival | reverse | cpu | 12 | works | 1.4e-14 | 1.9 | 39.0 | 39.4 |  |  |
 | registry | Kernel weights of a survival against a delay and calendar hazard | forward | cpu | 12 | works | 2.5e-15 | 2.4 | 10.1 | 1.5 |  |  |
@@ -475,8 +475,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence user coupling declared linear | reverse | cpu | 12 | works | 8.0e-15 | 1.6 | 51.6 | 36.7 |  |  |
 | registry | Recurrence rank-one user coupling declared linear | forward | cpu | 12 | works | 1.1e-15 | 2.6 | 11.7 | 2.5 |  |  |
 | registry | Recurrence rank-one user coupling declared linear | reverse | cpu | 12 | works | 5.2e-14 | 1.8 | 54.5 | 35.3 |  |  |
-| registry | Recurrence sparse user coupling declared linear | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
-| registry | Recurrence sparse user coupling declared linear | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type ` |
+| registry | Recurrence sparse user coupling declared linear | forward | cpu | 12 | works | 4.0e-16 | 4.3 | 8.8 | 2.0 |  |  |
+| registry | Recurrence sparse user coupling declared linear | reverse | cpu | 12 | works | 1.2e-14 | 1.3 | 13.1 | 21.7 |  |  |
 | registry | Recurrence whole-step modifier declared linear | forward | cpu | 12 | works | 1.9e-15 | 3.0 | 10.3 | 4.0 |  |  |
 | registry | Recurrence whole-step modifier declared linear | reverse | cpu | 12 | works | 6.7e-15 | 1.7 | 50.4 | 37.1 |  |  |
 | registry | Convolution at a few times of a long series | forward | cpu | 12 | works | 0.0e+00 | 42.3 | 10.1 | 3.1 |  |  |
