@@ -336,7 +336,7 @@ end
 # scale is read from values with no derivative, and the sums are not also
 # taken unscaled, as a reverse pass through the overflow would be NaN. A
 # tracing backend, whose values are not known when traced, adds methods that
-# always scale the sums (see the Reactant extension); a number type with
+# always scale the sums (in its extension); a number type with
 # neither takes the sums as they are.
 @doc raw"""
 Return whether `exp(-ρ l)` for the lags up to `L` is large enough to
