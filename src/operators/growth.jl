@@ -28,7 +28,7 @@ With the coupling `I` and a kernel that does not mix strata, `rate` has one
 value per stratum and `profile` is `true`.
 With one stratum and the coupling `I` it is solved as a series, which is faster
 and gives the same rate in a one-element vector; the shared idea follows Jessica
-Cox's WrenOpt (JuliaBayes/Wren.jl#458).
+Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix must all reach each other.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`.
