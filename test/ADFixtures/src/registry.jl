@@ -2935,19 +2935,19 @@ function _growth_of(r, R, at)
     CR = ComposableRecurrences
     return CR.growth(r, R; at).rate^2 + log(CR.growth_gain(r, _SMALL_RATE; at))
 end
-function _growth_small_computed(w, θ)
+function _growth_small_computed(θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
     primary = ComposableRecurrences.Primary()
     k = TimeVarying(Derived(identity, _tailed(logg, logt)), primary)
     return _growth_of(Recurrence(k), exp(only(logR)), _TAILED + 1)
 end
-function _growth_small_change_points(w, θ)
+function _growth_small_change_points(θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
     k = _tailed(logg, logt)
     r = Recurrence(TimeVarying([1 => 2 .* k, 3 => k]))
     return _growth_of(r, exp(only(logR)), 3)
 end
-function _growth_small_over_time(w, θ)
+function _growth_small_over_time(θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
     k = _tailed(logg, logt)
     # Joined as columns: a traced vector times a host matrix is joined entry
@@ -2956,7 +2956,7 @@ function _growth_small_over_time(w, θ)
     return _growth_of(r, exp(only(logR)), 2)
 end
 # Read by cohort, from the change point or column of each lag's cohort.
-function _growth_small_cohort_change_points(w, θ)
+function _growth_small_cohort_change_points(θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
     k = _tailed(logg, logt)
     r = Recurrence(
@@ -2968,20 +2968,20 @@ function _growth_small_cohort_change_points(w, θ)
 end
 # The first cohort has every lag, and the rest the first two, so lag `l`
 # is read from a column of its own length.
-function _growth_small_cohort_columns(w, θ)
+function _growth_small_cohort_columns(θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
     k = _tailed(logg, logt)
     cols = vcat([k], [k[1:2] for _ in 1:_TAILED])
     r = Recurrence(TimeVarying(cols, ComposableRecurrences.Primary()))
     return _growth_of(r, exp(only(logR)), _TAILED + 1)
 end
-function _growth_small_columns(w, θ)
+function _growth_small_columns(θ)
     logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
     k = _tailed(logg, logt)
     r = Recurrence(TimeVarying([2 .* k, k]))
     return _growth_of(r, exp(only(logR)), 2)
 end
-function _growth_small_pairwise(w, θ)
+function _growth_small_pairwise(θ)
     logR, logg, logt, logK = _unpack(θ, (S,), (2,), (1,), (S, S))
     k = _tailed(logg, logt)
     W = vec(_small_coupling(logK)) * transpose(vcat(k, 0.9 .* k))
@@ -3033,37 +3033,37 @@ push!(
     (
         "Growth rate of a computed kernel at a very small reproduction " *
             "number",
-        _growth_small_computed, () -> _small_tailed(),
+        OperatorFree(_growth_small_computed), () -> _small_tailed(),
     ),
     (
         "Growth rate of a kernel given by change points at a very small " *
             "reproduction number",
-        _growth_small_change_points, () -> _small_tailed(),
+        OperatorFree(_growth_small_change_points), () -> _small_tailed(),
     ),
     (
         "Growth rate of one series with a kernel over time at a very small " *
             "reproduction number",
-        _growth_small_over_time, () -> _small_tailed(),
+        OperatorFree(_growth_small_over_time), () -> _small_tailed(),
     ),
     (
         "Growth rate of one series with kernel columns at a very small " *
             "reproduction number",
-        _growth_small_columns, () -> _small_tailed(),
+        OperatorFree(_growth_small_columns), () -> _small_tailed(),
     ),
     (
         "Growth rate of a kernel by cohort given by change points at a very " *
             "small reproduction number",
-        _growth_small_cohort_change_points, () -> _small_tailed(),
+        OperatorFree(_growth_small_cohort_change_points), () -> _small_tailed(),
     ),
     (
         "Growth rate of a kernel by cohort given by columns at a very small " *
             "reproduction number",
-        _growth_small_cohort_columns, () -> _small_tailed(),
+        OperatorFree(_growth_small_cohort_columns), () -> _small_tailed(),
     ),
     (
         "Growth rate of strata that mix with a pairwise kernel over time at " *
             "a very small reproduction number",
-        _growth_small_pairwise,
+        OperatorFree(_growth_small_pairwise),
         () -> _flat(
             fill(_SMALL_R, S), [log(0.5), log(0.5)], [log(1.0e-300)],
             zeros(S, S)
@@ -4383,7 +4383,6 @@ function backend_plain_scenarios()
         "Growth rate of strata that mix at a very small reproduction number",
         "Growth rate of strata that mix with a kernel each at a very small " *
             "reproduction number",
-        GROWTH_FORMS...,
     ]
     mixed = "Growth rate and profile of strata that mix"
     variance = "Incidence variance from an offspring variance"
