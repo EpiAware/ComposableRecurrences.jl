@@ -2853,11 +2853,20 @@ push!(
     ),
 )
 
+# A scenario that takes no operator to wrap: it builds its recurrence inside
+# and calls a method that runs it with no routing choice, such as `growth`.
+# Its function takes the parameters alone, and it has no `NoAdjoint` twin, as
+# the twin would run the same call.
+struct OperatorFree{F} <: Function
+    f::F
+end
+(o::OperatorFree)(w, θ) = o.f(θ)
+
 # The variance of incidence from the renewal's mean and an offspring variance
 # `exp(logv)`, with the kernel and the reproduction numbers as parameters.
 # It is plain code: every backend differentiates the loop of the covariance
 # recurrence, so the operator has no rule to wrap.
-function _incidence_variance(w, θ)
+function _incidence_variance(θ)
     logg, logR, logv = _unpack(θ, (2,), (5,), (1,))
     r = Recurrence(0.4 .* exp.(logg) ./ (1 + sum(exp.(logg))))
     moments = ComposableRecurrences.second_moment(r, exp(only(logv)))
@@ -2868,7 +2877,8 @@ end
 push!(
     _SCENARIOS,
     (
-        "Incidence variance from an offspring variance", _incidence_variance,
+        "Incidence variance from an offspring variance",
+        OperatorFree(_incidence_variance),
         () -> _flat([0.0, -0.4], [0.1, -0.1, 0.2, 0.0, 0.1], [0.3]),
     ),
 )
@@ -2878,7 +2888,7 @@ push!(
 # one Newton step from the root, which carries the implicit derivative. The
 # interval is `exp` of its slice of `θ`, so it keeps a positive sum at any
 # input, the zeros a backend is prepared at included.
-function _growth_rate(w, θ)
+function _growth_rate(θ)
     logR, logg = _unpack(θ, (1,), (L,))
     r = Recurrence(exp.(logg))
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
@@ -2888,7 +2898,7 @@ end
 # exponential of its parameters, so that it mixes the strata at the zero
 # vector too.
 const WG = [0.7, -0.4, 1.1]
-function _growth_strata(w, θ)
+function _growth_strata(θ)
     logR, logG, logK = _unpack(θ, (S,), (S, L), (S, S))
     r = Recurrence(PerStratum(exp.(logG)); coupling = K0 .* exp.(logK))
     out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
@@ -2899,7 +2909,7 @@ end
 # and a long tail of zeros. The root is near -7 and `exp(7 l)` overflows
 # from lag 102, so the sums are scaled by their largest term.
 const TAIL = 197
-function _growth_small(w, θ)
+function _growth_small(θ)
     logR, logg = _unpack(θ, (1,), (2,))
     r = Recurrence(vcat(exp.(logg), zeros(TAIL)))
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
@@ -2920,7 +2930,7 @@ end
 function _small_coupling(logK)
     return K0 .* exp.(logK)
 end
-function _growth_small_mixed(w, θ)
+function _growth_small_mixed(θ)
     logR, logg, logK = _unpack(θ, (S,), (2,), (S, S))
     r = Recurrence(
         vcat(exp.(logg), zeros(TAIL)); coupling = _small_coupling(logK)
@@ -2928,7 +2938,7 @@ function _growth_small_mixed(w, θ)
     out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
     return out.rate^2 + sum(WG .* out.profile)
 end
-function _growth_small_mixed_strata(w, θ)
+function _growth_small_mixed_strata(θ)
     logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
     r = Recurrence(
         PerStratum(_padded(exp.(logG)));
@@ -2937,7 +2947,7 @@ function _growth_small_mixed_strata(w, θ)
     out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
     return out.rate^2 + sum(WG .* out.profile)
 end
-function _growth_small_mixed_varying(w, θ)
+function _growth_small_mixed_varying(θ)
     logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
     G = _padded(exp.(logG))
     r = Recurrence(
@@ -2951,34 +2961,37 @@ end
 push!(
     _SCENARIOS,
     (
-        "Growth rate from a reproduction number", _growth_rate,
+        "Growth rate from a reproduction number",
+        OperatorFree(_growth_rate),
         () -> _flat([log(1.6)], log.(G0)),
     ),
     (
-        "Growth rate and profile of strata that mix", _growth_strata,
+        "Growth rate and profile of strata that mix",
+        OperatorFree(_growth_strata),
         () -> _flat(
             [log(1.6), log(0.9), log(1.2)], repeat(log.(G0)', S), zeros(S, S)
         ),
     ),
     (
-        "Growth rate at a very small reproduction number", _growth_small,
+        "Growth rate at a very small reproduction number",
+        OperatorFree(_growth_small),
         () -> _flat([log(1.0e-6)], [log(0.5), log(0.5)]),
     ),
     (
         "Growth rate of strata that mix at a very small reproduction number",
-        _growth_small_mixed,
+        OperatorFree(_growth_small_mixed),
         () -> _flat(fill(_SMALL_R, S), [log(0.5), log(0.5)], zeros(S, S)),
     ),
     (
         "Growth rate of strata that mix with a kernel each at a very small " *
             "reproduction number",
-        _growth_small_mixed_strata,
+        OperatorFree(_growth_small_mixed_strata),
         () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
     ),
     (
         "Growth rate of strata that mix with a kernel over time at a very " *
             "small reproduction number",
-        _growth_small_mixed_varying,
+        OperatorFree(_growth_small_mixed_varying),
         () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
     ),
 )
@@ -4035,7 +4048,8 @@ const _TWINS = Tuple{String, Any, Any, Bool}[
             ("", identity, ()), ("NoAdjoint ", NoAdjoint, _TWIN_REQUIRES),
         )
         for entry in _SCENARIOS
-        if supports(_requires(entry[1])..., extra...)
+        if supports(_requires(entry[1])..., extra...) &&
+        !(prefix == "NoAdjoint " && entry[2] isa OperatorFree)
 ]
 
 # Each scenario runs once through its call, and a twin once more through
