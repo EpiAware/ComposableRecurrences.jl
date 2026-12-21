@@ -3959,6 +3959,16 @@ function direct_call(f)
     return f
 end
 
+# The scenarios whose call takes no operator to wrap, as `growth` solves from
+# the recurrence itself and runs its own steps, so a `NoAdjoint` twin would
+# repeat the scenario and fire the same rule.
+const _NO_TWIN = Set(
+    [
+        "Growth rate of strata that mix with a kernel over time at a very " *
+            "small reproduction number",
+    ]
+)
+
 const _TWINS = Tuple{String, Any, Any, Bool}[
     (
         prefix * entry[1], Base.Fix1(entry[2], wrap), entry[3],
@@ -3968,7 +3978,8 @@ const _TWINS = Tuple{String, Any, Any, Bool}[
             ("", identity, ()), ("NoAdjoint ", NoAdjoint, _TWIN_REQUIRES),
         )
         for entry in _SCENARIOS
-        if supports(_requires(entry[1])..., extra...)
+        if supports(_requires(entry[1])..., extra...) &&
+            !(prefix == "NoAdjoint " && entry[1] in _NO_TWIN)
 ]
 
 # Each scenario runs once through its call, and a twin once more through
