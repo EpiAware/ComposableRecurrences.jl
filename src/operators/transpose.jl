@@ -39,6 +39,11 @@ A `Primary()` kernel covers times up to `stop`, and any other
 
 It takes the direct method whatever the method of `c`.
 
+With FillArrays loaded, a constant series (`Fill`, `Ones`) of a fixed kernel takes
+the cumulative sum of the kernel at the lags it still covers, in a time that
+follows the kernel and the series once and not their product; the constant
+series follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
+
 # Examples
 ```jldoctest
 using ComposableRecurrences
