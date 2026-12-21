@@ -67,7 +67,8 @@ transmission(θ, ε) = θ.R * exp(θ.σ * ε)
 count_logpdf(c, I, θ) = c * log(θ.ρ * I) - θ.ρ * I - loggamma(c + 1)
 nothing #hide
 
-# We simulate ``T = 60`` days with ``R = 1.8``, ``\rho = 0.3`` and ``\sigma = 0.25``, from 5 infections on each of the ``L`` days before day 1.
+# We simulate ``T = 60`` days with ``R = 1.8``, ``\rho = 0.3`` and ``\sigma = 0.25``.
+# The run starts from 5 infections on each of the ``L`` days before day 1.
 
 T = 60
 truth = (R = 1.8, ρ = 0.3, σ = 0.25)
@@ -202,7 +203,8 @@ summary(by_particle)
 #
 # ::: details How the sampler works
 #
-# From the current value ``\theta`` with estimate ``\hat p(C_{1:T} \mid \theta)``, a proposal ``\theta'`` is drawn from a symmetric random walk, a new filter is run for it, and it is accepted with probability
+# From the current value ``\theta`` with estimate ``\hat p(C_{1:T} \mid \theta)``, a proposal ``\theta'`` is drawn from a symmetric random walk.
+# A new filter is run for it, and it is accepted with probability
 #
 # ```math
 # \min\Big(1,\ \frac{\hat p(C_{1:T} \mid \theta') \, \pi(\theta')}{\hat p(C_{1:T} \mid \theta) \, \pi(\theta)}\Big),

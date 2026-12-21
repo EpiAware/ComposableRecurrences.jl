@@ -4105,22 +4105,6 @@ const REACTANT_BROKEN = Dict(
         "Recurrence whole-step modifier branching at a tie over five steps " *
             "(occupancy)",
     ],
-    # `SparseMatrixCSC` holds its nonzeros as a `Vector`, which `collect` of
-    # a traced array is not. With the nonzeros as a vector of traced numbers
-    # the coupling traces (the case `rec_sparse` of test/reactant/cases.jl).
-    "SparseMatrixCSC from a traced array of nonzeros" => [
-        "Recurrence sparse coupling",
-        "Recurrence routes, dense and sparse",
-        "Recurrence routes in a buffer deeper than the kernels",
-        "Recurrence trace through a sparse coupling",
-        "Recurrence sparse user coupling declared linear",
-    ],
-    # A traced array cannot be broadcast into a `Pair`. Change points written
-    # one by one trace (the case `rec_cp_traced`).
-    "`Pair.(starts, values)` over a traced array" => [
-        "Convolution kernel from a held hazard given by change points",
-        "Recurrence kernel shortened by a survival on change points",
-    ],
     # A distribution's constructor takes only real parameters.
     "Distributions from traced parameters" => [
         "Convolution Poisson delay distribution",

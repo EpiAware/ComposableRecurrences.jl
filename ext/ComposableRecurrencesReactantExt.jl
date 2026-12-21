@@ -15,6 +15,8 @@ using ComposableRecurrences: ComposableRecurrences,
     _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
     _seg_weights, _steps!, _weight
 using LinearAlgebra: Diagonal, Transpose, UniformScaling
+using SparseArrays: SparseMatrixCSC, findnz
+using Base: Broadcast
 using Reactant: Reactant,
     @allowscalar,
     @trace,
@@ -1641,5 +1643,63 @@ ComposableRecurrences._no_scale(ρ::TracedRNumber) = zero(ρ)
 ComposableRecurrences._no_scale(ρ::AnyTracedRArray) = zero(ρ)
 ComposableRecurrences._primal_float(::TracedRNumber{T}) where {T} = T
 ComposableRecurrences._primal_float(::AnyTracedRArray{T}) where {T} = T
+
+# A sparse matrix holds its nonzeros as a `Vector`, which a traced array is
+# not, so a coupling built from traced nonzeros holds them as a vector of
+# traced numbers, as the traced loops read it.
+Reactant.@reactant_overlay @noinline function SparseMatrixCSC(
+        m::Integer, n::Integer, colptr::Vector{<:Integer},
+        rowval::Vector{<:Integer}, nzval::Reactant.TracedRArray{<:Any, 1}
+    )
+    return SparseMatrixCSC(
+        m, n, colptr, rowval, @allowscalar([nzval[i] for i in eachindex(nzval)])
+    )
+end
+
+# Change points written as `Pair.(starts, values)` over traced values: the
+# broadcast of a `Pair` makes a vector of pairs, which is the form a
+# change-point kernel reads when its values are written one by one.
+Reactant.@reactant_overlay @noinline function Broadcast.copy(
+        bc::Broadcast.Broadcasted{
+            <:Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1},
+            <:Any, Type{Pair},
+        }
+    )
+    starts, values = map(_materialised, bc.args)
+    return @allowscalar [Pair(starts[i], values[i]) for i in eachindex(starts)]
+end
+_materialised(x::Broadcast.Broadcasted) = Broadcast.materialize(x)
+_materialised(x) = x
+
+# A segment of change points is written over its times as one value, or one
+# column, repeated: a traced array takes the gathered entries, not the
+# broadcast of a one-entry array that the host path assigns.
+function ComposableRecurrences._copy_segment!(
+        D::AnyTracedRVector, ts, V::AnyTracedRVector, j
+    )
+    D[ts] = V[fill(j, length(ts))]
+    return nothing
+end
+function ComposableRecurrences._copy_segment!(
+        D::AnyTracedRMatrix, ts, V::AnyTracedRMatrix, j
+    )
+    D[:, ts] = V[:, fill(j, length(ts))]
+    return nothing
+end
+
+# A sparse matrix of traced numbers is read as a dense traced matrix by a
+# product with it; Reactant's own way indexes it into another sparse matrix
+# and so never ends.
+function Reactant.TracedUtils.materialize_traced_array(
+        x::SparseMatrixCSC{<:TracedRNumber}
+    )
+    T = unwrapped_eltype(eltype(x))
+    D = Reactant.Ops.fill(zero(T), size(x))
+    rows, cols, vals = findnz(x)
+    @allowscalar for k in eachindex(vals)
+        D[rows[k], cols[k]] = vals[k]
+    end
+    return D
+end
 
 end

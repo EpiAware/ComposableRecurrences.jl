@@ -44,7 +44,8 @@ nothing #hide
 # R_t = 1.8 - \min\Big(\max\Big(\frac{t - 50}{6},\ 0\Big),\ 1\Big),
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t``, ``g_l`` the weight of the generation interval on lag ``l``, with ``L = 6`` lags, and ``q_t`` the pressure on day ``t``.
+# where ``I_t`` is the number of infections on day ``t`` and ``q_t`` the pressure on day ``t``.
+# The weight of the generation interval on lag ``l`` is ``g_l``, with ``L = 6`` lags.
 # ``R_t`` is the reproduction number, the gain of the [`Recurrence`](@ref).
 # It is 1.8 to day 50 and falls linearly to 0.8 on day 56.
 # The history is 10 infections on each of the six days before day 1, and the run covers ``T = 75`` days.

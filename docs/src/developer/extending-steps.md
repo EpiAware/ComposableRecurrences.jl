@@ -26,7 +26,8 @@ The number of state entries, [`nstate`](@ref ComposableRecurrences.nstate), foll
 ## [A step on groups](@id extending-blockwise)
 
 A blockwise step acts on one group at a time.
-With `blocks` `(nv, ns)` and ``G`` groups, value ``(i - 1) G + g`` is value ``i`` of group ``g``, and state entry ``(j - 1) G + g`` is state entry ``j`` of group ``g``.
+With `blocks` `(nv, ns)` and ``G`` groups, value ``(i - 1) G + g`` is value ``i`` of group ``g``.
+State entry ``(j - 1) G + g`` is state entry ``j`` of group ``g``.
 The step takes the group's values and state entries as tuples and returns the new tuples.
 A parameter is read at the group, so a [`PerStratum`](@ref) holds one entry per group.
 
