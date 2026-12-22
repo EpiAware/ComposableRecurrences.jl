@@ -180,7 +180,8 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 
 The `history` holds the values before `start`, oldest first.
 The recursion reads the last ``D`` of them, with ``D`` at least ``L`` and at least the [`depth`](@ref ComposableRecurrences.depth) of each part, and zeros stand for any that are missing.
-Without a history the run starts from zeros.
+Without a history the run starts from zeros, so it needs an `add` input or a modifier that adds values.
+A recurrence with none of the three is an error, as every output would be zero.
 A single seed day is then a run in which nothing came before it.
 A delay is the same: with no history, its first outputs count nothing from before time 1.
 Reports expected in the first days are too low if infections had already begun, so pass the earlier infections as the `history`.
