@@ -497,14 +497,8 @@ Return whether `m` can go in the `modifiers` of a [`Recurrence`](@ref).
 It is `true` for the built-in modifiers, for a type with a
 [`ComposableRecurrences.step`](@ref) method and for a whole-step type with a
 [`ComposableRecurrences.forward!`](@ref) method for
-[`ComposableRecurrences.Step`](@ref),
-
-```math
-\operatorname{ismodifier}(m) =
-    \big[\, m \text{ has a step } (v, s) \mapsto (v', s') \,\big],
-```
-
-and `false` for anything else, a depletion form among them, which is a draw
+[`ComposableRecurrences.Step`](@ref).
+It is `false` for anything else, such as a depletion form, which is a draw
 inside a [`ComposableRecurrences.Depletion`](@ref).
 It follows from the type of `m`, so it costs nothing per call, and a caller
 can accept a user's own modifier without listing types.
@@ -590,10 +584,10 @@ receives and returns 1-tuples `(v,)` and `(s,)` in
 [`ComposableRecurrences.step_pullback`](@ref) and
 [`ComposableRecurrences.trace`](@ref), instead of scalars.
 
-The default is `false`, so `(1, 1)` modifiers use the scalar pointwise ABI.
-Declaring `ComposableRecurrences.tuple_blocks(::MyModifier) = true` routes
-the modifier through the `Val((1, 1))` group path so modifiers that span
-multiple `(nv, ns)` shapes under a type parameter can use a uniform tuple ABI.
+The default is `false`.
+Declare `ComposableRecurrences.tuple_blocks(::MyModifier) = true` for a
+modifier type with several group shapes, so that one set of methods serves
+them all.
 
 # Arguments
 - `m`: the modifier.
@@ -1050,7 +1044,7 @@ Base.@propagate_inbounds function _step_pullback(grads, m, v, s, t, k)
 end
 
 # A step writes its outputs in place and returns `nothing`; a returned
-# value is an error, not a silent no-op.
+# value is an error.
 @inline _written(m, ::Nothing) = nothing
 @noinline function _written(m, x)
     throw(
