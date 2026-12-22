@@ -24,7 +24,9 @@ param_eltype(k::_SameDay) = param_eltype((k.kernel, k.weight))
 _coef_array(k::_SameDay) = _coef_array(k.kernel)
 _check_kernel_shape(k::_SameDay) = _check_kernel_shape(k.kernel)
 function _describe(k::_SameDay)
-    return string(_describe(k.kernel), " with ", _describe(k.weight), " on lag 0")
+    return string(
+        _describe(k.kernel), " with ", _describe(k.weight), " on lag 0"
+    )
 end
 
 _check_parts(k::_SameDay, C, ms::Tuple) = _check_parts(k.kernel, C, ms)
@@ -176,7 +178,11 @@ _day_coupling(::Nothing, C) = C
 _day_coupling(C0, C) = C0
 _closed(kernel, C, ms) = false
 _closed(kernel, ::_PointwiseCoupling, ::Tuple{}) = true
-_closed(::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling, ::Tuple{}) = false
+function _closed(
+        ::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling, ::Tuple{}
+    )
+    return false
+end
 
 @inline function _day_called(
         ::Val{true}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
@@ -188,7 +194,9 @@ _closed(::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling, ::Tuple{}) = fa
         h, s0, τ0,
     )
     out = _routed(rec, base, _reroute(route, base), args, stop, joined, own)
-    return _with_day_pressure(_wants(Pressure, rec), r, route, out, args, joined)
+    return _with_day_pressure(
+        _wants(Pressure, rec), r, route, out, args, joined
+    )
 end
 _day_add(::Nothing, R, w, c) = nothing
 _day_add(a, R, w, c) = Derived(_over_same_day, a, R, w, c)
@@ -215,7 +223,9 @@ _day_add(a, R, w, c) = Derived(_over_same_day, a, R, w, c)
     q = _day_pressure(r, route, y, Int(τ0))
     args = (gain, _with_day_cases(add, gain, q, Int(τ0)), h, s0, τ0)
     out = _routed(rec, base, _reroute(route, base), args, stop, joined, own)
-    return _with_day_pressure(_wants(Pressure, rec), r, route, out, args, joined)
+    return _with_day_pressure(
+        _wants(Pressure, rec), r, route, out, args, joined
+    )
 end
 _one_state(::Tuple{}) = Bool[]
 _one_state(ss::Tuple) = reduce(vcat, map(vec, ss))
@@ -463,7 +473,8 @@ function _init_back!(
         grads, m::_Solved, s, history, t0, coupling = nothing
     )
     S = _nstrata(history)
-    ss, s̄s = _parts_state(m.modifiers, s, S), _parts_state(m.modifiers, grads.s, S)
+    ss = _parts_state(m.modifiers, s, S)
+    s̄s = _parts_state(m.modifiers, grads.s, S)
     m̄s = _part_mirrors(grads.piece, m.modifiers)
     _tuples_foreach(m.modifiers, ss, s̄s, m̄s) do p, x, x̄, p̄
         return _init_back!(
@@ -575,8 +586,8 @@ function forward!(m::_SolvedStep, ::Step, v, s, t)
 end
 
 # With `y` known the step is `M(x, s)` at `x = v + R C (w y)`. The cotangent of
-# `y` is the fixed point of `ȳ′ = ȳ + (R C w)ᵀ x̄`, with `x̄` the modifiers' from
-# `ȳ′`, and the parameters take theirs once it has settled.
+# `y` is the fixed point of `ȳ′ = ȳ + (R C w)ᵀ x̄`, with `x̄` the cotangent the
+# modifiers give `x` from `ȳ′`. The parameters take theirs once it has settled.
 function pullback!(grads, m::_SolvedStep, ::Step, v, s, t)
     S = length(v)
     ms, y, v̄, s̄ = m.modifiers, grads.out, grads.v, grads.s
@@ -718,7 +729,11 @@ end
     v′, s′ = _block_step(m, (v,), s, t, k)
     return only(v′), s′
 end
-@inline _stratum_back(::Tuple{}, m̄s, v, s::Tuple{}, v̄, s̄::Tuple{}, t, k) = v̄, ()
+@inline function _stratum_back(
+        ::Tuple{}, m̄s, v, s::Tuple{}, v̄, s̄::Tuple{}, t, k
+    )
+    return v̄, ()
+end
 @inline function _stratum_back(ms::Tuple, m̄s, v, s::Tuple, v̄, s̄::Tuple, t, k)
     m, loop = first(ms), Val(_strata_loop(first(ms)))
     here, rest = _split_states(m, s)
@@ -733,9 +748,8 @@ end
     return v̄, (herē..., rest̄...)
 end
 @inline function _stratum_stage_back(::Val{true}, m, m̄, v, s, v̄, s̄, y, t, k)
-    g = _with_step_output(
-        (; piece = m̄, v = v̄, s = only(s̄)), _wants_output(m) ? (y,) : nothing, 1
-    )
+    out = _wants_output(m) ? (y,) : nothing
+    g = _with_step_output((; piece = m̄, v = v̄, s = only(s̄)), out, 1)
     v̄′, s̄′ = _step_pullback(g, m, v, only(s), t, k)
     return v̄′, (s̄′,)
 end

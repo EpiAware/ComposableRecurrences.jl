@@ -56,9 +56,15 @@ _count(n, one, many = one * "s") = string(n, " ", n == 1 ? one : many)
 
 _summary_string(name, parts) = string(name, "(", join(parts, ", "), ")")
 
+_push_kernel!(parts, k) = push!(parts, "kernel " * _brief(k))
+_push_kernel!(parts, k::AbstractVector) = parts
+function _push_kernel!(parts, k::_SameDay)
+    _push_kernel!(parts, k.kernel)
+    return push!(parts, "same_day " * _brief(k.weight))
+end
 function _summary(r::Recurrence)
     parts = String[_count(_nlags(r.kernel), "lag")]
-    r.kernel isa AbstractVector || push!(parts, "kernel " * _brief(r.kernel))
+    _push_kernel!(parts, r.kernel)
     _is_identity(r.coupling) || push!(parts, "coupling " * _brief(r.coupling))
     isempty(r.modifiers) || push!(
         parts, "modifiers (" *

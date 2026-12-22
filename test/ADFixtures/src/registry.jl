@@ -301,6 +301,43 @@ function _same_day_strata(w, θ)
     return sum(WS .* log.(y)) + sum(abs2, pressure)
 end
 
+# A weight on lag 0 with a pool for each stratum, with and without a coupling,
+# and from the delay of each pair and of each route.
+function _same_day_pool(w, θ)
+    g, w0, logR, logN = _unpack(θ, (L,), (S,), (S, T), (S,))
+    pool = ComposableRecurrences.Depletion(PerStratum(exp.(logN)))
+    r = Recurrence(g; same_day = PerStratum(w0), modifiers = (pool,))
+    y = w(r)(exp.(logR); history = ones(S, L))
+    return sum(WS .* log.(y))
+end
+function _same_day_mixed(w, θ)
+    g, w0, logR, logN, K = _unpack(θ, (L,), (S,), (S, T), (S,), (S, S))
+    pool = ComposableRecurrences.Depletion(PerStratum(exp.(logN)))
+    r = Recurrence(
+        g; same_day = PerStratum(w0), coupling = K, modifiers = (; pool)
+    )
+    out = w(r)(
+        exp.(logR); history = ones(S, L), record = (
+            ComposableRecurrences.Pressure(), ComposableRecurrences.Trace(),
+        )
+    )
+    return sum(WS .* log.(out.y)) + sum(out.trace.pool) / 100 +
+        sum(abs2, out.pressure)
+end
+function _same_day_pairs(w, θ)
+    logμ, logR = _unpack(θ, (S, S), (S, T))
+    r = Recurrence(Pairwise(Poisson.(exp.(logμ))); lags = L + 1)
+    y = w(r)(exp.(logR); history = ones(S, L))
+    return sum(WS .* log.(y))
+end
+function _same_day_routes(w, θ)
+    logμ, logR, K = _unpack(θ, (2,), (S, T), (S, S))
+    d, e = Poisson(exp(logμ[1])), Poisson(exp(logμ[2]))
+    r = Recurrence(Pairwise(K => d, 0.1I => e); lags = L + 1)
+    y = w(r)(exp.(logR); history = ones(S, L))
+    return sum(WS .* log.(y))
+end
+
 # The one-lag scan, and a delay, each seeded by a number.
 function _scan_number_history(w, θ)
     logh, logR = _unpack(θ, (1,), (T,))
@@ -2167,6 +2204,23 @@ const _SCENARIOS = [
         ),
     ),
     (
+        "Recurrence with a weight on lag 0 and a pool", _same_day_pool,
+        () -> _flat(G0, [0.05, 0.1, 0.2], LOGR, log.(POP)),
+    ),
+    (
+        "Recurrence with a weight on lag 0, a coupling and a pool",
+        _same_day_mixed,
+        () -> _flat(G0, [0.05, 0.1, 0.2], LOGR, log.(POP), K0),
+    ),
+    (
+        "Recurrence delays of each pair with their lag 0", _same_day_pairs,
+        () -> _flat([0.8 + 0.05 * (i - j) for i in 1:S, j in 1:S], LOGR .- 1.2),
+    ),
+    (
+        "Recurrence delays of each route with their lag 0", _same_day_routes,
+        () -> _flat([0.8, 1.0], LOGR, K0),
+    ),
+    (
         "Recurrence grouped totals with empty groups and imports (Allocate)",
         _allocate_empty_imports,
         () -> _flat(
@@ -3098,6 +3152,10 @@ const _PROBES = Dict{Symbol, Function}(
     ),
     # A `Recurrence` kernel with a weight on lag 0.
     :same_day => () -> _accepts(() -> Recurrence([0.5]; same_day = 0.1)),
+    # The same with a coupling and modifiers.
+    :same_day_parts => () -> _accepts(
+        () -> Recurrence([0.5]; same_day = 0.1, coupling = ones(2, 2))
+    ),
     :primary_recurrence => () -> _accepts(
         () -> Recurrence(
             TimeVarying(ones(1, 2), ComposableRecurrences.Primary())
@@ -3234,6 +3292,11 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence with a weight on lag 0" => (:same_day,),
     "Recurrence with a weight on lag 0 by stratum and time" => (:same_day,),
+    "Recurrence with a weight on lag 0 and a pool" => (:same_day_parts,),
+    "Recurrence with a weight on lag 0, a coupling and a pool" =>
+        (:same_day_parts,),
+    "Recurrence delays of each pair with their lag 0" => (:same_day_parts,),
+    "Recurrence delays of each route with their lag 0" => (:same_day_parts,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),
     "Convolution on a few lags (Lags)" => (:Lags, :conv_lags),
     "Recurrence with no lags, an add input and a depletion (Lags)" =>

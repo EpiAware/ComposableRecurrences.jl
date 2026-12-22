@@ -576,7 +576,8 @@ end
     # A chain per stratum.
     d2, e2 = Poisson(2.5), Geometric(0.6)
     ps = @inferred Recurrence(PerStratum([(d, e), (d2, e2)]); lags = 4)
-    @test CR._earlier_lags(ps).kernel.x[2, :] ≈ cut(full(m(d2), m(e2)), 4)[2:end]
+    @test CR._earlier_lags(ps).kernel.x[2, :] ≈
+        cut(full(m(d2), m(e2)), 4)[2:end]
     @test_throws ArgumentError Convolution((a, b))
     @test_throws ArgumentError Recurrence((a, b))
     # A tuple of anything else is no delay, so it keeps the kernel errors.
@@ -752,7 +753,8 @@ end
     r = @inferred Recurrence(g; lags = 20)
     @test CR._earlier_lags(r).kernel ≈ censored(g, 20)[2:end]
     ps = Recurrence(PerStratum([g, Gamma(3.0, 2.0)]); lags = 6)
-    @test CR._earlier_lags(ps).kernel.x[2, :] ≈ censored(Gamma(3.0, 2.0), 6)[2:end]
+    @test CR._earlier_lags(ps).kernel.x[2, :] ≈
+        censored(Gamma(3.0, 2.0), 6)[2:end]
     # A discrete and a continuous delay on separate routes.
     mixed = Pairwise(
         [0.9 0.1; 0.1 0.9] => Poisson(2.0), [0.0 0.4; 0.4 0.0] => g

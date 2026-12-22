@@ -176,7 +176,9 @@ end
     C1, C2 = [0.9 0.1; 0.1 0.9], [0.0 0.4; 0.4 0.0]
     late = [0.0, 0.5, 0.3, 0.0, 0.0]
     for (kernel, W) in (
-                Pairwise([d d2; d2 d]) => weights(l -> [m[l] m2[l]; m2[l] m[l]], 5),
+                Pairwise([d d2; d2 d]) => weights(
+                    l -> [m[l] m2[l]; m2[l] m[l]], 5
+                ),
                 Pairwise(C1 => d, C2 => d2) => weights(
                     l -> m[l] * C1 + m2[l] * C2, 5
                 ),

@@ -299,7 +299,9 @@ end
 # The largest of a value and its partial derivatives, which a fixed point
 # settles together.
 function _size(x::Dual)
-    return mapreduce(_size, max, ForwardDiff.partials(x); init = _size(value(x)))
+    return mapreduce(
+        _size, max, ForwardDiff.partials(x); init = _size(value(x))
+    )
 end
 
 # == Parameters as a vector ==
