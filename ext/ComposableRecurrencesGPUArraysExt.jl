@@ -100,7 +100,7 @@ function CR.pullback!(
         end
     end
     CR._reduce!(accs)
-    CR._kernel_finish!(ḡ, kbuf)
+    CR._kernel_finish!(ḡ, kbuf, kernel)
     CR._gather_outputs!(ȳ, H̄, D)
     CR._scatter_history!(h̄, H̄, h, D)
     return nothing
