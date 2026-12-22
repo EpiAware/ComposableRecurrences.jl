@@ -302,32 +302,66 @@ _mix!(q, C, p, t) = (forward!(C, Pressure(), q, p, t); nothing)
 
 const _SOLVE_PASSES = 1000
 _solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
-# Whether `y′` and `y` agree to the tolerance, in every stratum.
-function _settled(y′, y, tol)
-    Δ = top = zero(_primal_value(first(y)))
-    for k in eachindex(y′, y)
-        a, b = _primal_value(y′[k]), _primal_value(y[k])
-        Δ, top = max(Δ, abs(a - b)), max(top, abs(a))
-    end
-    return !(Δ > tol * top)
-end
 
-function forward!(m::_SolvedStep, ::Step, v, s, t)
-    S = length(v)
-    b, s0, y = copy(v), copy(s), zero(v)
-    p, q = similar(v), similar(v)
-    ss = _parts_state(m.modifiers, s, S)
-    _stages!(m.modifiers, ss, v, t)
-    tol = _solve_tol(eltype(v))
-    for _ in 1:_SOLVE_PASSES
-        _settled(v, y, tol) && return nothing
-        copyto!(y, v)
-        copyto!(s, s0)
-        _own_pressure!(q, p, m, y, t)
-        v .= b .+ q
-        _stages!(m.modifiers, ss, v, t)
+# Overwrite `y` with the fixed point of `pass!(g, y, args...)`, which writes
+# the value after `y` into `g`. Each new value is drawn along the line through
+# the last two (Anderson's method with one past value), which about halves the
+# passes and is the secant method for one stratum. A value below zero where the
+# pass gave none is not taken: with `R w` above one the only fixed point is
+# negative, and the passes then grow without end. Returns whether it settled.
+function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
+    g, y0, g0 = similar(y), zero(y), zero(y)
+    for n in 1:_SOLVE_PASSES
+        pass!(g, y, args...)
+        _fixed_found(g, y) && return (copyto!(y, g); true)
+        θ = n == 1 ? zero(_primal_value(first(y))) : _mixing(g, y, g0, y0)
+        for k in eachindex(y)
+            yk, gk = y[k], g[k]
+            y[k] = gk - θ * (gk - g0[k])
+            y0[k], g0[k] = yk, gk
+        end
+        any(k -> y[k] < 0 <= g[k], eachindex(y)) && copyto!(y, g)
     end
-    fill!(v, oftype(first(v), Inf))
+    return false
+end
+# The weight on the last value that makes the change over a pass smallest.
+function _mixing(g, y, g0, y0)
+    a = b = zero(_primal_value(first(y)))
+    for k in eachindex(y)
+        r = _primal_value(g[k]) - _primal_value(y[k])
+        d = r - (_primal_value(g0[k]) - _primal_value(y0[k]))
+        a, b = a + r * d, b + d * d
+    end
+    θ = a / b
+    return isfinite(θ) ? θ : zero(θ)
+end
+# Whether the pass changed no value by more than rounding, nor any of its
+# partial derivatives. A NaN has settled.
+function _fixed_found(g, y)
+    Δ, top = _change(first(g), first(y))
+    for k in Iterators.drop(eachindex(y), 1)
+        Δk, topk = _change(g[k], y[k])
+        Δ, top = max(Δ, Δk), max(top, topk)
+    end
+    return !(Δ > _solve_tol(eltype(y)) * top)
+end
+_change(a::Real, b::Real) = abs(a - b), abs(a)
+
+# One pass of the step: the values `g` after the cases of `y` on their own
+# step join `b`, from the state `s0` into `ss`, views of `s`.
+function _step_pass!(g, y, m::_SolvedStep, b, s, s0, ss, p, q, t)
+    copyto!(s, s0)
+    _own_pressure!(q, p, m, y, t)
+    g .= b .+ q
+    _stages!(m.modifiers, ss, g, t)
+    return nothing
+end
+function forward!(m::_SolvedStep, ::Step, v, s, t)
+    b, s0, p, q = copy(v), copy(s), similar(v), similar(v)
+    ss = _parts_state(m.modifiers, s, length(v))
+    fill!(v, zero(eltype(v)))
+    settled = _solve_fixed!(_step_pass!, v, m, b, s, s0, ss, p, q, t)
+    settled || fill!(v, oftype(first(v), Inf))
     return nothing
 end
 
@@ -336,33 +370,30 @@ end
 # `ȳ′`, and the parameters take theirs once it has settled.
 function pullback!(grads, m::_SolvedStep, ::Step, v, s, t)
     S = length(v)
-    ms, y = m.modifiers, grads.out
-    v̄, s̄ = grads.v, grads.s
-    p, q = similar(v̄), similar(v̄)
+    ms, y, v̄, s̄ = m.modifiers, grads.out, grads.v, grads.s
+    p, q, p̄, q̄ = similar(v̄), similar(v̄), similar(v̄), similar(v̄)
     _own_pressure!(q, p, m, y, t)
     x = v .+ q
-    rec = _stage_inputs(ms, _parts_state(ms, copy(s), S), copy(x), t)
-    ȳ, s̄0 = copy(v̄), copy(s̄)
-    total, last = copy(v̄), similar(v̄)
-    none = _mirrors_of(nothing, ms)
-    q̄, p̄ = similar(v̄), similar(v̄)
-    tol = _solve_tol(eltype(v̄))
-    for _ in 1:_SOLVE_PASSES
-        copyto!(v̄, total)
-        copyto!(s̄, s̄0)
-        _inputs_back!(ms, none, rec, _parts_state(ms, s̄, S), v̄, t, y)
-        _own_pressure_back!(p̄, q̄, nothing, m, v̄, p, y, t)
-        copyto!(last, total)
-        @inbounds for k in eachindex(total)
-            total[k] = ȳ[k] + param(m.weight, k, t) * p̄[k]
-        end
-        _settled(total, last, tol) && break
-    end
-    copyto!(v̄, total)
+    rec = _stage_inputs(ms, _parts_state(ms, copy(s), S), x, t)
+    ȳ, s̄0, s̄s = copy(v̄), copy(s̄), _parts_state(ms, s̄, S)
+    _solve_fixed!(
+        _step_pass_back!, v̄, m, ȳ, s̄, s̄0, s̄s, rec, p, p̄, q̄, x, y, t
+    )
     copyto!(s̄, s̄0)
-    m̄s = _part_mirrors(grads.piece, ms)
-    _inputs_back!(ms, m̄s, rec, _parts_state(ms, s̄, S), v̄, t, y)
+    _inputs_back!(ms, _part_mirrors(grads.piece, ms), rec, s̄s, v̄, t, y)
     _own_pressure_back!(p̄, q̄, grads.piece, m, v̄, p, y, t)
+    return nothing
+end
+function _step_pass_back!(
+        g, total, m::_SolvedStep, ȳ, s̄, s̄0, s̄s, rec, p, p̄, q̄, x̄, y, t
+    )
+    copyto!(s̄, s̄0)
+    copyto!(x̄, total)
+    _inputs_back!(m.modifiers, _mirrors_of(nothing, m.modifiers), rec, s̄s, x̄, t, y)
+    _own_pressure_back!(p̄, q̄, nothing, m, x̄, p, y, t)
+    @inbounds for k in eachindex(g)
+        g[k] = ȳ[k] + param(m.weight, k, t) * p̄[k]
+    end
     return nothing
 end
 # The inputs `(v, s)` of each modifier.
