@@ -15,6 +15,8 @@ with ``l_j`` = `lags[j]`, ``w_{i,j}`` the weight on that lag for stratum
 It is the dense kernel `k` with `k[lags] = w` and zeros elsewhere, but each
 step reads only the ``n`` lags given, so a seasonal model that reads lag
 `s`, or lags `[1, s]`, costs the same per step whatever `s` is.
+A short kernel with many of its lags given is faster as a dense vector, so
+use `Lags` where few lags are read out of many.
 The buffer still holds the last `maximum(lags)` outputs, which the kernel
 keeps as its `depth`.
 
