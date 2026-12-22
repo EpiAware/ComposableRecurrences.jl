@@ -96,8 +96,8 @@ end
 @inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
     α, N = _alpha_value(θ.α), θ.N
     r = s / N
-    h = _power_m1(r, α)
-    x = v / N * h
+    h = _hazard_share(r, α)
+    x = _hazard(v, s, N, α)
     e, em = _exp_neg(x)
     x̄ = s * e * (ȳ - s̄′)
     s̄ = -ȳ * em + s̄′ * e
@@ -301,7 +301,12 @@ end
 _draw_args(form) = (nothing, nothing, _Drop())
 _draw_args(form::ExponentForm) = (form.weights, form.into, form.overflow)
 _bare(form) = form
-_bare(form::ExponentForm) = typeof(form).name.wrapper(form.α)
+_bare(form::ExponentForm) = _with_exponent(form, form.α)
+# The four-argument constructor keeps a `Bool` exponent as it is, where the
+# keyword one picks a type from its value.
+function _with_exponent(form::ExponentForm, α)
+    return typeof(form).name.wrapper(α, nothing, nothing, _Drop())
+end
 
 # Printed as written.
 function Base.show(io::IO, form::ExponentForm)
@@ -351,8 +356,8 @@ _check_constant(name, x::TimeVarying) = _not_constant_error(name, x)
 # Float32 population stays Float32; a dual population gives its primal type,
 # avoiding `log(0) * 0 = NaN`. `nothing` and `false` stay fixed.
 _exponent_form(form, N) = form
-function _exponent_form(form::F, N) where {F <: ExponentForm}
-    return typeof(form).name.wrapper(_exponent(form.α, N))
+function _exponent_form(form::ExponentForm, N)
+    return _with_exponent(form, _exponent(form.α, N))
 end
 _exponent(α::Integer, N) = convert(float(_primal_type(param_eltype(N))), α)
 _exponent(α::Bool, N) = α
@@ -366,17 +371,25 @@ _alpha_value(α) = α
 
 # A `Bool` exponent is fixed, so each power is a branch on it with no log term.
 _share_power(r, α) = _pool_power(r, α - 1)
-_share_power(r, α::Bool) = _power_m1(r, α)
-_power_m1(r, α) = r^(α - 1)
-_power_m1(r, α::Bool) = α ? one(r) : inv(r)
+_share_power(r, α::Bool) = α ? one(r) : inv(r)
 _floor_power(r, α) = r^α
 _floor_power(r, α::Bool) = α ? r : one(r)
 _times_log(α, r, c) = c * log(r)
 _times_log(::Bool, r, c) = zero(c)
-# The hazard's rate, `v / N` scaled by the share power. A `Bool` exponent
-# of `true` scales by one, which dual numbers would still multiply out.
-@inline _hazard(v, s, N, α) = v / N * _share_power(s / N, α)
-@inline _hazard(v, s, N, α::Bool) = α ? v / N : v / N * inv(s / N)
+# The hazard's rate, `v / N` scaled by the share power. An exponent of `true`
+# scales by one, which dual numbers would still multiply out. The rate is held
+# where `exp(-x)` is already zero, so a large one has finite derivatives.
+@inline function _hazard(v, s, N, α)
+    α === true && return v / N
+    x = v / N * _hazard_share(s / N, α)
+    return min(x, oftype(x, -2 * log(floatmin(_primal_float(x)))))
+end
+# With an exponent below one the power is infinite at an empty pool. Held at
+# the largest float, a value of zero draws nothing, where `0 * Inf` is NaN.
+@inline function _hazard_share(r, α)
+    h = _share_power(r, α)
+    return min(h, oftype(h, floatmax(_primal_float(h))))
+end
 
 # `expm1` below `1/2` keeps digits `1 - e^{-x}` would lose. A traced number
 # would fix the branch when its trace is recorded, or reject it, so takes both.
@@ -582,7 +595,9 @@ function _soft_min_back(κ, a, b, ȳ)
     q = rp / (1 + rp)
     l̄o = ȳ * g * (1 - q)
     h̄i = ȳ * g * q * r
-    κ̄ = ȳ * lo * g * (q * log(r) / κ - log1p(rp))
+    # At `r = 0` the slope's `q log(r)` tends to zero.
+    qlogr = r > 0 ? q * log(r) : zero(r)
+    κ̄ = ȳ * lo * g * (qlogr / κ - log1p(rp))
     return first ? (l̄o, h̄i, κ̄) : (h̄i, l̄o, κ̄)
 end
 
