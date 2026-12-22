@@ -223,6 +223,39 @@ BASELINES["delay_fixed"] = [
     "loop" => _delay_baseline(loop_conv),
     "accumulate" => _delay_baseline(accumulate_conv),
 ]
+BASELINES["delay_row"] = ["loop" => _delay_baseline(loop_conv)]
+
+# ---- growth of each stratum --------------------------------------------------
+
+# Newton on `log(R Σ g_l exp(-ρ l))`, with one step more than the rate needs,
+# which the derivative of the rate takes.
+function loop_growth(g, R)
+    ρ, last = zero(float(promote_type(eltype(g), typeof(R)))), false
+    for _ in 1:50
+        m = d = zero(ρ)
+        for l in eachindex(g)
+            w = g[l] * exp(-ρ * l)
+            m += w
+            d += l * w
+        end
+        Δ = log(R * m) * m / d
+        ρ += Δ
+        last && break
+        last = abs(Δ) < 1.0e-10
+    end
+    return ρ
+end
+
+BASELINES["growth_shared"] = [
+    "loop" => function (z::Size)
+        (; L, S) = z
+        f = function (θ)
+            g, R = _unpack(θ, (L,), (S,))
+            return sum(r -> loop_growth(g, r), R)
+        end
+        return f, last(growth_shared(identity, z))
+    end,
+]
 
 # ---- delay convolutions
 # -------------------------------------------------------

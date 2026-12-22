@@ -58,11 +58,14 @@
             EpiAwarePackageTools.test_working_backend(
                 ADFixtures, name; rtol, atol = 0.0, scenario_kwargs
             )
-            scens = filter(
-                s -> !(s.name in skip),
-                ADFixtures.scenarios(
-                    ; with_reference = true, scenario_kwargs...
-                )
+            # The kit's check above takes this job's part itself.
+            scens = ADFixtures.take_slice(
+                filter(
+                    s -> !(s.name in skip),
+                    ADFixtures.scenarios(
+                        ; with_reference = true, scenario_kwargs...
+                    )
+                ), ADFixtures.ad_shard()
             )
             @testset "$(s.name), entry by entry" for s in scens
                 calls = ComposableRecurrences._PULLBACK_CALLS[]

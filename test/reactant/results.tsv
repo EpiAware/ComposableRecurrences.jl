@@ -368,3 +368,7 @@ works	0.0e+00	278.0	773.1	149.0				Growth rate of strata that mix with a kernel 
 works	7.4e-16	183.3	894.1	402.3				Growth rate of strata that mix with a kernel each at a very small reproduction number	reverse	registry	cpu	12	0.0
 works	0.0e+00	103.8	490.3	275.5				Growth rate of strata that mix with a kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
 works	6.4e-16	119.1	721.9	2494.5				Growth rate of strata that mix with a kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	1.6e-16	19.8	4.8	0.5				pressure_single	forward	cases	cpu	20	0.0
+works	2.7e-16	4.4	6.4	6.5				pressure_single	reverse	cases	cpu	20	0.0
+works	1.5e-16	19.5	7.0	4.0				pressure_single	forward	cases	cpu	400	0.0
+works	8.3e-16	3.4	39.4	1437.6				pressure_single	reverse	cases	cpu	400	0.0
