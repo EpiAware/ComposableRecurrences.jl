@@ -1,5 +1,6 @@
-# The README model and its parts one at a time, for one series and for strata,
-# so their first call does not compile; the AD extensions get no workload. Left out of coverage: precompile time only.
+# The README model and its parts one at a time, for one series and for
+# strata, so their first call does not compile; the AD extensions get no
+# workload. Left out of coverage: precompile time only.
 # COV_EXCL_START
 @setup_workload begin
     g = [0.5, 0.3, 0.2]
