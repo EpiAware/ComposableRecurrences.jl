@@ -494,6 +494,10 @@ function _recompute_apply end
         return f(args...)
     end
 end
+# A tape of single numbers keeps the side of a choice it was recorded on. A
+# backend that records on a tape adds a method that records `f(x, y)` whole,
+# so that a replay chooses again.
+@inline _replayed(f::F, x, y) where {F} = f(x, y)
 # Whether a call on these arguments would be recorded as a node.
 @generated function _recompute_active(args::Vararg{Any, N}) where {N}
     X = Tuple{args...}

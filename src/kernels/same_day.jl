@@ -56,8 +56,9 @@ is one or more, as each case then leads to at least one more on its own day,
 without end.
 A zero stays zero and a NaN stays NaN.
 """
-function _over_same_day(x, R, w, c)
-    d = 1 - c * R * w
+_over_same_day(x, R, w, c) = _replayed(_solve_day, x, c * R * w)
+function _solve_day(x, p)
+    d = 1 - p
     ends = !(_primal_value(d) <= 0)
     y = x / ifelse(ends, d, one(d))
     # Infinity would be NaN where a loop multiplies it by a pressure of zero,
