@@ -3020,8 +3020,18 @@ function _growth_small_pairwise(θ)
     return out.rate^2 + sum(WG .* out.profile)
 end
 
+# A kernel built an entry at a time, whose array holds an AD backend's numbers.
+function _growth_entries(θ)
+    g = [0.3 * exp(θ[1]), 0.5 * exp(θ[2]), 0.2 * exp(θ[3])]
+    return ComposableRecurrences.growth(Recurrence(g), exp(θ[4])).rate
+end
+
 push!(
     _SCENARIOS,
+    (
+        "Growth rate from a kernel built an entry at a time",
+        OperatorFree(_growth_entries), () -> [0.1, 0.0, -0.1, 0.3],
+    ),
     (
         "Growth rate from a reproduction number",
         OperatorFree(_growth_rate),
@@ -3301,6 +3311,7 @@ const _PROBES = Dict{Symbol, Function}(
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
+    "Growth rate from a kernel built an entry at a time" => (:_scale_step,),
     "Growth rate of one stratum" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
