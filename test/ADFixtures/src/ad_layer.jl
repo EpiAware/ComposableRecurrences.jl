@@ -84,6 +84,8 @@ The matrix-case losses are closures over constant data (weights,
 populations, kernels), which Enzyme cannot always prove read-only.
 Without the annotation, Enzyme reverse on Julia 1.13 throws an
 `EnzymeMutabilityException` on them.
+They run without runtime activity, which slows a whole gradient and hides
+calls that fail without it.
 
 `Reactant` (Enzyme reverse mode compiled by Reactant) is listed only when
 Reactant is loaded, as it is in `test/reactant/`.
@@ -140,12 +142,7 @@ function backend_names()
     )
 end
 
-function _enzyme(mode)
-    return AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(mode),
-        function_annotation = Enzyme.Const
-    )
-end
+_enzyme(mode) = AutoEnzyme(; mode, function_annotation = Enzyme.Const)
 
 @doc raw"""
     benchmarked_backends()
