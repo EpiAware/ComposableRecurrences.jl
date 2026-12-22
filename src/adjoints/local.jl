@@ -287,13 +287,6 @@ function _leave(H::Dual{T}) where {T}
     p = ForwardDiff.partials(H)
     return Dual{T}(E, -E * p), Dual{T}(g, _leave_slope(v, E, g) * p)
 end
-# With a dual exponent the power at an empty pool takes the primal
-# exponent. A dual exponent is never traced, so a branch computes only one
-# power.
-function _pool_power(r, e::Dual)
-    _primal_value(r) <= 0 || return r^e
-    return convert(promote_type(typeof(r), typeof(e)), r^_primal_value(e))
-end
 
 # == Parameters as a vector ==
 

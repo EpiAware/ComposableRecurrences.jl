@@ -29,7 +29,7 @@ Inputs, histories and outputs are strata × time arrays, or a vector for a
 single series.
 Time is absolute, counted from 1, and a call covers the times `start:stop`.
 
-| concept | one way |
+| concept | how to write it |
 | :-- | :-- |
 | feedback recursion | `Recurrence(kernel; coupling, modifiers)`, lag 1 first |
 | convolution | `Convolution(kernel)`, lag 0 first |
@@ -87,8 +87,6 @@ round.(y; digits = 3)
 """
 module ComposableRecurrences
 
-# All genuine module-scope `using`/`import` statements live here, in
-# the main module file, rather than scattered across included files.
 using ConstructionBase: ConstructionBase, constructorof
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES

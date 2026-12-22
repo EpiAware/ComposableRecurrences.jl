@@ -81,7 +81,6 @@ The table gives the fastest of two or three alternating runs with the local deri
 | `Truncate` | `capacity_beds`, 20 strata | 1.17 | 1.22 | keep the `step_pullback` |
 
 Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
-The form `Hazard` keeps its `step_pullback` for the empty pool.
 
 ::: details Why `Hazard` keeps its `step_pullback`
 

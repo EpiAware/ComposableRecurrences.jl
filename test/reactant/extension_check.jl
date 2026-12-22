@@ -59,9 +59,9 @@ end
 # `contributions` (both `Secondary` and `Primary` reporting triangles, plus
 # table cuts) and sibling operators (`window_sums`, `pressure`, `transpose`,
 # `kernel_weights`, `Trace`, `State`, `growth_gain`, `delay_masses`) compile
-# and differentiate under Reactant without `@allowscalar` (#1093), and
+# and differentiate under Reactant without `@allowscalar`, and
 # `Reactant.to_rarray` moves piecewise change-point operators without breaking
-# integer segment indices (#1095).
+# integer segment indices.
 @testset "Reactant contributions, sibling operators, and to_rarray (#1093, #1095)" begin
     S, T, L = 3, 100, 21
     X0 = [1.0 + 0.1 * k + 0.02 * t for k in 1:S, t in 1:T]
@@ -164,7 +164,7 @@ end
     @test (Reactant.@compile dm_f(gr_rec, wr_haz))(gr_rec, wr_haz) ≈
         dm_f(g_rec, w_haz)
 
-    # #1095: Reactant.to_rarray on a model holding piecewise change points
+    # Reactant.to_rarray on a model holding piecewise change points
     pw_op = Recurrence(TimeVarying([1 => [0.6, 0.4], 4 => [0.3, 0.7]]))
     pw_r = Reactant.to_rarray(pw_op)
     @test pw_r.kernel.x.starts isa Vector{Int}
@@ -397,7 +397,7 @@ end
 
 # Under Reactant's AD, the strata loops of a recurrence with a kernel per
 # stratum and a depletion, written out one block a stratum, give a wrong
-# gradient (#983); they run as kernels instead, which give the right one,
+# gradient; they run as kernels instead, which give the right one,
 # while the primal call keeps the usual executor.
 @testset "Reactant gradient of a kernel per stratum with a depletion" begin
     G = [0.3 0.2 0.1; 0.5 0.1 0.1; 0.4 0.3 0.1]
@@ -415,7 +415,7 @@ end
 
 # Without KernelAbstractions the strata loops cannot run as kernels, so the
 # gradient of such a call says what it needs rather than give a wrong one;
-# the primal call compiles as before.
+# the primal call keeps the usual executor.
 @testset "Reactant gradient of a kernel per stratum without kernels" begin
     code = """
     using ComposableRecurrences, Reactant, Enzyme
