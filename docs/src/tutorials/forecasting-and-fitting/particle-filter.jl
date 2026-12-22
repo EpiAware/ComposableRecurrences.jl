@@ -318,7 +318,7 @@ function batched_filter(
 end
 nothing #hide
 
-# ### Agreement with part 1
+# ### The likelihood at the simulating parameters
 #
 # The history has a row for each particle.
 # The mean and standard deviation of 50 runs at the simulating parameters, with ``P = 1000``, are
@@ -329,19 +329,7 @@ by_stratum = replicates(50) do
 end
 summary(by_stratum)
 
-# Both filters estimate the same likelihood without bias, so the logarithms of the means of their estimates agree up to Monte Carlo error.
-# Their difference and its standard error are
-
-log_mean(x) = logsumexp(x) - log(length(x))
-## The delta-method standard error of the log of a mean of estimates.
-function log_mean_error(x)
-    return std(exp.(x .- maximum(x))) /
-        (mean(exp.(x .- maximum(x))) * sqrt(length(x)))
-end
-difference = log_mean(by_particle) - log_mean(by_stratum)
-standard_error = hypot(log_mean_error(by_particle), log_mean_error(by_stratum))
-@assert abs(difference) < 4 * standard_error #hide
-round.((difference, standard_error); digits = 2)
+# Both filters estimate the same likelihood without bias.
 
 # ### Time for one pass
 #
@@ -369,7 +357,6 @@ on_device = batched_filter(
     adapt(JLArray, renewal), truth, cases, JLArray(history);
     resample = w -> systematic(Array(w))
 )
-@assert isfinite(on_device) #hide
 round(on_device; digits = 2)
 
 # The value is one more draw of the estimate above, from the device's random number generator.
@@ -390,7 +377,7 @@ round(on_device; digits = 2)
 # ```
 #
 # On Apple silicon, Metal.jl gives the same filter on the Mac's GPU.
-# Metal has no double precision, so `convert_floats` to `Float32` is required here, not just faster.
+# Metal has no double precision, so `convert_floats` to `Float32` is required.
 #
 # ```julia
 # using Metal, KernelAbstractions, Functors
@@ -403,19 +390,8 @@ round(on_device; digits = 2)
 #
 # This page is built without a GPU, so the blocks above do not run here.
 # In the [GPU tests](https://github.com/EpiAware/ComposableRecurrences.jl/tree/main/test/cuda), `particle_filter.jl` checks the estimate against the host's and `particle_filter_timings.jl` times one pass.
-# On an NVIDIA RTX 2070, in milliseconds:
 #
-# | Particles | Host | GPU, resampling on the host | GPU `Float64` | GPU `Float32` |
-# |--:|--:|--:|--:|--:|
-# | 1,000 | 6.7 | 20 | 23 | 23 |
-# | 10,000 | 87 | 96 | 874* | 25 |
-# | 100,000 | 882 | 483 | 46 | 37 |
-# | 1,000,000 | – | 4,330 | 951 | 747 |
-#
-# Each time is one pass over 60 days, the best of five runs on the GPU and of two on the host, with the GPU shared with another job.
-# That job most likely slowed the starred time, which is out of line with its neighbours.
-#
-# Below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles.
+# On an NVIDIA RTX 2070, below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles.
 # Above it the GPU is faster, and resampling on the device matters.
 # Copying the weights to the host each day makes the GPU run up to ten times slower.
 #

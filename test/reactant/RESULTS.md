@@ -59,6 +59,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence sparse coupling | works (34.8 s / 8.9 µs) | works (2.8 s / 12.5 µs) |
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence with no lags, an add input and a depletion (Lags) | works (31.0 s / 7.5 µs) | works (3.7 s / 11.4 µs) |
+| Convolution on a few lags (Lags) | works (42.2 s / 7.8 µs) | works (3.2 s / 61.4 µs) |
 | Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
@@ -563,6 +564,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | rec_sparse | reverse | cpu | 400 | works | 1.0e-15 | 1.5 | 350.8 | 10959.0 |  |  |
 | registry | Recurrence kernel on a few lags (Lags) | forward | cpu | 12 | works | 0.0e+00 | 30.1 | 8.2 | 0.4 |  |  |
 | registry | Recurrence kernel on a few lags (Lags) | reverse | cpu | 12 | works | 8.1e-16 | 3.0 | 9.4 | 4.8 |  |  |
+| registry | Convolution on a few lags (Lags) | forward | cpu | 12 | works | 3.3e-16 | 42.2 | 7.8 | 1.9 |  |  |
+| registry | Convolution on a few lags (Lags) | reverse | cpu | 12 | works | 4.4e-15 | 3.2 | 61.4 | 52.8 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | forward | cpu | 12 | works | 2.1e-16 | 31.0 | 7.5 | 0.5 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | reverse | cpu | 12 | works | 5.5e-15 | 3.7 | 11.4 | 4.4 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 12.5 | 9.4 | 0.9 |  |  |

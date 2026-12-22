@@ -50,7 +50,7 @@ function _check_param(
 end
 function _float_param(x::_TVPiecewise{I}) where {I}
     p = x.x
-    v = p.x isa PerStratum ? _float_param(p.x) : float(p.x)
+    v = p.x isa PerStratum ? _float_param(p.x) : _float_array(p.x)
     return TimeVarying{I}(_Piecewise(_Flat(), v, p.starts))
 end
 function _check_values(name, x::_Piecewise, ok, what)

@@ -596,6 +596,15 @@ function _no_lags(w, θ)
     y = w(r)(1.0; add = exp.(loga))
     return sum(W1 .* log.(y))
 end
+# A convolution with weights on a few lags, shared with a history and per
+# stratum without one: each output reads only the lags given.
+function _conv_lags(w, θ)
+    g, G, X, logh = _unpack(θ, (3,), (S, 3), (S, T), (S, L))
+    shared = Convolution(ComposableRecurrences.Lags([0, 2, 5], g))
+    each = Convolution(ComposableRecurrences.Lags([1, 3, 6], PerStratum(G)))
+    a = w(shared)(X; history = exp.(logh))
+    return sum(WS .* a) + sum(WS .* w(each)(X))
+end
 function _sparse_lags_strata(w, θ)
     G, logh, R = _unpack(θ, (S, 2), (S, L), (S, T))
     kernel = ComposableRecurrences.Lags([2, L], PerStratum(G))
@@ -2193,6 +2202,12 @@ const _SCENARIOS = [
         () -> _flat(zeros(T), [log(50.0)]),
     ),
     (
+        "Convolution on a few lags (Lags)", _conv_lags,
+        () -> _flat(
+            [0.5, 0.3, 0.2], fill(0.3, S, 3), 1 .+ LOGR, zeros(S, L)
+        ),
+    ),
+    (
         "Recurrence kernel on a few lags (Lags)", _sparse_lags,
         () -> _flat([0.6, 0.3], zeros(L), LOGR[1, :]),
     ),
@@ -2866,13 +2881,16 @@ function _growth_rate(θ)
     r = Recurrence(exp.(logg))
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
 end
-# One stratum with the coupling `I`: `growth` solves it as a series and
-# returns the rate in a vector of one.
+# One stratum with the coupling `I`, with a kernel of its own and with one
+# that strata share: `growth` solves it as a series and returns the rate in a
+# vector of one.
 function _growth_one_stratum(θ)
     logR, logg = _unpack(θ, (1,), (L,))
     r = Recurrence(PerStratum(reshape(exp.(logg), 1, L)))
-    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
-    return only(out.rate)^2
+    R = PerStratum(exp.(logR))
+    own = only(ComposableRecurrences.growth(r, R).rate)
+    shared = only(ComposableRecurrences.growth(Recurrence(exp.(logg)), R).rate)
+    return own^2 + sin(shared)
 end
 # The same for strata that mix: the rate and the profile over strata, from
 # a Newton step on both. The coupling is `K0` scaled entry by entry by the
@@ -3250,6 +3268,10 @@ const _PROBES = Dict{Symbol, Function}(
     :chained_delays => () -> _accepts(
         () -> Convolution(([1.0], [1.0]); lags = 1)
     ),
+    # A `Convolution` of a `Lags` kernel.
+    :conv_lags => () -> _accepts(
+        () -> Convolution(ComposableRecurrences.Lags([0, 1], [1.0, 1.0]))
+    ),
     # A `Lags` kernel with no lags.
     :empty_lags => () -> _accepts(
         () -> ComposableRecurrences.Lags(Int[], Float64[])
@@ -3344,6 +3366,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),
+    "Convolution on a few lags (Lags)" => (:Lags, :conv_lags),
     "Recurrence with no lags, an add input and a depletion (Lags)" =>
         (:Lags, :empty_lags),
     "Recurrence per-stratum kernel on a few lags with a coupling (Lags)" =>
@@ -4348,7 +4371,7 @@ const REACTANT_BROKEN_FORWARD = Dict{String, Vector{String}}()
 # The scenarios whose traced call compiles and is right under Reactant while
 # its gradient does not compile, by cause. The capacity scenarios, a kernel
 # per stratum with a depletion, take the right gradient by running their
-# strata loops as kernels under Reactant's AD (#983).
+# strata loops as kernels under Reactant's AD.
 const REACTANT_BROKEN_REVERSE = Dict(
     # Reactant's optimisation passes turn the gradient's program into one
     # that does not verify: a product of arrays of two shapes.

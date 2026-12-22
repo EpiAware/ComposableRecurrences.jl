@@ -101,7 +101,7 @@ end
     @test y[:, 2] ./ y[:, 1] ≈ exp.(out.rate)
 end
 
-@testitem "growth: one stratum is solved as a series" begin
+@testitem "growth: strata that do not mix are each solved as a series" begin
     using ComposableRecurrences, ForwardDiff
     CR = ComposableRecurrences
     g = [0.2, 0.3, 0.3, 0.1, 0.05, 0.05]
@@ -119,9 +119,19 @@ end
         [series.rate]
     # A gain with no rate is NaN.
     @test isnan(only(CR.growth(one, PerStratum([0.0])).rate))
-    # Two strata take the solve over strata, as before.
-    two = Recurrence(PerStratum(vcat(row, row)))
-    @test CR.growth(two, PerStratum([1.5, 1.5])).rate ≈ fill(series.rate, 2)
+    # Several strata, with a kernel each or one between them.
+    R = [1.5, 0.7, 0.0]
+    rates = [CR.growth(Recurrence(g), x).rate for x in R]
+    for r in (Recurrence(PerStratum(repeat(row, 3))), Recurrence(g))
+        out = @inferred CR.growth(r, PerStratum(R))
+        @test isequal(out.rate, rates)
+        @test out.profile === true
+    end
+    scaled = CR.growth(Recurrence(g; coupling = 0.5 * CR.I), PerStratum(R))
+    @test scaled.rate[1] == CR.growth(Recurrence(g), 0.75).rate
+    @test_throws DimensionMismatch CR.growth(
+        Recurrence(PerStratum(repeat(row, 2))), PerStratum(R)
+    )
     # The derivative is the series'.
     d(x) = only(CR.growth(one, PerStratum([x])).rate)
     @test ForwardDiff.derivative(d, 1.5) ≈

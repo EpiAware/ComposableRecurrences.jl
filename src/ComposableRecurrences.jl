@@ -29,7 +29,7 @@ Inputs, histories and outputs are strata × time arrays, or a vector for a
 single series.
 Time is absolute, counted from 1, and a call covers the times `start:stop`.
 
-| concept | one way |
+| concept | how to write it |
 | :-- | :-- |
 | feedback recursion | `Recurrence(kernel; coupling, modifiers)`, lag 1 first |
 | convolution | `Convolution(kernel)`, lag 0 first |
@@ -87,8 +87,6 @@ round.(y; digits = 3)
 """
 module ComposableRecurrences
 
-# All genuine module-scope `using`/`import` statements live here, in
-# the main module file, rather than scattered across included files.
 using ConstructionBase: ConstructionBase, constructorof
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
@@ -108,11 +106,11 @@ include("docstrings.jl")
 export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 
 public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
-    Allocate, Transform, Hazard, Floor, Truncate, ToStratum, ToQueue,
-    Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
-    blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
-    Parallel, EXECUTOR, param, add_param!, Direct, FFTMethod,
-    delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
+    Allocate, Transform, Hazard, Floor, Truncate, ToStratum, ToQueue, Primary,
+    exponential_history, forward!, pullback!, Step, Init, Pressure, blocks,
+    nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded, Parallel,
+    EXECUTOR, param, add_param!, Direct, FFTMethod, delay_masses, delay_lags,
+    nlags, pressure, Survival, convert_floats, islinear, isstateless,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,

@@ -88,7 +88,7 @@ end
 
 @testitem "Lags: checks, depth and float conversion" setup = [LagsCases] begin
     using Functors
-    @test_throws "starts at lag 1" Lags([0, 2], [1.0, 1.0])
+    @test_throws "from 0" Lags([-1, 2], [1.0, 1.0])
     @test_throws "increasing" Lags([3, 2], [1.0, 1.0])
     @test_throws "increasing" Lags([2, 2], [1.0, 1.0])
     @test_throws DimensionMismatch Lags(Int[], [1.0])
@@ -96,7 +96,7 @@ end
     @test_throws DimensionMismatch Lags([1, 2], PerStratum(ones(3, 3)))
     @test_throws "integer lags" Lags([1.0, 2.0], [1.0, 1.0])
     @test_throws "Lags weights" Lags([1, 2], TimeVarying(ones(2, 5)))
-    @test_throws "Convolution kernel is dense" Convolution(Lags([1], [1.0]))
+    @test_throws "starts at lag 1" Recurrence(Lags([0, 2], [1.0, 1.0]))
     @test_throws "route's kernel is dense" Recurrence(
         Pairwise(fill(0.1, 3, 3) => Lags([1], [1.0]))
     )
@@ -121,6 +121,9 @@ end
     @test eltype(r32.kernel.lags) == Int
     @test eltype(r32.kernel.x.x) == Float32
     @test eltype(r32(Float32.(RS); history = Float32.(HS))) == Float32
+    c32 = CR.convert_floats(Float32, Convolution(Lags([0, 2], [0.5, 0.5])))
+    @test c32.kernel.lags == [0, 2]
+    @test eltype(c32(Float32.(RS))) == Float32
 end
 
 @testitem "JLArrays: the rule passes of a kernel on a few lags match the CPU" setup = [DeviceRules] begin
@@ -166,4 +169,40 @@ end
     none = Recurrence([0.0]; modifiers = (CR.Depletion(10.0),))
     @test pool(1.0; add = a) ≈ none(1.0; history = [0.0], add = a)
     @test ForwardDiff.gradient(x -> sum(abs2, r(1.0; add = x)), a) == 2 .* a
+end
+
+@testitem "Lags: a Convolution reads only the lags given" begin
+    using ComposableRecurrences, ForwardDiff, Random
+    using ComposableRecurrences: ComposableRecurrences as CR, Lags
+    rng = Xoshiro(2)
+    lags, w = [0, 3, 7], [0.5, 0.2, 0.3]
+    dense = zeros(8)
+    dense[lags .+ 1] = w
+    x, X, h = rand(rng, 20), rand(rng, 3, 20), rand(rng, 3, 5)
+    @test Convolution(Lags(lags, w))(x) ≈ Convolution(dense)(x)
+    for (sparse, full) in (
+            (Lags(lags, w), dense),
+            (
+                Lags(lags, PerStratum(repeat(w', 3))),
+                PerStratum(repeat(dense', 3)),
+            ),
+        )
+        c, d = Convolution(sparse), Convolution(full)
+        @test c(X; history = h) ≈ d(X; history = h)
+        @test c(X; gain = 2.0, start = 3, stop = 15) ≈
+            d(X; gain = 2.0, start = 3, stop = 15)
+    end
+    @test Convolution(Lags(lags, w))'(x) ≈ Convolution(dense)'(x)
+    # The derivative with respect to the weights is the dense one's at them.
+    f(k) = sum(abs2, Convolution(Lags(lags, k))(x))
+    g(k) = begin
+        d = zeros(eltype(k), 8)
+        d[lags .+ 1] = k
+        sum(abs2, Convolution(d)(x))
+    end
+    @test ForwardDiff.gradient(f, w) ≈ ForwardDiff.gradient(g, w)
+    @test_throws ArgumentError Convolution(Lags([1], [1.0]); lags = 1)
+    @test_throws "Direct" Convolution(
+        Lags([1], [1.0]); method = CR.FFTMethod()
+    )
 end

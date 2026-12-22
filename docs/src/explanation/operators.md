@@ -7,12 +7,17 @@ It is for a reader who needs the exact meaning of a call, and the [API overview]
 using ComposableRecurrences
 using ComposableRecurrences: exponential_history, Depletion, Resume,
     Pressure, Trace
+using CairoMakie, AlgebraOfGraphics, DataFramesMeta
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+small = (size = (600, 280),)
+nothing # hide
 ```
 
 ## [A step](@id explanation-step)
 
 [`Recurrence`](@ref) and [`Convolution`](@ref) compute their outputs one step at a time, with time the integer step ``t`` counted from 1 in the model's [time unit](@ref time-units).
-Each series run side by side, such as one per town, is a stratum.
+Each of the series run side by side, such as one per town, is a stratum.
 A convolution has no coupling and no modifiers.
 
 ![One recurrence step and one convolution output](../assets/recurrence-step.svg)
@@ -51,7 +56,7 @@ delay([10.0, 20.0, 30.0])
 
 The output has one entry for each input time.
 
-The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, step, method)`](@ref Convolution).
+The constructors are [`Recurrence(kernel; lags, width, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, width, method)`](@ref Convolution).
 `lags` and `width` apply when the kernel is a [delay distribution](@ref explanation-delays).
 The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform, with the [FFTW extension](@ref extension-fftw) loaded.
 
@@ -106,7 +111,7 @@ The trace is read by the name `pool`, and both fields have an entry for each of 
 
 An operator can be built inside a model, once for each draw of its parameters.
 Its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
-A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
+A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it.
 A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
 
 :::
@@ -137,13 +142,14 @@ Both are written as the quantity is usually written, so a generation interval or
 
 ```@example operators
 k = [0.2, 0.5, 0.3]
-gain = fill(1.3, 10)
+gain = [1.3, 1.2, 1.0, 0.9]
 seed = [1.0, 1.0, 1.0]
 y = Recurrence(k)(gain; history = seed)
 p = Convolution(vcat(0, k))(y; history = seed)
-y ≈ gain .* p
+round.(y ./ p; digits = 2)
 ```
 
+The outputs over their weighted sum are the gain the run was given.
 The same identity recovers any quantity inside a step from the outputs.
 An operator returns its outputs and what `record` asks for, and any other intermediate is recomputed in this way.
 
@@ -165,7 +171,7 @@ y_4 = \gamma_4 \sum_{l=1}^{3} k_l \, h_{4-l}.
 gain = collect(range(1.5, 0.8; length = 10))
 r = Recurrence(k)
 y_late = r(gain; history = seed, start = 4)
-length(y_late), y_late[1] ≈ gain[4] * sum(k .* reverse(seed))
+length(y_late)
 ```
 
 A resumed call, a later `start` and a forecast past the data all read the same column for the same time, so a series built in sections equals one built whole.
@@ -175,6 +181,9 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 The `history` holds the values before `start`, oldest first.
 The recursion reads the last ``D`` of them, with ``D`` at least ``L`` and at least the [`depth`](@ref ComposableRecurrences.depth) of each part, and zeros stand for any that are missing.
 Without a history the run starts from zeros.
+A single seed day is then a run in which nothing came before it.
+A delay is the same: with no history, its first outputs count nothing from before time 1.
+Reports expected in the first days are too low if infections had already begun, so pass the earlier infections as the `history`.
 
 ::: details The strata and shape of a history
 
@@ -186,16 +195,24 @@ A modifier's `Init` reads the whole history, so a modifier can set its starting 
 
 :::
 
-A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.
+A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``D`` outputs, the state of each modifier and the next time.
+``D`` is the depth of the run's buffer, at least the ``L`` lags of the kernel.
 A call that resumes from a `State` therefore returns the values that one call over both ranges returns, which is how a forecast continues a run.
 
 ```@example operators
 modifiers = (Depletion(50.0; pools = (S = 50.0 - sum(seed),)),)
 r = Recurrence(k; modifiers)
-whole = r(fill(1.6, 20); history = seed)
 fit, state = r(fill(1.6, 20); history = seed, stop = 12, record = Resume())
 forecast = r(fill(1.6, 20); state)
-whole ≈ vcat(fit, forecast)
+
+@chain DataFrame(
+    day = 1:20, count = vcat(fit, forecast),
+    part = [fill("fit", 12); fill("forecast", 8)]
+) begin
+    data(_) * mapping(:day, :count, color = :part => "") *
+        visual(ScatterLines, linewidth = 2)
+    draw(_; axis = (xlabel = "Day", ylabel = "Infections"), figure = small)
+end
 ```
 
 The pool in the `State` carries the depletion over, so the forecast starts from the pool the fit left.
@@ -235,8 +252,10 @@ first_part = r(R; history = ones(3, 3), stop = 12, record = Resume())
 kept = [3, 1]
 r_kept = Recurrence(k; modifiers = (Depletion(PerStratum([60.0, 50.0])),))
 rest = r_kept(R[kept, :]; state = select(first_part.state, kept))
-rest ≈ r(R; state = first_part.state)[kept, :]
+size(rest)
 ```
+
+The run goes on with the third stratum and then the first, each from its own outputs and pool.
 
 A method that keeps its own state vector, such as a filter from another package, reads a `State` as one vector and builds one back.
 The vector [`vec(state)`](@ref Base.vec(::ComposableRecurrences.State)) holds each stratum's outputs, oldest first, then each modifier's state.
@@ -247,7 +266,7 @@ Time is absolute in every call and the vector holds none, so the method passes i
 state = first_part.state
 x = vec(state)
 again = ComposableRecurrences.State(state, x; t = state.t)
-length(state), vec(again) == x
+length(x), again.t
 ```
 
 A resumed call leaves the state it is given as it was: it copies the state's outputs into a new buffer, runs there and returns a new state.
@@ -268,7 +287,7 @@ function stepwise(r, R, state, n)
 end
 start = r(R; history = ones(3, 3), stop = 0, record = Resume()).state
 y, last_state = stepwise(r, R, start, 20)
-y ≈ r(R; history = ones(3, 3))
+last_state.t
 ```
 
 [Particle filtering of a renewal model with LowLevelParticleFilters.jl](@ref tutorial-particle-filter) runs a particle filter on a recurrence, a particle at a time and with the particles as strata.
@@ -292,7 +311,7 @@ seed = exponential_history(2.0, 0.1, length(k))
 gain = fill(1.2, 13)
 before = Recurrence(k)(gain[4:end]; history = seed)
 after = Recurrence(k)(gain; history = seed, start = 4)
-before ≈ after
+length(before), length(after)
 ```
 
 The two placements give the same run whenever the inputs over the seed times are not read.
@@ -307,23 +326,29 @@ A view passed as the history is differentiable on every backend.
 
 ```@example operators
 whole = Recurrence(k)(gain; history = seed, include_history = true)
-whole == vcat(seed, Recurrence(k)(gain; history = seed))
+length(gain), length(whole)
 ```
 
 A convolution's `history` holds inputs before time 1, which it reads but does not return.
 
-A delay after a recurrence therefore takes the seed as its own history.
-Delaying the seed and run together and dropping the seed times gives the same reports.
+A delay after a recurrence therefore takes the seed as its own history, and a reporting share or a weekday effect as its `gain`.
 
 ```@example operators
 delay = Convolution([0.1, 0.4, 0.3, 0.2])
 infections = Recurrence(k)(gain; history = seed)
 reports = delay(infections; history = seed)
-joined = Recurrence(k)(gain; history = seed, include_history = true)
-reports ≈ delay(joined)[(length(seed) + 1):end]
+
+@chain DataFrame(
+    day = repeat(1:13, 2), count = vcat(infections, reports),
+    series = repeat(["infections", "reports"], inner = 13)
+) begin
+    data(_) * mapping(:day, :count, color = :series => "") *
+        visual(Lines, linewidth = 2)
+    draw(_; axis = (xlabel = "Day", ylabel = "Daily count"), figure = small)
+end
 ```
 
-The seed is passed as history when the reports cover the run only, and joined in front when they cover the seed times too.
+When the reports should cover the seed times too, pass the delay the run with its seed in front.
 
 ## [Output number type](@id explanation-eltype)
 
