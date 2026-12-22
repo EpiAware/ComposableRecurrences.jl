@@ -287,7 +287,7 @@ _selected("primal") && let body = BenchmarkGroup(), T = 200, L = 20
     SUITE["Convolution body"] = body
 end
 
-# The seasonal reproducer of issue #1140: one series that reads lag 52, or
+# A seasonal series that reads lag 52, or
 # lags 1 and 52, as a dense kernel and as `Lags`, beside a dense lag-1 kernel.
 # A `Lags` step reads only its lags, so lag 52 costs about what lag 1 does.
 # The same lags per week (`TimeVarying`) and in a convolution from lag 0.

@@ -210,7 +210,7 @@ end
     )
     @test_throws "increasing" Lags([3, 2], [1.0, 1.0])
     @test_throws "increasing" Lags([2, 2], [1.0, 1.0])
-    @test_throws "at least one lag" Lags(Int[], Float64[])
+    @test_throws DimensionMismatch Lags(Int[], [1.0])
     @test_throws DimensionMismatch Lags([1, 2], [1.0])
     @test_throws DimensionMismatch Lags([1, 2], PerStratum(ones(3, 3)))
     @test_throws DimensionMismatch Recurrence(
@@ -306,4 +306,67 @@ end
         @test inferred_route(device[1], device[2]...) === Val(:rule)
         matches_host(host..., device..., S)
     end
+end
+
+@testitem "Lags: no lags is an identity kernel of depth 0" begin
+    using ComposableRecurrences, ForwardDiff
+    using ComposableRecurrences: ComposableRecurrences as CR, Lags
+    k = Lags(Int[], Float64[])
+    r = Recurrence(k)
+    a = [1.0, 2.0, 3.0]
+    @test k.depth == 0
+    @test (@inferred r(1.0; add = a)) == a
+    @test r(fill(2.0, 3); add = a) == a
+    @test r(fill(2.0, 3)) == zeros(3)
+    @test r(1.0; history = Float64[], add = a) == a
+    @test CR.pressure(r, a) == zeros(3)
+    @test reverse(r)(ones(3); add = a) == a
+    # The strata take their add input, and weights per stratum have no columns.
+    A = [1.0 2.0; 3.0 4.0]
+    @test r(1.0; add = A) == A
+    per = Recurrence(Lags(Int[], PerStratum(zeros(2, 0))))
+    @test per(1.0; add = A) == A
+    # One type whatever the order.
+    @test typeof(k) == typeof(Lags([1], [0.5]))
+    # A depletion runs on the add input.
+    pool = Recurrence(k; modifiers = (CR.Depletion(10.0),))
+    none = Recurrence([0.0]; modifiers = (CR.Depletion(10.0),))
+    @test pool(1.0; add = a) ≈ none(1.0; history = [0.0], add = a)
+    @test ForwardDiff.gradient(x -> sum(abs2, r(1.0; add = x)), a) == 2 .* a
+end
+
+@testitem "Lags: a Convolution reads only the lags given" begin
+    using ComposableRecurrences, ForwardDiff, Random
+    using ComposableRecurrences: ComposableRecurrences as CR, Lags
+    rng = Xoshiro(2)
+    lags, w = [0, 3, 7], [0.5, 0.2, 0.3]
+    dense = zeros(8)
+    dense[lags .+ 1] = w
+    x, X, h = rand(rng, 20), rand(rng, 3, 20), rand(rng, 3, 5)
+    @test Convolution(Lags(lags, w))(x) ≈ Convolution(dense)(x)
+    for (sparse, full) in (
+            (Lags(lags, w), dense),
+            (
+                Lags(lags, PerStratum(repeat(w', 3))),
+                PerStratum(repeat(dense', 3)),
+            ),
+        )
+        c, d = Convolution(sparse), Convolution(full)
+        @test c(X; history = h) ≈ d(X; history = h)
+        @test c(X; gain = 2.0, start = 3, stop = 15) ≈
+            d(X; gain = 2.0, start = 3, stop = 15)
+    end
+    @test Convolution(Lags(lags, w))'(x) ≈ Convolution(dense)'(x)
+    # The derivative with respect to the weights is the dense one's at them.
+    f(k) = sum(abs2, Convolution(Lags(lags, k))(x))
+    g(k) = begin
+        d = zeros(eltype(k), 8)
+        d[lags .+ 1] = k
+        sum(abs2, Convolution(d)(x))
+    end
+    @test ForwardDiff.gradient(f, w) ≈ ForwardDiff.gradient(g, w)
+    @test_throws ArgumentError Convolution(Lags([1], [1.0]); lags = 1)
+    @test_throws "Direct" Convolution(
+        Lags([1], [1.0]); method = CR.FFTMethod()
+    )
 end

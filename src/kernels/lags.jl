@@ -16,6 +16,8 @@ with ``l_j`` = `lags[j]`, ``w_{i,j}`` the weight on that lag for stratum
 It is the dense kernel `k` with `k[lags] = w` and zeros elsewhere, but each
 step reads only the ``n`` lags given, so a seasonal model that reads lag
 `s`, or lags `[1, s]`, costs the same per step whatever `s` is.
+A short kernel with many of its lags given is faster as a dense vector, so
+use `Lags` where few lags are read out of many.
 The buffer still holds the last `maximum(lags)` outputs, which the kernel
 keeps as its `depth`.
 
@@ -39,9 +41,15 @@ transform costs what the dense kernel's does.
 Computed weights, such as `Survival`, are defined over consecutive lags, so
 `Lags` does not take them.
 
+With no lags, as `Lags(Int[], Float64[])`, the pressure of every step is zero
+and the kernel has depth 0, so the output is the add input, an identity.
+A model whose order sets the number of lags then has one type for every order,
+order zero included.
+[`ComposableRecurrences.growth`](@ref) needs at least one lag.
+
 # Arguments
 - `lags`: the lags read, increasing integers, from 1 in a `Recurrence` and
-  from 0 in a `Convolution`.
+  from 0 in a `Convolution`, or none.
 - `w`: their weights, a dense kernel with `length(lags)` lags.
 
 # Examples
@@ -108,7 +116,7 @@ _rewrapped(k::Lags, x) = Lags(_Checked(), k.lags, x, k.depth)
 # its own start at 1 (`_check_from_lag_one`).
 function _check_lags(lags)
     l = Array(lags)
-    isempty(l) && throw(ArgumentError("Lags needs at least one lag"))
+    isempty(l) && return 0
     first(l) >= 0 || throw(
         ArgumentError("Lags reads lags from 0; got $(first(l))")
     )
@@ -197,10 +205,11 @@ _check_kernel_shape(k::Lags) = _check_lag_weights(k.x, length(k.lags))
 # A `Recurrence` reads its own past from lag 1.
 _check_from_lag_one(k) = nothing
 function _check_from_lag_one(k::Lags)
-    first(Array(k.lags)) >= 1 || throw(
+    l = Array(k.lags)
+    isempty(l) || first(l) >= 1 || throw(
         ArgumentError(
             "a Recurrence kernel starts at lag 1, so Lags reads lags from " *
-                "1; got $(first(Array(k.lags)))"
+                "1; got $(first(l))"
         )
     )
     return nothing
@@ -300,6 +309,7 @@ function _carried_run!(
     # One or two lags, as seasonal models read, keep their lags and weights
     # in registers, and lag 1, when read, its value.
     n = length(c.g.lags)
+    n == 0 && return _lags_run!((), steps, k, H, pr, gain, add, coupling, τ0, D)
     n == 1 && return _lags_run!(
         _lag_terms(c.g, k, Val(1)), steps, k, H, pr, gain, add, coupling, τ0, D
     )
@@ -318,7 +328,7 @@ end
     return ntuple(j -> @inbounds((g.lags[j], _lag_weight(g, k, j))), Val(n))
 end
 function _lags_run!(terms, steps, k, H, pr, gain, add, coupling, τ0, D)
-    first(first(terms)) == 1 && return _lag1_run!(
+    !isempty(terms) && first(first(terms)) == 1 && return _lag1_run!(
         terms, steps, k, H, pr, gain, add, coupling, τ0, D
     )
     for t in steps
@@ -540,12 +550,15 @@ function _check_conv_kernel(k::Lags, method)
             "FFTMethod() transforms the dense kernel of every lag up to the " *
                 "largest, so a kernel on a few lags would cost what its " *
                 "dense kernel costs: give FFTMethod() the dense kernel, " *
-                "with zeros between the lags, or use Direct()"
+                "with zeros between the lags, or run it by Direct()"
         )
     )
     return nothing
 end
-_conv_kernel(k::Lags) = _rewrapped_depth(k, last(Array(k.lags)) + 1)
+function _conv_kernel(k::Lags)
+    l = Array(k.lags)
+    return _rewrapped_depth(k, isempty(l) ? 1 : last(l) + 1)
+end
 _rewrapped_depth(k::Lags, depth) = Lags(_Checked(), k.lags, k.x, depth)
 function _check_primary_history(k::Lags, history)
     return _check_primary_history(k.x, history)

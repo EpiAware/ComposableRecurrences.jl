@@ -320,7 +320,7 @@ end
 _is_method(m) = m isa ConvolutionMethod && Base.issingletontype(typeof(m))
 
 # The method is a type parameter rather than a field, so a convolution's
-# only field is its kernel and AD mirrors of it stay as small as before.
+# only field is its kernel and an AD mirror of it holds the kernel alone.
 _method(::Convolution{K, M}) where {K, M} = M()
 
 # A rebuild of a `Convolution` from its kernel keeps its method.

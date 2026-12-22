@@ -146,6 +146,102 @@ end
     end
 end
 
+@testitem "Depletion: an exponent below one at an empty pool" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # The hazard `v / N * (s / N)^(α - 1)` is infinite at an empty pool, or
+    # `0 * Inf` with nothing asked for: nothing is drawn, and the pullback
+    # is finite there and just above it.
+    form = CR.Hazard()
+    for α in (false, 0.0, 0.5), v in (0.0, 2.0), s in (0.0, 1.0e-320)
+        θ = (; α, N = 100.0)
+        @test CR.step(form, θ, v, s) == (iszero(v) ? (0.0, s) : (s, 0.0))
+        v̄, s̄, θ̄ = CR.step_pullback(form, θ, v, s, 0.3, 0.7)
+        @test all(isfinite, (v̄, s̄, θ̄...))
+        # All of the pool is drawn, or all of it is left.
+        @test s̄ == (iszero(v) ? 0.7 : 0.3)
+    end
+    # An epidemic that empties its population, with values and gradients.
+    function total((R, N), α)
+        pool = CR.Depletion(N, CR.Hazard(α))
+        r = Recurrence([0.5, 0.5]; modifiers = (pool,))
+        return sum(r(fill(R, 40); history = [1.0, 1.0]))
+    end
+    for α in (false, 0.0, 0.5)
+        @test total([30.0, 100.0], α) ≈ 100
+        ∇ = ForwardDiff.gradient(θ -> total(θ, α), [30.0, 100.0])
+        @test ∇ ≈ [0.0, 1.0] atol = 1.0e-10
+    end
+end
+
+@testitem "Depletion: the population is finite and not negative" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    for form in (CR.Hazard(), CR.Floor()),
+            N in (-5.0, Inf, PerStratum([10.0, -1.0]), TimeVarying([5.0, Inf]))
+        @test_throws "N is finite and non-negative" CR.Depletion(N, form)
+    end
+    # NaN passes, so that a sampler's proposal gives a NaN output.
+    r = Recurrence([1.0]; modifiers = (CR.Depletion(NaN),))
+    @test all(isnan, r([2.0, 2.0]; history = [1.0]))
+    # A capacity that is never reached is one way to have no cap.
+    m = CR.Depletion(Inf, CR.Truncate(; into = :O); pools = (O = 0.0,))
+    @test Recurrence([1.0]; modifiers = (m,))([2.0]; history = [1.0]) == [2.0]
+end
+
+@testitem "Depletion: a population of zero has no infections" setup = [ReferenceAD] begin
+    using ComposableRecurrences, ReverseDiff
+    CR = ComposableRecurrences
+    R, h = [1.5, 1.4, 1.2, 1.1], [1.0, 1.0]
+    for form in (
+            CR.Hazard(), CR.Hazard(false), CR.Hazard(0.5), CR.Hazard(2.0),
+            CR.Floor(), CR.Floor(0.5), CR.Truncate(), CR.Truncate(0.1),
+        )
+        alone(θ) = Recurrence(
+            [0.5, 0.5]; modifiers = (CR.Depletion(θ[1], form),)
+        )(θ[2:5]; history = h)
+        # An empty group beside one with people.
+        beside(θ) = Recurrence(
+            [0.5, 0.5]; modifiers = (CR.Depletion(PerStratum(θ[1:2]), form),)
+        )(repeat(θ[3:6]', 2); history = ones(2, 2))
+        @test alone([0.0; R]) == zeros(4)
+        y = beside([0.0; 100.0; R])
+        @test y[1, :] == zeros(4)
+        @test y[2, :] ≈ alone([100.0; R])
+        for (f, θ) in ((alone, [0.0; R]), (beside, [0.0; 100.0; R]))
+            loss(θ) = sum(abs2, f(θ) .+ 1)
+            ∇ = ReferenceAD.gradient(loss, θ)
+            @test all(isfinite, ∇)
+            @test ReverseDiff.gradient(loss, θ) ≈ ∇
+        end
+    end
+end
+
+@testitem "Truncate: a NaN pool, and a softness's slope where the ratio underflows" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    for κ in (nothing, 0.1), pool in (NaN, -NaN)
+        @test all(isnan, CR.step(CR.Truncate(κ), (; κ), 2.0, pool))
+    end
+    back = CR.step_pullback(
+        CR.Truncate(0.1), (; κ = 0.1), 1.0e-200, 1.0e200, 1.0, 0.0
+    )
+    @test back == (1.0, 0.0, (; κ = 0.0))
+end
+
+@testitem "Depletion: a Bool exponent infers" begin
+    using ComposableRecurrences
+    # Imported by name: a global alias of the module would not infer.
+    using ComposableRecurrences: Depletion, Hazard, Floor
+    function run(form, R)
+        pool = Depletion(60.0, form)
+        return Recurrence([0.3, 0.5]; modifiers = (pool,))(R; history = [1.0])
+    end
+    for form in (Hazard(false), Floor(false), Hazard(true))
+        @test @inferred(run(form, fill(1.2, 5))) isa Vector{Float64}
+    end
+end
+
 @testitem "Depletion: one population per stratum" begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived

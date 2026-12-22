@@ -50,9 +50,9 @@ A delay on continuous time has masses only once a censoring choice turns it
 into one on whole steps, so a method for it belongs with that choice.
 A [package extension](@ref explanation-delays) adds one that double interval
 censors the delay.
-The CensoredDistributions extension reads an interval censored delay's CDF
-once for each lag and takes the masses as the differences, an approach from
-primarycensored and Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
+A censored delay's extension reads its CDF once for each lag and takes the
+masses as the differences, an approach from primarycensored and Jessica Cox's
+WrenOpt (JuliaBayes/Wren.jl).
 
 # Arguments
 - `k`: the delay, or a vector of masses.
@@ -106,6 +106,120 @@ Convolution((a, b); lags = 4).kernel
 function delay_masses(ds::Tuple{Any, Vararg{Any}}, lags; width = 1)
     return _chain_masses(map(d -> _link_masses(d, lags, width), ds), lags)
 end
+
+# == delay_lags ==
+
+@doc raw"""
+    delay_lags(d; max_delay = nothing, cutoff = 1.0e-3, width = 1)
+
+Return the number of lags, from lag 0, that a delay `d` runs for: the `lags`
+of a [`Recurrence`](@ref), a [`Convolution`](@ref) or
+[`ComposableRecurrences.delay_masses`](@ref).
+
+A delay with a finite upper bound ``u``, such as a truncated one, runs to it,
+and any other delay to its ``1 - c`` quantile,
+
+```math
+L = 1 + \begin{cases}
+\lceil u / \Delta \rceil & \text{with a finite bound,} \\
+\min \{ n : F(n \Delta) \ge (1 - c)\, F(\infty) \} & \text{otherwise},
+\end{cases}
+```
+
+with ``F`` the distribution function of the delay, ``c`` = `cutoff` and
+``\Delta`` = `width`.
+A delay that may never happen has ``F(\infty) < 1``, so its quantile is that
+of the delay when it happens.
+`max_delay` caps the length at the whole lags it holds.
+A cap that leaves out more than `cutoff` of the delay is an error, and one
+longer than the delay changes nothing.
+
+The masses on those lags sum to the mass of the delay less at most `cutoff` of
+it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
+
+The number of lags is read from the values of the delay's parameters and
+carries no derivative.
+Where the parameters carry the numbers of an AD backend, an
+[extension](@ref extension-epiaware-ad-tools) reads their values.
+
+# Arguments
+- `d`: the delay, with `cdf` and `maximum` methods from Distributions.
+  A vector of masses has its own length, and a tuple of delays is a chain,
+  which runs for the sum of its delays' longest lags.
+
+# Keyword Arguments
+- `max_delay`: the longest delay to keep, in the delay's own unit; none by
+  default.
+- `cutoff`: the share of the delay that may be left out, in ``(0, 1)``.
+- `width`: the width of a lag in the delay's own unit.
+
+# Examples
+```jldoctest
+using ComposableRecurrences, Distributions
+using ComposableRecurrences: delay_lags
+d = Gamma(2.0, 2.5)
+delay_lags(d), delay_lags(d; cutoff = 0.05), delay_lags(d; width = 7),
+delay_lags(truncated(d; upper = 14))
+
+# output
+
+(25, 13, 5, 15)
+```
+"""
+function delay_lags end
+delay_lags(k::AbstractVector; kwargs...) = length(k)
+function delay_lags(ds::Tuple{Any, Vararg{Any}}; kwargs...)
+    return sum(d -> delay_lags(d; kwargs...), ds) - length(ds) + 1
+end
+
+# The count for one delay, from its checked settings. It returns an integer,
+# so each AD backend has a rule that holds it out of differentiation.
+function _count_lags end
+# The delay with the values of its parameters, where they carry derivatives.
+_plain_delay(d) = d
+
+function _check_no_mass_below_zero(d)
+    minimum(d) < 0 && throw(
+        ArgumentError(
+            "a delay has no mass below zero, and $(_describe(d)) starts at " *
+                "$(minimum(d)); truncate it at zero, and for a generation " *
+                "time give the time between infections, not a serial interval"
+        )
+    )
+    return nothing
+end
+
+@doc raw"""
+    nlags(op)
+
+Return the number of lags the kernel of operator `op` spans, from lag 1 for a
+[`Recurrence`](@ref) and from lag 0 for a [`Convolution`](@ref):
+
+```math
+\text{nlags} = \begin{cases}
+    L & \text{for } \sum_{l=1}^{L} w_l x_{t-l}, \\
+    L + 1 & \text{for } \sum_{l=0}^{L} w_l x_{t-l}.
+\end{cases}
+```
+
+A recurrence reads that many values of its `history`, so it is the length to
+seed with [`ComposableRecurrences.exponential_history`](@ref).
+
+# Arguments
+- `op`: the operator.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+using ComposableRecurrences: Lags, nlags
+nlags(Recurrence([0.2, 0.5, 0.3])), nlags(Recurrence(Lags([1, 7], [0.4, 0.5])))
+
+# output
+
+(3, 7)
+```
+"""
+nlags(op::Union{Recurrence, Convolution}) = _nlags(op.kernel)
 
 @doc raw"""
 Return the masses of chain link `d`: a vector as it is, whatever its length, or
