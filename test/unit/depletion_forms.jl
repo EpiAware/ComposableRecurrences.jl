@@ -189,9 +189,12 @@ end
     @test Recurrence([1.0]; modifiers = (m,))([2.0]; history = [1.0]) == [2.0]
 end
 
-@testitem "Truncate: a softness's slope where the ratio underflows" begin
+@testitem "Truncate: a NaN pool, and a softness's slope where the ratio underflows" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
+    for κ in (nothing, 0.1), pool in (NaN, -NaN)
+        @test all(isnan, CR.step(CR.Truncate(κ), (; κ), 2.0, pool))
+    end
     back = CR.step_pullback(
         CR.Truncate(0.1), (; κ = 0.1), 1.0e-200, 1.0e200, 1.0, 0.0
     )

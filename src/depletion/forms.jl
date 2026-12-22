@@ -536,8 +536,8 @@ end
 end
 
 # What the pool holds, `max(s, 0)`, on the arm of the primal value, as in
-# `_removal`.
-_pool_left(s) = ifelse(_primal_value(s) > 0, s, zero(s))
+# `_removal`; a NaN pool stays NaN.
+_pool_left(s) = ifelse(_primal_value(s) <= 0, zero(s), s)
 
 # The cotangents of `v` and `s`; neither form reads `N`, and the softness
 # takes its own.
