@@ -20,7 +20,7 @@ The [API overview](@ref api-overview) defines the terms used.
 using ComposableRecurrences
 using ComposableRecurrences: Depletion
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
-using ForwardDiff, Markdown
+using Markdown
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
@@ -256,47 +256,11 @@ I_{t,i} = D_{t,i} + \iota_{t,i},
 
 where ``D_{t,i}`` is the number drawn from the pool and ``\iota_{t,i}`` the imported infections.
 Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](@ref tutorial-imports).
-The change is the `modifiers` argument of the model.
-
-```diff
- renewal = Recurrence(
-     gi; coupling = K,
--    modifiers = (Depletion(PerStratum(pop)),)
-+    modifiers = (
-+        Depletion(PerStratum(pop), Floor()),
-+        Transform(+, TimeVarying(PerStratum(ι))),
-+    )
- )
-```
-
-A hand-written loop of the changed model gives the same infections.
-
-::: details The hand-written loop
+Only the `modifiers` argument changes.
+Here town C receives 5 imported infections a day for the first ten days.
 
 ```@example overview
 using ComposableRecurrences: Floor, Transform
-function loop_renewal(R, seed, gi, K, pop, ι)  # changed: imports passed in
-    S, T = size(R)
-    L, m = length(gi), size(seed, 2)
-    V = promote_type(eltype(R), Float64)
-    y = zeros(V, S, m + T)
-    y[:, 1:m] .= seed
-    pool = V.(pop)
-    p = zeros(V, S)
-    for t in 1:T
-        for s in 1:S
-            p[s] = sum(gi[i] * y[s, m + t - i] for i in 1:L)
-        end
-        for a in 1:S
-            v = R[a, t] * sum(K[a, b] * p[b] for b in 1:S)  # changed
-            drawn = max(max(pool[a] / pop[a], 0), 1e-6) * v  # changed: floor
-            pool[a] -= drawn  # changed
-            y[a, m + t] = drawn + ι[a, t]  # changed: imports after depletion
-        end
-    end
-    return y[:, (m + 1):end]
-end
-
 ι = zeros(3, T)
 ι[3, 1:10] .= 5.0
 extended = Recurrence(
@@ -306,39 +270,36 @@ extended = Recurrence(
         Transform(+, TimeVarying(PerStratum(ι))),
     )
 )
-looped = loop_renewal(R, seed, gi, K, pop, ι)
-maximum(abs, extended(R; history = seed) .- looped)
-```
+with_imports = extended(R; history = seed)
 
-:::
+@chain ["Model above" => infections, "Changed model" => with_imports] begin
+    map(((model, x),) -> @transform(long(x, towns), :model = model), _)
+    reduce(vcat, _)
+    data(_) *
+        mapping(:day, :count, color = :model => "", col = :town) *
+        visual(Lines, linewidth = 2)
+    draw(
+        _; axis = (xlabel = "Day", ylabel = "Infections"),
+        facet = (; linkyaxes = :none)
+    )
+end
+```
 
 ## Gradients
 
 The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day.
-Each backend is called through DifferentiationInterface.
-Mooncake and Enzyme run the [rule](@ref adjoint-routing) of each operator, and ForwardDiff differentiates the forward code.
-Enzyme needs runtime activity here, as the depletion holds the global array `pop`.
-The [Enzyme extension page](@ref extension-enzyme) states when it is needed.
+Mooncake takes it here, and runs the [rule](@ref adjoint-routing) of each operator rather than differentiating its loop.
+[Differentiation and AD backends](@ref adjoint-backends) covers the other backends.
 
 ```@example overview
-using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
+using ADTypes: AutoMooncake
 import DifferentiationInterface as DI
-import Enzyme, Mooncake
+import Mooncake
 
 reports_of(R) = delay(renewal(R; history = seed); gain = 0.4, history = seed)
 loss(R) = sum(reports_of(R))
-enzyme = AutoEnzyme(;
-    mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-    function_annotation = Enzyme.Const,
-)
-backends = (AutoForwardDiff(), AutoMooncake(; config = nothing), enzyme)
-∂R, ∂R_mooncake, ∂R_enzyme = (DI.gradient(loss, b, R) for b in backends)
-agrees(g) = isapprox(g, ∂R; atol = 1.0e-8)
-agrees(∂R_mooncake) && agrees(∂R_enzyme)
-```
-
-```@example overview
-round.(vec(sum(∂R; dims = 2)); digits = 1)
+∂R = DI.gradient(loss, AutoMooncake(; config = nothing), R)
+nothing # hide
 ```
 
 ```@example overview
@@ -348,7 +309,6 @@ round.(vec(sum(∂R; dims = 2)); digits = 1)
 end
 ```
 
-The three gradients agree to an absolute `1e-8`.
 The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention.
 It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 

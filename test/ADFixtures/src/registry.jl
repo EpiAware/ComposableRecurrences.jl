@@ -2941,13 +2941,16 @@ function _growth_rate(θ)
     r = Recurrence(exp.(logg))
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
 end
-# One stratum with the coupling `I`: `growth` solves it as a series and
-# returns the rate in a vector of one.
+# One stratum with the coupling `I`, with a kernel of its own and with one
+# that strata share: `growth` solves it as a series and returns the rate in a
+# vector of one.
 function _growth_one_stratum(θ)
     logR, logg = _unpack(θ, (1,), (L,))
     r = Recurrence(PerStratum(reshape(exp.(logg), 1, L)))
-    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
-    return only(out.rate)^2
+    R = PerStratum(exp.(logR))
+    own = only(ComposableRecurrences.growth(r, R).rate)
+    shared = only(ComposableRecurrences.growth(Recurrence(exp.(logg)), R).rate)
+    return own^2 + sin(shared)
 end
 # The same for strata that mix: the rate and the profile over strata, from
 # a Newton step on both. The coupling is `K0` scaled entry by entry by the

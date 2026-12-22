@@ -1200,6 +1200,18 @@ function _traced_pressure_step!(
     end
     return nothing
 end
+# Strata that do not mix, with a fixed kernel, take the step at once, as a
+# recurrence's do. A stratum alone also needs this: Reactant crashes on a
+# loop that joins the strata when there is one.
+function _traced_pressure_step!(
+        t, out, P, coupling::_PointwiseCoupling,
+        g::Union{AbstractVector, PerStratum}, p, q, H, τ0, L, D, S
+    )
+    pk = _strata_kdot(g, H, t + D - L, L, 1:S)
+    out[:, t] = _coefs(coupling, 1:S) .* pk
+    P === nothing || (P[:, t] = pk)
+    return nothing
+end
 
 # == Transposed convolution on traced arrays ==
 

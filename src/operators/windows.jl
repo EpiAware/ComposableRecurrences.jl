@@ -147,100 +147,72 @@ _window_before(starts, v, prev) = Int(starts[v]) - 1
 @doc raw"""
 Return the sums of `x` over the windows `lo`, `hi` along `op.dims`.
 """
-function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractVector)
+function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractVecOrMat)
     _on_gpu(x) && return _device_window_sums(op, lo, hi, x)
-    T = eltype(x)
-    isempty(hi) && return _zeros(x, T, 0)
-    if all(isfinite, x)
-        n = length(x)
-        cs = Vector{T}(undef, n + 1)
-        cs[1] = zero(T)
-        @inbounds for t in 1:n
-            cs[t + 1] = cs[t] + x[t]
+    V = length(hi)
+    dims = x isa AbstractVector ? (V,) :
+        op.dims == 1 ? (V, size(x, 2)) : (size(x, 1), V)
+    out = _zeros(x, eltype(x), dims...)
+    isempty(out) && return out
+    f = _overlaps(op, lo, hi) && all(isfinite, x) ? _running_sums! :
+        _direct_sums!
+    if ndims(x) == 2 && op.dims == 1
+        for k in axes(x, 2)
+            f(view(out, :, k), view(x, :, k), lo, hi)
         end
-        out = Vector{T}(undef, length(hi))
-        @inbounds for v in eachindex(hi)
-            l, h = lo[v], hi[v]
-            out[v] = h > l ? cs[h + 1] - cs[l + 1] : zero(T)
-        end
-        return out
-    end
-    out = _zeros(x, T, length(hi))
-    @inbounds for v in eachindex(hi)
-        acc = zero(T)
-        for t in (lo[v] + 1):hi[v]
-            acc += x[t]
-        end
-        out[v] = acc
+    else
+        f(out, x, lo, hi)
     end
     return out
 end
-function _window_sums(op::_WindowSums, (; lo, hi), x::AbstractMatrix)
-    _on_gpu(x) && return _device_window_sums(op, lo, hi, x)
-    T = eltype(x)
-    V = length(hi)
-    if op.dims == 1
-        K = size(x, 2)
-        V == 0 && return _zeros(x, T, 0, K)
-        if all(isfinite, x)
-            n = size(x, 1)
-            out = Matrix{T}(undef, V, K)
-            cs = Vector{T}(undef, n + 1)
-            cs[1] = zero(T)
-            @inbounds for k in 1:K
-                for t in 1:n
-                    cs[t + 1] = cs[t] + x[t, k]
-                end
-                for v in eachindex(hi)
-                    l, h = lo[v], hi[v]
-                    out[v, k] = h > l ? cs[h + 1] - cs[l + 1] : zero(T)
-                end
-            end
-            return out
-        end
-        out = _zeros(x, T, V, K)
-        @inbounds for k in 1:K, v in eachindex(hi)
-            acc = zero(T)
-            for t in (lo[v] + 1):hi[v]
-                acc += x[t, k]
-            end
-            out[v, k] = acc
-        end
-        return out
-    end
-    P = size(x, 1)
-    V == 0 && return _zeros(x, T, P, 0)
-    if all(isfinite, x)
-        n = size(x, 2)
-        out = Matrix{T}(undef, P, V)
-        cs = Matrix{T}(undef, P, n + 1)
-        @inbounds for p in 1:P
-            cs[p, 1] = zero(T)
-        end
-        @inbounds for t in 1:n, p in 1:P
-            cs[p, t + 1] = cs[p, t] + x[p, t]
-        end
-        @inbounds for v in eachindex(hi)
-            l, h = lo[v], hi[v]
-            if h > l
-                for p in 1:P
-                    out[p, v] = cs[p, h + 1] - cs[p, l + 1]
-                end
-            else
-                for p in 1:P
-                    out[p, v] = zero(T)
-                end
-            end
-        end
-        return out
-    end
-    out = _zeros(x, T, P, V)
+# Whether the windows hold more than twice the times of the series, so that a
+# running sum takes fewer additions than each window's own.
+function _overlaps(op, lo, hi)
+    return sum(v -> max(hi[v] - lo[v], 0), eachindex(hi); init = 0) > 2 * op.n
+end
+
+# Time and the windows are the last dimension of `x` and `out`, and `lines`
+# gives the entries that share a time.
+_lines(::AbstractVector) = 1:1
+_lines(x::AbstractMatrix) = axes(x, 1)
+Base.@propagate_inbounds _slot(::AbstractVector, p, t) = t
+Base.@propagate_inbounds _slot(x::AbstractMatrix, p, t) = CartesianIndex(p, t)
+
+function _direct_sums!(out, x, lo, hi)
     @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
-        for p in 1:P
-            out[p, v] += x[p, t]
+        for p in _lines(x)
+            out[_slot(out, p, v)] += x[_slot(x, p, t)]
         end
     end
     return out
+end
+
+# Each window is the difference of two running sums. A running sum carries the
+# rounding error of its additions in `err`, so a window that is small beside
+# the sum before it keeps its digits.
+function _running_sums!(out, x, lo, hi)
+    P, n = length(_lines(x)), size(x, ndims(x))
+    sums = zeros(eltype(x), P, n + 1)
+    err = zeros(eltype(x), P, n + 1)
+    @inbounds for t in 1:n, p in 1:P
+        sums[p, t + 1], e = _two_sum(sums[p, t], x[_slot(x, p, t)])
+        err[p, t + 1] = err[p, t] + e
+    end
+    @inbounds for v in eachindex(hi)
+        l, h = lo[v] + 1, hi[v] + 1
+        h > l || continue
+        for p in 1:P
+            out[_slot(out, p, v)] =
+                (sums[p, h] - sums[p, l]) + (err[p, h] - err[p, l])
+        end
+    end
+    return out
+end
+# The sum of `a` and `b` and its rounding error.
+@inline function _two_sum(a, b)
+    s = a + b
+    b′ = s - a
+    return s, (a - (s - b′)) + (b - b′)
 end
 
 # Each time in a window takes that window's cotangent.
@@ -254,92 +226,52 @@ end
 @doc raw"""
 Add each window's cotangent in `ȳ` to `x̄` at every time the window covers.
 """
-function _window_sums_back!(x̄::AbstractVector, op::_WindowSums, (; lo, hi), ȳ)
+function _window_sums_back!(
+        x̄::AbstractVecOrMat, op::_WindowSums, (; lo, hi), ȳ
+    )
     _on_gpu(x̄) && return _device_window_sums_back!(x̄, op, lo, hi, ȳ)
-    if all(isfinite, ȳ)
-        n = length(x̄)
-        T = eltype(x̄)
-        diff = zeros(T, n + 1)
-        @inbounds for v in eachindex(hi)
-            l, h = lo[v], hi[v]
-            if h > l
-                ȳv = ȳ[v]
-                diff[l + 1] += ȳv
-                diff[h + 1] -= ȳv
-            end
+    f = _overlaps(op, lo, hi) && all(isfinite, ȳ) ? _running_back! :
+        _direct_back!
+    if ndims(x̄) == 2 && op.dims == 1
+        for k in axes(x̄, 2)
+            f(view(x̄, :, k), view(ȳ, :, k), lo, hi)
         end
-        acc = zero(T)
-        @inbounds for t in 1:n
-            acc += diff[t]
-            x̄[t] += acc
-        end
-        return x̄
-    end
-    @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
-        x̄[t] += ȳ[v]
+    else
+        f(x̄, ȳ, lo, hi)
     end
     return x̄
 end
-function _window_sums_back!(
-        x̄::AbstractMatrix, op::_WindowSums, (; lo, hi), ȳ
-    )
-    _on_gpu(x̄) && return _device_window_sums_back!(x̄, op, lo, hi, ȳ)
-    T = eltype(x̄)
-    if op.dims == 1
-        if all(isfinite, ȳ)
-            n = size(x̄, 1)
-            diff = Vector{T}(undef, n + 1)
-            @inbounds for k in axes(x̄, 2)
-                fill!(diff, zero(T))
-                for v in eachindex(hi)
-                    l, h = lo[v], hi[v]
-                    if h > l
-                        ȳv = ȳ[v, k]
-                        diff[l + 1] += ȳv
-                        diff[h + 1] -= ȳv
-                    end
-                end
-                acc = zero(T)
-                for t in 1:n
-                    acc += diff[t]
-                    x̄[t, k] += acc
-                end
-            end
-            return x̄
+function _direct_back!(x̄, ȳ, lo, hi)
+    @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
+        for p in _lines(x̄)
+            x̄[_slot(x̄, p, t)] += ȳ[_slot(ȳ, p, v)]
         end
-        @inbounds for k in axes(x̄, 2), v in eachindex(hi)
-            ȳv = ȳ[v, k]
-            for t in (lo[v] + 1):hi[v]
-                x̄[t, k] += ȳv
-            end
+    end
+    return x̄
+end
+# A window's cotangent joins a running sum at its first time and leaves it
+# after its last, with the rounding errors carried as in `_running_sums!`.
+function _running_back!(x̄, ȳ, lo, hi)
+    P, n = length(_lines(x̄)), size(x̄, ndims(x̄))
+    steps = zeros(eltype(x̄), P, n + 1)
+    err = zeros(eltype(x̄), P, n + 1)
+    @inbounds for v in eachindex(hi)
+        l, h = lo[v] + 1, hi[v] + 1
+        h > l || continue
+        for p in 1:P
+            ȳv = ȳ[_slot(ȳ, p, v)]
+            steps[p, l], e = _two_sum(steps[p, l], ȳv)
+            err[p, l] += e
+            steps[p, h], e = _two_sum(steps[p, h], -ȳv)
+            err[p, h] += e
         end
-    else
-        if all(isfinite, ȳ)
-            P, n = size(x̄)
-            diff = zeros(T, P, n + 1)
-            @inbounds for v in eachindex(hi)
-                l, h = lo[v], hi[v]
-                if h > l
-                    for p in 1:P
-                        ȳpv = ȳ[p, v]
-                        diff[p, l + 1] += ȳpv
-                        diff[p, h + 1] -= ȳpv
-                    end
-                end
-            end
-            @inbounds for p in 1:P
-                acc = zero(T)
-                for t in 1:n
-                    acc += diff[p, t]
-                    x̄[p, t] += acc
-                end
-            end
-            return x̄
-        end
-        @inbounds for v in eachindex(hi), t in (lo[v] + 1):hi[v]
-            for p in axes(x̄, 1)
-                x̄[p, t] += ȳ[p, v]
-            end
+    end
+    @inbounds for p in 1:P
+        acc = tail = zero(eltype(x̄))
+        for t in 1:n
+            acc, e = _two_sum(acc, steps[p, t])
+            tail += e + err[p, t]
+            x̄[_slot(x̄, p, t)] += acc + tail
         end
     end
     return x̄
