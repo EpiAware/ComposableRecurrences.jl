@@ -649,6 +649,28 @@ end
         Recurrence(g)(1.0; history = h, add = ϵ)
 end
 
+@testitem "Recurrence: a start from nothing is an error" begin
+    using ComposableRecurrences
+    using LinearAlgebra: Diagonal
+    using ComposableRecurrences: NoAdjoint, Resume, Transform
+    g, R = [0.6, 0.4], fill(1.2, 4)
+    r = Recurrence(g)
+    @test_throws "without history or add" r(R)
+    @test_throws "without history or add" r(1.2; stop = 4)
+    @test_throws "without history or add" NoAdjoint(r)(R)
+    @test_throws "without history or add" Recurrence([0.9])(R)
+    for coupling in ([0.9 0.1; 0.2 0.8], Diagonal([0.5, 0.6]))
+        @test_throws ArgumentError Recurrence(g; coupling)(ones(2, 4))
+    end
+    # A history of zeros, an add input, a state and a modifier are each a
+    # start.
+    @test iszero(r(R; history = zeros(2)))
+    @test r(R; add = ones(4))[1] == 1
+    @test Recurrence(g; modifiers = Transform(+, 1.0))(R)[1] == 1
+    (; state) = r(R; history = ones(2), stop = 2, record = Resume())
+    @test r(R; state) ≈ r(R; history = ones(2))[3:4]
+end
+
 @testitem "Recurrence: history shorter than the kernel is zero-padded" setup = [Reference] begin
     using ComposableRecurrences, Random
     rng = Xoshiro(15)

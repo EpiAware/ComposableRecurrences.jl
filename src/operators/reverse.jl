@@ -77,7 +77,9 @@ end
     _check_window(start, stop)
     _check_reversed_tail(_route_op(v.r).kernel, tail)
     w = start:stop
-    out = _flip(v.r, w)(
+    flipped = _flip(v.r, w)
+    _check_started(_route_op(v.r), :tail, tail, add)
+    out = flipped(
         _flip_input(gain, w); history = _flip_tail(tail),
         add = _flip_input(add, w), stop = length(w), record
     )

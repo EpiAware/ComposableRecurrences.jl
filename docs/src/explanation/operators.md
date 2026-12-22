@@ -174,7 +174,8 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 
 The `history` holds the values before `start`, oldest first.
 The recursion reads the last ``D`` of them, with ``D`` at least ``L`` and at least the [`depth`](@ref ComposableRecurrences.depth) of each part, and zeros stand for any that are missing.
-Without a history the run starts from zeros.
+Without a history the run starts from zeros, so it needs an `add` input or a modifier that adds values.
+A recurrence with none of the three is an error, as every output would be zero.
 
 ::: details The strata and shape of a history
 
