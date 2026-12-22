@@ -7,7 +7,7 @@ Each form maps the value asked for, ``v``, and the pool, ``s``, to the value
 drawn and the pool left,
 
 ```math
-(v, s) \mapsto (v', s'), \qquad 0 \le v' \le s.
+(v, s) \mapsto (v', s').
 ```
 
 # Examples
