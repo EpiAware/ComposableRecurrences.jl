@@ -1,6 +1,6 @@
 # Getting started
 
-This page is for new users. It gives a reading order and lists the tutorials and extensions.
+This page is for new users.
 
 ComposableRecurrences builds discrete-time models from two operators. A [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) computes each value of a series from its own past values, as infections arise from earlier infections. A [`Convolution`](/lib/public#ComposableRecurrences.Convolution) computes each value from the past values of another series, as reported cases follow infections after a delay. The [home page](../index.md) states one model built from both and lists the related packages.
 
@@ -24,7 +24,7 @@ Each tutorial builds one model, states its equations before its code and can be 
 
 - Forecasting and fitting: [forecasting](/tutorials/forecasting-and-fitting/forecasting#tutorial-forecasting) by continuing a run, [conjugate estimation of the reproduction number](/tutorials/forecasting-and-fitting/conjugate-reproduction-number#tutorial-conjugate-rt), [estimation from overdispersed counts](/tutorials/forecasting-and-fitting/overdispersed-reproduction-number#tutorial-conjugate-overdispersion) and [particle filtering of a renewal model](/tutorials/forecasting-and-fitting/particle-filter#tutorial-particle-filter).
 
-The fitting tutorials are examples, not the only way to fit. The operators are ordinary differentiable Julia functions, so any fitting approach works with them. This includes conjugate updates, particle filters, optimisation, and MCMC with [Turing.jl](https://turinglang.org) or a similar package. For Bayesian fitting we recommend [Wren.jl](https://juliabayes.org/Wren.jl/).
+The operators are ordinary differentiable Julia functions, so any fitting approach works with them. This includes conjugate updates, particle filters, optimisation, and MCMC with [Turing.jl](https://turinglang.org) or a similar package. For Bayesian fitting we recommend [Wren.jl](https://juliabayes.org/Wren.jl/).
 
 ## Other sections
 - [Operators](/explanation/operators#explanation-operators), [Shapes and couplings](/explanation/shapes-and-couplings#explanation-shapes-couplings) and [Modifiers](/explanation/modifiers#explanation-modifiers) give the equations behind each concept.
@@ -45,6 +45,7 @@ An extension loads when its packages are loaded with ComposableRecurrences. No e
 |:-------------------------------------------- |:------------------------------------------------------------- |:----------------------------------------------------------------------------------------------------- |
 | `Distributions`                              | Discrete distributions as kernels                             | [Distributions](/extensions/distributions#extension-distributions)                                    |
 | `CensoredDistributions`, `Distributions`     | Continuous distributions as kernels                           | [CensoredDistributions](/extensions/censored-distributions#extension-censored-distributions)          |
+| `Distributions`, `EpiAwareADTools`           | The number of lags of a delay with differentiated parameters  | [EpiAwareADTools](/extensions/epi-aware-adtools#extension-epiaware-ad-tools)                          |
 | `Enzyme`                                     | The rules of the operators for Enzyme                         | [Enzyme](/extensions/enzyme#extension-enzyme)                                                         |
 | `Mooncake`                                   | The rules of the operators for Mooncake                       | [Mooncake](/extensions/mooncake#extension-mooncake)                                                   |
 | `ReverseDiff`                                | One tape node for a `Recurrence` or `Convolution` call        | [ReverseDiff](/extensions/reverse-diff#extension-reversediff)                                         |

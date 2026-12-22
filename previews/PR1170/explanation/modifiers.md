@@ -62,17 +62,15 @@ total(floored)
 832.0
 ```
 
-| Name                                                        | What it does                                                                                    |
-|:----------------------------------------------------------- |:----------------------------------------------------------------------------------------------- |
-| [`Hazard(α)`](/lib/public#ComposableRecurrences.Hazard)     | draws the value as a hazard, so the pool never goes negative; the default                       |
-| [`Floor(α)`](/lib/public#ComposableRecurrences.Floor)       | scales the value by the share of the pool left, with a floor                                    |
-| [`Truncate(κ)`](/lib/public#ComposableRecurrences.Truncate) | draws what is asked for, up to what is left; `κ` in [0, 1) smooths the cap                      |
-| [`Share()`](/lib/public#ComposableRecurrences.Share)        | a flow that moves a share of its pool at each step                                              |
-| [`Split()`](/lib/public#ComposableRecurrences.Split)        | a flow that draws one count from several pools, in proportion to the pools the step starts from |
+| Name                                                        | What it does                                                               |
+|:----------------------------------------------------------- |:-------------------------------------------------------------------------- |
+| [`Hazard(α)`](/lib/public#ComposableRecurrences.Hazard)     | draws the value as a hazard, so the pool never goes negative; the default  |
+| [`Floor(α)`](/lib/public#ComposableRecurrences.Floor)       | scales the value by the share of the pool left, with a floor               |
+| [`Truncate(κ)`](/lib/public#ComposableRecurrences.Truncate) | draws what is asked for, up to what is left; `κ` in [0, 1) smooths the cap |
 
 - `α` in `Hazard(α)` and `Floor(α)` is the heterogeneity exponent, one by default. Above one, infections slow sooner as the pool shrinks, as when the most susceptible are infected first.
 
-- A flow's form is `Hazard()` by default, a rate that competes with the pool's other flows. With `Truncate()` or `Truncate(κ)` a flow is a count, capped by what remains. With `Split()` a flow from a tuple of pools, `(:a, :b) => to`, is one count split between them.
+- A flow's form is `Hazard()` by default, a rate that competes with the pool's other flows. With `Truncate()` or `Truncate(κ)` a flow is a count, capped by what remains. With [`Share()`](/lib/public#ComposableRecurrences.Share) a flow moves a share of its pool at each step. With [`Split()`](/lib/public#ComposableRecurrences.Split) a flow from a tuple of pools, `(:a, :b) => to`, is one count split between them in proportion to what they hold.
 
 - The docstring of each form gives its formula, and [A depletion form](/developer/extending-forms#extending-form) shows how to write a new one.
 

@@ -96,7 +96,7 @@ Each term has one meaning.
 >
 > - pool: what a `Depletion` carries, not `compartment` or `stock`.
 >
-> - depletion form: `Hazard`, `Floor`, `Truncate` or `Share`, not `variant`.
+> - depletion form: `Hazard`, `Floor` or `Truncate`, not `variant`.
 >
 > - part: a draw or flow of a `Depletion` only.
 >

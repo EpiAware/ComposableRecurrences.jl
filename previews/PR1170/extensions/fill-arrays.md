@@ -22,4 +22,4 @@ c'(Fill(2.0, 4))
 
 A `Fill` or `Ones` series of a kernel that is a vector or one row of lags per stratum takes the method. A call with a `tail`, or a kernel of another kind, takes the series as an array. The result is the same as for the array, and its derivative with respect to the kernel is found by the AD backend as for any plain code.
 
-The idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl#458).
+The idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).

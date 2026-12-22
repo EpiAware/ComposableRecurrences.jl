@@ -617,7 +617,7 @@ Check `x` as an argument of a `Derived`: a kernel coefficient, or else a modifie
 ComposableRecurrences._check_coef_times
 
 ```julia
-_check_coef_times(x, n, last) -> Any
+_check_coef_times(x, n, last)
 
 ```
 
@@ -2502,17 +2502,13 @@ Return `Σ_r λ_r g_r` for scaled identity couplings `Cs` and vector kernels `gs
 ComposableRecurrences._scratch
 
 ```julia
-_scratch(
-    x,
-    ::Type,
-    L
-) -> ComposableRecurrences._SurvivalScratch
+_scratch(x, ::Type, L) -> ComposableRecurrences._LagScratch
 _scratch(
     x,
     ::Type,
     L,
     B
-) -> ComposableRecurrences._SurvivalScratch
+) -> ComposableRecurrences._LagScratch
 
 ```
 
@@ -2693,7 +2689,7 @@ Return whether `rate` has one value per stratum, as a `Val`.
 ComposableRecurrences._stratified_type
 
 ```julia
-_stratified_type(_::Type) -> Any
+_stratified_type(_::Type) -> Bool
 
 ```
 
@@ -3700,7 +3696,7 @@ $$\bar u = \Big(\frac{\partial o}{\partial u}\Big)^{\top} \bar o, \qquad
 
 directly, where $\bar o$ is the gradient of a scalar loss with respect to $o$.
 
-By default it is `true` for a modifier written as a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) whose float fields are all parameters, and when `pullback!` has a method for the type of `piece` and `role` whose other arguments are untyped, so writing the method is enough. A whole-step modifier with a `forward!` for [`ComposableRecurrences.Init`](/lib/public#ComposableRecurrences.Init) needs a `pullback!` for it too. The lookup is read from the types, so the route costs nothing per call. A method with a typed `grads` or typed arguments is not found; declare `uses_adjoint(::T, role) = true` for such a type, which [`ComposableRecurrences.PieceInterface`](/lib/public#ComposableRecurrences.PieceInterface) checks. A method of `uses_adjoint` also overrides the default, for example when the adjoint covers only some values of a type. If it is `true` but no `pullback!` method fits the arguments, the reverse pass throws a `MethodError`. An operator uses its adjoint in [`ComposableRecurrences.Run`](/lib/internals#ComposableRecurrences.Run) when it has one. A [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) does when every float it holds is a `Float16`, `Float32` or `Float64` and each component is a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) or has a `pullback!`.
+By default it is `true` for a modifier written as a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) whose float fields are all parameters, and when `pullback!` has a method for the type of `piece` and `role` whose other arguments are untyped, so writing the method is enough. A modifier that steps every stratum at once, with a `forward!` for [`ComposableRecurrences.Init`](/lib/public#ComposableRecurrences.Init) needs a `pullback!` for it too. The lookup is read from the types, so the route costs nothing per call. A method with a typed `grads` or typed arguments is not found; declare `uses_adjoint(::T, role) = true` for such a type, which [`ComposableRecurrences.PieceInterface`](/lib/public#ComposableRecurrences.PieceInterface) checks. A method of `uses_adjoint` also overrides the default, for example when the adjoint covers only some values of a type. If it is `true` but no `pullback!` method fits the arguments, the reverse pass throws a `MethodError`. An operator uses its adjoint in [`ComposableRecurrences.Run`](/lib/internals#ComposableRecurrences.Run) when it has one. A [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) does when every float it holds is a `Float16`, `Float32` or `Float64` and each component is a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) or has a `pullback!`.
 
 **Arguments**
 - `piece`: the operator, coupling, modifier or depletion form.

@@ -10,7 +10,7 @@ using ComposableRecurrences: exponential_history, Depletion, Resume,
 
 ## A step
 
-[`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) and [`Convolution`](/lib/public#ComposableRecurrences.Convolution) compute their outputs one step at a time, with time the integer step $t$ counted from 1 in the model's [time unit](/tutorials/getting-started/time-units#time-units). Each series run side by side, such as one per town, is a stratum. A convolution has no coupling and no modifiers.
+[`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) and [`Convolution`](/lib/public#ComposableRecurrences.Convolution) compute their outputs one step at a time, with time the integer step $t$ counted from 1 in the model's [time unit](/tutorials/getting-started/time-units#time-units). Each of the series run side by side, such as one per town, is a stratum. A convolution has no coupling and no modifiers.
 
 ![One recurrence step and one convolution output](../assets/recurrence-step.svg)
 
@@ -46,7 +46,7 @@ delay([10.0, 20.0, 30.0])
 
 The output has one entry for each input time.
 
-The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](/lib/public#ComposableRecurrences.Recurrence) and [`Convolution(kernel; lags, step, method)`](/lib/public#ComposableRecurrences.Convolution). `lags` and `width` apply when the kernel is a [delay distribution](/explanation/shapes-and-couplings#explanation-delays). The keyword `method` sets how a convolution sums its lags: [`Direct()`](/lib/public#ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](/lib/public#ComposableRecurrences.FFTMethod) uses a fast Fourier transform, with the [FFTW extension](/extensions/fftw#extension-fftw) loaded.
+The constructors are [`Recurrence(kernel; lags, width, coupling, modifiers)`](/lib/public#ComposableRecurrences.Recurrence) and [`Convolution(kernel; lags, width, method)`](/lib/public#ComposableRecurrences.Convolution). `lags` and `width` apply when the kernel is a [delay distribution](/explanation/shapes-and-couplings#explanation-delays). The keyword `method` sets how a convolution sums its lags: [`Direct()`](/lib/public#ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](/lib/public#ComposableRecurrences.FFTMethod) uses a fast Fourier transform, with the [FFTW extension](/extensions/fftw#extension-fftw) loaded.
 
 >
 > An operator, modifier or shape wrapper displays in the REPL as one line with its size and parts, such as `Convolution(7 lags)` for `delay`. `repr` and `string` keep the constructor form.
@@ -90,7 +90,7 @@ size(out.trace.pool), size(out.pressure)
 The trace is read by the name `pool`, and both fields have an entry for each of the 10 steps.
 
 >
-> An operator can be built inside a model, once for each draw of its parameters. Its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient. A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop. A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
+> An operator can be built inside a model, once for each draw of its parameters. Its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient. A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it. A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
 >
 
 The transpose sums forward in time from each $t$. For a reporting delay $w_l$ over $L_w$ lags and data up to time $T$, the share of the infections at time $t$ reported by $T$ is
@@ -144,13 +144,13 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 
 ## History and state
 
-The `history` holds the values before `start`, oldest first. The recursion reads the last $D$ of them, with $D$ at least $L$ and at least the [`depth`](/lib/internals#ComposableRecurrences.depth) of each part, and zeros stand for any that are missing. Without a history the run starts from zeros.
+The `history` holds the values before `start`, oldest first. The recursion reads the last $D$ of them, with $D$ at least $L$ and at least the [`depth`](/lib/internals#ComposableRecurrences.depth) of each part, and zeros stand for any that are missing. Without a history the run starts from zeros. A single seed day is then a run in which nothing came before it. A delay is the same: with no history, its first outputs count nothing from before time 1. Reports expected in the first days are too low if infections had already begun, so pass the earlier infections as the `history`.
 
 >
 > The strata of a history are those of a strata × time input, or else those of one group of the first modifier whose groups hold more than one value. A `Depletion` whose flows move between named pools is such a modifier. For a single stratum a number is one value before `start`, so `history = 1.0` is `history = [1.0]`. A vector is the values of one series, so one value before `start` for each of $S$ strata is `history = PerStratum(x)`, which is `history = reshape(x, S, 1)`. A modifier's `Init` reads the whole history, so a modifier can set its starting state from more than $L$ values.
 >
 
-A [`State`](/lib/public#ComposableRecurrences.State) holds everything the next step reads: the last $L$ outputs, the state of each modifier and the next time. A call that resumes from a `State` therefore returns the values that one call over both ranges returns, which is how a forecast continues a run.
+A [`State`](/lib/public#ComposableRecurrences.State) holds everything the next step reads: the last $D$ outputs, the state of each modifier and the next time. $D$ is the depth of the run's buffer, at least the $L$ lags of the kernel. A call that resumes from a `State` therefore returns the values that one call over both ranges returns, which is how a forecast continues a run.
 
 ```julia
 modifiers = (Depletion(50.0; pools = (S = 50.0 - sum(seed),)),)
@@ -270,7 +270,7 @@ true
 
 A convolution's `history` holds inputs before time 1, which it reads but does not return.
 
-A delay after a recurrence therefore takes the seed as its own history. Delaying the seed and run together and dropping the seed times gives the same reports.
+A delay after a recurrence therefore takes the seed as its own history, and a reporting share or a weekday effect as its `gain`. Delaying the seed and run together and dropping the seed times gives the same reports.
 
 ```julia
 delay = Convolution([0.1, 0.4, 0.3, 0.2])

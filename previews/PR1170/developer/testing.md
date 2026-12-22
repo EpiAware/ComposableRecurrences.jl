@@ -23,7 +23,7 @@ R = fill(1.4, 60)
 ```
 
 ```ansi
-(operator = 1.7052000000000002e-5, no_adjoint = 1.7061e-5)
+(operator = 1.3999000000000001e-5, no_adjoint = 1.4034000000000001e-5)
 ```
 
 Neither arm takes a rule under ForwardDiff, so a rule is timed on a reverse-mode [backend](/explanation/adjoints-and-backends#adjoint-backends).
@@ -76,7 +76,7 @@ A [`step_pullback`](/lib/public#ComposableRecurrences.step_pullback) is held to 
 | `Transform(clamp, lo, hi)` |      `renewal_clamp`, 5 strata |             1.04 |           1.09 |         local derivative |
 |                 `Truncate` |     `capacity_beds`, 20 strata |             1.17 |           1.22 | keep the `step_pullback` |
 
-Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain. The form `Hazard` keeps its `step_pullback` for the empty pool.
+Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
 
 >
 > With an exponent above one, the dual numbers multiply the zero pool by an infinite slope there, and its product form stays finite.
