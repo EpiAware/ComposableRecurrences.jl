@@ -171,6 +171,14 @@ end
         @test all(>=(0), m) && sum(m) <= 1 + 1.0e-12
     end
     @test delay_masses(0.1 * n, 6; width = 0.1) ≈ pdf.(n, 0:5)
+    # Single precision values, with the width in double precision.
+    single = DiscreteNonParametric(
+        Float32[0.6, 0.7, 1.4], Float32[0.2, 0.3, 0.5]
+    )
+    @test findall(>(0), delay_masses(single, 16; width = 0.1)) == [7, 8, 15]
+    @test_throws "cannot have" delay_masses(
+        interval_censored(Gamma(2.0, 2.0), 1), 4; width = 1.5
+    )
     # A truncated interval censored delay has the masses of its intervals.
     c = interval_censored(Gamma(2.0, 2.0), 2.0)
     m = delay_masses(truncated(c; upper = 10), 6; width = 2)
@@ -215,6 +223,7 @@ end
     d = truncated(Gamma(2.0, 2.5); upper = 60)
     @test delay_lags(d; width = 7) == 10
     @test delay_lags(d; width = 7, max_delay = 28) == 5
+    @test_throws "is NaN" delay_lags(Gamma(2.0, Inf; check_args = false))
     # Nothing of the delay lies within the cap.
     @test_throws "leaves out 1.0" delay_lags(
         LogNormal(4.0, 0.01); max_delay = 5
