@@ -6,9 +6,10 @@
 # censoring choice.
 module ComposableRecurrencesDistributionsExt
 
-using ComposableRecurrences: ComposableRecurrences, _continuous_masses
+using ComposableRecurrences: ComposableRecurrences, _check_no_mass_below_zero,
+    _continuous_masses, _count_lags, _describe, _peak_value, _plain_delay
 using Distributions: ContinuousUnivariateDistribution,
-    DiscreteUnivariateDistribution, UnivariateDistribution, pdf, var
+    DiscreteUnivariateDistribution, UnivariateDistribution, cdf, pdf, var
 
 # The variance of an offspring law, for `second_moment`.
 ComposableRecurrences._offspring_var(d::UnivariateDistribution) = var(d)
@@ -16,12 +17,25 @@ ComposableRecurrences._offspring_var(d::UnivariateDistribution) = var(d)
 function ComposableRecurrences.delay_masses(
         d::DiscreteUnivariateDistribution, lags; width = 1
     )
+    _check_no_mass_below_zero(d)
+    eltype(d) <: Integer || return _cdf_masses(d, lags, width)
     n = _units_per_lag(width)
     isone(n) && return map(l -> pdf(d, l), 0:(lags - 1))
     return map(l -> sum(j -> pdf(d, l * n + j), 0:(n - 1)), 0:(lags - 1))
 end
 
-# A discrete delay has mass on whole units only, so a lag holds a whole
+# A discrete delay off the integers: the mass in each lag is the difference of
+# the CDF just below its two ends, as a mass on an end belongs to the lag that
+# starts there. The step below the end is past the rounding of `l * width` and
+# of the delay's own values.
+function _cdf_masses(d, lags, width)
+    T = float(eltype(d))
+    below(x) = x - 8 * max(eps(x), oftype(x, eps(T(x))))
+    F = map(l -> cdf(d, below(float(l * width))), 1:lags)
+    return map(l -> l == 1 ? F[1] : F[l] - F[l - 1], 1:lags)
+end
+
+# A delay on the integers has mass on whole units only, so a lag holds a whole
 # number of them.
 function _units_per_lag(width)
     width isa Real && width > 0 && isinteger(width) || throw(
@@ -35,6 +49,7 @@ end
 function ComposableRecurrences.delay_masses(
         d::ContinuousUnivariateDistribution, lags; kwargs...
     )
+    _check_no_mass_below_zero(d)
     return _continuous_masses(d, lags; kwargs...)
 end
 
@@ -50,6 +65,81 @@ end
                 "defaults, or pass a delay that is already discretised"
         )
     )
+end
+
+# == The number of lags of a delay ==
+
+function ComposableRecurrences.delay_lags(
+        d; max_delay = nothing, cutoff = 1.0e-3, width = 1
+    )
+    cutoff isa Real && 0 < cutoff < 1 || throw(
+        ArgumentError("cutoff is a number in (0, 1), got $(_describe(cutoff))")
+    )
+    width isa Real && 0 < width < Inf || throw(
+        ArgumentError("width is a positive number, got $(_describe(width))")
+    )
+    max_delay === nothing || max_delay isa Real && max_delay >= 0 || throw(
+        ArgumentError(
+            "max_delay is a non-negative number or nothing, got " *
+                _describe(max_delay)
+        )
+    )
+    cap = max_delay === nothing ? Inf : max_delay
+    return _count_lags(d, cap, cutoff, width)
+end
+
+function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
+    p = _plain_delay(d)
+    _check_no_mass_below_zero(p)
+    F(x) = Float64(_peak_value(cdf(p, x)))
+    total = F(Inf)
+    isnan(total) && throw(
+        ArgumentError(
+            "the distribution function of $(_describe(p)) is NaN, so it has " *
+                "no number of lags; check its parameters"
+        )
+    )
+    total > 0 || return 1
+    reached(l) = F(l * width) >= (1 - cutoff) * total
+    upper = Float64(_peak_value(maximum(p)))
+    n = isfinite(upper) ? ceil(Int, _near_whole(upper / width)) :
+        _quantile_lag(reached, p)
+    # Compared as floats: an unset or a large cap is no integer.
+    cap = floor(_near_whole(Float64(max_delay / width)))
+    cap >= n && return n + 1
+    reached(cap) || throw(
+        ArgumentError(
+            "max_delay = $(max_delay) leaves out " *
+                "$(round(1 - F(cap * width) / total; sigdigits = 3)) of " *
+                "$(_describe(p)), more than cutoff = $(cutoff); it needs " *
+                "max_delay >= $(_quantile_lag(reached, p) * width), or a " *
+                "delay truncated there"
+        )
+    )
+    return Int(cap) + 1
+end
+# A number of lags within rounding of a whole one, such as 0.3 / 0.1.
+_near_whole(x) = isapprox(x, round(x)) ? round(x) : x
+
+# The first lag that has reached the quantile: doubled until one has, then
+# halved between the last that had not and it.
+function _quantile_lag(reached, d)
+    reached(0) && return 0
+    lo, hi = 0, 1
+    while !reached(hi)
+        hi > 2^40 && throw(
+            ArgumentError(
+                "$(_describe(d)) does not reach its cutoff quantile in a " *
+                    "finite number of lags; give a truncated delay"
+            )
+        )
+        lo, hi = hi, 2 * hi
+    end
+    while hi - lo > 1
+        mid = (lo + hi) ÷ 2
+        reached(mid) ? (hi = mid) : (lo = mid)
+    end
+    return hi
 end
 
 end # module ComposableRecurrencesDistributionsExt
