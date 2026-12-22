@@ -27,9 +27,9 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
 ADFixtures = {path = "../ADFixtures"}
-CensoredDistributions = {rev = "f0766b9667b1455fba8881392f16d8b873ac4105", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
+CensoredDistributions = {rev = "923109001841cf637e188d24df6b435622dea11d", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
 ComposableRecurrences = {path = "../.."}
-ConvolvedDistributions = {rev = "4c9d407dd5c95897d2c3a507f6cb86488a5116f4", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
+ConvolvedDistributions = {rev = "9a3e672faaf4b1bc2d2d76b2ed9508557767b9f4", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
 EpiAwareADTools = {rev = "674d90f08f16b30087e61aa593857871e905aa86", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 EpiAwarePackageTools = {rev = "859f4a2b5d48d140dfd375659d6f3a32dbb15daa", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 

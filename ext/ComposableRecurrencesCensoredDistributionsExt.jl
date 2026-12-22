@@ -6,6 +6,8 @@
 # primary event is uniform over one lag and the delay is read on lags of the
 # same width.
 # The censoring arithmetic stays in CensoredDistributions.
+# The masses are read from one CDF for each lag boundary, an approach from
+# primarycensored and from Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 #
 # A delay that is already censored is not censored again. A regular
 # `IntervalCensored` delay has its own masses, read at the lag midpoints when
@@ -24,8 +26,8 @@ using CensoredDistributions: CensoredDistributions, IntervalCensored,
 using Distributions: ContinuousUnivariateDistribution,
     Truncated,
     Uniform,
-    partype,
-    pdf
+    cdf,
+    partype
 
 function ComposableRecurrences._continuous_masses(
         d::ContinuousUnivariateDistribution, lags; width = 1
@@ -57,17 +59,20 @@ function ComposableRecurrences.delay_masses(
                 "width with `interval_censored(dist, $(width))`"
         )
     )
-    # Lag `l` is read at the middle of its interval, so rounding in
-    # `l * width` cannot move the read into the interval before.
+    # One CDF for each lag and one before lag 0, and each mass the difference
+    # of two adjacent values, so CensoredDistributions evaluates each CDF
+    # once. The censored CDF at `x` is the delay's CDF at the upper end of the
+    # interval holding `x`. It is read at the middle of an interval, so
+    # rounding in `l * width` cannot move the read into a neighbouring one,
+    # and before lag 0 it is zero.
     # The read keeps the interval's number type. CensoredDistributions'
     # censored CDFs return `Float64` whatever the precision of the delay, so a
     # single precision delay's masses are converted back; a number type with
     # derivatives is left as the CDF gives it.
     T = float(typeof(w))
-    return map(
-        l -> _keep_precision(T, pdf(d, (T(l) + T(1) / 2) * T(width))),
-        0:(lags - 1)
-    )
+    xs = map(l -> (T(l) - T(1) / 2) * T(width), 0:lags)
+    F = cdf(d, xs)
+    return map(i -> _keep_precision(T, F[i + 1] - F[i]), 1:lags)
 end
 _keep_precision(::Type{T}, x) where {T <: Union{Float16, Float32}} = T(x)
 _keep_precision(::Type, x) = x
