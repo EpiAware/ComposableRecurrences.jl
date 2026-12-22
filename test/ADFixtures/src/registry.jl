@@ -586,6 +586,16 @@ function _sparse_lags(w, θ)
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(W1 .* log.(y))
 end
+# No lags: an identity kernel of depth 0, so the add input runs through the
+# depletion of a pool whose population is a parameter.
+function _no_lags(w, θ)
+    loga, logN = _unpack(θ, (T,), (1,))
+    kernel = ComposableRecurrences.Lags(Int[], Float64[])
+    pool = ComposableRecurrences.Depletion(exp(only(logN)))
+    r = Recurrence(kernel; modifiers = (pool,))
+    y = w(r)(1.0; add = exp.(loga))
+    return sum(W1 .* log.(y))
+end
 function _sparse_lags_strata(w, θ)
     G, logh, R = _unpack(θ, (S, 2), (S, L), (S, T))
     kernel = ComposableRecurrences.Lags([2, L], PerStratum(G))
@@ -2178,6 +2188,11 @@ const _SCENARIOS = [
         () -> _flat([0.9, 1.0, 1.1], repeat(G0', S), zeros(S, L), 1 .+ LOGR),
     ),
     (
+        "Recurrence with no lags, an add input and a depletion (Lags)",
+        _no_lags,
+        () -> _flat(zeros(T), [log(50.0)]),
+    ),
+    (
         "Recurrence kernel on a few lags (Lags)", _sparse_lags,
         () -> _flat([0.6, 0.3], zeros(L), LOGR[1, :]),
     ),
@@ -3076,6 +3091,10 @@ const _PROBES = Dict{Symbol, Function}(
     :chained_delays => () -> _accepts(
         () -> Convolution(([1.0], [1.0]); lags = 1)
     ),
+    # A `Lags` kernel with no lags.
+    :empty_lags => () -> _accepts(
+        () -> ComposableRecurrences.Lags(Int[], Float64[])
+    ),
     # Local derivatives whose dual numbers compare by value.
     :local_ties => function ()
         isdefined(ComposableRecurrences, :_LocalTag) && return true
@@ -3160,6 +3179,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),
+    "Recurrence with no lags, an add input and a depletion (Lags)" =>
+        (:Lags, :empty_lags),
     "Recurrence per-stratum kernel on a few lags with a coupling (Lags)" =>
         (:Lags,),
     "Recurrence with a value for each stratum as its history" =>
