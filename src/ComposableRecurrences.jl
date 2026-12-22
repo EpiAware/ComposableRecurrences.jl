@@ -232,6 +232,7 @@ include("kernels/lags.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")
+include("kernels/same_day.jl")
 
 # One-line summaries of the public types for the REPL and the docs.
 include("interface/show.jl")

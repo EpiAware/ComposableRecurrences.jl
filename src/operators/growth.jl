@@ -22,6 +22,7 @@ step of `r` at time `at` continues under `gain`,
 ```
 
 in the notation of [`Recurrence`](@ref).
+A weight on lag 0 (`same_day`) joins the sum over lags.
 For a single series this is the Euler–Lotka equation
 ``\gamma \sum_l k_l e^{-\rho l} = 1`` and `profile` is `true`.
 With the coupling `I` and a kernel that does not mix strata, `rate` has one
