@@ -7,6 +7,9 @@
     pop = [6.0e4, 2.5e4, 1.0e4]
     K = [0.9 0.05 0.05; 0.1 0.8 0.1; 0.0 0.1 0.9]
 
+    imports = CR.Flow(0 => :B, 2.0; form = CR.Truncate())
+    @test plain(CR.Depletion(imports, CR.Truncate(); pools = (:B,))) ==
+        "Depletion(pools (:B,), flows (0 => B), draw Truncate())"
     @test plain(Recurrence(ones(6))) == "Recurrence(6 lags)"
     @test plain(Recurrence([1.0])) == "Recurrence(1 lag)"
     @test plain(Recurrence([1.0]; same_day = 0.2)) ==
