@@ -50,6 +50,10 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence gain and add as parameters over a transpose | works (5.6 s / 16.9 µs) | works (1.5 s / 10.9 µs) |
 | Recurrence grouped totals with imports and a spill (Allocate) | works (11.9 s / 60.4 µs) | works (3.3 s / 287.4 µs) |
 | Recurrence grouped totals with empty groups (Allocate) | works (1.2 s / 11.0 µs) | works (2.0 s / 13.8 µs) |
+| Recurrence with a weight on lag 0 | works (1.1 s / 4.6 µs) | works (1.2 s / 6.2 µs) |
+| Recurrence with a weight on lag 0 and constant imports | works (32.5 s / 7.1 µs) | works (2.4 s / 9.2 µs) |
+| Recurrence with a weight on lag 0 for each stratum and constant imports | works (6.2 s / 7.7 µs) | works (1.3 s / 26.8 µs) |
+| Recurrence with a weight on lag 0 by stratum and time | works (5.9 s / 24.5 µs) | works (1.8 s / 47.9 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
 | Recurrence Redistribute of a time-varying movement | works (5.7 s / 47.2 µs) | works (2.6 s / 164.8 µs) |
 | Recurrence Redistribute with a leak | works (3.5 s / 48.4 µs) | works (2.7 s / 100.1 µs) |
@@ -578,6 +582,14 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate of strata that mix with a kernel each at a very small reproduction number | reverse | cpu | 12 | works | 7.4e-16 | 183.3 | 894.1 | 402.3 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 103.8 | 490.3 | 275.5 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 6.4e-16 | 119.1 | 721.9 | 2494.5 |  |  |
+| registry | Recurrence with a weight on lag 0 and constant imports | forward | cpu | 12 | works | 1.2e-16 | 32.5 | 7.1 | 0.3 |  |  |
+| registry | Recurrence with a weight on lag 0 and constant imports | reverse | cpu | 12 | works | 5.4e-16 | 2.4 | 9.2 | 5.6 |  |  |
+| registry | Recurrence with a weight on lag 0 for each stratum and constant imports | forward | cpu | 12 | works | 0.0e+00 | 6.2 | 7.7 | 1.4 |  |  |
+| registry | Recurrence with a weight on lag 0 for each stratum and constant imports | reverse | cpu | 12 | works | 3.8e-16 | 1.3 | 26.8 | 28.4 |  |  |
+| registry | Recurrence with a weight on lag 0 | forward | cpu | 12 | works | 2.6e-16 | 1.1 | 4.6 | 0.6 |  |  |
+| registry | Recurrence with a weight on lag 0 | reverse | cpu | 12 | works | 4.3e-15 | 1.2 | 6.2 | 7.9 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | forward | cpu | 12 | works | 3.8e-16 | 5.9 | 24.5 | 1.7 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | reverse | cpu | 12 | works | 5.7e-16 | 1.8 | 47.9 | 48.4 |  |  |
 | cases | pressure_single | forward | cpu | 20 | works | 1.6e-16 | 19.8 | 4.8 | 0.5 |  |  |
 | cases | pressure_single | reverse | cpu | 20 | works | 2.7e-16 | 4.4 | 6.4 | 6.5 |  |  |
 | cases | pressure_single | forward | cpu | 400 | works | 1.5e-16 | 19.5 | 7.0 | 4.0 |  |  |

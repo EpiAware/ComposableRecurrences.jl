@@ -56,3 +56,41 @@ end
         @test ReverseDiff.gradient!(tape, x) ≈ ∇
     end
 end
+
+@testitem "ReverseDiff tape: a weight on lag 0 is solved for again on each replay" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: growth, growth_gain
+    using LinearAlgebra: Diagonal
+    g, h, H = fill(0.1, 7), ones(7), ones(2, 7)
+    day(w) = Recurrence(g; same_day = w)
+    fs = (
+        θ -> sum(day(θ[2])(θ[1]; history = h, stop = 3)),
+        θ -> sum(day(0.6)(θ[1]; history = h, stop = 3)),
+        θ -> sum(day(θ[2])(2.0; history = h, stop = 3)),
+        θ -> sum(day(θ[2])(θ[1]; history = h, stop = 3, add = 0.5 * θ[1])),
+        θ -> sum(day(θ[2])([θ[1], 1.2, θ[1]]; history = h)),
+        θ -> sum(
+            day(PerStratum([θ[2], 0.1]))(θ[1]; history = H, stop = 3)
+        ),
+        θ -> sum(
+            Recurrence(g; same_day = θ[2], coupling = Diagonal([θ[1], 0.5]))(
+                1.2; history = H, stop = 3
+            )
+        ),
+        θ -> growth(day(θ[2]), θ[1]).rate,
+        θ -> sum(growth(day(θ[2]), PerStratum([θ[1], 1.1])).rate),
+        θ -> growth_gain(day(θ[2]), 0.1 * θ[1]),
+    )
+    # On the first and last points the chains end, on the others they do not.
+    points = ([1.1, 0.2], [2.0, 0.6], [2.2, 0.7], [0.9, 0.3])
+    for f in fs, recorded in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        for x in points
+            out = ReverseDiff.DiffResults.GradientResult(x)
+            ReverseDiff.gradient!(out, tape, x)
+            y, ∇ = f(x), ForwardDiff.gradient(f, x)
+            @test ReverseDiff.DiffResults.value(out) ≈ y nans = true
+            @test ReverseDiff.DiffResults.gradient(out) ≈ ∇ nans = true
+        end
+    end
+end

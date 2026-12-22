@@ -43,6 +43,22 @@ function ComposableRecurrences._recompute_leaf(
     return true
 end
 
+@inline function ComposableRecurrences._replayed(
+        f::F, x::TrackedReal, y::Real
+    ) where {F}
+    return ReverseDiff.ForwardOptimize(f)(x, y)
+end
+@inline function ComposableRecurrences._replayed(
+        f::F, x::Real, y::TrackedReal
+    ) where {F}
+    return ReverseDiff.ForwardOptimize(f)(x, y)
+end
+@inline function ComposableRecurrences._replayed(
+        f::F, x::TrackedReal, y::TrackedReal
+    ) where {F}
+    return ReverseDiff.ForwardOptimize(f)(x, y)
+end
+
 # The scale of the growth sums is read from values with no derivative, and
 # a tracked number's value is read in its place.
 function ComposableRecurrences._no_scale(ρ::TrackedReal)
