@@ -725,7 +725,6 @@ function _steps_back!(
     v̄ = _zeros(H, Tp, S)
     p̄ = _zeros(H, Tp, S)
     q̄ = _zeros(H, Tp, S)
-    pbufs = _pressure_buffers(_own(acc.C̄), coupling, Tp)
     cbufs = _coupling_steps(_own(acc.C̄), coupling, kernel, H, pr)
     for (ts, g, j) in Iterators.reverse(_kernel_runs(kernel, τ0, T))
         kb = _run_buffer(kbuf, kernel, j)
@@ -773,7 +772,6 @@ function _steps_back!(
                 τ,
                 D,
                 L,
-                pbufs,
                 cbufs
             )
             _flush!(ms)
@@ -790,9 +788,9 @@ end
 _coupling_steps(C̄, C, kernel, H, pr) = nothing
 _coupling_steps_done!(C̄, pr, ::Nothing) = nothing
 @inline function _coupling_kernels_back!(
-        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, pbufs, ::Nothing
+        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, ::Nothing
     )
-    _step_coupling_back!(accs, p̄, C, q̄, pr, t, τ, pbufs)
+    _step_coupling_back!(accs, p̄, C, q̄, pr, t, τ)
     _kernels_back!(accs, kb, g, p̄, H, H̄, t + D - L, τ, L)
     return nothing
 end
@@ -1025,7 +1023,7 @@ _finish_pass!(m̄, m, R, ::Nothing, τ0) = nothing
 
 # The coupling's pullback at step `t`: overwrite `p̄` with the cotangent of
 # the kernel convolutions and add the coupling's own cotangent into `C̄`.
-function _coupling_back!(p̄, C̄, C::_PointwiseCoupling, q̄, pr, t, τ, pbufs)
+function _coupling_back!(p̄, C̄, C::_PointwiseCoupling, q̄, pr, t, τ)
     _couplings_back!(eachindex(p̄), C̄, p̄, C, q̄, pr, t)
     return p̄
 end
@@ -1038,23 +1036,23 @@ end
 # The same within a reverse pass: a pointwise coupling runs per stratum in
 # the pass's blocks (`accs`), one kernel on device arrays.
 function _step_coupling_back!(
-        accs, p̄, C::_PointwiseCoupling, q̄, pr, t, τ, pbufs
+        accs, p̄, C::_PointwiseCoupling, q̄, pr, t, τ
     )
     n = length(p̄)
     blocks = _step_accs(accs)
     _reduce_blocks!(_step_couplings_back!, blocks, n, p̄, C, q̄, pr, t)
     return p̄
 end
-function _step_coupling_back!(accs, p̄, C, q̄, pr, t, τ, pbufs)
+function _step_coupling_back!(accs, p̄, C, q̄, pr, t, τ)
     C̄ = _own(first(accs).C̄)
-    return _coupling_back!(p̄, C̄, C, q̄, pr, t, τ, pbufs)
+    return _coupling_back!(p̄, C̄, C, q̄, pr, t, τ)
 end
 function _step_couplings_back!(ks, acc, p̄, C, q̄, pr, t)
     return _couplings_back!(ks, _own(acc.C̄), p̄, C, q̄, pr, t)
 end
-function _coupling_back!(p̄, C̄, C, q̄, pr, t, τ, pbufs)
+function _coupling_back!(p̄, C̄, C, q̄, pr, t, τ)
     fill!(p̄, zero(eltype(p̄)))
-    _pressure_back!(p̄, C̄, C, q̄, view(pr.P, :, t), τ, pbufs)
+    _pressure_back!(p̄, C̄, C, q̄, view(pr.P, :, t), τ)
     return p̄
 end
 

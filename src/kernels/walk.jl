@@ -336,12 +336,13 @@ end
 function _walk_cotangent(x::Survival, ::Type{T}) where {T}
     return (zero(T), _walk_cotangent(x.hazard, T))
 end
-# Increments carry the cotangent of the next lag's weight; a total is taken
-# back whole at the last lag walked, after which nothing is carried.
+# Increments carry the cotangent of the next lag's weight. A total carries
+# nothing: it is taken back whole at the first lag, the last walked, once the
+# cotangents of every lag are added.
 function _walk_cotangent(x::Increments, ::Type{T}) where {T}
     return (zero(T), _walk_cotangent(x.x, T))
 end
-_walk_cotangent(x::Normalised, ::Type) = (true,)
+_walk_cotangent(x::Normalised, ::Type) = ()
 
 @doc raw"""
 Walk back along cohort `τ`'s lags from `imax`, once the cotangents of its
@@ -416,8 +417,8 @@ _tail_mirrors(ā::Tuple) = Base.tail(ā)
     return (w̄, _walk_back(x̄x, x.x, sc.inner, a[2], k, i, τ, l))
 end
 @inline function _walk_back(x̄, x::Normalised, sc, a, k, i, τ, l)
-    first(a) && _walk_total_back!(x̄, x, sc, k, τ, l - i + 1)
-    return (false,)
+    i == 1 && _walk_total_back!(x̄, x, sc, k, τ, l)
+    return a
 end
 @doc raw"""
 Take the weight cotangents of `x` back through the map, then back along all of
