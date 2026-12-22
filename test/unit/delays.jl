@@ -748,3 +748,26 @@ end
     @test sum(m) <= 1
     @test m ≈ [cdf(pc, l + 1) - cdf(pc, l) for l in 0:(L - 1)] atol = 1.0e-12
 end
+
+@testitem "delay_masses: censored delays are differences of the CDF" begin
+    using ComposableRecurrences, CensoredDistributions, Distributions
+    CR = ComposableRecurrences
+    masses(d, lags, w) = [
+        cdf(d, (l + 0.5) * w) - (l == 0 ? 0.0 : cdf(d, (l - 0.5) * w))
+            for l in 0:(lags - 1)
+    ]
+    for dist in (Gamma(2.0, 1.5), LogNormal(1.2, 0.6), Weibull(1.5, 3.0))
+        d = double_interval_censored(dist, Uniform(0.0, 1.0); interval = 1.0)
+        @test CR.delay_masses(dist, 14) ≈ masses(d, 14, 1.0)
+        @test CR.delay_masses(d, 14) ≈ masses(d, 14, 1.0)
+    end
+    short = double_interval_censored(
+        Gamma(2.0, 1.5), Uniform(0.0, 1.0); upper = 15.0, interval = 1.0
+    )
+    @test CR.delay_masses(short, 20) ≈ masses(short, 20, 1.0)
+    @test sum(CR.delay_masses(short, 20)) ≈ 1
+    @test CR.delay_masses(short, 0) == Float64[]
+    single = CR.delay_masses(Gamma(2.0f0, 1.5f0), 10; width = 0.5f0)
+    @test eltype(single) == Float32
+    @test single ≈ CR.delay_masses(Gamma(2.0, 1.5), 10; width = 0.5)
+end

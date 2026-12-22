@@ -50,6 +50,9 @@ A delay on continuous time has masses only once a censoring choice turns it
 into one on whole steps, so a method for it belongs with that choice.
 A [package extension](@ref explanation-delays) adds one that double interval
 censors the delay.
+A censored delay's extension reads its CDF once for each lag and takes the
+masses as the differences, an approach from primarycensored and Jessica Cox's
+WrenOpt (JuliaBayes/Wren.jl).
 
 # Arguments
 - `k`: the delay, or a vector of masses.
