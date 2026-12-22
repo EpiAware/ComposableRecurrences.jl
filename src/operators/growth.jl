@@ -221,14 +221,12 @@ Return the number of strata, from the first of `xs`, the kernel and the
 coupling that has a row per stratum.
 """
 function _growth_strata(r::Recurrence, xs...)
-    return _first_rows(xs..., _strata_kernel(r.kernel), r.coupling)
-end
-# One argument at a time, not a loop over a tuple of mixed types, whose
-# reverse pass Mooncake cannot compile.
-_first_rows(x, rest...) = _or_first_rows(_rows_of(x), rest...)
-_or_first_rows(n::Int, rest...) = n
-_or_first_rows(::Nothing, rest...) = _first_rows(rest...)
-function _first_rows()
+    # A tuple, not a loop over mixed types, whose reverse pass a
+    # backend may fail to compile.
+    n = _first_known(
+        map(_rows_of, (xs..., _strata_kernel(r.kernel), r.coupling))
+    )
+    n === nothing || return n
     throw(
         ArgumentError(
             "growth cannot tell the number of strata from the gain, kernel " *
@@ -267,12 +265,8 @@ function _array_of(R::_Routes)
     return nothing
 end
 function _growth_exemplar(r::Recurrence, xs...)
-    return _first_array(xs..., r.kernel, r.coupling)
+    return _first_known(map(_array_of, (xs..., r.kernel, r.coupling)))
 end
-_first_array(x, rest...) = _or_first_array(_array_of(x), rest...)
-_or_first_array(a::AbstractArray, rest...) = a
-_or_first_array(::Nothing, rest...) = _first_array(rest...)
-_first_array() = nothing
 function _growth_zeros(::Type{T}, like, dims...) where {T}
     return like === nothing ? _zeros(Float64[], T, dims...) : _zeros(
             like, T, dims...

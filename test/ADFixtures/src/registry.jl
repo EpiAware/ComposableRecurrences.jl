@@ -3005,7 +3005,8 @@ push!(
         () -> _flat([log(1.6)], repeat(log.(G0)', S), [0.1]),
     ),
     (
-        "Growth rate of strata with a factor each", OperatorFree(_growth_factors),
+        "Growth rate of strata with a factor each",
+        OperatorFree(_growth_factors),
         () -> _flat(
             [log(1.6), log(0.9), log(1.2)], log.(G0), repeat(log.(G0)', S),
             [0.2, 0.0, -0.3]
