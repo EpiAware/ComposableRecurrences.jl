@@ -219,6 +219,23 @@ end
             @test_throws "does not reach stratum" CR.growth(r, R; at = 2)
         end
     end
+    # A coupling that is an identity matrix is one of them, whatever rounding
+    # does to equal gains.
+    for K in ([1.0 0.0; 0.0 1.0], sparse([1.0 0.0; 0.0 1.0])), R in 0.2:0.1:5,
+            other in (R, 1.3R)
+
+        @test_throws "does not reach stratum" CR.growth(
+            Recurrence(fill(1 / 3, 3); coupling = K), PerStratum([R, other])
+        )
+    end
+    mixed = [0.8 0.2; 0.2 0.8]
+    @test_throws "takes a number" CR.growth_gain(
+        Recurrence(g; coupling = mixed), [0.1, 0.2]
+    )
+    # A gain that needs the sums scaled, with a sparse coupling.
+    huge = PerStratum([1.0e150, 1.0e150])
+    @test CR.growth(Recurrence(g; coupling = sparse(mixed)), huge).rate ≈
+        CR.growth(Recurrence(g; coupling = mixed), huge).rate
     # Strata may reach each other through others alone.
     @test isfinite(CR.growth(Recurrence(g; coupling = ring), R).rate)
     # A stratum with no transmission of its own is still reached.

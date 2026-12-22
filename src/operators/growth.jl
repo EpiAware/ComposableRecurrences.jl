@@ -225,9 +225,9 @@ function _growth_strata(r::Recurrence, xs...)
 end
 # One argument at a time, not a loop over a tuple of mixed types, whose
 # reverse pass Mooncake cannot compile.
-_first_rows(x, rest...) = _first_rows(_rows_of(x), x, rest...)
-_first_rows(n::Int, x, rest...) = n
-_first_rows(::Nothing, x, rest...) = _first_rows(rest...)
+_first_rows(x, rest...) = _or_first_rows(_rows_of(x), rest...)
+_or_first_rows(n::Int, rest...) = n
+_or_first_rows(::Nothing, rest...) = _first_rows(rest...)
 function _first_rows()
     throw(
         ArgumentError(
@@ -269,9 +269,9 @@ end
 function _growth_exemplar(r::Recurrence, xs...)
     return _first_array(xs..., r.kernel, r.coupling)
 end
-_first_array(x, rest...) = _first_array(_array_of(x), x, rest...)
-_first_array(a::AbstractArray, x, rest...) = a
-_first_array(::Nothing, x, rest...) = _first_array(rest...)
+_first_array(x, rest...) = _or_first_array(_array_of(x), rest...)
+_or_first_array(a::AbstractArray, rest...) = a
+_or_first_array(::Nothing, rest...) = _first_array(rest...)
 _first_array() = nothing
 function _growth_zeros(::Type{T}, like, dims...) where {T}
     return like === nothing ? _zeros(Float64[], T, dims...) : _zeros(
@@ -1139,6 +1139,7 @@ Return the inverse of `J`, or NaN entries when `J` is not finite, where a
 factorisation would throw.
 """
 _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
+_inverse(J::SparseMatrixCSC) = _inverse(Matrix(J))
 
 # One Newton step on `F` from the root, with the root and the inverse
 # Jacobian held fixed, so only `M(ρ) v` is in the callers' number types.
@@ -1151,6 +1152,16 @@ function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     return (; rate = ρ - Δ[S + 1], profile = v .- view(Δ, 1:S))
 end
 
+function _growth_gain(
+        ::Val{true}, stratified, lin, rate::AbstractVector, at
+    )
+    throw(
+        ArgumentError(
+            "strata that mix grow at one rate, so growth_gain takes a " *
+                "number; got $(length(rate)) rates"
+        )
+    )
+end
 function _growth_gain(::Val{true}, stratified, lin, rate, at)
     ρ = float(rate) * one(_growth_float(lin))
     S = _growth_strata(lin)
