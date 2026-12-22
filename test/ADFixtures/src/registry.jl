@@ -622,11 +622,13 @@ function _sparse_lags_time(w, θ)
     return sum(WS .* log.(w(r)(exp.(logR); history = exp.(logh))))
 end
 function _sparse_lags_primary(w, θ)
-    G, logR = _unpack(θ, (S, 2, T), (S, T))
+    G, logh, logR = _unpack(θ, (S, 2, T), (S, L), (S, T))
     G = TimeVarying(PerStratum(G), ComposableRecurrences.Primary())
-    kernel = ComposableRecurrences.Lags([1, 3], G)
-    y = w(Recurrence(kernel))(exp.(logR); stop = T)
-    return sum(WS .* log.(1 .+ y))
+    kernel = ComposableRecurrences.Lags([1, L], G)
+    y = w(Recurrence(kernel))(
+        exp.(logR); history = exp.(logh), start = L + 1
+    )
+    return sum(WS[:, (L + 1):end] .* log.(y))
 end
 function _sparse_lags_pairwise(w, θ)
     P, logh, R = _unpack(θ, (S, S, 2, T), (S, L), (S, T))
@@ -2260,7 +2262,7 @@ const _SCENARIOS = [
     (
         "Recurrence Primary kernel on a few lags per stratum (Lags)",
         _sparse_lags_primary,
-        () -> _flat(fill(0.3, S, 2, T), LOGR),
+        () -> _flat(fill(0.3, S, 2, T), zeros(S, L), LOGR),
     ),
     (
         "Recurrence time-varying pairwise kernel on a few lags (Lags)",
