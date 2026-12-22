@@ -1165,7 +1165,8 @@ end
     x = [1.0, 2.0, 1.5, 3.0, 2.5, 2.0]
     total(q) = Normalised(Derived(*, q, TimeVarying(h)))
     for outer in (
-            Increments, Survival, x -> 1 - Survival(x), x -> Normalised(Increments(x)),
+            Increments, Survival, x -> 1 - Survival(x),
+            x -> Normalised(Increments(x)),
         )
         k = TimeVarying(outer(total(q)), Primary())
         op = Convolution(k)
