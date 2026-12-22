@@ -68,7 +68,9 @@ end
     # feed the next mean: `λ_t = ω + α y_{t-1} + β λ_{t-1}`, `y_t = λ_t u_t`.
     G, T = 3, 6
     u = [0.5 + 0.1 * g * t for g in 1:G, t in 1:T]
-    draw = Transform(((λ, _), u) -> (λ, λ * u), TimeVarying(PerStratum(u)); group = 2)
+    draw = Transform(
+        ((λ, _), u) -> (λ, λ * u), TimeVarying(PerStratum(u)); group = 2
+    )
     function model((ω, α, β), u = u)
         kernel = zeros(typeof(α * β), 2G, 2G, 1)
         for g in 1:G
@@ -100,7 +102,9 @@ end
     one_by_one = Transform(v -> 2v; group = 1)
     @test one_by_one === Transform(one_by_one.f)
     swap = Transform(v -> reverse(v); group = 2)
-    y = Recurrence([1.0]; modifiers = (swap,))(; history = [1.0; 2.0; 3.0; 4.0;;], stop = 1)
+    y = Recurrence([1.0]; modifiers = (swap,))(;
+        history = [1.0; 2.0; 3.0; 4.0;;], stop = 1
+    )
     @test vec(y) == [3.0, 4.0, 1.0, 2.0]
     @test sprint(show, MIME("text/plain"), swap) |> contains("group = 2")
 end
@@ -108,9 +112,13 @@ end
 @testitem "Transform: a group is checked" begin
     using ComposableRecurrences
     using ComposableRecurrences: Transform
-    run(m, S) = Recurrence([1.0]; modifiers = (m,))(; history = ones(S, 1), stop = 2)
+    run(m, S) = Recurrence([1.0]; modifiers = (m,))(;
+        history = ones(S, 1), stop = 2
+    )
     @test_throws "positive number of strata" Transform(identity; group = 0)
-    @test_throws "returns a tuple of 2 values" run(Transform(first; group = 2), 4)
+    @test_throws "returns a tuple of 2 values" run(
+        Transform(first; group = 2), 4
+    )
     @test_throws DimensionMismatch run(Transform(identity; group = 2), 3)
     @test_throws ArgumentError Transform(clamp; group = 2)
 end

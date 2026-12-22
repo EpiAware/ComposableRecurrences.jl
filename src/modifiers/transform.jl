@@ -23,7 +23,8 @@ With `group = n` the map reads and returns the values of ``n`` strata at once,
 as a tuple,
 
 ```math
-(v'_{1,g}, \dots, v'_{n,g}) = f\big((v_{1,g}, \dots, v_{n,g}), \theta_{t,g}\big),
+(v'_{1,g}, \dots, v'_{n,g}) =
+    f\big((v_{1,g}, \dots, v_{n,g}), \theta_{t,g}\big),
 ```
 
 so that one can be set from another at the same step, such as an observation
@@ -209,7 +210,8 @@ _wants_output(m::_PointTransform) = _has_local(m.f, _probe(m.θ))
 _wants_output(::Transform{typeof(clamp), <:Any, 1}) = false
 # Given the step's output, the local rule is not asked to recompute it.
 Base.@propagate_inbounds function _pure_pullback(
-        grads::NamedTuple{(:piece, :v, :s, :out)}, m::_PointTransform, v, s, t, k
+        grads::NamedTuple{(:piece, :v, :s, :out)}, m::_PointTransform,
+        v, s, t, k
     )
     θ = _theta(m, k, t)
     ∂v, ∂θ = _rule_derivative(m.f, grads.out, _map_args(v, θ.θ), θ.θ)
