@@ -59,6 +59,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence sparse coupling | works (34.8 s / 8.9 µs) | works (2.8 s / 12.5 µs) |
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence with no lags, an add input and a depletion (Lags) | works (31.0 s / 7.5 µs) | works (3.7 s / 11.4 µs) |
+| Convolution on a few lags (Lags) | works (42.2 s / 7.8 µs) | works (3.2 s / 61.4 µs) |
 | Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
@@ -148,6 +149,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence at chosen times | works (9.4 s / 9.2 µs) | works (1.3 s / 7.5 µs) |
 | Window sums of a constant series times a parameter | works (22.7 s / 7.7 µs) | works (3.0 s / 3.6 µs) |
 | Incidence variance from an offspring variance | works (30.0 s / 14.7 µs) | works (2.9 s / 10.7 µs) |
+| Growth rate from a kernel built an entry at a time | works (76.7 s / 19.4 µs) | works (6.3 s / 12.4 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate of one stratum | works (52.7 s / 8.5 µs) | works (4.1 s / 12.3 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
@@ -439,6 +441,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Window sums of a constant series times a parameter | reverse | cpu | 12 | works | 0.0e+00 | 3.0 | 3.6 | 1.4 |  |  |
 | registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 6.9 | 10.2 | 0.4 |  |  |
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 2.0 | 10.0 | 4.7 |  |  |
+| registry | Growth rate from a kernel built an entry at a time | forward | cpu | 12 | works | 9.6e-16 | 76.7 | 19.4 | 0.3 |  |  |
+| registry | Growth rate from a kernel built an entry at a time | reverse | cpu | 12 | works | 5.1e-16 | 6.3 | 12.4 | 2.8 |  |  |
 | registry | Growth rate of one stratum | forward | cpu | 12 | works | 1.2e-15 | 52.7 | 8.5 | 0.5 |  |  |
 | registry | Growth rate of one stratum | reverse | cpu | 12 | works | 7.9e-16 | 4.1 | 12.3 | 3.1 |  |  |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 41.1 | 211.2 | 12.5 |  |  |
@@ -553,6 +557,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | rec_sparse | reverse | cpu | 400 | works | 1.0e-15 | 1.5 | 350.8 | 10959.0 |  |  |
 | registry | Recurrence kernel on a few lags (Lags) | forward | cpu | 12 | works | 0.0e+00 | 30.1 | 8.2 | 0.4 |  |  |
 | registry | Recurrence kernel on a few lags (Lags) | reverse | cpu | 12 | works | 8.1e-16 | 3.0 | 9.4 | 4.8 |  |  |
+| registry | Convolution on a few lags (Lags) | forward | cpu | 12 | works | 3.3e-16 | 42.2 | 7.8 | 1.9 |  |  |
+| registry | Convolution on a few lags (Lags) | reverse | cpu | 12 | works | 4.4e-15 | 3.2 | 61.4 | 52.8 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | forward | cpu | 12 | works | 2.1e-16 | 31.0 | 7.5 | 0.5 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | reverse | cpu | 12 | works | 5.5e-15 | 3.7 | 11.4 | 4.4 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 12.5 | 9.4 | 0.9 |  |  |

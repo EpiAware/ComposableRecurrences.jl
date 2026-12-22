@@ -352,6 +352,10 @@ end
 function _check_nonnegative(name, x)
     return _check_values(name, x, v -> _primal_value(v) >= 0, "non-negative")
 end
+function _check_population(N)
+    ok = v -> 0 <= _primal_value(v) < Inf
+    return _check_values(:N, N, ok, "finite and non-negative")
+end
 _check_values(name, x, ok, what) = nothing
 # NaN passes, so a sampler's proposal gives a NaN output, not an error.
 _meets(ok, v) = ok(v) || isnan(_primal_value(v))
