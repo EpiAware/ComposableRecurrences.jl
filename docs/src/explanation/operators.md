@@ -131,7 +131,7 @@ y_t = \gamma_t \sum_{l=1}^{L} k_l \, y_{t-l} = \gamma_t \sum_{l=0}^{L} \tilde k_
 ```
 
 where ``y_t`` is the output at time ``t``, ``k_l`` the kernel weight on lag ``l``, and ``\tilde k`` the convolution kernel `vcat(0, k)`.
-A recurrence's first kernel weight is on the previous value, and [`same_day`](@ref explanation-same-step) gives the one on its own step.
+Without [`same_day`](@ref explanation-same-step), a recurrence's value cannot depend on itself in the same step, so its first weight is on the previous value.
 A convolution can weight the input at the current time, as a reporting delay of zero does.
 Both are written as the quantity is usually written, so a generation interval or a delay goes in unchanged.
 
