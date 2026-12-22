@@ -7,7 +7,7 @@
 module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
-    _Current, _check_form, _checked_call, _count_pullback,
+    _Current, _check_form, _checked_call, _count_lags, _count_pullback,
     _growth_root, _log_scale, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
@@ -213,6 +213,8 @@ EnzymeRules.inactive(::typeof(_growth_root), args...) = nothing
 # Nor is the log scale of its sums: they are the same at any scale, so a
 # derivative through the scale only cancels, at sizes that overflow.
 EnzymeRules.inactive(::typeof(_log_scale), args...) = nothing
+# Nor is the number of lags of a delay, an integer.
+EnzymeRules.inactive(::typeof(_count_lags), args...) = nothing
 # Nor is its check that only the kernel takes `Primary()` indexing.
 EnzymeRules.inactive(::typeof(_check_secondary), args...) = nothing
 # Nor is the `Depletion` constructor's check that its form has a step.

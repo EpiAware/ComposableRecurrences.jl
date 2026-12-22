@@ -81,6 +81,7 @@ pages = [
             "Adapt + KernelAbstractions + Reactant" => "extensions/reactant-kernel-abstractions.md",
             "CensoredDistributions + Distributions" => "extensions/censored-distributions.md",
             "Distributions" => "extensions/distributions.md",
+            "Distributions + EpiAwareADTools" => "extensions/epi-aware-adtools.md",
             "Enzyme" => "extensions/enzyme.md",
             "FFTW" => "extensions/fftw.md",
             "FillArrays" => "extensions/fill-arrays.md",
