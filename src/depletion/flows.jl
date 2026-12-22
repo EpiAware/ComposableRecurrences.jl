@@ -1168,13 +1168,10 @@ end
 
 # == Checks against the groups ==
 
-# Each flow's parameter against the groups, unrolled over the tuple so each
-# flow's check is compiled for its type.
-_check_flow_groups(::Tuple{}, G) = nothing
+# Each flow's parameter against the groups.
 function _check_flow_groups(fs::Tuple, G)
-    f = first(fs)
-    _check_param_strata(_Named(:demand, f), f.demand, G)
-    return _check_flow_groups(Base.tail(fs), G)
+    check(f) = _check_param_strata(_Named(:demand, f), f.demand, G)
+    return _tuple_foreach(check, fs)
 end
 
 # Printed only on error, so a passing check builds no string.

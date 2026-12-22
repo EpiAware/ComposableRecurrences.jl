@@ -5,21 +5,16 @@
 
 # == The call ==
 
-# A tuple of series, one per stratum, returns a tuple of outputs.
+# A tuple of series, one per stratum, returns a tuple of outputs. Under
+# `NoAdjoint` the backend differentiates the copies too.
 function _invoke(
         c::Convolution, route, x::Tuple{AbstractVector, Vararg{AbstractVector}};
         gain = true, add = nothing, history = nothing, start = 1, stop = nothing
     )
-    X = _row_route(route, _StackRows())(x)
+    X = _reroute(route, _StackRows())(x)
     Y = adjoint_call(route, X, gain, add, history, start, stop)
-    return _row_route(route, _SplitRows{length(x)}())(Y)
+    return _reroute(route, _SplitRows{length(x)}())(Y)
 end
-# Under `NoAdjoint` the backend differentiates the copies too.
-@doc raw"""
-Return `op`, wrapped in `NoAdjoint` when `route` is one.
-"""
-_row_route(route, op) = op
-_row_route(::NoAdjoint, op) = NoAdjoint(op)
 
 # == Stacking ==
 

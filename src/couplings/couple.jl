@@ -188,36 +188,13 @@ _by_stratum(::Real) = false
 _by_stratum(::TimeVarying{<:Any, <:AbstractVector}) = false
 _by_stratum(x::Derived) = any(_by_stratum, x.args)
 
-# Add the cotangents `θ̄` of the parameters read at `t` into the mirror `C̄`
-# of `C`: a number at the first stratum, and a vector stratum by stratum.
-@generated function _add_coupling_theta!(C̄, C, θ̄::NamedTuple{K}, t) where {K}
-    adds = map(filter(n -> hasfield(C, n), K)) do n
-        q = QuoteNode(n)
-        :(_add_at!(cotangent(C̄, $q), getfield(C, $q), getfield(θ̄, $q), t))
-    end
-    return :($(adds...); nothing)
-end
-_add_at!(x̄, x, g, t) = nothing
-_add_at!(x̄, x, g::Bool, t) = nothing
-_add_at!(x̄, x, g::Real, t) = _add_read!(x̄, x, g, 1, t)
-function _add_at!(x̄, x, g::AbstractVector{<:Real}, t)
-    for k in eachindex(g)
-        _add_read!(x̄, x, g[k], k, t)
+# A parameter read at every stratum has a cotangent for each (see
+# `_add_theta!`).
+function _add_leaf!(x̄, x, g::AbstractVector{<:Real}, k, t)
+    for j in eachindex(g)
+        _add_read!(x̄, x, g[j], j, t)
     end
     return nothing
-end
-function _add_at!(
-        x̄, x::Union{Tuple, NamedTuple}, g::Union{Tuple, NamedTuple}, t
-    )
-    ā = _arg_mirrors(x̄, x)
-    ā === nothing && return nothing
-    _add_each_at!(_by_position(ā), values(x), values(g), t)
-    return nothing
-end
-_add_each_at!(ā, ::Tuple{}, ::Tuple{}, t) = nothing
-function _add_each_at!(ā, xs::Tuple, gs::Tuple, t)
-    _add_at!(_head(ā), first(xs), first(gs), t)
-    return _add_each_at!(_tail(ā), Base.tail(xs), Base.tail(gs), t)
 end
 
 # == The pullback ==
@@ -231,7 +208,7 @@ function _coupling_back!(grads, C, p, t)
     θ = _coupling_theta(C, t, length(p))
     p̄, θ̄ = _couple_back(C, θ, p, t, grads.q)
     _add_into!(grads.p, p̄)
-    _add_coupling_theta!(grads.piece, C, θ̄, t)
+    _add_theta!(grads.piece, C, θ̄, 1, t)
     return nothing
 end
 function _couple_back(C, θ, p, t, q̄)

@@ -6,7 +6,7 @@ using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     Pairwise, Parallel, PerStratum,
     Recent, Recurrence, Redistribute, State, TimeVarying, Transform,
     _AllocateImports, _BoundRecent, _Columns, _Contributions, _DrawFrom,
-    _DrawInto, _Flat, _InKernel, _RowAt, _Movement, _OldestFirstPairwise,
+    _DrawInto, _InKernel, _RowAt, _Movement, _OldestFirstPairwise,
     _Piecewise, _Ragged, _RouteBuffers, _RouteKernels,
     _Routes, _SplitRows, _StackRows, _TransposedConvolution, Serial,
     _WindowSums, _WithState, _WithTrace, _kernel_args, _Owned, _ArrayStack,
@@ -54,7 +54,8 @@ const _Adapted = Union{
     _Routes, _RouteKernels, _RouteBuffers, _TransposedConvolution, Recent,
     Survival, _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather,
     Increments, Normalised, Batched, _WithState, _WithTrace, _WindowSums,
-    _StackRows, _SplitRows, Lags,
+    _StackRows, _SplitRows, Lags, _Ragged, _Piecewise, _Owned, _ArrayStack,
+    _ScalarStack, _ParamSlots,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(
@@ -82,25 +83,8 @@ end
 _launch_row(::Nothing) = nothing
 _launch_row(row::Base.RefValue{Int}) = _RowAt(row[])
 
-# The wrappers a reverse pass hands its kernels: mirrors each stratum
-# writes at its own slots, and the stacked copies of shared ones.
-Adapt.adapt_structure(to, x::_Owned) = _Owned(adapt(to, x.x))
-Adapt.adapt_structure(to, x::_ArrayStack) = _ArrayStack(adapt(to, x.a))
-Adapt.adapt_structure(to, x::_ScalarStack) = _ScalarStack(adapt(to, x.v))
-function Adapt.adapt_structure(to, s::_ParamSlots)
-    return _ParamSlots(adapt(to, s.slots), adapt(to, s.x))
-end
-
-# A ragged kernel moves its offsets with its values, rebuilt without the
-# host check, as a kernel launch adapts it.
-function Adapt.adapt_structure(to, g::_Ragged)
-    return _Ragged(_Flat(), adapt(to, g.values), adapt(to, g.offsets))
-end
 # Columns held as given are stacked first: a device loop reads one array.
 Adapt.adapt_structure(to, g::_Columns) = adapt(to, _Ragged(g.columns))
-function Adapt.adapt_structure(to, p::_Piecewise)
-    return _Piecewise(_Flat(), adapt(to, p.x), adapt(to, p.starts))
-end
 
 # `Allocate` keeps its groups, host index arrays that each step copies where
 # it needs them, and adapts its totals and imports.

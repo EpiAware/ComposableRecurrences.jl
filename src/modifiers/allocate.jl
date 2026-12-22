@@ -522,7 +522,7 @@ function _imports_pullback!(groups_back!::F, grads, m, v, s, t) where {F}
     pass = _field(grads, :pass)
     groups_back!(T̄, φ̄, m, v̄, h̄, u, h, t, eps(eltype(v)))
     r̄, P̄ = cotangent(īm, :spill), cotangent(īm, :pattern)
-    _spill_back!(spill, r̄, v̄, s̄, v, t, _field(pass, :vc), pass)
+    _spill_back!(spill, r̄, v̄, s̄, v, t, _field(pass, :vc))
     _pattern_back!(pattern, P̄, h̄, v̄, v, t, _field(pass, :hb))
     fill!(h̄, zero(eltype(h̄)))
     return nothing
@@ -695,10 +695,10 @@ function _finish_pass!(
     return nothing
 end
 
-_spill_back!(::Nothing, r̄, v̄, s̄, v, t, vc, pass) = nothing
+_spill_back!(::Nothing, r̄, v̄, s̄, v, t, vc) = nothing
 # The spilled values' state cotangent joins theirs, then they go back
 # through the spill's product: `v̄ = Mᵀ ū` and `M̄ += ū vᵀ`.
-function _spill_back!(r::Redistribute, r̄, v̄, s̄, v, t, ::Nothing, pass)
+function _spill_back!(r::Redistribute, r̄, v̄, s̄, v, t, ::Nothing)
     ū = view(s̄, 1:length(v))
     ū .+= v̄
     fill!(v̄, zero(eltype(v̄)))
@@ -710,7 +710,7 @@ end
 # The same with `M̄` left to `_finish_pass!`: the step keeps `ū` in the
 # column `vc`.
 function _spill_back!(
-        r::Redistribute, r̄, v̄, s̄, v, t, vc::AbstractVector, pass
+        r::Redistribute, r̄, v̄, s̄, v, t, vc::AbstractVector
     )
     ū = view(s̄, 1:length(v))
     ū .+= v̄

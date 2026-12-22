@@ -197,7 +197,7 @@ end
 # cotangent.
 _windows(shared, ::Nothing, w, H) = nothing, nothing, nothing
 function _windows(shared, C, w, H)
-    return _window_cache(C, H), _row_slot(C), _window_cotangents(C, H)
+    return _window_cache(H), Ref(_STALE_ROW), _window_cotangents(H)
 end
 function _windows(shared, C::AbstractMatrix, w::_Ones, H)
     _, u, row, z = _find_windows(w.n, shared, H)
@@ -218,19 +218,15 @@ function _find_windows(n, sets, H)
     for set in sets
         first(set) == n && return set
     end
-    return n, _window_cache(true, H), _row_slot(true),
-        _window_cotangents(true, H)
+    return n, _window_cache(H), Ref(_STALE_ROW), _window_cotangents(H)
 end
-_window_cache(::Nothing, H) = nothing
-_window_cache(C, H) = _zeros(H, eltype(H), size(H, 2))
+_window_cache(H) = _zeros(H, eltype(H), size(H, 2))
 # A vector on the host; strata × strata on a device, where each stratum adds
 # into its own row and `_flush!` sums the rows.
-function _window_cotangents(C, H)
+function _window_cotangents(H)
     S = size(H, 2)
     return _on_gpu(H) ? _zeros(H, eltype(H), S, S) : _zeros(H, eltype(H), S)
 end
-_row_slot(::Nothing) = nothing
-_row_slot(C) = Ref(_STALE_ROW)
 # The row of windows not yet filled, or already flushed.
 const _STALE_ROW = 0
 # The weights' mirror is first seen when a read's cotangent arrives.
