@@ -146,8 +146,7 @@ word, as do the floats of an AD backend that carries
 its tangents or shadows beside the arrays rather than in them.
 Loops split every step count each multiply-add once whatever the type.
 
-The default `min_work` of 500 000 comes from whole-loss timings
-(`benchmark/threshold.jl`).
+The default `min_work` of 500 000 comes from timings of whole losses.
 Strata that mix split only with a pairwise kernel over a few hundred strata
 or a coupling over tens of thousands.
 Results are identical to [`Serial`](@ref) because each index writes only
@@ -394,7 +393,7 @@ Kernel launches on one device run in order, so a loop reads the writes of
 the loop before it; reading the result on the host waits for them.
 A loop whose `work` is below `min_work` runs in order on the calling task,
 as [`Serial`](@ref) does.
-Set it only for a backend whose arrays live in host memory, such as the
+Set `min_work` only for a backend with arrays in host memory, such as the
 KernelAbstractions CPU backend: on a GPU that loop would read the device
 arrays one entry at a time from the host.
 The default `0` launches every loop.

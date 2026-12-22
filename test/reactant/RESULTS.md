@@ -149,6 +149,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence at chosen times | works (9.4 s / 9.2 µs) | works (1.3 s / 7.5 µs) |
 | Window sums of a constant series times a parameter | works (22.7 s / 7.7 µs) | works (3.0 s / 3.6 µs) |
 | Incidence variance from an offspring variance | works (30.0 s / 14.7 µs) | works (2.9 s / 10.7 µs) |
+| Growth rate from a kernel built an entry at a time | works (76.7 s / 19.4 µs) | works (6.3 s / 12.4 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate of one stratum | works (52.7 s / 8.5 µs) | works (4.1 s / 12.3 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
@@ -440,6 +441,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Window sums of a constant series times a parameter | reverse | cpu | 12 | works | 0.0e+00 | 3.0 | 3.6 | 1.4 |  |  |
 | registry | Growth rate from a reproduction number | forward | cpu | 12 | works | 6.8e-16 | 6.9 | 10.2 | 0.4 |  |  |
 | registry | Growth rate from a reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 2.0 | 10.0 | 4.7 |  |  |
+| registry | Growth rate from a kernel built an entry at a time | forward | cpu | 12 | works | 9.6e-16 | 76.7 | 19.4 | 0.3 |  |  |
+| registry | Growth rate from a kernel built an entry at a time | reverse | cpu | 12 | works | 5.1e-16 | 6.3 | 12.4 | 2.8 |  |  |
 | registry | Growth rate of one stratum | forward | cpu | 12 | works | 1.2e-15 | 52.7 | 8.5 | 0.5 |  |  |
 | registry | Growth rate of one stratum | reverse | cpu | 12 | works | 7.9e-16 | 4.1 | 12.3 | 3.1 |  |  |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 41.1 | 211.2 | 12.5 |  |  |

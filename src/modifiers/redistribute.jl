@@ -161,9 +161,9 @@ _origin_at(E::Real, q) = E
 _origin_at(E::AbstractMatrix, q) = E[1, _origin_column(E, q)]
 _origin_column(E, q) = size(E, 2) == 1 ? 1 : q
 
-# Columns sum to one by construction. A struct, not an array, so the rules
-# read its cotangent field by field; its loops beat building the `S × S × T`
-# array on the primal and every AD backend (benchmark `materialised` arm).
+# The columns of a kernel movement sum to one. It is a struct so that the rules
+# read its cotangent field by field, and its loops are faster than building the
+# `S × S × T` array.
 struct _Movement{KT <: AbstractMatrix, ET}
     K::KT
     E::ET

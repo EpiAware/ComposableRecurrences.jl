@@ -2987,8 +2987,18 @@ function _growth_small_mixed_varying(θ)
     return out.rate^2 + sum(WG .* out.profile)
 end
 
+# A kernel built an entry at a time, whose array holds an AD backend's numbers.
+function _growth_entries(θ)
+    g = [0.3 * exp(θ[1]), 0.5 * exp(θ[2]), 0.2 * exp(θ[3])]
+    return ComposableRecurrences.growth(Recurrence(g), exp(θ[4])).rate
+end
+
 push!(
     _SCENARIOS,
+    (
+        "Growth rate from a kernel built an entry at a time",
+        OperatorFree(_growth_entries), () -> [0.1, 0.0, -0.1, 0.3],
+    ),
     (
         "Growth rate from a reproduction number",
         OperatorFree(_growth_rate),
@@ -3206,6 +3216,7 @@ const _PROBES = Dict{Symbol, Function}(
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
+    "Growth rate from a kernel built an entry at a time" => (:growth,),
     "Growth rate of one stratum" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
@@ -4240,7 +4251,7 @@ const REACTANT_BROKEN_FORWARD = Dict{String, Vector{String}}()
 # The scenarios whose traced call compiles and is right under Reactant while
 # its gradient does not compile, by cause. The capacity scenarios, a kernel
 # per stratum with a depletion, take the right gradient by running their
-# strata loops as kernels under Reactant's AD (#983).
+# strata loops as kernels under Reactant's AD.
 const REACTANT_BROKEN_REVERSE = Dict(
     # Reactant's optimisation passes turn the gradient's program into one
     # that does not verify: a product of arrays of two shapes.
@@ -4331,8 +4342,13 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 """
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
-    growth = "Growth rate from a reproduction number"
-    small = [
+    # Neither runs an operator's reverse pass: a growth rate from the sums over
+    # its kernel, and a constant series' transpose from sums of the kernel.
+    direct = [
+        "Growth rate from a reproduction number",
+        "Growth rate from a kernel built an entry at a time",
+        "Growth rate of one stratum",
+        "Convolution transpose of a constant series",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",
         "Growth rate of strata that mix with a kernel each at a very small " *
@@ -4345,7 +4361,7 @@ function backend_plain_scenarios()
     if PURE_STEP
         plain = Set(
             [
-                growth, small..., mixed, variance, coupling,
+                direct..., mixed, variance, coupling,
                 "Recurrence user coupling without a pullback",
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
@@ -4363,8 +4379,8 @@ function backend_plain_scenarios()
         )
     end
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling, growth, small..., mixed, variance]),
-        "Mooncake reverse" => Set([growth, small..., mixed, variance]),
+        "Enzyme reverse" => Set([coupling, direct..., mixed, variance]),
+        "Mooncake reverse" => Set([direct..., mixed, variance]),
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
     short = (
@@ -4374,10 +4390,10 @@ function backend_plain_scenarios()
     return Dict(
         "Enzyme reverse" =>
             Set(
-            [coupling, occupancy, short, growth, small..., mixed, variance]
+            [coupling, occupancy, short, direct..., mixed, variance]
         ),
         "Mooncake reverse" =>
-            Set([occupancy, growth, small..., mixed, variance]),
+            Set([occupancy, direct..., mixed, variance]),
     )
 end
 
