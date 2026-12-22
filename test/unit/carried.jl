@@ -122,3 +122,13 @@ end
     Yc, cc = CR._run_forward(r2, args...)
     @test pointer(Yc) != pointer(cc.H, 2 * 2 + 1)
 end
+
+@testitem "Carried: one stratum that reads a shared kernel" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    G = PerStratum([0.1 0.2; 0.5 0.3])
+    for modifiers in ((), (CR.Transform(clamp, 0.0, 30.0),))
+        r = Recurrence(CR.Gather(G, [2]); modifiers)
+        args = recargs(fill(1.1, 1, 6), nothing, ones(1, 2))
+        @test pullback_matches(r, args...)
+    end
+end

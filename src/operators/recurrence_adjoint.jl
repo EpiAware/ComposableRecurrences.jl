@@ -491,7 +491,11 @@ end
     end
 end
 _stratum_buffer(kb::AbstractMatrix, ::AbstractVector, k) = view(kb, :, k)
-_stratum_buffer(kb::AbstractMatrix, ::PerStratum, k) = view(kb, k, :)
+function _stratum_buffer(
+        kb::AbstractMatrix, ::Union{PerStratum, Gather{<:PerStratum}}, k
+    )
+    return view(kb, k, :)
+end
 _stratum_buffer(::Nothing, g, k) = nothing
 
 # `y` is the last modifier's output, the buffer's value; each other
