@@ -70,6 +70,8 @@ const UNREACHED = Set(
         "Growth rate from a reproduction number",
         "Growth rate from a kernel built an entry at a time",
         "Growth rate of one stratum",
+        "Growth rate of strata with a factor each",
+        "Growth rate of strata with a kernel each and one gain",
         "Growth rate and profile of strata that mix",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",

@@ -480,6 +480,9 @@ end
 # replay and has no derivative. It returns the node's flat output and the
 # value of the call at the first point, whose shape the output takes.
 function _recompute_apply end
+# Whether a value recomputed from a leaf of this type changes on a replay: a
+# tracked leaf, and any other array of tracked numbers.
+_recompute_leaf(::Type{T}) where {T} = _tracked_leaf(T)
 @generated function _recomputed(f, args::Vararg{Any, N}) where {N}
     X = Tuple{f, args...}
     roots = (:f, (:(args[$i]) for i in 1:N)...)
@@ -494,6 +497,10 @@ function _recompute_apply end
         return f(args...)
     end
 end
+# A tape of single numbers keeps the side of a choice it was recorded on. A
+# backend that records on a tape adds a method that records `f(x, y)` whole,
+# so that a replay chooses again.
+@inline _replayed(f::F, x, y) where {F} = f(x, y)
 # Whether a call on these arguments would be recorded as a node.
 @generated function _recompute_active(args::Vararg{Any, N}) where {N}
     X = Tuple{args...}
@@ -501,7 +508,7 @@ end
     return :(_recompute_ok($(Tuple{types...})))
 end
 Base.@assume_effects :foldable function _recompute_ok(::Type{L}) where {L}
-    return any(_tracked_leaf, fieldtypes(L))
+    return any(_recompute_leaf, fieldtypes(L))
 end
 # The values of a call's result in one vector, and the result rebuilt from
 # such a vector along the shape of a template.
