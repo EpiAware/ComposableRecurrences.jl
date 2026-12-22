@@ -2888,6 +2888,22 @@ function _growth_small_mixed_varying(w, θ)
     return out.rate^2 + sum(WG .* out.profile)
 end
 
+# Strata that do not mix, with a kernel each that varies over time, and with
+# a kernel each.
+function _growth_small_varying(w, θ)
+    logR, logG = _unpack(θ, (S,), (S, 2))
+    G = _padded(exp.(logG))
+    r = Recurrence(TimeVarying(PerStratum(_over_time(G))))
+    rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
+    return sum(WG .* rate .^ 2)
+end
+function _growth_small_each(w, θ)
+    logR, logG = _unpack(θ, (S,), (S, 2))
+    r = Recurrence(PerStratum(_padded(exp.(logG))))
+    rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
+    return sum(WG .* rate .^ 2)
+end
+
 push!(
     _SCENARIOS,
     (
@@ -2920,6 +2936,17 @@ push!(
             "small reproduction number",
         _growth_small_mixed_varying,
         () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
+    ),
+    (
+        "Growth rate of each stratum with a kernel over time at a very " *
+            "small reproduction number",
+        _growth_small_varying,
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2)),
+    ),
+    (
+        "Growth rate of each stratum at a very small reproduction number",
+        _growth_small_each,
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2)),
     ),
 )
 
@@ -3098,6 +3125,10 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         "reproduction number" => (:_lag_peaks,),
     "Growth rate of strata that mix with a kernel over time at a very " *
         "small reproduction number" => (:_lag_peaks,),
+    "Growth rate of each stratum with a kernel over time at a very " *
+        "small reproduction number" => (:_lag_peaks,),
+    "Growth rate of each stratum at a very small reproduction number" =>
+        (:_lag_peaks,),
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>
         (:_Reversed,),
