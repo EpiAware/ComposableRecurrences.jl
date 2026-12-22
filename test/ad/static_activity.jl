@@ -10,7 +10,8 @@
     # Locals, so each closure captures concrete types.
     cases = let s = collect(range(1.0, 3.0; length = 12)),
             S = collect(reshape(range(0.5, 2.0; length = 24), 2, 12)),
-            h = [0.5, 1.5], L = 3,
+            h = [0.5, 1.5], L = 3, N = [60.0], S0 = PerStratum([50.0]),
+            ι = fill(0.1, 8),
             P = collect(reshape(range(0.1, 0.5; length = L * 12), L, 12))
         [
             ("fixed", θ -> sum(Convolution(θ)(s)), [0.2, 0.5, 0.3]),
@@ -37,6 +38,18 @@
             (
                 "Recurrence, constant history",
                 θ -> sum(Recurrence(θ)(fill(1.1, 8); history = [1.0, 2.0])),
+                [0.3, 0.4],
+            ),
+            (
+                "Depletion, constant population",
+                θ -> sum(
+                    Recurrence(
+                        θ; modifiers = (
+                            CR.Depletion(PerStratum(N); pools = (S = S0,)),
+                            CR.Transform(+, TimeVarying(ι)),
+                        )
+                    )(fill(1.1, 1, 8); history = [1.0 2.0])
+                ),
                 [0.3, 0.4],
             ),
             (

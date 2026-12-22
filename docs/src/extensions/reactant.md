@@ -4,7 +4,7 @@ Loading Reactant lets operator calls on traced arrays compile with `Reactant.@co
 The time loop compiles to one loop, so the program does not grow with steps.
 With KernelAbstractions loaded too, a large loop over strata [runs as one kernel](@ref extension-reactant-kernel-abstractions).
 Pass the history as a traced array too, to [join it](@ref explanation-returns) to a traced output.
-These blocks are not run in the docs build, which has no Reactant:
+For example:
 
 ```julia
 using ComposableRecurrences, Reactant, KernelAbstractions, CUDA, Enzyme
@@ -29,11 +29,10 @@ A traced call ignores the set [executor](@ref executors), and Enzyme differentia
 
 :::
 
-## What does not trace, and why
+## What does not trace
 
 A sparse coupling built from traced nonzeros traces, and so do change points written as `Pair.(starts, values)` over traced values.
 Three things do not trace.
-Each has a way round it.
 
 - **A user modifier that branches with `if` on a traced value.**
   A traced program cannot follow a branch on a value it does not have.

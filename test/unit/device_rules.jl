@@ -1207,7 +1207,7 @@ end
     m = last(pools(S))
     @test CR._strata_loop(m)
     @test CR._device_modifier(m)
-    # So do time-varying kernels, including one given by change points (#1095).
+    # So do time-varying kernels, including one given by change points.
     op, args = recurrence_case(I, S, true; kernel = tv_kernel())
     @test (@inferred route(op, args)) === Val(:rule)
     op, args = convolution_case(tv_per_stratum(S), S, true)

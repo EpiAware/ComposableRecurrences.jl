@@ -346,6 +346,8 @@ function _check_drawn_population(form, N, into)
                 "a draw into a pool fills it up to N, so give N"
         )
     )
+    # The other forms do not scale by the share `s / N` left.
+    form isa ExponentForm && _check_population(N)
     return nothing
 end
 
