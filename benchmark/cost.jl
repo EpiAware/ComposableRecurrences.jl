@@ -16,9 +16,15 @@
 #   end
 #   print_table()
 #
-# The function given takes a number of steps `n` and returns a loss of a
-# vector `f(x)`, the hand-written loss `hand` (or `nothing`), and `x`. It may
-# add `hand_grad!(g, x)`, a gradient written by hand.
+# The function given takes a number of steps `n` and returns a loss `f(x)`,
+# the hand-written loss `hand` (or `nothing`), and `x`. It may add
+# `hand_grad!(g, x)`, a gradient written by hand, and with it
+# `hand_ad = false`, which leaves out the gradient of `hand` by the backend.
+#
+# `x` is a vector, or a tuple of arrays and numbers for a loss of several
+# arguments, `f(x...)`, all differentiated. Take a tuple where `f` would
+# otherwise cut its inputs out of one vector, as the cut is then timed too.
+# `hand_grad!(g, x...)` then takes a tuple `g` with a `Ref` for each number.
 #
 # Each time is the least of many samples after a warm-up, in microseconds, at
 # the first `n`. `f` is timed twice, before and after `hand` in each round;
@@ -31,7 +37,7 @@
 #        W  the gradients of `f` and `hand` differ, so the row means nothing
 # A flag V, G or 5 needs `SLACK` microseconds lost as well.
 #
-# Needs DifferentiationInterface, Enzyme and Mooncake; ForwardDiff if loaded.
+# Needs DifferentiationInterface, Enzyme and Mooncake.
 # Run on a quiet machine, on one core: taskset -c 3 julia --project=... file.jl
 
 import DifferentiationInterface as DI
@@ -79,11 +85,44 @@ end
 _allocs(g) = (g(); g(); minimum(@allocations(g()) for _ in 1:3))
 
 _value(f, x, sink = Ref{Any}(0.0)) = () -> (sink[] = f(x); nothing)
+_value(f, x::Tuple, sink = Ref{Any}(0.0)) = () -> (sink[] = f(x...); nothing)
+# A call that takes the gradient, and one that returns it as one vector.
 function _grad(f, x, backend)
     prep = DI.prepare_gradient(f, backend, x)
     g = similar(x)
-    return () -> (DI.gradient!(f, g, prep, backend, x); nothing), g
+    return () -> (DI.gradient!(f, g, prep, backend, x); nothing), () -> g
 end
+function _grad(f, x::Tuple, backend::AutoEnzyme)
+    shadows = map(v -> v isa Number ? nothing : zero(v), x)
+    args = map(
+        (v, d) -> d === nothing ? Enzyme.Active(v) : Enzyme.Duplicated(v, d),
+        x, shadows
+    )
+    sink = Ref{Any}(nothing)
+    function call()
+        foreach(d -> d === nothing || fill!(d, 0), shadows)
+        sink[] = Enzyme.autodiff(
+            backend.mode, Enzyme.Const(f), Enzyme.Active, args...
+        )
+        return nothing
+    end
+    out() = _flat(map((a, d) -> d === nothing ? a : d, first(sink[]), shadows))
+    return call, out
+end
+function _grad(f, x::Tuple, ::AutoMooncake)
+    cache = Mooncake.prepare_gradient_cache(f, x...)
+    sink = Ref{Any}(nothing)
+    function call()
+        sink[] = Mooncake.value_and_gradient!!(cache, f, x...)
+        return nothing
+    end
+    return call, () -> _flat(Base.tail(last(sink[])))
+end
+_flat(g) = reduce(vcat, map(v -> v isa Union{Number, Ref} ? [v[]] : vec(v), g))
+_buffer(x) = similar(x)
+_buffer(x::Tuple) = map(v -> v isa Number ? Ref(zero(v)) : similar(v), x)
+_hand_call(g!, buf, x) = () -> (g!(buf, x); nothing)
+_hand_call(g!, buf, x::Tuple) = () -> (g!(buf, x...); nothing)
 
 function cost(make, name; ns = (200, 800), backends = BACKENDS)
     small, large = make(ns[1]), make(ns[2])
@@ -117,17 +156,19 @@ function _cost(name, a, b, backends)
             gf, out = _grad(f, x, backend)
             calls = Any[gf]
             wrong = false
-            if hand !== nothing
+            gf()
+            if hand !== nothing && get(a, :hand_ad, true)
                 gh, ref = _grad(hand, x, backend)
                 push!(calls, gh)
-                gf(); gh()
-                wrong = !isapprox(out, ref; rtol = 1.0e-6)
+                gh()
+                wrong = !isapprox(out(), ref(); rtol = 1.0e-6)
             end
             if haskey(a, :hand_grad!)
-                buf = similar(x)
-                push!(calls, () -> (a.hand_grad!(buf, x); nothing))
-                calls[end](); gf()
-                wrong |= !isapprox(out, buf; rtol = 1.0e-6)
+                buf = _buffer(x)
+                push!(calls, _hand_call(a.hand_grad!, buf, x))
+                calls[end]()
+                ref = x isa Tuple ? _flat(buf) : buf
+                wrong |= !isapprox(out(), ref; rtol = 1.0e-6)
             end
             ts = _least(calls..., gf)
             g = min(ts[1], ts[end])
