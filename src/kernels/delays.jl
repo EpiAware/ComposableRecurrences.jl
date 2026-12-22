@@ -193,7 +193,15 @@ end
     nlags(op)
 
 Return the number of lags the kernel of operator `op` spans, from lag 1 for a
-[`Recurrence`](@ref) and from lag 0 for a [`Convolution`](@ref).
+[`Recurrence`](@ref) and from lag 0 for a [`Convolution`](@ref):
+
+```math
+\text{nlags} = \begin{cases}
+    L & \text{for } \sum_{l=1}^{L} w_l x_{t-l}, \\
+    L + 1 & \text{for } \sum_{l=0}^{L} w_l x_{t-l}.
+\end{cases}
+```
+
 A recurrence reads that many values of its `history`, so it is the length to
 seed with [`ComposableRecurrences.exponential_history`](@ref).
 

@@ -216,18 +216,23 @@ end
     @test delay_lags(d; width = 7) == 10
     @test delay_lags(d; width = 7, max_delay = 28) == 5
     # Nothing of the delay lies within the cap.
-    @test_throws "leaves out 1.0" delay_lags(LogNormal(4.0, 0.01); max_delay = 5)
+    @test_throws "leaves out 1.0" delay_lags(
+        LogNormal(4.0, 0.01); max_delay = 5
+    )
 end
 
 @testitem "nlags: the lags of each kernel form" begin
     using ComposableRecurrences, LinearAlgebra
-    using ComposableRecurrences: Lags, Gather, Primary, exponential_history, nlags
+    using ComposableRecurrences: Lags, Gather, Primary, nlags
+    using ComposableRecurrences: exponential_history
     G = ones(2, 3) ./ 3
     @test nlags(Convolution(ones(3))) == 3
     for kernel in (
-            ones(3), PerStratum(G), Pairwise(ones(2, 2, 3)), Lags([1, 3], [0.5, 0.5]),
+            ones(3), PerStratum(G), Pairwise(ones(2, 2, 3)),
+            Lags([1, 3], [0.5, 0.5]),
             TimeVarying(ones(3, 4)), TimeVarying(ones(3, 4), Primary()),
-            Gather(PerStratum(G), [1, 2, 1]), Pairwise(I => ones(2), I => ones(3)),
+            Gather(PerStratum(G), [1, 2, 1]),
+            Pairwise(I => ones(2), I => ones(3)),
         )
         r = Recurrence(kernel)
         @test nlags(r) == 3
