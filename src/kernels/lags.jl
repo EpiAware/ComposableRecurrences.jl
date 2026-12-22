@@ -171,57 +171,6 @@ Base.@propagate_inbounds _lag_weight(g::Lags{<:Any, <:PerStratum}, a, j) =
     return acc
 end
 
-# One series with no modifiers runs its steps in one loop, without the
-# general step's per-step dispatch: a step that reads only distant lags does
-# not wait on the one before, so the loop pipelines. Several strata, as the
-# general step runs them, read the kernel itself.
-_chain(g::Lags, ::Tuple{}, ::Type) = _Chained(g)
-@inline _kdot(c::_Chained{<:Lags}, H, t, τ, L, a) = _kdot(c.g, H, t, τ, L, a)
-function _carried_run!(
-        c::_Chained{<:Lags}, steps, k, H, pr, gain, add, coupling, τ0, L, D
-    )
-    # One or two lags, as seasonal models read, keep their lags and weights
-    # in registers.
-    n = length(c.g.lags)
-    n == 1 && return _lags_run!(
-        _lag_terms(c.g, k, Val(1)), steps, k, H, pr, gain, add, coupling, τ0, D
-    )
-    n == 2 && return _lags_run!(
-        _lag_terms(c.g, k, Val(2)), steps, k, H, pr, gain, add, coupling, τ0, D
-    )
-    for t in steps
-        τ = τ0 + t - 1
-        pk = _kdot(c.g, H, t + D - L, τ, L, k)
-        _lags_store!(H, pr, gain, add, coupling, pk, t, τ, D, k)
-    end
-    return nothing
-end
-# Stratum `k`'s `(lag, weight)` pairs, for a kernel of `n` lags.
-@inline function _lag_terms(g::Lags, k, ::Val{n}) where {n}
-    return ntuple(j -> @inbounds((g.lags[j], _lag_weight(g, k, j))), Val(n))
-end
-function _lags_run!(terms, steps, k, H, pr, gain, add, coupling, τ0, D)
-    for t in steps
-        pk = _terms_dot(terms, H, D + t, k)
-        _lags_store!(H, pr, gain, add, coupling, pk, t, τ0 + t - 1, D, k)
-    end
-    return nothing
-end
-# The sum over the lags of row `row`'s window, in the order `_kdot` adds.
-@inline function _terms_dot(terms, H, row, k)
-    acc = zero(eltype(H))
-    for (l, w) in terms
-        acc = muladd(w, @inbounds(H[row - l, k]), acc)
-    end
-    return acc
-end
-@inline function _lags_store!(H, pr, gain, add, coupling, pk, t, τ, D, k)
-    xk = _coef(coupling, k) * pk
-    _record_pressure!(pr, pk, xk, t, k)
-    @inbounds H[D + t, k] = _core(coupling, gain, add, k, τ, pk, xk)
-    return nothing
-end
-
 # == The reverse step ==
 
 # The weights' cotangent, under the kernel's mirror, or `nothing`.
@@ -241,19 +190,6 @@ end
         row = t + L - g.lags[j]
         _add_lag!(kbuf, a * H[row, k], k, j)
         H̄[row, k] = muladd(a, _lag_weight(g, k, j), H̄[row, k])
-    end
-    return nothing
-end
-# The chained run's steps back, as the general step's for one series.
-function _carried_back!(
-        c::_Chained{<:Lags}, steps, k, acc, kb, pr, gain, coupling, H, H̄, τ0,
-        L, D
-    )
-    for t in reverse(steps)
-        τ = τ0 + t - 1
-        v̄k = @inbounds H̄[D + t, k]
-        p̄k = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
-        _kernel_back_at!(kb, acc.ḡ, c.g, p̄k, H, H̄, t + D - L, τ, L, k)
     end
     return nothing
 end

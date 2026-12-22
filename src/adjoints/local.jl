@@ -257,12 +257,6 @@ function _output(
     return reshape(deleteat!(vec(P), 1:(S * D)), S, T)
 end
 
-# A run of independent strata without modifiers adds the newest lag last,
-# as on hardware floats: each step then waits on one dual multiply-add.
-function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:Dual})
-    return _Chained(g)
-end
-
 # A carried run's kernel sum on dual numbers stays behind a call, so it is
 # vectorised on its own. Compiled into the loop with the steps that read
 # it, the vectoriser packs the sum's partials in the order the next step's
