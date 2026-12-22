@@ -29,18 +29,24 @@ function ComposableRecurrences._invoke(
     return _constant_transpose(kernel, v, size(x), n, start, stop)
 end
 
+# Whole arrays are read at once, as a traced or device kernel cannot be read
+# an entry at a time.
 function _constant_transpose(kernel, v, dims, n, start, stop)
-    L = _nlags(kernel)
-    C = _cumulative(kernel)
-    reach(σ) = clamp(n - σ + 1, 0, L)
-    z(i, σ) = _at(C, v, i, reach(σ))
-    length(dims) == 1 && return [z(1, σ) for σ in start:stop]
-    return [z(i, σ) for i in 1:dims[1], σ in start:stop]
+    # The sums start from no lags, so `m` lags are read at `m + 1`.
+    m = clamp.(n + 1 .- (start:stop), 0, _nlags(kernel)) .+ 1
+    return _over_strata(v .* _sums_from_zero(kernel, m), dims)
 end
-_cumulative(k::AbstractVector) = cumsum(k)
-_cumulative(k::PerStratum) = cumsum(k.x; dims = 2)
-# Zero lags are zero, and a shared kernel serves every stratum.
-_at(C::AbstractVector, v, i, m) = m == 0 ? zero(v * first(C)) : v * C[m]
-_at(C::AbstractMatrix, v, i, m) = m == 0 ? zero(v * first(C)) : v * C[i, m]
+function _sums_from_zero(k::AbstractVector, m)
+    return cumsum(vcat(zero(k[1:1]), k))[m]
+end
+function _sums_from_zero(k::PerStratum, m)
+    return cumsum(hcat(zero(k.x[:, 1:1]), k.x); dims = 2)[:, m]
+end
+# A shared kernel serves every stratum.
+_over_strata(z::AbstractVector, dims::NTuple{1, Int}) = z
+function _over_strata(z::AbstractVector, dims)
+    return repeat(reshape(z, 1, :), dims[1])
+end
+_over_strata(z::AbstractMatrix, dims) = z
 
 end
