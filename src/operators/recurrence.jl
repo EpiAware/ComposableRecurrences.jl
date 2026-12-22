@@ -1029,22 +1029,16 @@ Base.@constprop :aggressive @inline function _invoke(
         ), S
     )
     include_history && _check_joinable(state)
-    args, stop = _call_args(r, gain, history, state, add, start, stop)
-    rec = _record(record)
-    base = _earlier_lags(r)
-    out = _routed(
-        rec, base, _reroute(route, base), args, stop, include_history, own
-    )
-    return _with_day_pressure(
-        _wants(Pressure, rec), r, out, args, include_history
+    args = _run_args(r, gain, history, state, add, start)
+    return _called(
+        _record(record), r, route, args, stop, include_history, own
     )
 end
 # A recurrence with no weight on lag 0 runs as it is.
 _earlier_lags(r) = r
-@inline function _call_args(r, gain, history, state, add, start, stop)
-    return _run_args(r, gain, history, state, add, start), stop
+@inline function _called(rec, r, route, args, stop, joined, own)
+    return _routed(rec, r, route, args, stop, joined, own)
 end
-_with_day_pressure(wanted, r, out, args, joined) = out
 # The run to the last time of `at`, kept at the times in `at`. A recurrence
 # reads its earlier outputs, so every time up to the last is computed.
 function _at_run(r, route, gain, at; stop, record, include_history, kwargs...)

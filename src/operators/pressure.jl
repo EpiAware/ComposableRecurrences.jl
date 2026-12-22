@@ -91,7 +91,7 @@ function _pressure(
     op = _Pressure(_pressure_kernel(r, route, stop))
     q = adjoint_call(_reroute(route, op), y, h, Int(start))
     return _add_same_day(
-        whole, y isa AbstractVector ? vec(q) : q, y, Int(start)
+        whole, route, y isa AbstractVector ? vec(q) : q, y, Int(start)
     )
 end
 @doc raw"""
