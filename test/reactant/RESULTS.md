@@ -13,7 +13,7 @@ Total run time 49.9 min, timeout 600 s a case.
 - `forward`: `Reactant.@compile` of the call against plain Julia.
 - `reverse`: `Enzyme.gradient` inside `@compile` of the loss, against ForwardDiff.
 - AD registry scenarios (`test/ADFixtures`) are at the registry's size and are checked as the AD tests check them: entry by entry, at the scenario's tolerance (`1e-8`, or `1e-4` with single-precision parameters). Scenarios Reactant cannot run are listed in the registry with the reason.
-- Hand-written cases (`cases.jl`) cover what the registry cannot: the harness control, a resumed call, a joined traced history, a check at the call, a user's pure steps, change points and a sparse coupling from traced values, calls across 1000 strata, independent and through a dense coupling with a depletion, and how compile and run time grow with the number of steps (L = 4 lags, S = 3 strata in the others). Their loss is a weighted sum of the output, checked to a relative error below `1e-8`.
+- Hand-written cases (`cases.jl`) cover what the registry cannot: the harness control, a resumed call, a joined traced history, a check at the call, a user's pure steps, the pressure of a series alone, change points and a sparse coupling from traced values, calls across 1000 strata, independent and through a dense coupling with a depletion, and how compile and run time grow with the number of steps (L = 4 lags, S = 3 strata in the others). Their loss is a weighted sum of the output, checked to a relative error below `1e-8`.
 - `works` cells give compile time (s) / median run time (µs); `wrong` means the check failed.
 - Each suite runs in one process, so the first row's forward compile time includes Reactant's fixed first-compile cost; the control row of the hand-written cases measures it.
 - No GPU cell was run.
@@ -192,6 +192,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence, 3 strata, dense K, traced history joined | works (6.2 s / 8.7 µs) | works (6.1 s / 14.0 µs) | works (1.5 s / 58.1 µs) | works (1.9 s / 1479.4 µs) |
 | Recurrence, resume from returned state | works (5.5 s / 11.1 µs) | works (5.8 s / 17.0 µs) | works (1.6 s / 10.9 µs) | works (1.5 s / 38.3 µs) |
 | Recurrence, custom pointwise modifier checked at the call | works (3.5 s / 10.6 µs) | works (3.4 s / 11.4 µs) | works (1.3 s / 8.8 µs) | works (1.4 s / 39.1 µs) |
+| pressure of a single series, fixed kernel | works (19.8 s / 4.8 µs) | works (19.5 s / 7.0 µs) | works (4.4 s / 6.4 µs) | works (3.4 s / 39.4 µs) |
 | Convolution, fixed kernel | works (5.5 s / 6.8 µs) | works (5.8 s / 29.9 µs) | works (1.2 s / 6.9 µs) | works (1.3 s / 42.9 µs) |
 | Convolution, kernel computed from a Derived | works (3.5 s / 58.4 µs) | works (11.4 s / 152.4 µs) | works (2.1 s / 102.7 µs) | works (17.5 s / 326.0 µs) |
 | Recurrence, per-stratum change points held as host constants | works (2.8 s / 7.3 µs) | works (2.7 s / 17.3 µs) | works (1.6 s / 21.2 µs) | works (1.5 s / 1111.7 µs) |
@@ -577,6 +578,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence with a weight on lag 0 | reverse | cpu | 12 | works | 5.9e-15 | 4.6 | 17.6 | 13.7 |  |  |
 | registry | Recurrence with a weight on lag 0 by stratum and time | forward | cpu | 12 | works | 3.8e-16 | 53.7 | 53.7 | 1.8 |  |  |
 | registry | Recurrence with a weight on lag 0 by stratum and time | reverse | cpu | 12 | works | 5.7e-16 | 4.5 | 103.9 | 112.1 |  |  |
+| cases | pressure_single | forward | cpu | 20 | works | 1.6e-16 | 19.8 | 4.8 | 0.5 |  |  |
+| cases | pressure_single | reverse | cpu | 20 | works | 2.7e-16 | 4.4 | 6.4 | 6.5 |  |  |
+| cases | pressure_single | forward | cpu | 400 | works | 1.5e-16 | 19.5 | 7.0 | 4.0 |  |  |
+| cases | pressure_single | reverse | cpu | 400 | works | 8.3e-16 | 3.4 | 39.4 | 1437.6 |  |  |
 
 ## The Reactant extension
 

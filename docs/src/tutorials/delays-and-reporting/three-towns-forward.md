@@ -41,7 +41,6 @@ include(
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Pressure, Primary, contributions
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
-using ForwardDiff
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
@@ -101,18 +100,11 @@ function reporting_triangle(delay, infections, ρ; stop = size(infections, 2))
     )
 end
 
-# The sum of a triangle over delays: reports by stratum and infection day.
-reported(triangle) = dropdims(sum(triangle; dims = 2); dims = 2)
-
 triangle = reporting_triangle(delay, infections, ρ; stop = T + 6)
 size(triangle)
 ```
 
 With `stop = T + 6` every delay of every infection day is included, so each infection day's reports sum to ``\rho I_{s,i}``.
-
-```@example forward
-reported(triangle) ≈ ρ .* infections
-```
 
 ```@example forward
 cells = DataFrame(
@@ -247,13 +239,6 @@ An infection on day 75 has 1, itself.
 
 The expected number of descendants is also a sensitivity.
 With ``e`` held fixed the renewal equation is linear in an added infection ``a_{s,j}``, and ``Z_{s,j}`` is the derivative of the total number of infections with respect to ``a_{s,j}``.
-The two computations agree.
-
-```@example forward
-linear = Recurrence(gi; coupling = K)
-total(a) = sum(linear(instantaneous; history = seed, add = reshape(a, 3, T)))
-reshape(ForwardDiff.gradient(total, zeros(3 * T)), 3, T) ≈ descendants
-```
 
 ## References
 

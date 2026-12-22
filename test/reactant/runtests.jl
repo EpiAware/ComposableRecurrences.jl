@@ -295,7 +295,8 @@ function write_results(path, results, elapsed)
         io,
         "- Hand-written cases (`cases.jl`) cover what the registry " *
             "cannot: the harness control, a resumed call, a joined traced " *
-            "history, a check at the call, a user's pure steps, change " *
+            "history, a check at the call, a user's pure steps, the " *
+            "pressure of a series alone, change " *
             "points and a sparse coupling from traced values, calls across " *
             "$(ReactantCases.SW) strata, independent and through a dense " *
             "coupling with a depletion, and how compile and run time grow " *

@@ -60,32 +60,50 @@ round(rate; digits = 4), round.(profile; digits = 3), grows
 """
 function growth(r::Recurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r)
-    _one_stratum(lin.kernel, lin.coupling, gain) &&
-        return _growth_one(lin, gain, Int(at))
+    _separate(lin.kernel, lin.coupling, gain) &&
+        return _growth_separate(lin, gain, Int(at))
     return _growth(_growth_float(lin, gain), lin, gain, Int(at))
 end
+# Strata that do not mix are separate series, and a series sums its lags
+# directly, without the arrays of a history.
 @doc raw"""
-Return whether a call is for one stratum on host arrays with the coupling `I`,
-which `growth` solves as a series.
+Return whether a call is for strata on host arrays that do not mix, with one
+set of weights or one for each stratum, which `growth` solves one by one.
 """
-function _one_stratum(k::PerStratum{<:Matrix}, ::UniformScaling, gain)
-    return size(k.x, 1) == 1 && _one_gain(gain)
+_separate(::PerStratum{<:Matrix}, ::UniformScaling, gain) = _host_gain(gain)
+function _separate(
+        ::Vector{<:Number}, ::UniformScaling, ::PerStratum{<:Vector}
+    )
+    return true
 end
-_one_stratum(kernel, coupling, gain) = false
-_one_gain(::Union{Bool, Number}) = true
-_one_gain(g::Vector) = length(g) == 1
-_one_gain(g::PerStratum{<:Vector}) = length(g.x) == 1
-_one_gain(gain) = false
-_series_gain(g::Union{Bool, Number}) = g
-_series_gain(g::Vector) = only(g)
-_series_gain(g::PerStratum) = only(g.x)
+# A vector is over time, so one entry is the gain of one stratum.
+function _separate(k::PerStratum{<:Matrix}, ::UniformScaling, gain::Vector)
+    return size(k.x, 1) == 1 && length(gain) == 1
+end
+_separate(kernel, coupling, gain) = false
+_host_gain(::Union{Bool, Number, PerStratum{<:Vector}}) = true
+_host_gain(gain) = false
+_series_kernel(k::Vector, j) = k
+_series_kernel(k::PerStratum, j) = k.x[j, :]
+_series_gain(g::Union{Bool, Number}, j) = g
+_series_gain(g::PerStratum, j) = g.x[j]
+_series_gain(g::Vector, j) = only(g)
 @doc raw"""
-Return `(; rate, profile)` for one stratum, solved as a series and returned
-as one value in a vector, as the solve over strata returns it.
+Return `(; rate, profile)` for strata that do not mix, each solved as a
+series.
 """
-function _growth_one(lin, gain, at)
-    out = growth(Recurrence(vec(lin.kernel.x)), _series_gain(gain); at)
-    return (; rate = [out.rate], profile = out.profile)
+function _growth_separate(lin, gain, at)
+    S = _growth_strata(lin, gain)
+    _check_kernel_strata(lin.kernel, S)
+    rate = map(1:S) do j
+        r = Recurrence(
+            _Checked(), _series_kernel(lin.kernel, j), lin.coupling, (),
+            Val(nothing)
+        )
+        g = _series_gain(gain, j)
+        return _growth(_growth_float(r, g), r, g, at).rate
+    end
+    return (; rate, profile = true)
 end
 # The number type is an argument so a type of traced numbers can add a method.
 @doc raw"""

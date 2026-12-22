@@ -372,3 +372,7 @@ works	2.6e-16	64.9	8.0	1.1				Recurrence with a weight on lag 0	forward	registry
 works	5.9e-15	4.6	17.6	13.7				Recurrence with a weight on lag 0	reverse	registry	cpu	12	0.0
 works	3.8e-16	53.7	53.7	1.8				Recurrence with a weight on lag 0 by stratum and time	forward	registry	cpu	12	0.0
 works	5.7e-16	4.5	103.9	112.1				Recurrence with a weight on lag 0 by stratum and time	reverse	registry	cpu	12	0.0
+works	1.6e-16	19.8	4.8	0.5				pressure_single	forward	cases	cpu	20	0.0
+works	2.7e-16	4.4	6.4	6.5				pressure_single	reverse	cases	cpu	20	0.0
+works	1.5e-16	19.5	7.0	4.0				pressure_single	forward	cases	cpu	400	0.0
+works	8.3e-16	3.4	39.4	1437.6				pressure_single	reverse	cases	cpu	400	0.0

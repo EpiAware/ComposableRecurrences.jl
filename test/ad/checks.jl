@@ -47,19 +47,25 @@
             Set(keys(ADFixtures.broken_scenario_names())),
             Set(keys(get(ADFixtures.backend_broken_scenarios(), name, Dict())))
         )
+        # A dynamic call hides the return type, for which Enzyme forward can
+        # give a wrong gradient without an error, so the kit refuses it there.
+        dynamic = name != "Enzyme forward"
         for precision in (:double, :single)
             rtol = ADFixtures.gradient_rtol(precision)
             scenario_kwargs = (;
-                category, precision, backend = name, slice, dynamic = true,
+                category, precision, backend = name, slice, dynamic,
             )
             EpiAwarePackageTools.test_working_backend(
                 ADFixtures, name; rtol, atol = 0.0, scenario_kwargs
             )
-            scens = filter(
-                s -> !(s.name in skip),
-                ADFixtures.scenarios(
-                    ; with_reference = true, scenario_kwargs...
-                )
+            # The kit's check above takes this job's part itself.
+            scens = ADFixtures.take_slice(
+                filter(
+                    s -> !(s.name in skip),
+                    ADFixtures.scenarios(
+                        ; with_reference = true, scenario_kwargs...
+                    )
+                ), ADFixtures.ad_shard()
             )
             @testset "$(s.name), entry by entry" for s in scens
                 calls = ComposableRecurrences._PULLBACK_CALLS[]
