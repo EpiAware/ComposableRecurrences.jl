@@ -85,7 +85,7 @@ struct Hazard{A, W, I, O} <: ExponentForm
 end
 
 @inline function step(::Hazard, θ, v, s)
-    x = _hazard(v, s, θ.N, _alpha_value(θ.α))
+    x = _hazard(v, s, _some_people(θ.N), _alpha_value(θ.α))
     e, em = _exp_neg(x)
     return -s * em, s * e
 end
@@ -94,9 +94,9 @@ end
 # above one a dual pass multiplies the zero pool by the infinite slope of
 # its power, where this product form stays finite.
 @inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
-    α, N = _alpha_value(θ.α), θ.N
+    α, N = _alpha_value(θ.α), _some_people(θ.N)
     r = s / N
-    h = _hazard_share(r, α)
+    h = _share_power(r, α)
     x = _hazard(v, s, N, α)
     e, em = _exp_neg(x)
     x̄ = s * e * (ȳ - s̄′)
@@ -127,6 +127,7 @@ where ``v`` is the value asked for, ``s`` the pool before the step, ``N`` the
 population, ``\alpha`` the heterogeneity exponent, ``f`` the scaling, ``v'``
 the value drawn and ``s'`` the pool after the step.
 The pool can go negative, and then the floor applies.
+A population of zero draws nothing.
 
 # Arguments
 - `α`: the heterogeneity exponent, as for
@@ -165,9 +166,10 @@ end
 const _DEPLETION_FLOOR = 1.0e-6
 
 @inline function step(::Floor, θ, v, s)
-    r = s / θ.N
+    r = s / _some_people(θ.N)
     p = _floor_power(max(r, zero(r)), _alpha_value(θ.α))
-    y = max(p, oftype(r, _DEPLETION_FLOOR)) * v
+    f = max(p, oftype(p, _DEPLETION_FLOOR))
+    y = ifelse(_primal_value(θ.N) <= 0, zero(f), f) * v
     return y, s - y
 end
 
@@ -371,26 +373,22 @@ _alpha_value(α) = α
 
 # A `Bool` exponent is fixed, so each power is a branch on it with no log term.
 _share_power(r, α) = _pool_power(r, α - 1)
-_share_power(r, α::Bool) = α ? one(r) : inv(r)
-_floor_power(r, α) = r^α
+_share_power(r, α::Bool) = α ? one(r) : _pool_power(r, -1)
+_floor_power(r, α) = _pool_power(r, α)
 _floor_power(r, α::Bool) = α ? r : one(r)
 _times_log(α, r, c) = c * log(r)
 _times_log(::Bool, r, c) = zero(c)
+# The pool of a population of zero is empty, so any other divisor gives the
+# share left, zero, where `0 / 0` is NaN.
+_some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
 # The hazard's rate, `v / N` scaled by the share power. An exponent of `true`
 # scales by one, which dual numbers would still multiply out. The rate is held
 # where `exp(-x)` is already zero, so a large one has finite derivatives.
 @inline function _hazard(v, s, N, α)
     α === true && return v / N
-    x = v / N * _hazard_share(s / N, α)
+    x = v / N * _share_power(s / N, α)
     return min(x, oftype(x, -2 * log(floatmin(_primal_float(x)))))
 end
-# With an exponent below one the power is infinite at an empty pool. Held at
-# the largest float, a value of zero draws nothing, where `0 * Inf` is NaN.
-@inline function _hazard_share(r, α)
-    h = _share_power(r, α)
-    return min(h, oftype(h, floatmax(_primal_float(h))))
-end
-
 # `expm1` below `1/2` keeps digits `1 - e^{-x}` would lose. A traced number
 # would fix the branch when its trace is recorded, or reject it, so takes both.
 _exp_neg(x) = (exp(-x), expm1(-x))
@@ -404,10 +402,17 @@ function _exp_neg_branch(x)
     return e, e - 1
 end
 
-# At an empty pool the exponent's tangent is `log(0) * ė`; the pullback zeroes
-# its cotangent there, and so does the power. With `e = 0` an empty share is
-# swapped for one, which leaves the value unchanged; a NaN share is kept.
-_pool_power(r, e) = ifelse(r <= 0, ifelse(iszero(e), one(r), r), r)^e
+# `r^e` for the share `r` of the pool left. An empty pool takes the limit of
+# the power with no derivative, as those of `0^e` are not finite, and an
+# infinite limit is held at the largest float, so a value of zero draws
+# nothing, where `0 * Inf` is NaN.
+@inline function _pool_power(r, e)
+    F, a = _primal_float(r), _primal_value(e)
+    empty = _primal_value(r) < floatmin(F)
+    p = ifelse(empty, one(r), r)^e
+    limit = ifelse(a < 0, floatmax(F), ifelse(a > 0, zero(F), one(F) + a))
+    return ifelse(empty, oftype(p, limit), p)
+end
 
 # == Truncate: the exact and the smooth minimum ==
 

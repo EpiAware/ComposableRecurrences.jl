@@ -189,6 +189,34 @@ end
     @test Recurrence([1.0]; modifiers = (m,))([2.0]; history = [1.0]) == [2.0]
 end
 
+@testitem "Depletion: a population of zero has no infections" setup = [ReferenceAD] begin
+    using ComposableRecurrences, ReverseDiff
+    CR = ComposableRecurrences
+    R, h = [1.5, 1.4, 1.2, 1.1], [1.0, 1.0]
+    for form in (
+            CR.Hazard(), CR.Hazard(false), CR.Hazard(0.5), CR.Hazard(2.0),
+            CR.Floor(), CR.Floor(0.5), CR.Truncate(), CR.Truncate(0.1),
+        )
+        alone(θ) = Recurrence(
+            [0.5, 0.5]; modifiers = (CR.Depletion(θ[1], form),)
+        )(θ[2:5]; history = h)
+        # An empty group beside one with people.
+        beside(θ) = Recurrence(
+            [0.5, 0.5]; modifiers = (CR.Depletion(PerStratum(θ[1:2]), form),)
+        )(repeat(θ[3:6]', 2); history = ones(2, 2))
+        @test alone([0.0; R]) == zeros(4)
+        y = beside([0.0; 100.0; R])
+        @test y[1, :] == zeros(4)
+        @test y[2, :] ≈ alone([100.0; R])
+        for (f, θ) in ((alone, [0.0; R]), (beside, [0.0; 100.0; R]))
+            loss(θ) = sum(abs2, f(θ) .+ 1)
+            ∇ = ReferenceAD.gradient(loss, θ)
+            @test all(isfinite, ∇)
+            @test ReverseDiff.gradient(loss, θ) ≈ ∇
+        end
+    end
+end
+
 @testitem "Truncate: a NaN pool, and a softness's slope where the ratio underflows" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
