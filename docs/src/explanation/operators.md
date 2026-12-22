@@ -170,7 +170,7 @@ y[1] ≈ 1.2 * (0.2 * y[1] + 0.5 + 0.3)
 - ``w_0`` is a [parameter](@ref ComposableRecurrences.param), so it can vary by stratum and time.
 - Added values ``a_t`` lead to more within their own step too.
 - [`pressure`](@ref ComposableRecurrences.pressure) and [`growth`](@ref ComposableRecurrences.growth) include the weight.
-- When ``\gamma_t w_0`` is one or more, each case leads to at least one more within the step, without end, and the output is `Inf`.
+- When ``\gamma_t w_0`` is one or more, each case leads to at least one more within the step, without end, and the output is `Inf` or close to the largest float.
   A shorter step gives a smaller ``w_0``.
 - Strata must not mix, and the recurrence takes no modifiers.
 

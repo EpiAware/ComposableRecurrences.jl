@@ -21,7 +21,9 @@ param_eltype(k::_SameDay) = param_eltype((k.kernel, k.weight))
 _coef_array(k::_SameDay) = _coef_array(k.kernel)
 _check_kernel_shape(k::_SameDay) = _check_kernel_shape(k.kernel)
 function _describe(k::_SameDay)
-    return string(_describe(k.kernel), " with ", _describe(k.weight), " on lag 0")
+    return string(
+        _describe(k.kernel), " with ", _describe(k.weight), " on lag 0"
+    )
 end
 
 # The day's own cases enter through one division a stratum, which strata that
@@ -49,16 +51,19 @@ end
 # == A call ==
 
 @doc raw"""
-Return `x / (1 - c R w)`, or `Inf` when `c R w` is one or more, as each case
-then leads to at least one more on its own day, and those to more without end.
-A NaN stays NaN.
+Return `x / (1 - c R w)`, or the largest float when `c R w` is one or more, as
+each case then leads to at least one more on its own day, without end.
+A zero stays zero and a NaN stays NaN.
 """
 function _over_same_day(x, R, w, c)
     d = 1 - c * R * w
     ends = !(_primal_value(d) <= 0)
     y = x / ifelse(ends, d, one(d))
-    return ifelse(ends, y, oftype(y, Inf))
+    # Infinity would be NaN where a loop multiplies it by a pressure of zero.
+    top = ifelse(_primal_value(x) == 0, zero(y), _largest(y))
+    return ifelse(ends, y, top)
 end
+_largest(y) = oftype(y, floatmax(_primal_float(y)))
 _same_day_gain(R, w, c) = _over_same_day(R, R, w, c)
 
 const _SameDayRecurrence = Recurrence{<:_SameDay}
@@ -87,8 +92,8 @@ Base.@constprop :aggressive @inline function _call_args(
     stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
     R, w, c = _input_param(gain), r.kernel.weight, _own_factor(r.coupling)
     return (
-            Derived(_same_day_gain, R, w, c), _day_add(_input_param(add), R, w, c),
-            h, s0, τ0,
+            Derived(_same_day_gain, R, w, c),
+            _day_add(_input_param(add), R, w, c), h, s0, τ0,
         ), stop
 end
 _day_add(::Nothing, R, w, c) = nothing

@@ -70,12 +70,19 @@ end
     @test pressure(r, out.y; history = H) ≈ out.pressure
 end
 
-@testitem "same_day: chains with no end give Inf, and NaN stays NaN" begin
+@testitem "same_day: chains with no end give no finite count" begin
     using ComposableRecurrences
-    r = Recurrence([0.5]; same_day = 0.25)
-    @test r([1.0, 4.0]; history = 1.0)[2] == Inf
-    @test r([1.0, 5.0]; history = 1.0)[2] == Inf
-    @test isnan(only(r([NaN]; history = 1.0)))
+    huge(y) = y > 1.0e300
+    for g in ([0.5], [0.5, 0.0], [0.5, 0.2])
+        r = Recurrence(g; same_day = 0.25)
+        for R in (4.0, 5.0)
+            @test huge(r([1.0, R]; history = 1.0)[2])
+            @test huge(only(r([R]; history = 0.0, add = [1.0])))
+            # With no cases there is nothing to grow from.
+            @test r([R, R]; history = 0.0) == [0, 0]
+        end
+        @test isnan(only(r([NaN]; history = 1.0)))
+    end
 end
 
 @testitem "same_day: growth takes the weight in" setup = [SameDaySolve] begin
