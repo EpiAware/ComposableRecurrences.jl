@@ -1155,3 +1155,33 @@ end
     @test sc_arith.inner.inner[2].D === nothing
     @test sc_nonlin.inner.inner[2].D isa Vector{Tuple{Float64}}
 end
+
+@testitem "Computed kernels: a total inside another map takes every lag back" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived, Increments, Normalised, Survival,
+        Primary, kernel_weights
+    h = [0.2, 0.3, 0.1, 0.4, 0.25, 0.3, 0.2, 0.1, 0.15, 0.2, 0.3, 0.1]
+    q = [0.5, 0.8, 1.0, 0.7, 0.3]
+    x = [1.0, 2.0, 1.5, 3.0, 2.5, 2.0]
+    total(q) = Normalised(Derived(*, q, TimeVarying(h)))
+    for outer in (
+            Increments, Survival, x -> 1 - Survival(x), x -> Normalised(Increments(x)),
+        )
+        k = TimeVarying(outer(total(q)), Primary())
+        op = Convolution(k)
+        @test pullback_matches(op, x, true, nothing, nothing, 1, 6)
+        @test pullback_matches(CR._KernelWeights(k), 4)
+    end
+end
+
+@testitem "kernel_weights: a total needs its coefficients at every lag" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived, Normalised, Primary, kernel_weights
+    q, h = [0.5, 0.8, 1.0, 0.7, 0.3], [0.2, 0.3, 0.1, 0.4, 0.25, 0.3, 0.2, 0.1]
+    k(h) = TimeVarying(Normalised(Derived(*, q, TimeVarying(h))), Primary())
+    # Cohort 4 lands up to time 8, whatever the last time asked for.
+    @test_throws DimensionMismatch kernel_weights(k(h[1:6]), 4; stop = 6)
+    full = kernel_weights(k(h), 4)
+    cut = kernel_weights(k(h), 4; stop = 6)
+    @test cut == [t + l - 1 <= 6 ? full[l, t] : 0.0 for l in 1:5, t in 1:4]
+end
