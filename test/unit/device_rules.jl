@@ -1067,6 +1067,12 @@ end
         "pairwise kernel" => S -> Recurrence(Pairwise(pairs(S))),
         "pairwise kernel over time" =>
             S -> Recurrence(TimeVarying(Pairwise(pairs_over_time(S)))),
+        "a few lags" => S -> Recurrence(CR.Lags([2, L], [0.3, 0.6])),
+        "a few lags per stratum" =>
+            S -> Recurrence(CR.Lags([2, L], PerStratum(repeat([0.3 0.6], S)))),
+        "gathered kernel" => S -> Recurrence(
+            CR.Gather(PerStratum([pmf'; 0.5 .* pmf']), mod1.(1:S, 2))
+        ),
         "routes" => S -> Recurrence(
             Pairwise(
                 dense(S) => pmf[1:(L - 1)], Matrix(0.3I, S, S) .+ 0.1 / S => pmf
