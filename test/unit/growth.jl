@@ -101,6 +101,33 @@ end
     @test y[:, 2] ./ y[:, 1] ≈ exp.(out.rate)
 end
 
+@testitem "growth: one stratum is solved as a series" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    g = [0.2, 0.3, 0.3, 0.1, 0.05, 0.05]
+    series = CR.growth(Recurrence(g), 1.5)
+    row = reshape(g, 1, :)
+    one = Recurrence(PerStratum(row))
+    # The rate is the series' in a vector, whatever form the gain takes.
+    for gain in (PerStratum([1.5]), [1.5], 1.5)
+        out = @inferred CR.growth(one, gain)
+        @test out.rate isa Vector{Float64}
+        @test out.rate == [series.rate]
+        @test out.profile === true
+    end
+    @test CR.growth(Recurrence(PerStratum(row); coupling = CR.I), 1.5).rate ==
+        [series.rate]
+    # A gain with no rate is NaN.
+    @test isnan(only(CR.growth(one, PerStratum([0.0])).rate))
+    # Two strata take the solve over strata, as before.
+    two = Recurrence(PerStratum(vcat(row, row)))
+    @test CR.growth(two, PerStratum([1.5, 1.5])).rate ≈ fill(series.rate, 2)
+    # The derivative is the series'.
+    d(x) = only(CR.growth(one, PerStratum([x])).rate)
+    @test ForwardDiff.derivative(d, 1.5) ≈
+        ForwardDiff.derivative(x -> CR.growth(Recurrence(g), x).rate, 1.5)
+end
+
 @testitem "growth: strata that mix have one rate and a profile" begin
     using ComposableRecurrences, LinearAlgebra, Random, SparseArrays
     CR = ComposableRecurrences

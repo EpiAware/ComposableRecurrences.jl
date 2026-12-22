@@ -226,3 +226,29 @@ end
         @test ForwardDiff.gradient(u -> dot(w, t(u; tail)), x) ≈ cols
     end
 end
+
+@testitem "transpose: a constant series takes the cumulative sum of the kernel" begin
+    using ComposableRecurrences, FillArrays, ForwardDiff
+    CR = ComposableRecurrences
+    k = [0.5, 0.3, 0.2]
+    K = [0.5 0.3 0.2; 0.1 0.6 0.3]
+    n = 8
+    for (c, S) in ((Convolution(k), 1), (Convolution(PerStratum(K)), 2))
+        x = S == 1 ? Fill(1.7, n) : Fill(1.7, S, n)
+        # The same as the series as an array, over windows and with a stop
+        # past the end.
+        for (start, stop) in ((1, n), (3, 6), (n - 1, n + 2))
+            @test c'(x; start, stop) ≈ c'(collect(x); start, stop)
+        end
+        @test c'(Ones(size(x)...)) ≈ c'(ones(size(x)...))
+        # A tail takes the series as an array.
+        tail = zeros(size(x)[1:(end - 1)]..., 2)
+        @test c'(x; tail) ≈ c'(collect(x); tail)
+    end
+    # The kernel's derivative is the array's.
+    f(g, x) = sum(abs2, Convolution(g)'(x))
+    @test ForwardDiff.gradient(g -> f(g, Fill(1.7, n)), k) ≈
+        ForwardDiff.gradient(g -> f(g, fill(1.7, n)), k)
+    # The value is the cumulative sum of the kernel.
+    @test Convolution(k)'(Fill(2.0, 4)) ≈ 2 .* [1.0, 1.0, 0.8, 0.5]
+end

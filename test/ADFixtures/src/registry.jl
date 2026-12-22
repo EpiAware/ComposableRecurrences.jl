@@ -10,6 +10,7 @@ using ComposableRecurrences: Derived, Recent, FFTMethod
 using ComposableRecurrences: ComposableRecurrences, NoAdjoint
 using Distributions: NegativeBinomial, Poisson
 using LinearAlgebra: Diagonal, I, mul!
+using FillArrays: Fill
 using SparseArrays: SparseMatrixCSC, sparse
 
 # The benchmark history loads these fixtures with the last few tagged
@@ -811,6 +812,19 @@ function _forward_sum(w, θ)
     c = Convolution(TimeVarying(G, ComposableRecurrences.Primary()))
     y = w(transpose(c))(X; tail = repeat(X[:, end], 1, L - 1), start = 2)
     return sum(WS[:, 2:end] .* y)
+end
+
+# The transpose of a fixed-kernel convolution applied to a constant series,
+# over a window, for a kernel per stratum and a shared one. A constant series
+# takes the cumulative sum of the kernel; the level is a parameter.
+function _transpose_constant(w, θ)
+    G, g, v = _unpack(θ, (S, L), (L,), (1,))
+    each = w(transpose(Convolution(PerStratum(exp.(G)))))
+    shared = w(transpose(Convolution(exp.(g))))
+    x = Fill(only(v), S, T)
+    y = each(x; start = 2, stop = T - 1)
+    z = shared(x)
+    return sum(WS[:, 2:(end - 1)] .* y) + sum(WS .* z)
 end
 
 # The delay mass from a table of its cumulative distribution, its
@@ -2336,6 +2350,10 @@ const _SCENARIOS = [
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR),
     ),
     (
+        "Convolution transpose of a constant series", _transpose_constant,
+        () -> _flat(fill(log(0.3), S, L), fill(log(0.3), L), [1.3]),
+    ),
+    (
         "Convolution transpose of normalised increments of a table",
         _anchor_table, () -> _flat(CDF0, 1 .+ LOGR),
     ),
@@ -2893,6 +2911,14 @@ function _growth_rate(θ)
     r = Recurrence(exp.(logg))
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
 end
+# One stratum with the coupling `I`: `growth` solves it as a series and
+# returns the rate in a vector of one.
+function _growth_one_stratum(θ)
+    logR, logg = _unpack(θ, (1,), (L,))
+    r = Recurrence(PerStratum(reshape(exp.(logg), 1, L)))
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return only(out.rate)^2
+end
 # The same for strata that mix: the rate and the profile over strata, from
 # a Newton step on both. The coupling is `K0` scaled entry by entry by the
 # exponential of its parameters, so that it mixes the strata at the zero
@@ -2963,6 +2989,10 @@ push!(
     (
         "Growth rate from a reproduction number",
         OperatorFree(_growth_rate),
+        () -> _flat([log(1.6)], log.(G0)),
+    ),
+    (
+        "Growth rate of one stratum", OperatorFree(_growth_one_stratum),
         () -> _flat([log(1.6)], log.(G0)),
     ),
     (
@@ -3163,6 +3193,7 @@ const _PROBES = Dict{Symbol, Function}(
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
+    "Growth rate of one stratum" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
     "Growth rate of strata that mix at a very small reproduction number" =>
@@ -3978,6 +4009,8 @@ _REQUIRES["Convolution Poisson delay distribution on a step of two units"] =
     (:delay_masses, :delay_width)
 
 _REQUIRES["Convolution transpose of a Primary kernel with a tail"] =
+    (:_TransposedConvolution,)
+_REQUIRES["Convolution transpose of a constant series"] =
     (:_TransposedConvolution,)
 
 _requires(name) = get(_REQUIRES, name, ())
