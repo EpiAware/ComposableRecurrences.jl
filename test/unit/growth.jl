@@ -155,7 +155,8 @@ end
             Lags(1:5, g), Lags(1:5, PerStratum(rows)),
         )
         # One stratum can take the coupling as a matrix too.
-        couplings = S == 1 ? (c * I, Diagonal([c]), fill(c, 1, 1)) : (c * I,)
+        couplings = (c * I, Diagonal(fill(c, S)), fill(c, 1, 1))
+        S == 1 || (couplings = couplings[1:2])
         @testset "$(nameof(typeof(k))) $i, $(nameof(typeof(C)))" for
             (i, k) in pairs(kernels), C in couplings
 
@@ -168,6 +169,64 @@ end
             @test y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), S)
         end
     end
+end
+
+@testitem "growth: a Diagonal coupling gives each stratum its rate" begin
+    using ComposableRecurrences, ForwardDiff
+    using LinearAlgebra: Diagonal
+    CR = ComposableRecurrences
+    g, d, R = [0.1, 0.3, 0.3, 0.2, 0.1], [2.0, 1.0, 0.5], [1.5, 0.9, 1.2]
+    rates(x) = [CR.growth(Recurrence(g), y).rate for y in x]
+    rows = repeat(reshape(g, 1, :), 3)
+    for k in (g, PerStratum(rows), TimeVarying(repeat(g, 1, 8)))
+        r = Recurrence(k; coupling = Diagonal(d))
+        out = @inferred CR.growth(r, PerStratum(R))
+        @test out.rate ≈ rates(d .* R)
+        @test out.profile === true
+        # The coupling alone gives the number of strata.
+        @test CR.growth(r, 1.5).rate ≈ rates(1.5 .* d)
+        @test CR.growth_gain(r, out.rate) ≈ R
+    end
+    rate(x) = CR.growth(Recurrence(g), x).rate
+    # A matrix of weights over time is one series.
+    @test CR.growth(Recurrence(TimeVarying(repeat(g, 1, 8))), 1.5).rate ≈
+        rate(1.5)
+    by_factor(x) = CR.growth(Recurrence(g; coupling = Diagonal(x)), 1.5).rate
+    @test ForwardDiff.jacobian(by_factor, d) ≈
+        Diagonal(1.5 .* ForwardDiff.derivative.(rate, 1.5 .* d))
+    @test_throws DimensionMismatch CR.growth(
+        Recurrence(g; coupling = Diagonal(d)), PerStratum([1.5, 1.5])
+    )
+end
+
+@testitem "growth: strata that do not all reach each other are an error" begin
+    using ComposableRecurrences, SparseArrays
+    using ComposableRecurrences: Pairwise
+    CR = ComposableRecurrences
+    g = [0.5, 0.5]
+    block = [0.8 0.2 0.0; 0.2 0.8 0.0; 0.0 0.0 1.0]
+    triangle = [0.8 0.0 0.0; 0.1 0.8 0.0; 0.1 0.2 1.0]
+    ring = [0.0 0.0 1.0; 1.0 0.0 0.0; 0.0 1.0 0.0]
+    R = PerStratum([1.5, 1.2, 1.1])
+    kernel(K) = Pairwise(cat(0.5 .* K, 0.5 .* K; dims = 3))
+    for K in (block, triangle, permutedims(triangle))
+        for r in (
+                Recurrence(g; coupling = K),
+                Recurrence(g; coupling = sparse(K)),
+                Recurrence(g; coupling = TimeVarying(cat(ring, K; dims = 3))),
+                Recurrence(kernel(K)),
+            )
+            @test_throws "does not reach stratum" CR.growth(r, R; at = 2)
+        end
+    end
+    # Strata may reach each other through others alone.
+    @test isfinite(CR.growth(Recurrence(g; coupling = ring), R).rate)
+    # A stratum with no transmission of its own is still reached.
+    @test isfinite(
+        CR.growth(
+            Recurrence(g; coupling = block .+ 0.1), PerStratum([1.5, 0.0, 1.1])
+        ).rate
+    )
 end
 
 @testitem "growth: strata that mix have one rate and a profile" begin
