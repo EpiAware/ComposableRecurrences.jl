@@ -269,6 +269,7 @@ round(masses[1]; digits = 3), round(sum(masses[2:end]); digits = 3)
 
 A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), so it keeps the masses on lags 1 to 14, 0.957 of the delay, and drops the 0.022 on lag 0.
 A convolution keeps lag 0, so `Convolution(d; lags = 4)` has 4 kernel entries and `Recurrence(d; lags = 4)` has 3.
+[`delay_lags`](@ref ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from its upper bound or from its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`.
 The keyword `width` is the width of one lag in the delay's unit, 1 by default.
 A model with a weekly [time unit](@ref time-units) and delays in days takes `width = 7`.
 

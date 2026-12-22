@@ -7,8 +7,8 @@ module ComposableRecurrencesMooncakeExt
 using ADTypes: AutoMooncake
 using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_flow_parts, _check_form, _check_given, _check_nonnegative,
-    _checked_call, _growth_root, _log_scale, _recompute_apply, _tape_apply,
-    _check_parts, _check_pieces, _check_secondary, _check_unit,
+    _checked_call, _count_lags, _growth_root, _log_scale, _recompute_apply,
+    _tape_apply, _check_parts, _check_pieces, _check_secondary, _check_unit,
     _convolve_masses, _convolve_masses_back!, _current,
     _fft_convolve!, _fft_convolve_back!, _flat_groups,
     _join_history, _pad_front,
@@ -133,6 +133,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # derivative through the scale only cancels, at sizes that overflow.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_log_scale), Vararg,
+}
+# Nor is the number of lags of a delay, an integer.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_count_lags), Any, Any, Any, Any,
 }
 # Nor is the call recorded on another backend's tape. It is never run under
 # Mooncake, and a derived rule for it walks the types of that backend.

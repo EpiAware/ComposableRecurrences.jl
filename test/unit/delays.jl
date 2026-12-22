@@ -86,6 +86,139 @@ end
     @test lines[2] == "true"
 end
 
+@testitem "delay_lags: a bound, a quantile and a cap" setup = [DelayCases] begin
+    using CensoredDistributions: interval_censored
+    lags = CR.delay_lags
+    d = Gamma(2.0, 2.5)
+    # The first lag the delay's quantile falls in, against a scan.
+    for d in (d, Exponential(0.01), LogNormal(3.0, 1.0), Poisson(2.5)),
+            cutoff in (0.2, 1.0e-3, 1.0e-6), width in (1, 7)
+
+        n = first(n for n in 0:(10^6) if cdf(d, n * width) >= 1 - cutoff)
+        @test lags(d; cutoff, width) == n + 1
+    end
+    @test (@inferred lags(d)) === 25
+    @test lags(interval_censored(d, 1.0)) in (24, 25)
+    # A finite bound is the length, on whole lags.
+    @test lags(truncated(d; upper = 20)) == 21
+    @test lags(truncated(d; upper = 19.5)) == 21
+    @test lags(truncated(d; upper = 0.9); width = 0.3) == 4
+    @test lags(Dirac(3)) == 4
+    # A cap past the length changes nothing, and one short of it is an error
+    # that names the length needed.
+    @test lags(d; max_delay = 100) == lags(d; max_delay = Inf) == lags(d)
+    @test lags(d; max_delay = 24.9) == 25
+    @test_throws "it needs max_delay >= 24" lags(d; max_delay = 23.9)
+    # A bound may be cut where little lies past the cap.
+    long = truncated(d; upper = 60)
+    @test lags(long) == 61
+    @test lags(long; max_delay = 30.7) == 31
+    @test lags(long; max_delay = 30.7, width = 7) == 5
+    @test_throws "it needs max_delay >= 24" lags(long; max_delay = 10)
+    @test lags(Poisson(1.0e-4); max_delay = 0) == 1
+end
+
+@testitem "delay_lags: masses, chains and delays that may not happen" setup = [DelayCases] begin
+    lags = CR.delay_lags
+    d = Gamma(2.0, 2.5)
+    @test lags([0.2, 0.8]) == 2
+    # A chain runs for the sum of its longest lags.
+    @test lags((d, Dirac(3), [0.5, 0.5])) == lags(d) + 3 + 1
+    @test length(CR.delay_masses((Dirac(3), [0.5, 0.5]), 5)) ==
+        lags((Dirac(3), [0.5, 0.5]))
+    # A delay that happens with probability `p` runs as long as the delay
+    # when it happens, and one that never happens has lag 0 alone.
+    struct Maybe{D}
+        d::D
+        p::Float64
+    end
+    Distributions.cdf(m::Maybe, x::Real) = m.p * cdf(m.d, x)
+    Base.minimum(m::Maybe) = minimum(m.d)
+    Base.maximum(m::Maybe) = maximum(m.d)
+    @test lags(Maybe(d, 0.3)) == lags(d)
+    @test lags(Maybe(d, 0.3); max_delay = 24) == lags(d)
+    @test_throws ArgumentError lags(Maybe(d, 0.3); max_delay = 20)
+    @test lags(Maybe(d, 0.0)) == 1
+end
+
+@testitem "delay_lags: checks its settings" setup = [DelayCases] begin
+    d = Gamma(2.0, 2.5)
+    for kwargs in (
+            (; cutoff = 0), (; cutoff = 1), (; cutoff = NaN),
+            (; width = 0), (; width = Inf), (; max_delay = -1),
+            (; max_delay = NaN), (; max_delay = "3"),
+        )
+        @test_throws ArgumentError CR.delay_lags(d; kwargs...)
+    end
+end
+
+@testitem "delay_masses: censored and discrete laws against their CDF" begin
+    using ComposableRecurrences, Distributions, CensoredDistributions
+    using ComposableRecurrences: delay_masses
+    # `P(lΔ <= D < (l + 1)Δ)` from the CDF just below each end.
+    below(d, x) = x <= 0 ? 0.0 : cdf(d, x - 1.0e-6)
+    masses(d, lags, width) = [
+        below(d, (l + 1) * width) - below(d, l * width) for l in 0:(lags - 1)
+    ]
+    n = Poisson(2.0)
+    for (d, width) in (
+            (n, 1), (n, 2), (truncated(n; upper = 5), 1),
+            (DiscreteNonParametric([0.5, 1.5], [0.5, 0.5]), 1),
+            (n + 0.5, 1), (0.5 * n, 1), (0.1 * n, 0.1),
+        )
+        m = delay_masses(d, 6; width)
+        @test m ≈ masses(d, 6, width) rtol = 1.0e-6
+        @test all(>=(0), m) && sum(m) <= 1 + 1.0e-12
+    end
+    @test delay_masses(0.1 * n, 6; width = 0.1) ≈ pdf.(n, 0:5)
+    # A truncated interval censored delay has the masses of its intervals.
+    c = interval_censored(Gamma(2.0, 2.0), 2.0)
+    m = delay_masses(truncated(c; upper = 10), 6; width = 2)
+    @test sum(m) ≈ 1
+    @test m ≈ delay_masses(c, 6; width = 2) ./ cdf(Gamma(2.0, 2.0), 12)
+    @test_throws "interval 2.0" delay_masses(truncated(c; upper = 10), 6)
+    # The interval and the width compare in the interval's precision.
+    f = interval_censored(Gamma(2.0f0, 1.0f0), 0.1f0)
+    @test delay_masses(f, 3; width = 0.1) isa Vector{Float32}
+    # No mass is negative in the tail.
+    for d in (Gamma(2.0f0, 1.0f0), LogNormal(1.0f0, 0.3f0), Gamma(2.0, 1.0))
+        @test all(>=(0), delay_masses(d, 60))
+    end
+end
+
+@testitem "Delays: mass below zero is an error" begin
+    using ComposableRecurrences, Distributions, CensoredDistributions
+    using ComposableRecurrences: delay_kernel, delay_lags, delay_masses
+    for d in (
+            Normal(5.0, 2.0), DiscreteUniform(-1, 3),
+            interval_censored(Normal(5.0, 2.0), 1.0),
+        )
+        @test_throws "no mass below zero" delay_masses(d, 5)
+        @test_throws "no mass below zero" delay_lags(d)
+        @test_throws "no mass below zero" delay_kernel(d)
+    end
+    @test delay_lags(truncated(Normal(5.0, 2.0); lower = 0)) == 13
+end
+
+@testitem "delay_kernel: the masses on the lags of the delay" begin
+    using ComposableRecurrences, Distributions, CensoredDistributions
+    using ComposableRecurrences: delay_kernel, delay_lags, delay_masses
+    for d in (Gamma(2.0, 2.5), Poisson(3.0), truncated(Gamma(2.0); upper = 6)),
+            width in (1, 7)
+
+        k = @inferred delay_kernel(d; width)
+        @test k == delay_masses(d, delay_lags(d; width); width)
+        @test 1 - 1.0e-3 <= sum(k) <= 1 + 1.0e-12
+    end
+    # A cap is in the delay's unit.
+    d = truncated(Gamma(2.0, 2.5); upper = 60)
+    @test length(delay_kernel(d; width = 7)) == 10
+    @test length(delay_kernel(d; width = 7, max_delay = 28)) == 5
+    # A chain is one delay, and masses are a kernel as they are.
+    @test sum(delay_kernel((Dirac(1), Poisson(2.0)))) ≈ 1 atol = 1.0e-3
+    @test delay_kernel([0.2, 0.8]) == [0.2, 0.8]
+end
+
 @testitem "Convolution: a delay distribution from lag 0" setup = [DelayCases] begin
     d = Poisson(1.5)
     x = [1.0, 3.0, 2.0, 5.0, 4.0, 1.0]

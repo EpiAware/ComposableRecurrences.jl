@@ -20,10 +20,11 @@
 # them as well would overwrite these when both load.
 module ComposableRecurrencesCensoredDistributionsExt
 
-using ComposableRecurrences: ComposableRecurrences
+using ComposableRecurrences: ComposableRecurrences, _check_no_mass_below_zero
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, double_interval_censored
 using Distributions: ContinuousUnivariateDistribution,
+    Discrete,
     Truncated,
     Uniform,
     cdf,
@@ -41,18 +42,25 @@ end
 
 # The whole of a lag is one interval of the delay, so its masses are the
 # interval masses, provided the intervals are the lags.
+const _TruncatedInterval = Truncated{<:IntervalCensored, Discrete}
+_interval(d::IntervalCensored) = d
+_interval(d::_TruncatedInterval) = d.untruncated
+_cdfs(d::IntervalCensored, xs) = cdf(d, xs)
+_cdfs(d::_TruncatedInterval, xs) = map(x -> cdf(d, x), xs)
 function ComposableRecurrences.delay_masses(
-        d::IntervalCensored, lags; width = 1
+        d::Union{IntervalCensored, _TruncatedInterval}, lags; width = 1
     )
-    CensoredDistributions.is_regular_intervals(d) || throw(
+    _check_no_mass_below_zero(d)
+    c = _interval(d)
+    CensoredDistributions.is_regular_intervals(c) || throw(
         ArgumentError(
             "an IntervalCensored delay needs regular intervals to have " *
                 "masses on lags, but its boundaries are arbitrary; use " *
                 "`interval_censored(dist, width)`"
         )
     )
-    w = CensoredDistributions.interval_width(d)
-    w == width || throw(
+    w = CensoredDistributions.interval_width(c)
+    w == oftype(w, width) || throw(
         ArgumentError(
             "an IntervalCensored delay with interval $(w) cannot have " *
                 "masses on lags of width $(width); censor it on the lag " *
@@ -71,8 +79,12 @@ function ComposableRecurrences.delay_masses(
     # derivatives is left as the CDF gives it.
     T = float(typeof(w))
     xs = map(l -> (T(l) - T(1) / 2) * T(width), 0:lags)
-    F = cdf(d, xs)
-    return map(i -> _keep_precision(T, F[i + 1] - F[i]), 1:lags)
+    F = _cdfs(d, xs)
+    # Far in the tail the CDF is flat but for rounding, which would give
+    # negative masses.
+    return map(1:lags) do i
+        _keep_precision(T, max(F[i + 1] - F[i], zero(F[i])))
+    end
 end
 _keep_precision(::Type{T}, x) where {T <: Union{Float16, Float32}} = T(x)
 _keep_precision(::Type, x) = x

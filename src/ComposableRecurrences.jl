@@ -108,11 +108,11 @@ include("docstrings.jl")
 export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 
 public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
-    Allocate, Transform, Hazard, Floor, Truncate, ToStratum, ToQueue,
-    Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
-    blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
-    Parallel, EXECUTOR, param, add_param!, Direct, FFTMethod,
-    delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
+    Allocate, Transform, Hazard, Floor, Truncate, ToStratum, ToQueue, Primary,
+    exponential_history, forward!, pullback!, Step, Init, Pressure, blocks,
+    nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded, Parallel,
+    EXECUTOR, param, add_param!, Direct, FFTMethod, delay_masses, delay_lags,
+    delay_kernel, pressure, Survival, convert_floats, islinear, isstateless,
     window_sums, contributions, Trace, Resume, ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
