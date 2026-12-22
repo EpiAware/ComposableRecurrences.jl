@@ -69,12 +69,12 @@ function _least(gs...)
     ns = map(_calls, gs)
     best = fill(Inf, length(gs))
     stop = time() + BUDGET[] * length(gs)
-    while true
+    while time() < stop
         for i in eachindex(gs)
             best[i] = min(best[i], _time(gs[i], ns[i]))
         end
-        time() > stop && return best
     end
+    return best
 end
 _allocs(g) = (g(); g(); minimum(@allocations(g()) for _ in 1:3))
 
