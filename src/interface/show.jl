@@ -179,6 +179,8 @@ end
 function _summary(t::Transform)
     parts = String[_brief(t.f)]
     _theta_summary!(parts, t.f, t.θ)
+    n = first(blocks(t))
+    n == 1 || push!(parts, "group = $n")
     return _summary_string(:Transform, parts)
 end
 

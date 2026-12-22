@@ -60,6 +60,61 @@ end
     )
 end
 
+@testitem "Transform: a map of a group against a naive loop" setup = [ReferenceAD] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Transform, Threaded, EXECUTOR
+    using Base.ScopedValues: with
+    # Each series has a mean λ and an observation y drawn from it, and both
+    # feed the next mean: `λ_t = ω + α y_{t-1} + β λ_{t-1}`, `y_t = λ_t u_t`.
+    G, T = 3, 6
+    u = [0.5 + 0.1 * g * t for g in 1:G, t in 1:T]
+    draw = Transform(((λ, _), u) -> (λ, λ * u), TimeVarying(PerStratum(u)); group = 2)
+    function model((ω, α, β), u = u)
+        kernel = zeros(typeof(α * β), 2G, 2G, 1)
+        for g in 1:G
+            kernel[g, g, 1], kernel[g, G + g, 1] = β, α
+        end
+        r = Recurrence(Pairwise(kernel); modifiers = (draw,))
+        add = [k <= G ? ω : zero(ω) for k in 1:2G, t in 1:T]
+        return r(; history = ones(2G, 1), add)
+    end
+    function loop((ω, α, β))
+        out = zeros(typeof(ω * α * β), 2G, T)
+        for g in 1:G
+            λ, y = one(ω), one(ω)
+            for t in 1:T
+                λ = ω + α * y + β * λ
+                y = λ * u[g, t]
+                out[g, t], out[G + g, t] = λ, y
+            end
+        end
+        return out
+    end
+    θ = [0.5, 0.3, 0.4]
+    @test model(θ) ≈ loop(θ)
+    @test with(() -> model(θ), EXECUTOR => Threaded(; min_work = 1)) ≈ loop(θ)
+    total(f) = θ -> sum(abs2, f(θ))
+    @test ReferenceAD.gradient(total(model), θ) ≈
+        ReferenceAD.gradient(total(loop), θ)
+    # A group of one is a map of each value, and a map may take no θ.
+    one_by_one = Transform(v -> 2v; group = 1)
+    @test one_by_one === Transform(one_by_one.f)
+    swap = Transform(v -> reverse(v); group = 2)
+    y = Recurrence([1.0]; modifiers = (swap,))(; history = [1.0; 2.0; 3.0; 4.0;;], stop = 1)
+    @test vec(y) == [3.0, 4.0, 1.0, 2.0]
+    @test sprint(show, MIME("text/plain"), swap) |> contains("group = 2")
+end
+
+@testitem "Transform: a group is checked" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Transform
+    run(m, S) = Recurrence([1.0]; modifiers = (m,))(; history = ones(S, 1), stop = 2)
+    @test_throws "positive number of strata" Transform(identity; group = 0)
+    @test_throws "returns a tuple of 2 values" run(Transform(first; group = 2), 4)
+    @test_throws DimensionMismatch run(Transform(identity; group = 2), 3)
+    @test_throws ArgumentError Transform(clamp; group = 2)
+end
+
 @testitem "Transform: argument validation" begin
     using ComposableRecurrences
     CR = ComposableRecurrences

@@ -1024,6 +1024,22 @@ function _transform(w, θ)
     return sum(WS .* q)
 end
 
+# Two series of a mean and an observation set from it at the same step, both of
+# which feed the next mean.
+function _transform_group(w, θ)
+    logω, α, β, u = _unpack(θ, (2,), (1,), (1,), (2, T))
+    a, b, z = only(α), only(β), zero(eltype(θ))
+    K = reshape([b z a z; z b z a; z z z z; z z z z], 4, 4, 1)
+    m = ComposableRecurrences.Transform(
+        ((λ, _), u) -> (λ, λ * exp(u)), TimeVarying(PerStratum(u)); group = 2
+    )
+    y = w(Recurrence(Pairwise(K); modifiers = (m,)))(
+        ; history = ones(4, 1), add = PerStratum(vcat(exp.(logω), zero(logω))),
+        stop = T
+    )
+    return sum(abs2, y)
+end
+
 # A pool emptied after the first step with a differentiated heterogeneity.
 # At `α = 1` the pool power is `0^0`, whose exponent tangent is `log(0)`
 # unless the power avoids it.
@@ -2328,6 +2344,12 @@ const _SCENARIOS = [
         () -> _flat([0.5, 0.6, 0.7], [0.2, 0.3, 0.4]),
     ),
     (
+        "Recurrence Transform of a group of strata", _transform_group,
+        () -> _flat(
+            [0.1, 0.4], [0.3], [0.4], [0.1 * sin(k + t) for k in 1:2, t in 1:T]
+        ),
+    ),
+    (
         "Recurrence population varying over time with births", _turnover,
         () -> _flat(
             fill(log(5.0), S, L), LOGR,
@@ -3048,6 +3070,9 @@ const _PROBES = Dict{Symbol, Function}(
     :window_spans => () -> _accepts(
         () -> ComposableRecurrences.window_sums([1.0, 2.0], [1], [2])
     ),
+    :transform_group => () -> _accepts(
+        () -> ComposableRecurrences.Transform(identity; group = 2)
+    ),
     :primary_recurrence => () -> _accepts(
         () -> Recurrence(
             TimeVarying(ones(1, 2), ComposableRecurrences.Primary())
@@ -3244,6 +3269,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     ),
     "Recurrence empty pool with a differentiated heterogeneity" => (:removals,),
     "Recurrence Transform with per-stratum parameters" => (:Transform,),
+    "Recurrence Transform of a group of strata" => (:transform_group,),
     "Recurrence Derived modifier parameters" => (:Derived,),
     "Recurrence routes, dense and sparse" => (:_Routes,),
     "Recurrence routes folded on scaled identities" => (:_Routes,),

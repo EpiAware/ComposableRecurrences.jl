@@ -26,7 +26,7 @@ total(depleted)
   Named flows (`Flow(from => to, rate; name = :out)`) name the rows of its trace.
 - [`Redistribute(M; leak)`](@ref ComposableRecurrences.Redistribute) moves a share of each stratum's value to others through a matrix whose columns sum to one, or less with `leak = true`; `Redistribute(K, ε)` moves `ε[q] * K[p, q]` of stratum `q` to `p`.
 - [`Allocate(groups, total)`](@ref ComposableRecurrences.Allocate) rescales each group of strata to a known total, keeping each stratum's share.
-- [`Transform(f, θ)`](@ref ComposableRecurrences.Transform) maps each value through ``f(v, \theta)``, such as `Transform(+, b)` or `Transform(clamp, lo, hi)`.
+- [`Transform(f, θ)`](@ref ComposableRecurrences.Transform) maps each value through ``f(v, \theta)``, such as `Transform(+, b)` or `Transform(clamp, lo, hi)`, or [several strata together](@ref explanation-transform-group).
 
 Each modifier here has its own [hand-written gradient](@ref adjoint-routing).
 
@@ -37,6 +37,32 @@ The gradient of `Transform(clamp, lo, hi)` goes to the active bound, or to the v
 A plain number `γ` in `Transform(*, γ)` is fixed and has no gradient.
 
 :::
+
+## [A map of several strata](@id explanation-transform-group)
+
+`Transform(f, θ; group = n)` maps the values of ``n`` strata together, so that one can be set from another at the same step.
+An observation-driven model uses it to draw each observation from its mean and feed both back,
+
+```math
+\lambda_t = \omega + \alpha\, y_{t-1} + \beta\, \lambda_{t-1}, \qquad
+y_t = Q(\lambda_t, u_t),
+```
+
+where ``\lambda_t`` is the mean, ``y_t`` the observation, ``Q`` a quantile function and ``u_t`` a uniform draw.
+The first stratum is ``\lambda`` and the second is ``y``.
+The first line is linear, so the kernel and the added input give it, and the map gives the second.
+
+```@example modifiers
+using Distributions
+ω, α, β = 2.0, 0.3, 0.5
+u = [0.2, 0.9, 0.6, 0.4, 0.7]
+draw = Transform(((λ, _), u) -> (λ, quantile(Poisson(λ), u)), TimeVarying(u); group = 2)
+kernel = Pairwise(reshape([β 0.0; α 0.0]', 2, 2, 1))
+ingarch = Recurrence(kernel; modifiers = (draw,))
+ingarch(; history = [10.0; 10.0;;], add = [fill(ω, 1, 5); zeros(1, 5)])
+```
+
+With ``G`` series, strata 1 to ``G`` hold the means and strata ``G + 1`` to ``2G`` the observations.
 
 ## [Movement from a kernel](@id explanation-redistribute-kernel)
 

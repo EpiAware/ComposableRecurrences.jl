@@ -1,4 +1,7 @@
 @doc raw"""
+    Transform(f, θ = nothing; group = 1)
+    Transform(clamp, lo, hi)
+
 A modifier that maps each [stratum](@ref PerStratum)'s value through a
 function `f`:
 
@@ -15,6 +18,19 @@ the map is ``f(v_i)``.
 `Transform(+, b)` adds, `Transform(*, γ)` scales and
 `Transform(clamp, lo, hi)` bounds; [Order](@ref explanation-modifier-order)
 says where each goes.
+
+With `group = n` the map reads and returns the values of ``n`` strata at once,
+as a tuple,
+
+```math
+(v'_{1,g}, \dots, v'_{n,g}) = f\big((v_{1,g}, \dots, v_{n,g}), \theta_{t,g}\big),
+```
+
+so that one can be set from another at the same step, such as an observation
+drawn from its mean.
+With ``G`` groups, value ``i`` of group ``g`` is stratum ``(i - 1) G + g``, and
+`PerStratum(θ)` has one value for each group.
+
 The reverse pass takes the map's
 [closed-form derivative](@ref extending-map-derivatives) when it has one,
 else a local forward-mode derivative of `f`.
@@ -22,9 +38,13 @@ Values captured by `f` are not in ``\theta``, so the AD backend
 differentiates the [`Recurrence`](@ref) holding such a map.
 
 # Arguments
-- `f`: the map, called as `f(v)` or `f(v, θ)`.
+- `f`: the map, called as `f(v)` or `f(v, θ)`, with `v` a tuple of `n` values
+  and a tuple of `n` values returned for `group = n`.
 - `θ`: the parameters, or `nothing`.
 - `lo`, `hi`: with `clamp`, the lower and upper bounds, each a parameter.
+
+# Keyword Arguments
+- `group`: the number of strata the map reads at once.
 
 # Examples
 ```jldoctest
@@ -49,32 +69,45 @@ round.(y; digits = 3)
  0.961
 ```
 """
-struct Transform{F, P}
+struct Transform{F, P, N}
     "The map, called as `f(v)` or `f(v, θ)`."
     f::F
     "The parameters, or `nothing`."
     θ::P
-    function Transform{F, P}(f::F, θ::P) where {F, P}
+    function Transform{F, P, N}(f::F, θ::P) where {F, P, N}
         _check_theta(θ)
-        return new{F, P}(f, θ)
+        return new{F, P, N}(f, θ)
     end
 end
 
-function Transform(f, θ = nothing)
+function Transform(f, θ = nothing; group::Integer = 1)
+    group >= 1 || throw(
+        ArgumentError("group is a positive number of strata, got $group")
+    )
+    return _transform(f, θ, Val(Int(group)))
+end
+function _transform(f, θ, ::Val{N}) where {N}
     p = _as_params(θ)
-    return Transform{typeof(f), typeof(p)}(f, p)
+    return Transform{typeof(f), typeof(p), N}(f, p)
 end
 # The bounds are held as `θ = (lo, hi)`, and passed only as `lo, hi`.
 function Transform(::typeof(clamp), lo, hi)
     θ = (_check_param(:lo, _as_param(lo)), _check_param(:hi, _as_param(hi)))
-    return Transform{typeof(clamp), typeof(θ)}(clamp, θ)
+    return Transform{typeof(clamp), typeof(θ), 1}(clamp, θ)
 end
-@noinline function Transform(::typeof(clamp), θ = nothing)
+@noinline function Transform(::typeof(clamp), θ = nothing; kwargs...)
     throw(ArgumentError("pass clamp's bounds as Transform(clamp, lo, hi)"))
 end
 # `Adapt` constructs it from its fields.
-ConstructionBase.constructorof(::Type{<:Transform}) = _transform
-_transform(f, θ) = Transform{typeof(f), typeof(θ)}(f, θ)
+struct _TransformOf{N} end
+function (::_TransformOf{N})(f, θ) where {N}
+    return Transform{typeof(f), typeof(θ), N}(f, θ)
+end
+function ConstructionBase.constructorof(
+        ::Type{<:Transform{<:Any, <:Any, N}}
+    ) where {N}
+    return _TransformOf{N}()
+end
 
 _check_theta(::Nothing) = nothing
 function _check_theta(θ::Union{Tuple, NamedTuple})
@@ -88,6 +121,11 @@ _check_theta(θ) = (_check_param(:θ, θ); nothing)
 # A pure step, so pointwise; a map that holds floats keeps them out of the
 # local derivative's reach, so the rule does not take it (`_step_rule`).
 isstateless(::Transform) = true
+# The map of one stratum's value, whose derivative is found below; that of a
+# group is the derivative of the group's step.
+const _PointTransform = Transform{<:Any, <:Any, 1}
+blocks(::_PointTransform) = (1, 1)
+blocks(::Transform{<:Any, <:Any, N}) where {N} = (N, 0)
 # Float arguments shaped as the map's, to ask whether it has a local rule.
 _probe(::Nothing) = (0.0,)
 _probe(θ::Union{Tuple, NamedTuple}) = (0.0, map(_ -> 0.0, θ))
@@ -118,13 +156,26 @@ _probe(θ) = (0.0, 0.0)
 @inline _call(::typeof(min), v, θ) = _fast_min(v, θ)
 @inline _call(::typeof(clamp), v, θ::Tuple{Any, Any}) = _fast_clamp(v, θ...)
 
-@inline step(m::Transform, θ, v, s) = (_call(m.f, v, θ.θ), s)
+@inline step(m::_PointTransform, θ, v, s) = (_call(m.f, v, θ.θ), s)
+@inline function step(m::Transform{<:Any, <:Any, N}, θ, v, s) where {N}
+    y = θ.θ === nothing ? m.f(v) : m.f(v, θ.θ)
+    return _check_group(y, Val(N)), s
+end
+@inline _check_group(y::NTuple{N, Any}, ::Val{N}) where {N} = y
+@noinline function _check_group(y, ::Val{N}) where {N}
+    throw(
+        ArgumentError(
+            "the map of a Transform with group = $N returns a tuple of $N " *
+                "values, got $(_describe(y))"
+        )
+    )
+end
 
 # == Step pullbacks ==
 
 # The map's partials scale the cotangent: from its local rule, or one
 # forward-mode evaluation of the map.
-@inline function step_pullback(m::Transform, θ, v, s, v̄, s̄)
+@inline function step_pullback(m::_PointTransform, θ, v, s, v̄, s̄)
     ∂v, ∂θ = _derivative(m.f, v, θ.θ)
     return v̄ * ∂v, s̄, _theta_grads(∂θ, v̄)
 end
@@ -153,12 +204,12 @@ _map_args(v, θ) = (v, θ)
 # Whether a modifier's step pullback reads its output, `grads.out`: a
 # `Transform` whose map has a local rule.
 _wants_output(m) = false
-_wants_output(m::Transform) = _has_local(m.f, _probe(m.θ))
+_wants_output(m::_PointTransform) = _has_local(m.f, _probe(m.θ))
 # `clamp` takes its bounds as two arguments, and has no local rule.
-_wants_output(::Transform{typeof(clamp)}) = false
+_wants_output(::Transform{typeof(clamp), <:Any, 1}) = false
 # Given the step's output, the local rule is not asked to recompute it.
 Base.@propagate_inbounds function _pure_pullback(
-        grads::NamedTuple{(:piece, :v, :s, :out)}, m::Transform, v, s, t, k
+        grads::NamedTuple{(:piece, :v, :s, :out)}, m::_PointTransform, v, s, t, k
     )
     θ = _theta(m, k, t)
     ∂v, ∂θ = _rule_derivative(m.f, grads.out, _map_args(v, θ.θ), θ.θ)
@@ -205,6 +256,12 @@ _restructure(::NamedTuple{K}, x) where {K} = NamedTuple{K}(x)
     ),
     Arguments(;
         piece = Transform(+, 0.5), role = Init(), args = (zeros(2), ones(2, 3))
+    ),
+    Arguments(;
+        piece = Transform(
+            ((a, b), θ) -> (a, θ * a * b), PerStratum([0.5, 2.0]); group = 2
+        ),
+        role = Step(), args = ([2.0, 3.0, 1.0, 4.0], Float64[], 1)
     ),
     Arguments(;
         piece = Transform(clamp, 0.0, 2.5), role = Step(),
