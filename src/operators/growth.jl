@@ -408,7 +408,10 @@ function _scale_step((lo, hi), lin, p, at, n, L, gap)
     m = _scaled_sums(lin, p, at, n, L, s)
     return ifelse.(m .> 0, s, lo), ifelse.(m .> 0, hi, s)
 end
-_scale_found((lo, hi), lin, p, at, n, L, gap) = all(hi .- lo .<= gap)
+_scale_found((lo, hi), lin, p, at, n, L, gap) = _every(hi .- lo .<= gap)
+# A traced truth value cannot be iterated, as `all` does with a number.
+_every(x) = x
+_every(x::AbstractArray) = all(x)
 # The sums over the lags times `exp(-s)`: of one series, the largest over `n`
 # strata that share a rate, and one for each stratum.
 function _scaled_sums(lin, ρ::Number, at, ::Nothing, L, s)
