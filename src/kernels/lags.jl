@@ -15,16 +15,22 @@ with ``l_j`` = `lags[j]`, ``w_{i,j}`` the weight on that lag for stratum
 It is the dense kernel `k` with `k[lags] = w` and zeros elsewhere, but each
 step reads only the ``n`` lags given, so a seasonal model that reads lag
 `s`, or lags `[1, s]`, costs the same per step whatever `s` is.
+A short kernel with many of its lags given is faster as a dense vector, so
+use `Lags` where few lags are read out of many.
 The buffer still holds the last `maximum(lags)` outputs, which the kernel
 keeps as its `depth`.
 
 # Arguments
-- `lags`: the lags read, positive and increasing integers, or none.
+- `lags`: the lags read, increasing integers from 1, from 0 for a
+  `Convolution`, or none.
 - `w`: their weights, a vector shared by every stratum, or
   `PerStratum(W)` with `W` strata × `length(lags)`.
 
-A `Convolution`, a `TimeVarying` or `Pairwise` kernel and `Pairwise`
-routes take dense kernels only.
+A [`Convolution`](@ref) takes it too, reading lags from 0, so `lags` may
+start at 0 there and each output reads only the lags given.
+A `Recurrence` reads its earlier outputs, so its lags start at 1.
+A `TimeVarying` or `Pairwise` kernel and `Pairwise` routes take dense kernels
+only.
 
 With no lags, as `Lags(Int[], Float64[])`, the pressure of every step is zero
 and the kernel has depth 0, so the output is the add input, an identity.
@@ -81,11 +87,8 @@ function _check_lags_kernel(lags, x)
         _check_lag_weights(x, 0)
         return 0
     end
-    first(l) >= 1 || throw(
-        ArgumentError(
-            "a Recurrence kernel starts at lag 1, so Lags reads lags from 1; " *
-                "got $(first(l))"
-        )
+    first(l) >= 0 || throw(
+        ArgumentError("Lags reads lags from 0, got $(first(l))")
     )
     all(i -> l[i] < l[i + 1], 1:(length(l) - 1)) || throw(
         ArgumentError("Lags reads increasing lags, each once; got $(l)")
@@ -126,21 +129,22 @@ _rows_of(k::Lags) = _rows_of(k.x)
 
 # == Kernel checks ==
 
-_check_kernel_shape(::Lags) = nothing
+# A recurrence reads its earlier outputs, so its kernel starts at lag 1.
+function _check_kernel_shape(k::Lags)
+    l = Array(k.lags)
+    isempty(l) || first(l) >= 1 || throw(
+        ArgumentError(
+            "a Recurrence kernel starts at lag 1, so Lags reads lags from 1; " *
+                "got $(first(l))"
+        )
+    )
+    return nothing
+end
 _nlags(k::Lags) = k.depth
 _check_kernel_strata(k::Lags, S) = _check_kernel_strata(k.x, S)
 _kwork(g::Lags, S, L) = length(g.lags)
 
-# A convolution and routes read dense kernels only.
-function _check_conv_kernel(k::Lags)
-    throw(
-        ArgumentError(
-            "a Convolution kernel is dense; Lags is a Recurrence kernel, so " *
-                "give the Convolution the dense kernel with zeros between " *
-                "the lags"
-        )
-    )
-end
+# Routes read dense kernels only.
 function _check_route_kernel(::Lags)
     throw(
         ArgumentError(
@@ -281,4 +285,109 @@ end
 # Device arrays take the rule, as the dense kernels do.
 function _device_ready(r::Recurrence{<:Lags})
     return _device_coupling(r.coupling) && _device_modifiers(r.modifiers)
+end
+
+# == A convolution on a few lags ==
+
+# The kernel a `Convolution` holds for a `Lags` kernel. A convolution reads
+# lags from 0, so its window holds `depth = last(lags) + 1` rows. Each output
+# and each cotangent loops over the lags given only.
+struct _ConvLags{L <: AbstractVector{<:Integer}, W}
+    lags::L
+    x::W
+    depth::Int
+end
+function ConstructionBase.constructorof(::Type{<:_ConvLags})
+    return (lags, x, depth) -> _ConvLags(lags, x, depth)
+end
+function Convolution(
+        k::Lags; method = Direct(), lags = nothing, width = 1
+    )
+    lags === nothing || throw(
+        ArgumentError("a Lags kernel names its own lags; leave `lags` out")
+    )
+    _check_no_step(width)
+    method isa Direct || throw(
+        ArgumentError("a Lags kernel runs by Direct(), got $(repr(method))")
+    )
+    l = Array(k.lags)
+    depth = isempty(l) ? 1 : last(l) + 1
+    return Convolution(_ConvLags(k.lags, k.x, depth); method)
+end
+
+_nlags(k::_ConvLags) = k.depth
+param_eltype(k::_ConvLags) = param_eltype(k.x)
+_coef_array(k::_ConvLags) = _coef_array(k.x)
+_rows_of(k::_ConvLags) = _rows_of(k.x)
+_check_kernel_shape(::_ConvLags) = nothing
+_check_one_based(k::_ConvLags) = _check_one_based(k.x)
+_check_kernel_strata(k::_ConvLags, S) = _check_kernel_strata(k.x, S)
+_kwork(g::_ConvLags, S, L) = length(g.lags)
+function _describe(k::_ConvLags)
+    return string(
+        "Lags(", _count(length(k.lags), "lag"), ", ", _describe(k.x), ")"
+    )
+end
+
+Base.@propagate_inbounds function _lag_weight(
+        g::_ConvLags{<:Any, <:AbstractVector}, k, i
+    )
+    return g.x[i]
+end
+Base.@propagate_inbounds _lag_weight(g::_ConvLags{<:Any, <:PerStratum}, k, i) =
+    g.x.x[k, i]
+
+# The weight on lag `d`, zero on the lags not given, for a body that reads a
+# kernel lag by lag, as a traced program does. `ifelse` chooses, so a traced
+# lag needs no branch.
+_weights(x::AbstractVector) = x
+_weights(x::PerStratum) = x.x
+@inline function _lagweight(c::_ConvLags, k, d, t)
+    w = zero(eltype(_weights(c.x)))
+    for i in eachindex(c.lags)
+        w = ifelse(c.lags[i] == d, _lag_weight(c, k, i), w)
+    end
+    return w
+end
+
+# Output row `j` is time `start + j - 1`, at buffer row `o + j`. One pass per
+# lag, which vectorises; a lag that reaches before the first row reads zeros,
+# so its pass starts at the first output it reaches.
+function _convolve_body!(k, Y, c::_ConvLags, X, m, start)
+    y = view(Y, :, k)
+    fill!(y, zero(eltype(y)))
+    o = m + start - 1
+    T = length(y)
+    @inbounds for i in eachindex(c.lags)
+        l = c.lags[i]
+        w = _lag_weight(c, k, i)
+        @simd ivdep for j in max(1, l + 1 - o):T
+            y[j] += w * X[o + j - l, k]
+        end
+    end
+    return nothing
+end
+
+# The reverse of each pass: the input cotangents and the weight's dot product.
+function _strata_back!(ks, X̄, c̄, c::_ConvLags, X, Ȳ, m, start)
+    C̄ = c̄ === nothing ? nothing : cotangent(c̄, :x)
+    o = m + start - 1
+    T = size(Ȳ, 1)
+    for k in ks, i in eachindex(c.lags)
+        @inbounds l = c.lags[i]
+        w = @inbounds _lag_weight(c, k, i)
+        acc = zero(eltype(X̄))
+        @inbounds @simd ivdep for j in max(1, l + 1 - o):T
+            a = Ȳ[j, k]
+            acc += a * X[o + j - l, k]
+            X̄[o + j - l, k] += w * a
+        end
+        C̄ === nothing || _add_lags_weight!(C̄, c, acc, k, i)
+    end
+    return nothing
+end
+_add_lags_weight!(C̄, c::_ConvLags{<:Any, <:AbstractVector}, v, k, i) =
+    add_cotangent!(C̄, v, i)
+function _add_lags_weight!(C̄, c::_ConvLags{<:Any, <:PerStratum}, v, k, i)
+    return add_cotangent!(cotangent(C̄, :x), v, k, i)
 end

@@ -16,8 +16,8 @@ Composable and differentiable recurrences and convolutions in Julia.
 
 - Many models can be expressed as discrete-time recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
 - For example, a renewal process for infectious disease transmission is a recurrence, and the delay from infection to report is a convolution.
-- Instead of writing these by hand, we implement them as a set of composable operators.
-- These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
+- We implement them as a set of composable operators.
+- The same operators take age groups, regions, a finite population or a delay that changes over time.
 - We focus on [efficiency](https://composablerecurrences.epiaware.org/stable/benchmarks/performance), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
 - We also aim to run efficiently on CPU and GPU, and to keep forward models trimmable with `JuliaC` into standalone executables and C-callable [shared libraries](https://composablerecurrences.epiaware.org/stable/developer/trimming).
 

@@ -171,8 +171,8 @@ end
     )
     stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
     # With code coverage on Julia 1.13, Enzyme fails type analysis on the
-    # chunked and stepped runs of this scenario: item 7 of #931, as for
-    # its NoAdjoint twin in `ADFixtures.backend_broken_scenarios` (#1042).
+    # chunked and stepped runs of this scenario, as for its NoAdjoint copy in
+    # `ADFixtures.backend_broken_scenarios`.
     coverage_broken(name, s) = name == "Enzyme reverse" &&
         s.name == "Recurrence two draws on one pool with a flow between" &&
         ADFixtures._coverage() && VERSION >= v"1.13"
