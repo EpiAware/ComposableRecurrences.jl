@@ -26,6 +26,9 @@ For a single series this is the Euler–Lotka equation
 ``\gamma \sum_l k_l e^{-\rho l} = 1`` and `profile` is `true`.
 With the coupling `I` and a kernel that does not mix strata, `rate` has one
 value per stratum and `profile` is `true`.
+With one stratum and the coupling `I` it is solved as a series, which is faster
+and gives the same rate in a one-element vector; the shared idea follows Jessica
+Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix must all reach each other.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`.
@@ -56,7 +59,32 @@ round(rate; digits = 4), round.(profile; digits = 3), grows
 """
 function growth(r::Recurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r)
+    _one_stratum(lin.kernel, lin.coupling, gain) &&
+        return _growth_one(lin, gain, Int(at))
     return _growth(_growth_float(lin, gain), lin, gain, Int(at))
+end
+@doc raw"""
+Return whether a call is for one stratum on host arrays with the coupling `I`,
+which `growth` solves as a series.
+"""
+function _one_stratum(k::PerStratum{<:Matrix}, ::UniformScaling, gain)
+    return size(k.x, 1) == 1 && _one_gain(gain)
+end
+_one_stratum(kernel, coupling, gain) = false
+_one_gain(::Union{Bool, Number}) = true
+_one_gain(g::Vector) = length(g) == 1
+_one_gain(g::PerStratum{<:Vector}) = length(g.x) == 1
+_one_gain(gain) = false
+_series_gain(g::Union{Bool, Number}) = g
+_series_gain(g::Vector) = only(g)
+_series_gain(g::PerStratum) = only(g.x)
+@doc raw"""
+Return `(; rate, profile)` for one stratum, solved as a series and returned
+as one value in a vector, as the solve over strata returns it.
+"""
+function _growth_one(lin, gain, at)
+    out = growth(Recurrence(vec(lin.kernel.x)), _series_gain(gain); at)
+    return (; rate = [out.rate], profile = out.profile)
 end
 # The number type is an argument so a type of traced numbers can add a method.
 @doc raw"""
@@ -363,10 +391,13 @@ function _log_scale(kernel, ρ::Number, s, at)
     return _scale_from(_lag_peaks(kernel, at, nothing), ρ, s)
 end
 function _log_scale(kernel, ρ::AbstractVector, s, at)
-    return map(eachindex(ρ)) do j
-        r = ρ[j]
-        _scale_from(_lag_peaks(kernel, at, j), r, zero(_peak_value(r)))
-    end
+    # A comprehension, not `map`, which hands a traced program indices it
+    # cannot compare.
+    return [
+        _scale_from(
+            _lag_peaks(kernel, at, j), ρ[j], zero(_peak_value(ρ[j]))
+        ) for j in eachindex(ρ)
+    ]
 end
 _scale_from(::Nothing, ρ, s) = s
 function _scale_from(peaks, ρ, s)
