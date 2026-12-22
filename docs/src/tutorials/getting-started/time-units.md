@@ -96,7 +96,8 @@ summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
 end
 ```
 
-The tuple spreads the masses a little wider, from the rounding that each separately censored delay carries.
+The two are close.
+The tuple is a little wider, from the rounding that each separately censored delay carries.
 
 ## [Parameters coarser than the step](@id time-units-parameters)
 

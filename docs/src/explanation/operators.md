@@ -146,7 +146,7 @@ gain = [1.3, 1.2, 1.0, 0.9]
 seed = [1.0, 1.0, 1.0]
 y = Recurrence(k)(gain; history = seed)
 p = Convolution(vcat(0, k))(y; history = seed)
-y ./ p
+round.(y ./ p; digits = 2)
 ```
 
 The outputs over their weighted sum are the gain the run was given.
