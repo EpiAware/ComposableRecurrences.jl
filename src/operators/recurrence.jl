@@ -160,8 +160,8 @@ end
         kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
         same_day = nothing
     )
-    lags === nothing || return Recurrence(
-        _delay_kernel(kernel, lags, 1, width); coupling, modifiers, same_day
+    lags === nothing || return _delay_recurrence(
+        kernel, _as_coupling(coupling), modifiers, lags, width, same_day
     )
     _check_no_step(width)
     _check_no_delays(kernel)

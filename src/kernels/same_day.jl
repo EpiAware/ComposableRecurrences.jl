@@ -3,12 +3,15 @@
 # A recurrence kernel with a weight on lag 0, held beside the kernel of the
 # earlier lags. A call takes the weight into its gain and add input and runs
 # the recurrence of the earlier lags alone.
-struct _SameDay{K, W}
+struct _SameDay{K, W, C}
     kernel::K
     weight::W
+    "How the weighted outputs mix, or `nothing` for the recurrence's coupling."
+    coupling::C
 end
+_SameDay(kernel, weight) = _SameDay(kernel, weight, nothing)
 function ConstructionBase.constructorof(::Type{<:_SameDay})
-    return (kernel, weight) -> _SameDay(kernel, weight)
+    return (kernel, weight, coupling) -> _SameDay(kernel, weight, coupling)
 end
 
 _with_same_day(kernel, ::Nothing) = kernel
@@ -25,15 +28,55 @@ function _describe(k::_SameDay)
 end
 
 _check_parts(k::_SameDay, C, ms::Tuple) = _check_parts(k.kernel, C, ms)
-function _check_pairwise_coupling(
-        ::_SameDay{<:Union{_PairwiseKernel, _Routes}}, coupling
-    )
+function _check_pairwise_coupling(k::_SameDay, C)
+    k.kernel isa Union{_PairwiseKernel, _Routes} && k.coupling === nothing &&
+        _pairwise_weight_error()
+    return _check_pairwise_coupling(k.kernel, C)
+end
+@noinline function _pairwise_weight_error()
     throw(
         ArgumentError(
-            "same_day takes a recurrence whose strata do not mix, so its " *
-                "kernel is not Pairwise"
+            "same_day is one weight for each stratum, and a Pairwise kernel " *
+                "has one for each pair; give the kernel as delays with `lags`"
         )
     )
+end
+
+# == A delay's mass on lag 0 ==
+
+function _delay_recurrence(kernel, C, modifiers, lags, width, same_day)
+    same_day === nothing || throw(
+        ArgumentError(
+            "a kernel of delays has its own weight on lag 0; leave same_day out"
+        )
+    )
+    _check_lags(lags, 1)
+    k0, w, C0 = _split_day(_delay_kernel(kernel, lags, 0, width))
+    k, C = _fold(k0, C)
+    ms = _as_modifiers(modifiers)
+    return Recurrence(
+        _SameDay(k, w, C0), C, Tuple(ms), _modifier_names(ms)
+    )
+end
+# A kernel from lag 0 as its kernel from lag 1, its weight on lag 0 and how the
+# weighted outputs mix.
+_split_day(k::AbstractVector) = k[2:end], k[1], nothing
+_split_day(k::PerStratum) = PerStratum(k.x[:, 2:end]), PerStratum(k.x[:, 1]),
+    nothing
+function _split_day(k::TimeVarying{I, <:AbstractMatrix}) where {I}
+    return TimeVarying{I}(k.x[2:end, :]), TimeVarying(k.x[1, :]), nothing
+end
+function _split_day(k::TimeVarying{I, <:PerStratum}) where {I}
+    x = k.x.x
+    return TimeVarying{I}(PerStratum(x[:, 2:end, :])),
+        TimeVarying(PerStratum(x[:, 1, :])), nothing
+end
+# The weight on lag 0 of each pair is a coupling of its own.
+_split_day(k::Pairwise) = Pairwise(k.x[:, :, 2:end]), true, k.x[:, :, 1]
+function _split_day(k::TimeVarying{I, <:Pairwise}) where {I}
+    x = k.x.x
+    return TimeVarying{I}(Pairwise(x[:, :, 2:end, :])), true,
+        TimeVarying(x[:, :, 1, :])
 end
 
 # == A call ==
@@ -79,7 +122,13 @@ _input_param(x::AbstractVector) = TimeVarying(x)
 end
 # Whether each stratum's own output is all its step's value reads of the
 # step, which one division then solves for.
-_closed(r::_SameDayRecurrence) = _closed(r.kernel.kernel, r.coupling, r.modifiers)
+_closed(r::_SameDayRecurrence) = _closed(
+    r.kernel.kernel, r.coupling, r.modifiers
+)
+# How the outputs weighted on lag 0 mix.
+_day_coupling(r) = _day_coupling(r.kernel.coupling, r.coupling)
+_day_coupling(::Nothing, C) = C
+_day_coupling(C0, C) = C0
 _closed(kernel, C, ms) = false
 _closed(kernel, ::_PointwiseCoupling, ::Tuple{}) = true
 _closed(::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling, ::Tuple{}) = false
@@ -87,7 +136,7 @@ _closed(::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling, ::Tuple{}) = fa
 @inline function _day_called(
         ::Val{true}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
     )
-    R, w, c = _input_param(gain), r.kernel.weight, _own_factor(r.coupling)
+    R, w, c = _input_param(gain), r.kernel.weight, _own_factor(_day_coupling(r))
     base = _earlier_lags(r)
     args = (
         Derived(_same_day_gain, R, w, c), _day_add(_input_param(add), R, w, c),
@@ -107,7 +156,7 @@ _day_add(a, R, w, c) = Derived(_over_same_day, a, R, w, c)
     )
     (; kernel, coupling, modifiers) = r
     m = _SolvedStep(
-        _input_param(gain), kernel.weight, coupling, modifiers
+        _input_param(gain), kernel.weight, _day_coupling(r), modifiers
     )
     solver = Recurrence(_Checked(), kernel.kernel, coupling, (m,), Val(nothing))
     start = s0 === nothing ? nothing : (_one_state(Tuple(s0)),)
@@ -159,9 +208,8 @@ function _add_same_day(r::_SameDayRecurrence, route, q, y, τ0)
 end
 # The pressure `C (w y)` of the outputs `y` from time `τ0` on their own step.
 function _day_pressure(r, route, y, τ0)
-    return _mixed_day(
-        r.coupling, route, _day_values(r.kernel.weight, y, τ0, size(y, ndims(y))) .* y, τ0
-    )
+    w = _day_values(r.kernel.weight, y, τ0, size(y, ndims(y)))
+    return _mixed_day(_day_coupling(r), route, w .* y, τ0)
 end
 function _mixed_day(C::_PointwiseCoupling, route, x, τ0)
     return _day_values(_own_factor(C), x, τ0, size(x, ndims(x))) .* x
@@ -192,19 +240,58 @@ end
 
 # == Growth ==
 
-# A step at one time has the gain `R / (1 - c R w)` on its earlier lags, so
-# the growth rate is that of the earlier lags at this gain.
+# The earlier lags alone grow at the same rate with the gain and coupling
+# `(I - R C w)⁻¹ R C`, which is `R c / (1 - R c w)` where strata do not mix.
 function growth(r::_SameDayRecurrence, gain = true; at::Integer = 1)
-    R = _values_at(_input_param(gain), at)
-    w = _values_at(r.kernel.weight, at)
-    c = _values_at(_own_factor(r.coupling), at)
+    lin = _growth_core(r)
+    C = _day_coupling(lin)
+    return _day_growth(
+        Val(_closed(lin)), lin, C, _values_at(_input_param(gain), at), at
+    )
+end
+function _day_growth(::Val{true}, r, C, R, at)
+    w, c = _values_at(r.kernel.weight, at), _values_at(_own_factor(C), at)
     return growth(_earlier_lags(r), _per_stratum(_same_day_gain.(R, w, c)); at)
 end
+function _day_growth(::Val{false}, r, C, R, at)
+    A = I - R .* _day_matrix(r, C, at)
+    k = _folded(r.kernel.kernel, A, R, r.coupling, at)
+    return growth(k; at)
+end
+# `C w` at time `at`.
+function _day_matrix(r, C, at)
+    K = _matrix_of(C, at)
+    w = _values_at(r.kernel.weight, at)
+    return K .* transpose(w .* one.(view(K, :, 1)))
+end
+_matrix_of(C::AbstractMatrix, at) = C
+_matrix_of(C::TimeVarying, at) = C.x[:, :, at]
+function _folded(kernel, A, R, C, at)
+    return Recurrence(kernel; coupling = A \ (R .* _matrix_of(C, at)))
+end
+function _folded(kernel::Pairwise, A, R, C, at)
+    S, _, L = size(kernel.x)
+    x = A \ (R .* reshape(kernel.x, S, S * L))
+    return Recurrence(Pairwise(reshape(x, S, S, L)))
+end
+
 function growth_gain(r::_SameDayRecurrence, rate; at::Integer = 1)
+    lin = _growth_core(r)
+    return _day_growth_gain(Val(_closed(lin)), lin, rate, at)
+end
+function _day_growth_gain(::Val{true}, r, rate, at)
     G = growth_gain(_earlier_lags(r), rate; at)
     w = _values_at(r.kernel.weight, at)
-    c = _values_at(_own_factor(r.coupling), at)
+    c = _values_at(_own_factor(_day_coupling(r)), at)
     return G ./ (1 .+ c .* G .* w)
+end
+function _day_growth_gain(::Val{false}, r, rate, at)
+    lin = _earlier_lags(r)
+    ρ = float(rate) * one(_growth_float(r))
+    S, L = _growth_strata(lin), _nlags(lin.kernel)
+    M = _discounted_matrix(lin, true, at, ρ, L, S) .+
+        _day_matrix(r, _day_coupling(r), at)
+    return inv(first(_dominant(M, 8 * _growth_tol(M)^2)))
 end
 _values_at(x::Number, at) = x
 _values_at(x::PerStratum, at) = x.x
@@ -283,69 +370,83 @@ _mirrors_of(x̄::Tuple, ms::Tuple) = x̄
 
 # `R C (w y)` of outputs `y` into `q`, with `p` for `w y`.
 function _own_pressure!(q, p, m::_SolvedStep, y, t)
-    @inbounds for k in eachindex(p, y)
-        p[k] = param(m.weight, k, t) * y[k]
-    end
+    _scale_by!(p, m.weight, y, t)
     _mix!(q, m.coupling, p, t)
-    @inbounds for k in eachindex(q)
-        q[k] *= param(m.gain, k, t)
-    end
+    _scale_by!(q, m.gain, q, t)
     return nothing
 end
-function _mix!(q, C::_PointwiseCoupling, p, t)
-    @inbounds for k in eachindex(q, p)
-        q[k] = _coef(C, k) * p[k]
-    end
+# `y` times the parameter `x` at time `t` into `p`.
+function _scale_by!(p, x, y, t)
+    n = length(p)
+    _each!(_scale_body!, Serial(), p, n, n, p, x, y, t)
+    return nothing
+end
+function _scale_body!(k, p, x, y, t)
+    @inbounds p[k] = param(x, k, t) * y[k]
     return nothing
 end
 _mix!(q, C, p, t) = (forward!(C, Pressure(), q, p, t); nothing)
+_mix!(q, C::_PointwiseCoupling, p, t) = _scale_by!(q, _own_factor(C), p, t)
 
 const _SOLVE_PASSES = 1000
 _solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
 
 # Overwrite `y` with the fixed point of `pass!(g, y, args...)`, which writes
-# the value after `y` into `g`. Each new value is drawn along the line through
-# the last two (Anderson's method with one past value), which about halves the
-# passes and is the secant method for one stratum. A value below zero where the
-# pass gave none is not taken: with `R w` above one the only fixed point is
-# negative, and the passes then grow without end. Returns whether it settled.
+# the value after `y` into `g`, and return whether it settled. Each new value
+# is drawn along the line through the last two (Anderson's method with one
+# past value), which about halves the passes and is the secant method for one
+# stratum. A new value below zero where the pass gave none is not taken: with
+# `R w` above one the only fixed point is negative, and the passes then grow
+# without end.
 function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
-    g, y0, g0 = similar(y), zero(y), zero(y)
-    for n in 1:_SOLVE_PASSES
-        pass!(g, y, args...)
-        _fixed_found(g, y) && return (copyto!(y, g); true)
-        θ = n == 1 ? zero(_primal_value(first(y))) : _mixing(g, y, g0, y0)
-        for k in eachindex(y)
-            yk, gk = y[k], g[k]
-            y[k] = gk - θ * (gk - g0[k])
-            y0[k], g0[k] = yk, gk
+    g = similar(y)
+    pass!(g, y, args...)
+    r = g .- y
+    last = (copy(g), zero(y))
+    for _ in 1:_SOLVE_PASSES
+        if _fixed_found(r, g)
+            copyto!(y, g)
+            return true
         end
-        any(k -> y[k] < 0 <= g[k], eachindex(y)) && copyto!(y, g)
+        _next_value!(y, g, r, last...)
+        foreach(copyto!, last, (g, r))
+        pass!(g, y, args...)
+        r .= g .- y
     end
     return false
 end
+function _next_value!(y, g, r, g0, r0)
+    θ = _mixing(r, r0)
+    y .= g .- θ .* (g .- g0)
+    below = _reduce((a, b) -> a < 0 <= b, |, y, g)
+    below && copyto!(y, g)
+    return nothing
+end
 # The weight on the last value that makes the change over a pass smallest.
-function _mixing(g, y, g0, y0)
-    a = b = zero(_primal_value(first(y)))
-    for k in eachindex(y)
-        r = _primal_value(g[k]) - _primal_value(y[k])
-        d = r - (_primal_value(g0[k]) - _primal_value(y0[k]))
-        a, b = a + r * d, b + d * d
-    end
+function _mixing(r::AbstractArray{<:_IEEEFloat}, r0)
+    a = _reduce((x, x0) -> x * (x - x0), +, r, r0)
+    b = _reduce((x, x0) -> abs2(x - x0), +, r, r0)
     θ = a / b
     return isfinite(θ) ? θ : zero(θ)
 end
-# Whether the pass changed no value by more than rounding, nor any of its
-# partial derivatives. A NaN has settled.
-function _fixed_found(g, y)
-    Δ, top = _change(first(g), first(y))
-    for k in Iterators.drop(eachindex(y), 1)
-        Δk, topk = _change(g[k], y[k])
-        Δ, top = max(Δ, Δk), max(top, topk)
-    end
-    return !(Δ > _solve_tol(eltype(y)) * top)
+# The derivatives an AD number type carries settle only as the passes add up,
+# and the values settle first, so it takes plain passes.
+_mixing(r, r0) = zero(_primal_type(eltype(r)))
+# Whether the pass changed no value by more than rounding, or gave a NaN.
+function _fixed_found(r, g)
+    change = _reduce(_size, max, r)
+    return !(change > _solve_tol(eltype(g)) * _reduce(_size, max, g))
 end
-_change(a::Real, b::Real) = abs(a - b), abs(a)
+_size(x) = abs(x)
+# `mapreduce`, as a loop in host memory, where it allocates over two arrays.
+function _reduce(f::F, op::O, xs::Vararg{AbstractVector, N}) where {F, O, N}
+    _on_gpu(first(xs)) && return mapreduce(f, op, xs...)
+    acc = f(map(first, xs)...)
+    for k in 2:length(first(xs))
+        acc = op(acc, f(map(x -> @inbounds(x[k]), xs)...))
+    end
+    return acc
+end
 
 # One pass of the step: the values `g` after the cases of `y` on their own
 # step join `b`, from the state `s0` into `ss`, views of `s`.
@@ -361,7 +462,7 @@ function forward!(m::_SolvedStep, ::Step, v, s, t)
     ss = _parts_state(m.modifiers, s, length(v))
     fill!(v, zero(eltype(v)))
     settled = _solve_fixed!(_step_pass!, v, m, b, s, s0, ss, p, q, t)
-    settled || fill!(v, oftype(first(v), Inf))
+    settled || fill!(v, convert(eltype(v), Inf))
     return nothing
 end
 
@@ -389,11 +490,11 @@ function _step_pass_back!(
     )
     copyto!(s̄, s̄0)
     copyto!(x̄, total)
-    _inputs_back!(m.modifiers, _mirrors_of(nothing, m.modifiers), rec, s̄s, x̄, t, y)
+    none = _mirrors_of(nothing, m.modifiers)
+    _inputs_back!(m.modifiers, none, rec, s̄s, x̄, t, y)
     _own_pressure_back!(p̄, q̄, nothing, m, x̄, p, y, t)
-    @inbounds for k in eachindex(g)
-        g[k] = ȳ[k] + param(m.weight, k, t) * p̄[k]
-    end
+    _scale_by!(g, m.weight, p̄, t)
+    g .+= ȳ
     return nothing
 end
 # The inputs `(v, s)` of each modifier.
@@ -418,30 +519,39 @@ function _inputs_back!(ms::Tuple, m̄s, rec, s̄s, v̄, t, y)
 end
 # The cotangent `x̄` of `R C p` into `p̄`, adding into the mirror `m̄`.
 function _own_pressure_back!(p̄, q̄, m̄, m::_SolvedStep, x̄, p, y, t)
-    ḡ, w̄, C̄ = cotangent(m̄, :gain), cotangent(m̄, :weight), cotangent(m̄, :coupling)
-    @inbounds for k in eachindex(q̄)
-        q̄[k] = param(m.gain, k, t) * x̄[k]
-    end
-    if m̄ !== nothing && ḡ !== nothing
+    _scale_by!(q̄, m.gain, x̄, t)
+    if m̄ !== nothing
         q = similar(q̄)
         _mix!(q, m.coupling, p, t)
-        @inbounds for k in eachindex(q)
-            add_param!(ḡ, m.gain, q[k] * x̄[k], k, t)
-        end
+        _param_back!(cotangent(m̄, :gain), m.gain, q, x̄, t)
     end
-    _mix_back!(p̄, C̄, m.coupling, q̄, p, t)
-    @inbounds for k in eachindex(p̄)
-        w̄ === nothing || add_param!(w̄, m.weight, y[k] * p̄[k], k, t)
+    _mix_back!(p̄, cotangent(m̄, :coupling), m.coupling, q̄, p, t)
+    m̄ === nothing || _param_back!(cotangent(m̄, :weight), m.weight, y, p̄, t)
+    return nothing
+end
+# Add the cotangent `a[k] b[k]` of the parameter `x` at each stratum.
+_param_back!(::Nothing, x, a, b, t) = nothing
+function _param_back!(x̄, x, a, b, t)
+    n = length(a)
+    accs = _accumulators(Serial(), a, n, n, _param_slots(x̄, x))
+    _reduce_blocks!(_params_body!, accs, n, x, a, b, t)
+    _reduce!(accs)
+    return nothing
+end
+function _params_body!(ks, acc, x, a, b, t)
+    x̄ = _unown(acc)
+    for k in ks
+        @inbounds add_param!(x̄, x, a[k] * b[k], k, t)
     end
     return nothing
 end
 function _mix_back!(p̄, C̄, C::_PointwiseCoupling, q̄, p, t)
-    @inbounds for k in eachindex(p̄)
-        _coef_back!(C̄, C, q̄[k] * p[k], k)
-        p̄[k] = _coef(C, k) * q̄[k]
-    end
+    _param_back!(_own_mirror(C̄, C), _own_factor(C), q̄, p, t)
+    _scale_by!(p̄, _own_factor(C), q̄, t)
     return nothing
 end
+_own_mirror(C̄, C::UniformScaling) = cotangent(C̄, :λ)
+_own_mirror(C̄, C::Diagonal) = cotangent(C̄, :diag)
 function _mix_back!(p̄, C̄, C, q̄, p, t)
     fill!(p̄, zero(eltype(p̄)))
     _pressure_back!(p̄, C̄, C, q̄, p, t)

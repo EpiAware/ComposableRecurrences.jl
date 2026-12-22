@@ -296,17 +296,10 @@ function _pool_power(r, e::Dual)
     return convert(promote_type(typeof(r), typeof(e)), r^_primal_value(e))
 end
 
-# A fixed point's partial derivatives settle with its value.
-# They take plain passes: the weight on the last value is read from values,
-# which settle first, and is then only rounding.
-_mixing(g::AbstractVector{<:Dual}, y, g0, y0) = zero(_primal_value(first(y)))
-function _change(a::Dual, b::Dual)
-    Δ, top = _change(value(a), value(b))
-    for i in 1:ForwardDiff.npartials(a)
-        Δi, topi = _change(ForwardDiff.partials(a, i), ForwardDiff.partials(b, i))
-        Δ, top = max(Δ, Δi), max(top, topi)
-    end
-    return Δ, top
+# The largest of a value and its partial derivatives, which a fixed point
+# settles together.
+function _size(x::Dual)
+    return mapreduce(_size, max, ForwardDiff.partials(x); init = _size(value(x)))
 end
 
 # == Parameters as a vector ==
