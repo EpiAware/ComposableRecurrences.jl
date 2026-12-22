@@ -57,7 +57,9 @@
         (PerStratum(W), (; modifiers = (CR.Depletion(200.0),))),
     )
     # Every other form of weights, with the history it takes: weights per
-    # time read at the value's own time (`Primary()`) take none.
+    # time read at the value's own time (`Primary()`) take none, so a run
+    # starts from its add input.
+    added(h) = h === nothing ? RS : nothing
     G = [0.3 * (1 + 0.2 * sin(i + t)) for i in 1:3, t in 1:T]
     GS = [
         W[a, i] * (1 + 0.2 * sin(a + i + t)) for a in 1:S, i in 1:3, t in 1:T
@@ -122,8 +124,8 @@ end
     for (x, kw, h) in forms
         a = Recurrence(Lags(lags, x); kw...)
         b = Recurrence(dense_of(lags, x); kw...)
-        y = a(RS; history = h, stop = T)
-        @test y ≈ b(RS; history = h, stop = T)
+        y = a(RS; history = h, add = added(h))
+        @test y ≈ b(RS; history = h, add = added(h))
         @test CR.pressure(a, y; history = h) ≈ CR.pressure(b, y; history = h)
     end
     @test Recurrence(lag_routes)(RS; history = HS) ≈
@@ -176,7 +178,7 @@ end
         a = Recurrence(Lags(lags, x); kw...)
         @test CR.uses_adjoint(a, CR.Run())
         @test pullback_matches(
-            a, CR._run_args(a, RS, h, nothing, nothing, 1)..., nothing
+            a, CR._run_args(a, RS, h, nothing, added(h), 1)..., nothing
         )
         h === nothing && continue
         y = a(RS; history = h)
@@ -232,7 +234,7 @@ end
     @test Pairwise(Lags(lags, P)).x isa Pairwise
     k = TimeVarying(PerStratum(Lags(lags, GS)), Primary())
     @test k.x isa TimeVarying{Primary, <:PerStratum}
-    @test Recurrence(k)(RS; stop = T) ≈ Recurrence(dense_of(k))(RS; stop = T)
+    @test Recurrence(k)(RS; add = RS) ≈ Recurrence(dense_of(k))(RS; add = RS)
     # Weights per time cover the run, and weights read at the value's own
     # time take no history.
     r = Recurrence(Lags(lags, TimeVarying(G)))
