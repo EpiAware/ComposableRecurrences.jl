@@ -473,7 +473,6 @@ end
     )
     @testset "$name" for (name, kernel, at) in series
         r = Recurrence(kernel)
-        @test CR._lag_peaks(kernel, at, nothing) !== nothing
         rate = CR.growth(r, R; at).rate
         @test rate isa Float64
         @test rate ≈ ρ rtol = 1.0e-10
@@ -532,9 +531,6 @@ end
     @testset "$name" for (name, kernel, coupling) in strata
         r = Recurrence(kernel; coupling)
         at = kernel isa TimeVarying{CR.Primary} ? L + 1 : 1
-        for j in (nothing, 1, 2)
-            @test CR._lag_peaks(kernel, at, j) !== nothing
-        end
         out = CR.growth(r, PerStratum([R, R]); at)
         @test all(≈(ρ; rtol = 1.0e-10), out.rate)
         @test sum(out.profile) ≈ 1
@@ -598,50 +594,22 @@ end
         CR.growth(Recurrence([3.0, 2.0]), 1.0).rate
 end
 
-@testitem "growth: a kernel whose weights are not read is scaled through its step" begin
-    using ComposableRecurrences, LinearAlgebra
+@testitem "growth: the scale is the logarithm of the sums" begin
+    using ComposableRecurrences
     CR = ComposableRecurrences
-    k = vcat(0.5, 0.5, zeros(196), 1.0e-300)
-    L = length(k)
-    ρ = -3.5
-    G = vcat(k', 0.5 .* k')
-    # The scale read through the step is the one read from the weights, for
-    # one series and for each stratum of a kernel each; for a pairwise
-    # kernel it reads each stratum's row sum, within `log S` of its peak.
-    forms = (
-        ("vector", k, 1, nothing, true),
-        ("per stratum", PerStratum(G), 1, 2, true),
-        (
-            "change points by cohort",
-            TimeVarying([1 => k, 3 => 0.5 .* k], CR.Primary()), L + 1,
-            nothing, true,
-        ),
-        (
-            "pairwise",
-            Pairwise(reshape(kron([0.7 0.3; 0.4 0.6], k'), 2, 2, L)), 1, 2,
-            false,
-        ),
-    )
-    @testset "$name" for (name, kernel, at, n, exact) in forms
-        lin = CR._growth_core(Recurrence(kernel))
-        js = n === nothing ? (nothing,) : (nothing, 1:n...)
-        for j in js
-            peaks = CR._scale_from(CR._lag_peaks(kernel, at, j), ρ, 0.0)
-            step = CR._step_scale(lin, ρ, 0.0, at, j, n)
-            @test isfinite(step)
-            if exact
-                @test step ≈ peaks rtol = 1.0e-12
-            else
-                @test peaks - 1.0e-12 <= step <= peaks + log(n) + 1.0e-12
-            end
-        end
+    # Terms at the first and the last lag, whose scales are 700 apart.
+    for w in (1.0e-300, 1.0e-20, 0.0), ρ in (-23.0, -3.5, 4.0)
+        k = vcat(0.5, 0.5, zeros(196), w)
+        t = [log(big(x)) - ρ * l for (l, x) in enumerate(k) if x > 0]
+        s = Float64(log(sum(exp, t)))
+        scale(kernel, ρ, n) = CR._log_scale(
+            CR._growth_core(Recurrence(kernel)), ρ, 1, n
+        )
+        @test scale(k, ρ, nothing) ≈ s
+        # The largest of strata that share a rate, and one for each stratum.
+        G = PerStratum(vcat(k', 0.5 .* k'))
+        @test scale(G, ρ, 2) ≈ s
+        @test scale(G, [ρ, ρ], 2) ≈ [s, s - log(2)]
     end
-    # A kernel whose peaks are not read takes the scale through its step,
-    # and one with no positive weight keeps the scale it was given.
-    lin = CR._growth_core(Recurrence(k))
-    @test CR._kernel_scale(lin, ρ, 0.0, 1, nothing, nothing) ≈
-        CR._step_scale(lin, ρ, 0.0, 1, nothing, nothing)
-    @test CR._step_scale(
-        CR._growth_core(Recurrence(zeros(L))), ρ, 0.0, 1, nothing, nothing
-    ) == 0.0
+    @test CR._log_scale(CR._growth_core(Recurrence(zeros(9))), -99.0, 1, nothing) == 0
 end

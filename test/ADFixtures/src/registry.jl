@@ -3260,11 +3260,11 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
     "Growth rate of strata that mix at a very small reproduction number" =>
-        (:_lag_peaks,),
+        (:_scaled_sums,),
     "Growth rate of strata that mix with a kernel each at a very small " *
-        "reproduction number" => (:_lag_peaks,),
+        "reproduction number" => (:_scaled_sums,),
     "Growth rate of strata that mix with a kernel over time at a very " *
-        "small reproduction number" => (:_lag_peaks,),
+        "small reproduction number" => (:_scaled_sums,),
     (name => (:_peak_column,) for name in GROWTH_FORMS)...,
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>

@@ -365,7 +365,7 @@ function _scale_of(lin, ρ, L, at, n)
 end
 function _scale_value(lin, ρ, L, at, n)
     _overflows(ρ, L) || return _no_scale(ρ)
-    return _log_scale(lin, ρ, _no_scale(ρ), at, n)
+    return _log_scale(lin, ρ, at, n)
 end
 @doc raw"""
 Return the scale of sums taken as they are: zero in the float type of `ρ`,
@@ -380,229 +380,51 @@ tracks as well.
 """
 _peak_value(x) = _primal_value(x)
 @doc raw"""
-Return the largest weight at each lag of a kernel, from values with no
-derivative, or `nothing` for a kernel read any other way.
-`at` picks the time of a time-varying kernel and `j` the stratum, or all
-strata when `nothing`.
+Return the logarithm of the sum `Σ k_l exp(-ρ l)` that the step at `at` gives,
+the largest over strata for one rate and one for each stratum for a vector of
+them, with no derivative.
+It is zero where no weight is positive.
+
+The search starts at the largest `-ρ l` and falls by less than the range of
+the float until a sum is positive, so a term cut off by `_capped_exp` had a
+weight of zero, and the step alone tells the scale of every kernel form.
 """
-_lag_peaks(kernel, at, j) = nothing
-_lag_peaks(k::AbstractVector{<:Number}, at, j) = map(_peak_value, k)
-function _lag_peaks(k::Union{PerStratum, Pairwise}, at, j)
-    k.x isa AbstractArray{<:Number} || return nothing
-    return _peaks(k.x, ndims(k.x), j)
-end
-# A gathered kernel has the peaks of the row each stratum reads, so a stratum
-# whose weights are many orders below those of the others is scaled by its own.
-# With no stratum given the scale is the largest over every row of `p`.
-function _lag_peaks(k::Gather, at, j)
-    return _lag_peaks(k.p, at, j === nothing ? nothing : k.rows[j])
-end
-function _lag_peaks(k::Lags, at, j)
-    w = _lag_weights(k.x, j)
-    w === nothing && return nothing
-    peaks = zeros(eltype(w), k.depth)
-    for (i, l) in enumerate(k.lags)
-        peaks[l] = w[i]
-    end
-    return peaks
-end
-_lag_weights(x::AbstractVector{<:Number}, j) = map(_peak_value, x)
-function _lag_weights(x::PerStratum{<:AbstractMatrix{<:Number}}, j)
-    return _peaks(x.x, 2, j)
-end
-_lag_weights(x, j) = nothing
-# A kernel over time has, at each lag `l`, the weight the step at `at` reads:
-# in the column of time `at` (`Secondary()`), or of the cohort's own time
-# `at - l` (`Primary()`). A lag whose column is before time 1 is not read.
-# The peaks are read with array operations where the weights are dense, not
-# as one value a lag, which a traced program joins with a crash.
-function _lag_peaks(k::TimeVarying, at, j)
-    _peaks_readable(k.x) || return nothing
-    return _time_peaks(k, k.x, at, j)
-end
-# A kernel read at time `at` has the peaks of its weights at that time.
-function _time_peaks(::TimeVarying{Secondary}, x, at, j)
-    return _lag_peaks(_weights_at(x, min(at, _peak_times(x))), at, j)
-end
-# A kernel read by cohort gathers lag `l` from the column of time `at - l`.
-const _DenseOverTime = Union{AbstractMatrix, PerStratum, Pairwise}
-function _time_peaks(::TimeVarying{Primary}, x::_DenseOverTime, at, j)
-    A = x isa AbstractMatrix ? x : x.x
-    L = size(A, ndims(A) - 1)
-    c = at .- (1:L)
-    idx = CartesianIndex.(1:L, clamp.(c, 1, size(A, ndims(A))))
-    p = _gathered_peaks(x, A, idx, j)
-    return all(>=(1), c) ? p : p .* (c .>= 1)
-end
-function _time_peaks(k::TimeVarying{Primary}, x, at, j)
-    n = _peak_times(x)
-    return [_lag_peak(k, at, l, j, n) for l in 1:_nlags(k)]
-end
-@doc raw"""
-Return the weights of a kernel over time at time `c`, as a kernel.
-"""
-_weights_at(A::AbstractMatrix, c) = A[:, c]
-_weights_at(x::PerStratum, c) = PerStratum(x.x[:, :, c])
-_weights_at(x::Pairwise, c) = Pairwise(x.x[:, :, :, c])
-_weights_at(x::_AnyRagged, c) = collect(_colview(x, c))
-_weights_at(p::_Piecewise, c) = _weights_at(p.x, _segment(p, c))
-@doc raw"""
-Return the largest weight at each lag of the entries `idx` of the weights
-over time `A`, of stratum `j` when given, with no derivative.
-"""
-_gathered_peaks(::AbstractMatrix, A, idx, j) = _peak_value.(A[idx])
-function _gathered_peaks(::PerStratum, A, idx, j)
-    pick = j !== nothing && j <= size(A, 1)
-    B = _peak_value.(A[pick ? (j:j) : (:), idx])
-    return vec(maximum(B; dims = 1))
-end
-function _gathered_peaks(::Pairwise, A, idx, j)
-    pick = j !== nothing && j <= size(A, 1)
-    B = _peak_value.(A[pick ? (j:j) : (:), :, idx])
-    return vec(maximum(B; dims = (1, 2)))
-end
-# The peak of lag `l`, zero where its column is before time 1.
-function _lag_peak(k, at, l, j, n)
-    c = _peak_column(k, at, l)
-    p = _column_peak(k.x, clamp(c, 1, n), l, j)
-    return ifelse(c >= 1, p, zero(p))
-end
-# A computed kernel has the peaks of the weights the step fills, from the
-# cohorts up to `at`.
-function _lag_peaks(k::_ComputedKernel, at, j)
-    at > 1 || return nothing
-    K, _ = _fill_kernel(k, 1, at, at, Val(false))
-    return _lag_peaks(_dense_kernel(K), at, j)
-end
-_peak_column(::TimeVarying{Secondary}, at, l) = at
-_peak_column(::TimeVarying{Primary}, at, l) = at - l
-@doc raw"""
-Return whether the weights of a kernel over time are real numbers whose
-peaks `_column_peak` reads.
-"""
-_peaks_readable(x) = false
-_peaks_readable(::AbstractMatrix{<:Number}) = true
-_peaks_readable(::PerStratum{<:AbstractArray{<:Number, 3}}) = true
-_peaks_readable(::Pairwise{<:AbstractArray{<:Number, 4}}) = true
-_peaks_readable(x::_Ragged) = x.values isa AbstractVector{<:Number}
-_peaks_readable(x::_Columns) = eltype(x.columns) <: AbstractVector{<:Number}
-_peaks_readable(p::_Piecewise) = _peaks_readable(p.x)
-@doc raw"""
-Return the number of times the weights of a kernel over time cover.
-"""
-_peak_times(A::AbstractArray) = size(A, ndims(A))
-_peak_times(x::Union{PerStratum, Pairwise}) = _peak_times(x.x)
-_peak_times(x::_AnyRagged) = _ncols(x)
-_peak_times(::_Piecewise) = typemax(Int)
-@doc raw"""
-Return the largest weight on lag `l` in column `c` of the weights of a
-kernel over time, of stratum `j` when given, with no derivative.
-"""
-function _column_peak(A::AbstractMatrix, c, l, j)
-    return _peak_value(A[min(l, size(A, 1)), c]) * (l <= size(A, 1))
-end
-function _column_peak(x::PerStratum, c, l, j)
-    A = x.x
-    pick = j !== nothing && j <= size(A, 1)
-    return maximum(_peak_value, view(A, pick ? (j:j) : (:), l, c))
-end
-function _column_peak(x::Pairwise, c, l, j)
-    A = x.x
-    pick = j !== nothing && j <= size(A, 1)
-    return maximum(_peak_value, view(A, pick ? (j:j) : (:), :, l, c))
-end
-function _column_peak(x::_AnyRagged, c, l, j)
-    col = _colview(x, c)
-    return _peak_value(col[min(l, length(col))]) * (l <= length(col))
-end
-_column_peak(p::_Piecewise, c, l, j) = _column_peak(p.x, _segment(p, c), l, j)
-function _lag_peaks(R::_Routes, at, j)
-    ps = map(k -> _lag_peaks(k, at, j), R.kernels)
-    any(isnothing, ps) && return nothing
-    L = maximum(length, ps)
-    return [maximum(p -> l <= length(p) ? p[l] : zero(p[1]), ps) for l in 1:L]
-end
-# The largest weight at each lag in dimension `d` of `A`, of stratum `j` in
-# dimension one when given.
-function _peaks(A, d, j)
-    pick = j !== nothing && d > 1 && j <= size(A, 1)
-    B = pick ? selectdim(A, 1, j) : A
-    e = pick ? d - 1 : d
-    values = _peak_value.(B)
-    others = Tuple(i for i in 1:ndims(B) if i != e)
-    isempty(others) && return values
-    # One reduction, not a vector of one maximum a lag, which a traced
-    # program takes where a join of that many equal parts is a crash.
-    return vec(maximum(values; dims = others))
-end
-@doc raw"""
-Return the logarithm of the largest term of `Σ k_l exp(-ρ l)` from the
-weights of the kernel of `lin` with no derivative, or `s` where no weight
-is positive.
-A vector `ρ` gives the logarithm for each stratum.
-"""
-function _log_scale(lin, ρ::Number, s, at, n)
-    return _kernel_scale(lin, ρ, s, at, nothing, n)
-end
-function _log_scale(lin, ρ::AbstractVector, s, at, n)
-    # A comprehension, not `map`, which hands a traced program indices it
-    # cannot compare.
-    return [
-        _kernel_scale(lin, ρ[j], zero(_peak_value(ρ[j])), at, j, n)
-            for j in eachindex(ρ)
-    ]
-end
-# A kernel whose weights are not read from its form is read through the
-# step, so every kernel is scaled.
-function _kernel_scale(lin, ρ, s, at, j, n)
-    peaks = _lag_peaks(lin.kernel, at, j)
-    peaks === nothing || return _scale_from(peaks, ρ, s)
-    return _step_scale(lin, ρ, s, at, j, n)
-end
-@doc raw"""
-Return the logarithm of the largest term of `Σ k_l exp(-ρ l)`, or `s` where
-no weight is positive, with the weight at each lag `l` read by applying the
-step at `at` to a history of ones at that lag alone, with no derivative.
-The weight of a stratum `j` is its row's sum over the strata it reads, and
-of all strata the largest of these.
-"""
-function _step_scale(lin, ρ, s, at, j, n)
+function _log_scale(lin, ρ, at, n)
     L = _nlags(lin.kernel)
-    p = _peak_value(ρ)
-    T = _primal_float(ρ)
-    top = oftype(s, -Inf)
-    # A running maximum, not a vector of one weight a lag, which a traced
-    # program joins with a crash.
-    for l in 1:L
-        y = _peak_value.(
-            vec(
-                lin(
-                    true; history = _lag_impulse(T, n, L - l + 1, L),
-                    start = at, stop = at,
-                )
-            )
-        )
-        x = j === nothing ? maximum(y) : y[j]
-        lx = log(ifelse(x > 0, x, one(x)))
-        top = ifelse(x > 0, max(top, oftype(s, lx - p * l)), top)
-    end
-    return ifelse(isfinite(top), top, s)
+    p = _peak_value.(ρ)
+    fall = oftype(first(p), 0.8 * log(floatmax(_primal_float(p))))
+    s = max.(-p .* L, -p) .+ fall
+    (s, m), _ = _iterate_until(
+        _scale_step, _scale_found, (s, zero(s)), _GROWTH_STEPS, lin, p, at, n,
+        L, fall
+    )
+    return ifelse.(_solvable.(m), s .+ log.(_or_one.(m)), zero(s))
 end
-@doc raw"""
-Return a history over `L` steps that is one at step `c` and zero elsewhere,
-for one series (`n = nothing`) or for each of `n` strata.
-"""
-_lag_impulse(T, ::Nothing, c, L) = [T(t == c) for t in 1:L]
-_lag_impulse(T, n::Integer, c, L) = [T(t == c) for _ in 1:n, t in 1:L]
-_scale_from(::Nothing, ρ, s) = s
-function _scale_from(peaks, ρ, s)
-    p = _peak_value(ρ)
-    top = oftype(s, -Inf)
-    for (l, x) in pairs(peaks)
-        lx = log(ifelse(x > 0, x, one(x)))
-        top = ifelse(x > 0, max(top, oftype(s, lx - p * l)), top)
-    end
-    return ifelse(isfinite(top), top, s)
+_or_one(m) = ifelse(m > 0, m, one(m))
+function _scale_step((s, m), lin, p, at, n, L, fall)
+    s = ifelse.(m .> 0, s, s .- fall)
+    return s, _scaled_sums(lin, p, at, n, L, s)
+end
+_scale_found((s, m), args...) = !any(iszero, m)
+# The sums over the lags times `exp(-s)`: of one series, the largest over `n`
+# strata that share a rate, and one for each stratum.
+function _scaled_sums(lin, ρ::Number, at, ::Nothing, L, s)
+    h = _capped_exp.(ρ .* _steps_to_last(L) .- s, _exp_top(s, L))
+    return exp(-ρ) * _peak_value(
+        only(lin(true; history = h, start = at, stop = at))
+    )
+end
+function _scaled_sums(lin, ρ::Number, at, n, L, s)
+    h = _growth_history(ones(_primal_float(ρ), n), ρ, L, s)
+    return exp(-ρ) * maximum(
+        _peak_value, lin(true; history = h, start = at, stop = at)
+    )
+end
+function _scaled_sums(lin, ρ::AbstractVector, at, n, L, s)
+    ts = transpose(_like(ρ, _steps_to_last(L)))
+    h = _capped_exp.(ρ .* ts .- s, _exp_top(s, L))
+    y = lin(true; history = h, start = at, stop = at)
+    return exp.(-ρ) .* _peak_value.(vec(y))
 end
 @doc raw"""
 Return `exp(x)` with `x` held at most at `top`, which `_exp_top` gives, so
