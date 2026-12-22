@@ -300,6 +300,22 @@ function _same_day_strata(w, θ)
     )
     return sum(WS .* log.(y)) + sum(abs2, pressure)
 end
+# The same with imports that are not differentiated.
+function _same_day_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (1,), (L,), (T,))
+    y = w(Recurrence(g; same_day = only(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS[1, :]
+    )
+    return sum(W1 .* log.(y))
+end
+function _same_day_strata_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (S,), (S, L), (S, T))
+    y = w(Recurrence(g; same_day = PerStratum(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS
+    )
+    return sum(log.(y))
+end
+const IMPORTS = [0.5 + 0.1 * k + 0.05 * t for k in 1:S, t in 1:T]
 
 # The one-lag scan, and a delay, each seeded by a number.
 function _scan_number_history(w, θ)
@@ -2159,6 +2175,17 @@ const _SCENARIOS = [
         () -> _flat(G0, [0.1], zeros(L), LOGR[1, :], W1),
     ),
     (
+        "Recurrence with a weight on lag 0 and constant imports",
+        _same_day_imports,
+        () -> _flat(G0, [0.1], zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence with a weight on lag 0 for each stratum and constant " *
+            "imports",
+        _same_day_strata_imports,
+        () -> _flat(G0, [0.1, 0.2, 0.05], zeros(S, L), LOGR),
+    ),
+    (
         "Recurrence with a weight on lag 0 by stratum and time",
         _same_day_strata,
         () -> _flat(
@@ -3247,6 +3274,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence with a weight on lag 0" => (:same_day,),
+    "Recurrence with a weight on lag 0 and constant imports" => (:same_day,),
+    "Recurrence with a weight on lag 0 for each stratum and constant imports" =>
+        (:same_day,),
     "Recurrence with a weight on lag 0 by stratum and time" => (:same_day,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),
     "Convolution on a few lags (Lags)" => (:Lags, :conv_lags),
