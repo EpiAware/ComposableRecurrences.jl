@@ -207,7 +207,7 @@ forecast = r(fill(1.6, 20); state)
 
 @chain DataFrame(
     day = 1:20, count = vcat(fit, forecast),
-    part = repeat(["fit", "forecast"], inner = [12, 8])
+    part = [fill("fit", 12); fill("forecast", 8)]
 ) begin
     data(_) * mapping(:day, :count, color = :part => "") *
         visual(ScatterLines, linewidth = 2)
