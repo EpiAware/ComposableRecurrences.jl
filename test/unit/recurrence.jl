@@ -1555,7 +1555,7 @@ end
     @test r(R; history = h, start = 3, include_history = true) ==
         vcat(h, r(R; history = h, start = 3))
     for q in (r, Recurrence([0.9]))
-        @test q(R; include_history = true) == q(R)
+        @test q(R; add = 1.0, include_history = true) == q(R; add = 1.0)
     end
     # A resumed call has no seed to join.
     @test_throws ArgumentError r(R; state = out.state, include_history = true)
