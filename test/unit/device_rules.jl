@@ -1445,9 +1445,9 @@ end
         P = Base.unwrap_unionall(T).parameters[1]
         return wrapper(P isa TypeVar ? P.ub : P)
     end
-    ms = filter(
-        m -> parentmodule(m) === CR, collect(methods(ConstructionBase.constructorof))
-    )
+    ms = filter(collect(methods(ConstructionBase.constructorof))) do m
+        parentmodule(m) === CR
+    end
     held = union(
         map(rebuilt, ms), subtypes(CR.AbstractOperator),
         subtypes(CR.AbstractParameter),
