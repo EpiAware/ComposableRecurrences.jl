@@ -921,7 +921,7 @@ end
 @testitem "Recurrence: forward(r, Run(), R) and record infer" begin
     using ComposableRecurrences, Test
     CR = ComposableRecurrences
-    # The two entry points beside `r(R)`, with and without a history, for
+    # The two entry points beside `r(R)`, from an add input or a history, for
     # one series, coupled strata and a modifier with state.
     cases = (
         (Recurrence([0.5, 0.5]), fill(1.1, 6), ones(2)),
@@ -938,9 +938,9 @@ end
     )
     stated(r, R; kw...) = r(R; kw..., record = ComposableRecurrences.Resume())
     for (r, R, h) in cases
-        @test (@inferred CR.forward(r, CR.Run(), R)) isa Tuple
+        @test (@inferred CR.forward(r, CR.Run(), R; add = 1.0)) isa Tuple
         @test (@inferred CR.forward(r, CR.Run(), R; history = h)) isa Tuple
-        @test (@inferred stated(r, R)) isa NamedTuple{(:y, :state)}
+        @test (@inferred stated(r, R; add = 1.0)) isa NamedTuple{(:y, :state)}
         @test (@inferred stated(r, R; history = h)) isa NamedTuple{(:y, :state)}
         @test r(R; history = h, record = ()) == (; y = r(R; history = h))
     end
