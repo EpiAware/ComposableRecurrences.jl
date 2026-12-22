@@ -138,6 +138,44 @@ end
     end
 end
 
+@testitem "Enzyme reverse in its default mode takes constant pools" tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+    import ComposableRecurrences as CR
+
+    # Data in constant globals and pools built from it inside the loss, as a
+    # script holds them.
+    const w = collect(1.0:14.0) .^ 2 .* exp.(-(1.0:14.0))
+    const g = w ./ sum(w)
+    const seed = fill(50.0, 1, 14)
+    const population = [6.0e7]
+    const daily = fill(6.0e7, 1, 120)
+    const R = fill(1.1, 1, 120)
+
+    function loss(R, N)
+        S0 = population .- vec(sum(seed; dims = 2))
+        pool = CR.Depletion(
+            N, CR.Hazard(false); pools = (S = PerStratum(S0),)
+        )
+        return sum(log.(Recurrence(g; modifiers = (pool,))(R; history = seed)))
+    end
+    @testset "$name" for (name, f) in (
+            ("a population per stratum", R -> loss(R, PerStratum(population))),
+            (
+                "a population over time",
+                R -> loss(R, TimeVarying(PerStratum(daily))),
+            ),
+            (
+                "a population from change points",
+                R -> loss(R, TimeVarying([1 => 6.0e7, 60 => 5.0e7])),
+            ),
+        )
+        G = only(Enzyme.gradient(Enzyme.Reverse, Const(f), R))
+        @test G ≈ ForwardDiff.gradient(f, R)
+    end
+end
+
 @testitem "Enzyme mirror modes" tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, Enzyme
     ext = Base.get_extension(
