@@ -497,8 +497,14 @@ Return whether `m` can go in the `modifiers` of a [`Recurrence`](@ref).
 It is `true` for the built-in modifiers, for a type with a
 [`ComposableRecurrences.step`](@ref) method and for a whole-step type with a
 [`ComposableRecurrences.forward!`](@ref) method for
-[`ComposableRecurrences.Step`](@ref).
-It is `false` for anything else, such as a depletion form, which is a draw
+[`ComposableRecurrences.Step`](@ref),
+
+```math
+\operatorname{ismodifier}(m) =
+    \big[\, m \text{ has a step } (v, s) \mapsto (v', s') \,\big],
+```
+
+and `false` for anything else, such as a depletion form, which is a draw
 inside a [`ComposableRecurrences.Depletion`](@ref).
 It follows from the type of `m`, so it costs nothing per call, and a caller
 can accept a user's own modifier without listing types.

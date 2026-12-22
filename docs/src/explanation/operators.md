@@ -189,7 +189,8 @@ A modifier's `Init` reads the whole history, so a modifier can set its starting 
 
 :::
 
-A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``D`` outputs, with ``D`` the depth of the run's buffer, at least the ``L`` lags of the kernel, the state of each modifier and the next time.
+A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``D`` outputs, the state of each modifier and the next time.
+``D`` is the depth of the run's buffer, at least the ``L`` lags of the kernel.
 A call that resumes from a `State` therefore returns the values that one call over both ranges returns, which is how a forecast continues a run.
 
 ```@example operators

@@ -117,7 +117,8 @@ The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose m
 The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and [Reactant](@ref extension-reactant) with Enzyme on compiled calls.
 ReverseDiff records a `Recurrence` or `Convolution` call with tracked values as one node on its tape, whose reverse pass is the rule, and differentiates the plain code otherwise, as a tape or a compiled tape.
 Forward-mode backends run the same forward code with or without the rule, so a rule only changes the cost of reverse mode.
-Forward mode costs one pass per parameter and reverse mode one pass per output, so forward mode is the cheaper for a model with few parameters and reverse mode for one with many, such as a latent process with an innovation a day.
+Forward mode costs one pass per parameter and reverse mode one pass per output.
+So forward mode is the cheaper for a model with few parameters, and reverse mode for one with many, such as a latent process with an innovation a day.
 The [AD comparison](@ref ad-backends) times every backend on the same scenarios.
 
 ::: details Reactant
