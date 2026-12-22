@@ -19,12 +19,18 @@ The buffer still holds the last `maximum(lags)` outputs, which the kernel
 keeps as its `depth`.
 
 # Arguments
-- `lags`: the lags read, positive and increasing integers.
+- `lags`: the lags read, positive and increasing integers, or none.
 - `w`: their weights, a vector shared by every stratum, or
   `PerStratum(W)` with `W` strata × `length(lags)`.
 
 A `Convolution`, a `TimeVarying` or `Pairwise` kernel and `Pairwise`
 routes take dense kernels only.
+
+With no lags, as `Lags(Int[], Float64[])`, the pressure of every step is zero
+and the kernel has depth 0, so the output is the add input, an identity.
+A model whose order sets the number of lags then has one type for every order,
+order zero included.
+[`ComposableRecurrences.growth`](@ref) needs at least one lag.
 
 # Examples
 ```jldoctest
@@ -71,7 +77,10 @@ end
 # The checks, on a host copy of the lags; returns the largest lag.
 function _check_lags_kernel(lags, x)
     l = Array(lags)
-    isempty(l) && throw(ArgumentError("Lags needs at least one lag"))
+    if isempty(l)
+        _check_lag_weights(x, 0)
+        return 0
+    end
     first(l) >= 1 || throw(
         ArgumentError(
             "a Recurrence kernel starts at lag 1, so Lags reads lags from 1; " *
