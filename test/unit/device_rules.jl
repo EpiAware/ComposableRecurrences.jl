@@ -1455,8 +1455,10 @@ end
         [CR.NoAdjoint, CR._Reversed]
     )
     unknown = which(Adapt.adapt_structure, Tuple{Any, Any})
+    # Types the test items define for themselves are not the package's.
     host = filter(held) do T
-        which(Adapt.adapt_structure, Tuple{Any, T}) === unknown
+        parentmodule(T) === CR &&
+            which(Adapt.adapt_structure, Tuple{Any, T}) === unknown
     end
     # A call lays this one out from a kernel that has already moved.
     @test host == [CR._OldestFirstPiecewise]

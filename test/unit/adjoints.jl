@@ -502,8 +502,13 @@ end
         ),
         Recurrence(g; coupling = K, modifiers = mods),
         Recurrence(Pairwise(rand(rng, S, S, L) ./ S); modifiers = mods),
+        # Allocate shares a total over non-negative values, so they are
+        # shifted above zero first.
         Recurrence(
-            g; modifiers = (CR.Allocate([1:2, 3:5], 6.0), CR.Transform(+, 0.1))
+            g; modifiers = (
+                CR.Transform(+, 5.0), CR.Allocate([1:2, 3:5], 6.0),
+                CR.Transform(+, 0.1),
+            )
         ),
     )
     for ex in (

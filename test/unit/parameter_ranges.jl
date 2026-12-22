@@ -111,10 +111,12 @@ end
     @test_throws "a Gather kernel is for a Recurrence" Convolution(k)
 end
 
-@testitem "A reused ReverseDiff tape gives NaN outside a range" begin
+@testitem "A reused ReverseDiff tape refuses a value outside its range" begin
     using ComposableRecurrences, ReverseDiff
     CR = ComposableRecurrences
-    # Each records a tape at a value in range and replays it outside.
+    # Each records a tape at a value in range and replays it outside: a
+    # constant weight is checked at the start of each call, and a total or
+    # fraction read at each step is NaN there.
     function weight(θ)
         form = CR.Hazard(; weights = (S = 1, V = θ[1]))
         m = CR.Depletion(100.0, form; pools = (S = 10.0, V = 40.0))
@@ -141,16 +143,21 @@ end
             )
         )
     end
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(weight, [0.3]))
+    grad = zeros(1)
+    @test all(isfinite, ReverseDiff.gradient!(grad, tape, [0.3]))
+    @test_throws "weight is between 0 and 1" ReverseDiff.gradient!(
+        grad, tape, [1.5]
+    )
     for (f, inside, outside) in (
-            (weight, [0.3], [1.5]),
             (total, [10.0], [-10.0]),
             (fraction, [0.3], [1.5]),
         )
-        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, inside))
-        grad = similar(inside)
-        @test all(isfinite, ReverseDiff.gradient!(grad, tape, inside))
-        ReverseDiff.gradient!(grad, tape, outside)
-        @test isnan(ReverseDiff.value(tape.tape.output))
-        @test all(isnan, grad)
+        t = ReverseDiff.compile(ReverseDiff.GradientTape(f, inside))
+        ∇ = similar(inside)
+        @test all(isfinite, ReverseDiff.gradient!(∇, t, inside))
+        ReverseDiff.gradient!(∇, t, outside)
+        @test isnan(ReverseDiff.value(t.tape.output))
+        @test all(isnan, ∇)
     end
 end

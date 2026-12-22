@@ -612,8 +612,11 @@ function _check_modifier_strata(m::Depletion, S, coupling = nothing)
     return nothing
 end
 _check_piece_groups(fs::Tuple, G) = _check_flow_groups(fs, G)
+# The weights are constant, so they are checked once per call, which a
+# reused tape replays too.
 function _check_piece_groups(d::_DrawFrom, G)
     _check_param_strata(:N, d.N, G)
+    _check_weights(d.weights)
     return _check_each_strata(:weight, _by_position(d.weights), G)
 end
 _check_piece_groups(d::_DrawInto, G) = _check_param_strata(:N, d.N, G)
@@ -821,12 +824,10 @@ _to_stratum(::ToStratum, b, u) = b + u
 _to_queue(o, Q, u) = Q
 _to_queue(::ToQueue, Q, u) = u
 
-# A pool's weight at a step, NaN outside its range.
-_weight_at(w, g, t) = _unit_or_nan(param(w, g, t))
 # Promoted to one type so `_take_back` indexes them without a union; a fixed
 # weight of one promotes to an exact one.
 function _weights_at(p, ::Val{n}, g, t) where {n}
-    return promote(ntuple(i -> _weight_at(p.weights[i], g, t), Val(n))...)
+    return promote(ntuple(i -> param(p.weights[i], g, t), Val(n))...)
 end
 function _weighted(w::Tuple, x::Tuple)
     return _weighted_sum(Base.tail(w), Base.tail(x), first(w) * first(x))
@@ -848,7 +849,7 @@ end
 
 # One pool: it loses the draw.
 @inline function _draw_pools(p, v, x::Tuple{Any}, t, g)
-    w = _weight_at(only(p.weights), g, t)
+    w = param(only(p.weights), g, t)
     y, _ = _draw(p.form, v, w * only(x), _pop(p.N, g, t))
     return y, (only(x) - y,)
 end
@@ -857,7 +858,7 @@ end
 # The weights keep their own types, so a fixed weight of one multiplies a
 # dual pool as a plain number.
 @inline function _draw_pools(p, v, x::NTuple{n}, t, g) where {n}
-    w = map(@inline(wi -> _weight_at(wi, g, t)), Tuple(p.weights))
+    w = map(@inline(wi -> param(wi, g, t)), Tuple(p.weights))
     P = _weighted(w, x)
     y, _ = _draw(p.form, v, P, _pop(p.N, g, t))
     # `ifelse`, not `if`, so a traced `P` needs no branch; the guarded
@@ -963,7 +964,7 @@ end
 @inline function _take_back(
         p::_DrawFrom, p̄, v, x::Tuple{Any}, y, ȳ, x̄′, t, g
     )
-    w = _weight_at(only(p.weights), g, t)
+    w = param(only(p.weights), g, t)
     N = _pop(p.N, g, t)
     v̄, P̄, N̄ = _form_pullback(
         (; piece = cotangent(p̄, :form), v = ȳ - only(x̄′), s = zero(ȳ)),

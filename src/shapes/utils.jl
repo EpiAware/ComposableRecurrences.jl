@@ -365,7 +365,7 @@ end
 _unit_or_nan(x) = _or_nan((_primal_value(x) >= 0) & (_primal_value(x) <= 1), x)
 _nonnegative_or_nan(x) = _or_nan(_primal_value(x) >= 0, x)
 _or_nan(ok, x::Integer) = x
-_or_nan(ok, x) = ifelse(ok, x, oftype(x, NaN))
+@inline _or_nan(ok, x) = ifelse(ok, x, oftype(x, NaN))
 _check_values(name, x, ok, what) = nothing
 # NaN passes, so a sampler's proposal gives a NaN output, not an error.
 _meets(ok::F, v) where {F} = ok(v) || isnan(_primal_value(v))
