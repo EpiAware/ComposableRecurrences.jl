@@ -214,3 +214,23 @@ end
     )
     @test_throws "same_day is a vector" Recurrence([0.5]; same_day = [0.1])
 end
+
+@testitem "JLArrays: a weight on lag 0 matches the CPU" begin
+    using ComposableRecurrences
+    using Adapt, GPUArrays, JLArrays, KernelAbstractions
+    import ComposableRecurrences as CR
+    S, T = 3, 12
+    R = [1.0 + 0.1i + 0.01t for i in 1:S, t in 1:T]
+    h = [1.0 + 0.1i + 0.05l for i in 1:S, l in 1:3]
+    a = fill(0.2, S, T)
+    W = [0.1 + 0.05i + 0.01t for i in 1:S, t in 1:T]
+    for w in (0.2, PerStratum(W[:, 1]), TimeVarying(PerStratum(W)))
+        r = Recurrence([0.3, 0.2, 0.1]; same_day = w)
+        x = r(R; history = h, add = a, record = CR.Pressure())
+        y = adapt(JLArray, r)(
+            jl(R); history = jl(h), add = jl(a), record = CR.Pressure()
+        )
+        @test y.y isa JLArray && Array(y.y) ≈ x.y
+        @test y.pressure isa JLArray && Array(y.pressure) ≈ x.pressure
+    end
+end

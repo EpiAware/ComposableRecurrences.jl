@@ -50,6 +50,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence gain and add as parameters over a transpose | works (5.6 s / 16.9 µs) | works (1.5 s / 10.9 µs) |
 | Recurrence grouped totals with imports and a spill (Allocate) | works (11.9 s / 60.4 µs) | works (3.3 s / 287.4 µs) |
 | Recurrence grouped totals with empty groups (Allocate) | works (1.2 s / 11.0 µs) | works (2.0 s / 13.8 µs) |
+| Recurrence with a weight on lag 0 | works (64.9 s / 8.0 µs) | works (4.6 s / 17.6 µs) |
+| Recurrence with a weight on lag 0 by stratum and time | works (53.7 s / 53.7 µs) | works (4.5 s / 103.9 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
 | Recurrence Redistribute of a time-varying movement | works (5.7 s / 47.2 µs) | works (2.6 s / 164.8 µs) |
 | Recurrence Redistribute with a leak | works (3.5 s / 48.4 µs) | works (2.7 s / 100.1 µs) |
@@ -571,11 +573,15 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate of strata that mix with a kernel each at a very small reproduction number | reverse | cpu | 12 | works | 7.4e-16 | 183.3 | 894.1 | 402.3 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 103.8 | 490.3 | 275.5 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 6.4e-16 | 119.1 | 721.9 | 2494.5 |  |  |
+| registry | Recurrence with a weight on lag 0 | forward | cpu | 12 | works | 2.6e-16 | 64.9 | 8.0 | 1.1 |  |  |
+| registry | Recurrence with a weight on lag 0 | reverse | cpu | 12 | works | 5.9e-15 | 4.6 | 17.6 | 13.7 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | forward | cpu | 12 | works | 3.8e-16 | 53.7 | 53.7 | 1.8 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | reverse | cpu | 12 | works | 5.7e-16 | 4.5 | 103.9 | 112.1 |  |  |
 
 ## The Reactant extension
 
 `ext/ComposableRecurrencesReactantExt.jl` loads with Reactant.
-Each method below was found by tracing the cases in this folder one failure at a time, first as a shim here and now in the extension.
+Each method below is needed to trace the cases in this folder.
 
 1. `param_eltype` for traced arrays.
    A traced array's eltype is `TracedRNumber{T}`, which is not a `Real`, so the generic array method runs `mapreduce(param_eltype, promote_type, x; init = Bool)`.
@@ -631,5 +637,5 @@ The soft minimum of `Truncate(κ)` (`_soft_min`) keeps its early returns in the 
 
 Things to keep in mind when reading the tables.
 The control row's compile time is Reactant's fixed first-compile cost; the rest of a cell's compile time does not grow with `T`.
-Custom adjoints through the `pullback!` seam are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
+The `pullback!` methods are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
 A `Recent` read without a coupling, with a window longer than the kernel, runs about ten times slower than plain Julia per step on CPU.
