@@ -310,7 +310,7 @@ end
     @test eltype(Convolution(Float32.(c))(Float32.(X))) == Float32
 end
 
-@testitem "Convolution: the in-layout rule matches the buffer's" begin
+@testitem "Convolution: the in-layout rule matches the buffer's" tags = [:threads] begin
     using ComposableRecurrences, Random
     using Base.ScopedValues: with
     const CR = ComposableRecurrences
