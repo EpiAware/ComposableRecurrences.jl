@@ -119,7 +119,7 @@ end
         [series.rate]
     # A gain with no rate is NaN.
     @test isnan(only(CR.growth(one, PerStratum([0.0])).rate))
-    # Two strata take the solve over strata, as before.
+    # Two strata take the solve over strata.
     two = Recurrence(PerStratum(vcat(row, row)))
     @test CR.growth(two, PerStratum([1.5, 1.5])).rate ≈ fill(series.rate, 2)
     # The derivative is the series'.
