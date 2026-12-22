@@ -259,7 +259,7 @@ end
     # Grouped before they are placed, so each run is placed as one tuple of
     # flows: regrouped after, a run of 32 or more flows defeated the type
     # analysis of reverse-mode AD.
-    runs = _tuple_map(r -> _place_run(r, N, starts), _runs(given))
+    runs = _tuple_map(@inline(r -> _place_run(r, N, starts)), _runs(given))
     _check_each_nonnegative(:pools, values(starts))
     _ndraws(runs) == 0 && any(!isnothing, values(starts)) && throw(
         ArgumentError(
@@ -294,6 +294,8 @@ _pool_starts(pools) = _bad_pools(pools)
 end
 
 # The draw holds the form without its arguments.
+# Inlined down to the draw, as each step returns a part that holds the
+# population, which can be a constant global array.
 @inline function _place_run(fs::_Flows, N, ::NamedTuple{names}) where {names}
     return _tuple_map(f -> _placed(f, Val(names)), fs)
 end
@@ -379,7 +381,7 @@ _aligned_weights(w, starts) = _bad_weights(w, keys(starts))
 end
 
 # An integer weight is fixed; any other is a constant parameter.
-@inline _weight(w::Integer) = Int(w)
+_weight(w::Integer) = Int(w)
 @inline _weight(w) = _float_param(_check_constant(:weight, _given(w)))
 
 # The position of a pool the draw names.
@@ -424,7 +426,7 @@ function _check_each_nonnegative(name, xs::Tuple)
     return foreach(x -> _check_nonnegative(name, x), xs)
 end
 
-@inline _initial_param(::Nothing) = nothing
+_initial_param(::Nothing) = nothing
 @inline _initial_param(x) = _float_param(_check_constant(:pools, _given(x)))
 
 # The placed parts with each run of flows given one after another as one

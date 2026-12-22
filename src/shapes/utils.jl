@@ -11,7 +11,9 @@ _nstrata(x::AbstractMatrix) = size(x, 1)
 # The compiler evaluates a helper called on a constant global, and leaves a
 # call in the code when the result is an array. The static activity analysis of
 # a reverse AD backend rejects a call that returns constant memory. An argument
-# not inferred as a constant is inlined like any other.
+# not inferred as a constant is inlined like any other. The helpers it passes
+# through are marked `@inline`, as coverage counters stop the compiler inlining
+# them by itself.
 @doc raw"""
 Return the argument `x` of a constructor or call, not inferred as a constant.
 """

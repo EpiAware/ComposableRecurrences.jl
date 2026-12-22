@@ -129,7 +129,7 @@ function add_param!(x̄, ::TimeVarying{<:Any, <:PerStratum}, v, k, t)
 end
 
 # Check a parameter's shape at construction.
-@inline _check_param(name, x::Real) = x
+_check_param(name, x::Real) = x
 @inline _check_param(name, x::PerStratum{<:AbstractVector}) = x
 @inline _check_param(name, x::TimeVarying{Secondary, <:AbstractVector}) = x
 function _check_param(
@@ -196,11 +196,11 @@ end
     return :($(calls...); nothing)
 end
 
-@inline _float_param(x::Real) = float(x)
+_float_param(x::Real) = float(x)
 # `float` of a float array returns the same array, which an AD
 # backend can take for a new active one.
 @inline _float_array(x::AbstractArray{<:AbstractFloat}) = x
-@inline _float_array(x::AbstractArray) = float(x)
+_float_array(x::AbstractArray) = float(x)
 @inline _float_param(x::PerStratum) = PerStratum(_float_array(x.x))
 @inline function _float_param(x::TimeVarying{I, <:AbstractArray}) where {I}
     return TimeVarying{I}(_float_array(x.x))

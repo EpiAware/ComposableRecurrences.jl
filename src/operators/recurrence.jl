@@ -186,7 +186,7 @@ _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 # `Bool` inputs give an output promoted with `Int`. A device extension stores
 # a coupling in the form its kernels take. Route couplings in a `Pairwise`
 # kernel are stored as given.
-@inline _stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
+_stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
 @inline _stored_coupling(C) = C
 
 # Only a kernel takes `Primary()` indexing: the coupling and modifiers are
@@ -975,15 +975,15 @@ end
 # A number seeds one lag of one stratum: a length-one history, with a row
 # when the inputs have a row per stratum.
 @inline _seed_history(h, like) = _given(h)
-@inline _seed_history(h::Number, like) = fill(h, 1)
-@inline _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
+_seed_history(h::Number, like) = fill(h, 1)
+_seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
 # `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
 @inline _seed_history(h::PerStratum, like) = _strata_history(_given(h.x))
 # A copy, as a view of a caller's constant vector would hold constant memory
 # where a differentiated history is expected.
 @inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
 @inline _strata_history(x::AbstractMatrix) = x
-@inline _strata_history(x) = _bad_strata_history(x)
+_strata_history(x) = _bad_strata_history(x)
 @noinline function _bad_strata_history(x)
     throw(
         ArgumentError(
