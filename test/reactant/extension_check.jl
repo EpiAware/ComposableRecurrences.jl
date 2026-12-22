@@ -175,6 +175,24 @@ end
         pw_call(pw_op, r1d)
 end
 
+# The methods for traced numbers leave the growth rate of plain ones inferred.
+@testset "Growth is inferred with Reactant loaded" begin
+    CR = ComposableRecurrences
+    g, K = [0.1, 0.3, 0.4, 0.2], [0.8 0.1 0.1; 0.1 0.8 0.1; 0.1 0.1 0.8]
+    G, R = repeat(g', 3), PerStratum([1.5, 1.2, 0.9])
+    @test (@inferred CR.growth(Recurrence(g), 1.5)).rate > 0
+    for r in (
+            Recurrence(g), Recurrence(PerStratum(G)),
+            Recurrence(TimeVarying(PerStratum(repeat(G, 1, 1, 5)))),
+            Recurrence(g; coupling = K),
+            Recurrence(PerStratum(G); coupling = K),
+            Recurrence(CR.Pairwise(reshape(K, 3, 3, 1) .* reshape(g, 1, 1, 4))),
+        )
+        rate = (@inferred CR.growth(r, R)).rate
+        @test all(isfinite, @inferred CR.growth_gain(r, rate))
+    end
+end
+
 # A traced coefficient skips only the check that its entries are `Real`: a
 # traced PerStratum is still a vector or a matrix.
 @testset "Reactant traced coefficient shapes" begin
