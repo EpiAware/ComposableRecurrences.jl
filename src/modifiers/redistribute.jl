@@ -30,12 +30,14 @@ epsilon.
 
 # Arguments
 - `M`: the movement matrix, `M[p, q]` the share of origin `q` realised in
-  destination `p`.
+  destination `p`, non-negative.
 - `K`: in place of `M`, the `S × S` kernel matrix, `K[p, q]` the weight
-  from origin `q` to `p`.
+  from origin `q` to `p`, non-negative.
 - `ε`: with `K`, the origin intensity: one value, a vector over origins, an
   origins × time matrix, `PerStratum` or `TimeVarying(PerStratum)` of
   these, or any other parameter, read at each step.
+  The share moved from origin `q`, ``\varepsilon_q o_q``, is between 0 and
+  1; a vector has one value per origin.
 
 # Keyword Arguments
 - `leak`: `false` (the default), or `true` to allow columns summing to less
@@ -105,7 +107,22 @@ end
 
 # The docstring of `Redistribute` gives the maths.
 function _kernel_movement(K::AbstractMatrix, ε::Union{Real, AbstractVector})
+    _check_origins(K, ε)
     return _movement(K, _origins(ε))
+end
+# A vector holds one intensity per origin; one value for all is a number.
+_check_origins(K, ε) = nothing
+function _check_origins(K, ε::AbstractVector)
+    length(ε) == size(K, 2) || _origins_error(K, ε)
+    return nothing
+end
+@noinline function _origins_error(K, ε)
+    throw(
+        DimensionMismatch(
+            "ε holds $(length(ε)) values for the $(size(K, 2)) origins " *
+                "of K; give one per origin, or one number for them all"
+        )
+    )
 end
 function _kernel_movement(K::AbstractMatrix, ε::AbstractMatrix)
     return TimeVarying(_Movement(K, ε))
@@ -189,7 +206,7 @@ end
     return nothing
 end
 _intensity(E::AbstractMatrix, q, t) = E[q, t]
-_intensity(E, q, t) = param(E, q, t)
+_intensity(E, q, t) = _nonnegative_or_nan(param(E, q, t))
 _add_intensity!(Ē, E::AbstractMatrix, x, q, t) = add_cotangent!(Ē, x, q, t)
 _add_intensity!(Ē, E, x, q, t) = add_param!(Ē, E, x, q, t)
 _check_time(E::AbstractMatrix, t) = checkbounds(E, axes(E, 1), t)
@@ -223,7 +240,25 @@ function _check_leaf(name, x::TimeVarying{Secondary, <:_Movement}, stop)
 end
 _check_leaf(name, ::TimeVarying{Secondary, <:_Movement}, ::Nothing) = nothing
 _check_coupling_shape(::TimeVarying{Secondary, <:_Movement}) = nothing
-_check_columns(::_Movement, leak) = nothing
+# A kernel movement moves the share `ε_q o_q` of origin `q`, with `o` the
+# column sums of a non-negative `K`, so that share is between 0 and 1.
+function _check_columns(m::_Movement, leak)
+    _check_nonnegative(:K, m.K)
+    o = vec(sum(m.K; dims = 1))
+    _check_moved(m.E, o)
+    return nothing
+end
+const _MOVED = "between 0 and 1 once multiplied by its column sum of K"
+function _check_moved(E::AbstractMatrix, o)
+    return _check_values(:ε, E .* o, v -> 0 <= _primal_value(v) <= 1, _MOVED)
+end
+# A parameter read at each origin by time is checked against the largest
+# column sum; one computed in the run is held non-negative as it is read.
+function _check_moved(E, o)
+    big = isempty(o) ? zero(eltype(o)) : maximum(o)
+    ok = v -> 0 <= _primal_value(v) * big <= 1
+    return _check_values(:ε, E, ok, _MOVED)
+end
 # With one stratum a movement of a kernel and an intensity is the identity
 # whatever their values (`1 − ε o + K ε` with `o = K`), so nothing moves and
 # neither has a gradient: the step passes the value on with no arrivals.
@@ -423,6 +458,7 @@ end
 _movement_array(M::AbstractMatrix) = M
 _movement_array(M::TimeVarying) = M.x
 function _check_columns(A, leak)
+    _check_entries(A)
     tol = sqrt(eps(float(_primal_type(eltype(A)))))
     lo, hi = _column_sum_range(A)
     ok = leak ? hi <= 1 + tol : (abs(lo - 1) <= tol && abs(hi - 1) <= tol)
@@ -438,6 +474,22 @@ end
         )
     )
 end
+# A share moved is never negative, so neither is an entry of `M`.
+function _check_entries(A)
+    lo = first(_range_but_nan(_entries(A)))
+    lo >= 0 || _entries_error(lo)
+    return nothing
+end
+@noinline function _entries_error(lo)
+    throw(
+        ArgumentError(
+            "every entry of M, a share of an origin moved to a " *
+                "destination, is non-negative, got $lo"
+        )
+    )
+end
+_entries(A) = A
+_entries(A::Diagonal) = A.diag
 # The smallest and largest column sums over every column (and time), but
 # for any NaN sum, which passes (see `_meets`): one pass over a host
 # array, a reduction elsewhere. Where every sum is NaN the range is one.

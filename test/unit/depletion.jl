@@ -546,7 +546,8 @@ end
     # A weight of an integer is fixed, a float one a parameter.
     weights(d) = d.pieces[1].weights
     @test last(weights(two(0))) === 0
-    @test last(weights(two(2))) === 2
+    @test last(weights(two(1))) === 1
+    @test_throws "weight is between 0 and 1, got 2" two(2)
     @test last(weights(two(true))) === 1
     @test last(weights(two(0.5))) === 0.5
     @test last(weights(two(1.0f0))) === 1.0f0

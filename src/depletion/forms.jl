@@ -85,7 +85,7 @@ struct Hazard{A, W, I, O} <: ExponentForm
 end
 
 @inline function step(::Hazard, θ, v, s)
-    x = _hazard(v, s, _some_people(θ.N), _alpha_value(θ.α))
+    x = _hazard(v, s, _hazard_people(θ.N, s), _alpha_value(θ.α))
     e, em = _exp_neg(x)
     return -s * em, s * e
 end
@@ -94,7 +94,7 @@ end
 # above one a dual pass multiplies the zero pool by the infinite slope of
 # its power, where this product form stays finite.
 @inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
-    α, N = _alpha_value(θ.α), _some_people(θ.N)
+    α, N = _alpha_value(θ.α), _hazard_people(θ.N, s)
     r = s / N
     h = _share_power(r, α)
     x = _hazard(v, s, N, α)
@@ -382,6 +382,12 @@ _times_log(::Bool, r, c) = zero(c)
 # The pool of a population of zero is empty, so any other divisor gives the
 # share left, zero, where `0 / 0` is NaN.
 _some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
+# The hazard's population: a pool left in a population of zero, or a
+# negative population, has no hazard, so the draw is NaN.
+function _hazard_people(N, s)
+    n, z = _primal_value(N), _primal_value(s)
+    return _or_nan((n > 0) | (iszero(n) & (z <= 0)), _some_people(N))
+end
 # The hazard's rate, `v / N` scaled by the share power. An exponent of `true`
 # scales by one, which dual numbers would still multiply out. The rate is held
 # where `exp(-x)` is already zero, so a large one has finite derivatives.
