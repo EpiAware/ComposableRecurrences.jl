@@ -3080,6 +3080,9 @@ A delay on continuous time has masses only once a censoring choice turns it
 into one on whole steps, so a method for it belongs with that choice.
 A [package extension](@ref explanation-delays) adds one that double interval
 censors the delay.
+The CensoredDistributions extension reads an interval censored delay's CDF
+once for each lag and takes the masses as the differences, an approach from
+primarycensored and Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 
 # Arguments
 - `k`: the delay, or a vector of masses.
@@ -3323,6 +3326,9 @@ For a single series this is the Euler–Lotka equation
 ``\gamma \sum_l k_l e^{-\rho l} = 1`` and `profile` is `true`.
 With the coupling `I` and a kernel that does not mix strata, `rate` has one
 value per stratum and `profile` is `true`.
+With one stratum and the coupling `I` it is solved as a series, which is faster
+and gives the same rate in a one-element vector; the shared idea follows Jessica
+Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix must all reach each other.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`.

@@ -222,15 +222,15 @@ CR.gradient_routes(backend, host, x; history = h, devices)
 
 ```ansi
 [0m[1mTest Summary:                                                                                                                                                                                                                                                          | [22m[32m[1mPass  [22m[39m[36m[1mTotal  [22m[39m[0m[1mTime[22m
-Tuple{typeof(ComposableRecurrences._ad), Recurrence{Vector{Float32}, LinearAlgebra.UniformScaling{Int64}, Tuple{Main.Smooth{PerStratum{Vector{Float32}}}}, nothing}, Matrix{Float32}, Nothing, Matrix{Float32}, Nothing, Int64, Nothing} | [32m  24  [39m[36m   24  [39m[0m1.8s
+Tuple{typeof(ComposableRecurrences._ad), Recurrence{Vector{Float32}, LinearAlgebra.UniformScaling{Int64}, Tuple{Main.Smooth{PerStratum{Vector{Float32}}}}, nothing}, Matrix{Float32}, Nothing, Matrix{Float32}, Nothing, Int64, Nothing} | [32m  24  [39m[36m   24  [39m[0m1.9s
 route             array           via             time (µs)  allocs     bytes
-step_pullback     Array           AutoMooncake          1.4      49      2080
+step_pullback     Array           AutoMooncake          1.3      49      2080
 local derivative  Array           AutoMooncake          1.4      52      2144
-plain AD          Array           AutoMooncake         11.2      50      2128
+plain AD          Array           AutoMooncake         11.1      50      2128
 step_pullback     Array           rule passes           0.7      36      1856
 local derivative  Array           rule passes           0.7      36      1856
-step_pullback     JLArray         rule passes         101.5    1834     75408
-local derivative  JLArray         rule passes         103.5    1833     75120
+step_pullback     JLArray         rule passes          95.7    1833     75120
+local derivative  JLArray         rule passes         103.0    1833     75120
 ```
 
 >

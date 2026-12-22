@@ -116,6 +116,7 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._growth_float`](#ComposableRecurrences._growth_float)
 - [`ComposableRecurrences._growth_gain`](#ComposableRecurrences._growth_gain)
 - [`ComposableRecurrences._growth_history`](#ComposableRecurrences._growth_history)
+- [`ComposableRecurrences._growth_one`](#ComposableRecurrences._growth_one)
 - [`ComposableRecurrences._growth_root`](#ComposableRecurrences._growth_root)
 - [`ComposableRecurrences._growth_solve`](#ComposableRecurrences._growth_solve)
 - [`ComposableRecurrences._growth_start`](#ComposableRecurrences._growth_start)
@@ -173,6 +174,7 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._no_record`](#ComposableRecurrences._no_record)
 - [`ComposableRecurrences._no_scale`](#ComposableRecurrences._no_scale)
 - [`ComposableRecurrences._no_walk`](#ComposableRecurrences._no_walk)
+- [`ComposableRecurrences._one_stratum`](#ComposableRecurrences._one_stratum)
 - [`ComposableRecurrences._over_time`](#ComposableRecurrences._over_time)
 - [`ComposableRecurrences._over_time_error`](#ComposableRecurrences._over_time_error)
 - [`ComposableRecurrences._overflows`](#ComposableRecurrences._overflows)
@@ -1475,6 +1477,19 @@ _growth_history(v, ρ, L, _::Nothing) -> Any
 
 Return the history of `v` over `L` steps at rate `ρ` times `exp(-s)`, held below the largest float.
 
+ComposableRecurrences._growth_one
+
+```julia
+_growth_one(
+    lin,
+    gain,
+    at
+) -> NamedTuple{(:rate, :profile), <:Tuple{Vector, Any}}
+
+```
+
+Return `(; rate, profile)` for one stratum, solved as a series and returned as one value in a vector, as the solve over strata returns it.
+
 ComposableRecurrences._growth_root
 
 ```julia
@@ -1905,11 +1920,7 @@ Return the masses of `d` from lag `origin`, on the `grid.lags` lags of `grid.wid
 ComposableRecurrences._masses_kernel
 
 ```julia
-_masses_kernel(
-    x,
-    grid,
-    origin
-) -> ComposableRecurrences._Routes
+_masses_kernel(x, grid, origin) -> Any
 
 ```
 
@@ -2056,6 +2067,19 @@ _no_walk(x) -> Any
 ```
 
 Return the scratch of a walk that records nothing, built inside a kernel.
+
+ComposableRecurrences._one_stratum
+
+```julia
+_one_stratum(
+    k::PerStratum{<:Matrix},
+    _::LinearAlgebra.UniformScaling,
+    gain
+) -> Any
+
+```
+
+Return whether a call is for one stratum on host arrays with the coupling `I`, which `growth` solves as a series.
 
 ComposableRecurrences._over_time
 
@@ -2669,7 +2693,7 @@ Return whether `rate` has one value per stratum, as a `Val`.
 ComposableRecurrences._stratified_type
 
 ```julia
-_stratified_type(_::Type) -> Bool
+_stratified_type(_::Type) -> Any
 
 ```
 
@@ -3641,6 +3665,8 @@ Called as `transpose(c)(x; tail = nothing, start = 1, stop)`, it covers the abso
 The output has the layout of `x` and length `stop - start + 1`. A `Primary()` kernel covers times up to `stop`, and any other `TimeVarying` kernel the last time it reads, `min(stop + L - 1, n + m)`.
 
 It takes the direct method whatever the method of `c`.
+
+With FillArrays loaded, a constant series (`Fill`, `Ones`) of a fixed kernel takes the cumulative sum of the kernel at the lags it still covers, in a time that follows the kernel and the series once and not their product; the constant series follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 
 **Examples**
 

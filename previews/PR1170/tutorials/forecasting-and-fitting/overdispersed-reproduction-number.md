@@ -15,6 +15,7 @@ using ComposableRecurrences
 using ComposableRecurrences: Transform, pressure, window_sums
 using Distributions: BetaPrime, Gamma, NegativeBinomial, Normal, cdf,
     mean, quantile, rate, shape
+using ReparameterisedDistributions: reparameterise
 using Random, Statistics
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
@@ -92,7 +93,9 @@ As on the first page, each count is the quantile at a uniform draw $u_t$. The si
 function nb_count(κ)
     return function (v, θ)
         v > 0 || return 0.0
-        count = NegativeBinomial(κ * v / θ.R, κ / (κ + θ.R))
+        count = reparameterise(
+            NegativeBinomial; mean = v, dispersion = κ * v / θ.R
+        )
         return float(quantile(count, θ.u))
     end
 end
