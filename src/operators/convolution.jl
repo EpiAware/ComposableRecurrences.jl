@@ -528,26 +528,23 @@ end
 # The lag sums `Y` at times 1 to `n`, with the inputs `z` they read: the last
 # `m` times of the history, then times 1 to `r` of `x`. Inputs after the end
 # of `x` are zero, so only the first `min(n, extent + L - 1)` times can be
-# nonzero; `r` covers them, summed by the passes the full series would take,
-# and the later times stay zero.
+# nonzero; `r` covers them, and the later times stay zero.
 function _layout_sums(::Type{Tp}, c, x, history, n) where {Tp}
     Y = _zeros_to(x, Tp, n)
     z, m, r = _summed_inputs(c, x, history, n)
     if r == n
-        _sum_layout!(Y, c, z, m, n)
+        _sum_layout!(Y, c, z, m)
     else
         Yr = _zeros_to(x, Tp, r)
-        _sum_layout!(Yr, c, z, m, n)
+        _sum_layout!(Yr, c, z, m)
         copyto!(Y, Yr)
     end
     return Y, z, m, r
 end
-# A series short enough to gather groups its outputs by its own length, so it
-# is summed in full to keep each sum's order.
 function _summed_inputs(c, x, ::Nothing, n)
     e = _extent(x)
     e >= n && return x, 0, n
-    r = _short_slice(n, _nlags(c)) ? n : min(n, e + _nlags(c) - 1)
+    r = min(n, e + _nlags(c) - 1)
     z = _zeros_to(x, eltype(x), r)
     copyto!(z, x)
     return z, 0, r
@@ -555,7 +552,7 @@ end
 function _summed_inputs(c, x, h, n)
     D, S, M = _nlags(c), _nstrata(x), _extent(h)
     m, e = min(M, D - 1), min(_extent(x), n)
-    r = _short_slice(n, D) ? n : min(n, e + D - 1)
+    r = min(n, e + D - 1)
     z = _zeros_to(x, promote_type(eltype(x), eltype(h)), m + r)
     copyto!(z, 1, h, S * (M - m) + 1, S * m)
     copyto!(z, S * m + 1, x, 1, S * e)
@@ -564,12 +561,8 @@ end
 _zeros_to(::Vector, ::Type{Tp}, r) where {Tp} = zeros(Tp, r)
 _zeros_to(x::Matrix, ::Type{Tp}, r) where {Tp} = zeros(Tp, size(x, 1), r)
 
-function _sum_layout!(Y::Vector, c, z, m, n)
-    _convolve_series!(Y, _lag_vector(c), reshape(z, :, 1), 1, m, 1, n)
-    return Y
-end
-function _sum_layout!(Y::Matrix, c, z, m, n)
-    S = size(Y, 1)
+function _sum_layout!(Y, c, z, m)
+    S = _nstrata(Y)
     _is_shared(c, S) || return _convolve_columns!(Y, c.x, z, m)
     return _convolve_shifted!(Y, _lag_vector(c), z, S, S * m)
 end
@@ -1060,12 +1053,10 @@ end
 # numbers gather one dot per output so its sum stays in registers. Up to three
 # kernel lengths of outputs pay more in loop overhead, so they gather.
 function _convolve_series!(
-        y::AbstractVector{<:_IEEEFloat}, c, X, k, m, start, n = length(y)
+        y::AbstractVector{<:_IEEEFloat}, c, X, k, m, start
     )
     T = length(y)
-    # The choice of passes follows the length `n` of the whole series, of
-    # which `y` may be the first part, so each output takes the same sums.
-    _short_slice(n, length(c)) && return _gather4!(y, c, X, k, m, start)
+    _short_slice(T, length(c)) && return _gather4!(y, c, X, k, m, start)
     o = m + start - 1
     nb = length(c) ÷ 4
     for b in 0:(nb - 1)
@@ -1090,7 +1081,7 @@ function _convolve_series!(
     end
     return y
 end
-function _convolve_series!(y, c, X, k, m, start, n = length(y))
+function _convolve_series!(y, c, X, k, m, start)
     for j in eachindex(y)
         y[j] = _lag_dot(c, X, k, m + start + j - 1)
     end
