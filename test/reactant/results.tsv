@@ -238,6 +238,8 @@ works	0.0e+00	22.7	7.7	0.1				Window sums of a constant series times a parameter
 works	0.0e+00	3.0	3.6	1.4				Window sums of a constant series times a parameter	reverse	registry	cpu	12	0.0
 works	6.8e-16	6.9	10.2	0.4				Growth rate from a reproduction number	forward	registry	cpu	12	0.0
 works	5.9e-16	2.0	10.0	4.7				Growth rate from a reproduction number	reverse	registry	cpu	12	0.0
+works	9.6e-16	76.7	19.4	0.3				Growth rate from a kernel built an entry at a time	forward	registry	cpu	12	0.0
+works	5.1e-16	6.3	12.4	2.8				Growth rate from a kernel built an entry at a time	reverse	registry	cpu	12	0.0
 works	1.2e-15	52.7	8.5	0.5				Growth rate of one stratum	forward	registry	cpu	12	0.0
 works	7.9e-16	4.1	12.3	3.1				Growth rate of one stratum	reverse	registry	cpu	12	0.0
 works	1.9e-16	41.1	211.2	12.5				Growth rate and profile of strata that mix	forward	registry	cpu	12	0.0
@@ -352,6 +354,8 @@ works	3.7e-16	2.7	13.2	15.2				rec_sparse	forward	cases	cpu	400	0.0
 works	1.0e-15	1.5	350.8	10959.0				rec_sparse	reverse	cases	cpu	400	0.0
 works	0.0e+00	30.1	8.2	0.4				Recurrence kernel on a few lags (Lags)	forward	registry	cpu	12	0.0
 works	8.1e-16	3.0	9.4	4.8				Recurrence kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	3.3e-16	42.2	7.8	1.9				Convolution on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	4.4e-15	3.2	61.4	52.8				Convolution on a few lags (Lags)	reverse	registry	cpu	12	0.0
 works	2.1e-16	31.0	7.5	0.5				Recurrence with no lags, an add input and a depletion (Lags)	forward	registry	cpu	12	0.0
 works	5.5e-15	3.7	11.4	4.4				Recurrence with no lags, an add input and a depletion (Lags)	reverse	registry	cpu	12	0.0
 works	4.3e-16	12.5	9.4	0.9				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0

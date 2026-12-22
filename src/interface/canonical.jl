@@ -21,7 +21,7 @@ field is passed as it is.
 Read parameters from `θ`, where the derivative is taken: inside the step a
 float parameter field of `m` holds no value, and arithmetic on it is an
 `ArgumentError`.
-Two kinds of modifier cannot hold that marker.
+Two kinds of modifier are not caught this way.
 A float field declared with a concrete type, such as `a::Float64`, reads
 as `NaN`, so a misread gives `NaN` output.
 A mutable modifier is passed as it is, and a misread there is not caught.
