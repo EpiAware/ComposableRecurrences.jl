@@ -172,6 +172,7 @@ const COVER = [
     "Convolution lag contributions",
     "Convolution lag contributions by input time",
     "Convolution transpose of normalised increments of a table",
+    "Convolution on a few lags (Lags)",
     "Recurrence capacity, beds with overflow",
     "Recurrence capacity, weekly budget with a queue",
     "Recurrence trace of pointwise modifiers",

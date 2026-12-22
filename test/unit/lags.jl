@@ -121,6 +121,9 @@ end
     @test eltype(r32.kernel.lags) == Int
     @test eltype(r32.kernel.x.x) == Float32
     @test eltype(r32(Float32.(RS); history = Float32.(HS))) == Float32
+    c32 = CR.convert_floats(Float32, Convolution(Lags([0, 2], [0.5, 0.5])))
+    @test c32.kernel.lags == [0, 2]
+    @test eltype(c32(Float32.(RS))) == Float32
 end
 
 @testitem "JLArrays: the rule passes of a kernel on a few lags match the CPU" setup = [DeviceRules] begin
