@@ -1009,8 +1009,8 @@ end
         ArgumentError(
             "growth solves strata that all reach each other for one rate; " *
                 "stratum $a does not reach stratum $b; solve each group of " *
-                "strata that reach each other alone, or pass a Diagonal " *
-                "coupling where none mix"
+                "strata that reach each other alone, or take I or a " *
+                "Diagonal coupling when strata do not mix"
         )
     )
 end
