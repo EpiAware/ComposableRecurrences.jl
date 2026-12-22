@@ -24,11 +24,10 @@ step of `r` at time `at` continues under `gain`,
 in the notation of [`Recurrence`](@ref).
 For a single series this is the Euler–Lotka equation
 ``\gamma \sum_l k_l e^{-\rho l} = 1`` and `profile` is `true`.
-With the coupling `I` and a kernel that does not mix strata, `rate` has one
-value per stratum and `profile` is `true`.
-With one stratum and the coupling `I` it is solved as a series, which is faster
-and gives the same rate in a one-element vector; the shared idea follows Jessica
-Cox's WrenOpt (JuliaBayes/Wren.jl).
+With the coupling `I`, or a multiple of it, and a kernel that does not mix
+strata, `rate` has one value per stratum and `profile` is `true`.
+On ordinary arrays each of those strata is solved as a series, which is faster;
+the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix must all reach each other.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`.

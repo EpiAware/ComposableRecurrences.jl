@@ -138,6 +138,38 @@ end
         ForwardDiff.derivative(x -> CR.growth(Recurrence(g), x).rate, 1.5)
 end
 
+# A scaled coupling scales the gain, whichever way the kernel is written.
+@testitem "growth: every kernel form reads a scaled coupling" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Gather, Lags
+    using LinearAlgebra: Diagonal, I
+    CR = ComposableRecurrences
+    g, R, T = [0.1, 0.3, 0.3, 0.2, 0.1], 1.5, 8
+    @testset "$S strata, coupling $c" for S in (1, 3), c in (1, 2, 0.5)
+        rate = CR.growth(Recurrence(g), c * R).rate
+        rows = repeat(reshape(g, 1, :), S)
+        kernels = (
+            g, PerStratum(rows), Gather(PerStratum(rows), collect(1:S)),
+            TimeVarying(repeat(g, 1, T)),
+            TimeVarying(PerStratum(repeat(rows, 1, 1, T))),
+            Lags(1:5, g), Lags(1:5, PerStratum(rows)),
+        )
+        # One stratum can take the coupling as a matrix too.
+        couplings = S == 1 ? (c * I, Diagonal([c]), fill(c, 1, 1)) : (c * I,)
+        @testset "$(nameof(typeof(k))) $i, $(nameof(typeof(C)))" for
+            (i, k) in pairs(kernels), C in couplings
+
+            r = Recurrence(k; coupling = C)
+            rates = CR.growth(r, PerStratum(fill(R, S))).rate
+            @test all(isapprox.(rates, rate; rtol = 1.0e-10))
+            # The recurrence started at that rate keeps to it.
+            h = CR.exponential_history(ones(S), rate, 5)
+            y = r(fill(R, S, 2); history = h)
+            @test y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), S)
+        end
+    end
+end
+
 @testitem "growth: strata that mix have one rate and a profile" begin
     using ComposableRecurrences, LinearAlgebra, Random, SparseArrays
     CR = ComposableRecurrences
