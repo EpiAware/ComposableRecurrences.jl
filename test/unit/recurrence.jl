@@ -1564,3 +1564,17 @@ end
     @test_throws DimensionMismatch CR._copy_row!(zeros(2), H, 1)
     @test_throws BoundsError CR._copy_row!(zeros(3), H, 5)
 end
+
+@testitem "Recurrence: a one-lag kernel, a gain and a convolution give one series" begin
+    using ComposableRecurrences
+    x = abs.(sin.(1:30))
+    keep = 0.85
+    kept = Recurrence([keep])(; history = [0.0], add = x)
+    @test kept ≈ Convolution(keep .^ (0:29))(x)
+    # A weight that varies over time, as the kernel or as the gain.
+    φ = collect(range(0.95, 0.5; length = 30))
+    by_kernel = Recurrence(TimeVarying(reshape(φ, 1, :)))(;
+        history = [0.0], add = x
+    )
+    @test by_kernel ≈ Recurrence([1.0])(φ; history = [0.0], add = x)
+end
