@@ -16,6 +16,25 @@
         end
         return A \ b
     end
+    # Strata with weights `G[i, j, l]` from lag 0, by plain passes of each step,
+    # with a hazard draw from the populations `N`.
+    function passes(R, G, h; N = nothing)
+        y = float.(h)
+        s = N === nothing ? nothing : copy(N)
+        L = size(G, 3) - 1
+        for t in axes(R, 2)
+            p = sum(G[:, :, l + 1] * y[:, end + 1 - l] for l in 1:L)
+            x = zero(p)
+            for _ in 1:400
+                v = R[:, t] .* (p .+ G[:, :, 1] * x)
+                x = s === nothing ? v : s .* (1 .- exp.(-v ./ N))
+            end
+            s === nothing || (s .-= x)
+            y = hcat(y, x)
+        end
+        return y[:, (size(h, 2) + 1):end]
+    end
+    weights(f, L) = cat((f(l) for l in 1:L)...; dims = 3)
     const g = [0.2, 0.3, 0.25]
     const h = [1.0, 2.0, 3.0]
     const R = [1.1, 0.9, 1.4, 1.2, 0.8]
@@ -70,12 +89,19 @@ end
     @test pressure(r, out.y; history = H) ≈ out.pressure
 end
 
-@testitem "same_day: chains with no end give Inf, and NaN stays NaN" begin
+@testitem "same_day: chains with no end give no finite count" begin
     using ComposableRecurrences
-    r = Recurrence([0.5]; same_day = 0.25)
-    @test r([1.0, 4.0]; history = 1.0)[2] == Inf
-    @test r([1.0, 5.0]; history = 1.0)[2] == Inf
-    @test isnan(only(r([NaN]; history = 1.0)))
+    huge(y) = y > 1.0e300
+    for g in ([0.5], [0.5, 0.0], [0.5, 0.2])
+        r = Recurrence(g; same_day = 0.25)
+        for R in (4.0, 5.0)
+            @test huge(r([1.0, R]; history = 1.0)[2])
+            @test huge(only(r([R]; history = 0.0, add = [1.0])))
+            # With no cases there is nothing to grow from.
+            @test r([R, R]; history = 0.0) == [0, 0]
+        end
+        @test isnan(only(r([NaN]; history = 1.0)))
+    end
 end
 
 @testitem "same_day: growth takes the weight in" setup = [SameDaySolve] begin
@@ -103,17 +129,86 @@ end
         reverse(back(reverse(R); add = reverse(a)))
 end
 
+@testitem "same_day: strata that mix, and modifiers" setup = [SameDaySolve] begin
+    using ComposableRecurrences, LinearAlgebra
+    using ComposableRecurrences: Depletion, Pressure, Resume, Trace, Transform
+    (; passes, weights, g) = SameDaySolve
+    K, w, N = [0.8 0.2; 0.3 0.7], [0.1, 0.2], [50.0, 60.0]
+    R = [1.1 0.9 1.4 1.2 0.8 1.0; 1.2 1.1 0.9 1.0 1.3 0.7]
+    h = [1.0 2.0 3.0; 2.0 3.0 4.0]
+    at(l) = l == 1 ? Diagonal(w) : g[l - 1] * I(2)
+    G, G1 = weights(l -> K * at(l), 4), weights(l -> Matrix(at(l)), 4)
+    pool = Depletion(PerStratum(N))
+    day = (; same_day = PerStratum(w))
+    for (C, W) in ((K, G), (I, G1)), (ms, n) in (((), nothing), ((; pool), N))
+        r = Recurrence(g; day..., coupling = C, modifiers = ms)
+        y = r(R; history = h)
+        @test y ≈ passes(R, W, h; N = n)
+        out = r(R; history = h, record = (Pressure(), Resume(), Trace()))
+        @test out.y ≈ y
+        isempty(ms) && @test out.y ./ out.pressure ≈ R
+        # The pools traced and carried are those of the outputs.
+        isempty(ms) || @test out.trace.pool[1:2, :] ≈ N .- cumsum(y; dims = 2)
+        (; state) = r(R; history = h, stop = 2, record = Resume())
+        @test r(R; state) ≈ y[:, 3:6]
+    end
+    # With no pool the output is infinite once `R w` reaches one, and with one
+    # it is what the pool holds.
+    endless(ms) = Recurrence([0.8]; same_day = 1.2, modifiers = ms)
+    seed = (; history = [1.0], stop = 1)
+    @test only(endless(())(1.0; seed...)) > 1.0e300
+    @test endless((Transform(+, 0.0),))(1.0; seed...) == [Inf]
+    y = only(endless((Depletion(100.0),))(1.0; seed...))
+    @test y ≈ 100 * (1 - exp(-(0.8 + 1.2y) / 100)) && y > 1
+    # Imports a modifier adds lead to more on their own step.
+    added = Recurrence([0.8]; same_day = 0.2, modifiers = (Transform(+, 2.0),))
+    @test only(added(1.5; seed...)) ≈ (1.5 * 0.8 + 2) / (1 - 1.5 * 0.2)
+end
+
+@testitem "same_day: a delay for each pair or route" setup = [SameDaySolve] begin
+    using ComposableRecurrences, Distributions, LinearAlgebra
+    using ComposableRecurrences: Depletion, Pressure, delay_masses, growth,
+        growth_gain
+    (; passes, weights) = SameDaySolve
+    d, d2, N = Poisson(2.0), Poisson(3.0), [60.0, 70.0]
+    m, m2 = delay_masses(d, 5), delay_masses(d2, 5)
+    R, h = [0.6 0.5 0.7 0.6; 0.7 0.6 0.5 0.6], ones(2, 4)
+    C1, C2 = [0.9 0.1; 0.1 0.9], [0.0 0.4; 0.4 0.0]
+    late = [0.0, 0.5, 0.3, 0.0, 0.0]
+    for (kernel, W) in (
+                Pairwise([d d2; d2 d]) => weights(l -> [m[l] m2[l]; m2[l] m[l]], 5),
+                Pairwise(C1 => d, C2 => d2) => weights(
+                    l -> m[l] * C1 + m2[l] * C2, 5
+                ),
+                Pairwise(I => d, 0.3I => d2) => weights(
+                    l -> (m[l] + 0.3 * m2[l]) * I(2), 5
+                ),
+                # A route of masses starts at lag 1.
+                Pairwise(C1 => late[2:3], C2 => d2) => weights(
+                    l -> late[l] * C1 + m2[l] * C2, 5
+                ),
+            ), n in (nothing, N)
+
+        ms = n === nothing ? () : (Depletion(PerStratum(N)),)
+        r = Recurrence(kernel; lags = 5, modifiers = ms)
+        y = r(R; history = h)
+        @test y ≈ passes(R, W, h; N = n)
+        out = r(R; history = h, record = Pressure())
+        n === nothing && @test out.y ./ out.pressure ≈ R
+        # The rate and profile solve the sum over every lag.
+        (; rate, profile) = growth(r, PerStratum([1.2, 1.1]))
+        rate isa Number || continue
+        M = Diagonal([1.2, 1.1]) *
+            sum(W[:, :, l] .* exp(-rate * (l - 1)) for l in 1:5)
+        @test M * profile ≈ profile
+        @test growth_gain(r, growth(r, 1.2).rate) ≈ 1.2
+    end
+end
+
 @testitem "same_day: what it does not take is an error" begin
     using ComposableRecurrences
-    using ComposableRecurrences: Depletion
-    @test_throws "strata do not mix" Recurrence(
-        [0.5]; same_day = 0.1, coupling = ones(2, 2)
-    )
-    @test_throws "strata do not mix" Recurrence(
+    @test_throws "one for each pair" Recurrence(
         Pairwise(ones(2, 2, 1)); same_day = 0.1
-    )
-    @test_throws "no modifiers" Recurrence(
-        [0.5]; same_day = 0.1, modifiers = (Depletion(100.0),)
     )
     @test_throws "same_day is a vector" Recurrence([0.5]; same_day = [0.1])
 end

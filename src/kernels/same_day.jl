@@ -51,8 +51,9 @@ function _delay_recurrence(kernel, C, modifiers, lags, width, same_day)
         )
     )
     _check_lags(lags, 1)
-    k0, w, C0 = _split_day(_delay_kernel(kernel, lags, 0, width))
-    k, C = _fold(k0, C)
+    k1, w1, C1 = _split_delay(kernel, _delay_kernel(kernel, lags, 0, width))
+    k, C = _fold(k1, C)
+    w, C0 = _fold_day(k, w1, C1)
     ms = _as_modifiers(modifiers)
     return Recurrence(
         _SameDay(k, w, C0), C, Tuple(ms), _modifier_names(ms)
@@ -71,6 +72,47 @@ function _split_day(k::TimeVarying{I, <:PerStratum}) where {I}
     return TimeVarying{I}(PerStratum(x[:, 2:end, :])),
         TimeVarying(PerStratum(x[:, 1, :])), nothing
 end
+_split_delay(kernel, k) = _split_day(k)
+# The routes of delays have a weight on lag 0 and those of masses none.
+function _split_delay(kernel::_Routes, k::_Routes)
+    parts = map(kernel.kernels, k.kernels, k.couplings) do g, k0, C
+        _has_delays(typeof(g)) || return k0, false, C
+        k1, w, C0 = _split_day(k0)
+        return k1, w, _after_pairs(C, C0)
+    end
+    return _Routes(_Checked(), k.couplings, map(first, parts)), true,
+        _DayRoutes(map(last, parts), map(x -> x[2], parts))
+end
+# A route's coupling after the weights of its kernel's pairs, if it has them.
+_after_pairs(C, ::Nothing) = C
+_after_pairs(C::Union{AbstractMatrix, UniformScaling}, C0::AbstractMatrix) =
+    C * C0
+@noinline function _after_pairs(C, C0)
+    throw(
+        ArgumentError(
+            "a route with a Pairwise kernel of delays takes a coupling and " *
+                "delays that do not vary over time; got $(_describe(C))"
+        )
+    )
+end
+# How the outputs of a step mix over routes, `Σ_r C_r (w_r y)`.
+struct _DayRoutes{C <: Tuple, W <: Tuple}
+    couplings::C
+    weights::W
+end
+# Routes that fold into one kernel have one weight on lag 0.
+_fold_day(k, w, C0) = w, C0
+_fold_day(::_Routes, w, R::_DayRoutes{<:Tuple{Any}}) = w, R
+_fold_day(k, w, R::_DayRoutes{<:Tuple{Any}}) = only(R.weights), nothing
+function _fold_day(
+        k::AbstractVector, w,
+        R::_DayRoutes{<:Tuple{Any, Any, Vararg{Any}}}
+    )
+    return mapreduce((C, x) -> C.λ * x, +, R.couplings, R.weights), nothing
+end
+function ConstructionBase.constructorof(::Type{<:_DayRoutes})
+    return (couplings, weights) -> _DayRoutes(couplings, weights)
+end
 # The weight on lag 0 of each pair is a coupling of its own.
 _split_day(k::Pairwise) = Pairwise(k.x[:, :, 2:end]), true, k.x[:, :, 1]
 function _split_day(k::TimeVarying{I, <:Pairwise}) where {I}
@@ -82,16 +124,19 @@ end
 # == A call ==
 
 @doc raw"""
-Return `x / (1 - c R w)`, or `Inf` when `c R w` is one or more, as each case
-then leads to at least one more on its own day, and those to more without end.
-A NaN stays NaN.
+Return `x / (1 - c R w)`, or the largest float when `c R w` is one or more, as
+each case then leads to at least one more on its own day, without end.
+A zero stays zero and a NaN stays NaN.
 """
 function _over_same_day(x, R, w, c)
     d = 1 - c * R * w
     ends = !(_primal_value(d) <= 0)
     y = x / ifelse(ends, d, one(d))
-    return ifelse(ends, y, oftype(y, Inf))
+    # Infinity would be NaN where a loop multiplies it by a pressure of zero.
+    top = ifelse(_primal_value(x) == 0, zero(y), _largest(y))
+    return ifelse(ends, y, top)
 end
+_largest(y) = oftype(y, floatmax(_primal_float(y)))
 _same_day_gain(R, w, c) = _over_same_day(R, R, w, c)
 
 const _SameDayRecurrence = Recurrence{<:_SameDay}
@@ -123,7 +168,7 @@ end
 # Whether each stratum's own output is all its step's value reads of the
 # step, which one division then solves for.
 _closed(r::_SameDayRecurrence) = _closed(
-    r.kernel.kernel, r.coupling, r.modifiers
+    r.kernel.kernel, _day_coupling(r), r.modifiers
 )
 # How the outputs weighted on lag 0 mix.
 _day_coupling(r) = _day_coupling(r.kernel.coupling, r.coupling)
@@ -212,6 +257,12 @@ function _day_pressure(r, route, y, τ0)
     w = _day_values(r.kernel.weight, y, τ0, size(y, ndims(y)))
     return _mixed_day(_day_coupling(r), route, w .* y, τ0)
 end
+function _mixed_day(R::_DayRoutes, route, x, τ0)
+    n = size(x, 2)
+    return mapreduce(+, R.couplings, R.weights) do C, w
+        return _mixed_day(C, route, _day_values(w, x, τ0, n) .* x, τ0)
+    end
+end
 function _mixed_day(C::_PointwiseCoupling, route, x, τ0)
     return _day_values(_own_factor(C), x, τ0, size(x, ndims(x))) .* x
 end
@@ -265,6 +316,15 @@ function _day_matrix(r, C, at)
     w = _values_at(r.kernel.weight, at)
     return K .* transpose(w .* one.(view(K, :, 1)))
 end
+function _day_matrix(r, R::_DayRoutes, at)
+    S = _growth_strata(_earlier_lags(r))
+    return mapreduce(+, R.couplings, R.weights) do C, w
+        return _matrix_of(C, at, S) .*
+            transpose(_values_at(w, at) .* ones(Bool, S))
+    end
+end
+_matrix_of(C, at, S) = _matrix_of(C, at)
+_matrix_of(C::UniformScaling, at, S) = Matrix(C, S, S)
 _matrix_of(C::AbstractMatrix, at) = C
 _matrix_of(C::TimeVarying, at) = C.x[:, :, at]
 function _folded(kernel, A, R, C, at)
@@ -280,6 +340,12 @@ function growth_gain(r::_SameDayRecurrence, rate; at::Integer = 1)
     lin = _growth_core(r)
     return _day_growth_gain(Val(_closed(lin)), lin, rate, at)
 end
+function _folded(R::_Routes, A, γ, C, at)
+    S = size(A, 1)
+    Cs = map(K -> A \ (γ .* _matrix_of(K, at, S)), R.couplings)
+    return Recurrence(_Routes(_Checked(), Cs, R.kernels))
+end
+
 function _day_growth_gain(::Val{true}, r, rate, at)
     G = growth_gain(_earlier_lags(r), rate; at)
     w = _values_at(r.kernel.weight, at)
@@ -363,9 +429,10 @@ nstate(m::_Solved, S) = sum(p -> nstate(p, S), m.modifiers; init = 0)
 isstateless(m::_Solved) = all(isstateless, m.modifiers)
 _wants_output(::_Solved) = true
 function uses_adjoint(m::_Solved, ::Step)
-    return _primary_adjoint(m.coupling) !== :none &&
-        _all_modifiers_adjoint(m.modifiers)
+    return _mix_adjoint(m.coupling) && _all_modifiers_adjoint(m.modifiers)
 end
+_mix_adjoint(C) = _primary_adjoint(C) !== :none
+_mix_adjoint(R::_DayRoutes) = all(_mix_adjoint, R.couplings)
 function _check_modifier_params(m::_Solved, S)
     foreach(p -> _check_modifier_params(p, S), m.modifiers)
     return nothing
@@ -589,6 +656,32 @@ end
 function _mix_back!(p̄, C̄, C::_PointwiseCoupling, q̄, p, t)
     _param_back!(_own_mirror(C̄, C), _own_factor(C), q̄, p, t)
     _scale_by!(p̄, _own_factor(C), q̄, t)
+    return nothing
+end
+function _mix!(q, R::_DayRoutes, p, t)
+    x, z = similar(p), similar(q)
+    fill!(q, zero(eltype(q)))
+    _tuples_foreach(R.couplings, R.weights) do C, w
+        _scale_by!(x, w, p, t)
+        _mix!(z, C, x, t)
+        q .+= z
+        return nothing
+    end
+    return nothing
+end
+function _mix_back!(p̄, C̄, R::_DayRoutes, q̄, p, t)
+    x, x̄ = similar(p), similar(p̄)
+    fill!(p̄, zero(eltype(p̄)))
+    C̄s = _mirrors_of(cotangent(C̄, :couplings), R.couplings)
+    w̄s = _mirrors_of(cotangent(C̄, :weights), R.weights)
+    _tuples_foreach(R.couplings, R.weights, C̄s, w̄s) do C, w, C̄r, w̄
+        _scale_by!(x, w, p, t)
+        _mix_back!(x̄, C̄r, C, q̄, x, t)
+        _param_back!(w̄, w, p, x̄, t)
+        _scale_by!(x̄, w, x̄, t)
+        p̄ .+= x̄
+        return nothing
+    end
     return nothing
 end
 _own_mirror(C̄, C::UniformScaling) = cotangent(C̄, :λ)
