@@ -378,6 +378,7 @@ _floor_power(r, α) = _pool_power(r, α)
 _floor_power(r, α::Bool) = α ? r : one(r)
 _times_log(α, r, c) = c * log(r)
 _times_log(::Bool, r, c) = zero(c)
+
 # The pool of a population of zero is empty, so any other divisor gives the
 # share left, zero, where `0 / 0` is NaN.
 _some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
@@ -389,6 +390,7 @@ _some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
     x = v / N * _share_power(s / N, α)
     return min(x, oftype(x, -2 * log(floatmin(_primal_float(x)))))
 end
+
 # `expm1` below `1/2` keeps digits `1 - e^{-x}` would lose. A traced number
 # would fix the branch when its trace is recorded, or reject it, so takes both.
 _exp_neg(x) = (exp(-x), expm1(-x))
