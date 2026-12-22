@@ -8,6 +8,15 @@ struct _Checked end
 _nstrata(x::AbstractVector) = 1
 _nstrata(x::AbstractMatrix) = size(x, 1)
 
+# The compiler evaluates a helper called on a constant global, and leaves a
+# call in the code when the result is an array. The static activity analysis of
+# a reverse AD backend rejects a call that returns constant memory. An argument
+# not inferred as a constant is inlined like any other.
+@doc raw"""
+Return the argument `x` of a constructor or call, not inferred as a constant.
+"""
+@inline _given(x) = Base.compilerbarrier(:const, x)
+
 # On device inputs `x`, every float array in `parts` (the parameters, other
 # inputs and states) must live on the device too; the GPU extension checks it.
 _check_device(x, parts) = nothing
@@ -379,7 +388,8 @@ end
 # whose length is not in its type, as static analysis may pass.
 @generated function _tuple_map(f, xs::Tuple{Vararg{Any, N}}) where {N}
     N isa Int || return :(map(f, xs))
-    return :(($((:(f(xs[$i])) for i in 1:N)...),))
+    ex = Expr(:tuple, (:(f(xs[$i])) for i in 1:N)...)
+    return Expr(:block, Expr(:meta, :inline), ex)
 end
 
 # `foreach` over a tuple, unrolled so each call is static at any length.

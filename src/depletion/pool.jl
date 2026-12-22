@@ -294,11 +294,11 @@ _pool_starts(pools) = _bad_pools(pools)
 end
 
 # The draw holds the form without its arguments.
-function _place_run(fs::_Flows, N, ::NamedTuple{names}) where {names}
+@inline function _place_run(fs::_Flows, N, ::NamedTuple{names}) where {names}
     return _tuple_map(f -> _placed(f, Val(names)), fs)
 end
-_place_run(form, N, starts) = _place_piece(form, N, starts)
-function _place_piece(form, N, starts)
+@inline _place_run(form, N, starts) = _place_piece(form, N, starts)
+@inline function _place_piece(form, N, starts)
     _check_piece(form)
     w, into, overflow = _draw_args(form)
     return _place_draw(_bare(form), w, into, overflow, N, starts)
@@ -317,14 +317,14 @@ end
 
 # A draw from the weighted pools, first from the first pool the weights
 # name, or into the pool `into` names.
-function _place_draw(form, w, ::Nothing, overflow, N, starts)
+@inline function _place_draw(form, w, ::Nothing, overflow, N, starts)
     _check_drawn_population(form, N, nothing)
     drawn = _drawn_weights(w, starts)
     ws = _aligned_weights(drawn, starts)
     i = _drawn_place(first(keys(drawn)), keys(starts))
     return _DrawFrom(_exponent_form(form, N), N, ws, i, overflow)
 end
-function _place_draw(form, w, into, overflow, N, starts)
+@inline function _place_draw(form, w, into, overflow, N, starts)
     w === nothing || throw(
         ArgumentError(
             "a draw fills a pool or takes from weighted pools, not both"
@@ -379,8 +379,8 @@ _aligned_weights(w, starts) = _bad_weights(w, keys(starts))
 end
 
 # An integer weight is fixed; any other is a constant parameter.
-_weight(w::Integer) = Int(w)
-_weight(w) = _float_param(_check_constant(:weight, w))
+@inline _weight(w::Integer) = Int(w)
+@inline _weight(w) = _float_param(_check_constant(:weight, _given(w)))
 
 # The position of a pool the draw names.
 function _drawn_place(x, names)
@@ -424,8 +424,8 @@ function _check_each_nonnegative(name, xs::Tuple)
     return foreach(x -> _check_nonnegative(name, x), xs)
 end
 
-_initial_param(::Nothing) = nothing
-_initial_param(x) = _float_param(_check_constant(:pools, x))
+@inline _initial_param(::Nothing) = nothing
+@inline _initial_param(x) = _float_param(_check_constant(:pools, _given(x)))
 
 # The placed parts with each run of flows given one after another as one
 # tuple, as they act together. Generated from the parts' types, so a run

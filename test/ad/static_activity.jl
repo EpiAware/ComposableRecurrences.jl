@@ -138,42 +138,105 @@ end
     end
 end
 
-@testitem "Enzyme reverse in its default mode takes constant pools" tags = [:ad, :enzyme, :enzyme_reverse] begin
+@testsnippet ConstantGlobals begin
     using ComposableRecurrences
     using Enzyme: Enzyme, Const
     using ForwardDiff: ForwardDiff
     import ComposableRecurrences as CR
 
-    # Data in constant globals and pools built from it inside the loss, as a
-    # script holds them.
-    const w = collect(1.0:14.0) .^ 2 .* exp.(-(1.0:14.0))
-    const g = w ./ sum(w)
-    const seed = fill(50.0, 1, 14)
-    const population = [6.0e7]
-    const daily = fill(6.0e7, 1, 120)
-    const R = fill(1.1, 1, 120)
+    # Data in constant globals, as a script or a model holds it, whose arrays
+    # the compiler knows as constants where the loss passes them on.
+    const S, T = 3, 12
+    const g = [0.2, 0.3, 0.5]
+    const K = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]
+    const Kt = [K[i, j] * (1 + 0.01t) for i in 1:S, j in 1:S, t in 1:T]
+    const h = [1.0 + 0.1i + 0.05l for i in 1:S, l in 1:3]
+    const N = fill(1000.0, S)
+    const Nt = fill(1000.0, S, T)
+    const A = fill(0.1, S, T)
+    const R = [1.0 + 0.1sin(i + t) for i in 1:S, t in 1:T]
+    const x1, h1 = R[1, :], h[1, :]
 
-    function loss(R, N)
-        S0 = population .- vec(sum(seed; dims = 2))
-        pool = CR.Depletion(
-            N, CR.Hazard(false); pools = (S = PerStratum(S0),)
-        )
-        return sum(log.(Recurrence(g; modifiers = (pool,))(R; history = seed)))
+    # The operators are built in the loss, or in a function inlined into it:
+    # a call that returns one built from constants needs runtime activity.
+    @inline function renewal(θ; kwargs...)
+        r = Recurrence(g; kwargs...)
+        return sum(abs2, r(reshape(θ, S, T); history = h))
     end
-    @testset "$name" for (name, f) in (
-            ("a population per stratum", R -> loss(R, PerStratum(population))),
-            (
-                "a population over time",
-                R -> loss(R, TimeVarying(PerStratum(daily))),
-            ),
-            (
-                "a population from change points",
-                R -> loss(R, TimeVarying([1 => 6.0e7, 60 => 5.0e7])),
-            ),
-        )
-        G = only(Enzyme.gradient(Enzyme.Reverse, Const(f), R))
-        @test G ≈ ForwardDiff.gradient(f, R)
+    @inline function pressure(θ; kwargs...)
+        r = Recurrence(g; kwargs...)
+        return sum(abs2, CR.pressure(r, reshape(θ, S, T); history = h))
     end
+    @inline pool(N; kwargs...) = (CR.Depletion(N, CR.Hazard(false); kwargs...),)
+    constant_cases = [
+        ("a coupling", θ -> renewal(θ; coupling = K), vec(R)),
+        ("a coupling over time", θ -> renewal(θ; coupling = Kt), vec(R)),
+        (
+            "a population",
+            θ -> renewal(θ; modifiers = pool(PerStratum(N))), vec(R),
+        ),
+        (
+            "a population over time",
+            θ -> renewal(θ; modifiers = pool(TimeVarying(PerStratum(Nt)))),
+            vec(R),
+        ),
+        (
+            "a modifier's matrix",
+            θ -> renewal(θ; modifiers = (CR.Transform(+, A),)), vec(R),
+        ),
+        ("the coupling of a pressure", θ -> pressure(θ; coupling = K), vec(R)),
+        (
+            "the outputs and history of a pressure",
+            θ -> sum(abs2, CR.pressure(Recurrence(θ), x1; history = h1)), g,
+        ),
+    ]
+    # An array made in the loss counts as differentiated, and only the reverse
+    # rule takes apart an operator that holds one beside constant arrays.
+    reverse_cases = [
+        (
+            "a population and a pool from it",
+            θ -> renewal(
+                θ; modifiers = pool(
+                    PerStratum(N);
+                    pools = (S = PerStratum(N .- vec(sum(h; dims = 2))),)
+                )
+            ), vec(R),
+        ),
+        (
+            "a history of one value per stratum",
+            θ -> sum(
+                abs2, Recurrence([1.0]; coupling = K)(
+                    reshape(θ, S, T); history = PerStratum(N)
+                )
+            ), vec(R),
+        ),
+        (
+            "a flow's demand",
+            θ -> renewal(
+                θ; modifiers = (
+                    CR.Depletion(
+                        PerStratum(N), CR.Hazard(), CR.Flow(
+                            0 => :S, TimeVarying(x1); form = CR.Truncate()
+                        )
+                    ),
+                )
+            ), vec(R),
+        ),
+    ]
+    function test_constant_cases(mode, cases)
+        @testset "$name" for (name, f, θ) in cases
+            G = only(Enzyme.gradient(mode, Const(f), copy(θ)))
+            @test collect(G) ≈ ForwardDiff.gradient(f, θ)
+        end
+    end
+end
+
+@testitem "Enzyme reverse in its default mode takes constant globals" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ConstantGlobals] begin
+    test_constant_cases(Enzyme.Reverse, [constant_cases; reverse_cases])
+end
+
+@testitem "Enzyme forward in its default mode takes constant globals" tags = [:ad, :enzyme, :enzyme_forward] setup = [ConstantGlobals] begin
+    test_constant_cases(Enzyme.Forward, constant_cases)
 end
 
 @testitem "Enzyme mirror modes" tags = [:ad, :enzyme, :enzyme_reverse] begin
