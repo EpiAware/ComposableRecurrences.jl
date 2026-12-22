@@ -385,27 +385,30 @@ the largest over strata for one rate and one for each stratum for a vector of
 them, with no derivative.
 It is zero where no weight is positive.
 
-The search starts at the largest `-ρ l` and falls by less than the range of
-the float until a sum is positive, so a term cut off by `_capped_exp` had a
-weight of zero, and the step alone tells the scale of every kernel form.
+The search halves the range of `-ρ l` until its ends, one where the sum is
+positive and one where it underflows to zero, are closer than the range of the
+float.
+A term cut off by `_capped_exp` then had a weight of zero, and the step alone
+tells the scale of every kernel form.
 """
 function _log_scale(lin, ρ, at, n)
     L = _nlags(lin.kernel)
     p = _peak_value.(ρ)
-    fall = oftype(first(p), 0.8 * log(floatmax(_primal_float(p))))
-    s = max.(-p .* L, -p) .+ fall
-    (s, m), _ = _iterate_until(
-        _scale_step, _scale_found, (s, zero(s)), _GROWTH_STEPS, lin, p, at, n,
-        L, fall
+    gap = oftype(first(p), 0.8 * log(floatmax(_primal_float(p))))
+    ends = (min.(-p .* L, -p) .- gap, max.(-p .* L, -p) .+ gap)
+    (s, _), _ = _iterate_until(
+        _scale_step, _scale_found, ends, _GROWTH_STEPS, lin, p, at, n, L, gap
     )
+    m = _scaled_sums(lin, p, at, n, L, s)
     return ifelse.(_solvable.(m), s .+ log.(_or_one.(m)), zero(s))
 end
 _or_one(m) = ifelse(m > 0, m, one(m))
-function _scale_step((s, m), lin, p, at, n, L, fall)
-    s = ifelse.(m .> 0, s, s .- fall)
-    return s, _scaled_sums(lin, p, at, n, L, s)
+function _scale_step((lo, hi), lin, p, at, n, L, gap)
+    s = (lo .+ hi) ./ 2
+    m = _scaled_sums(lin, p, at, n, L, s)
+    return ifelse.(m .> 0, s, lo), ifelse.(m .> 0, hi, s)
 end
-_scale_found((s, m), args...) = !any(iszero, m)
+_scale_found((lo, hi), lin, p, at, n, L, gap) = all(hi .- lo .<= gap)
 # The sums over the lags times `exp(-s)`: of one series, the largest over `n`
 # strata that share a rate, and one for each stratum.
 function _scaled_sums(lin, ρ::Number, at, ::Nothing, L, s)
@@ -1039,13 +1042,13 @@ function _eigen_jacobian(
     s = _mixed_scale(lin, ρ, L, at, S)
     Dv = _fixed(_unscale(_lagged_at(lin, gain, at, v, ρ, L, s), s))
     # Filled block by block in an array like `M`, so that it takes the
-    # number type of the entries, tracked or not. The last row is a view
-    # with two ranges: a traced array cannot take a row written through a
-    # view indexed by an integer.
+    # number type of the entries, tracked or not. Every view has two ranges:
+    # a traced array cannot always be written through a view indexed by an
+    # integer.
     T = promote_type(eltype(M), eltype(Dv))
     J = similar(M, T, S + 1, S + 1)
     view(J, 1:S, 1:S) .= M - I
-    view(J, 1:S, S + 1) .= .-Dv
+    view(J, 1:S, (S + 1):(S + 1)) .= .-Dv
     view(J, (S + 1):(S + 1), 1:S) .= one(T)
     view(J, (S + 1):(S + 1), (S + 1):(S + 1)) .= zero(T)
     return ρ, v, _inverse(J)

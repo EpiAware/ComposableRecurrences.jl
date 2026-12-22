@@ -2939,6 +2939,21 @@ function _growth_small_mixed_varying(θ)
     return out.rate^2 + sum(WG .* out.profile)
 end
 
+# Strata that do not mix, each with a rate of its own.
+function _growth_small_each(θ)
+    logR, logG = _unpack(θ, (S,), (S, 2))
+    r = Recurrence(PerStratum(_padded(exp.(logG))))
+    rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
+    return sum(WG .* rate .^ 2)
+end
+function _growth_small_each_varying(θ)
+    logR, logG = _unpack(θ, (S,), (S, 2))
+    G = _padded(exp.(logG))
+    r = Recurrence(TimeVarying(PerStratum(_over_time(G))))
+    rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
+    return sum(WG .* rate .^ 2)
+end
+
 # The same for each other form of kernel, with a weight at the last lag so
 # small that its term is the largest only once `exp(-ρ l)` overflows: the
 # sums are then scaled by the weights the step reads, or the rate is lost.
@@ -3044,6 +3059,17 @@ push!(
             "small reproduction number",
         OperatorFree(_growth_small_mixed_varying),
         () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
+    ),
+    (
+        "Growth rate of each stratum at a very small reproduction number",
+        OperatorFree(_growth_small_each),
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2)),
+    ),
+    (
+        "Growth rate of each stratum with a kernel over time at a very " *
+            "small reproduction number",
+        OperatorFree(_growth_small_each_varying),
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2)),
     ),
     (
         "Growth rate of a computed kernel at a very small reproduction " *
@@ -3284,7 +3310,11 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         "reproduction number" => (:_scaled_sums,),
     "Growth rate of strata that mix with a kernel over time at a very " *
         "small reproduction number" => (:_scaled_sums,),
-    (name => (:_peak_column,) for name in GROWTH_FORMS)...,
+    "Growth rate of each stratum at a very small reproduction number" =>
+        (:_scaled_sums,),
+    "Growth rate of each stratum with a kernel over time at a very small " *
+        "reproduction number" => (:_scaled_sums,),
+    (name => (:_scale_step,) for name in GROWTH_FORMS)...,
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>
         (:_Reversed,),

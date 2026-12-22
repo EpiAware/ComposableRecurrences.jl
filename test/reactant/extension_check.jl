@@ -285,6 +285,13 @@ end
     ρ = mixed(pair, 1.0e-6)
     @test Float64((Reactant.@compile mixed(x, C(1.0e-6)))(x, C(1.0e-6))) ≈ ρ
     @test Float64((Reactant.@compile mixed_gain(x, C(ρ)))(x, C(ρ))) ≈ 1.0e-6
+    # One stratum coupled to itself, whose matrix is one entry.
+    alone(g, R) = CR.growth(
+        Recurrence(g; coupling = ones(1, 1)), PerStratum([R])
+    ).rate
+    y = Reactant.to_rarray([0.2, 0.5, 0.3])
+    @test Float64((Reactant.@compile alone(y, C(1.5)))(y, C(1.5))) ≈
+        rate([0.2, 0.5, 0.3], 1.5)
     apart(g, R) = CR.growth(Recurrence(g), PerStratum([R, 1.0e-3])).rate
     @test Array((Reactant.@compile apart(x, C(1.0e-6)))(x, C(1.0e-6))) ≈
         apart(pair, 1.0e-6)
