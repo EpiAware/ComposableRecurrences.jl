@@ -47,10 +47,13 @@
             Set(keys(ADFixtures.broken_scenario_names())),
             Set(keys(get(ADFixtures.backend_broken_scenarios(), name, Dict())))
         )
+        # A dynamic call hides the return type, for which Enzyme forward can
+        # give a wrong gradient without an error, so the kit refuses it there.
+        dynamic = name != "Enzyme forward"
         for precision in (:double, :single)
             rtol = ADFixtures.gradient_rtol(precision)
             scenario_kwargs = (;
-                category, precision, backend = name, slice, dynamic = true,
+                category, precision, backend = name, slice, dynamic,
             )
             EpiAwarePackageTools.test_working_backend(
                 ADFixtures, name; rtol, atol = 0.0, scenario_kwargs
