@@ -317,7 +317,7 @@ maximum(abs, extended(R; history = seed) .- looped)
 The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day.
 Each backend is called through DifferentiationInterface.
 Mooncake and Enzyme run the [rule](@ref adjoint-routing) of each operator, and ForwardDiff differentiates the forward code.
-Enzyme needs runtime activity here, as the depletion holds the global array `pop`.
+Enzyme needs runtime activity here, as the loss reads its operators and seed from globals.
 The [Enzyme extension page](@ref extension-enzyme) states when it is needed.
 
 ```@example overview
