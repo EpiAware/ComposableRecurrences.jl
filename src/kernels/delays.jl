@@ -116,13 +116,13 @@ Return the number of lags, from lag 0, that a delay `d` runs for: the `lags`
 of a [`Recurrence`](@ref), a [`Convolution`](@ref) or
 [`ComposableRecurrences.delay_masses`](@ref).
 
-A delay runs to `max_delay` when it is given.
+A delay runs to `max_delay` when it is given, rounded up to a whole lag.
 Without it, a delay with a finite upper bound ``u``, such as a truncated one,
 runs to that, and any other delay to its ``1 - c`` quantile,
 
 ```math
 L = 1 + \begin{cases}
-\lfloor m / \Delta \rfloor & \text{with a longest delay } m, \\
+\lceil m / \Delta \rceil & \text{with a longest delay } m, \\
 \lceil u / \Delta \rceil & \text{with a finite bound,} \\
 \min \{ n : F(n \Delta) \ge (1 - c)\, F(\infty) \} & \text{otherwise},
 \end{cases}
@@ -150,8 +150,8 @@ Where the parameters carry the numbers of an AD backend, an
   which runs for the sum of its delays' longest lags.
 
 # Keyword Arguments
-- `max_delay`: the longest delay to keep, in the delay's own unit; by default
-  the delay's own length.
+- `max_delay`: the longest delay to keep, finite and in the delay's own unit;
+  by default the delay's own length.
 - `cutoff`: the share of the delay that may be left out, in ``(0, 1)``.
 - `width`: the width of a lag in the delay's own unit.
 
