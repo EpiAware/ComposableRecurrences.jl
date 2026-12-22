@@ -162,9 +162,12 @@ y_t = \frac{\gamma_t\, p_t + a_t}{1 - \gamma_t w_0}.
 ```@example operators
 delay = [0.2, 0.5, 0.3]                 # masses on lags 0, 1 and 2
 daily = Recurrence(delay[2:end]; same_day = delay[1])
-y = daily(fill(1.2, 5); history = [1.0, 1.0])
-y[1] ≈ 1.2 * (0.2 * y[1] + 0.5 + 0.3)
+dropped = Recurrence(delay[2:end])
+R(renewal) = round(ComposableRecurrences.growth_gain(renewal, 0.1); digits = 2)
+R(daily), R(dropped)
 ```
+
+Infections growing at 0.1 a day imply a reproduction number of 1.11, and one of 1.43 when the cases of the same day are left out.
 
 - The kernel still starts at lag 1 and nothing is rescaled, so ``w_0`` and the kernel together hold the whole delay.
 - ``w_0`` is a [parameter](@ref ComposableRecurrences.param), so it can vary by stratum and time.

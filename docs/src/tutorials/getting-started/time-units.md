@@ -34,9 +34,7 @@ It is 1 by default, so a delay in days gives masses on days.
 
 ```@example time-units
 masses = ComposableRecurrences.delay_masses(gi, 15)
-R, seed = fill(1.2, 10), ones(14)
-Recurrence(gi; lags = 15)(R; history = seed) ≈
-    Recurrence(masses[2:end]; same_day = masses[1])(R; history = seed)
+round.(masses[1:5]; digits = 3)
 ```
 
 A renewal process reads the masses from lag 1 as its kernel, and the mass on lag 0 as the infections that lead to more [within the same step](@ref explanation-same-step).
