@@ -155,6 +155,7 @@ end
     end
     @test Z ≈ hand[1:4]
     @test_throws "Resume()" reverse(r)(R; record = CR.Resume())
+    @test_throws "without tail or add" reverse(r)(R)
     @test_throws "pass stop" reverse(r)(1.5)
     points = Recurrence(TimeVarying([1 => g, 3 => g]))
     @test_throws "not one array" reverse(points)(R)
