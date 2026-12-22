@@ -611,5 +611,6 @@ end
         @test scale(G, ρ, 2) ≈ s
         @test scale(G, [ρ, ρ], 2) ≈ [s, s - log(2)]
     end
-    @test CR._log_scale(CR._growth_core(Recurrence(zeros(9))), -99.0, 1, nothing) == 0
+    core = CR._growth_core(Recurrence(zeros(9)))
+    @test CR._log_scale(core, -99.0, 1, nothing) == 0
 end
