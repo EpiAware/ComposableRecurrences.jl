@@ -66,6 +66,11 @@ const QA_CONFIG = (
             prefixes = ("ComposableRecurrences",),
         ),
         (;
+            name = :ComposableRecurrencesEpiAwareADToolsExt,
+            triggers = ("Distributions", "EpiAwareADTools"),
+            prefixes = ("ComposableRecurrences",),
+        ),
+        (;
             name = :ComposableRecurrencesMooncakeExt,
             triggers = ("ADTypes", "Mooncake", "Random"),
             prefixes = ("ComposableRecurrences",),
