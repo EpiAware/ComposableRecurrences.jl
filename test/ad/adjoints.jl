@@ -1546,7 +1546,8 @@ end
     using ADTypes: AutoMooncake, AutoEnzyme, AutoForwardDiff
     using DifferentiationInterface: gradient
     import Enzyme, ForwardDiff, Mooncake
-    g, W = [0.3, 0.2], sin.(1:6)
+    # Constants, so each loss captures concrete types.
+    const g, W = [0.3, 0.2], sin.(1:6)
     # The gain and history are overwritten after the operator has run.
     function f(θ)
         R, h = θ[1:6] .* 1, θ[7:8] .* 1
@@ -1557,7 +1558,7 @@ end
     end
     # The kernel is overwritten after the call and after `pressure`; a
     # single series reads it through a view.
-    x, hx = [1.1, 0.9, 1.2, 1.0], [1.0, 2.0, 0.5]
+    const x, hx = [1.1, 0.9, 1.2, 1.0], [1.0, 2.0, 0.5]
     function kernel(θ)
         k = θ[1:3]
         y = Recurrence(k)(x; history = hx)
@@ -1632,17 +1633,25 @@ end
         return sum(abs2, y)
     end
     θ = [1.1, 0.9, 1.2, 1.0, 0.8, 1.3, 1.0, 2.0]
+    mooncake = AutoMooncake(; config = nothing)
+    enzyme(mode) = AutoEnzyme(; mode, function_annotation = Enzyme.Const)
+    runtime = enzyme(Enzyme.set_runtime_activity(Enzyme.Reverse))
     for backend in job_backends(
-                :mooncake_reverse => AutoMooncake(; config = nothing),
-                :enzyme_reverse => AutoEnzyme(;
-                    mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-                    function_annotation = Enzyme.Const
-                ),
+                :mooncake_reverse => mooncake, :enzyme_reverse => runtime,
+                :enzyme_reverse => enzyme(Enzyme.Reverse),
             ),
             fn in (
-                f, kernel, kernel_pressure, scan, scan_view, scan_joined,
-                wrapped, derived, convolved, masses, route,
+                f, kernel, scan, scan_view, scan_joined, wrapped, derived,
+                convolved, masses,
             )
+        @test gradient(fn, backend, θ) ≈ gradient(fn, AutoForwardDiff(), θ)
+    end
+    # Enzyme's default mode refuses these losses: package code outside the
+    # rules mixes constant and active arrays, which needs runtime activity.
+    for backend in job_backends(
+                :mooncake_reverse => mooncake, :enzyme_reverse => runtime
+            ),
+            fn in (kernel_pressure, route)
         @test gradient(fn, backend, θ) ≈ gradient(fn, AutoForwardDiff(), θ)
     end
 end
@@ -1658,9 +1667,10 @@ end
     # an array the loss overwrites after the call must reach it unchanged:
     # a `Diagonal`, whose array `Enzyme` does not mark as overwritten, a
     # dense coupling, wrapped as the fixtures wrap it and nested, and a pool.
-    x = [1.1 0.9 1.2 1.0; 0.8 1.3 1.0 0.7]
-    h = [1.0 2.0; 0.5 1.5]
-    g = [0.3, 0.2]
+    # Constants, so each loss captures concrete types.
+    const x = [1.1 0.9 1.2 1.0; 0.8 1.3 1.0 0.7]
+    const h = [1.0 2.0; 0.5 1.5]
+    const g = [0.3, 0.2]
     function diagonal(θ)
         d = θ[1:2]
         y = Recurrence(g; coupling = Diagonal(d))(x; history = h)
@@ -1707,6 +1717,9 @@ end
                 :enzyme_reverse => AutoEnzyme(;
                     mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
                     function_annotation = Enzyme.Const
+                ),
+                :enzyme_reverse => AutoEnzyme(;
+                    mode = Enzyme.Reverse, function_annotation = Enzyme.Const
                 ),
             ),
             f in (diagonal, dense, dense_view, nested, transposed, pool)
