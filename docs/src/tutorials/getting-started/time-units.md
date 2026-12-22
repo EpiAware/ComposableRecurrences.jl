@@ -136,7 +136,7 @@ There are three choices.
 1. Spread it uniformly, ``x_t = w_j / 7``.
    This costs nothing, but puts jumps at the week boundaries that the data do not show.
 2. Infer the daily series as a latent process, with the weekly sums as its likelihood.
-   This is the most faithful choice, and costs a latent series to fit.
+   This keeps the daily timing, and costs a latent series to fit.
 3. Step at the data's cadence, with the delays censored on weeks through `width`.
    This needs no daily series, but loses the timing within a week.
 

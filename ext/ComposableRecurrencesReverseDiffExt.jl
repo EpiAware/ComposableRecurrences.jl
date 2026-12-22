@@ -31,6 +31,9 @@ end
 
 _val(x) = x
 _val(x::Union{TrackedArray, TrackedReal}) = value(x)
+# An array of tracked numbers, as a kernel built an entry at a time holds, is
+# not a tracked leaf, but a value recomputed from it runs on its values.
+_val(x::AbstractArray{<:TrackedReal}) = map(value, x)
 
 # The scale of the growth sums is read from values with no derivative, and
 # a tracked number's value is read in its place.

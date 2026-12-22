@@ -18,6 +18,8 @@ the map is ``f(v_i)``.
 `Transform(+, b)` adds, `Transform(*, γ)` scales and
 `Transform(clamp, lo, hi)` bounds; [Order](@ref explanation-modifier-order)
 says where each goes.
+The next steps read ``v'_i``, so a map of the output alone, such as `exp` of a
+random walk on the log scale, is a broadcast over what the call returns.
 
 With `group = n` the map reads and returns the values of ``n`` strata at once,
 as a tuple,
