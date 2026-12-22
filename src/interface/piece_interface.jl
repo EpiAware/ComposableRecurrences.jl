@@ -314,7 +314,7 @@ _all_zero(x::Union{Tuple, NamedTuple}) = all(_all_zero, values(x))
 # == The adjoint component ==
 
 # A type that declares its own `uses_adjoint` passes. Without this check the
-# rule would drop a `pullback!` the folded lookup misses without a word.
+# rule would drop a `pullback!` the folded lookup misses, with no error.
 function _adjoint_found(x, role)
     role isa Union{Run, Step, Pressure} || return true
     sig = Tuple{Any, typeof(x), typeof(role), Vararg{Any}}
