@@ -26,8 +26,8 @@ function _describe(k::_SameDay)
     )
 end
 
-# The day's own cases enter through one division a stratum, which strata that
-# mix or a modifier's step would need to solve for together.
+# A division for each stratum adds the day's own cases. Strata that mix, or a
+# modifier's step, would need a solve over all of them together.
 function _check_parts(k::_SameDay, C, ms::Tuple)
     C isa _PointwiseCoupling && isempty(ms) || throw(
         ArgumentError(
