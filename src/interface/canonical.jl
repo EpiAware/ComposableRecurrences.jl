@@ -200,6 +200,16 @@ function _has_step_pullback(m)
     sig = Tuple{typeof(m), Any, Any, Any, Any, Any}
     return _hasmethod(step_pullback, sig)
 end
+# Whether its step pullback has a method that also takes the step's output,
+# `step_pullback(m, θ, v, s, v̄′, s̄′, v′)`, so that a costly function the
+# output holds is not evaluated again. A method with trailing `args...`
+# takes any number of arguments, eight among them, and is not one: it was
+# written for the six.
+function _has_output_pullback(m)
+    sig = Tuple{typeof(m), Any, Any, Any, Any, Any, Any}
+    longer = Tuple{typeof(m), Any, Any, Any, Any, Any, Any, Any}
+    return _hasmethod(step_pullback, sig) && !_hasmethod(step_pullback, longer)
+end
 function _has_trace(m)
     sig = Tuple{typeof(m), Any, Any, Any, Any, Any}
     return _hasmethod(trace, sig)
@@ -419,11 +429,29 @@ end
 # inputs, with those of its parameters added into the mirror.
 Base.@propagate_inbounds function _pure_pullback(grads, m, v, s, t, k)
     θ = _theta(m, k, t)
-    v̄, s̄, θ̄ = _pure_back(
-        m, θ, v, s, grads.v, grads.s, _active(grads.piece, m)
+    v̄, s̄, θ̄ = _pure_back_from(
+        m, θ, v, s, grads, _active(grads.piece, m)
     )
     _add_theta!(grads.piece, m, θ̄, k, t)
     return v̄, s̄
+end
+
+# The pullback from the step's output where the operator gives it
+# (`_wants_output`) and the step has a method that reads it.
+@inline function _pure_back_from(m, θ, v, s, grads, active::Val)
+    return _pure_back(m, θ, v, s, grads.v, grads.s, active)
+end
+@inline function _pure_back_from(
+        m, θ, v, s, grads::NamedTuple{(:piece, :v, :s, :out)}, active::Val
+    )
+    _has_output_pullback(m) ||
+        return _pure_back(m, θ, v, s, grads.v, grads.s, active)
+    s′ = isstateless(m) ? nothing : s
+    s̄′ = isstateless(m) ? nothing : grads.s
+    v̄, s̄, θ̄ = @inline step_pullback(
+        _in_step(m), θ, v, s′, grads.v, s̄′, grads.out
+    )
+    return v̄, isstateless(m) ? grads.s : s̄, θ̄
 end
 
 # == The starting state ==
