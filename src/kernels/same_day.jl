@@ -154,9 +154,11 @@ end
 _own_factor(C::UniformScaling) = C.λ
 _own_factor(C::Diagonal) = PerStratum(C.diag)
 
-# A call's gain or add as a parameter: a vector is over time.
-_input_param(x) = _as_param(x)
+# A call's gain or add as a parameter: a vector is over time, and a matrix is
+# strata × time, of traced numbers as well.
+_input_param(x) = x
 _input_param(x::AbstractVector) = TimeVarying(x)
+_input_param(x::AbstractMatrix) = TimeVarying(PerStratum(x))
 
 @inline function _called(
         rec, r::_SameDayRecurrence, route, args, stop, joined, own
