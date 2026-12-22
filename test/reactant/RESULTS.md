@@ -153,6 +153,13 @@ Total run time 49.9 min, timeout 600 s a case.
 | Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
 | Growth rate of strata that mix with a kernel each at a very small reproduction number | works (278.0 s / 773.1 µs) | works (183.3 s / 894.1 µs) |
 | Growth rate of strata that mix with a kernel over time at a very small reproduction number | works (103.8 s / 490.3 µs) | works (119.1 s / 721.9 µs) |
+| Growth rate of a computed kernel at a very small reproduction number | works (242.3 s / 39.3 µs) | works (25.3 s / 50.7 µs) |
+| Growth rate of a kernel given by change points at a very small reproduction number | works (18.8 s / 66.4 µs) | works (5.8 s / 67.6 µs) |
+| Growth rate of one series with a kernel over time at a very small reproduction number | works (16.8 s / 47.4 µs) | works (14.9 s / 33.1 µs) |
+| Growth rate of one series with kernel columns at a very small reproduction number | works (22.3 s / 47.3 µs) | works (19.6 s / 49.5 µs) |
+| Growth rate of a kernel by cohort given by change points at a very small reproduction number | works (110.5 s / 57.9 µs) | works (31.7 s / 83.6 µs) |
+| Growth rate of a kernel by cohort given by columns at a very small reproduction number | works (46.8 s / 82.1 µs) | works (47.5 s / 85.4 µs) |
+| Growth rate of strata that mix with a pairwise kernel over time at a very small reproduction number | works (407.3 s / 1116.5 µs) | works (446.7 s / 1593.3 µs) |
 | Window sums over gapped and overlapping windows | works (1.3 s / 14.6 µs) | works (1.4 s / 12.0 µs) |
 | Recurrence user coupling without a pullback | works (2.4 s / 9.2 µs) | works (1.6 s / 50.1 µs) |
 | Recurrence per-stratum modifier without a pullback | works (3.0 s / 11.9 µs) | works (1.6 s / 16.3 µs) |
@@ -561,6 +568,20 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate of strata that mix with a kernel each at a very small reproduction number | reverse | cpu | 12 | works | 7.4e-16 | 183.3 | 894.1 | 402.3 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 103.8 | 490.3 | 275.5 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 6.4e-16 | 119.1 | 721.9 | 2494.5 |  |  |
+| registry | Growth rate of a computed kernel at a very small reproduction number | forward | cpu | 12 | works | 1.5e-16 | 242.3 | 39.3 | 1080.3 |  |  |
+| registry | Growth rate of a computed kernel at a very small reproduction number | reverse | cpu | 12 | works | 1.8e-16 | 25.3 | 50.7 | 4864.4 |  |  |
+| registry | Growth rate of a kernel given by change points at a very small reproduction number | forward | cpu | 12 | works | 1.5e-16 | 18.8 | 66.4 | 35.0 |  |  |
+| registry | Growth rate of a kernel given by change points at a very small reproduction number | reverse | cpu | 12 | works | 1.8e-16 | 5.8 | 67.6 | 107.9 |  |  |
+| registry | Growth rate of one series with a kernel over time at a very small reproduction number | forward | cpu | 12 | works | 1.5e-16 | 16.8 | 47.4 | 31.3 |  |  |
+| registry | Growth rate of one series with a kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 2.9e-16 | 14.9 | 33.1 | 84.8 |  |  |
+| registry | Growth rate of one series with kernel columns at a very small reproduction number | forward | cpu | 12 | works | 1.5e-16 | 22.3 | 47.3 | 33.3 |  |  |
+| registry | Growth rate of one series with kernel columns at a very small reproduction number | reverse | cpu | 12 | works | 2.9e-16 | 19.6 | 49.5 | 82.7 |  |  |
+| registry | Growth rate of strata that mix with a pairwise kernel over time at a very small reproduction number | forward | cpu | 12 | works | 1.4e-16 | 407.3 | 1116.5 | 595.1 |  |  |
+| registry | Growth rate of strata that mix with a pairwise kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 2.1e-14 | 446.7 | 1593.3 | 2522.1 |  |  |
+| registry | Growth rate of a kernel by cohort given by change points at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 110.5 | 57.9 | 46.7 |  |  |
+| registry | Growth rate of a kernel by cohort given by change points at a very small reproduction number | reverse | cpu | 12 | works | 5.9e-16 | 31.7 | 83.6 | 197.5 |  |  |
+| registry | Growth rate of a kernel by cohort given by columns at a very small reproduction number | forward | cpu | 12 | works | 1.5e-16 | 46.8 | 82.1 | 64.0 |  |  |
+| registry | Growth rate of a kernel by cohort given by columns at a very small reproduction number | reverse | cpu | 12 | works | 2.9e-16 | 47.5 | 85.4 | 161.7 |  |  |
 
 ## The Reactant extension
 
