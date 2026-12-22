@@ -26,9 +26,11 @@ end
 
 # A discrete delay off the integers: the mass in each lag is the difference of
 # the CDF just below its two ends, as a mass on an end belongs to the lag that
-# starts there. The step below the end is past the rounding of `l * width`.
+# starts there. The step below the end is past the rounding of `l * width` and
+# of the delay's own values.
 function _cdf_masses(d, lags, width)
-    below(x) = x - 8 * eps(x)
+    T = float(eltype(d))
+    below(x) = x - 8 * max(eps(x), oftype(x, eps(T(x))))
     F = map(l -> cdf(d, below(float(l * width))), 1:lags)
     return map(l -> l == 1 ? F[1] : F[l] - F[l - 1], 1:lags)
 end
@@ -91,6 +93,12 @@ function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
     _check_no_mass_below_zero(p)
     F(x) = Float64(_peak_value(cdf(p, x)))
     total = F(Inf)
+    isnan(total) && throw(
+        ArgumentError(
+            "the distribution function of $(_describe(p)) is NaN, so it has " *
+                "no number of lags; check its parameters"
+        )
+    )
     total > 0 || return 1
     reached(l) = F(l * width) >= (1 - cutoff) * total
     upper = Float64(_peak_value(maximum(p)))
