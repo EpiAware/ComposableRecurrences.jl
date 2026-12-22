@@ -604,6 +604,19 @@ end
     )
 end
 
+# A step that solves for its own output repeats until its values settle, and
+# a traced loop with no fixed number of passes has no reverse pass.
+function ComposableRecurrences._check_repeats(::Type{<:TracedRNumber})
+    throw(
+        ArgumentError(
+            "a traced call takes a weight on lag 0 only where each " *
+                "stratum's output depends on no other stratum and there " *
+                "are no modifiers. Give a kernel that starts at lag 1, or " *
+                "call the recurrence outside Reactant"
+        )
+    )
+end
+
 function ComposableRecurrences._conv_buffers(
         ::Type{Tp}, kernel, x, history, m, S, start, stop
     ) where {Tp <: TracedRNumber}

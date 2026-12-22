@@ -4288,7 +4288,7 @@ _coverage() = Base.JLOptions().code_coverage != 0
 
 # The scenarios that do not compile under Reactant, forward and reverse, by
 # cause (see test/reactant/RESULTS.md). Each fails before any code of the
-# package runs, or in the scenario's own code. `test/reactant/` runs the
+# package runs, in the scenario's own code, or with the package's own error. `test/reactant/` runs the
 # scenarios without their twins, so only the scenario names are listed.
 const REACTANT_BROKEN = Dict(
     # The modifier is a user's, written with `if` on its values, which a
@@ -4304,6 +4304,14 @@ const REACTANT_BROKEN = Dict(
         "Convolution Poisson delay distribution on a step of two units",
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
+    ],
+    # A step repeats until its values settle, which the package refuses to
+    # trace.
+    "a weight on lag 0 with a coupling or modifiers" => [
+        "Recurrence with a weight on lag 0 and a pool",
+        "Recurrence with a weight on lag 0, a coupling and a pool",
+        "Recurrence delays of each pair with their lag 0",
+        "Recurrence delays of each route with their lag 0",
     ],
 )
 

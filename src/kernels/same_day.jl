@@ -208,6 +208,7 @@ _day_add(a, R, w, c) = Derived(_over_same_day, a, R, w, c)
         ::Val{false}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
     )
     (; kernel, coupling, modifiers) = r
+    _check_repeats(param_eltype((r, gain, add, h, s0)))
     m = _solved(
         kernel.kernel, kernel.weight, _input_param(gain), _day_coupling(r),
         modifiers
@@ -227,6 +228,8 @@ _day_add(a, R, w, c) = Derived(_over_same_day, a, R, w, c)
         _wants(Pressure, rec), r, route, out, args, joined
     )
 end
+# Whether a step at eltype `T` can repeat until its values settle.
+_check_repeats(T) = nothing
 _one_state(::Tuple{}) = Bool[]
 _one_state(ss::Tuple) = reduce(vcat, map(vec, ss))
 # The pressure `q` over the times from `τ0` as an add input, times the gain.
