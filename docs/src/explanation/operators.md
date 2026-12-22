@@ -131,7 +131,7 @@ y_t = \gamma_t \sum_{l=1}^{L} k_l \, y_{t-l} = \gamma_t \sum_{l=0}^{L} \tilde k_
 ```
 
 where ``y_t`` is the output at time ``t``, ``k_l`` the kernel weight on lag ``l``, and ``\tilde k`` the convolution kernel `vcat(0, k)`.
-A recurrence's value cannot depend on itself in the same step, so its first weight is on the previous value.
+A recurrence's first kernel weight is on the previous value, and [`same_day`](@ref explanation-same-step) gives the one on its own step.
 A convolution can weight the input at the current time, as a reporting delay of zero does.
 Both are written as the quantity is usually written, so a generation interval or a delay goes in unchanged.
 
@@ -163,8 +163,8 @@ y_t = \frac{\gamma_t\, p_t + a_t}{1 - \gamma_t w_0}.
 delay = [0.2, 0.5, 0.3]                 # masses on lags 0, 1 and 2
 daily = Recurrence(delay[2:end]; same_day = delay[1])
 dropped = Recurrence(delay[2:end])
-R(renewal) = round(ComposableRecurrences.growth_gain(renewal, 0.1); digits = 2)
-R(daily), R(dropped)
+number(r) = round(ComposableRecurrences.growth_gain(r, 0.1); digits = 2)
+number(daily), number(dropped)
 ```
 
 Infections growing at 0.1 a day imply a reproduction number of 1.11, and one of 1.43 when the cases of the same day are left out.
