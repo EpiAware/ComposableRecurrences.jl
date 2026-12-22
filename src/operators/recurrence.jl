@@ -52,8 +52,8 @@ include_history)`, it covers the absolute times `start:stop` and returns
     `t`; one when left out.
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
-    for [batches](@ref explanation-batches); zeros when left out
-    ([History and state](@ref explanation-history-state)).
+    for [batches](@ref explanation-batches); zeros stand for any that are
+    missing ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.

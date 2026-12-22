@@ -12,7 +12,7 @@ using ComposableRecurrences: exponential_history, Depletion, Resume,
 ## [A step](@id explanation-step)
 
 [`Recurrence`](@ref) and [`Convolution`](@ref) compute their outputs one step at a time, with time the integer step ``t`` counted from 1 in the model's [time unit](@ref time-units).
-Each series run side by side, such as one per town, is a stratum.
+Each of the series run side by side, such as one per town, is a stratum.
 A convolution has no coupling and no modifiers.
 
 ![One recurrence step and one convolution output](../assets/recurrence-step.svg)
@@ -51,7 +51,7 @@ delay([10.0, 20.0, 30.0])
 
 The output has one entry for each input time.
 
-The constructors are [`Recurrence(kernel; lags, step, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, step, method)`](@ref Convolution).
+The constructors are [`Recurrence(kernel; lags, width, coupling, modifiers)`](@ref Recurrence) and [`Convolution(kernel; lags, width, method)`](@ref Convolution).
 `lags` and `width` apply when the kernel is a [delay distribution](@ref explanation-delays).
 The keyword `method` sets how a convolution sums its lags: [`Direct()`](@ref ComposableRecurrences.Direct), the default, sums them one by one, and [`FFTMethod()`](@ref ComposableRecurrences.FFTMethod) uses a fast Fourier transform, with the [FFTW extension](@ref extension-fftw) loaded.
 
@@ -106,7 +106,7 @@ The trace is read by the name `pool`, and both fields have an entry for each of 
 
 An operator can be built inside a model, once for each draw of its parameters.
 Its constructor's checks read only types, so building it adds no measurable cost to a call or a gradient.
-A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it rather than stop.
+A draw that makes a checked value NaN, such as a share or a pool's start, passes the call's checks and gives a NaN output, so a sampler can reject it.
 A part the call does not ask for is neither built nor differentiated, and the return type follows from the types of the arguments.
 
 :::
@@ -215,6 +215,9 @@ A resumed call, a later `start` and a forecast past the data all read the same c
 The `history` holds the values before `start`, oldest first.
 The recursion reads the last ``D`` of them, with ``D`` at least ``L`` and at least the [`depth`](@ref ComposableRecurrences.depth) of each part, and zeros stand for any that are missing.
 Without a history the run starts from zeros.
+A single seed day is then a run in which nothing came before it.
+A delay is the same: with no history, its first outputs count nothing from before time 1.
+Reports expected in the first days are too low if infections had already begun, so pass the earlier infections as the `history`.
 
 ::: details The strata and shape of a history
 
@@ -226,7 +229,8 @@ A modifier's `Init` reads the whole history, so a modifier can set its starting 
 
 :::
 
-A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``L`` outputs, the state of each modifier and the next time.
+A [`State`](@ref ComposableRecurrences.State) holds everything the next step reads: the last ``D`` outputs, the state of each modifier and the next time.
+``D`` is the depth of the run's buffer, at least the ``L`` lags of the kernel.
 A call that resumes from a `State` therefore returns the values that one call over both ranges returns, which is how a forecast continues a run.
 
 ```@example operators
@@ -352,7 +356,7 @@ whole == vcat(seed, Recurrence(k)(gain; history = seed))
 
 A convolution's `history` holds inputs before time 1, which it reads but does not return.
 
-A delay after a recurrence therefore takes the seed as its own history.
+A delay after a recurrence therefore takes the seed as its own history, and a reporting share or a weekday effect as its `gain`.
 Delaying the seed and run together and dropping the seed times gives the same reports.
 
 ```@example operators
