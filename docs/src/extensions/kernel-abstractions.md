@@ -17,9 +17,9 @@ round.(y; digits = 2)
 # output
 
 3×4 Matrix{Float64}:
- 1.2  1.35  1.55   1.77
- 2.4  2.7   3.11   3.54
- 6.0  6.75  7.76   8.86
+ 1.2  1.35  1.55  1.77
+ 2.4  2.7   3.11  3.54
+ 6.0  6.75  7.76  8.86
 ```
 
 The default serial run gives the same values.
