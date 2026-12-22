@@ -934,8 +934,9 @@ end
 
 # `M + I` has the same vectors and converges when `M` cycles; squaring it
 # doubles the power each step, so close eigenvalues cost a few more
-# products. The iterate is `(B, v, c)`: a power of `M + I` over the sum of
-# its entries, its row sums and how far they moved from the power before.
+# products. The iterate is `(B, v, u, c)`: a power of `M + I` over the sum of
+# its entries, its row sums, its column sums and how far they moved from the
+# power before. Rows of equal sums settle at once, before the columns do.
 # A matrix with no positive, finite sum gives NaN, as does one whose
 # vector does not settle.
 @doc raw"""
@@ -943,35 +944,39 @@ Return the largest eigenvalue of a non-negative matrix whose strata all reach
 each other, with its right and left vectors, each summing to one.
 """
 function _dominant(M, tol = _growth_tol(M))
-    (B, v, _), found = _iterate_until(
+    (_, v, u, _), found = _iterate_until(
         _power_step, _power_settled, _scaled_power(M + I), _POWER_STEPS, tol
     )
-    u = vec(sum(B; dims = 1))
     keep = ifelse(found, one(tol), oftype(tol, NaN))
     return keep * sum(M * v), keep .* v, keep .* u ./ sum(u)
 end
 @doc raw"""
 Return the next power iterate, the square of the power in `x` rescaled.
 """
-_power_step(x, tol) = _scaled_power(first(x) * first(x), x[2])
+_power_step(x, tol) = _scaled_power(first(x) * first(x), x[2], x[3])
 @doc raw"""
-Return whether the row sums of the power iterate `x` moved by at most `tol`.
+Return whether the row and column sums of the power iterate `x` moved by at
+most `tol`.
 """
 _power_settled(x, tol) = !(last(x) > tol)
 @doc raw"""
-Return `B` over the sum of its entries, its row sums and their largest change
-from `v`, the row sums of a uniform matrix when left out.
+Return `B` over the sum of its entries, its row and column sums and their
+largest change from `v` and `u`, those of a uniform matrix when left out.
 """
-_scaled_power(B) = _scaled_power(B, _uniform(_growth_tol(B), size(B, 1)))
+function _scaled_power(B)
+    e = _uniform(_growth_tol(B), size(B, 1))
+    return _scaled_power(B, e, e)
+end
 @doc raw"""
 Return a vector of `S` entries `1 / S` in the type of `tol`.
 """
 _uniform(tol, S) = fill(inv(oftype(tol, S)), S)
-function _scaled_power(B, v)
+function _scaled_power(B, v, u)
     s = sum(B)
     P = B ./ ifelse(_solvable(s), s, oftype(s, NaN))
     w = vec(sum(P; dims = 2))
-    return P, w, _largest_change(w, v)
+    z = vec(sum(P; dims = 1))
+    return P, w, z, max(_largest_change(w, v), _largest_change(z, u))
 end
 @doc raw"""
 Return the largest change between the values of `v` and `w`, with no
@@ -1163,10 +1168,28 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     L = _nlags(lin.kernel)
     s = _mixed_scale(lin, ρ, L, at)
     M = _matrix_at(lin, true, at, ρ, L, S, s)
-    s === nothing && return inv(first(_dominant(M, 8 * _growth_tol(M)^2)))
+    s === nothing && return inv(_largest_eigenvalue(M))
     # The matrix is scaled by its largest entry as well, to keep the power
     # iteration as it was.
     c = _entry_peak(M)
-    λ = first(_dominant(M ./ c, 8 * _growth_tol(M)^2))
-    return _descaled(inv(λ), s + log(c))
+    return _descaled(inv(_largest_eigenvalue(M ./ c)), s + log(c))
+end
+# `uᵀ M v / uᵀ v` does not change with small changes of the vectors, so with
+# them held fixed its derivative is that of the eigenvalue, whenever the
+# power iteration stopped.
+@doc raw"""
+Return the largest eigenvalue of `M`, with its derivative.
+"""
+function _largest_eigenvalue(M)
+    v, u = _recomputed(_eigen_vectors, M)
+    return dot(u, M * v) / dot(u, v)
+end
+@doc raw"""
+Return the right and left vectors of the largest eigenvalue of `M`, with no
+derivative.
+"""
+function _eigen_vectors(M)
+    P = _fixed(M)
+    _, v, u = _dominant(P, 8 * _growth_tol(P)^2)
+    return v, u
 end

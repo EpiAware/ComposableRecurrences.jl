@@ -1,12 +1,14 @@
 # `growth` of strata that do not mix solves each stratum as a series of its
 # own. Each backend differentiates it for every form of kernel, gain and
 # coupling that takes this route, as parameters and as constants beside them.
+# Strata that mix take the largest eigenvalue of a matrix, whose vectors are
+# held fixed, so `growth_gain` is differentiated for couplings of each kind.
 @testsnippet GrowthRoutesAD begin
     using ComposableRecurrences, ForwardDiff
     using ComposableRecurrences: growth
     using ADTypes
     using DifferentiationInterface: gradient
-    using LinearAlgebra: Diagonal, I
+    using LinearAlgebra: Diagonal, I, dot, eigen
 
     # The parameters: a kernel for each of two strata, a gain and a factor for
     # each. A shared kernel and a gain that is a number take the first of them.
@@ -54,6 +56,29 @@
         end
         return nothing
     end
+    # Rows of equal sums, columns of equal sums, neither, and blocks.
+    const COUPLINGS = [
+        [0.8 0.2; 0.3 0.7], [0.6 0.3 0.1; 0.2 0.5 0.3; 0.25 0.25 0.5],
+        [0.8 0.3; 0.2 0.7], [0.9 0.2; 0.1 0.4],
+        [0.8 0.2 0.0; 0.3 0.7 0.0; 0.0 0.0 0.5],
+    ]
+    # `1 / (λ(K) Σ_l g_l exp(-ρ l))`, with `u vᵀ / uᵀ v` the derivative of `λ`.
+    function check_gains(backend)
+        @testset "gain, coupling $K" for K in COUPLINGS
+            S = size(K, 1)
+            g = [0.5, 0.3, 0.2]
+            gain(x) = ComposableRecurrences.growth_gain(
+                Recurrence(g .* one(eltype(x)); coupling = reshape(x, S, S)),
+                0.1
+            )
+            top(E) = real.(E.vectors[:, argmax(real.(E.values))])
+            u, v = top(eigen(collect(K'))), top(eigen(K))
+            λ, k = dot(u, K, v) / dot(u, v), sum(g .* exp.(-0.1 .* (1:3)))
+            ∇ = -(u * v') ./ (dot(u, v) * λ^2 * k)
+            @test collect(gradient(gain, backend, vec(K))) ≈ vec(∇)
+        end
+        return nothing
+    end
 end
 
 @testitem "Growth of separate strata, ForwardDiff: the forms take this route" tags = [:ad, :forwarddiff] setup = [GrowthRoutesAD] begin
@@ -62,40 +87,47 @@ end
         @test ComposableRecurrences._separate(r.kernel, r.coupling, γ(θ0))
     end
     check_parameters(AutoForwardDiff())
+    check_gains(AutoForwardDiff())
 end
 
 @testitem "Growth of separate strata, ReverseDiff: every form" tags = [:ad, :reversediff] setup = [GrowthRoutesAD] begin
     using ReverseDiff
     check_parameters(AutoReverseDiff())
     check_constants(AutoReverseDiff())
+    check_gains(AutoReverseDiff())
 end
 
 @testitem "Growth of separate strata, ReverseDiff compiled: every form" tags = [:ad, :reversediff_compiled] setup = [GrowthRoutesAD] begin
     using ReverseDiff
     check_parameters(AutoReverseDiff(; compile = true))
     check_constants(AutoReverseDiff(; compile = true))
+    check_gains(AutoReverseDiff(; compile = true))
 end
 
 @testitem "Growth of separate strata, Mooncake reverse: every form" tags = [:ad, :mooncake, :mooncake_reverse] setup = [GrowthRoutesAD] begin
     using Mooncake
     check_parameters(AutoMooncake())
     check_constants(AutoMooncake())
+    check_gains(AutoMooncake())
 end
 
 @testitem "Growth of separate strata, Mooncake forward: every form" tags = [:ad, :mooncake, :mooncake_forward] setup = [GrowthRoutesAD] begin
     using Mooncake
     check_parameters(AutoMooncakeForward())
     check_constants(AutoMooncakeForward())
+    check_gains(AutoMooncakeForward())
 end
 
 @testitem "Growth of separate strata, Enzyme reverse: every form" tags = [:ad, :enzyme, :enzyme_reverse] setup = [GrowthRoutesAD] begin
     using Enzyme
     check_parameters(AutoEnzyme(; mode = Enzyme.Reverse))
     check_constants(AutoEnzyme(; mode = Enzyme.Reverse))
+    check_gains(AutoEnzyme(; mode = Enzyme.Reverse))
 end
 
 @testitem "Growth of separate strata, Enzyme forward: every form" tags = [:ad, :enzyme, :enzyme_forward] setup = [GrowthRoutesAD] begin
     using Enzyme
     check_parameters(AutoEnzyme(; mode = Enzyme.Forward))
     check_constants(AutoEnzyme(; mode = Enzyme.Forward))
+    check_gains(AutoEnzyme(; mode = Enzyme.Forward))
 end
