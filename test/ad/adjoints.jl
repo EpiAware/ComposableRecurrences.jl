@@ -1542,6 +1542,7 @@ end
 
 @testitem "Rule gradients survive inputs mutated after the call" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences
+    using SparseArrays: SparseMatrixCSC
     using ADTypes: AutoMooncake, AutoEnzyme, AutoForwardDiff
     using DifferentiationInterface: gradient
     import Enzyme, ForwardDiff, Mooncake
@@ -1569,6 +1570,67 @@ end
         k .= 0
         return sum(abs2, q)
     end
+    # A one-lag recurrence, which runs as a scan, with the gain an array or a
+    # view, and with its history joined in front.
+    function scan(θ)
+        R = θ[1:6] .* 1
+        y = Recurrence([0.3])(R; history = θ[7:7])
+        R .= 2 .* R
+        return sum(W .* y)
+    end
+    function scan_view(θ)
+        buf = θ[1:6] .* 1
+        y = Recurrence([0.3])(view(buf, 1:6); history = θ[7:7])
+        buf .= 0
+        return sum(W .* y)
+    end
+    function scan_joined(θ)
+        R, a, h = θ[1:6] .* 1, θ[1:6] .* 2, θ[7:7] .* 1
+        y = Recurrence([0.3])(R; add = a, history = h, include_history = true)
+        foreach(v -> v .= 0, (R, a, h))
+        return sum(abs2, y)
+    end
+    # A gain and an add input given as parameters.
+    function wrapped(θ)
+        R = θ[1:2] .* 1
+        y = Recurrence(g)(PerStratum(R); history = ones(2, 2), stop = 4)
+        R .= 0
+        return sum(abs2, y)
+    end
+    function derived(θ)
+        R, a = θ[1:6] .* 1, θ[1:6] .* 1
+        input(v) = ComposableRecurrences.Derived(exp, TimeVarying(v))
+        y = Recurrence(g)(input(R); add = input(a), history = hx, stop = 6)
+        R .= 0
+        a .= 0
+        return sum(W .* y)
+    end
+    # A convolution's kernel and input, and a chain of delays' masses.
+    function convolved(θ)
+        k, v = θ[1:3] .* 1, θ[3:8] .* 1
+        y = Convolution(k)(v)
+        k .= 0
+        v .= 0
+        return sum(W .* y)
+    end
+    function masses(θ)
+        a, b, c = θ[1:3] .* 1, θ[4:6] .* 1, zeros(eltype(θ), 5)
+        ComposableRecurrences._convolve_masses!(c, a, b)
+        a .= 0
+        b .= 0
+        return sum(W[1:5] .* c)
+    end
+    # A sparse route's values, without the operator's rule.
+    function route(θ)
+        nz = θ[1:3] .* 1
+        K = SparseMatrixCSC(2, 2, [1, 3, 4], [1, 2, 2], nz)
+        r = Recurrence(Pairwise([0.5 0.1; 0.2 0.4] => g, K => g))
+        y = ComposableRecurrences.NoAdjoint(r)(
+            ones(2, 4); history = ones(2, 2)
+        )
+        nz .= 0
+        return sum(abs2, y)
+    end
     θ = [1.1, 0.9, 1.2, 1.0, 0.8, 1.3, 1.0, 2.0]
     for backend in job_backends(
                 :mooncake_reverse => AutoMooncake(; config = nothing),
@@ -1577,7 +1639,10 @@ end
                     function_annotation = Enzyme.Const
                 ),
             ),
-            fn in (f, kernel, kernel_pressure)
+            fn in (
+                f, kernel, kernel_pressure, scan, scan_view, scan_joined,
+                wrapped, derived, convolved, masses, route,
+            )
         @test gradient(fn, backend, θ) ≈ gradient(fn, AutoForwardDiff(), θ)
     end
 end

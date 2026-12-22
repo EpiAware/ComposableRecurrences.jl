@@ -614,11 +614,10 @@ struct _LayoutCache{G, A, X, Y}
     r::Int
     e::Int
 end
-# A cache that holds `x` keeps a copy of it when the AD backend may
+# A cache that holds `x` with a copy of it, for a backend that lets later code
 # overwrite `x` before the reverse pass; any other cache holds no input.
-_keep_inputs(cache, overwritten::Bool) = cache
-function _keep_inputs(c::_LayoutCache, overwritten::Bool)
-    overwritten || return c
+_keep_inputs(cache) = cache
+function _keep_inputs(c::_LayoutCache)
     return _LayoutCache(c.gain, c.add, copy(c.x), c.Y, c.fft, c.r, c.e)
 end
 
