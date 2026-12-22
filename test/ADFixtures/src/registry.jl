@@ -2904,6 +2904,16 @@ function _growth_factors(θ)
     return sum(WG .* growth(shared, R).rate) + sum(growth(own, R).rate .^ 2)
 end
 
+# The rate of strata with weights of their own under a gain that is a number,
+# and the gain that gives them a rate.
+function _growth_one_gain(θ)
+    logR, logG, ρ = _unpack(θ, (1,), (S, L), (1,))
+    r = Recurrence(PerStratum(exp.(logG)))
+    out = ComposableRecurrences.growth(r, exp(only(logR)))
+    return sum(WG .* out.rate) +
+        sum(ComposableRecurrences.growth_gain(r, only(ρ)) .^ 2)
+end
+
 # The same for strata that mix: the rate and the profile over strata, from
 # a Newton step on both. The coupling is `K0` scaled entry by entry by the
 # exponential of its parameters, so that it mixes the strata at the zero
@@ -2988,6 +2998,11 @@ push!(
     (
         "Growth rate of one stratum", OperatorFree(_growth_one_stratum),
         () -> _flat([log(1.6)], log.(G0)),
+    ),
+    (
+        "Growth rate of strata with a kernel each and one gain",
+        OperatorFree(_growth_one_gain),
+        () -> _flat([log(1.6)], repeat(log.(G0)', S), [0.1]),
     ),
     (
         "Growth rate of strata with a factor each", OperatorFree(_growth_factors),
@@ -3205,6 +3220,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a kernel built an entry at a time" => (:growth,),
     "Growth rate of one stratum" => (:growth,),
     "Growth rate of strata with a factor each" => (:_check_reach,),
+    "Growth rate of strata with a kernel each and one gain" => (:_check_reach,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
     "Growth rate of strata that mix at a very small reproduction number" =>
@@ -4334,6 +4350,7 @@ function backend_plain_scenarios()
         "Growth rate from a kernel built an entry at a time",
         "Growth rate of one stratum",
         "Growth rate of strata with a factor each",
+        "Growth rate of strata with a kernel each and one gain",
         "Convolution transpose of a constant series",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",
