@@ -65,6 +65,7 @@ const UNREACHED = Set(
         "Recurrence reversed in time, with a coupling over time and depletion",
         "Recurrence reversed in time, then a transposed convolution",
         "Convolution lag contributions of a table cut at a report day",
+        "Convolution transpose of a constant series",
         "Incidence variance from an offspring variance",
         "Growth rate from a reproduction number",
         "Growth rate from a kernel built an entry at a time",

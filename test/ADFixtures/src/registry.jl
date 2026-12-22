@@ -3311,7 +3311,7 @@ const _PROBES = Dict{Symbol, Function}(
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
-    "Growth rate from a kernel built an entry at a time" => (:_scale_step,),
+    "Growth rate from a kernel built an entry at a time" => (:growth,),
     "Growth rate of one stratum" => (:growth,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
@@ -4439,8 +4439,13 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 """
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
-    growth = "Growth rate from a reproduction number"
-    small = [
+    # Neither runs an operator's reverse pass: a growth rate from the sums over
+    # its kernel, and a constant series' transpose from sums of the kernel.
+    direct = [
+        "Growth rate from a reproduction number",
+        "Growth rate from a kernel built an entry at a time",
+        "Growth rate of one stratum",
+        "Convolution transpose of a constant series",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",
         "Growth rate of strata that mix with a kernel each at a very small " *
@@ -4453,7 +4458,7 @@ function backend_plain_scenarios()
     if PURE_STEP
         plain = Set(
             [
-                growth, small..., mixed, variance, coupling,
+                direct..., mixed, variance, coupling,
                 "Recurrence user coupling without a pullback",
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
@@ -4471,8 +4476,8 @@ function backend_plain_scenarios()
         )
     end
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling, growth, small..., mixed, variance]),
-        "Mooncake reverse" => Set([growth, small..., mixed, variance]),
+        "Enzyme reverse" => Set([coupling, direct..., mixed, variance]),
+        "Mooncake reverse" => Set([direct..., mixed, variance]),
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
     short = (
@@ -4482,10 +4487,10 @@ function backend_plain_scenarios()
     return Dict(
         "Enzyme reverse" =>
             Set(
-            [coupling, occupancy, short, growth, small..., mixed, variance]
+            [coupling, occupancy, short, direct..., mixed, variance]
         ),
         "Mooncake reverse" =>
-            Set([occupancy, growth, small..., mixed, variance]),
+            Set([occupancy, direct..., mixed, variance]),
     )
 end
 
