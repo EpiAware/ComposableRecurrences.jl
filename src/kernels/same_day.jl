@@ -155,8 +155,9 @@ _day_add(a, R, w, c) = Derived(_over_same_day, a, R, w, c)
         ::Val{false}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
     )
     (; kernel, coupling, modifiers) = r
-    m = _SolvedStep(
-        _input_param(gain), kernel.weight, _day_coupling(r), modifiers
+    m = _solved(
+        kernel.kernel, kernel.weight, _input_param(gain), _day_coupling(r),
+        modifiers
     )
     solver = Recurrence(_Checked(), kernel.kernel, coupling, (m,), Val(nothing))
     start = s0 === nothing ? nothing : (_one_state(Tuple(s0)),)
@@ -313,23 +314,63 @@ struct _SolvedStep{G, W, C, M <: Tuple}
     coupling::C
     modifiers::M
 end
+# The same where strata neither mix nor share a group: each solves for its own
+# value, from its `NS` state entries.
+struct _SolvedStratum{NS, G, W, C, M <: Tuple}
+    gain::G
+    weight::W
+    coupling::C
+    modifiers::M
+    function _SolvedStratum{NS}(
+            gain::G, weight::W, coupling::C, modifiers::M
+        ) where {NS, G, W, C, M}
+        return new{NS, G, W, C, M}(gain, weight, coupling, modifiers)
+    end
+end
+const _Solved = Union{_SolvedStep, _SolvedStratum}
 function ConstructionBase.constructorof(::Type{<:_SolvedStep})
     return (gain, weight, coupling, ms) -> _SolvedStep(
         gain, weight, coupling, ms
     )
 end
-nstate(m::_SolvedStep, S) = sum(p -> nstate(p, S), m.modifiers; init = 0)
-isstateless(m::_SolvedStep) = all(isstateless, m.modifiers)
-_wants_output(::_SolvedStep) = true
-function uses_adjoint(m::_SolvedStep, ::Step)
+function ConstructionBase.constructorof(
+        ::Type{<:_SolvedStratum{NS}}
+    ) where {NS}
+    return _SolvedStratum{NS}
+end
+_solved(kernel, w, gain, C, ms) = _SolvedStep(gain, w, C, ms)
+function _solved(kernel, w, gain, C::_PointwiseCoupling, ms)
+    kernel isa Union{_PairwiseKernel, _Routes} &&
+        return _SolvedStep(gain, w, C, ms)
+    return _solved_by(_stratum_states(ms), gain, w, C, ms)
+end
+_solved_by(::Nothing, gain, w, C, ms) = _SolvedStep(gain, w, C, ms)
+function _solved_by(::Val{NS}, gain, w, C, ms) where {NS}
+    return _SolvedStratum{NS}(gain, w, C, ms)
+end
+# The state entries of a stratum over all the modifiers, or `nothing` when one
+# steps more than a stratum at a time.
+_stratum_states(::Tuple{}) = Val(0)
+function _stratum_states(ms::Tuple)
+    return _add_states(_own_states(first(ms)), _stratum_states(Base.tail(ms)))
+end
+_add_states(a, b) = nothing
+_add_states(::Val{a}, ::Val{b}) where {a, b} = Val(a + b)
+_own_states(m) = _strata_loop(m) ? Val(1) : _own_states(_blocks(m), m)
+_own_states(::Nothing, m) = nothing
+_own_states(::Val{B}, m) where {B} = first(B) == 1 ? Val(B[2]) : nothing
+nstate(m::_Solved, S) = sum(p -> nstate(p, S), m.modifiers; init = 0)
+isstateless(m::_Solved) = all(isstateless, m.modifiers)
+_wants_output(::_Solved) = true
+function uses_adjoint(m::_Solved, ::Step)
     return _primary_adjoint(m.coupling) !== :none &&
         _all_modifiers_adjoint(m.modifiers)
 end
-function _check_modifier_params(m::_SolvedStep, S)
+function _check_modifier_params(m::_Solved, S)
     foreach(p -> _check_modifier_params(p, S), m.modifiers)
     return nothing
 end
-function _check_modifier_strata(m::_SolvedStep, S, coupling = nothing)
+function _check_modifier_strata(m::_Solved, S, coupling = nothing)
     foreach(p -> _check_modifier_strata(p, S, coupling), m.modifiers)
     return nothing
 end
@@ -344,7 +385,7 @@ function _parts_state(ms::Tuple, s, S, o)
     )
 end
 
-function _init!(m::_SolvedStep, s, history, t0, coupling = nothing)
+function _init!(m::_Solved, s, history, t0, coupling = nothing)
     ss = _parts_state(m.modifiers, s, _nstrata(history))
     _tuples_foreach(
         (p, x) -> _init!(p, x, history, t0, coupling), m.modifiers, ss
@@ -352,7 +393,7 @@ function _init!(m::_SolvedStep, s, history, t0, coupling = nothing)
     return nothing
 end
 function _init_back!(
-        grads, m::_SolvedStep, s, history, t0, coupling = nothing
+        grads, m::_Solved, s, history, t0, coupling = nothing
     )
     S = _nstrata(history)
     ss, s̄s = _parts_state(m.modifiers, s, S), _parts_state(m.modifiers, grads.s, S)
@@ -556,4 +597,133 @@ function _mix_back!(p̄, C̄, C, q̄, p, t)
     fill!(p̄, zero(eltype(p̄)))
     _pressure_back!(p̄, C̄, C, q̄, p, t)
     return nothing
+end
+
+# == One stratum's step ==
+
+blocks(::_SolvedStratum{NS}) where {NS} = (1, NS)
+# How many of the state entries `s` the first of the modifiers takes.
+_split_states(m, s::Tuple) = _split_states(_own_states(m), s)
+function _split_states(::Val{n}, s::Tuple) where {n}
+    N = length(s)
+    return ntuple(i -> s[i], Val(n)), ntuple(i -> s[n + i], Val(N - n))
+end
+# The modifiers' steps on one stratum's value and state.
+@inline _stratum_stages(::Tuple{}, v, s::Tuple{}, t, k) = v, ()
+@inline function _stratum_stages(ms::Tuple, v, s::Tuple, t, k)
+    m = first(ms)
+    here, rest = _split_states(m, s)
+    v′, here′ = _stratum_stage(Val(_strata_loop(m)), m, v, here, t, k)
+    y, rest′ = _stratum_stages(Base.tail(ms), v′, rest, t, k)
+    return y, (here′..., rest′...)
+end
+@inline function _stratum_stage(::Val{true}, m, v, s, t, k)
+    v′, s′ = _step(m, v, only(s), t, k)
+    return v′, (s′,)
+end
+@inline function _stratum_stage(::Val{false}, m, v, s, t, k)
+    v′, s′ = _block_step(m, (v,), s, t, k)
+    return only(v′), s′
+end
+@inline _stratum_back(::Tuple{}, m̄s, v, s::Tuple{}, v̄, s̄::Tuple{}, t, k) = v̄, ()
+@inline function _stratum_back(ms::Tuple, m̄s, v, s::Tuple, v̄, s̄::Tuple, t, k)
+    m, loop = first(ms), Val(_strata_loop(first(ms)))
+    here, rest = _split_states(m, s)
+    herē, rest̄ = _split_states(m, s̄)
+    v′, _ = _stratum_stage(loop, m, v, here, t, k)
+    v̄′, rest̄ = _stratum_back(
+        Base.tail(ms), Base.tail(m̄s), v′, rest, v̄, rest̄, t, k
+    )
+    v̄, herē = _stratum_stage_back(
+        loop, m, first(m̄s), v, here, v̄′, herē, v′, t, k
+    )
+    return v̄, (herē..., rest̄...)
+end
+@inline function _stratum_stage_back(::Val{true}, m, m̄, v, s, v̄, s̄, y, t, k)
+    g = _with_step_output(
+        (; piece = m̄, v = v̄, s = only(s̄)), _wants_output(m) ? (y,) : nothing, 1
+    )
+    v̄′, s̄′ = _step_pullback(g, m, v, only(s), t, k)
+    return v̄′, (s̄′,)
+end
+@inline function _stratum_stage_back(::Val{false}, m, m̄, v, s, v̄, s̄, y, t, k)
+    v̄′, s̄′ = _block_back((; piece = m̄, v = (v̄,), s = s̄), m, (v,), s, t, k)
+    return only(v̄′), s̄′
+end
+
+# `R c w` at stratum `k`.
+_day_factor(m::_SolvedStratum, k, t) = param(m.gain, k, t) *
+    param(_own_factor(m.coupling), k, t) * param(m.weight, k, t)
+
+# The fixed point by the secant method, from the value without the modifiers.
+@inline function _solve_stratum(m::_SolvedStratum, v, s::Tuple, t, k)
+    d = _day_factor(m, k, t)
+    pass(y) = first(_stratum_stages(m.modifiers, v + d * y, s, t, k))
+    y0 = d < 1 ? v / (1 - d) : zero(v)
+    y = pass(y0)
+    r0 = y - y0
+    for _ in 1:_SOLVE_PASSES
+        g = pass(y)
+        r = g - y
+        done = !(_size(r) > _secant_tol(typeof(g)) * _size(g))
+        θ = _secant(r, r0)
+        y, y0, r0 = _above_zero(g - θ * (g - (y0 + r0)), g), y, r
+        done && return y
+    end
+    return oftype(v, Inf)
+end
+function _secant(r::_IEEEFloat, r0)
+    θ = r / (r - r0)
+    return isfinite(θ) ? θ : zero(θ)
+end
+_secant(r, r0) = zero(_primal_type(typeof(r)))
+# The error of a secant value is about the product of the last two changes.
+_secant_tol(::Type{T}) where {T <: _IEEEFloat} = sqrt(eps(T))
+_secant_tol(::Type{T}) where {T} = _solve_tol(T)
+_above_zero(y, g) = y < 0 <= g ? g : y
+
+function _solved_step(m, v, s::Tuple, t, k)
+    y = _solve_stratum(m, v, s, t, k)
+    isfinite(_primal_value(y)) || return y, map(x -> oftype(x, NaN), s)
+    return _stratum_stages(m.modifiers, v + _day_factor(m, k, t) * y, s, t, k)
+end
+# The step is linear in the cotangents, so that of its value, `ȳ + d v̄(ȳ)`,
+# comes from two passes.
+function _solved_back(grads, m, v, s::Tuple, ȳ, s̄::Tuple, y, t, k)
+    ms, m̄ = m.modifiers, grads.piece
+    R, w, d = param(m.gain, k, t), param(m.weight, k, t), _day_factor(m, k, t)
+    x, none = v + d * y, _mirrors_of(nothing, ms)
+    a = first(_stratum_back(ms, none, x, s, one(ȳ), map(zero, s̄), t, k))
+    b = first(_stratum_back(ms, none, x, s, zero(ȳ), s̄, t, k))
+    total = (ȳ + d * b) / (1 - d * a)
+    v̄, s̄′ = _stratum_back(ms, _part_mirrors(m̄, ms), x, s, total, s̄, t, k)
+    if m̄ !== nothing
+        c = param(_own_factor(m.coupling), k, t)
+        _add_param_of!(cotangent(m̄, :gain), m.gain, c * w * y * v̄, k, t)
+        _add_param_of!(cotangent(m̄, :weight), m.weight, R * c * y * v̄, k, t)
+        _coef_back!(cotangent(m̄, :coupling), m.coupling, R * w * y * v̄, k)
+    end
+    return v̄, s̄′
+end
+_add_param_of!(::Nothing, x, v, k, t) = nothing
+_add_param_of!(x̄, x, v, k, t) = add_param!(x̄, x, v, k, t)
+
+function _step(m::_SolvedStratum, v, s, t, k)
+    y, s′ = _solved_step(m, v, (s,), t, k)
+    return y, only(s′)
+end
+function _step_pullback(grads, m::_SolvedStratum, v, s, t, k)
+    v̄, s̄ = _solved_back(
+        grads, m, v, (s,), grads.v, (grads.s,), grads.out, t, k
+    )
+    return v̄, only(s̄)
+end
+function _block_step(m::_SolvedStratum, v::Tuple, s::Tuple, t, g)
+    y, s′ = _solved_step(m, only(v), s, t, g)
+    return (y,), s′
+end
+function _block_back(grads, m::_SolvedStratum, v::Tuple, s::Tuple, t, g)
+    y = _solve_stratum(m, only(v), s, t, g)
+    v̄, s̄ = _solved_back(grads, m, only(v), s, only(grads.v), grads.s, y, t, g)
+    return (v̄,), s̄
 end
