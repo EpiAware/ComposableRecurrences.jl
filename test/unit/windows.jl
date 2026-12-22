@@ -189,7 +189,8 @@ end
     for T in (Float32, Float64), big in (T(1) / eps(T), T(1.0e30))
         # Windows that follow one another, and windows that overlap.
         x = T[big, 1, 2, 3, 4, 5]
-        starts, stops = repeat([2, 3, 2]; inner = 2), repeat([6, 5, 4]; inner = 2)
+        starts = repeat([2, 3, 2]; inner = 2)
+        stops = repeat([6, 5, 4]; inner = 2)
         for (y, ends) in (
                 (window_sums(x, [1, 4, 6]), T[big, 6, 9]),
                 (window_sums(x, starts, stops), repeat(T[15, 9, 6]; inner = 2)),
@@ -197,7 +198,8 @@ end
             @test y == ends
         end
         X = permutedims(hcat(x, reverse(x)))
-        @test window_sums(X, starts, stops)[1, :] == window_sums(x, starts, stops)
+        @test window_sums(X, starts, stops)[1, :] ==
+            window_sums(x, starts, stops)
         @test window_sums(permutedims(X), starts, stops; dims = 1) ==
             permutedims(window_sums(X, starts, stops))
         # The cotangent of a large window leaves none behind it.
