@@ -150,7 +150,7 @@ end
     @test k.depth == 0
     @test (@inferred r(1.0; add = a)) == a
     @test r(fill(2.0, 3); add = a) == a
-    @test r(fill(2.0, 3)) == zeros(3)
+    @test_throws ArgumentError r(fill(2.0, 3))
     @test r(1.0; history = Float64[], add = a) == a
     @test CR.pressure(r, a) == zeros(3)
     @test reverse(r)(ones(3); add = a) == a
