@@ -542,6 +542,7 @@ end
 # as it is: one that is not finite gives values that are not finite.
 ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
 # The solves read single entries of traced arrays.
+ComposableRecurrences._check_reach(::TracedRNumber, args...) = nothing
 function ComposableRecurrences._growth(
         ::Type{T}, lin, gain, at
     ) where {T <: TracedRNumber}
@@ -1186,6 +1187,18 @@ function _traced_pressure_step!(
     if P !== nothing
         P[:, t] = Reactant.aos_to_soa([first(pr) for pr in pairs])
     end
+    return nothing
+end
+# Strata that do not mix, with a fixed kernel, take the step at once, as a
+# recurrence's do. A stratum alone also needs this: Reactant crashes on a
+# loop that joins the strata when there is one.
+function _traced_pressure_step!(
+        t, out, P, coupling::_PointwiseCoupling,
+        g::Union{AbstractVector, PerStratum}, p, q, H, τ0, L, D, S
+    )
+    pk = _strata_kdot(g, H, t + D - L, L, 1:S)
+    out[:, t] = _coefs(coupling, 1:S) .* pk
+    P === nothing || (P[:, t] = pk)
     return nothing
 end
 

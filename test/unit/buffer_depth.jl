@@ -100,11 +100,12 @@ end
     for kernel in kernels, C in (I, Diagonal(rand(rng, S)), K)
         kernel isa Pairwise && C !== I && continue
         # A Primary() kernel reads columns from time 1, so runs unseeded.
-        hk = kernel isa TimeVarying{CR.Primary} ? nothing : h
-        base = Recurrence(kernel; coupling = C)(R; history = hk)
+        start = kernel isa TimeVarying{CR.Primary} ? (; add = 1.0) :
+            (; history = h)
+        base = Recurrence(kernel; coupling = C)(R; start...)
         for m in (Deep(2L + 1), DeepVector(2L + 1), Deep(1))
             deep = Recurrence(kernel; coupling = C, modifiers = (m,))
-            @test deep(R; history = hk) ≈ base
+            @test deep(R; start...) ≈ base
         end
     end
     # A single series, with the history shorter than the buffer.

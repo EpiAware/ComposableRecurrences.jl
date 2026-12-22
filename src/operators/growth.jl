@@ -24,12 +24,13 @@ step of `r` at time `at` continues under `gain`,
 in the notation of [`Recurrence`](@ref).
 For a single series this is the Euler–Lotka equation
 ``\gamma \sum_l k_l e^{-\rho l} = 1`` and `profile` is `true`.
-With the coupling `I` and a kernel that does not mix strata, `rate` has one
-value per stratum and `profile` is `true`.
-With one stratum and the coupling `I` it is solved as a series, which is faster
-and gives the same rate in a one-element vector; the shared idea follows Jessica
-Cox's WrenOpt (JuliaBayes/Wren.jl).
-Strata that mix must all reach each other.
+With a coupling that does not mix strata, `I`, a multiple of it or a
+`Diagonal`, and a kernel that does not either, `rate` has one value per stratum
+and `profile` is `true`.
+On ordinary arrays each of those strata is solved as a series, which is faster;
+the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
+Strata that mix must all reach each other, directly or through others, and it
+is an error when they do not: solve each group that does alone.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`.
 
@@ -66,20 +67,24 @@ function growth(r::Recurrence, gain = true; at::Integer = 1)
         return _growth_separate(lin, gain, Int(at))
     return _growth(_growth_float(lin, gain), lin, gain, Int(at))
 end
+const _HostPointwise = Union{UniformScaling, Diagonal{<:Number, <:Vector}}
 # Strata that do not mix are separate series, and a series sums its lags
 # directly, without the arrays of a history.
 @doc raw"""
 Return whether a call is for strata on host arrays that do not mix, with one
 set of weights or one for each stratum, which `growth` solves one by one.
 """
-_separate(::PerStratum{<:Matrix}, ::UniformScaling, gain) = _host_gain(gain)
+_separate(::PerStratum{<:Matrix}, ::_HostPointwise, gain) = _host_gain(gain)
 function _separate(
         ::Vector{<:Number}, ::UniformScaling, ::PerStratum{<:Vector}
     )
     return true
 end
+function _separate(::Vector{<:Number}, ::Diagonal{<:Number, <:Vector}, gain)
+    return _host_gain(gain)
+end
 # A vector is over time, so one entry is the gain of one stratum.
-function _separate(k::PerStratum{<:Matrix}, ::UniformScaling, gain::Vector)
+function _separate(k::PerStratum{<:Matrix}, ::_HostPointwise, gain::Vector)
     return size(k.x, 1) == 1 && length(gain) == 1
 end
 _separate(kernel, coupling, gain) = false
@@ -90,6 +95,8 @@ _series_kernel(k::PerStratum, j) = k.x[j, :]
 _series_gain(g::Union{Bool, Number}, j) = g
 _series_gain(g::PerStratum, j) = g.x[j]
 _series_gain(g::Vector, j) = only(g)
+_series_coupling(C::UniformScaling, j) = C
+_series_coupling(C::Diagonal, j) = UniformScaling(C.diag[j])
 @doc raw"""
 Return `(; rate, profile)` for strata that do not mix, each solved as a
 series.
@@ -97,10 +104,11 @@ series.
 function _growth_separate(lin, gain, at)
     S = _growth_strata(lin, gain)
     _check_kernel_strata(lin.kernel, S)
+    _check_coupling(lin.coupling, S)
     rate = map(1:S) do j
         r = Recurrence(
-            _Checked(), _series_kernel(lin.kernel, j), lin.coupling, (),
-            Val(nothing)
+            _Checked(), _series_kernel(lin.kernel, j),
+            _series_coupling(lin.coupling, j), (), Val(nothing)
         )
         g = _series_gain(gain, j)
         return _growth(_growth_float(r, g), r, g, at).rate
@@ -210,15 +218,20 @@ Return whether strata mix, as a `Val` read from the types.
 """
 _mixes(r::Recurrence) = _mixes(r.kernel, r.coupling)
 _mixes(kernel, coupling) = Val(true)
-_mixes(kernel, ::UniformScaling) = Val(false)
-_mixes(::Union{_PairwiseKernel, _Routes}, ::UniformScaling) = Val(true)
+_mixes(kernel, ::_PointwiseCoupling) = Val(false)
+function _mixes(::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling)
+    return Val(true)
+end
 
 @doc raw"""
-Return whether the gain or kernel has a row per stratum, as a `Val` read from
-the types.
+Return whether the gain, kernel or coupling has a row per stratum, as a `Val`
+read from the types.
 """
 function _stratified(r::Recurrence, gain)
-    return _either(_kernel_strata(r.kernel), _has_strata(gain))
+    return _either(
+        _either(_kernel_strata(r.kernel), _has_strata(gain)),
+        _has_strata(r.coupling)
+    )
 end
 # A kernel over time has time on its last axis, so an `L × T` matrix is one
 # series, as are its columns and change points of lag vectors, while
@@ -257,13 +270,11 @@ Return the number of strata, from the first of `xs`, the kernel and the
 coupling that has a row per stratum.
 """
 function _growth_strata(r::Recurrence, xs...)
-    for x in xs
-        n = _rows_of(x)
-        n === nothing || return n
-    end
-    n = _kernel_rows(r.kernel)
-    n === nothing || return n
-    n = _rows_of(r.coupling)
+    # A tuple, not a loop over mixed types, whose reverse pass Mooncake
+    # cannot compile.
+    n = _first_known(
+        (map(_rows_of, xs)..., _kernel_rows(r.kernel), _rows_of(r.coupling))
+    )
     n === nothing || return n
     throw(
         ArgumentError(
@@ -303,11 +314,7 @@ function _array_of(R::_Routes)
     return nothing
 end
 function _growth_exemplar(r::Recurrence, xs...)
-    for x in (xs..., r.kernel, r.coupling)
-        a = _array_of(x)
-        a === nothing || return a
-    end
-    return nothing
+    return _first_known(map(_array_of, (xs..., r.kernel, r.coupling)))
 end
 function _growth_zeros(::Type{T}, like, dims...) where {T}
     return like === nothing ? _zeros(Float64[], T, dims...) : _zeros(
@@ -521,7 +528,10 @@ end
 Return where Newton starts: the first step from zero, which for one series
 with a kernel vector is `log(γ Σ g) / l̄` and needs no exponential.
 """
-_growth_start(lin, gain, at, v, L) = zero(v)
+function _growth_start(lin, gain, at, v, L)
+    # `zero(v)` of an array tracked on a tape starts a tape of its own.
+    return zero.(v)
+end
 function _growth_start(lin::_PlainRenewal, gain::Real, at, v::Real, L)
     G = M = zero(float(eltype(lin.kernel)))
     for (l, w) in pairs(lin.kernel)
@@ -990,6 +1000,57 @@ function _largest_change(w, v)
     return c
 end
 
+# Strata that do not all reach each other have a growth rate for each group
+# that does, and no single profile. `ρ0` gives the number type: the values of
+# a traced number are not known, so it adds a method that checks nothing.
+@doc raw"""
+Throw an `ArgumentError` unless every stratum of `lin` reaches every other.
+"""
+function _check_reach(ρ0, lin, at, L, S)
+    A = _reach_matrix(lin.kernel, lin.coupling, lin, at, L, S)
+    from, to = _reached(A), _reached(transpose(A))
+    k = findfirst(i -> !(from[i] && to[i]), 1:S)
+    k === nothing || _reach_error(k, from[k])
+    return nothing
+end
+@noinline function _reach_error(k, from)
+    a, b = from ? (k, 1) : (1, k)
+    throw(
+        ArgumentError(
+            "growth solves strata that all reach each other for one rate; " *
+                "stratum $a does not reach stratum $b; solve each group of " *
+                "strata that reach each other alone, or pass a Diagonal " *
+                "coupling where none mix"
+        )
+    )
+end
+# The coupling alone says who reaches whom where the kernel does not mix.
+_reach_matrix(kernel, C::AbstractMatrix, lin, at, L, S) = C
+function _reach_matrix(kernel, C, lin, at, L, S)
+    return _discounted_matrix(lin, true, at, zero(_growth_float(lin)), L, S)
+end
+function _reach_matrix(
+        ::Union{_PairwiseKernel, _Routes}, C::AbstractMatrix, lin, at, L, S
+    )
+    return _discounted_matrix(lin, true, at, zero(_growth_float(lin)), L, S)
+end
+# The strata that stratum 1 reaches through the entries `A[i, j]`, from `j` to
+# `i`, that are not zero.
+function _reached(A)
+    S = size(A, 1)
+    seen, queue = falses(S), [1]
+    seen[1] = true
+    while !isempty(queue)
+        j = pop!(queue)
+        for i in 1:S
+            (seen[i] || _primal_value(A[i, j]) == 0) && continue
+            seen[i] = true
+            push!(queue, i)
+        end
+    end
+    return seen
+end
+
 # Newton on `log λ(ρ)`, convex and falling in `ρ` for a non-negative
 # matrix, with `λ'(ρ) = -uᵀ D v / uᵀ v` and `D v = -M'(ρ) v`. It returns the
 # root, its profile and the inverse of the Jacobian of
@@ -998,6 +1059,7 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     L = _nlags(lin.kernel)
     S = _growth_strata(lin, gain)
     ρ0 = zero(_growth_float(lin, gain))
+    _check_reach(ρ0, lin, at, L, S)
     (ρ, _), found = _iterate_until(
         _eigen_step, _settled, (ρ0, ρ0), _GROWTH_STEPS, lin, gain, at, L, S
     )
@@ -1086,6 +1148,7 @@ Return the inverse of `J`, or NaN entries when `J` is not finite, where a
 factorisation would throw.
 """
 _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
+_inverse(J::SparseMatrixCSC) = _inverse(Matrix(J))
 
 # One Newton step on `F` from the root, with the root and the inverse
 # Jacobian held fixed, so only `M(ρ) v` is in the callers' number types.
@@ -1098,6 +1161,16 @@ function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     return (; rate = ρ - Δ[S + 1], profile = v .- view(Δ, 1:S))
 end
 
+function _growth_gain(
+        ::Val{true}, stratified, lin, rate::AbstractVector, at
+    )
+    throw(
+        ArgumentError(
+            "strata that mix grow at one rate, so growth_gain takes a " *
+                "number; got $(length(rate)) rates"
+        )
+    )
+end
 function _growth_gain(::Val{true}, stratified, lin, rate, at)
     ρ = float(rate) * one(_growth_float(lin))
     S = _growth_strata(lin)
