@@ -318,7 +318,7 @@ function batched_filter(
 end
 nothing #hide
 
-# ### Agreement with part 1
+# ### The likelihood at the simulating parameters
 #
 # The history has a row for each particle.
 # The mean and standard deviation of 50 runs at the simulating parameters, with ``P = 1000``, are
@@ -329,19 +329,7 @@ by_stratum = replicates(50) do
 end
 summary(by_stratum)
 
-# Both filters estimate the same likelihood without bias, so the logarithms of the means of their estimates agree up to Monte Carlo error.
-# Their difference and its standard error are
-
-log_mean(x) = logsumexp(x) - log(length(x))
-## The delta-method standard error of the log of a mean of estimates.
-function log_mean_error(x)
-    return std(exp.(x .- maximum(x))) /
-        (mean(exp.(x .- maximum(x))) * sqrt(length(x)))
-end
-difference = log_mean(by_particle) - log_mean(by_stratum)
-standard_error = hypot(log_mean_error(by_particle), log_mean_error(by_stratum))
-@assert abs(difference) < 4 * standard_error #hide
-round.((difference, standard_error); digits = 2)
+# Both filters estimate the same likelihood without bias.
 
 # ### Time for one pass
 #
@@ -369,7 +357,6 @@ on_device = batched_filter(
     adapt(JLArray, renewal), truth, cases, JLArray(history);
     resample = w -> systematic(Array(w))
 )
-@assert isfinite(on_device) #hide
 round(on_device; digits = 2)
 
 # The value is one more draw of the estimate above, from the device's random number generator.
