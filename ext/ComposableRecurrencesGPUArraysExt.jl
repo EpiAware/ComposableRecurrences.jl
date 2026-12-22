@@ -81,7 +81,6 @@ function CR.pullback!(
     Tp = eltype(H)
     H̄ = CR._zeros(H, Tp, size(H)...)
     kbuf = CR._kernel_buffer(ḡ, kernel, H, S, L)
-    pbufs = CR._pressure_buffers(C̄, coupling, Tp)
     pr = (; P)
     p̄, q̄ = CR._zeros(H, Tp, S), CR._zeros(H, Tp, S)
     acc = (
@@ -96,12 +95,12 @@ function CR.pullback!(
         for t in CR._run_steps(ts, T)
             τ = τ0 + t - 1
             q̄ .= view(grads.y, :, t)
-            CR._step_coupling_back!(accs, p̄, coupling, q̄, pr, t, τ, pbufs)
+            CR._step_coupling_back!(accs, p̄, coupling, q̄, pr, t, τ)
             CR._kernels_back!(accs, kb, g, p̄, H, H̄, t + D - L, τ, L)
         end
     end
     CR._reduce!(accs)
-    CR._kernel_finish!(ḡ, kbuf)
+    CR._kernel_finish!(ḡ, kbuf, kernel)
     CR._gather_outputs!(ȳ, H̄, D)
     CR._scatter_history!(h̄, H̄, h, D)
     return nothing
@@ -277,7 +276,7 @@ function CR._coupling_steps_done!(C̄, pr, f::_FusedSteps)
     return nothing
 end
 function CR._coupling_kernels_back!(
-        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, pbufs, f::_FusedSteps
+        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, f::_FusedSteps
     )
     CR._reduce_blocks!(
         _fused_back!, accs, length(p̄), kb, g, p̄, f.Cᵀ, f.Q̄, q̄, H, H̄, t,
@@ -374,7 +373,6 @@ CR._device_coupling(::AbstractGPUSparseMatrixCSR) = true
 function CR._zero_mirror(C::AbstractGPUSparseMatrixCSR{<:AbstractFloat})
     return (; nzVal = zero(C.nzVal))
 end
-CR._pressure_buffers(C̄, ::AbstractGPUSparseMatrixCSR, Tp) = nothing
 struct _SparseSteps{I, V, Q}
     tptr::I
     tcol::I
@@ -438,7 +436,7 @@ function _sparse_entry_back!(e, C̄nz, rows, cols, Q̄, P)
     return nothing
 end
 function CR._coupling_kernels_back!(
-        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, pbufs, f::_SparseSteps
+        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, f::_SparseSteps
     )
     CR._reduce_blocks!(
         _sparse_back!, accs, length(p̄), kb, g, p̄, f.tptr, f.tcol, f.tnz, f.Q̄,

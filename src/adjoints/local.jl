@@ -49,11 +49,10 @@ end
 # == Coupling pullback ==
 
 # A coupling in the rule has its own `pullback!` or a `couple`.
-function _pressure_back!(p̄, C̄, C, q̄, p, t, bufs = nothing)
+function _pressure_back!(p̄, C̄, C, q̄, p, t)
     _coupling_back!((; piece = C̄, q = q̄, p = p̄), C, p, t)
     return nothing
 end
-_pressure_buffers(C̄, C, Tp) = nothing
 
 # == Init pullback ==
 
