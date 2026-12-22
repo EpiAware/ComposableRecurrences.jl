@@ -53,7 +53,8 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
     for [batches](@ref explanation-batches); zeros stand for any that are
-    missing ([History and state](@ref explanation-history-state)).
+    missing, and a call with no history needs an `add` input or a modifier
+    ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.
@@ -1230,6 +1231,22 @@ _check_strata(name, x::_ParamInput, S) = _check_param_strata(name, x, S)
 _check_input_times(name, x, stop) = nothing
 _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
 
+# With no history and no add input a run stays at zero, unless a modifier or a
+# coupling of the user's own adds to it. `name` is what the call names its
+# history.
+_check_started(r::Recurrence, name, history, add) = nothing
+function _check_started(
+        ::Recurrence{
+            <:Any, <:Union{UniformScaling, AbstractMatrix}, Tuple{},
+        }, name, ::Nothing, ::Nothing
+    )
+    throw(
+        ArgumentError(
+            "without $name or add every output is zero: pass $name, the " *
+                "values to start from, or add, an input added at each step"
+        )
+    )
+end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
@@ -1237,6 +1254,7 @@ _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
     _require_one_based(add)
+    state === nothing && _check_started(r, :history, history, add)
     h, s0, τ0 = _resume(history, state, start, gain, add, r.modifiers)
     _check_primary_seed(r.kernel, history, start)
     return gain, add, h, s0, τ0
