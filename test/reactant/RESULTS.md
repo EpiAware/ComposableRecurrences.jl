@@ -156,6 +156,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Growth rate from a kernel built an entry at a time | works (76.7 s / 19.4 µs) | works (6.3 s / 12.4 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate of one stratum | works (52.7 s / 8.5 µs) | works (4.1 s / 12.3 µs) |
+| Growth rate of strata with a kernel each and one gain | works (52.5 s / 16.0 µs) | works (4.8 s / 55.1 µs) |
+| Growth rate of strata with a factor each | works (52.6 s / 22.7 µs) | works (6.1 s / 56.9 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
 | Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
 | Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
@@ -450,6 +452,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate from a kernel built an entry at a time | reverse | cpu | 12 | works | 5.1e-16 | 6.3 | 12.4 | 2.8 |  |  |
 | registry | Growth rate of one stratum | forward | cpu | 12 | works | 1.2e-15 | 52.7 | 8.5 | 0.5 |  |  |
 | registry | Growth rate of one stratum | reverse | cpu | 12 | works | 7.9e-16 | 4.1 | 12.3 | 3.1 |  |  |
+| registry | Growth rate of strata with a factor each | forward | cpu | 12 | works | 1.6e-16 | 52.6 | 22.7 | 1.3 |  |  |
+| registry | Growth rate of strata with a factor each | reverse | cpu | 12 | works | 2.3e-15 | 6.1 | 56.9 | 10.5 |  |  |
+| registry | Growth rate of strata with a kernel each and one gain | forward | cpu | 12 | works | 1.9e-16 | 52.5 | 16.0 | 3.0 |  |  |
+| registry | Growth rate of strata with a kernel each and one gain | reverse | cpu | 12 | works | 6.2e-16 | 4.8 | 55.1 | 9.7 |  |  |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 41.1 | 211.2 | 12.5 |  |  |
 | registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 7.5 | 218.6 | 66.3 |  |  |
 | registry | Window sums over gapped and overlapping windows | forward | cpu | 12 | works | 2.0e-16 | 1.3 | 14.6 | 1.4 |  |  |

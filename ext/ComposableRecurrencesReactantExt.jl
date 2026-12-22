@@ -542,6 +542,7 @@ end
 # as it is: one that is not finite gives values that are not finite.
 ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
 # The solves read single entries of traced arrays.
+ComposableRecurrences._check_reach(::TracedRNumber, args...) = nothing
 function ComposableRecurrences._growth(
         ::Type{T}, lin, gain, at
     ) where {T <: TracedRNumber}
