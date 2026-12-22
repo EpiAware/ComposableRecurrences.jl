@@ -182,7 +182,6 @@ function pullback!(grads, op::_Pressure, ::Run, c)
     Tp = eltype(H)
     H̄ = _zeros(H, Tp, size(H)...)
     kbuf = _kernel_buffer(ḡ, kernel, H, S, L)
-    pbufs = _pressure_buffers(C̄, coupling, Tp)
     pr = (; P)
     p̄ = _zeros(H, Tp, S)
     q̄ = _zeros(H, Tp, S)
@@ -193,7 +192,7 @@ function pullback!(grads, op::_Pressure, ::Run, c)
             for k in 1:S
                 @inbounds q̄[k] = Q̄[k, t]
             end
-            _coupling_back!(p̄, C̄, coupling, q̄, pr, t, τ, pbufs)
+            _coupling_back!(p̄, C̄, coupling, q̄, pr, t, τ)
             _kernel_back!(kb, ḡ, g, p̄, H, H̄, t + D - L, τ, L)
         end
     end

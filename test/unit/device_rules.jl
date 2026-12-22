@@ -1067,6 +1067,12 @@ end
         "pairwise kernel" => S -> Recurrence(Pairwise(pairs(S))),
         "pairwise kernel over time" =>
             S -> Recurrence(TimeVarying(Pairwise(pairs_over_time(S)))),
+        "a few lags" => S -> Recurrence(CR.Lags([2, L], [0.3, 0.6])),
+        "a few lags per stratum" =>
+            S -> Recurrence(CR.Lags([2, L], PerStratum(repeat([0.3 0.6], S)))),
+        "gathered kernel" => S -> Recurrence(
+            CR.Gather(PerStratum([pmf'; 0.5 .* pmf']), mod1.(1:S, 2))
+        ),
         "routes" => S -> Recurrence(
             Pairwise(
                 dense(S) => pmf[1:(L - 1)], Matrix(0.3I, S, S) .+ 0.1 / S => pmf
@@ -1422,4 +1428,43 @@ end
     @test CR._device_ready(direct)
     @test CR._device_whys(direct) isa Vector{String}
     @test !CR._has_device_leaf(())
+end
+
+# A type that `adapt` does not know keeps its arrays on the host, and a call on
+# device inputs then refuses it. The types to move are the operators, the
+# parameters and every type that says how it is rebuilt from its fields.
+@testitem "adapt knows every type that holds a call's arrays" begin
+    using ComposableRecurrences
+    using Adapt, ConstructionBase, GPUArrays, InteractiveUtils, JLArrays
+    using KernelAbstractions
+    import ComposableRecurrences as CR
+    wrapper(T) = Base.unwrap_unionall(T).name.wrapper
+    # The type `T` of a method `constructorof(::Type{<:T})`.
+    function rebuilt(m)
+        T = Base.unwrap_unionall(m.sig).parameters[2]
+        P = Base.unwrap_unionall(T).parameters[1]
+        return wrapper(P isa TypeVar ? P.ub : P)
+    end
+    ms = filter(collect(methods(ConstructionBase.constructorof))) do m
+        parentmodule(m) === CR
+    end
+    held = union(
+        map(rebuilt, ms), subtypes(CR.AbstractOperator),
+        subtypes(CR.AbstractParameter),
+        [CR.NoAdjoint, CR._Reversed]
+    )
+    unknown = which(Adapt.adapt_structure, Tuple{Any, Any})
+    host = filter(held) do T
+        which(Adapt.adapt_structure, Tuple{Any, T}) === unknown
+    end
+    # A call lays this one out from a kernel that has already moved.
+    @test host == [CR._OldestFirstPiecewise]
+    @test length(ms) > 10
+
+    r = Recurrence([0.5, 0.2]; coupling = [0.9 0.1; 0.1 0.9])
+    R, a = [1.1 1.2 0.9; 0.8 1.0 1.1], fill(0.5, 2, 3)
+    for op in (CR.NoAdjoint(r), reverse(r))
+        y = adapt(JLArray, op)(jl(R); add = jl(a))
+        @test y isa JLArray && Array(y) ≈ op(R; add = a)
+    end
 end

@@ -323,6 +323,8 @@ _check_kernel_shape(::_ConvLags) = nothing
 _check_one_based(k::_ConvLags) = _check_one_based(k.x)
 _check_kernel_strata(k::_ConvLags, S) = _check_kernel_strata(k.x, S)
 _kwork(g::_ConvLags, S, L) = length(g.lags)
+# Its passes run on a device as a dense kernel's do.
+_device_ready(::Convolution{<:_ConvLags, Direct}) = true
 function _describe(k::_ConvLags)
     return string(
         "Lags(", _count(length(k.lags), "lag"), ", ", _describe(k.x), ")"
