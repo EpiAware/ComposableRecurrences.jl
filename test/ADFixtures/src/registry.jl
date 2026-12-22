@@ -4288,8 +4288,9 @@ _coverage() = Base.JLOptions().code_coverage != 0
 
 # The scenarios that do not compile under Reactant, forward and reverse, by
 # cause (see test/reactant/RESULTS.md). Each fails before any code of the
-# package runs, in the scenario's own code, or with the package's own error. `test/reactant/` runs the
-# scenarios without their twins, so only the scenario names are listed.
+# package runs, in the scenario's own code, or with the package's own error.
+# `test/reactant/` runs the scenarios without their twins, so only the
+# scenario names are listed.
 const REACTANT_BROKEN = Dict(
     # The modifier is a user's, written with `if` on its values, which a
     # traced comparison cannot drive; written with `ifelse` it traces.
