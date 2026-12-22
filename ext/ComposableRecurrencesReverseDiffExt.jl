@@ -7,6 +7,7 @@ module ComposableRecurrencesReverseDiffExt
 using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
     _is_leaf, _leaf_paths, _pack, _rebuild_leaves, _recompute_apply,
     _run_forward, _run_pullback!, _tape_apply
+using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
     TrackedArray,
@@ -32,8 +33,15 @@ end
 _val(x) = x
 _val(x::Union{TrackedArray, TrackedReal}) = value(x)
 # An array of tracked numbers, as a kernel built an entry at a time holds, is
-# not a tracked leaf, but a value recomputed from it runs on its values.
-_val(x::AbstractArray{<:TrackedReal}) = map(value, x)
+# not a tracked leaf, but a value recomputed from it runs on its values, in an
+# array of its own whatever wraps the tracked one.
+_val(x::AbstractArray{<:TrackedReal}) = convert(Array, map(value, x))
+_val(x::Diagonal{<:TrackedReal}) = Diagonal(_val(x.diag))
+function ComposableRecurrences._recompute_leaf(
+        ::Type{<:AbstractArray{<:TrackedReal}}
+    )
+    return true
+end
 
 # The scale of the growth sums is read from values with no derivative, and
 # a tracked number's value is read in its place.
@@ -50,6 +58,9 @@ end
 function _primal_type(::Type{T}) where {T}
     T <: TrackedArray && return T.parameters[4]
     T <: TrackedReal && return T.parameters[1]
+    T <: AbstractArray{<:TrackedReal} && _is_leaf(T) &&
+        !(T <: Diagonal) &&
+        return Array{_primal_type(eltype(T)), ndims(T)}
     (T isa DataType && isconcretetype(T) && !isempty(T.parameters)) || return T
     P = try
         T.name.wrapper{map(_primal_parameter, T.parameters)...}

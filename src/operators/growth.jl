@@ -514,7 +514,10 @@ end
 Return where Newton starts: the first step from zero, which for one series
 with a kernel vector is `log(γ Σ g) / l̄` and needs no exponential.
 """
-_growth_start(lin, gain, at, v, L) = zero(v)
+function _growth_start(lin, gain, at, v, L)
+    # `zero(v)` of an array tracked on a tape starts a tape of its own.
+    return zero.(v)
+end
 function _growth_start(lin::_PlainRenewal, gain::Real, at, v::Real, L)
     G = M = zero(float(eltype(lin.kernel)))
     for (l, w) in pairs(lin.kernel)

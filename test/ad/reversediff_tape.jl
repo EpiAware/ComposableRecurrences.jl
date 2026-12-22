@@ -30,3 +30,29 @@
         @test (CR._PULLBACK_CALLS[] > n0) == fires
     end
 end
+
+@testitem "ReverseDiff tape: growth of a wrapped array of parameters" tags = [:ad, :reversediff] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: growth
+    using LinearAlgebra: Diagonal
+    using SparseArrays: sparse
+    g, R = [0.1, 0.3, 0.4, 0.2], PerStratum([1.5, 1.2, 0.9])
+    K = [0.8 0.1 0.1; 0.1 0.8 0.1; 0.1 0.1 0.8]
+    couplings = (
+        Diagonal, d -> Diagonal(view(d, 1:3)), d -> transpose(K .* d),
+        d -> [K[i, j] * d[j] for i in 1:3, j in 1:3],
+        d -> sparse([1, 2, 3, 1, 2, 3], [1, 2, 3, 2, 3, 1], vcat(d, d)),
+    )
+    # The gain is a constant, then a parameter as well.
+    rate(C, d, R) = sum(growth(Recurrence(g; coupling = C(d)), R).rate)
+    x = [1.0, 1.2, 0.5]
+    for C in couplings,
+            f in (d -> rate(C, d, R), d -> rate(C, d, PerStratum(2d)))
+
+        ∇ = ForwardDiff.gradient(f, x)
+        @test ReverseDiff.gradient(f, x) ≈ ∇
+        # A compiled tape recorded at another point solves for the root again.
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, [0.8, 0.9, 1.3]))
+        @test ReverseDiff.gradient!(tape, x) ≈ ∇
+    end
+end
