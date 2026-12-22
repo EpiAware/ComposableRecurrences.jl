@@ -34,7 +34,7 @@ abstract type AbstractOperator end
 An operator wrapper that the AD backend differentiates through its forward
 loop, bypassing the operator's rule, the package's own reverse pass.
 
-Called exactly like the wrapped operator, it computes the same output,
+It is called like the wrapped operator and computes the same output,
 
 ```math
 f_{\mathrm{NoAdjoint(op)}}(u) = f_{\mathrm{op}}(u),
@@ -124,7 +124,7 @@ By default it is `true` for a modifier written as a pure
 [`ComposableRecurrences.step`](@ref) whose float fields are all
 parameters, and when `pullback!` has a method for the type of `piece` and
 `role` whose other arguments are untyped, so writing the method is enough.
-A whole-step modifier with a `forward!` for
+A modifier that steps every stratum at once, with a `forward!` for
 [`ComposableRecurrences.Init`](@ref) needs a `pullback!` for it too.
 The lookup is read from the types, so the route costs nothing per call.
 A method with a typed `grads` or typed arguments is not found; declare

@@ -4194,7 +4194,7 @@ const REACTANT_BROKEN_FORWARD = Dict{String, Vector{String}}()
 # The scenarios whose traced call compiles and is right under Reactant while
 # its gradient does not compile, by cause. The capacity scenarios, a kernel
 # per stratum with a depletion, take the right gradient by running their
-# strata loops as kernels under Reactant's AD (#983).
+# strata loops as kernels under Reactant's AD.
 const REACTANT_BROKEN_REVERSE = Dict(
     # Reactant's optimisation passes turn the gradient's program into one
     # that does not verify: a product of arrays of two shapes.

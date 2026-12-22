@@ -1,7 +1,7 @@
 # == Modifier traces ==
 
 # A step's trace is read from the records the rule keeps, so a call that
-# does not ask for one runs as before.
+# does not ask for one keeps no more records.
 
 @doc raw"""
 The role of a modifier's trace: the series a call with `record = Trace()`
