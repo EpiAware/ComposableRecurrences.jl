@@ -60,7 +60,7 @@ function ComposableRecurrences.delay_masses(
         )
     )
     w = CensoredDistributions.interval_width(c)
-    w == oftype(w, width) || throw(
+    w == float(typeof(w))(width) || throw(
         ArgumentError(
             "an IntervalCensored delay with interval $(w) cannot have " *
                 "masses on lags of width $(width); censor it on the lag " *
