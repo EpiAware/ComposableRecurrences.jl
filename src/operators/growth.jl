@@ -985,11 +985,14 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     )
     # One Newton step on `F` takes the pair from the square root of the
     # precision to the precision, and the Jacobian is read there.
-    ρ0, v0, Jinv = _eigen_jacobian(lin, gain, at, _root(ρ, found), L, S)
-    M0 = _primal_matrix(lin, gain, at, ρ0, L, S)
-    Δz = _newton_pair(Jinv, M0 * v0 .- v0)
-    ρ1, v1 = ρ0 - Δz[S + 1], v0 .- view(Δz, 1:S)
-    return ρ1, v1, last(_eigen_jacobian(lin, gain, at, ρ1, L, S, v1))
+    ρ = _root(ρ, found)
+    M, s = _primal_matrix(lin, gain, at, ρ, L, S)
+    v = _dominant(M)[2]
+    Jinv = _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
+    Δz = _newton_pair(Jinv, M * v .- v)
+    ρ, v = ρ - Δz[S + 1], v .- view(Δz, 1:S)
+    M, s = _primal_matrix(lin, gain, at, ρ, L, S)
+    return ρ, v, _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
 end
 
 @doc raw"""
@@ -1027,22 +1030,18 @@ function _entry_peak(M)
 end
 
 @doc raw"""
-Return `M(ρ)` with no derivative.
+Return `M(ρ)` with no derivative, and the log scale of its sums.
 """
 function _primal_matrix(lin, gain, at, ρ, L, S)
     s = _mixed_scale(lin, ρ, L, at, S)
-    return _fixed(_unscale(_matrix_at(lin, gain, at, ρ, L, S, s), s))
+    return _fixed(_unscale(_matrix_at(lin, gain, at, ρ, L, S, s), s)), s
 end
 @doc raw"""
-Return `ρ`, the profile at `ρ` unless given, and the inverse Jacobian of `F`
-there.
+Return the inverse Jacobian of `F` at the rate `ρ` and profile `v`, from
+`M(ρ)` and the log scale `s` of its sums.
 """
-function _eigen_jacobian(
-        lin, gain, at, ρ, L, S,
-        v = _dominant(_primal_matrix(lin, gain, at, ρ, L, S))[2]
-    )
-    M = _primal_matrix(lin, gain, at, ρ, L, S)
-    s = _mixed_scale(lin, ρ, L, at, S)
+function _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
+    S = length(v)
     Dv = _fixed(_unscale(_lagged_at(lin, gain, at, v, ρ, L, s), s))
     # Filled block by block in an array like `M`, so that it takes the
     # number type of the entries, tracked or not. Every view has two ranges:
@@ -1054,7 +1053,7 @@ function _eigen_jacobian(
     view(J, 1:S, (S + 1):(S + 1)) .= .-Dv
     view(J, (S + 1):(S + 1), 1:S) .= one(T)
     view(J, (S + 1):(S + 1), (S + 1):(S + 1)) .= zero(T)
-    return ρ, v, _inverse(J)
+    return _inverse(J)
 end
 
 # The profile sums to one, so the last entry of `F` is zero and the last
