@@ -188,35 +188,54 @@ end
 
 @testitem "Delays: mass below zero is an error" begin
     using ComposableRecurrences, Distributions, CensoredDistributions
-    using ComposableRecurrences: delay_kernel, delay_lags, delay_masses
+    using ComposableRecurrences: delay_lags, delay_masses
     for d in (
             Normal(5.0, 2.0), DiscreteUniform(-1, 3),
             interval_censored(Normal(5.0, 2.0), 1.0),
         )
         @test_throws "no mass below zero" delay_masses(d, 5)
         @test_throws "no mass below zero" delay_lags(d)
-        @test_throws "no mass below zero" delay_kernel(d)
     end
     @test delay_lags(truncated(Normal(5.0, 2.0); lower = 0)) == 13
 end
 
-@testitem "delay_kernel: the masses on the lags of the delay" begin
+@testitem "delay_lags: the masses and operators on them" begin
     using ComposableRecurrences, Distributions, CensoredDistributions
-    using ComposableRecurrences: delay_kernel, delay_lags, delay_masses
+    using ComposableRecurrences: delay_lags, delay_masses, nlags
     for d in (Gamma(2.0, 2.5), Poisson(3.0), truncated(Gamma(2.0); upper = 6)),
             width in (1, 7)
 
-        k = @inferred delay_kernel(d; width)
-        @test k == delay_masses(d, delay_lags(d; width); width)
-        @test 1 - 1.0e-3 <= sum(k) <= 1 + 1.0e-12
+        lags = delay_lags(d; width)
+        @test 1 - 1.0e-3 <= sum(delay_masses(d, lags; width)) <= 1 + 1.0e-12
+        @test nlags(Convolution(d; lags, width)) == lags
+        # A recurrence starts at lag 1.
+        @test nlags(Recurrence(d; lags = lags + 1, width)) == lags
     end
     # A cap is in the delay's unit.
     d = truncated(Gamma(2.0, 2.5); upper = 60)
-    @test length(delay_kernel(d; width = 7)) == 10
-    @test length(delay_kernel(d; width = 7, max_delay = 28)) == 5
-    # A chain is one delay, and masses are a kernel as they are.
-    @test sum(delay_kernel((Dirac(1), Poisson(2.0)))) ≈ 1 atol = 1.0e-3
-    @test delay_kernel([0.2, 0.8]) == [0.2, 0.8]
+    @test delay_lags(d; width = 7) == 10
+    @test delay_lags(d; width = 7, max_delay = 28) == 5
+    # Nothing of the delay lies within the cap.
+    @test_throws "leaves out 1.0" delay_lags(LogNormal(4.0, 0.01); max_delay = 5)
+end
+
+@testitem "nlags: the lags of each kernel form" begin
+    using ComposableRecurrences, LinearAlgebra
+    using ComposableRecurrences: Lags, Gather, Primary, exponential_history, nlags
+    G = ones(2, 3) ./ 3
+    @test nlags(Convolution(ones(3))) == 3
+    for kernel in (
+            ones(3), PerStratum(G), Pairwise(ones(2, 2, 3)), Lags([1, 3], [0.5, 0.5]),
+            TimeVarying(ones(3, 4)), TimeVarying(ones(3, 4), Primary()),
+            Gather(PerStratum(G), [1, 2, 1]), Pairwise(I => ones(2), I => ones(3)),
+        )
+        r = Recurrence(kernel)
+        @test nlags(r) == 3
+    end
+    # A history of that length seeds every lag.
+    r = Recurrence([0.2, 0.5, 0.3])
+    h = exponential_history(1.0, 0.1, nlags(r))
+    @test length(h) == 3
 end
 
 @testitem "Convolution: a delay distribution from lag 0" setup = [DelayCases] begin

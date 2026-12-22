@@ -134,6 +134,9 @@ of the delay when it happens.
 A cap that leaves out more than `cutoff` of the delay is an error, and one
 longer than the delay changes nothing.
 
+The masses on those lags sum to the mass of the delay less at most `cutoff` of
+it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
+
 The number of lags is read from the values of the delay's parameters and
 carries no derivative.
 Where the parameters carry the numbers of an AD backend, an
@@ -186,48 +189,29 @@ function _check_no_mass_below_zero(d)
     return nothing
 end
 
-# == delay_kernel ==
-
 @doc raw"""
-    delay_kernel(d; max_delay = nothing, cutoff = 1.0e-3, width = 1)
+    nlags(op)
 
-Return the masses of a delay `d` from lag 0, as
-[`ComposableRecurrences.delay_masses`](@ref) gives them, on the lags that
-[`ComposableRecurrences.delay_lags`](@ref) gives it.
-
-The masses are not rescaled, so they sum to the mass of the delay less at most
-`cutoff` of it.
-They are the kernel of a [`Convolution`](@ref).
-The kernel of a [`Recurrence`](@ref) starts at lag 1, so it is these masses
-from the second on, which leaves out the mass on lag 0.
+Return the number of lags the kernel of operator `op` spans, from lag 1 for a
+[`Recurrence`](@ref) and from lag 0 for a [`Convolution`](@ref).
+A recurrence reads that many values of its `history`, so it is the length to
+seed with [`ComposableRecurrences.exponential_history`](@ref).
 
 # Arguments
-- `d`: the delay, as for `delay_lags`, with a `delay_masses` method.
-
-# Keyword Arguments
-- `max_delay`, `cutoff`, `width`: as for `delay_lags`.
-  `max_delay` is in the delay's own unit, so `max_delay = 21, width = 7`
-  reaches lag 3.
+- `op`: the operator.
 
 # Examples
 ```jldoctest
-using ComposableRecurrences, CensoredDistributions, Distributions
-d = truncated(Gamma(2.0, 1.0); upper = 4)
-round.(ComposableRecurrences.delay_kernel(d); digits = 3)
+using ComposableRecurrences
+using ComposableRecurrences: Lags, nlags
+nlags(Recurrence([0.2, 0.5, 0.3])), nlags(Recurrence(Lags([1, 7], [0.4, 0.5])))
 
 # output
 
-5-element Vector{Float64}:
- 0.115
- 0.339
- 0.297
- 0.175
- 0.073
+(3, 7)
 ```
 """
-function delay_kernel(d; width = 1, kwargs...)
-    return _masses(d, (; lags = delay_lags(d; width, kwargs...), width), 0)
-end
+nlags(op::Union{Recurrence, Convolution}) = _nlags(op.kernel)
 
 @doc raw"""
 Return the masses of chain link `d`: a vector as it is, whatever its length, or

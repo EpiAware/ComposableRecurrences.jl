@@ -20,10 +20,9 @@
     )
     # The number of lags is read from the delay itself and is held fixed.
     function counted(θ)
-        k = ComposableRecurrences.delay_kernel(
-            LogNormal(θ[1], exp(θ[2])); cutoff = 0.2
-        )
-        return sum(W .* Convolution(k)(X))
+        d = LogNormal(θ[1], exp(θ[2]))
+        lags = ComposableRecurrences.delay_lags(d; cutoff = 0.2)
+        return sum(W .* Convolution(d; lags)(X))
     end
     function central(f, θ; ε = 1.0e-6)
         return map(
