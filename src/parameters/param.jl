@@ -195,8 +195,8 @@ end
 end
 
 _float_param(x::Real) = float(x)
-# `float` of a float array returns the same array, which Enzyme takes for a
-# new active one: a constant array then needs its runtime activity.
+# `float` of a float array returns the same array, which an AD
+# backend can take for a new active one.
 _float_array(x::AbstractArray{<:AbstractFloat}) = x
 _float_array(x::AbstractArray) = float(x)
 _float_param(x::PerStratum) = PerStratum(_float_array(x.x))

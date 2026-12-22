@@ -127,7 +127,9 @@ function _piece_summary(d::_Drawing, names)
     return "draw " * form * N
 end
 function _piece_summary(fs::_Flows, names)
-    pair(f) = string(_pool_names(names, f.from), " => ", _pool_names(names, f.to))
+    pair(f) = string(
+        _pool_names(names, f.from), " => ", _pool_names(names, f.to)
+    )
     return "flows (" * join(map(pair, fs), ", ") * ")"
 end
 
