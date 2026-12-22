@@ -11,7 +11,8 @@ using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     _Routes, _SplitRows, _StackRows, _TransposedConvolution, Serial,
     _WindowSums, _WithState, _WithTrace, _kernel_args, _Owned, _ArrayStack,
     _ScalarStack, Survival, _KernelWeights, _LocalRoute, _WalkScratch,
-    _Pressure, _ParamSlots, _RowsHistory
+    _Pressure, _ParamSlots, _RowsHistory,
+    _SameDay
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
 using KernelAbstractions: @index, @kernel
@@ -54,7 +55,7 @@ const _Adapted = Union{
     _Routes, _RouteKernels, _RouteBuffers, _TransposedConvolution, Recent,
     Survival, _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather,
     Increments, Normalised, Batched, _WithState, _WithTrace, _WindowSums,
-    _StackRows, _SplitRows, Lags,
+    _StackRows, _SplitRows, Lags, _SameDay,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(
