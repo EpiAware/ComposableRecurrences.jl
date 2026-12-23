@@ -561,6 +561,38 @@ end
 # as it is: one that is not finite gives values that are not finite.
 ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
 ComposableRecurrences._inverse_or_zero(J::AnyTracedRMatrix) = inv(J)
+# With an array kernel and a matrix coupling the solve works on whole arrays,
+# so its program is the same size for any number of strata and holds no step
+# of the recurrence.
+function ComposableRecurrences._strata_lag_sums(k, ρ::TracedRNumber, S, s)
+    CR = ComposableRecurrences
+    L = _nlags(k)
+    ls = collect(1:L)
+    e = CR._capped_exp.(.-ρ .* ls .- s, CR._exp_top(s, L))
+    return _kernel_sums(k, e), _kernel_sums(k, ls .* e)
+end
+_kernel_sums(k::AbstractVector, e) = sum(_traced(k) .* e)
+_kernel_sums(k::PerStratum, e) = _traced(k.x) * e
+function ComposableRecurrences._strata_gain(gain, at, ρ::TracedRNumber, S)
+    return _strata_at(gain, at, 1:S)
+end
+function ComposableRecurrences._strata_mixed(K, gain, at, x, ρ::TracedRNumber)
+    return _strata_at(gain, at, axes(K, 1)) .* (_traced(K) * x)
+end
+function ComposableRecurrences._scaled_sums(
+        lin::ComposableRecurrences._ScaledDense, ρ::TracedRNumber, at,
+        n::Integer, L, s
+    )
+    v = ones(unwrapped_eltype(ρ), n)
+    return maximum(
+        ComposableRecurrences._applied_at(lin, true, at, v, ρ, L, s)
+    )
+end
+function ComposableRecurrences._largest_change(
+        w::AnyTracedRVector, v::AbstractVector
+    )
+    return maximum(abs.(Reactant.ignore_derivatives(w) .- v))
+end
 # The solves read single entries of traced arrays.
 ComposableRecurrences._check_reach(::TracedRNumber, args...) = nothing
 function ComposableRecurrences._growth(
