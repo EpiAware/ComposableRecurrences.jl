@@ -100,7 +100,7 @@ end
 # One route is its kernel with its coupling, unless that kernel is pairwise;
 # routes on `λ * I` with vector kernels sum into one kernel. Decided from the
 # types.
-function _fold(R::_Routes, J::UniformScaling{Bool})
+@inline function _fold(R::_Routes, J::UniformScaling{Bool})
     _check_pairwise_coupling(R, J)
     return _fold_routes(R.couplings, R.kernels, R, J)
 end

@@ -8,6 +8,19 @@ struct _Checked end
 _nstrata(x::AbstractVector) = 1
 _nstrata(x::AbstractMatrix) = size(x, 1)
 
+# The compiler evaluates a helper called on a constant global, and leaves a
+# call in the code when the result is an array. The static activity analysis of
+# a reverse AD backend rejects a call that returns constant memory. An argument
+# not inferred as a constant is inlined like any other. The helpers it passes
+# through are marked `@inline`, as coverage counters stop the compiler inlining
+# them by itself. A plain value such as `I` has no such call, and keeps being
+# read as a constant, so the checks on it are settled at compile time.
+@doc raw"""
+Return the argument `x` of a constructor or call, not inferred as a constant
+when it holds an array.
+"""
+@inline _given(x) = isbits(x) ? x : Base.compilerbarrier(:const, x)
+
 # On device inputs `x`, every float array in `parts` (the parameters, other
 # inputs and states) must live on the device too; the GPU extension checks it.
 _check_device(x, parts) = nothing
@@ -93,6 +106,9 @@ _primal_value(x) = x
 
 # The type `_primal_value` returns for a number of type `T`.
 _primal_type(::Type{T}) where {T} = T
+
+# How many dual numbers are nested in a number of type `T`.
+_dual_levels(::Type{T}) where {T} = 0
 
 # `@simd` on a loop whose sum has type `T` only when `T` is an IEEE float:
 # on other numbers, such as dual numbers, it slows the loop. The form
@@ -379,7 +395,8 @@ end
 # whose length is not in its type, as static analysis may pass.
 @generated function _tuple_map(f, xs::Tuple{Vararg{Any, N}}) where {N}
     N isa Int || return :(map(f, xs))
-    return :(($((:(f(xs[$i])) for i in 1:N)...),))
+    ex = Expr(:tuple, (:(f(xs[$i])) for i in 1:N)...)
+    return Expr(:block, Expr(:meta, :inline), ex)
 end
 
 # `foreach` over a tuple, unrolled so each call is static at any length.

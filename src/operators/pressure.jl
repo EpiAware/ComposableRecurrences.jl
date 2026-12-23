@@ -17,6 +17,9 @@ For one series with kernel ``k`` and no coupling,
 ``q_t = \sum_{l=1}^{L} k_l\, y_{t-l}``, the convolution of ``y`` with
 ``k`` lagged by one step.
 
+A recurrence with a weight on lag 0 (`same_day`) adds
+``K_{t,ii}\, k_{i,0}(t)\, y_{t,i}``.
+
 For the outputs of `r(gain; history)` without modifiers or an add input,
 ``y_t = \gamma_t \odot q_t``, so `y ./ pressure(r, y; history)` returns the
 gain.
@@ -55,17 +58,20 @@ y ./ CR.pressure(r, y; history = h) ≈ R
 true
 ```
 """
-pressure(r::Recurrence, y; kwargs...) = _pressure(r, r, y; kwargs...)
-function pressure(n::NoAdjoint{<:Recurrence}, y; kwargs...)
+@inline pressure(r::Recurrence, y; kwargs...) = _pressure(r, r, y; kwargs...)
+@inline function pressure(n::NoAdjoint{<:Recurrence}, y; kwargs...)
     return _pressure(n.op, n, y; kwargs...)
 end
+# These are inlined, as a call is, so that no call returns an operator built
+# from constant arrays.
 @doc raw"""
 Check the arguments of `pressure` and compute it with `_Pressure`, taking
 the rule as `route` does.
 """
-function _pressure(
-        r::Recurrence, route, y; history = nothing, start::Integer = 1
+@inline function _pressure(
+        whole::Recurrence, route, y; history = nothing, start::Integer = 1
     )
+    r = _earlier_lags(whole)
     h = history === nothing ? _empty_history(y) : _seed_history(history, y)
     S = _nstrata(h)
     _nstrata(y) == S && ndims(y) == ndims(h) || throw(
@@ -86,13 +92,15 @@ function _pressure(
     _check_device(y, (kernel, coupling, h))
     op = _Pressure(_pressure_kernel(r, route, stop))
     q = adjoint_call(_reroute(route, op), y, h, Int(start))
-    return y isa AbstractVector ? vec(q) : q
+    return _add_same_day(
+        whole, y isa AbstractVector ? vec(q) : q, y, Int(start)
+    )
 end
 @doc raw"""
 Return the recurrence whose kernel the pressure reads up to time `stop`.
 """
-_pressure_kernel(r::Recurrence, route, stop) = _pressure_kernel(r, stop)
-_pressure_kernel(r::Recurrence, stop) = r
+@inline _pressure_kernel(r::Recurrence, route, stop) = _pressure_kernel(r, stop)
+@inline _pressure_kernel(r::Recurrence, stop) = r
 
 # == _Pressure ==
 

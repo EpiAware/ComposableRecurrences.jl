@@ -1204,6 +1204,7 @@ const REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "ward_flows" => (:depletion_pools,),
     "strata_waning" => (:depletion_pools,),
     "transform" => (:Transform,),
+    "growth_shared" => (:growth,),
     "capacity_beds" => (:pool_fill,),
     # The coupling on `Recent` came after `Recent`.
     "recent_coupled" => (:Recent, :_reads_across),
