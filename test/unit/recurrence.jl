@@ -695,13 +695,15 @@ end
         )
         H = reshape(collect(1.0:((D + T) * S)), D + T, S)
         want = permutedims(H[(D + 1):end, :])
-        # Plain floats and narrow duals are copied out; the buffer is kept.
+        # Plain floats and narrow duals are copied out and the buffer is
+        # kept, except for one series, whose buffer is already the output's
+        # layout, so the output takes it over.
         for Hn in (copy(H), ForwardDiff.Dual.(H, 2 .* H))
             Hc = copy(Hn)
             y = CR._output(Hn, D, T, zeros(S, 1))
             @test y isa Matrix{eltype(Hn)}
             @test ForwardDiff.value.(y) == want
-            @test Hn == Hc
+            S > 1 && @test Hn == Hc
         end
         # Dual numbers with twelve partials are transposed in place.
         Hw = map(x -> ForwardDiff.Dual(x, ntuple(k -> k * x, 12)...), H)
