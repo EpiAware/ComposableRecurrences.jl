@@ -163,3 +163,49 @@ end
         @test ReverseDiff.gradient!(tape, k) ≈ ∇
     end
 end
+
+# An array of tracked numbers that is not a tracked `Array`: a view, a wrapper,
+# or an array built an entry at a time.
+@testitem "ReverseDiff tape: arrays of tracked numbers are recorded whole" tags = [:ad, :reversediff] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: Depletion, Truncate
+    using LinearAlgebra: Diagonal, I, Symmetric
+    square(θ) = reshape(view(θ, 4:7), 2, 2)
+    # The pool runs out at some of the points and not at others.
+    function loss(θ; g = [0.4, 0.3], K = I, N = 50.0, h = ones(2, 2))
+        pool = Depletion(PerStratum([4.0, 5.0]), Truncate())
+        r = Recurrence(g; coupling = K, modifiers = (pool, Depletion(N)))
+        R = exp.(reshape(view(θ, 8:15), 2, 4))
+        return sum(abs2, r(R; history = h))
+    end
+    forms = (
+        view_kernel = θ -> loss(θ; g = view(θ, 1:2)),
+        built_kernel = θ -> loss(θ; g = [θ[1], 0.3]),
+        view_coupling = θ -> loss(θ; K = square(θ)),
+        transposed = θ -> loss(θ; K = transpose(square(θ))),
+        symmetric = θ -> loss(θ; K = Symmetric(square(θ))),
+        built_diagonal = θ -> loss(θ; K = Diagonal([θ[4], 0.5])),
+        view_diagonal = θ -> loss(θ; K = Diagonal(view(θ, 4:5))),
+        built_population = θ -> loss(θ; N = PerStratum([30 * θ[3] + 5, 50.0])),
+        built_history = θ -> loss(θ; h = [θ[1] 1.0; 2.0 θ[2]]),
+        convolution = θ -> sum(
+            abs2, Convolution([θ[1], 0.2, θ[2]])(view(θ, 3:9))
+        ),
+    )
+    x = [
+        0.4, 0.3, 0.2, 0.7, 0.4, 0.3, 0.6, 0.1, 0.2, 0.0, 0.1, 0.3, 0.1, 0.2,
+        0.1,
+    ]
+    points = (x, 1.5 .* x, 0.5 .* x, 3 .* x)
+    @testset "$name" for (name, f) in pairs(forms)
+        tape = ReverseDiff.GradientTape(f, x)
+        # One node for the call, not some for each step.
+        @test length(tape.tape) < 30
+        compiled = ReverseDiff.compile(tape)
+        for θ in points
+            ∇ = ForwardDiff.gradient(f, θ)
+            @test ReverseDiff.gradient(f, θ) ≈ ∇
+            @test ReverseDiff.gradient!(compiled, θ) ≈ ∇
+        end
+    end
+end
