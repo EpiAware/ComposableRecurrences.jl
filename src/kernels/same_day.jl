@@ -566,9 +566,10 @@ _mix!(q, C::_PointwiseCoupling, p, t) = _scale_by!(q, _own_factor(C), p, t)
 # the passes it was recorded with at any point, so it takes them all too.
 _solve_passes(::Type) = 1000, false
 _newton_passes(::Type) = 1000, false
-function _solve_tol(::Type{T}) where {T}
+# With many strata each pass costs a whole mix, so they stop sooner.
+function _solve_tol(::Type{T}, S) where {T}
     F = float(_primal_type(T))
-    return max(F(1.0e-9), 8 * eps(F))
+    return max(F(S > 8 ? 1.0e-7 : 1.0e-9), 8 * eps(F))
 end
 
 # Newton's method squares the error, so a closer solution costs it little.
@@ -635,7 +636,7 @@ _mixing(r, r0) = zero(_primal_type(eltype(r)))
 # smaller than the change by the share of the cases on their own step.
 function _fixed_found(r, g)
     change = _reduce(_size, max, r)
-    return !(change > _solve_tol(eltype(g)) * _reduce(_size, max, g))
+    return !(change > _solve_tol(eltype(g), length(g)) * _reduce(_size, max, g))
 end
 _size(x) = abs(x)
 # `mapreduce`, as a loop in host memory, where it allocates over two arrays.

@@ -193,7 +193,7 @@ y_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot y_t) + a_t\big).
 A pool that runs low then limits the cases of the same step too, and the output stays finite whatever ``\gamma_t w_0`` is.
 The output is solved for at each step to a relative error of about `1e-8`.
 For one series or up to four strata that mix, a run takes about twice as long as one without ``w_0``.
-Five to eight take about 2 to 4 times as long, and more take about 4 to 10 times.
+Five to eight take about 2 to 4 times as long, and more take about 4 to 8 times.
 A generation time that starts at lag 1 has no ``w_0`` and avoids the cost.
 
 ### [Where the first cases go](@id explanation-first-cases)

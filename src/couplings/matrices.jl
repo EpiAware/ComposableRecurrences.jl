@@ -187,15 +187,36 @@ end
 # Floats: column by column, the order a column-major matrix is stored in.
 # A loop blocked by columns costs more under plain reverse-mode AD.
 _mix!(q::AbstractVector{<:AbstractFloat}, C, p) = _mix_floats!(q, C, p)
-# Alone BLAS wins from 12 strata, but a whole run with a dense coupling
-# measured 1.08× the loop's time at 16 strata and 0.76× at 24.
-const _BLAS_MIX = 24
+# A whole run of 200 steps with a dense coupling took 0.8 times as long with
+# the loop as with BLAS at 32 strata, and as long at 64.
+const _BLAS_MIX = 64
 _blas_mix(C) = size(C, 1) >= _BLAS_MIX
 function _mix!(
         q::StridedVector{T}, C::StridedMatrix{T}, p::StridedVector{T}
     ) where {T <: Union{Float32, Float64}}
-    _blas_mix(C) || return _mix_floats!(q, C, p)
-    mul!(q, C, p)
+    size(C, 1) >= 8 || return _mix_floats!(q, C, p)
+    _mix_many!(q, C, p)
+    return nothing
+end
+# Four columns at a time, so `q` is read and written a quarter as often. A
+# function of its own, as a longer one above slows a few strata.
+@noinline function _mix_many!(q, C, p)
+    _blas_mix(C) && return (mul!(q, C, p); nothing)
+    S = size(C, 2)
+    fill!(q, zero(eltype(q)))
+    @inbounds for b in 1:4:(S - 3)
+        p1, p2, p3, p4 = p[b], p[b + 1], p[b + 2], p[b + 3]
+        @simd ivdep for a in axes(C, 1)
+            q[a] += C[a, b] * p1 + C[a, b + 1] * p2 + C[a, b + 2] * p3 +
+                C[a, b + 3] * p4
+        end
+    end
+    @inbounds for b in (S - S % 4 + 1):S
+        pb = p[b]
+        @simd ivdep for a in axes(C, 1)
+            q[a] += C[a, b] * pb
+        end
+    end
     return nothing
 end
 # The first column assigns and the rest accumulate, so `q` is not zeroed first:

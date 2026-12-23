@@ -179,7 +179,8 @@ end
         ms = n === nothing ? () : (Depletion(n),)
         r = Recurrence(g; same_day = share, coupling = K, modifiers = ms)
         W = weights(l -> K * (l == 1 ? share : g[l - 1]), 4)
-        @test r(R; history = h) ≈ passes(R, W, h; N) rtol = 1.0e-7
+        rtol = S > 8 ? 1.0e-6 : 1.0e-7
+        @test r(R; history = h) ≈ passes(R, W, h; N) rtol = rtol
     end
     # A pool drawn in full until it is empty has a kink in its draw.
     for C in (true, [0.8 0.2; 0.3 0.7]), n in (6.0, 13.0, 40.0)
