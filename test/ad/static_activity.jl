@@ -375,6 +375,8 @@ end
 
 @testsnippet GrowthConstants begin
     using ComposableRecurrences
+    # Its hooks must not reach a gradient that another backend takes.
+    using ReverseDiff: ReverseDiff
     using Enzyme: Enzyme, Const
     using ForwardDiff: ForwardDiff
     using LinearAlgebra: Diagonal
