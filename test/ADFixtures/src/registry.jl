@@ -2799,8 +2799,10 @@ push!(
 function _series_per_stratum(w, θ)
     g, X = _unpack(θ, (S, L), (S, T))
     ys = w(Convolution(PerStratum(g)))(ntuple(k -> X[k, :], Val(S)))
-    # Each stratum's index is a constant, which Reactant can index by.
-    return sum(ntuple(k -> sum(view(WS, k, :) .* ys[k]), Val(S)))
+    # The terms are written out: each index is a constant, which Reactant can
+    # index by, and Enzyme's compiler crashes on a closure called for each.
+    return sum(view(WS, 1, :) .* ys[1]) + sum(view(WS, 2, :) .* ys[2]) +
+        sum(view(WS, 3, :) .* ys[3])
 end
 push!(
     _SCENARIOS,
