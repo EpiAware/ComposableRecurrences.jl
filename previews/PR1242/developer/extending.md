@@ -222,15 +222,15 @@ CR.gradient_routes(backend, host, x; history = h, devices)
 
 ```ansi
 [0m[1mTest Summary:                                                                                                                                                                                                                                                          | [22m[32m[1mPass  [22m[39m[36m[1mTotal  [22m[39m[0m[1mTime[22m
-Tuple{typeof(ComposableRecurrences._ad), Recurrence{Vector{Float32}, LinearAlgebra.UniformScaling{Int64}, Tuple{Main.Smooth{PerStratum{Vector{Float32}}}}, nothing}, Matrix{Float32}, Nothing, Matrix{Float32}, Nothing, Int64, Nothing} | [32m  24  [39m[36m   24  [39m[0m1.7s
+Tuple{typeof(ComposableRecurrences._ad), Recurrence{Vector{Float32}, LinearAlgebra.UniformScaling{Int64}, Tuple{Main.Smooth{PerStratum{Vector{Float32}}}}, nothing}, Matrix{Float32}, Nothing, Matrix{Float32}, Nothing, Int64, Nothing} | [32m  24  [39m[36m   24  [39m[0m1.5s
 route             array           via             time (µs)  allocs     bytes
-step_pullback     Array           AutoMooncake          0.8      49      2080
-local derivative  Array           AutoMooncake          0.8      52      2144
-plain AD          Array           AutoMooncake          6.8      50      2128
-step_pullback     Array           rule passes           0.4      36      1856
-local derivative  Array           rule passes           0.4      36      1856
-step_pullback     JLArray         rule passes          48.0    1833     75120
-local derivative  JLArray         rule passes          50.9    1833     75120
+step_pullback     Array           AutoMooncake          1.0      49      2080
+local derivative  Array           AutoMooncake          1.0      52      2144
+plain AD          Array           AutoMooncake          8.9      50      2128
+step_pullback     Array           rule passes           0.5      36      1856
+local derivative  Array           rule passes           0.5      36      1856
+step_pullback     JLArray         rule passes          69.9    1833     75120
+local derivative  JLArray         rule passes          72.9    1833     75120
 ```
 
 >

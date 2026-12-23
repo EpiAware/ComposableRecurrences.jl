@@ -14,7 +14,7 @@ barplot(
 )
 ```
 
-![](dwnglhf.png){width=640px height=300px}
+![](aqtyvos.png){width=640px height=300px}
 
 For another censoring choice, build the masses with CensoredDistributions and pass the vector.
 

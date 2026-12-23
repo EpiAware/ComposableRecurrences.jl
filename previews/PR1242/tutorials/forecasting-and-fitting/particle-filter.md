@@ -27,61 +27,6 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 small = (size = (600, 280),)
 ```
 
-```
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU name (from build time).
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:71
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512ifma.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vpopcntdq.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vp2intersect.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512cd.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +evex512.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avxvnni.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vl.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +gfni.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512f.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512bf16.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vnni.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512bw.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512bitalg.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vbmi2.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vbmi.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512dq.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-
-```
-
 ## Model
 
 Infections follow a renewal equation [[1](/reference/references#Fraser2007)] with multiplicative noise in transmission and depletion of a finite population of size $N$:
@@ -399,7 +344,7 @@ end
 ```
 
 ```
-(by_particle = 12.2, by_stratum = 4.2)
+(by_particle = 16.9, by_stratum = 5.1)
 ```
 
 ### On a device array

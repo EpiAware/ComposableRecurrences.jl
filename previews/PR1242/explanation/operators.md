@@ -209,7 +209,7 @@ forecast = r(fill(1.6, 20); state)
 end
 ```
 
-![](lnuvfmr.png){width=600px height=280px}
+![](jfkjqrk.png){width=600px height=280px}
 
 The pool in the `State` carries the depletion over, so the forecast starts from the pool the fit left. A modifier parameter read from past outputs, [`Recent`](/lib/public#ComposableRecurrences.Recent), deepens the window past $L$, and the `State` keeps the deeper window.
 
@@ -335,7 +335,7 @@ reports = delay(infections; history = seed)
 end
 ```
 
-![](qutjtch.png){width=600px height=280px}
+![](veewbrw.png){width=600px height=280px}
 
 When the reports should cover the seed times too, pass the delay the run with its seed in front.
 

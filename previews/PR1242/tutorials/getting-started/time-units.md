@@ -42,7 +42,7 @@ masses = ComposableRecurrences.delay_masses(gi, 15)
 end
 ```
 
-![](kzorbwd.png){width=600px height=280px}
+![](nmidsdt.png){width=600px height=280px}
 
 A `Recurrence` built from this delay takes the masses from lag 1 as its kernel.
 
@@ -84,7 +84,7 @@ summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
 end
 ```
 
-![](gbqrzyj.png){width=600px height=280px}
+![](qqyloci.png){width=600px height=280px}
 
 The two are close. The tuple is a little wider, from the rounding that each separately censored delay carries.
 

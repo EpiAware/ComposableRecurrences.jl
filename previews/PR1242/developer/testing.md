@@ -23,7 +23,7 @@ R = fill(1.4, 60)
 ```
 
 ```ansi
-(operator = 1.4111000000000001e-5, no_adjoint = 1.3751000000000001e-5)
+(operator = 2.0049e-5, no_adjoint = 2.0019000000000003e-5)
 ```
 
 Neither arm takes a rule under ForwardDiff, so a rule is timed on a reverse-mode [backend](/explanation/adjoints-and-backends#adjoint-backends).
