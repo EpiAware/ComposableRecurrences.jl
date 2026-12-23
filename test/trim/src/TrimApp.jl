@@ -289,7 +289,7 @@ function shapes_gather_piecewise()
 end
 
 function computed_kernels_delays()
-    haz = TimeVarying([0.8 + 0.02 * t for t in 1:14])
+    haz = TimeVarying([0.6 + 0.02 * t for t in 1:14])
     lag_h = [0.15, 0.2, 0.25, 0.3]
     s_weights = [1.0, 0.85, 0.65, 0.4]
     pmf = Normalised(Increments(1 - Survival(Derived(*, lag_h, haz))))
@@ -396,7 +396,7 @@ const EXPECTED = (
     redistribute_allocate = (998.6934329304806, 23.000000000000004),
     couplings_batches = (311.75015536225544, 9.535976203223656),
     shapes_gather_piecewise = (164.129040929285, 6.741173549575491),
-    computed_kernels_delays = (10169.873666728326, 27.151493971133014),
+    computed_kernels_delays = (10155.642626500603, 25.326166836169875),
     operators_views_windows = (587.2756620601178, 16.89276714119771),
     growth_steady = (69.17036937153823, 6.390766395882188),
     user_extensions = (120.21682946057365, 2.837710582905201),

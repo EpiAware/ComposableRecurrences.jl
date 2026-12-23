@@ -24,6 +24,13 @@ using Reactant: Reactant,
     AnyTracedRMatrix,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
 
+# The precision of a traced number.
+function ComposableRecurrences._primal_type(
+        ::Type{<:TracedRNumber{T}}
+    ) where {T}
+    return T
+end
+
 # A traced call compiles as one program: the time loop compiles to a
 # single loop whose body is the step, so the program does not grow with the
 # number of steps. A loop over at least `min_strata` strata runs as the
@@ -314,6 +321,18 @@ function ComposableRecurrences._column(
     return max(τ - i, 1)
 end
 
+# The same for a `Lags` kernel: each of its lags runs at a traced step.
+function ComposableRecurrences._reads_lag(
+        ::TimeVarying{Primary}, τ::TracedRNumber, l
+    )
+    return true
+end
+function ComposableRecurrences._lag_column(
+        ::TimeVarying{Primary}, τ::TracedRNumber, l
+    )
+    return max(τ - l, 1)
+end
+
 # A ragged column's weight at a traced step: zero past the column's end,
 # read from a valid index either way.
 function ComposableRecurrences._weight(
@@ -541,7 +560,9 @@ end
 # A traced matrix's values are not known while tracing, so it is inverted
 # as it is: one that is not finite gives values that are not finite.
 ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
+ComposableRecurrences._inverse_or_zero(J::AnyTracedRMatrix) = inv(J)
 # The solves read single entries of traced arrays.
+ComposableRecurrences._check_reach(::TracedRNumber, args...) = nothing
 function ComposableRecurrences._growth(
         ::Type{T}, lin, gain, at
     ) where {T <: TracedRNumber}
@@ -1070,7 +1091,7 @@ function _traced_coef_vec(
     for i in 1:L
         l = i - 1 + o
         if l >= x.from
-            s = s * (one(Tp) - hs[i])
+            s = s * (one(Tp) - ComposableRecurrences._in_unit(hs[i]))
         end
         out[i] = s
     end
@@ -1083,11 +1104,27 @@ function _traced_coef_vec(
     return [i == 1 ? u[1] : u[i] - u[i - 1] for i in 1:L]
 end
 function _traced_coef_vec(
+        x::ComposableRecurrences._HazardMass, k, τ, L, o, last, ::Type{Tp}
+    ) where {Tp}
+    s = ComposableRecurrences._survival_of(x)
+    hs = _traced_coef_vec(s.hazard, k, τ, L, o, last, Tp)
+    S = _traced_coef_vec(s, k, τ, L, o, last, Tp)
+    # A comprehension, not `map`, which hands a traced program indices it
+    # cannot compare.
+    return [
+        ComposableRecurrences._hazard_mass(
+            x, i - 1 + o < s.from ? zero(Tp) :
+                ComposableRecurrences._in_unit(hs[i]),
+            i == 1 ? one(Tp) : S[i - 1], i
+        ) for i in 1:L
+    ]
+end
+function _traced_coef_vec(
         x::ComposableRecurrences.Normalised, k, τ, L, o, last, ::Type{Tp}
     ) where {Tp}
     u = _traced_coef_vec(x.x, k, τ, L, o, τ + L + o, Tp)
     tot = sum(u)
-    fl = zero(Tp) + eps(unwrapped_eltype(Tp))
+    fl = zero(Tp) + sqrt(floatmin(unwrapped_eltype(Tp)))
     denom = max(tot, fl)
     return [u[i] / denom for i in 1:L]
 end

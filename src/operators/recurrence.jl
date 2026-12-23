@@ -95,6 +95,13 @@ include_history)`, it covers the absolute times `start:stop` and returns
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
+- `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
+  [parameter](@ref ComposableRecurrences.param); `nothing` for none.
+  `kernel` still starts at lag 1 and nothing is rescaled, so the two
+  together hold all of a delay's masses.
+  ``v^{(0)}_t`` is then
+  ``(\gamma_t \odot K_t\, p_t + a_t) / (1 - K_{t,ii}\, \gamma_t k_{i,0}(t))``
+  ([The same step](@ref explanation-same-step)).
 
 # Examples
 ```jldoctest
@@ -127,10 +134,11 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
     coupling::C
     "The modifiers, applied in order after the core of each step."
     modifiers::M
-    function Recurrence(
+    @inline function Recurrence(
             kernel::K, coupling::C, modifiers::M, names::Val = Val(nothing)
         ) where {K, C, M <: Tuple}
         _check_kernel_shape(kernel)
+        _check_from_lag_one(kernel)
         _check_coupling_shape(coupling)
         _check_pairwise_coupling(kernel, coupling)
         _check_secondary(coupling, modifiers)
@@ -151,16 +159,19 @@ end
 # compiler inlining it by itself, and a reverse AD backend's static activity
 # analysis then rejects the constant kernel in the returned operator.
 @inline function Recurrence(
-        kernel; coupling = I, modifiers = (), lags = nothing, width = 1
+        kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
+        same_day = nothing
     )
     lags === nothing || return Recurrence(
-        _delay_kernel(kernel, lags, 1, width); coupling, modifiers
+        _delay_kernel(kernel, lags, 1, width); coupling, modifiers, same_day
     )
     _check_no_step(width)
     _check_no_delays(kernel)
-    k, C = _fold(kernel, _as_coupling(coupling))
+    k, C = _fold(_given(kernel), _as_coupling(coupling))
     ms = _as_modifiers(modifiers)
-    return Recurrence(k, C, Tuple(ms), _modifier_names(ms))
+    return Recurrence(
+        _with_same_day(k, same_day), C, Tuple(ms), _modifier_names(ms)
+    )
 end
 
 # Without a kernel each stratum carries its previous value forward.
@@ -169,12 +180,12 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence(
 )
 
 # A coupling is strata × strata, so a bare third axis can only be time.
-_as_coupling(C) = C
-_as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
+@inline _as_coupling(C) = _given(C)
+@inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
 
 # One modifier given alone is a tuple of one.
-_as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
-_as_modifiers(m) = ismodifier(m) ? (m,) : m
+@inline _as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
+@inline _as_modifiers(m) = ismodifier(m) ? (m,) : m
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
@@ -188,7 +199,7 @@ _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 # a coupling in the form its kernels take. Route couplings in a `Pairwise`
 # kernel are stored as given.
 _stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
-_stored_coupling(C) = C
+@inline _stored_coupling(C) = C
 
 # Only a kernel takes `Primary()` indexing: the coupling and modifiers are
 # walked once here, so the walk at each call checks only that they cover
@@ -229,7 +240,7 @@ end
 
 # A kernel and coupling with a cheaper equivalent form, such as routes that
 # fold into one kernel, are replaced by it.
-_fold(kernel, coupling) = (kernel, coupling)
+@inline _fold(kernel, coupling) = (kernel, coupling)
 
 @implements PieceInterface Recurrence [
     Arguments(;
@@ -865,14 +876,18 @@ end
 # than the cycle walk for 72- and 104-byte duals; 8-byte floats lose.
 const _INPLACE_BYTES = 64
 
-# Wide numbers are transposed in place so the output takes over the buffer.
+# Wide numbers are transposed in place so the output takes over the buffer,
+# as does one series whose buffer holds its run alone, already in the
+# output's layout.
 function _output(H::Matrix{Tp}, D, T, h::AbstractMatrix) where {Tp}
-    (isbitstype(Tp) && sizeof(Tp) > _INPLACE_BYTES) ||
+    isbitstype(Tp) && (sizeof(Tp) > _INPLACE_BYTES || _one_run(H, D, T)) ||
         return _public(H, (D + 1):(D + T), h)
     S = size(H, 2)
     x = _transpose!(vec(H), D + T, S)
     return reshape(deleteat!(x, 1:(D * S)), S, T)
 end
+
+_one_run(H, D, T) = size(H, 2) == 1 && size(H, 1) == D + T
 
 # Cycle-following in-place transpose of the `m × n` matrix in `x[1:(m * n)]`;
 # the division by `n` is by multiplication.
@@ -975,13 +990,15 @@ end
 
 # A number seeds one lag of one stratum: a length-one history, with a row
 # when the inputs have a row per stratum.
-_seed_history(h, like) = h
+@inline _seed_history(h, like) = _given(h)
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
 # `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
-_seed_history(h::PerStratum, like) = _strata_history(h.x)
-_strata_history(x::AbstractVector) = reshape(x, length(x), 1)
-_strata_history(x::AbstractMatrix) = x
+@inline _seed_history(h::PerStratum, like) = _strata_history(_given(h.x))
+# A copy, as a view of a caller's constant vector would hold constant memory
+# where a differentiated history is expected.
+@inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
+@inline _strata_history(x::AbstractMatrix) = x
 _strata_history(x) = _bad_strata_history(x)
 @noinline function _bad_strata_history(x)
     throw(
@@ -1020,10 +1037,22 @@ Base.@constprop :aggressive @inline function _invoke(
         ), S
     )
     include_history && _check_joinable(state)
-    args = _run_args(r, gain, history, state, add, start)
+    args, stop = _call_args(r, gain, history, state, add, start, stop)
     rec = _record(record)
-    return _routed(rec, r, route, args, stop, include_history, own)
+    base = _earlier_lags(r)
+    out = _routed(
+        rec, base, _reroute(route, base), args, stop, include_history, own
+    )
+    return _with_day_pressure(
+        _wants(Pressure, rec), r, out, args, include_history
+    )
 end
+# A recurrence with no weight on lag 0 runs as it is.
+_earlier_lags(r) = r
+@inline function _call_args(r, gain, history, state, add, start, stop)
+    return _run_args(r, gain, history, state, add, start), stop
+end
+_with_day_pressure(wanted, r, out, args, joined) = out
 # The run to the last time of `at`, kept at the times in `at`. A recurrence
 # reads its earlier outputs, so every time up to the last is computed.
 function _at_run(r, route, gain, at; stop, record, include_history, kwargs...)
@@ -1866,7 +1895,7 @@ _independent(coupling, kernel, modifiers, rec, H) = false
 function _independent(
         ::_PointwiseCoupling, kernel, modifiers::Tuple, rec, H
     )
-    return !(kernel isa _PairwiseKernel) && _all_series(modifiers, rec, H) &&
+    return !_reads_strata(kernel) && _all_series(modifiers, rec, H) &&
         !_reads_across(modifiers)
 end
 

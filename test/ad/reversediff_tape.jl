@@ -30,3 +30,203 @@
         @test (CR._PULLBACK_CALLS[] > n0) == fires
     end
 end
+
+@testitem "ReverseDiff tape: growth of a wrapped array of parameters" tags = [:ad, :reversediff] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: growth
+    using LinearAlgebra: Diagonal
+    using SparseArrays: sparse
+    g, R = [0.1, 0.3, 0.4, 0.2], PerStratum([1.5, 1.2, 0.9])
+    K = [0.8 0.1 0.1; 0.1 0.8 0.1; 0.1 0.1 0.8]
+    couplings = (
+        Diagonal, d -> Diagonal(view(d, 1:3)), d -> transpose(K .* d),
+        d -> [K[i, j] * d[j] for i in 1:3, j in 1:3],
+        d -> sparse([1, 2, 3, 1, 2, 3], [1, 2, 3, 2, 3, 1], vcat(d, d)),
+    )
+    # The gain is a constant, then a parameter as well.
+    rate(C, d, R) = sum(growth(Recurrence(g; coupling = C(d)), R).rate)
+    x = [1.0, 1.2, 0.5]
+    for C in couplings,
+            f in (d -> rate(C, d, R), d -> rate(C, d, PerStratum(2d)))
+
+        ∇ = ForwardDiff.gradient(f, x)
+        @test ReverseDiff.gradient(f, x) ≈ ∇
+        # A compiled tape recorded at another point solves for the root again.
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, [0.8, 0.9, 1.3]))
+        @test ReverseDiff.gradient!(tape, x) ≈ ∇
+    end
+end
+
+@testitem "ReverseDiff tape: a weight on lag 0 is solved for again on each replay" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: growth, growth_gain
+    using LinearAlgebra: Diagonal
+    g, h, H = fill(0.1, 7), ones(7), ones(2, 7)
+    day(w) = Recurrence(g; same_day = w)
+    fs = (
+        θ -> sum(day(θ[2])(θ[1]; history = h, stop = 3)),
+        θ -> sum(day(0.6)(θ[1]; history = h, stop = 3)),
+        θ -> sum(day(θ[2])(2.0; history = h, stop = 3)),
+        θ -> sum(day(θ[2])(θ[1]; history = h, stop = 3, add = 0.5 * θ[1])),
+        θ -> sum(day(θ[2])([θ[1], 1.2, θ[1]]; history = h)),
+        θ -> sum(
+            day(PerStratum([θ[2], 0.1]))(θ[1]; history = H, stop = 3)
+        ),
+        θ -> sum(
+            Recurrence(g; same_day = θ[2], coupling = Diagonal([θ[1], 0.5]))(
+                1.2; history = H, stop = 3
+            )
+        ),
+        θ -> growth(day(θ[2]), θ[1]).rate,
+        θ -> sum(growth(day(θ[2]), PerStratum([θ[1], 1.1])).rate),
+        θ -> growth_gain(day(θ[2]), 0.1 * θ[1]),
+    )
+    # On the first and last points the chains end, on the others they do not.
+    points = ([1.1, 0.2], [2.0, 0.6], [2.2, 0.7], [0.9, 0.3])
+    for f in fs, recorded in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        for x in points
+            out = ReverseDiff.DiffResults.GradientResult(x)
+            ReverseDiff.gradient!(out, tape, x)
+            y, ∇ = f(x), ForwardDiff.gradient(f, x)
+            @test ReverseDiff.DiffResults.value(out) ≈ y nans = true
+            @test ReverseDiff.DiffResults.gradient(out) ≈ ∇ nans = true
+        end
+    end
+end
+
+@testitem "ReverseDiff tape: constants overwritten after the call" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: Depletion, Pairwise, Transform, growth
+    using LinearAlgebra: Diagonal
+    using SparseArrays: SparseMatrixCSC, nonzeros, sparse
+    x = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] ./ 2
+    X, h, K = [x'; 2x'], ones(2, 3), [0.8 0.2; 0.3 0.7]
+    entries(c) = c
+    entries(c::Diagonal) = c.diag
+    entries(c::SparseMatrixCSC) = nonzeros(c)
+    # The loss gives the call a copy of `c` and overwrites it once it returns.
+    function overwritten(call, c)
+        return function (k)
+            own = copy(c)
+            y = call(k, own)
+            fill!(entries(own), 7.0)
+            return sum(abs2, y)
+        end
+    end
+    run(r, R = 1.2; kw...) = r(R; history = h, kw...)
+    losses = (
+        overwritten((k, b) -> Convolution(k)(b), x),
+        overwritten((k, C) -> run(Recurrence(k; coupling = C); stop = 5), K),
+        overwritten(
+            (k, C) -> run(Recurrence(k; coupling = C); stop = 5),
+            Diagonal([0.8, 0.9])
+        ),
+        overwritten(
+            (k, C) -> run(Recurrence(k; coupling = C); stop = 5), sparse(K)
+        ),
+        overwritten(
+            (k, C) -> run(Recurrence(k; coupling = transpose(C)); stop = 5), K
+        ),
+        overwritten((k, R) -> run(Recurrence(k), view(R, 1:2, 2:5)), X),
+        overwritten((k, a) -> run(Recurrence(k); add = a), X),
+        overwritten((k, H) -> Recurrence(k)(1.2; history = H, stop = 5), h),
+        overwritten(
+            (k, G) -> run(
+                Recurrence(PerStratum(G)), PerStratum(k[1:2]); stop = 5
+            ), [0.5 0.3 0.1; 0.2 0.2 0.2]
+        ),
+        overwritten(
+            (k, P) -> run(
+                Recurrence(Pairwise(P)), PerStratum(k[1:2]); stop = 5
+            ),
+            fill(0.2, 2, 2, 3)
+        ),
+        overwritten([50.0, 60.0]) do k, N
+            r = Recurrence(k; modifiers = (Depletion(PerStratum(N)),))
+            return run(r; stop = 5)
+        end,
+        overwritten(x) do k, a
+            r = Recurrence(k; modifiers = (Transform(*, TimeVarying(a)),))
+            return run(r; stop = 6)
+        end,
+        overwritten(K) do k, C
+            return [growth(Recurrence(k; coupling = C), 1.3).rate]
+        end,
+    )
+    k = [0.5, 0.3, 0.2]
+    for f in losses
+        ∇ = ForwardDiff.gradient(f, k)
+        @test ReverseDiff.gradient(f, k) ≈ ∇
+        # The replay is after the first run has overwritten its copy.
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, [0.4, 0.4, 0.1]))
+        @test ReverseDiff.gradient!(tape, k) ≈ ∇
+    end
+end
+
+# An array of tracked numbers that is not a tracked `Array`: a view, a wrapper,
+# or an array built an entry at a time.
+@testitem "ReverseDiff tape: arrays of tracked numbers are recorded whole" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: Depletion, Truncate
+    using LinearAlgebra: Diagonal, I, Symmetric
+    square(θ) = reshape(view(θ, 4:7), 2, 2)
+    # The pool runs out at some of the points and not at others.
+    function loss(θ; g = [0.4, 0.3], K = I, N = 50.0, h = ones(2, 2))
+        pool = Depletion(PerStratum([4.0, 5.0]), Truncate())
+        r = Recurrence(g; coupling = K, modifiers = (pool, Depletion(N)))
+        R = exp.(reshape(view(θ, 8:15), 2, 4))
+        return sum(abs2, r(R; history = h))
+    end
+    forms = (
+        view_kernel = θ -> loss(θ; g = view(θ, 1:2)),
+        built_kernel = θ -> loss(θ; g = [θ[1], 0.3]),
+        view_coupling = θ -> loss(θ; K = square(θ)),
+        transposed = θ -> loss(θ; K = transpose(square(θ))),
+        symmetric = θ -> loss(θ; K = Symmetric(square(θ))),
+        built_diagonal = θ -> loss(θ; K = Diagonal([θ[4], 0.5])),
+        view_diagonal = θ -> loss(θ; K = Diagonal(view(θ, 4:5))),
+        built_population = θ -> loss(θ; N = PerStratum([30 * θ[3] + 5, 50.0])),
+        built_history = θ -> loss(θ; h = [θ[1] 1.0; 2.0 θ[2]]),
+        convolution = θ -> sum(
+            abs2, Convolution([θ[1], 0.2, θ[2]])(view(θ, 3:9))
+        ),
+    )
+    x = [
+        0.4, 0.3, 0.2, 0.7, 0.4, 0.3, 0.6, 0.1, 0.2, 0.0, 0.1, 0.3, 0.1, 0.2,
+        0.1,
+    ]
+    points = (x, 1.5 .* x, 0.5 .* x, 3 .* x)
+    @testset "$name" for (name, f) in pairs(forms)
+        # One node for the call, not some for each step.
+        @test length(ReverseDiff.GradientTape(f, x).tape) < 30
+        # Recorded at each end of the range and replayed at every point.
+        tapes = map((x, last(points))) do θ
+            return ReverseDiff.compile(ReverseDiff.GradientTape(f, θ))
+        end
+        for θ in points
+            ∇ = ForwardDiff.gradient(f, θ)
+            @test ReverseDiff.gradient(f, θ) ≈ ∇
+            @test all(t -> ReverseDiff.gradient!(t, θ) ≈ ∇, tapes)
+        end
+    end
+end
+
+@testitem "ReverseDiff tape: the transpose of a kernel on a constant series" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, FillArrays, ForwardDiff, ReverseDiff
+    W = [cos(k + 2t) for k in 1:2, t in 1:9]
+    series(p) = sum(W[1, :] .* (Convolution(p)'(Fill(1.5, 9))))
+    shared(p) = sum(W .* (Convolution(p)'(Fill(1.5, 2, 9))))
+    own(p) = sum(
+        W .* (Convolution(PerStratum(reshape(p, 2, 3)))'(Fill(1.5, 2, 9)))
+    )
+    p = [0.4, 0.1, 0.3, 0.2, 0.05, 0.15]
+    @testset "$f" for f in (series, shared, own)
+        @test ReverseDiff.gradient(f, p) ≈ ForwardDiff.gradient(f, p)
+        # Recorded at one point and replayed at the other, each way round.
+        for (at, to) in ((p, -20 .* p), (-20 .* p, p))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, at))
+            @test ReverseDiff.gradient!(tape, to) ≈ ForwardDiff.gradient(f, to)
+        end
+    end
+end

@@ -70,6 +70,8 @@ const UNREACHED = Set(
         "Growth rate from a reproduction number",
         "Growth rate from a kernel built an entry at a time",
         "Growth rate of one stratum",
+        "Growth rate of strata with a factor each",
+        "Growth rate of strata with a kernel each and one gain",
         "Growth rate and profile of strata that mix",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",
@@ -77,6 +79,10 @@ const UNREACHED = Set(
             "reproduction number",
         "Growth rate of strata that mix with a kernel over time at a very " *
             "small reproduction number",
+        "Growth rate of each stratum at a very small reproduction number",
+        "Growth rate of each stratum with a kernel over time at a very " *
+            "small reproduction number",
+        GROWTH_FORMS...,
     ]
 )
 
@@ -166,6 +172,7 @@ const COVER = [
     "Recurrence Redistribute of a movement read from recent outputs",
     "Recurrence per-stratum kernel, Diagonal coupling",
     "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
+    "Recurrence time-varying pairwise kernel on a few lags (Lags)",
     "Recurrence pairwise kernel",
     "Recurrence returning its state",
     "Convolution ragged kernel of views into the parameters",

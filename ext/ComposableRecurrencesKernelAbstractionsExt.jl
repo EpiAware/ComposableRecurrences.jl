@@ -5,14 +5,14 @@ using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     Normalised,
     Pairwise, Parallel, PerStratum,
     Recent, Recurrence, Redistribute, State, TimeVarying, Transform,
-    _AllocateImports, _BoundRecent, _Columns, _Contributions, _ConvLags,
+    _AllocateImports, _BoundRecent, _Columns, _Contributions,
     _DrawFrom, _DrawInto, _Flat, _InKernel, _RowAt, _Movement,
     _OldestFirstPairwise,
     _Piecewise, _Ragged, _RouteKernels, _Routes, _SplitRows, _StackRows,
     _TransposedConvolution, Serial, _WindowSums, _WithState, _WithTrace,
     _kernel_args, _Owned, _ArrayStack, _ScalarStack, Survival, _KernelWeights,
     _LocalRoute, _WalkScratch, _Pressure, _ParamSlots, _RowsHistory,
-    NoAdjoint, _Reversed, _Scan
+    NoAdjoint, _Reversed, _Scan, _SameDay
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
 using KernelAbstractions: @index, @kernel
@@ -55,8 +55,7 @@ const _Adapted = Union{
     _Routes, _RouteKernels, _TransposedConvolution, Recent,
     Survival, _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather,
     Increments, Normalised, Batched, _WithState, _WithTrace, _WindowSums,
-    _StackRows, _SplitRows, Lags, _ConvLags, NoAdjoint, _Reversed,
-    _Scan,
+    _StackRows, _SplitRows, Lags, NoAdjoint, _Reversed, _Scan, _SameDay,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(
