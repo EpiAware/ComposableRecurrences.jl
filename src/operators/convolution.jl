@@ -511,14 +511,23 @@ Base.@propagate_inbounds _set_at!(y::AbstractMatrix, v, k, j) = (
 )
 
 # A fixed kernel over arrays in host memory sums where its input is, with no
-# transposed copy.
+# transposed copy. A kernel per stratum has its own weight for each entry, so
+# its loops run along the strata. With few strata and many lags those are too
+# short to pay for the copy they save. One stratum's own kernel is a shared
+# one.
 _in_layout(::Type, kernel, x, history) = false
 function _in_layout(
-        ::Type{Tp},
-        ::Union{AbstractVector, PerStratum{<:AbstractMatrix{<:_IEEEFloat}}},
-        ::_CPUArray, ::Union{Nothing, _CPUArray}
-    ) where {Tp <: _IEEEFloat}
+        ::Type{<:_IEEEFloat}, ::AbstractVector, ::_CPUArray,
+        ::Union{Nothing, _CPUArray}
+    )
     return true
+end
+function _in_layout(
+        ::Type{<:_IEEEFloat}, k::PerStratum{<:AbstractMatrix{<:_IEEEFloat}},
+        ::_CPUArray, ::Union{Nothing, _CPUArray}
+    )
+    S, D = size(k.x)
+    return S == 1 || D <= 2S
 end
 
 # The lag sums `Y` at times `start` to `stop`, with the inputs `z` they read
@@ -577,25 +586,10 @@ function _sum_layout!(ts, Y, c::AbstractVector, z, o)
     )
     return nothing
 end
-# A kernel per stratum has its own weight for each entry, so its loops run
-# along the strata. With few strata those are too short to vectorise, and each
-# stratum is copied out and summed as a series. One stratum's own kernel
-# is a shared one.
 function _sum_layout!(ts, Y, c::PerStratum, z, o)
     size(c.x, 1) == 1 && return _sum_layout!(ts, Y, vec(c.x), z, o)
-    return _sum_strata!(ts, _strata_rows(Y), c.x, _strata_rows(z), o)
+    return _convolve_columns!(ts, _strata_rows(Y), c.x, _strata_rows(z), o)
 end
-function _sum_strata!(ts, Y, C, z, o)
-    _by_columns(C) && return _convolve_columns!(ts, Y, C, z, o)
-    for k in axes(C, 1)
-        y = zeros(eltype(Y), length(ts))
-        c, x = C[k, axes(C, 2)], z[k, 1:(o + last(ts))]
-        _convolve_shifted!(y, c, x, 1, o + first(ts) - 1)
-        view(Y, k, ts) .= y
-    end
-    return nothing
-end
-_by_columns(C) = size(C, 1) >= 8
 
 # In blocks of four lags, with one pass per lag for the first entries that
 # only a block's earlier lags reach. The first `o` entries of `x` come before
@@ -757,19 +751,7 @@ function _sum_layout_back!(ts, x̄, c̄, c::PerStratum, x, Ȳ, o, r)
         return _sum_layout_back!(ts, x̄, k̄, vec(c.x), x, Ȳ, o, r)
     end
     x̄, x, Ȳ = _strata_rows(x̄), _strata_rows(x), _strata_rows(Ȳ)
-    return _sum_strata_back!(ts, x̄, C̄, c.x, x, Ȳ, o, r)
-end
-function _sum_strata_back!(ts, x̄, C̄, C, x, Ȳ, o, r)
-    _by_columns(C) && return _columns_back!(ts, x̄, C̄, C, x, Ȳ, o, r)
-    for k in axes(C, 1)
-        x̄k = x̄ === nothing ? nothing : zeros(eltype(x̄), length(ts))
-        c̄ = C̄ === nothing ? nothing : zeros(eltype(C̄), size(C, 2))
-        c, ȳ = C[k, axes(C, 2)], Ȳ[k, 1:r]
-        _shifted_back!(x̄k, c̄, c, x[k, ts], ȳ, 1, o - first(ts) + 1, r)
-        x̄ === nothing || (view(x̄, k, ts) .+= x̄k)
-        C̄ === nothing || (view(C̄, k, axes(C, 2)) .+= c̄)
-    end
-    return nothing
+    return _columns_back!(ts, x̄, C̄, c.x, x, Ȳ, o, r)
 end
 
 # The cotangent of the lag sums from the output's `ȳ`, adding the gain's
@@ -846,12 +828,13 @@ function _columns_back!(ts, x̄, C̄, C, x, Ȳ, o, r)
     ks = axes(C, 1)
     checkbounds(x, ks, ts)
     checkbounds(Ȳ, ks, 1:r)
-    for j in ts
-        for d in max(o + 1 - j, 0):min(size(C, 2) - 1, o + r - j)
+    D, f, l = size(C, 2), first(ts), last(ts)
+    for t in max(f - o, 1):min(l - o + D - 1, r)
+        for d in max(o + t - l, 0):min(D - 1, o + t - f)
             @inbounds @simd ivdep for k in ks
-                a = Ȳ[k, j - o + d]
-                _add_to!(C̄, a * x[k, j], k, d + 1)
-                _add_to!(x̄, a * C[k, d + 1], k, j)
+                a = Ȳ[k, t]
+                _add_to!(C̄, a * x[k, o + t - d], k, d + 1)
+                _add_to!(x̄, a * C[k, d + 1], k, o + t - d)
             end
         end
     end
@@ -1146,13 +1129,13 @@ end
 
 # == Strata loops on blocks and devices ==
 
-# A fixed kernel gathers one output per index, as a column kernel does on a
-# device: outputs are independent, and neighbouring indices read neighbouring
-# rows.
+# A shared kernel gathers one output per index, as any fixed or column kernel
+# does on a device: outputs are independent, and neighbouring indices read
+# neighbouring rows.
 function _convolve!(ex, Y, c, X, m, start)
     S = size(Y, 2)
     work = _work(_ConvLoop(), Y, length(Y) * _nlags(c))
-    if c isa _FixedKernel || (_gathers(c) && _launches(ex, Y, work))
+    if c isa AbstractVector || (_gathers(c) && _launches(ex, Y, work))
         _each!(_convolve_output!, ex, Y, length(Y), work, Y, c, X, m, start)
     else
         _each!(_convolve_body!, ex, Y, S, work, Y, c, X, m, start)
@@ -1209,6 +1192,14 @@ function _convolve!(
 end
 function _convolve_block!(b, n, Y, c, X, m, start)
     _strata_forward!(_chunk(b, size(Y, 2), n), Y, c, X, m, start)
+    return nothing
+end
+
+function _convolve_body!(k, Y, c::PerStratum, X, m, start)
+    _convolve_shifted!(
+        view(Y, axes(Y, 1), k), view(c.x, k, axes(c.x, 2)),
+        view(X, axes(X, 1), k), 1, m + start - 1
+    )
     return nothing
 end
 
