@@ -576,8 +576,8 @@ function _sum_layout!(ts, Y, c::AbstractVector, z, o)
     return nothing
 end
 # A kernel per stratum has its own weight for each entry, so its loops run
-# along the strata. With few strata and many lags those are too short, and
-# each stratum is copied out and summed as a series. One stratum's own kernel
+# along the strata. With few strata those are too short to vectorise, and each
+# stratum is copied out and summed as a series. One stratum's own kernel
 # is a shared one.
 function _sum_layout!(ts, Y, c::PerStratum, z, o)
     size(c.x, 1) == 1 && return _sum_layout!(ts, Y, vec(c.x), z, o)
@@ -593,7 +593,7 @@ function _sum_strata!(ts, Y, C, z, o)
     end
     return nothing
 end
-_by_columns(C) = size(C, 2) <= 2size(C, 1)
+_by_columns(C) = size(C, 1) >= 8
 
 # In blocks of four lags, with one pass per lag for the first entries that
 # only a block's earlier lags reach. The first `o` entries of `x` come before
@@ -845,24 +845,7 @@ function _columns_back!(ts, x̄, C̄, C, x, Ȳ, o, r)
     checkbounds(x, ks, ts)
     checkbounds(Ȳ, ks, 1:r)
     for j in ts
-        d = max(o + 1 - j, 0)
-        last_lag = min(size(C, 2) - 1, o + r - j)
-        while d + 3 <= last_lag
-            t = j - o + d
-            @inbounds @simd ivdep for k in ks
-                xk = x[k, j]
-                y₀, y₁, y₂, y₃ = Ȳ[k, t], Ȳ[k, t + 1], Ȳ[k, t + 2], Ȳ[k, t + 3]
-                _add_to!(C̄, xk * y₀, k, d + 1)
-                _add_to!(C̄, xk * y₁, k, d + 2)
-                _add_to!(C̄, xk * y₂, k, d + 3)
-                _add_to!(C̄, xk * y₃, k, d + 4)
-                a = C[k, d + 1] * y₀ + C[k, d + 2] * y₁ + C[k, d + 3] * y₂ +
-                    C[k, d + 4] * y₃
-                _add_to!(x̄, a, k, j)
-            end
-            d += 4
-        end
-        for d in d:last_lag
+        for d in max(o + 1 - j, 0):min(size(C, 2) - 1, o + r - j)
             @inbounds @simd ivdep for k in ks
                 a = Ȳ[k, j - o + d]
                 _add_to!(C̄, a * x[k, j], k, d + 1)
