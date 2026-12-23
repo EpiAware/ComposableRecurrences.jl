@@ -490,6 +490,9 @@ function uses_adjoint(m::_Solved, ::Step)
 end
 _mix_adjoint(C) = _primary_adjoint(C) !== :none
 _mix_adjoint(R::_DayRoutes) = all(_mix_adjoint, R.couplings)
+function _device_modifier(m::_Solved)
+    return _device_coupling(m.coupling) && _device_modifiers(m.modifiers)
+end
 function _check_modifier_params(m::_Solved, S)
     foreach(p -> _check_modifier_params(p, S), m.modifiers)
     return nothing
