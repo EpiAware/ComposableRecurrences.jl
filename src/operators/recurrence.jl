@@ -589,28 +589,36 @@ _stratum_weights(g::PerStratum, k) = view(g.x, k, :)
 function _stratum_weights(g::Gather{<:PerStratum}, k)
     return @inbounds view(g.p.x, g.rows[k], :)
 end
+# Weights fixed in time, shared or for each stratum.
+const _FixedWeights = Union{AbstractVector, PerStratum, Gather{<:PerStratum}}
 # A native loop: at these lengths a BLAS call costs more than the arithmetic.
-function _kdot(
-        g::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, H, t, τ, L,
-        a
-    )
-    return _window_dot(_stratum_weights(g, a), H, t, L, a)
+function _kdot(g::_FixedWeights, H, t, τ, L, a)
+    return _window_sum(_stratum_weights(g, a), H, t, L, a)
 end
-# The window from row `t`, its newest lag added last; that lag is read from
-# the buffer, or is `y` when a run carries its last value.
-@inline _window_dot(g, H, t, L, a) = _window_dot(g, H, t, L, a, H)
-@inline function _window_dot(g, H, t, L, a, y)
+# With no modifiers a step does little else, so the sum is compiled into it,
+# and adds the newest lag last: only that addition waits on the step before.
+struct _Inlined{G}
+    g::G
+end
+_inlined(g, ms) = g
+_inlined(g::_FixedWeights, ::Tuple{}) = _Inlined(g)
+@inline function _kdot(g::_Inlined, H, t, τ, L, a)
+    return _window_dot(_stratum_weights(g.g, a), H, t, L, a)
+end
+# The window from row `t`, its newest lag added last.
+@inline function _window_dot(g, H, t, L, a)
     L >= 1 || return zero(promote_type(eltype(g), eltype(H)))
-    # One lag has no older ones: the test costs less than an empty loop.
-    acc = L > 1 ? _span_dot(g, H, t, 1, L - 1, a) :
-        zero(promote_type(eltype(g), eltype(H)))
-    return @inbounds muladd(g[L], _newest(y, t + L - 1, a), acc)
+    older = _older_dot(g, H, t, L, a)
+    return @inbounds muladd(g[L], H[t + L - 1, a], older)
 end
-# A carried run's window; a number type may keep it behind a call (see the
+# One lag has no older ones: the test costs less than an empty loop.
+@inline function _older_dot(g, H, t, L, a)
+    L > 1 && return _span_dot(g, H, t, 1, L - 1, a)
+    return zero(promote_type(eltype(g), eltype(H)))
+end
+# A carried run's; a number type may keep it behind a call (see the
 # dual-number method).
-@inline _carried_dot(w, H, r, L, k, y) = _window_dot(w, H, r, L, k, y)
-@inline _newest(H::AbstractMatrix, r, a) = @inbounds H[r, a]
-@inline _newest(y, r, a) = y
+@inline _carried_older(g, H, t, L, a) = _older_dot(g, H, t, L, a)
 # A window's convolution in one loop over the lags.
 _window_sum(g, H, t, L, a) = _span_dot(g, H, t, 1, L, a)
 # Column `τ`'s weights, lag 0 first, against the window ending at row
@@ -1938,7 +1946,7 @@ function _series_body!(
         D, T
     )
     for (ts, g, _) in _kernel_runs(kernel, τ0, T)
-        if _one_unit(ms, H) && _carries(g, H)
+        if _one_unit(ms, H) && _carries(g, ms, H)
             _carried_run!(
                 g, _run_steps(ts, T), _unit(ms, size(H, 2), first(ks)), H, pr,
                 gain, add, coupling, ms, states, rec, τ0, L, D
@@ -1946,7 +1954,7 @@ function _series_body!(
         else
             _steps_in!(
                 _series_step!, ex, ts, T,
-                ks, H, pr, gain, add, coupling, g, p, q, ms,
+                ks, H, pr, gain, add, coupling, _inlined(g, ms), p, q, ms,
                 states, rec, τ0, L, D
             )
         end
@@ -1956,18 +1964,9 @@ end
 
 # Only a buffer in host memory, as it is read without bounds checks, and a
 # fixed or per-stratum kernel.
-_carries(g, H) = false
-function _carries(
-        ::Union{AbstractVector, PerStratum, Gather{<:PerStratum}}, ::Array
-    )
-    return true
-end
-function _carries(
-        ::Union{AbstractVector, PerStratum, Gather{<:PerStratum}},
-        ::Transpose{<:_IEEEFloat, <:Matrix}
-    )
-    return true
-end
+_carries(g, ms, H) = false
+_carries(::_FixedWeights, ms, ::Array) = true
+_carries(::_FixedWeights, ms, ::Transpose{<:_IEEEFloat, <:Matrix}) = true
 # Whether the buffer `H` holds one unit: one stratum, or on hardware floats
 # one group of a blockwise modifier. Other numbers, such as dual numbers,
 # step a group through the series step.
@@ -2022,14 +2021,18 @@ end
     @inbounds _scatter_row!(H, row, y, u.G, u.g)
     return nothing
 end
-# Unit `u`'s values at step `t` from its carried last values `y`.
+# Unit `u`'s values at step `t` from its carried last values `y`. The gain
+# and coefficient scale the newest weight, so a step waits on one
+# multiply-add of `y`.
 @inline function _carried_value(
         w, k::Integer, H, pr, gain, add, coupling, y, t, τ, L, D
     )
-    pk = _carried_dot(w, H, t + D - L, L, k, y)
-    xk = _coef(coupling, k) * pk
-    _record_pressure!(pr, pk, xk, t, k)
-    return @inbounds _core(coupling, gain, add, k, τ, pk, xk)
+    older = _carried_older(w, H, t + D - L, L, k)
+    newest = L >= 1 ? @inbounds(w[L]) : zero(eltype(w))
+    pk = muladd(newest, y, older)
+    _record_pressure!(pr, pk, _coef(coupling, k) * pk, t, k)
+    γ = @inbounds _at(gain, k, τ) * _coef(coupling, k)
+    return muladd(γ * newest, y, muladd(γ, older, @inbounds(_at(add, k, τ))))
 end
 @inline function _carried_value(
         w::Tuple, u::_Group{n}, H, pr, gain, add, coupling, y::Tuple, t, τ, L,

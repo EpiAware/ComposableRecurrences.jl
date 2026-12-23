@@ -263,8 +263,8 @@ end
 # then read through gathers and shuffles in place of consecutive loads. With
 # a hazard draw after the sum, a forward-mode gradient at 200 steps and 20
 # lags took about half as long again with the sum inlined.
-@noinline function _carried_dot(w, H::AbstractMatrix{<:Dual}, r, L, k, y)
-    return _window_dot(w, H, r, L, k, y)
+@noinline function _carried_older(w, H::AbstractMatrix{<:Dual}, t, L, k)
+    return _older_dot(w, H, t, L, k)
 end
 
 # Dual numbers branch on their value, as plain floats do. `e^{-x}` and

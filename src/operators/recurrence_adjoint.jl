@@ -355,7 +355,7 @@ function _series_back!(
     )
     for (ts, g, j) in Iterators.reverse(_kernel_runs(kernel, τ0, T))
         kb = _run_buffer(kbuf, kernel, j)
-        if _one_unit(ms, H) && _carries(g, H)
+        if _one_unit(ms, H) && _carries(g, ms, H)
             _carried_back!(
                 g, _run_steps(ts, T), _unit(ms, size(H, 2), first(ks)), acc, kb,
                 s̄s, rec, pr, gain, coupling, ms, H, H̄, τ0, L, D
@@ -473,7 +473,8 @@ end
     p̄ = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
     L >= 1 || return zero(carry)
     _older_back!(b, w, p̄, H, H̄, t + D - L - 1, L, k)
-    return oftype(carry, p̄ * @inbounds(w[L]))
+    β = @inbounds _at(gain, k, τ) * _coef(coupling, k) * w[L]
+    return oftype(carry, β * v̄k)
 end
 @inline function _carried_value_back!(
         w::Tuple, b::Tuple, u::_Group{

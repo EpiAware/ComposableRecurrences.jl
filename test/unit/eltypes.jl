@@ -214,8 +214,7 @@ end
     g = [exp(-0.3i) for i in 1:20]
     older = foldl((acc, i) -> acc + g[i] * H[4 + i, 2], 1:19; init = zero(D))
     @test _window_dot(g, H, 5, 20, 2) === muladd(g[20], H[24, 2], older)
-    @test CR._kdot(g, H, 5, 5, 20, 2) === _window_dot(g, H, 5, 20, 2)
-    # A run of one stratum passes its last value in place of the newest row.
-    y = dual(9, 1)
-    @test CR._carried_dot(g, H, 5, 20, 2, y) === muladd(g[20], y, older)
+    @test CR._kdot(CR._inlined(g, ()), H, 5, 5, 20, 2) ===
+        _window_dot(g, H, 5, 20, 2)
+    @test CR._carried_older(g, H, 5, 20, 2) === older
 end

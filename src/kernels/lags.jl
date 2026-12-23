@@ -237,12 +237,8 @@ _fold_one(C, g::Lags, R, J) = _reads_strata(g) ? (R, J) : (g, C)
 
 # == The forward step ==
 
-# Weights read through a buffer per stratum in the reverse pass: shared or
-# per-stratum, fixed in time. Their runs chain.
-const _FixedLagWeights = Union{
-    AbstractVector, PerStratum, Gather{<:PerStratum},
-}
-const _FixedLags = _LagsOf{_FixedLagWeights}
+# These are read through a buffer per stratum in the reverse pass.
+const _FixedLags = _LagsOf{_FixedWeights}
 
 # Stratum `a`'s weight on the `j`th lag, `l`, from stratum `b`, at time `τ`.
 # A time-varying weight reads column `τ`, or with `Primary()` the column
@@ -292,6 +288,72 @@ end
         end
     end
     return acc
+end
+
+# One series with no modifiers runs its steps in one loop: a step that reads
+# only distant lags does not wait on the one before, so the loop pipelines.
+_carries(::_FixedLags, ::Tuple{}, ::Array) = true
+function _carried_run!(
+        g::_FixedLags, steps, k::Integer, H, pr, gain, add, coupling, ::Tuple{},
+        states, rec, τ0, L, D
+    )
+    # One or two lags, as seasonal models read, keep their lags and weights
+    # in registers, and lag 1, when read, its value.
+    n = length(g.lags)
+    n == 0 && return _lags_run!((), steps, k, H, pr, gain, add, coupling, τ0, D)
+    n == 1 && return _lags_run!(
+        _lag_terms(g, k, Val(1)), steps, k, H, pr, gain, add, coupling, τ0, D
+    )
+    n == 2 && return _lags_run!(
+        _lag_terms(g, k, Val(2)), steps, k, H, pr, gain, add, coupling, τ0, D
+    )
+    for t in steps
+        τ = τ0 + t - 1
+        pk = _kdot(g, H, t + D - L, τ, L, k)
+        _lags_store!(H, pr, gain, add, coupling, pk, t, τ, D, k)
+    end
+    return nothing
+end
+# Stratum `k`'s `(lag, weight)` pairs, for a kernel of `n` lags.
+@inline function _lag_terms(g::Lags, k, ::Val{n}) where {n}
+    return ntuple(j -> @inbounds((g.lags[j], _lag_weight(g, k, j))), Val(n))
+end
+function _lags_run!(terms, steps, k, H, pr, gain, add, coupling, τ0, D)
+    !isempty(terms) && first(first(terms)) == 1 && return _lag1_run!(
+        terms, steps, k, H, pr, gain, add, coupling, τ0, D
+    )
+    for t in steps
+        pk = _terms_dot(terms, H, D + t, k)
+        _lags_store!(H, pr, gain, add, coupling, pk, t, τ0 + t - 1, D, k)
+    end
+    return nothing
+end
+# With lag 1 first, the last value is carried in a register rather than read
+# back from the buffer just after its write, so a step waits on the arithmetic
+# alone. The sum is the one `_terms_dot` takes, so the two agree exactly.
+function _lag1_run!(terms, steps, k, H, pr, gain, add, coupling, τ0, D)
+    row = D + first(steps) - 1
+    y = row >= 1 ? @inbounds(H[row, k]) : zero(eltype(H))
+    w1, rest = last(first(terms)), Base.tail(terms)
+    for t in steps
+        pk = _terms_dot(rest, H, D + t, k, muladd(w1, y, zero(eltype(H))))
+        y = _lags_store!(H, pr, gain, add, coupling, pk, t, τ0 + t - 1, D, k)
+    end
+    return nothing
+end
+# The sum over the lags of row `row`'s window, in the order `_kdot` adds.
+@inline function _terms_dot(terms, H, row, k, acc = zero(eltype(H)))
+    for (l, w) in terms
+        acc = muladd(w, @inbounds(H[row - l, k]), acc)
+    end
+    return acc
+end
+@inline function _lags_store!(H, pr, gain, add, coupling, pk, t, τ, D, k)
+    xk = _coef(coupling, k) * pk
+    _record_pressure!(pr, pk, xk, t, k)
+    v = _core(coupling, gain, add, k, τ, pk, xk)
+    @inbounds H[D + t, k] = v
+    return v
 end
 
 # == The reverse step ==
@@ -409,6 +471,19 @@ function _pairwise_sender_back!(
         b, kbuf, ḡ, g::_LagsOf{_LagPairwise}, p̄, H, H̄, t, τ, L
     )
     return _lags_sender_back!(b, kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
+end
+# The run's steps back, as the general step's for one series.
+function _carried_back!(
+        g::_FixedLags, steps, k::Integer, acc, kb, s̄s, rec, pr, gain, coupling,
+        ::Tuple{}, H, H̄, τ0, L, D
+    )
+    for t in reverse(steps)
+        τ = τ0 + t - 1
+        v̄k = @inbounds H̄[D + t, k]
+        p̄k = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
+        _kernel_back_at!(kb, acc.ḡ, g, p̄k, H, H̄, t + D - L, τ, L, k)
+    end
+    return nothing
 end
 _add_lag!(::Nothing, v, k, j) = nothing
 Base.@propagate_inbounds _add_lag!(kbuf, v, k, j) = (kbuf[k, j] += v; nothing)
