@@ -759,6 +759,10 @@ end
         edge = T[-eps(T), 0, 1 + 2 * eps(T)]
         @test kw(CR.Survival(edge))[:, 1] ≈ T[1, 1, 0] atol = 8 * eps(T)
     end
+    # A recurrence is `NaN` from the first weight it reads after the hazard.
+    k = TimeVarying(CR.Survival([0.1, 1.4, 0.2]), CR.Primary())
+    y = Recurrence(k)(; add = ones(4))
+    @test y[1:2] ≈ [1.0, 1.9] && all(isnan, y[3:4])
 end
 
 @testitem "Computed kernels: lag maps over a kernel's weights" tags = [:threads] setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
