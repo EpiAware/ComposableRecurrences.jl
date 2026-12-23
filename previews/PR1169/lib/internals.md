@@ -59,7 +59,6 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._colrange`](#ComposableRecurrences._colrange)
 - [`ComposableRecurrences._column_eltype`](#ComposableRecurrences._column_eltype)
 - [`ComposableRecurrences._column_mirror`](#ComposableRecurrences._column_mirror)
-- [`ComposableRecurrences._column_peak`](#ComposableRecurrences._column_peak)
 - [`ComposableRecurrences._colview`](#ComposableRecurrences._colview)
 - [`ComposableRecurrences._continuous_masses`](#ComposableRecurrences._continuous_masses)
 - [`ComposableRecurrences._convolve_masses`](#ComposableRecurrences._convolve_masses)
@@ -114,13 +113,13 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._fold_routes`](#ComposableRecurrences._fold_routes)
 - [`ComposableRecurrences._fold_values!`](#ComposableRecurrences._fold_values!)
 - [`ComposableRecurrences._gather_outputs!`](#ComposableRecurrences._gather_outputs!)
-- [`ComposableRecurrences._gathered_peaks`](#ComposableRecurrences._gathered_peaks)
 - [`ComposableRecurrences._growth`](#ComposableRecurrences._growth)
 - [`ComposableRecurrences._growth_core`](#ComposableRecurrences._growth_core)
 - [`ComposableRecurrences._growth_float`](#ComposableRecurrences._growth_float)
 - [`ComposableRecurrences._growth_gain`](#ComposableRecurrences._growth_gain)
 - [`ComposableRecurrences._growth_history`](#ComposableRecurrences._growth_history)
 - [`ComposableRecurrences._growth_root`](#ComposableRecurrences._growth_root)
+- [`ComposableRecurrences._growth_separate`](#ComposableRecurrences._growth_separate)
 - [`ComposableRecurrences._growth_solve`](#ComposableRecurrences._growth_solve)
 - [`ComposableRecurrences._growth_start`](#ComposableRecurrences._growth_start)
 - [`ComposableRecurrences._growth_step`](#ComposableRecurrences._growth_step)
@@ -147,12 +146,10 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._kernel_rows`](#ComposableRecurrences._kernel_rows)
 - [`ComposableRecurrences._kernel_strata`](#ComposableRecurrences._kernel_strata)
 - [`ComposableRecurrences._lag_axis`](#ComposableRecurrences._lag_axis)
-- [`ComposableRecurrences._lag_impulse`](#ComposableRecurrences._lag_impulse)
 - [`ComposableRecurrences._lag_map!`](#ComposableRecurrences._lag_map!)
 - [`ComposableRecurrences._lag_map_back!`](#ComposableRecurrences._lag_map_back!)
 - [`ComposableRecurrences._lag_mapped`](#ComposableRecurrences._lag_mapped)
 - [`ComposableRecurrences._lag_mapped_type`](#ComposableRecurrences._lag_mapped_type)
-- [`ComposableRecurrences._lag_peaks`](#ComposableRecurrences._lag_peaks)
 - [`ComposableRecurrences._lag_sums`](#ComposableRecurrences._lag_sums)
 - [`ComposableRecurrences._lagged`](#ComposableRecurrences._lagged)
 - [`ComposableRecurrences._lagged_at`](#ComposableRecurrences._lagged_at)
@@ -186,9 +183,7 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._padded`](#ComposableRecurrences._padded)
 - [`ComposableRecurrences._pairwise_piecewise`](#ComposableRecurrences._pairwise_piecewise)
 - [`ComposableRecurrences._partials_column`](#ComposableRecurrences._partials_column)
-- [`ComposableRecurrences._peak_times`](#ComposableRecurrences._peak_times)
 - [`ComposableRecurrences._peak_value`](#ComposableRecurrences._peak_value)
-- [`ComposableRecurrences._peaks_readable`](#ComposableRecurrences._peaks_readable)
 - [`ComposableRecurrences._pieces_type`](#ComposableRecurrences._pieces_type)
 - [`ComposableRecurrences._piecewise`](#ComposableRecurrences._piecewise)
 - [`ComposableRecurrences._power_settled`](#ComposableRecurrences._power_settled)
@@ -224,6 +219,7 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._scratch`](#ComposableRecurrences._scratch)
 - [`ComposableRecurrences._segment`](#ComposableRecurrences._segment)
 - [`ComposableRecurrences._segment_of`](#ComposableRecurrences._segment_of)
+- [`ComposableRecurrences._separate`](#ComposableRecurrences._separate)
 - [`ComposableRecurrences._set_weight!`](#ComposableRecurrences._set_weight!)
 - [`ComposableRecurrences._settled`](#ComposableRecurrences._settled)
 - [`ComposableRecurrences._skip`](#ComposableRecurrences._skip)
@@ -236,7 +232,6 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._stack_values`](#ComposableRecurrences._stack_values)
 - [`ComposableRecurrences._start_time`](#ComposableRecurrences._start_time)
 - [`ComposableRecurrences._start_times`](#ComposableRecurrences._start_times)
-- [`ComposableRecurrences._step_scale`](#ComposableRecurrences._step_scale)
 - [`ComposableRecurrences._strata_axis`](#ComposableRecurrences._strata_axis)
 - [`ComposableRecurrences._strata_ragged`](#ComposableRecurrences._strata_ragged)
 - [`ComposableRecurrences._stratified`](#ComposableRecurrences._stratified)
@@ -299,7 +294,6 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._walks_strata`](#ComposableRecurrences._walks_strata)
 - [`ComposableRecurrences._walks_strata_type`](#ComposableRecurrences._walks_strata_type)
 - [`ComposableRecurrences._weights_array`](#ComposableRecurrences._weights_array)
-- [`ComposableRecurrences._weights_at`](#ComposableRecurrences._weights_at)
 - [`ComposableRecurrences._weights_back!`](#ComposableRecurrences._weights_back!)
 - [`ComposableRecurrences._weights_cotangent`](#ComposableRecurrences._weights_cotangent)
 - [`ComposableRecurrences._weights_strata`](#ComposableRecurrences._weights_strata)
@@ -851,15 +845,6 @@ _column_mirror(
 
 Return column `τ` of the mirror `m` of a column-form kernel's storage, or `nothing` without one.
 
-ComposableRecurrences._column_peak
-
-```julia
-_column_peak(A::AbstractMatrix, c, l, j) -> Any
-
-```
-
-Return the largest weight on lag `l` in column `c` of the weights of a kernel over time, of stratum `j` when given, with no derivative.
-
 ComposableRecurrences._colview
 
 ```julia
@@ -1219,27 +1204,11 @@ Call `f(t, j)` for each time `t` in `1:n` and its segment `j` of change points `
 ComposableRecurrences._eigen_jacobian
 
 ```julia
-_eigen_jacobian(
-    lin,
-    gain,
-    at,
-    ρ,
-    L,
-    S
-) -> Tuple{Any, Any, Any}
-_eigen_jacobian(
-    lin,
-    gain,
-    at,
-    ρ,
-    L,
-    S,
-    v
-) -> Tuple{Any, Any, Any}
+_eigen_jacobian(lin, gain, at, ρ, v, M, s, L) -> Any
 
 ```
 
-Return `ρ`, the profile at `ρ` unless given, and the inverse Jacobian of `F` there.
+Return the inverse Jacobian of `F` at the rate `ρ` and profile `v`, from `M(ρ)` and the log scale `s` of its sums.
 
 ComposableRecurrences._eigen_step
 
@@ -1455,15 +1424,6 @@ _gather_outputs!(_::Nothing, H̄, D)
 
 Add the cotangents of the buffer rows after the history to the outputs' cotangent `ȳ`.
 
-ComposableRecurrences._gathered_peaks
-
-```julia
-_gathered_peaks(_::AbstractMatrix, A, idx, j) -> Any
-
-```
-
-Return the largest weight at each lag of the entries `idx` of the weights over time `A`, of stratum `j` when given, with no derivative.
-
 ComposableRecurrences._growth
 
 ```julia
@@ -1536,6 +1496,19 @@ _growth_root(
 ```
 
 Return the root rate with no derivative, and for strata that mix also its profile and the inverse Jacobian there.
+
+ComposableRecurrences._growth_separate
+
+```julia
+_growth_separate(
+    lin,
+    gain,
+    at
+) -> NamedTuple{(:rate, :profile), <:Tuple{Any, Bool}}
+
+```
+
+Return `(; rate, profile)` for strata that do not mix, each solved as a series.
 
 ComposableRecurrences._growth_solve
 
@@ -1798,15 +1771,6 @@ _lag_axis(W::AbstractArray{<:Any, 3}) -> Any
 
 Return the lag axis of a block of weights `W`.
 
-ComposableRecurrences._lag_impulse
-
-```julia
-_lag_impulse(T, _::Nothing, c, L) -> Any
-
-```
-
-Return a history over `L` steps that is one at step `c` and zero elsewhere, for one series (`n = nothing`) or for each of `n` strata.
-
 ComposableRecurrences._lag_map!
 
 ```julia
@@ -1853,15 +1817,6 @@ _lag_mapped_type(_::Type) -> Bool
 ```
 
 Return whether a coefficient of type `T` holds a lag map, from the type.
-
-ComposableRecurrences._lag_peaks
-
-```julia
-_lag_peaks(kernel, at, j) -> Any
-
-```
-
-Return the largest weight at each lag of a kernel, from values with no derivative, or `nothing` for a kernel read any other way. `at` picks the time of a time-varying kernel and `j` the stratum, or all strata when `nothing`.
 
 ComposableRecurrences._lag_sums
 
@@ -1937,11 +1892,13 @@ Write the outputs `y` into the buffer rows after the history.
 ComposableRecurrences._log_scale
 
 ```julia
-_log_scale(lin, ρ::Number, s, at, n) -> Any
+_log_scale(lin, ρ, at, n) -> Any
 
 ```
 
-Return the logarithm of the largest term of `Σ k_l exp(-ρ l)` from the weights of the kernel of `lin` with no derivative, or `s` where no weight is positive. A vector `ρ` gives the logarithm for each stratum.
+Return the logarithm of the sum `Σ k_l exp(-ρ l)` that the step at `at` gives, the largest over strata for one rate and one for each stratum for a vector of them, with no derivative. It is zero where no weight is positive.
+
+The search halves the range of `-ρ l` until its ends, one where the sum is positive and one where it underflows to zero, are closer than the range of the float. A term cut off by `_capped_exp` then had a weight of zero, and the step alone tells the scale of every kernel form.
 
 ComposableRecurrences._log_step
 
@@ -2185,15 +2142,6 @@ _partials_column(_::Nothing, j)
 
 Return column `j` of the kept partials `D`, or `nothing` when none are kept.
 
-ComposableRecurrences._peak_times
-
-```julia
-_peak_times(A::AbstractArray) -> Any
-
-```
-
-Return the number of times the weights of a kernel over time cover.
-
 ComposableRecurrences._peak_value
 
 ```julia
@@ -2202,15 +2150,6 @@ _peak_value(x) -> Any
 ```
 
 Return the value of `x` with no derivative, for a number that a tape backend tracks as well.
-
-ComposableRecurrences._peaks_readable
-
-```julia
-_peaks_readable(x) -> Bool
-
-```
-
-Return whether the weights of a kernel over time are real numbers whose peaks `_column_peak` reads.
 
 ComposableRecurrences._pieces_type
 
@@ -2350,11 +2289,11 @@ Return the float type of a number or array of numbers, from its value with no de
 ComposableRecurrences._primal_matrix
 
 ```julia
-_primal_matrix(lin, gain, at, ρ, L, S) -> Any
+_primal_matrix(lin, gain, at, ρ, L, S) -> Tuple{Any, Any}
 
 ```
 
-Return `M(ρ)` with no derivative.
+Return `M(ρ)` with no derivative, and the log scale of its sums.
 
 ComposableRecurrences._rate_step
 
@@ -2377,7 +2316,7 @@ Record survival `s` and hazard `η` at lag index `i` in walk scratch `sc`, unles
 ComposableRecurrences._reversed_stop
 
 ```julia
-_reversed_stop(stop::Integer, gain, add) -> Int64
+_reversed_stop(stop::Integer, gain, add) -> Any
 
 ```
 
@@ -2433,7 +2372,6 @@ ComposableRecurrences._routes_back!
 ```julia
 _routes_back!(
     _::Tuple{},
-    pbufs,
     ḡs,
     C̄s,
     Cs,
@@ -2570,13 +2508,17 @@ Return `Σ_r λ_r g_r` for scaled identity couplings `Cs` and vector kernels `gs
 ComposableRecurrences._scratch
 
 ```julia
-_scratch(x, ::Type, L) -> ComposableRecurrences._LagScratch
+_scratch(
+    x,
+    ::Type,
+    L
+) -> ComposableRecurrences._SurvivalScratch
 _scratch(
     x,
     ::Type,
     L,
     B
-) -> ComposableRecurrences._LagScratch
+) -> ComposableRecurrences._SurvivalScratch
 
 ```
 
@@ -2599,6 +2541,19 @@ _segment_of(s, t) -> Any
 ```
 
 Return the index of the last start in `s` at or before `t`, or 1 when none is.
+
+ComposableRecurrences._separate
+
+```julia
+_separate(
+    _::PerStratum{<:Matrix},
+    _::LinearAlgebra.UniformScaling,
+    gain
+) -> Bool
+
+```
+
+Return whether a call is for strata on host arrays that do not mix, with one set of weights or one for each stratum, which `growth` solves one by one.
 
 ComposableRecurrences._set_weight!
 
@@ -2711,15 +2666,6 @@ _start_times(ps) -> Any
 
 Return the start times of the change points `ps`.
 
-ComposableRecurrences._step_scale
-
-```julia
-_step_scale(lin, ρ, s, at, j, n) -> Any
-
-```
-
-Return the logarithm of the largest term of `Σ k_l exp(-ρ l)`, or `s` where no weight is positive, with the weight at each lag `l` read by applying the step at `at` to a history of ones at that lag alone, with no derivative. The weight of a stratum `j` is its row's sum over the strata it reads, and of all strata the largest of these.
-
 ComposableRecurrences._strata_axis
 
 ```julia
@@ -2766,7 +2712,7 @@ Return whether `rate` has one value per stratum, as a `Val`.
 ComposableRecurrences._stratified_type
 
 ```julia
-_stratified_type(_::Type) -> Union{Missing, Bool}
+_stratified_type(_::Type) -> Any
 
 ```
 
@@ -3376,15 +3322,6 @@ _weights_array(_::Val{false}, _::Type{Tp}, ns, L, n) -> Any
 
 Return a zero array of weights on `L` lags of `n` cohorts, with `ns` strata first when the first argument is `Val(true)`.
 
-ComposableRecurrences._weights_at
-
-```julia
-_weights_at(A::AbstractMatrix, c) -> Any
-
-```
-
-Return the weights of a kernel over time at time `c`, as a kernel.
-
 ComposableRecurrences._weights_back!
 
 ```julia
@@ -3443,7 +3380,7 @@ ComposableRecurrences._window_sums
 _window_sums(
     op::ComposableRecurrences._WindowSums,
     ,
-    x::AbstractVector
+    x::AbstractVecOrMat
 ) -> Any
 
 ```
@@ -3454,11 +3391,11 @@ ComposableRecurrences._window_sums_back!
 
 ```julia
 _window_sums_back!(
-    x̄::AbstractVector,
+    x̄::AbstractVecOrMat,
     op::ComposableRecurrences._WindowSums,
     ,
     ȳ
-) -> AbstractVector
+) -> AbstractVecOrMat
 
 ```
 
@@ -3748,6 +3685,8 @@ The output has the layout of `x` and length `stop - start + 1`. A `Primary()` ke
 
 It takes the direct method whatever the method of `c`.
 
+With FillArrays loaded, a constant series (`Fill`, `Ones`) of a fixed kernel takes the cumulative sum of the kernel at the lags it still covers, in a time that follows the kernel and the series once and not their product; the constant series follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
+
 **Examples**
 
 ```julia
@@ -3780,7 +3719,7 @@ $$\bar u = \Big(\frac{\partial o}{\partial u}\Big)^{\top} \bar o, \qquad
 
 directly, where $\bar o$ is the gradient of a scalar loss with respect to $o$.
 
-By default it is `true` for a modifier written as a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) whose float fields are all parameters, and when `pullback!` has a method for the type of `piece` and `role` whose other arguments are untyped, so writing the method is enough. A whole-step modifier with a `forward!` for [`ComposableRecurrences.Init`](/lib/public#ComposableRecurrences.Init) needs a `pullback!` for it too. The lookup is read from the types, so the route costs nothing per call. A method with a typed `grads` or typed arguments is not found; declare `uses_adjoint(::T, role) = true` for such a type, which [`ComposableRecurrences.PieceInterface`](/lib/public#ComposableRecurrences.PieceInterface) checks. A method of `uses_adjoint` also overrides the default, for example when the adjoint covers only some values of a type. If it is `true` but no `pullback!` method fits the arguments, the reverse pass throws a `MethodError`. An operator uses its adjoint in [`ComposableRecurrences.Run`](/lib/internals#ComposableRecurrences.Run) when it has one. A [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) does when every float it holds is a `Float16`, `Float32` or `Float64` and each component is a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) or has a `pullback!`.
+By default it is `true` for a modifier written as a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) whose float fields are all parameters, and when `pullback!` has a method for the type of `piece` and `role` whose other arguments are untyped, so writing the method is enough. A modifier that steps every stratum at once, with a `forward!` for [`ComposableRecurrences.Init`](/lib/public#ComposableRecurrences.Init) needs a `pullback!` for it too. The lookup is read from the types, so the route costs nothing per call. A method with a typed `grads` or typed arguments is not found; declare `uses_adjoint(::T, role) = true` for such a type, which [`ComposableRecurrences.PieceInterface`](/lib/public#ComposableRecurrences.PieceInterface) checks. A method of `uses_adjoint` also overrides the default, for example when the adjoint covers only some values of a type. If it is `true` but no `pullback!` method fits the arguments, the reverse pass throws a `MethodError`. An operator uses its adjoint in [`ComposableRecurrences.Run`](/lib/internals#ComposableRecurrences.Run) when it has one. A [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) does when every float it holds is a `Float16`, `Float32` or `Float64` and each component is a pure [`ComposableRecurrences.step`](/lib/public#ComposableRecurrences.step) or has a `pullback!`.
 
 **Arguments**
 - `piece`: the operator, coupling, modifier or depletion form.

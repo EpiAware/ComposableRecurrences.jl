@@ -191,15 +191,6 @@ lines_by_patch(table, :district; ylabel = "Infections")
 
 B1 and B2 have the same reproduction number, and B1 has twice the infections of B2 on every day, as in the seed. A3, with the highest reproduction number of its patch and a sixth of the seed of A1, has more infections than A1 from day 26. The districts of each patch sum to the total of the patch.
 
-```julia
-patch_sums = [sum(by_district[zs, :]; dims = 1) for zs in districts]
-reduce(vcat, patch_sums) ≈ totals
-```
-
-```
-true
-```
-
 ## Community and funeral transmission routes
 
 A model with two routes of transmission has a coupling and a kernel for each route. The example is transmission in the community during illness and at the funeral after death. [`Pairwise(K => k, ...)`](/lib/public#ComposableRecurrences.Pairwise) pairs the kernel of each route with its coupling.

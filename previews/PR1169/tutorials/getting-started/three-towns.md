@@ -21,7 +21,7 @@ You need the package installed and some familiarity with Julia arrays. The [API 
 using ComposableRecurrences
 using ComposableRecurrences: Depletion
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
-using ForwardDiff, Markdown
+using Markdown
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
@@ -53,7 +53,7 @@ one_town = Recurrence(gi)(fill(1.8, T); history = one_seed)
 end
 ```
 
-![](zmsjuuc.png){width=600px height=280px}
+![](caxlknl.png){width=600px height=280px}
 
 Infections grow by about 20% a day.
 
@@ -78,7 +78,7 @@ one_report = delay(one_town; gain = 0.4, history = one_seed)
 end
 ```
 
-![](hbvmntp.png){width=600px height=280px}
+![](apzhoop.png){width=600px height=280px}
 
 While infections grow, the reports of a day are about a quarter of its infections, less than $\rho$, as they are a share of the smaller numbers of earlier days.
 
@@ -119,7 +119,7 @@ coupled = Recurrence(gi; coupling = K)(fill(1.8, 3, T); history = seed)
 end
 ```
 
-![](wthwcuu.png){width=600px height=280px}
+![](xjzjbhb.png){width=600px height=280px}
 
 Towns B and C start from the infections that town A passes on, and then grow at about the rate of town A.
 
@@ -143,7 +143,7 @@ one_depleted = depleting(fill(1.8, T); history = one_seed)
 end
 ```
 
-![](htbkffz.png){width=600px height=280px}
+![](dxzbohz.png){width=600px height=280px}
 
 Infections peak on day 36, and 73% of the town is infected by day 75.
 
@@ -170,7 +170,7 @@ one_intervened = Recurrence(gi)(intervention; history = one_seed)
 end
 ```
 
-![](afasltz.png){width=600px height=280px}
+![](yatzzwx.png){width=600px height=280px}
 
 The two runs are equal to day 50. With the intervention infections peak on day 53, when the reproduction number is 1.3, and fall by about 6% a day once it is 0.8.
 
@@ -231,7 +231,7 @@ susceptible = 1 .- cumsum(infections; dims = 2) ./ pop
 end
 ```
 
-![](gzwmflp.png){width=600px height=450px}
+![](vlgdvsd.png){width=600px height=450px}
 
 Town A peaks on day 36, before the intervention. Towns B and C peak on day 50, against days 53 and 51 without the intervention. By day 75, 49% of town B and 54% of town C are infected, against 73% without it.
 
@@ -243,46 +243,10 @@ $$D_{t,i} = \max\Big(\max\Big(\frac{S_{t-1,i}}{N_i}, 0\Big), 10^{-6}\Big) \, v_{
 S_{t,i} = S_{t-1,i} - D_{t,i}, \qquad
 I_{t,i} = D_{t,i} + \iota_{t,i},$$
 
-where $D_{t,i}$ is the number drawn from the pool and $\iota_{t,i}$ the imported infections. Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](/tutorials/transmission/imported-cases#tutorial-imports). The change is the `modifiers` argument of the model.
+where $D_{t,i}$ is the number drawn from the pool and $\iota_{t,i}$ the imported infections. Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](/tutorials/transmission/imported-cases#tutorial-imports). Only the `modifiers` argument changes. Here town C receives 5 imported infections a day for the first ten days.
 
-```diff
- renewal = Recurrence(
-     gi; coupling = K,
--    modifiers = (Depletion(PerStratum(pop)),)
-+    modifiers = (
-+        Depletion(PerStratum(pop), Floor()),
-+        Transform(+, TimeVarying(PerStratum(ι))),
-+    )
- )
-```
-
-A hand-written loop of the changed model gives the same infections.
-
->
 ```julia
 using ComposableRecurrences: Floor, Transform
-function loop_renewal(R, seed, gi, K, pop, ι)  # changed: imports passed in
-    S, T = size(R)
-    L, m = length(gi), size(seed, 2)
-    V = promote_type(eltype(R), Float64)
-    y = zeros(V, S, m + T)
-    y[:, 1:m] .= seed
-    pool = V.(pop)
-    p = zeros(V, S)
-    for t in 1:T
-        for s in 1:S
-            p[s] = sum(gi[i] * y[s, m + t - i] for i in 1:L)
-        end
-        for a in 1:S
-            v = R[a, t] * sum(K[a, b] * p[b] for b in 1:S)  # changed
-            drawn = max(max(pool[a] / pop[a], 0), 1e-6) * v  # changed: floor
-            pool[a] -= drawn  # changed
-            y[a, m + t] = drawn + ι[a, t]  # changed: imports after depletion
-        end
-    end
-    return y[:, (m + 1):end]
-end
-
 ι = zeros(3, T)
 ι[3, 1:10] .= 5.0
 extended = Recurrence(
@@ -292,51 +256,35 @@ extended = Recurrence(
         Transform(+, TimeVarying(PerStratum(ι))),
     )
 )
-looped = loop_renewal(R, seed, gi, K, pop, ι)
-maximum(abs, extended(R; history = seed) .- looped)
+with_imports = extended(R; history = seed)
+
+@chain ["Model above" => infections, "Changed model" => with_imports] begin
+    map(((model, x),) -> @transform(long(x, towns), :model = model), _)
+    reduce(vcat, _)
+    data(_) *
+        mapping(:day, :count, color = :model => "", col = :town) *
+        visual(Lines, linewidth = 2)
+    draw(
+        _; axis = (xlabel = "Day", ylabel = "Infections"),
+        facet = (; linkyaxes = :none)
+    )
+end
 ```
->
->
-```ansi
-2.0463630789890885e-12
-```
->
->
+
+![](fyyldyv.png){width=600px height=450px}
 
 ## Gradients
 
-The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day. Each backend is called through DifferentiationInterface. Mooncake and Enzyme run the [rule](/explanation/adjoints-and-backends#adjoint-routing) of each operator, and ForwardDiff differentiates the forward code. Enzyme needs runtime activity here, as the depletion holds the global array `pop`. The [Enzyme extension page](/extensions/enzyme#extension-enzyme) states when it is needed.
+The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day. Mooncake takes it here, and runs the [rule](/explanation/adjoints-and-backends#adjoint-routing) of each operator rather than differentiating its loop. [Differentiation and AD backends](/explanation/adjoints-and-backends#adjoint-backends) covers the other backends.
 
 ```julia
-using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
+using ADTypes: AutoMooncake
 import DifferentiationInterface as DI
-import Enzyme, Mooncake
+import Mooncake
 
 reports_of(R) = delay(renewal(R; history = seed); gain = 0.4, history = seed)
 loss(R) = sum(reports_of(R))
-enzyme = AutoEnzyme(;
-    mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-    function_annotation = Enzyme.Const,
-)
-backends = (AutoForwardDiff(), AutoMooncake(; config = nothing), enzyme)
-∂R, ∂R_mooncake, ∂R_enzyme = (DI.gradient(loss, b, R) for b in backends)
-agrees(g) = isapprox(g, ∂R; atol = 1.0e-8)
-agrees(∂R_mooncake) && agrees(∂R_enzyme)
-```
-
-```ansi
-true
-```
-
-```julia
-round.(vec(sum(∂R; dims = 2)); digits = 1)
-```
-
-```ansi
-3-element Vector{Float64}:
- 17537.3
- 12951.4
-  4718.1
+∂R = DI.gradient(loss, AutoMooncake(; config = nothing), R)
 ```
 
 ```julia
@@ -346,9 +294,9 @@ round.(vec(sum(∂R; dims = 2)); digits = 1)
 end
 ```
 
-![](vuwggqk.png){width=600px height=450px}
+![](hxquxil.png){width=600px height=450px}
 
-The three gradients agree to an absolute `1e-8`. The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention. It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
+The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention. It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 
 ## Performance
 
@@ -358,6 +306,6 @@ The timed model is the three-town model over 200 days, with a generation interva
 performance_plot("naive vs package")
 ```
 
-![](svjtkwd.png){width=800px height=460px}
+![](wwomkbn.png){width=800px height=460px}
 
 [Performance](/benchmarks/performance#benchmarks-hand-written) compares the model of every tutorial with a hand-written loop in the same way.

@@ -1,6 +1,6 @@
 # Compiling with Reactant
 
-Loading Reactant lets operator calls on traced arrays compile with `Reactant.@compile`, which makes Reactant one of the [backends](/explanation/adjoints-and-backends#adjoint-backends). The time loop compiles to one loop, so the program does not grow with steps. With KernelAbstractions loaded too, a large loop over strata [runs as one kernel](/extensions/reactant-kernel-abstractions#extension-reactant-kernel-abstractions). Pass the history as a traced array too, to [join it](/explanation/operators#explanation-returns) to a traced output. These blocks are not run in the docs build, which has no Reactant:
+Loading Reactant lets operator calls on traced arrays compile with `Reactant.@compile`, which makes Reactant one of the [backends](/explanation/adjoints-and-backends#adjoint-backends). The time loop compiles to one loop, so the program does not grow with steps. With KernelAbstractions loaded too, a large loop over strata [runs as one kernel](/extensions/reactant-kernel-abstractions#extension-reactant-kernel-abstractions). Pass the history as a traced array too, to [join it](/explanation/operators#explanation-returns) to a traced output. For example:
 
 ```julia
 using ComposableRecurrences, Reactant, KernelAbstractions, CUDA, Enzyme
@@ -20,9 +20,9 @@ A loop over many strata runs as one kernel, which compiles through CUDA.jl, so l
 > A traced call ignores the set [executor](/explanation/adjoints-and-backends#executors), and Enzyme differentiates the traced program rather than the package's rules. [`growth`](/lib/public#ComposableRecurrences.growth) solves for its root inside the compiled program, in a loop that stops when the root has settled.
 >
 
-## What does not trace, and why
+## What does not trace
 
-A sparse coupling built from traced nonzeros traces, and so do change points written as `Pair.(starts, values)` over traced values. Three things do not trace. Each has a way round it.
+A sparse coupling built from traced nonzeros traces, and so do change points written as `Pair.(starts, values)` over traced values. Three things do not trace.
 - **A user modifier that branches with `if` on a traced value.** A traced program cannot follow a branch on a value it does not have. Write the same modifier with `ifelse`, which picks between two values and traces.
 
 - **A Distributions.jl constructor given traced parameters.** The constructors take only real numbers. Build the kernel outside the traced function, or pass its weights. The scenarios with a Poisson or negative binomial delay fail for this reason.

@@ -27,61 +27,6 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 small = (size = (600, 280),)
 ```
 
-```
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU name (from build time).
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:71
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512ifma.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vpopcntdq.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vp2intersect.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512cd.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +evex512.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avxvnni.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vl.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +gfni.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512f.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512bf16.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vnni.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512bw.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512bitalg.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vbmi2.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512vbmi.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-┌ Warning: Runtime invalidation was disabled, but the CPU info is out-of-date.
-│ Will continue with incorrect CPU feature flag: +avx512dq.
-└ @ HostCPUFeatures ~/.julia/packages/HostCPUFeatures/ZTXz4/src/cpu_info.jl:56
-
-```
-
 ## Model
 
 Infections follow a renewal equation [[1](/reference/references#Fraser2007)] with multiplicative noise in transmission and depletion of a finite population of size $N$:
@@ -363,7 +308,7 @@ function batched_filter(
 end
 ```
 
-### Agreement with part 1
+### The likelihood at the simulating parameters
 
 The history has a row for each particle. The mean and standard deviation of 50 runs at the simulating parameters, with $P = 1000$, are
 
@@ -379,23 +324,7 @@ summary(by_stratum)
 (-227.07, 0.39)
 ```
 
-Both filters estimate the same likelihood without bias, so the logarithms of the means of their estimates agree up to Monte Carlo error. Their difference and its standard error are
-
-```julia
-log_mean(x) = logsumexp(x) - log(length(x))
-# The delta-method standard error of the log of a mean of estimates.
-function log_mean_error(x)
-    return std(exp.(x .- maximum(x))) /
-        (mean(exp.(x .- maximum(x))) * sqrt(length(x)))
-end
-difference = log_mean(by_particle) - log_mean(by_stratum)
-standard_error = hypot(log_mean_error(by_particle), log_mean_error(by_stratum))
-round.((difference, standard_error); digits = 2)
-```
-
-```
-(0.08, 0.08)
-```
+Both filters estimate the same likelihood without bias.
 
 ### Time for one pass
 
@@ -415,7 +344,7 @@ end
 ```
 
 ```
-(by_particle = 12.0, by_stratum = 4.2)
+(by_particle = 19.7, by_stratum = 7.0)
 ```
 
 ### On a device array
@@ -449,7 +378,7 @@ history_gpu = CuArray(Float32.(repeat(permutedims(seed), P)))
 batched_filter(on_gpu, map(Float32, truth), cases, history_gpu)
 ```
 
-On Apple silicon, Metal.jl gives the same filter on the Mac's GPU. Metal has no double precision, so `convert_floats` to `Float32` is required here, not just faster.
+On Apple silicon, Metal.jl gives the same filter on the Mac's GPU. Metal has no double precision, so `convert_floats` to `Float32` is required.
 
 ```julia
 using Metal, KernelAbstractions, Functors
@@ -460,18 +389,9 @@ history_mac = MtlArray(Float32.(repeat(permutedims(seed), P)))
 batched_filter(on_mac, map(Float32, truth), cases, history_mac)
 ```
 
-This page is built without a GPU, so the blocks above do not run here. In the [GPU tests](https://github.com/EpiAware/ComposableRecurrences.jl/tree/main/test/cuda), `particle_filter.jl` checks the estimate against the host's and `particle_filter_timings.jl` times one pass. On an NVIDIA RTX 2070, in milliseconds:
+This page is built without a GPU, so the blocks above do not run here. In the [GPU tests](https://github.com/EpiAware/ComposableRecurrences.jl/tree/main/test/cuda), `particle_filter.jl` checks the estimate against the host's and `particle_filter_timings.jl` times one pass.
 
-| Particles | Host | GPU, resampling on the host | GPU `Float64` | GPU `Float32` |
-| ---------:| ----:| ---------------------------:| -------------:| -------------:|
-|     1,000 |  6.7 |                          20 |            23 |            23 |
-|    10,000 |   87 |                          96 |          874* |            25 |
-|   100,000 |  882 |                         483 |            46 |            37 |
-| 1,000,000 |    – |                       4,330 |           951 |           747 |
-
-Each time is one pass over 60 days, the best of five runs on the GPU and of two on the host, with the GPU shared with another job. That job most likely slowed the starred time, which is out of line with its neighbours.
-
-Below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles. Above it the GPU is faster, and resampling on the device matters. Copying the weights to the host each day makes the GPU run up to ten times slower.
+On an NVIDIA RTX 2070, below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles. Above it the GPU is faster, and resampling on the device matters. Copying the weights to the host each day makes the GPU run up to ten times slower.
 
 ## References
 1. C. Fraser. _Estimating individual and household reproduction numbers in an emerging epidemic_. [PLoS ONE **2**, e758](https://doi.org/10.1371/journal.pone.0000758) (2007).

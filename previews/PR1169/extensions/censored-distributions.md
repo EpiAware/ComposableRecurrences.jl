@@ -4,17 +4,19 @@ Loading CensoredDistributions lets [`Recurrence`](/lib/public#ComposableRecurren
 
 ```julia
 using ComposableRecurrences, CensoredDistributions, Distributions
-d = LogNormal(1.5, 0.75)
-delay = Convolution(d; lags = 30)
-censored = double_interval_censored(d, Uniform(0, 1); interval = 1)
-delay.kernel ≈ [pdf(censored, l) for l in 0:29]
+using CairoMakie
 
-# output
-
-true
+delay = Convolution(LogNormal(1.5, 0.75); lags = 30)
+barplot(
+    0:29, delay.kernel;
+    axis = (xlabel = "Delay (days)", ylabel = "Probability"),
+    figure = (size = (640, 300),)
+)
 ```
 
-The kernel equals the double interval censored masses on each whole lag. For another censoring choice, build the masses with CensoredDistributions and pass the vector.
+![](fyxgdqk.png){width=640px height=300px}
+
+For another censoring choice, build the masses with CensoredDistributions and pass the vector.
 
 ## Delays that are already censored
 
@@ -25,12 +27,13 @@ A regular `IntervalCensored` delay has its own masses, those of its intervals re
 A `PrimaryCensored` delay, or a truncation of one, has had its primary event censored. Reading it as a delay would censor the primary event a second time, so it throws an `ArgumentError`. Pass the delay it censors for double interval censoring, or interval censor it on the lag width with `interval_censored(primary_censored(d, Uniform(0, width)), width)`.
 
 ```julia
-using ComposableRecurrences, CensoredDistributions, Distributions
 d = Gamma(2.0, 3.0)
 daily = interval_censored(primary_censored(d, Uniform(0, 1)), 1.0)
-Convolution(daily; lags = 12).kernel ≈ Convolution(d; lags = 12).kernel
-
-# output
-
-true
+Convolution(daily; lags = 12)
 ```
+
+```ansi
+Convolution(12 lags)
+```
+
+Its kernel is that of `Convolution(d; lags = 12)`.

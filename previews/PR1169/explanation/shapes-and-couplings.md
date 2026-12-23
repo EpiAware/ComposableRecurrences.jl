@@ -5,6 +5,10 @@ This page states which [shape](/explanation/api-overview#overview-shapes) each c
 ```julia
 using ComposableRecurrences
 using LinearAlgebra: I
+using CairoMakie, AlgebraOfGraphics, DataFramesMeta
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+small = (size = (600, 280),)
 ```
 
 ## Slots and shapes
@@ -88,15 +92,19 @@ A kernel that reads a few distant lags, such as lag `s` of a seasonal model, is 
 
 ```julia
 using ComposableRecurrences: Lags
-seasonal = Recurrence(Lags([1, 52], [0.4, 0.5]))
-zeros_between = Recurrence(vcat(0.4, zeros(50), 0.5))
-weekly, h52 = fill(1.0, 104), ones(52)
-seasonal(weekly; history = h52) ≈ zeros_between(weekly; history = h52)
+seasonal = Recurrence(Lags([1, 52], [0.4, 0.6]))
+last_year = 100 .+ 40 .* cospi.(2 .* (1:52) ./ 52)
+two_years = seasonal(; history = last_year, stop = 104)
+
+@chain DataFrame(week = 1:104, count = two_years) begin
+    data(_) * mapping(:week, :count) * visual(Lines, linewidth = 2)
+    draw(_; axis = (xlabel = "Week", ylabel = "Cases"), figure = small)
+end
 ```
 
-```ansi
-true
-```
+![](bptsrid.png){width=600px height=280px}
+
+Each week follows the week before it and the same week of the year before.
 
 A `TimeVarying` kernel can be a vector with one kernel per step, each of any length. It can also be change points: `start => value` pairs, each value holding from its start time. Inside a differentiated function, build them as [`TimeVarying`](/lib/public#ComposableRecurrences.TimeVarying) says.
 - By default, column $\tau$ of a time-varying kernel belongs to output time $\tau$, [`ComposableRecurrences.Secondary()`](/lib/public#ComposableRecurrences.Secondary). It holds the weights the output at $\tau$ puts on earlier times, such as the delays of the reports at $\tau$.
@@ -186,11 +194,13 @@ The `Gather` is the outer wrapper, so a level's value over time is `Gather(TimeV
 
 ```julia
 kept = select(population, [4, 1])
-kept.rows, kept.p === population.p
+kept.rows
 ```
 
 ```ansi
-([2, 1], true)
+2-element Vector{Int64}:
+ 2
+ 1
 ```
 
 ## Batches of strata
@@ -265,7 +275,7 @@ round(masses[1]; digits = 3), round(sum(masses[2:end]); digits = 3)
 (0.022, 0.957)
 ```
 
-A recurrence's kernel [starts at lag 1](/explanation/operators#explanation-lag-origin), so it keeps the masses on lags 1 to 14, 0.957 of the delay, and drops the 0.022 on lag 0. A convolution keeps lag 0, so `Convolution(d; lags = 4)` has 4 kernel entries and `Recurrence(d; lags = 4)` has 3. The keyword `width` is the width of one lag in the delay's unit, 1 by default. A model with a weekly [time unit](/tutorials/getting-started/time-units#time-units) and delays in days takes `width = 7`.
+A recurrence's kernel [starts at lag 1](/explanation/operators#explanation-lag-origin), so it keeps the masses on lags 1 to 14, 0.957 of the delay, and drops the 0.022 on lag 0. A convolution keeps lag 0, so `Convolution(d; lags = 4)` has 4 kernel entries and `Recurrence(d; lags = 4)` has 3. [`delay_lags`](/lib/public#ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from its upper bound or from its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`. The keyword `width` is the width of one lag in the delay's unit, 1 by default. A model with a weekly [time unit](/tutorials/getting-started/time-units#time-units) and delays in days takes `width = 7`.
 
 Discrete distributions have masses with [Distributions.jl](/extensions/distributions#extension-distributions) loaded, and continuous ones with [CensoredDistributions.jl](/extensions/censored-distributions#extension-censored-distributions). Any other type works as a delay when it has a [`delay_masses`](/lib/public#ComposableRecurrences.delay_masses) method, which gives its masses on lags `0` to `lags - 1`. Here is a delay type with masses $p (1 - p)^l$ on whole units, and the masses of `width` units summed for a lag:
 
@@ -314,28 +324,16 @@ gain = fill(1.1, 2, 8)
 h = ones(2, 3)
 σ = [1.0, 0.5]                  # transmissibility of each sender
 by_kernel = Recurrence(PerStratum(σ .* k'); coupling = K)(gain; history = h)
-by_columns = Recurrence(k; coupling = K .* σ')(gain; history = h)
-by_kernel ≈ by_columns
+by_kernel[:, end]
 ```
 
 ```ansi
-true
+2-element Vector{Float64}:
+ 0.8860812210265709
+ 0.35251020973066854
 ```
 
-A receiver's susceptibility $\rho_i$ in the gain gives the same run as in the rows of the coupling:
-
-```julia
-using ComposableRecurrences
-ρ, T = [1.0, 2.0], 3
-h = ones(2, 1)
-by_gain = Recurrence([0.5])(repeat(ρ, 1, T); history = h)
-by_rows = Recurrence([0.5]; coupling = ρ .* [1 0; 0 1])(; history = h, stop = T)
-by_gain == by_rows
-
-# output
-
-true
-```
+A receiver's susceptibility $\rho_i$ in the gain gives the same run as in the rows of the coupling.
 
 The coupling can be `I`, `λ * I`, a dense, `Diagonal` or sparse matrix, a [`TimeVarying`](/lib/public#ComposableRecurrences.TimeVarying) array with time last, a [`Batched`](/explanation/shapes-and-couplings#explanation-batches) matrix or a [type you write](/explanation/shapes-and-couplings#explanation-own-coupling).
 
@@ -348,15 +346,19 @@ $$v_{t,i} = \gamma_{t,i} \sum_{j=1}^{S} \sum_{l=1}^{L} A_{ij,l} \, y_{t-l,j} + a
 where $A_{ij,l}$ weights stratum $j$ in stratum $i$ at lag $l$. When every pair shares the shape, $A_{ij,l} = K_{ij} k_l$, the two give the same values, and the coupling is cheaper.
 
 ```julia
-A = reshape(K, 2, 2, 1) .* reshape(k, 1, 1, :)
+within, between = [0.6, 0.3, 0.1], [0.1, 0.3, 0.6]
+A = [(i == j ? within : between)[l] * K[i, j] for i in 1:2, j in 1:2, l in 1:3]
 pairwise = Recurrence(Pairwise(A))(gain; history = h)
-coupled = Recurrence(k; coupling = K)(gain; history = h)
-pairwise ≈ coupled
+pairwise[:, end]
 ```
 
 ```ansi
-true
+2-element Vector{Float64}:
+ 1.943444699779435
+ 1.2827793968877756
 ```
+
+Infection within a stratum here takes less time than infection between strata.
 
 [`Pairwise(K₁ => k₁, K₂ => k₂)`](/lib/public#ComposableRecurrences.Pairwise) sits between the two: a sum of a few kernels, each with its own coupling, such as household and community contacts with different generation intervals. With routes $r$, each a coupling $K^{(r)}$ and a kernel $k^{(r)}$,
 

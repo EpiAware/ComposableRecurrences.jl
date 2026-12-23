@@ -90,5 +90,3 @@ true
 ```
 
 The rank-one coupling gives the same run as the dense matrix `u * w'`.
-
-The package specialises its own internal code the same way, in `_kdot`, `_independent`, `_series_body!`, `_convolve_series!` and `_public`, which may change without notice.

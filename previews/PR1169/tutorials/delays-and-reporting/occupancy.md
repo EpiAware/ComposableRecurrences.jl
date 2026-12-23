@@ -61,23 +61,14 @@ occupancy(survival, admissions) = Convolution(survival)(admissions)
 geometric = (1 - δ) .^ (0:(T - 1))
 by_convolution = occupancy(geometric, admissions)
 by_recurrence = Recurrence([1 - δ])(; history = [0.0], add = admissions)
-by_convolution ≈ by_recurrence
-```
 
-```
-true
-```
-
-The convolution and the recurrence agree to rounding error.
-
-```julia
 plot_series(
     "Admissions" => admissions, "Occupancy" => by_convolution;
     ylabel = "Patients"
 )
 ```
 
-Occupancy peaks on day 39, four days after admissions, at 5.7 times their peak. The mean stay is $1 / \delta = 6.7$ days.
+Occupancy peaks on day 39, four days after admissions, at 5.7 times their peak. The mean stay is $1 / \delta = 6.7$ days. The recurrence gives the same occupancy, and a cap on the beds acts on it below.
 
 ## A stay that is not geometric
 

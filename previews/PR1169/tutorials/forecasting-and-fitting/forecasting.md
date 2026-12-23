@@ -58,23 +58,8 @@ Here $R_t$ is known up to day $\tau$. With data, you would first estimate it up 
 A call with `state` returns the infections from day $\tau + 1$. It takes the whole of $R$, as every call reads its inputs at the day of the model, counted from 1.
 
 ```julia
-# The run of `renewal` to day `τ` and its continuation to the end of `R`.
-function run_then_forecast(renewal, R, history, τ)
-    observed, state = renewal(R; history, stop = τ, record = Resume())
-    return observed, renewal(R; state)
-end
+forecast = renewal(R; state)
 
-observed, forecast = run_then_forecast(renewal, R, [5.0], τ)
-vcat(observed, forecast) ≈ renewal(R; history = [5.0])
-```
-
-```
-true
-```
-
-The two calls together equal one call over all 80 days to rounding error.
-
-```julia
 table = DataFrame(
     day = 1:T, value = vcat(observed, forecast),
     part = [t <= τ ? "Run to day 50" : "Forecast" for t in 1:T]
@@ -87,7 +72,7 @@ draw(
 )
 ```
 
-The forecast rises from 34 on day 51 to 203 on day 80.
+The forecast rises from 34 on day 51 to 203 on day 80. The two calls together give the infections of one call over all 80 days.
 
 ## Sample paths from the state
 

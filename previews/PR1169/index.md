@@ -7,9 +7,9 @@ Composable and differentiable recurrences and convolutions in Julia.
 
 - For example, a renewal process for infectious disease transmission is a recurrence, and the delay from infection to report is a convolution.
 
-- Instead of writing these by hand, we implement them as a set of composable operators.
+- We implement them as a set of composable operators.
 
-- These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
+- The same operators take age groups, regions, a finite population or a delay that changes over time.
 
 - We focus on [efficiency](/benchmarks/performance#performance-summary), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
 

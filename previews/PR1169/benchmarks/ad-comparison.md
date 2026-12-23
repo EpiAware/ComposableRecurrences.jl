@@ -272,11 +272,11 @@ have_data ? markdown_table(summarise(rel, n_total)) :
 
 | Backend          | Relative time | Relative allocations | Scenarios |
 |:---------------- | -------------:| --------------------:| ---------:|
-| Enzyme reverse   |          0.25 |                 0.11 |   267/300 |
-| Mooncake reverse |          0.31 |                 0.08 |   272/300 |
-| ForwardDiff      |           1.0 |                  1.0 |   272/300 |
-| Enzyme forward   |          2.42 |                 1.65 |   268/300 |
-| Mooncake forward |          8.33 |                 4.03 |   272/300 |
+| Mooncake reverse |          0.31 |                 0.08 |   272/310 |
+| Enzyme reverse   |          0.38 |                 0.11 |   267/310 |
+| ForwardDiff      |           1.0 |                  1.0 |   272/310 |
+| Enzyme forward   |          2.43 |                 1.65 |   268/310 |
+| Mooncake forward |          11.4 |                 4.03 |   272/310 |
 
 ### Spread across scenarios
 

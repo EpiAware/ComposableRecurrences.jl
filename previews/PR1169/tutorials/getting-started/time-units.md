@@ -5,6 +5,10 @@ This page is for anyone whose delays, parameters or data are not on the same tim
 ```julia
 using ComposableRecurrences, Distributions, CensoredDistributions
 using ComposableRecurrences: Transform
+using CairoMakie, AlgebraOfGraphics, DataFramesMeta
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+small = (size = (600, 280),)
 gi = Gamma(2.0, 2.5)   # a generation interval in days, mean 5 days
 ```
 
@@ -31,14 +35,16 @@ where $D$ is the delay in its own unit and $\Delta$ is the lag width in that uni
 
 ```julia
 masses = ComposableRecurrences.delay_masses(gi, 15)
-Recurrence(gi; lags = 15).kernel ≈ masses[2:end]
+
+@chain DataFrame(lag = 0:14, mass = masses) begin
+    data(_) * mapping(:lag, :mass) * visual(BarPlot)
+    draw(_; axis = (xlabel = "Lag (days)", ylabel = "Mass"), figure = small)
+end
 ```
 
-```ansi
-true
-```
+![](fzapvup.png){width=600px height=280px}
 
-The kernel of a renewal process is these masses from lag 1.
+A `Recurrence` built from this delay takes the masses from lag 1 as its kernel.
 
 >
 > A [discrete distribution](/extensions/distributions#extension-distributions) sums the masses of the whole units in each step, as in the formula above. A [continuous one](/extensions/censored-distributions#extension-censored-distributions) also takes the delay's start as uniform within its step and censors its end to whole steps, so four quarter-day masses do not sum to the daily mass.
@@ -67,14 +73,20 @@ Two gamma delays with the same scale sum to a gamma delay, so the two forms can 
 ```julia
 chained = Convolution((Gamma(5.0, 1.0), Gamma(2.0, 1.0)); lags = 20).kernel
 summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
-round(maximum(abs, chained .- summed); digits = 3)
+
+@chain DataFrame(
+    lag = repeat(0:19, 2), mass = vcat(chained, summed),
+    form = repeat(["tuple", "one delay"], inner = 20)
+) begin
+    data(_) * mapping(:lag, :mass, color = :form => "") *
+        visual(ScatterLines, linewidth = 2)
+    draw(_; axis = (xlabel = "Lag (days)", ylabel = "Mass"), figure = small)
+end
 ```
 
-```ansi
-0.002
-```
+![](oisivtt.png){width=600px height=280px}
 
-The difference is the rounding that each separately censored delay carries.
+The two are close. The tuple is a little wider, from the rounding that each separately censored delay carries.
 
 ## Parameters coarser than the step
 
@@ -120,9 +132,9 @@ weekly = vec(sum(reshape(y, 7, :); dims = 1))
 
 ```ansi
 3-element Vector{Float64}:
- 34.627267177207735
- 41.38696186821922
- 28.99897813333855
+ 34.62726717720772
+ 41.386961868219174
+ 28.99897813333849
 ```
 
 ## Data coarser than the step, driving
@@ -134,7 +146,7 @@ $$\sum_{t = 7 (j - 1) + 1}^{7 j} x_t = w_j.$$
 There are three choices.
 1. Spread it uniformly, $x_t = w_j / 7$. This costs nothing, but puts jumps at the week boundaries that the data do not show.
 
-2. Infer the daily series as a latent process, with the weekly sums as its likelihood. This is the most faithful choice, and costs a latent series to fit.
+2. Infer the daily series as a latent process, with the weekly sums as its likelihood. This keeps the daily timing, and costs a latent series to fit.
 
 3. Step at the data's cadence, with the delays censored on weeks through `width`. This needs no daily series, but loses the timing within a week.
 

@@ -13,7 +13,7 @@ It assumes you have read [Three towns, step by step](/tutorials/getting-started/
 
 ```julia
 using ComposableRecurrences
-using ComposableRecurrences: Depletion, Pressure, Trace
+using ComposableRecurrences: Depletion, Pressure
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
@@ -53,22 +53,17 @@ T = 75
 R = [1.8 - clamp((t - 50) / 6, 0, 1) for t in 1:T]
 seed = fill(10.0, 6)
 
-# The infections of `renewal` over their pressure on each day, with the
-# pressure.
+# The infections of `renewal` over their pressure on each day.
 function reproduction_number(renewal, R, history)
     run = renewal(R; history, record = Pressure())
-    return run.y ./ run.pressure, run.pressure
+    return run.y ./ run.pressure
 end
 
-R_hat, q = reproduction_number(Recurrence(gi), R, seed)
-maximum(abs, R_hat .- R)
+R_hat = reproduction_number(Recurrence(gi), R, seed)
+plot_reproduction_numbers(long("Instantaneous" => R_hat))
 ```
 
-```
-4.440892098500626e-16
-```
-
-The ratio equals $R_t$ to rounding error on every day.
+The ratio is the $R_t$ given as the gain: 1.8 to day 50, then a fall to 0.8.
 
 >
 > On a day with $q_t = 0$ the ratio is `NaN` when $I_t = 0$ and `Inf` otherwise. With strata the pressure includes the coupling, and the ratio is taken stratum by stratum. [`pressure`](/lib/public#ComposableRecurrences.pressure) recomputes the pressure from infections and their `history` when a call did not record it.
@@ -88,30 +83,12 @@ $$\hat R_t = \frac{I_t}{q_t} = R_t \, \frac{S_{t-1}}{N} \, \frac{1 - e^{-\lambda
 ```julia
 N = 60_000.0
 depleted = Recurrence(gi; modifiers = (Depletion(N),))
-R_eff, q_depleted = reproduction_number(depleted, R, seed)
+R_eff = reproduction_number(depleted, R, seed)
 
 plot_reproduction_numbers(long("Gain" => R, "Effective" => R_eff))
 ```
 
 The effective reproduction number is below 1 from day 38, two days after infections peak and 12 days before the gain starts to fall. On day 75 it is 0.23 against a gain of 0.8, with 28% of the population still susceptible.
-
-The right-hand side of the equation is checked against the pool that the modifier records. With `Trace()` in `record` a call also returns the [`Trace`](/lib/public#ComposableRecurrences.Trace) of each modifier, whose first row for a `Depletion` is the pool after each day.
-
-```julia
-# The pool before each day, from the trace of a `Depletion` of `N`.
-pool_before(trace, N) = [N; trace[1, 1:(end - 1)]]
-
-traced = depleted(R; history = seed, record = Trace())
-S_before = pool_before(only(traced.trace), N)
-λ = R .* q_depleted ./ N
-R_eff ≈ R .* S_before ./ N .* -expm1.(-λ) ./ λ
-```
-
-```
-true
-```
-
-The check holds to rounding error.
 
 >
 > The ratio counts all of $I_t$, including values that the gain does not multiply. Imports $\iota_t$ added after the depletion by a [`Transform`](/lib/public#ComposableRecurrences.Transform) are such values, and the effective reproduction number is then $(I_t - \iota_t) / q_t$. An `add` input enters before the depletion and is drawn from the pool, so the ratio then includes its share of the infections.

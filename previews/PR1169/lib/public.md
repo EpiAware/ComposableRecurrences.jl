@@ -30,7 +30,7 @@ Inputs, histories and outputs are strata × time arrays, or a vector for a
 single series.
 Time is absolute, counted from 1, and a call covers the times `start:stop`.
 
-| concept | one way |
+| concept | how to write it |
 | :-- | :-- |
 | feedback recursion | `Recurrence(kernel; coupling, modifiers)`, lag 1 first |
 | convolution | `Convolution(kernel)`, lag 0 first |
@@ -690,7 +690,7 @@ Each form maps the value asked for, ``v``, and the pool, ``s``, to the value
 drawn and the pool left,
 
 ```math
-(v, s) \mapsto (v', s'), \qquad 0 \le v' \le s.
+(v, s) \mapsto (v', s').
 ```
 
 # Examples
@@ -784,6 +784,7 @@ where ``v`` is the value asked for, ``s`` the pool before the step, ``N`` the
 population, ``\alpha`` the heterogeneity exponent, ``f`` the scaling, ``v'``
 the value drawn and ``s'`` the pool after the step.
 The pool can go negative, and then the floor applies.
+A population of zero draws nothing.
 
 # Arguments
 - `α`: the heterogeneity exponent, as for
@@ -1123,16 +1124,28 @@ with ``l_j`` = `lags[j]`, ``w_{i,j}`` the weight on that lag for stratum
 It is the dense kernel `k` with `k[lags] = w` and zeros elsewhere, but each
 step reads only the ``n`` lags given, so a seasonal model that reads lag
 `s`, or lags `[1, s]`, costs the same per step whatever `s` is.
+A short kernel with many of its lags given is faster as a dense vector, so
+use `Lags` where few lags are read out of many.
 The buffer still holds the last `maximum(lags)` outputs, which the kernel
 keeps as its `depth`.
 
 # Arguments
-- `lags`: the lags read, positive and increasing integers.
+- `lags`: the lags read, increasing integers from 1, from 0 for a
+  `Convolution`, or none.
 - `w`: their weights, a vector shared by every stratum, or
   `PerStratum(W)` with `W` strata × `length(lags)`.
 
-A `Convolution`, a `TimeVarying` or `Pairwise` kernel and `Pairwise`
-routes take dense kernels only.
+A [`Convolution`](@ref) takes it too, reading lags from 0, so `lags` may
+start at 0 there and each output reads only the lags given.
+A `Recurrence` reads its earlier outputs, so its lags start at 1.
+A `TimeVarying` or `Pairwise` kernel and `Pairwise` routes take dense kernels
+only.
+
+With no lags, as `Lags(Int[], Float64[])`, the pressure of every step is zero
+and the kernel has depth 0, so the output is the add input, an identity.
+A model whose order sets the number of lags then has one type for every order,
+order zero included.
+[`ComposableRecurrences.growth`](@ref) needs at least one lag.
 
 # Examples
 ```jldoctest
@@ -1153,7 +1166,7 @@ true
 An operator wrapper that the AD backend differentiates through its forward
 loop, bypassing the operator's rule, the package's own reverse pass.
 
-Called exactly like the wrapped operator, it computes the same output,
+It is called like the wrapped operator and computes the same output,
 
 ```math
 f_{\mathrm{NoAdjoint(op)}}(u) = f_{\mathrm{op}}(u),
@@ -1308,7 +1321,7 @@ Kernel launches on one device run in order, so a loop reads the writes of
 the loop before it; reading the result on the host waits for them.
 A loop whose `work` is below `min_work` runs in order on the calling task,
 as [`Serial`](@ref) does.
-Set it only for a backend whose arrays live in host memory, such as the
+Set `min_work` only for a backend with arrays in host memory, such as the
 KernelAbstractions CPU backend: on a GPU that loop would read the device
 arrays one entry at a time from the host.
 The default `0` launches every loop.
@@ -1707,8 +1720,8 @@ include_history)`, it covers the absolute times `start:stop` and returns
     `t`; one when left out.
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
-    for [batches](@ref explanation-batches); zeros when left out
-    ([History and state](@ref explanation-history-state)).
+    for [batches](@ref explanation-batches); zeros stand for any that are
+    missing ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.
@@ -2215,8 +2228,7 @@ word, as do the floats of an AD backend that carries
 its tangents or shadows beside the arrays rather than in them.
 Loops split every step count each multiply-add once whatever the type.
 
-The default `min_work` of 500 000 comes from whole-loss timings
-(`benchmark/threshold.jl`).
+The default `min_work` of 500 000 comes from timings of whole losses.
 Strata that mix split only with a pairwise kernel over a few hundred strata
 or a coupling over tens of thousands.
 Results are identical to [`Serial`](@ref) because each index writes only
@@ -2482,6 +2494,8 @@ the map is ``f(v_i)``.
 `Transform(+, b)` adds, `Transform(*, γ)` scales and
 `Transform(clamp, lo, hi)` bounds; [Order](@ref explanation-modifier-order)
 says where each goes.
+The next steps read ``v'_i``, so a map of the output alone, such as `exp` of a
+random walk on the log scale, is a broadcast over what the call returns.
 The reverse pass takes the map's
 [closed-form derivative](@ref extending-map-derivatives) when it has one,
 else a local forward-mode derivative of `f`.
@@ -3011,6 +3025,64 @@ CR.couple_pullback(Scaled(2.0), (; a = 2.0), [1.0, 3.0], 1, [1.0, 1.0])
 ([2.0, 2.0], (a = 4.0,))
 ```
 
+## `delay_lags`
+
+    delay_lags(d; max_delay = nothing, cutoff = 1.0e-3, width = 1)
+
+Return the number of lags, from lag 0, that a delay `d` runs for: the `lags`
+of a [`Recurrence`](@ref), a [`Convolution`](@ref) or
+[`ComposableRecurrences.delay_masses`](@ref).
+
+A delay with a finite upper bound ``u``, such as a truncated one, runs to it,
+and any other delay to its ``1 - c`` quantile,
+
+```math
+L = 1 + \begin{cases}
+\lceil u / \Delta \rceil & \text{with a finite bound,} \\
+\min \{ n : F(n \Delta) \ge (1 - c)\, F(\infty) \} & \text{otherwise},
+\end{cases}
+```
+
+with ``F`` the distribution function of the delay, ``c`` = `cutoff` and
+``\Delta`` = `width`.
+A delay that may never happen has ``F(\infty) < 1``, so its quantile is that
+of the delay when it happens.
+`max_delay` caps the length at the whole lags it holds.
+A cap that leaves out more than `cutoff` of the delay is an error, and one
+longer than the delay changes nothing.
+
+The masses on those lags sum to the mass of the delay less at most `cutoff` of
+it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
+
+The number of lags is read from the values of the delay's parameters and
+carries no derivative.
+Where the parameters carry the numbers of an AD backend, an
+[extension](@ref extension-epiaware-ad-tools) reads their values.
+
+# Arguments
+- `d`: the delay, with `cdf` and `maximum` methods from Distributions.
+  A vector of masses has its own length, and a tuple of delays is a chain,
+  which runs for the sum of its delays' longest lags.
+
+# Keyword Arguments
+- `max_delay`: the longest delay to keep, in the delay's own unit; none by
+  default.
+- `cutoff`: the share of the delay that may be left out, in ``(0, 1)``.
+- `width`: the width of a lag in the delay's own unit.
+
+# Examples
+```jldoctest
+using ComposableRecurrences, Distributions
+using ComposableRecurrences: delay_lags
+d = Gamma(2.0, 2.5)
+delay_lags(d), delay_lags(d; cutoff = 0.05), delay_lags(d; width = 7),
+delay_lags(truncated(d; upper = 14))
+
+# output
+
+(25, 13, 5, 15)
+```
+
 ## `delay_masses`
 
     delay_masses(k, lags; width = 1)
@@ -3062,6 +3134,9 @@ A delay on continuous time has masses only once a censoring choice turns it
 into one on whole steps, so a method for it belongs with that choice.
 A [package extension](@ref explanation-delays) adds one that double interval
 censors the delay.
+A censored delay's extension reads its CDF once for each lag and takes the
+masses as the differences, an approach from primarycensored and Jessica Cox's
+WrenOpt (JuliaBayes/Wren.jl).
 
 # Arguments
 - `k`: the delay, or a vector of masses.
@@ -3305,6 +3380,9 @@ For a single series this is the Euler–Lotka equation
 ``\gamma \sum_l k_l e^{-\rho l} = 1`` and `profile` is `true`.
 With the coupling `I` and a kernel that does not mix strata, `rate` has one
 value per stratum and `profile` is `true`.
+With one stratum and the coupling `I` it is solved as a series, which is faster
+and gives the same rate in a one-element vector; the shared idea follows Jessica
+Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix must all reach each other.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`.
@@ -3490,7 +3568,7 @@ It is `true` for the built-in modifiers, for a type with a
     \big[\, m \text{ has a step } (v, s) \mapsto (v', s') \,\big],
 ```
 
-and `false` for anything else, a depletion form among them, which is a draw
+and `false` for anything else, such as a depletion form, which is a draw
 inside a [`ComposableRecurrences.Depletion`](@ref).
 It follows from the type of `m`, so it costs nothing per call, and a caller
 can accept a user's own modifier without listing types.
@@ -3595,6 +3673,37 @@ round.(CR.kernel_weights(TimeVarying(reported, CR.Primary()), 2); digits = 3)
  0.2    0.2
  0.44   0.488
  0.709  0.734
+```
+
+## `nlags`
+
+    nlags(op)
+
+Return the number of lags the kernel of operator `op` spans, from lag 1 for a
+[`Recurrence`](@ref) and from lag 0 for a [`Convolution`](@ref):
+
+```math
+\text{nlags} = \begin{cases}
+    L & \text{for } \sum_{l=1}^{L} w_l x_{t-l}, \\
+    L + 1 & \text{for } \sum_{l=0}^{L} w_l x_{t-l}.
+\end{cases}
+```
+
+A recurrence reads that many values of its `history`, so it is the length to
+seed with [`ComposableRecurrences.exponential_history`](@ref).
+
+# Arguments
+- `op`: the operator.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+using ComposableRecurrences: Lags, nlags
+nlags(Recurrence([0.2, 0.5, 0.3])), nlags(Recurrence(Lags([1, 7], [0.4, 0.5])))
+
+# output
+
+(3, 7)
 ```
 
 ## `nstate`
@@ -3998,7 +4107,7 @@ field is passed as it is.
 Read parameters from `θ`, where the derivative is taken: inside the step a
 float parameter field of `m` holds no value, and arithmetic on it is an
 `ArgumentError`.
-Two kinds of modifier cannot hold that marker.
+Two kinds of modifier are not caught this way.
 A float field declared with a concrete type, such as `a::Float64`, reads
 as `NaN`, so a misread gives `NaN` output.
 A mutable modifier is passed as it is, and a misread there is not caught.
@@ -4230,10 +4339,10 @@ receives and returns 1-tuples `(v,)` and `(s,)` in
 [`ComposableRecurrences.step_pullback`](@ref) and
 [`ComposableRecurrences.trace`](@ref), instead of scalars.
 
-The default is `false`, so `(1, 1)` modifiers use the scalar pointwise ABI.
-Declaring `ComposableRecurrences.tuple_blocks(::MyModifier) = true` routes
-the modifier through the `Val((1, 1))` group path so modifiers that span
-multiple `(nv, ns)` shapes under a type parameter can use a uniform tuple ABI.
+The default is `false`.
+Declare `ComposableRecurrences.tuple_blocks(::MyModifier) = true` for a
+modifier type with several group shapes, so that one set of methods serves
+them all.
 
 # Arguments
 - `m`: the modifier.

@@ -73,7 +73,7 @@ where a bar marks a cotangent and a prime the step's output. It takes that produ
 |                                                Enzyme reverse |                     when the call takes the rule |                     otherwise |
 |           [Reactant](/extensions/reactant#extension-reactant) |                                            never | always, on the traced program |
 
-The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and the AD tests run each of them. ReverseDiff records a `Recurrence` or `Convolution` call with tracked values as one node on its tape, whose reverse pass is the rule, and differentiates the plain code otherwise, as a tape or a compiled tape. Forward-mode backends run the same forward code with or without the rule, so a rule only changes the cost of reverse mode. Forward mode costs one pass per parameter and reverse mode one pass per output, so forward mode is the cheaper for a model with few parameters. The [AD comparison](/benchmarks/ad-comparison#ad-backends) times every backend on the same scenarios.
+The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and [Reactant](/extensions/reactant#extension-reactant) with Enzyme on compiled calls. ReverseDiff records a `Recurrence` or `Convolution` call with tracked values as one node on its tape, whose reverse pass is the rule, and differentiates the plain code otherwise, as a tape or a compiled tape. Forward-mode backends run the same forward code with or without the rule, so a rule only changes the cost of reverse mode. Forward mode costs one pass per parameter and reverse mode one pass per output. So forward mode is the cheaper for a model with few parameters, and reverse mode for one with many, such as a latent process with an innovation a day. The [AD comparison](/benchmarks/ad-comparison#ad-backends) times every backend on the same scenarios.
 
 >
 > Reactant traces a call into one compiled program and Enzyme differentiates that program, so the package's rules never run under it. Its [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) gives the result of every scenario of the AD tests, forward and reverse. Most scenarios that do not run build components from traced values, such as sparse couplings and delay distributions, or branch with `if` on traced values in a modifier. A model that does not run under Reactant runs unchanged on the other backends.
@@ -91,10 +91,6 @@ A rule is kept only where it beats plain AD by about 10% in reverse mode on Moon
 >
 >
 > Rules for building components before the call also stay: the masses of a chain of delays and the movement matrix of `Redistribute(K, ε)`.
->
-
->
-> A recurrence of one stratum with one fixed lag, an `I` or `λ * I` coupling and no modifiers runs as a scan that keeps its running value in a register. Random walks, cumulative sums from a seed and AR(1) series take it. Mooncake takes the operator's rule for the scan, and Enzyme a rule on the scan alone.
 >
 
 ## Checking a rule
@@ -127,8 +123,8 @@ The executors support the backends as follows.
 |            Executor | Forward run |        ForwardDiff | ReverseDiff | Mooncake and Enzyme forward |                                  Mooncake and Enzyme reverse |
 | -------------------:| -----------:| ------------------:| -----------:| ---------------------------:| ------------------------------------------------------------:|
 |          `Serial()` |         yes |                yes |         yes |                         yes |                                                          yes |
-|        `Threaded()` |         yes |      yes, threaded |  not tested |                 yes, serial |                  the rule's passes threaded, plain AD serial |
-| `Parallel(backend)` |         yes | dual-number inputs |  not tested |                  not tested | yes on CUDA (`CuArray`), when the call takes the device rule |
+|        `Threaded()` |         yes |      yes, threaded |           – |                 yes, serial |                  the rule's passes threaded, plain AD serial |
+| `Parallel(backend)` |         yes | dual-number inputs |           – |                           – | yes on CUDA (`CuArray`), when the call takes the device rule |
 
 >
 > Mooncake and Enzyme do not differentiate tasks, so code they trace runs serially whatever executor is set. A rule's forward pass is not traced, so it uses the set executor, and its reverse pass splits the strata the same way. A coupling that mixes strata, a pairwise kernel, routes and modifiers that read across strata run their reverse steps on the calling task. Cotangents of parameters shared between threads are summed after the loop, so they agree with `Serial()` up to rounding. Cotangents of the inputs, the history and an `S × T` gain or `add` match exactly.
@@ -182,4 +178,4 @@ Every operator, coupling and built-in modifier runs on a device, including coeff
 >
 >
 
-The forward run and the rules' passes are tested on JLArrays and OpenCL. End-to-end reverse-mode differentiation with Enzyme and Mooncake on GPU arrays is supported on CUDA (`CuArray`). Metal and OpenCL arrays support forward execution and forward-mode dual numbers. For compiled reverse-mode differentiation outside CUDA arrays, use [Reactant](/extensions/reactant#extension-reactant), which compiles traced arrays for XLA CPU or CUDA targets.
+End-to-end reverse-mode differentiation with Enzyme and Mooncake on GPU arrays is supported on CUDA (`CuArray`). Metal and OpenCL arrays support forward execution and forward-mode dual numbers. For compiled reverse-mode differentiation outside CUDA arrays, use [Reactant](/extensions/reactant#extension-reactant), which compiles traced arrays for XLA CPU or CUDA targets.

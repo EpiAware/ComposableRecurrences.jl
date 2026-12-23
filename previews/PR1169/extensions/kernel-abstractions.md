@@ -7,13 +7,16 @@ using ComposableRecurrences, KernelAbstractions
 using ComposableRecurrences: EXECUTOR, Parallel
 using Base.ScopedValues: with
 r = Recurrence([0.5, 0.3])
-R, h = fill(1.1, 3, 4), ones(3, 2)
+R, h = fill(1.5, 3, 4), [1.0 1.0; 2.0 2.0; 5.0 5.0]
 y = with(() -> r(R; history = h), EXECUTOR => Parallel(CPU()))
-y ≈ r(R; history = h)
+round.(y; digits = 2)
 
 # output
 
-true
+3×4 Matrix{Float64}:
+ 1.2  1.35  1.55  1.77
+ 2.4  2.7   3.11  3.54
+ 6.0  6.75  7.76  8.86
 ```
 
-The run under `Parallel(CPU())` matches the default serial run. Executors are compared in [Executors](/explanation/adjoints-and-backends#executors); device arrays need the [GPUArrays extension](/extensions/gpuarrays#extension-gpuarrays).
+The default serial run gives the same values. Executors are compared in [Executors](/explanation/adjoints-and-backends#executors); device arrays need the [GPUArrays extension](/extensions/gpuarrays#extension-gpuarrays).

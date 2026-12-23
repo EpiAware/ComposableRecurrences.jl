@@ -16,7 +16,7 @@ It assumes you have read [Three towns, step by step](/tutorials/getting-started/
 using ComposableRecurrences
 using ComposableRecurrences: Primary, Recent, Transform, pressure,
     window_sums
-using Distributions: Gamma, Poisson, mean, quantile, rate, shape, var
+using Distributions: Gamma, Poisson, mean, quantile, rate, shape
 using Random, Statistics
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
@@ -203,7 +203,6 @@ weeks = consecutive(7, 1:T)
 posterior = gamma_posterior(prior, window_totals(incidence, Λ, weeks))
 weekly = summarise(posterior, weeks.stops)
 weekly.R = R[weeks.stops]
-weekly.covered = weekly.lower .<= weekly.R .<= weekly.upper
 rounded(weekly[:, [:day, :R, :mean, :lower, :upper]])
 ```
 

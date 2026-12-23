@@ -1,6 +1,6 @@
 # Writing new types
 
-This page is for a reader who wants a modifier the package does not ship. It assumes the [operators](/explanation/operators#explanation-operators) and [modifiers](/explanation/modifiers#explanation-modifiers) pages are familiar. A modifier is a type with a [`step`](/lib/public#ComposableRecurrences.step) method: a pure function that maps the value and state of one stratum at one time to the new value and state. One modifier is defined below, run in a model, differentiated and checked. Steps on groups of strata, traces, depletion forms, couplings and parameters each have [a page of their own](/developer/extending#extending-next).
+This page is for a reader who wants a modifier the package does not ship. It assumes the [operators](/explanation/operators#explanation-operators) and [modifiers](/explanation/modifiers#explanation-modifiers) pages are familiar. A modifier is a type with a [`step`](/lib/public#ComposableRecurrences.step) method: a pure function that maps the value and state of one stratum at one time to the new value and state. Steps on groups of strata, traces, depletion forms, couplings and parameters each have [a page of their own](/developer/extending#extending-next).
 
 The examples use `CR` for the package.
 
@@ -222,20 +222,20 @@ CR.gradient_routes(backend, host, x; history = h, devices)
 
 ```ansi
 [0m[1mTest Summary:                                                                                                                                                                                                                                                          | [22m[32m[1mPass  [22m[39m[36m[1mTotal  [22m[39m[0m[1mTime[22m
-Tuple{typeof(ComposableRecurrences._ad), Recurrence{Vector{Float32}, LinearAlgebra.UniformScaling{Int64}, Tuple{Main.Smooth{PerStratum{Vector{Float32}}}}, nothing}, Matrix{Float32}, Nothing, Matrix{Float32}, Nothing, Int64, Nothing} | [32m  24  [39m[36m   24  [39m[0m1.3s
+Tuple{typeof(ComposableRecurrences._ad), Recurrence{Vector{Float32}, LinearAlgebra.UniformScaling{Int64}, Tuple{Main.Smooth{PerStratum{Vector{Float32}}}}, nothing}, Matrix{Float32}, Nothing, Matrix{Float32}, Nothing, Int64, Nothing} | [32m  24  [39m[36m   24  [39m[0m2.0s
 route             array           via             time (µs)  allocs     bytes
-step_pullback     Array           AutoMooncake          0.8      49      2080
-local derivative  Array           AutoMooncake          0.8      52      2144
-plain AD          Array           AutoMooncake          6.5      50      2128
-step_pullback     Array           rule passes           0.4      36      1856
-local derivative  Array           rule passes           0.4      36      1856
-step_pullback     JLArray         rule passes          54.3    1833     75120
-local derivative  JLArray         rule passes          50.1    1833     75120
+step_pullback     Array           AutoMooncake          1.4      49      2080
+local derivative  Array           AutoMooncake          1.4      52      2144
+plain AD          Array           AutoMooncake         11.2      50      2128
+step_pullback     Array           rule passes           0.7      36      1856
+local derivative  Array           rule passes           0.7      36      1856
+step_pullback     JLArray         rule passes         119.0    1833     75120
+local derivative  JLArray         rule passes         107.0    1833     75120
 ```
 
 >
 > The device support has these limits.
-> - JLArrays runs each kernel as Julia code on the CPU, so it checks the kernel's result and not the conditions a device compiler sets. The OpenCL workflow compiles the pure steps of `test/device/rules.jl` as device code, on the CPU device of pocl. No user modifier has been run on a physical GPU.
+> - JLArrays runs each kernel as Julia code on the CPU, so it checks the kernel's result and not the conditions a device compiler sets. The OpenCL workflow compiles the pure steps of `test/device/rules.jl` as device code, on the CPU device of pocl.
 >
 > - A user's whole-step modifier does not take the rule on a device: the operator takes plain AD there.
 >
@@ -258,7 +258,7 @@ CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
 >
 > A branch on a type, a size or an integer field is known when the model is built and is unaffected. Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected. Reactant differentiates the traced program, so a `step_pullback` is not called. Reading one entry of a traced array in the code around a model needs `Reactant.@allowscalar`.
 >
-> `Smooth` has no branch and compiles as written. The test "Reactant traces a user's pure step without a branch" in `test/reactant/extension_check.jl` compiles these steps and compares the forward run and the reverse-mode gradient with the host. At an exact tie, where both arguments of `min` are equal, the reverse-mode gradient under Reactant is that of the first argument and the gradient of the host run is that of the second. A user's `trace` method and a user's blockwise step have not been run under Reactant. The Reactant support matrix in `test/reactant` lists what else runs ([Testing and benchmarking](/developer/testing#testing)).
+> `Smooth` has no branch and compiles as written. At an exact tie, where both arguments of `min` are equal, the reverse-mode gradient under Reactant is that of the first argument and the gradient of the host run is that of the second. The Reactant support matrix in `test/reactant` lists what else runs ([Testing and benchmarking](/developer/testing#testing)).
 >
 
 ## Steps that read every stratum

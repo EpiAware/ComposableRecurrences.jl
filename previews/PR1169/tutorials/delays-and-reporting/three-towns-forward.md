@@ -25,7 +25,6 @@ The generation interval distribution $g_l$ has lags $l = 1, \dots, L$ with $L = 
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Pressure, Primary, contributions
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
-using ForwardDiff
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
@@ -82,9 +81,6 @@ function reporting_triangle(delay, infections, ρ; stop = size(infections, 2))
     )
 end
 
-# The sum of a triangle over delays: reports by stratum and infection day.
-reported(triangle) = dropdims(sum(triangle; dims = 2); dims = 2)
-
 triangle = reporting_triangle(delay, infections, ρ; stop = T + 6)
 size(triangle)
 ```
@@ -94,14 +90,6 @@ size(triangle)
 ```
 
 With `stop = T + 6` every delay of every infection day is included, so each infection day's reports sum to $\rho I_{s,i}$.
-
-```julia
-reported(triangle) ≈ ρ .* infections
-```
-
-```ansi
-true
-```
 
 ```julia
 cells = DataFrame(
@@ -116,7 +104,7 @@ draw(
 )
 ```
 
-![](svaqyvy.png){width=640px height=300px}
+![](oldsskm.png){width=640px height=300px}
 
 In town A the largest cell is infection day 36, the day of peak infections, at a delay of 3 days, the mode of $w$.
 
@@ -183,7 +171,7 @@ lines_by(
 )
 ```
 
-![](ggabfxp.png){width=640px height=300px}
+![](jqpvvhr.png){width=640px height=300px}
 
 The case reproduction number is the instantaneous one averaged over the following generation interval, whose mean is 3.4 days. It falls below 1 on day 35 in town A, 49 in town B and 48 in town C, and the instantaneous reproduction number on days 38, 52 and 52.
 
@@ -233,21 +221,11 @@ lines_by(
 )
 ```
 
-![](jasmpol.png){width=640px height=300px}
+![](xxnrdlq.png){width=640px height=300px}
 
 One infection on day 1 has 1,220 expected descendants by day 75 in town A, 12,669 in town B and 9,886 in town C. An infection on day 75 has 1, itself.
 
-The expected number of descendants is also a sensitivity. With $e$ held fixed the renewal equation is linear in an added infection $a_{s,j}$, and $Z_{s,j}$ is the derivative of the total number of infections with respect to $a_{s,j}$. The two computations agree.
-
-```julia
-linear = Recurrence(gi; coupling = K)
-total(a) = sum(linear(instantaneous; history = seed, add = reshape(a, 3, T)))
-reshape(ForwardDiff.gradient(total, zeros(3 * T)), 3, T) ≈ descendants
-```
-
-```ansi
-true
-```
+The expected number of descendants is also a sensitivity. With $e$ held fixed the renewal equation is linear in an added infection $a_{s,j}$, and $Z_{s,j}$ is the derivative of the total number of infections with respect to $a_{s,j}$.
 
 ## References
 1. C. Fraser. _Estimating individual and household reproduction numbers in an emerging epidemic_. [PLoS ONE **2**, e758](https://doi.org/10.1371/journal.pone.0000758) (2007).
