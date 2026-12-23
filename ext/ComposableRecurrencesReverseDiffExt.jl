@@ -173,7 +173,8 @@ end
 # have overwritten them, so the tape keeps a copy of its own, of the same type.
 _kept(x) = x
 _kept(x::Union{TrackedArray, AbstractArray{<:TrackedReal}}) = x
-_kept(x::AbstractArray) = Base.unaliascopy(x)
+# An array with no memory of its own, such as a range, cannot be overwritten.
+_kept(x::AbstractArray) = isbits(x) ? x : Base.unaliascopy(x)
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
     return ReverseDiff.track(_tape_apply, X, _map_leaves(_kept, leaves)...)
 end
