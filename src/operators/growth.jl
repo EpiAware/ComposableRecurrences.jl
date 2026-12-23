@@ -61,12 +61,13 @@ round(rate; digits = 4), round.(profile; digits = 3), grows
 (0.2507, [0.793, 0.207], true)
 ```
 """
-function growth(r::Recurrence, gain = true; at::Integer = 1)
+@inline function growth(r::Recurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r)
     _check_growth_at(lin.kernel, at)
-    _separate(lin.kernel, lin.coupling, gain) &&
-        return _growth_separate(lin, gain, Int(at))
-    return _growth(_growth_float(lin, gain), lin, gain, Int(at))
+    γ = _copied(gain)
+    _separate(lin.kernel, lin.coupling, γ) &&
+        return _growth_separate(lin, γ, Int(at))
+    return _growth(_growth_float(lin, γ), lin, γ, Int(at))
 end
 const _HostPointwise = Union{UniformScaling, Diagonal{<:Number, <:Vector}}
 # Strata that do not mix are separate series, and a series sums its lags
@@ -164,7 +165,7 @@ round(R; digits = 4), CR.growth(r, R).rate ≈ 0.1
 (1.2307, true)
 ```
 """
-function growth_gain(r::Recurrence, rate; at::Integer = 1)
+@inline function growth_gain(r::Recurrence, rate; at::Integer = 1)
     lin = _growth_core(r)
     _check_growth_at(lin.kernel, at)
     stratified = _either(_stratified(lin, true), _stratified_rate(rate))
@@ -209,10 +210,25 @@ _by_cohort(R::_Routes) = any(_by_cohort, R.kernels)
 @doc raw"""
 Return the recurrence with the kernel and coupling of `r` and no modifiers.
 """
-_growth_core(r::Recurrence{<:Any, <:Any, Tuple{}}) = r
-function _growth_core(r::Recurrence)
-    return Recurrence(r.kernel, r.coupling, (), Val(nothing))
+@inline function _growth_core(r::Recurrence)
+    return Recurrence(_copied(r.kernel), _copied(r.coupling), (), Val(nothing))
 end
+# The static activity analysis of a reverse AD backend rejects constant arrays
+# held beside differentiated ones, and takes a copy of them. The recurrence
+# holds both, so the calls that take it apart are inlined.
+@doc raw"""
+Return the kernel or coupling `x` with its float arrays copied.
+"""
+@inline _copied(x) = x
+@inline _copied(x::AbstractArray{<:AbstractFloat}) = copy(x)
+@inline _copied(x::PerStratum) = PerStratum(_copied(x.x))
+@inline _copied(x::Pairwise{<:AbstractArray}) = Pairwise(_copied(x.x))
+@inline function _copied(
+        x::TimeVarying{I, <:Union{AbstractArray, PerStratum, Pairwise}}
+    ) where {I}
+    return TimeVarying{I}(_copied(x.x))
+end
+@inline _copied(k::Lags) = Lags(_Checked(), k.lags, _copied(k.x), k.depth)
 
 @doc raw"""
 Return whether strata mix, as a `Val` read from the types.
