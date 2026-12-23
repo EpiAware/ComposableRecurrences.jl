@@ -133,7 +133,9 @@
         return map(names) do name
             c = last(filter(c -> of(c) == name, calls))
             rtol = c.single ? ADFixtures.FLOAT32_RTOL : ADFixtures.RULE_RTOL
-            (name, c.op, c.args, rtol)
+            # EnzymeTestUtils miscounts an array the operator shares with an
+            # argument, so the operator has its own.
+            (name, deepcopy(c.op), c.args, rtol)
         end
     end
 

@@ -625,6 +625,25 @@ end
     )
 end
 
+# A traced loop with no fixed number of passes has no reverse pass, so a step
+# that solves for its own output takes a fixed number.
+ComposableRecurrences._solve_passes(::Type{<:TracedRNumber}) = 30, true
+ComposableRecurrences._newton_passes(::Type{<:TracedRNumber}) = 12, true
+ComposableRecurrences._in_memory(::AnyTracedRVector) = false
+# Dual numbers hold no traced numbers, so the slope is that of the line from
+# zero to the value. The last change is too small to move the state.
+@inline function ComposableRecurrences._sloped_stages(
+        ms, x::TracedRNumber, s::Tuple, t, k
+    )
+    y, s′ = ComposableRecurrences._stratum_stages(ms, x, s, t, k)
+    none = x == 0
+    slope = ifelse(none, zero(x), y / ifelse(none, one(x), x))
+    return (y, slope), map(z -> (z, zero(z)), s′)
+end
+function ComposableRecurrences._if_small(Δ::TracedRNumber, y)
+    return ComposableRecurrences._small_or_nan(Δ, y)
+end
+
 function ComposableRecurrences._conv_buffers(
         ::Type{Tp}, kernel, x, history, m, S, start, stop
     ) where {Tp <: TracedRNumber}

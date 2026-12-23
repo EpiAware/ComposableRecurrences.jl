@@ -431,6 +431,18 @@ end
             θ -> CR.growth_gain(Recurrence(w; coupling = coupling(θ)), 0.1),
         ),
         (
+            "weights beside a weight on lag 0",
+            θ -> rate(
+                Recurrence(w; same_day = θ[4] / 5, coupling = coupling(θ)), 1.2
+            ),
+        ),
+        (
+            "weights beside a weight on lag 0, for the gain",
+            θ -> CR.growth_gain(
+                Recurrence(w; same_day = θ[4] / 5, coupling = coupling(θ)), 0.1
+            ),
+        ),
+        (
             "coupling, for the gain",
             θ -> CR.growth_gain(Recurrence(θ[1:2]; coupling = K), 0.1),
         ),
