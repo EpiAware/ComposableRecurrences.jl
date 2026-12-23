@@ -627,7 +627,7 @@ function forward!(m::_SolvedStep, ::Step, v, s, t)
     ss = _parts_state(m.modifiers, s, length(v))
     fill!(v, zero(eltype(v)))
     settled = _solve_fixed!(_step_pass!, v, m, b, s, s0, ss, p, q, t)
-    settled || fill!(v, convert(eltype(v), Inf))
+    settled || fill!(v, _largest(first(v)))
     return nothing
 end
 
@@ -823,7 +823,7 @@ _day_factor(m::_SolvedStratum, k, t) = param(m.gain, k, t) *
         y, y0, r0 = _above_zero(g - θ * (g - (y0 + r0)), g), y, r
         done && return y
     end
-    return oftype(v, Inf)
+    return _largest(v)
 end
 function _secant(r::_IEEEFloat, r0)
     θ = r / (r - r0)
@@ -837,7 +837,8 @@ _above_zero(y, g) = y < 0 <= g ? g : y
 
 function _solved_step(m, v, s::Tuple, t, k)
     y = _solve_stratum(m, v, s, t, k)
-    isfinite(_primal_value(y)) || return y, map(x -> oftype(x, NaN), s)
+    _primal_value(y) < _primal_value(_largest(y)) ||
+        return y, map(x -> oftype(x, NaN), s)
     return _stratum_stages(m.modifiers, v + _day_factor(m, k, t) * y, s, t, k)
 end
 # The step is linear in the cotangents, so that of its value, `ȳ + d v̄(ȳ)`,

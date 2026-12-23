@@ -179,7 +179,7 @@ Infections growing at 0.1 a day imply a reproduction number of 1.11, and one of 
 - ``w_0`` is a [parameter](@ref ComposableRecurrences.param), so it can vary by stratum and time.
 - Added values ``a_t`` lead to more within their own step too.
 - [`pressure`](@ref ComposableRecurrences.pressure) and [`growth`](@ref ComposableRecurrences.growth) include the weight.
-- When ``\gamma_t w_0`` is one or more, each case leads to at least one more within the step, without end, and the output is `Inf` or a number over `1e150`.
+- When ``\gamma_t w_0`` is one or more, each case leads to at least one more within the step, without end, and the output is a number over `1e150`.
   A shorter step gives a smaller ``w_0``.
 
 A recurrence built from [a delay](@ref explanation-delays) takes ``w_0`` from the delay's mass on lag 0.
@@ -192,6 +192,24 @@ y_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot y_t) + a_t\big).
 
 A pool that runs low then limits the cases of the same step too, and the output stays finite whatever ``\gamma_t w_0`` is.
 The step is repeated until its output no longer changes, which takes about 3 to 10 times as long as a run without ``w_0``.
+
+### [Where the first cases go](@id explanation-first-cases)
+
+A run takes the cases of a step to be spread evenly over it, and so are those in `history`.
+Cases that all start at time 0, as the initial infections of a compartmental model do, lead to others sooner.
+Give the cases they cause as `add` in place of a history, from the delay's own distribution:
+
+```@example operators
+using CensoredDistributions, Distributions
+generation, R, first_cases = Exponential(4.0), 2.0, 5.0
+caused = first_cases .* diff(cdf.(generation, 0:10))
+masses = ComposableRecurrences.delay_masses(generation, 10)
+renewal = Recurrence(masses[2:end]; same_day = masses[1])
+round.(renewal(R; add = R .* caused)[1:5]; digits = 2)
+```
+
+Against a continuous-time SIR model with 1000 people, ``R = 2`` and a mean generation time of 4 days, the largest daily gap is 1.3% of the peak with the first cases at time 0, and 3.8% with them in `history`.
+Without the weight on lag 0 it is about 60% either way.
 
 ## [Time base](@id explanation-time-base)
 

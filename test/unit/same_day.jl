@@ -152,17 +152,50 @@ end
         (; state) = r(R; history = h, stop = 2, record = Resume())
         @test r(R; state) ≈ y[:, 3:6]
     end
-    # With no pool the output is infinite once `R w` reaches one, and with one
-    # it is what the pool holds.
+    # With no pool the output is the largest a run gives once `R w` reaches one,
+    # and with one it is what the pool holds.
     endless(ms) = Recurrence([0.8]; same_day = 1.2, modifiers = ms)
     seed = (; history = [1.0], stop = 1)
-    @test only(endless(())(1.0; seed...)) > 1.0e300
-    @test endless((Transform(+, 0.0),))(1.0; seed...) == [Inf]
+    @test only(endless(())(1.0; seed...)) > 1.0e150
+    @test only(endless((Transform(+, 0.0),))(1.0; seed...)) > 1.0e150
     y = only(endless((Depletion(100.0),))(1.0; seed...))
     @test y ≈ 100 * (1 - exp(-(0.8 + 1.2y) / 100)) && y > 1
     # Imports a modifier adds lead to more on their own step.
     added = Recurrence([0.8]; same_day = 0.2, modifiers = (Transform(+, 2.0),))
     @test only(added(1.5; seed...)) ≈ (1.5 * 0.8 + 2) / (1 - 1.5 * 0.2)
+end
+
+@testitem "same_day: a daily renewal follows a continuous-time model" begin
+    using CensoredDistributions, ComposableRecurrences, Distributions
+    using ComposableRecurrences: Depletion, Hazard, delay_masses
+    # New infections a day in an SIR model with all its first cases at time 0.
+    R, mean, N, first, T = 2.0, 4.0, 1000.0, 5.0, 60
+    function sir(; n = 2000)
+        S, I = N - first, first
+        return map(1:T) do _
+            S0 = S
+            for _ in 1:n
+                rate(S, I) = R / mean * S * I / N
+                # The midpoint method.
+                a = rate(S, I)
+                b = rate(S - a / 2n, I + (a - I / mean) / 2n)
+                S, I = S - b / n, I + (b - (I + (a - I / mean) / 2n) / mean) / n
+            end
+            S0 - S
+        end
+    end
+    y, d = sir(), Exponential(mean)
+    masses = delay_masses(d, T)
+    pool = Depletion(N, Hazard(); pools = (S = N - first,))
+    run(; same_day, kwargs...) = Recurrence(
+        masses[2:end]; same_day, modifiers = (pool,)
+    )(R; kwargs...)
+    gap(z) = maximum(abs, z .- y) / maximum(y)
+    caused = R .* first .* diff(cdf.(d, 0:T))
+    w0 = masses[1]
+    @test gap(run(; same_day = w0, add = caused)) < 0.015
+    @test gap(run(; same_day = w0, history = [first], stop = T)) < 0.04
+    @test gap(run(; same_day = nothing, history = [first], stop = T)) > 0.5
 end
 
 @testitem "same_day: a delay for each pair or route" setup = [SameDaySolve] begin
