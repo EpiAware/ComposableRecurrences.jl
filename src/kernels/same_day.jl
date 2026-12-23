@@ -586,7 +586,9 @@ function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
     end
     return false
 end
-function _take_passes!(pass!::F, y, g, passes, args::Vararg{Any, N}) where {F, N}
+function _take_passes!(
+        pass!::F, y, g, passes, args::Vararg{Any, N}
+    ) where {F, N}
     for _ in 1:passes
         copyto!(y, g)
         pass!(g, y, args...)
