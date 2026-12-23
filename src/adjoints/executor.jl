@@ -134,11 +134,10 @@ that one `min_work` sets where each of them breaks even:
   a vector step: one loop per step, counted in full;
 - independent strata, each over the whole series: one loop per call,
   counted as an eighth, so it splits from eight times `min_work`;
-- a convolution with a fixed kernel, over its times, and its lag
-  contributions, over their strata: one loop per call of vector
-  multiply-adds, counted as a sixteenth; a convolution that
-  forms each output as one dot, such as one with a time-varying kernel,
-  counts as independent strata do.
+- a convolution with a fixed kernel, over its times: one loop per call,
+  counted in full.
+  Its lag contributions, and a convolution with a time-varying kernel, run
+  over the strata and count as a sixteenth.
 
 In the loops split once per call, a multiply-add counts once per 64-bit
 word of the element type, so a dual number with 8 partials counts 9.
