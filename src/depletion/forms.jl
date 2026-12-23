@@ -331,7 +331,7 @@ function _show_draw_args(io, form)
 end
 
 # The population: any parameter, read at each step's stratum and time.
-_population(N) = _float_param(_check_param(:N, _as_param(N)))
+@inline _population(N) = _float_param(_check_param(:N, _as_param(N)))
 
 # A form is a pure step whose parameters hold the population as `θ.N`
 # beside its own fields.

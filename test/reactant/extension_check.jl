@@ -8,6 +8,7 @@
 # Run by `runtests.jl` in its own process, as the probes are, so the runner
 # does not load Reactant.
 using ComposableRecurrences, Reactant, KernelAbstractions, CUDA, Enzyme, Test
+using CensoredDistributions, Distributions, FillArrays, ForwardDiff
 using Base.ScopedValues: with
 
 const EXT = Base.get_extension(
@@ -173,6 +174,46 @@ end
     pw_call(op, r) = sum(op(r; history = [1.0, 1.0]))
     @test (Reactant.@compile pw_call(pw_r, r1d_r))(pw_r, r1d_r) ≈
         pw_call(pw_op, r1d)
+end
+
+# A delay with a traced rate, with its own closed form for the CDF of a delay
+# from a uniform primary event: a numeric one reads quantiles of the delay,
+# which a traced number does not have while tracing.
+struct TracedExponential{T} <: ContinuousUnivariateDistribution
+    rate::T
+end
+Distributions.partype(::TracedExponential{T}) where {T} = T
+Distributions.minimum(::TracedExponential) = 0.0
+Distributions.maximum(::TracedExponential) = Inf
+const ConvolvedDistributions = CensoredDistributions.ConvolvedDistributions
+function ConvolvedDistributions.convolved_cdf(
+        ::ConvolvedDistributions.Convolved,
+        (window, delay)::Tuple{Uniform, TracedExponential}, x::Real,
+        ::ConvolvedDistributions.AnalyticalSolver
+    )
+    w, r = maximum(window), delay.rate
+    u = clamp(x, 0, w)
+    return (u - (exp(-r * (x - u)) - exp(-r * x)) / r) / w
+end
+@testset "Reactant masses of a delay, and a constant series" begin
+    CR = ComposableRecurrences
+    masses(θ) = sum(abs2, CR.delay_masses(TracedExponential(sum(θ)), 5))
+    @test masses([0.3]) ≈ sum(abs2, CR.delay_masses(Exponential(1 / 0.3), 5))
+    series(p) = sum(abs2, Convolution(p)'(Fill(1.5, 12)))
+    strata(p) = sum(abs2, Convolution(p)'(Fill(1.5, 2, 12)))
+    own(p) = sum(
+        abs2, Convolution(PerStratum(reshape(p, 2, 2)))'(Fill(1.5, 2, 12))
+    )
+    p = [0.5, 0.3, 0.2, 0.1]
+    for (f, θ) in ((masses, [0.3]), (series, p), (strata, p), (own, p))
+        x = Reactant.to_rarray(θ)
+        @test Reactant.@compile(f(x))(x) ≈ f(θ)
+        ∇ = ForwardDiff.gradient(f, θ)
+        for mode in (Enzyme.Reverse, Enzyme.Forward)
+            g(x) = Enzyme.gradient(mode, f, x)[1]
+            @test Float64.(collect(Reactant.@compile(g(x))(x))) ≈ ∇
+        end
+    end
 end
 
 # A traced coefficient skips only the check that its entries are `Real`: a

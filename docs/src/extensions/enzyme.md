@@ -22,6 +22,10 @@ round.(gradient(loss, backend, fill(1.1, 4)); digits = 3)
 
 Reverse mode through an operator's rule needs no runtime activity; forward mode and calls that take plain AD do.
 
+Code outside the operators can need it too.
+Enzyme's default mode refuses a loss that reads its data from globals that are not `const`, or that computes with a constant global array or wraps one, as `K .+ 0.05` and `Diagonal(d)` do.
+Pass the data to the loss as an argument, or build it inside the loss.
+
 Enzyme's place among the other backends is in [Backends](@ref adjoint-backends).
 
 All extensions are listed in the [overview](@ref extensions-overview).

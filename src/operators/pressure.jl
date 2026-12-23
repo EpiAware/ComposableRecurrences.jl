@@ -58,15 +58,17 @@ y ./ CR.pressure(r, y; history = h) ≈ R
 true
 ```
 """
-pressure(r::Recurrence, y; kwargs...) = _pressure(r, r, y; kwargs...)
-function pressure(n::NoAdjoint{<:Recurrence}, y; kwargs...)
+@inline pressure(r::Recurrence, y; kwargs...) = _pressure(r, r, y; kwargs...)
+@inline function pressure(n::NoAdjoint{<:Recurrence}, y; kwargs...)
     return _pressure(n.op, n, y; kwargs...)
 end
+# These are inlined, as a call is, so that no call returns an operator built
+# from constant arrays.
 @doc raw"""
 Check the arguments of `pressure` and compute it with `_Pressure`, taking
 the rule as `route` does.
 """
-function _pressure(
+@inline function _pressure(
         whole::Recurrence, route, y; history = nothing, start::Integer = 1
     )
     r = _earlier_lags(whole)
@@ -97,8 +99,8 @@ end
 @doc raw"""
 Return the recurrence whose kernel the pressure reads up to time `stop`.
 """
-_pressure_kernel(r::Recurrence, route, stop) = _pressure_kernel(r, stop)
-_pressure_kernel(r::Recurrence, stop) = r
+@inline _pressure_kernel(r::Recurrence, route, stop) = _pressure_kernel(r, stop)
+@inline _pressure_kernel(r::Recurrence, stop) = r
 
 # == _Pressure ==
 
