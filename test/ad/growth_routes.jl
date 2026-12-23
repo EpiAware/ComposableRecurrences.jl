@@ -131,3 +131,23 @@ end
     check_constants(AutoEnzyme(; mode = Enzyme.Forward))
     check_gains(AutoEnzyme(; mode = Enzyme.Forward))
 end
+
+@testitem "Growth and its gain, Enzyme forward: a gradient of a gradient" tags = [:ad, :enzyme, :enzyme_forward] setup = [GrowthRoutesAD] begin
+    using Enzyme
+    using DifferentiationInterface: SecondOrder, hessian
+    # The numbers of the inner pass do not show the outer one, so the steps
+    # that carry a second derivative are taken for plain numbers too.
+    kernel(x) = [0.5, 0.3, 0.2] .* x[5]
+    recurrence(x) = Recurrence(kernel(x); coupling = reshape(x[1:4], 2, 2))
+    gain(x) = ComposableRecurrences.growth_gain(recurrence(x), 0.1)
+    mixed(x) = growth(recurrence(x), PerStratum(x[6:7])).rate
+    series(x) = growth(Recurrence(kernel(x)), x[6]).rate
+    forward = AutoEnzyme(; mode = Enzyme.Forward)
+    x = [vec(COUPLINGS[1]); 1.0; 1.3; 1.2]
+    for f in (gain, mixed, series)
+        @testset "$f" begin
+            @test hessian(f, SecondOrder(forward, forward), x) ≈
+                ForwardDiff.hessian(f, x)
+        end
+    end
+end
