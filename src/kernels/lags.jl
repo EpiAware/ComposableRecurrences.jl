@@ -292,7 +292,12 @@ end
 
 # One series with no modifiers runs its steps in one loop: a step that reads
 # only distant lags does not wait on the one before, so the loop pipelines.
-_carries(::_FixedLags, ::Tuple{}, ::Array) = true
+# Numbers other than floats and dual numbers take the general step.
+function _carries(
+        ::_FixedLags, ::Tuple{}, ::Array{<:Union{_IEEEFloat, Dual}}
+    )
+    return true
+end
 function _carried_run!(
         g::_FixedLags, steps, k::Integer, H, pr, gain, add, coupling, ::Tuple{},
         states, rec, τ0, L, D

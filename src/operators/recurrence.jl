@@ -597,11 +597,16 @@ function _kdot(g::_FixedWeights, H, t, τ, L, a)
 end
 # With no modifiers a step does little else, so the sum is compiled into it,
 # and adds the newest lag last: only that addition waits on the step before.
+# Numbers other than floats and dual numbers keep their own sum.
 struct _Inlined{G}
     g::G
 end
-_inlined(g, ms) = g
-_inlined(g::_FixedWeights, ::Tuple{}) = _Inlined(g)
+_inlined(g, ms, ::Type) = g
+function _inlined(
+        g::_FixedWeights, ::Tuple{}, ::Type{<:Union{_IEEEFloat, Dual}}
+    )
+    return _Inlined(g)
+end
 @inline function _kdot(g::_Inlined, H, t, τ, L, a)
     return _window_dot(_stratum_weights(g.g, a), H, t, L, a)
 end
@@ -1954,8 +1959,8 @@ function _series_body!(
         else
             _steps_in!(
                 _series_step!, ex, ts, T,
-                ks, H, pr, gain, add, coupling, _inlined(g, ms), p, q, ms,
-                states, rec, τ0, L, D
+                ks, H, pr, gain, add, coupling,
+                _inlined(g, ms, eltype(H)), p, q, ms, states, rec, τ0, L, D
             )
         end
     end
@@ -2023,7 +2028,7 @@ end
 end
 # Unit `u`'s values at step `t` from its carried last values `y`. The gain
 # and coefficient scale the newest weight, so a step waits on one
-# multiply-add of `y`.
+# multiply-add of `y`, and agrees with the general step to rounding.
 @inline function _carried_value(
         w, k::Integer, H, pr, gain, add, coupling, y, t, τ, L, D
     )

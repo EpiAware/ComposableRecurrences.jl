@@ -123,13 +123,20 @@ end
     @test pointer(Yc) != pointer(cc.H, 2 * 2 + 1)
 end
 
-@testitem "Carried: one stratum that reads a shared kernel" setup = [AdjointCheck] begin
+@testitem "Carried: one stratum agrees with the same one of two" setup = [AdjointCheck, AdjointModifiers] begin
     using ComposableRecurrences
     G = PerStratum([0.1 0.2; 0.5 0.3])
-    for modifiers in ((), (CR.Transform(clamp, 0.0, 30.0),))
-        r = Recurrence(CR.Gather(G, [2]); modifiers)
-        args = recargs(fill(1.1, 1, 6), nothing, ones(1, 2))
-        @test pullback_matches(r, args...)
+    R, h = [1.1 0.9 1.2 1.3; 1.0 1.2 0.8 1.1], [1.0 2.0; 1.5 0.5]
+    # Two strata take the general step, one its own row of their kernel.
+    for modifiers in ((), (CR.Transform(clamp, 0.0, 30.0),), (Hazard(40.0),))
+        both = Recurrence(G; modifiers)(R; history = h)
+        for k in 1:2
+            r = Recurrence(CR.Gather(G, [k]); modifiers)
+            args = recargs(R[k:k, :], nothing, h[k:k, :])
+            @test first(CR._run_forward(r, args...)) ≈ both[k:k, :] rtol =
+                8 * eps()
+            @test pullback_matches(r, args...)
+        end
     end
 end
 

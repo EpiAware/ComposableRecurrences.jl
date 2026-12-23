@@ -214,7 +214,11 @@ end
     g = [exp(-0.3i) for i in 1:20]
     older = foldl((acc, i) -> acc + g[i] * H[4 + i, 2], 1:19; init = zero(D))
     @test _window_dot(g, H, 5, 20, 2) === muladd(g[20], H[24, 2], older)
-    @test CR._kdot(CR._inlined(g, ()), H, 5, 5, 20, 2) ===
-        _window_dot(g, H, 5, 20, 2)
+    # A step with no modifiers takes the same sum, and other numbers their own.
+    @test CR._inlined(g, (), D) isa CR._Inlined
+    @test CR._kdot(CR._inlined(g, (), D), H, 5, 5, 20, 2) ===
+        muladd(g[20], H[24, 2], older)
+    @test CR._inlined(g, (CR.Transform(clamp, 0.0, 1.0),), D) === g
+    @test CR._inlined(g, (), BigFloat) === g
     @test CR._carried_older(g, H, 5, 20, 2) === older
 end
