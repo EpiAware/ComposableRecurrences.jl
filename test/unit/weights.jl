@@ -738,7 +738,9 @@ end
 end
 
 @testitem "Computed kernels: a hazard outside 0 to 1 gives NaN" begin
-    using ComposableRecurrences: ComposableRecurrences as CR, Derived, TimeVarying
+    using ComposableRecurrences
+    using ComposableRecurrences: Derived
+    CR = ComposableRecurrences
     kw(x) = CR.kernel_weights(TimeVarying(x, CR.Primary()), 2)
     for T in (Float32, Float64), bad in (T(-0.05), T(1.2), T(NaN))
         h = T[0.2, bad, 0.3]
