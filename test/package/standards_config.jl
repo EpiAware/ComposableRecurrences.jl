@@ -33,11 +33,9 @@ const PENDING_SENTENCE_LENGTH = ()
 const PENDING_CODE_LENGTH = ()
 
 # Words that read as filler in docs, docstrings and comments: the shared
-# `BANNED_README_WORDS` from EpiAwarePackageTools, minus the entries this
-# package uses as plain terms, plus local additions. Each entry is matched
-# by stem, case-insensitively, at a word boundary. The word "piece" is
-# checked separately, so that "piecewise" passes.
-const BANNED_SHARED_SKIP = ()
+# `BANNED_README_WORDS` from EpiAwarePackageTools, plus local additions. Each
+# entry is matched by stem, case-insensitively, at a word boundary. The word
+# "piece" is checked separately, so that "piecewise" passes.
 const BANNED_EXTRA = (
     "seamless", "stock", "variant", "analytic adjoint",
     "hand-written adjoint", "exogenous",
