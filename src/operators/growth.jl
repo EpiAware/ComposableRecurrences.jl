@@ -33,7 +33,8 @@ the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix must all reach each other, directly or through others, and it
 is an error when they do not: solve each group that does alone.
 The modifiers of `r` are not applied.
-An input with no rate gives `NaN`.
+An input with no rate gives `NaN`, and so does a kernel with a negative weight
+larger than rounding.
 
 # Arguments
 - `r`: the recurrence.
@@ -673,6 +674,30 @@ Return the root with no derivative, or NaN when the solve did not settle.
 """
 _root(ρ::Number, found) = ifelse(found, _fixed(ρ), _nan_like(ρ))
 _root(ρ, found) = ifelse.(found, _fixed(ρ), _nan_like(zero(eltype(ρ))))
+# With a negative weight the equation can have several roots, and the one the
+# solve finds need not be the rate a run follows.
+@doc raw"""
+Return whether kernel `k` has a negative weight larger than rounding, at any
+time, or up to time `at` where its weights are computed.
+"""
+_has_negative(k, at) = false
+function _has_negative(k::AbstractArray{<:Number}, at)
+    size = mapreduce(abs ∘ _primal_value, max, k)
+    return mapreduce(_primal_value, min, k) < -_growth_tol(size) * size
+end
+function _has_negative(k::Union{PerStratum, Pairwise, _Piecewise, Lags}, at)
+    return _has_negative(k.x, at)
+end
+_has_negative(k::TimeVarying, at) = _has_negative(k.x, at)
+function _has_negative(k::_ComputedKernel, at)
+    return _has_negative(kernel_weights(k, at - 1; stop = at), at)
+end
+_has_negative(k::Gather, at) = _has_negative(k.p, at)
+_has_negative(k::_Ragged, at) = _has_negative(k.values, at)
+_has_negative(k::_Columns, at) = any(x -> _has_negative(x, at), k.columns)
+function _has_negative(k::_Routes, at)
+    return mapreduce(g -> _has_negative(g, at), |, k.kernels)
+end
 
 # == Strata that do not mix ==
 
@@ -700,7 +725,7 @@ function _growth_root(::Val{false}, stratified, lin, gain, at)
     (ρ, _), found = _iterate_until(
         _rate_step, _settled, (ρ0, ρ0), _GROWTH_STEPS, lin, gain, at, v, L
     )
-    return _root(ρ, found)
+    return _root(ρ, found .& !_has_negative(lin.kernel, at))
 end
 @doc raw"""
 Return the next Newton iterate of the rate from `x`, for strata that do not
@@ -1127,7 +1152,7 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     )
     # One Newton step on `F` takes the pair from the square root of the
     # precision to the precision, and the Jacobian is read there.
-    ρ = _root(ρ, found)
+    ρ = _root(ρ, found & !_has_negative(lin.kernel, at))
     M, s = _primal_matrix(lin, gain, at, ρ, L, S)
     v = _dominant(M)[2]
     Jinv = _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
