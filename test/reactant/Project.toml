@@ -5,9 +5,11 @@ BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 CensoredDistributions = "b2eeebe4-5992-4301-9193-7ebc9f62c855"
 ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 FillArrays = "1a297f60-69ca-5386-bcde-b61e274b549b"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
@@ -22,15 +24,19 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 ADFixtures = {path = "../ADFixtures"}
 CensoredDistributions = {rev = "923109001841cf637e188d24df6b435622dea11d", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
 ComposableRecurrences = {path = "../.."}
+ConvolvedDistributions = {rev = "9a3e672faaf4b1bc2d2d76b2ed9508557767b9f4", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
+EpiAwareADTools = {rev = "674d90f08f16b30087e61aa593857871e905aa86", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 
 [compat]
 ADTypes = "1.24.0"
 BenchmarkTools = "1"
 CUDA = "5.9, 6"
 CensoredDistributions = "0.3"
+ConvolvedDistributions = "0.5"
 DifferentiationInterface = "0.7.21"
 Distributions = "0.25"
 Enzyme = "0.13.207"
+EpiAwareADTools = "0.2.5"
 FillArrays = "1"
 ForwardDiff = "1.4.6"
 KernelAbstractions = "0.9, 0.10"
