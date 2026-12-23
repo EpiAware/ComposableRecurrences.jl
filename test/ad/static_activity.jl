@@ -142,6 +142,7 @@ end
     using ComposableRecurrences
     using Enzyme: Enzyme, Const
     using ForwardDiff: ForwardDiff
+    using LinearAlgebra: Diagonal
     import ComposableRecurrences as CR
 
     # Data in constant globals, as a script or a model holds it, whose arrays
@@ -156,6 +157,7 @@ end
     const A = fill(0.1, S, T)
     const R = [1.0 + 0.1sin(i + t) for i in 1:S, t in 1:T]
     const x1, h1 = R[1, :], h[1, :]
+    const D, W0 = Diagonal([0.9, 1.0, 1.1]), [0.1, 0.2, 0.05]
 
     # The operators are built in the loss, or in a function inlined into it:
     # a call that returns one built from constants needs runtime activity.
@@ -188,6 +190,18 @@ end
         (
             "the outputs and history of a pressure",
             θ -> sum(abs2, CR.pressure(Recurrence(θ), x1; history = h1)), g,
+        ),
+        (
+            "a weight on lag 0, a Diagonal coupling and imports",
+            θ -> sum(
+                abs2, Recurrence(
+                    g; same_day = PerStratum(W0), coupling = D
+                )(reshape(θ, S, T); history = h, add = A)
+            ), vec(R),
+        ),
+        (
+            "the pressure of a weight on lag 0",
+            θ -> pressure(θ; same_day = PerStratum(W0), coupling = D), vec(R),
         ),
     ]
     # An array made in the loss counts as differentiated, and only the reverse
