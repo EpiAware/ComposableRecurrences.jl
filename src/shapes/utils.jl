@@ -107,6 +107,9 @@ _primal_value(x) = x
 # The type `_primal_value` returns for a number of type `T`.
 _primal_type(::Type{T}) where {T} = T
 
+# How many dual numbers are nested in a number of type `T`.
+_dual_levels(::Type{T}) where {T} = 0
+
 # `@simd` on a loop whose sum has type `T` only when `T` is an IEEE float:
 # on other numbers, such as dual numbers, it slows the loop. The form
 # `@_float_simd T ivdep loop` asserts the loop's writes do not alias.

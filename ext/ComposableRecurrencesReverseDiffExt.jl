@@ -68,6 +68,11 @@ function ComposableRecurrences._peak_value(x::TrackedReal)
     return ComposableRecurrences._peak_value(value(x))
 end
 
+# A tape holds first derivatives, and the steps it records stay as they are when
+# it is replayed.
+ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}) = 1
+ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}, ρ, L) = 1
+
 # The type of `T` with each tracked array or number as the one it holds, the
 # type of the value the call runs on. A type that cannot be rebuilt from its
 # parameters stays as it is.
