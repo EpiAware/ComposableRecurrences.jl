@@ -1468,6 +1468,8 @@ end
         children(CR.AbstractParameter),
         [CR.NoAdjoint, CR._Reversed]
     )
+    # Other tests in this process may define operators of their own.
+    filter!(T -> parentmodule(T) === CR, held)
     unknown = which(Adapt.adapt_structure, Tuple{Any, Any})
     # Types the test items define for themselves are not the package's.
     host = filter(held) do T

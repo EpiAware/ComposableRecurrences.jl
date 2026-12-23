@@ -93,7 +93,7 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
 using ForwardDiff: ForwardDiff
 using Interfaces: Interfaces, Arguments, @interface, @implements
 using LinearAlgebra: Adjoint, Diagonal, Hermitian, I, Symmetric, Transpose,
-    UniformScaling, diagind, dot, mul!
+    UniformScaling, diagind, dot, issuccess, lu, mul!
 using PrecompileTools: @compile_workload, @setup_workload
 using SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, nonzeros, nzrange,
     rowvals
@@ -232,6 +232,7 @@ include("kernels/lags.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")
+include("kernels/same_day.jl")
 
 # One-line summaries of the public types for the REPL and the docs.
 include("interface/show.jl")

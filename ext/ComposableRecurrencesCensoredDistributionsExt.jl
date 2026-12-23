@@ -20,7 +20,8 @@
 # them as well would overwrite these when both load.
 module ComposableRecurrencesCensoredDistributionsExt
 
-using ComposableRecurrences: ComposableRecurrences, _check_no_mass_below_zero
+using ComposableRecurrences: ComposableRecurrences,
+    _check_no_mass_below_zero, _primal_type
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, double_interval_censored
 using Distributions: ContinuousUnivariateDistribution,
@@ -33,9 +34,10 @@ using Distributions: ContinuousUnivariateDistribution,
 function ComposableRecurrences._continuous_masses(
         d::ContinuousUnivariateDistribution, lags; width = 1
     )
-    # The window keeps the delay's number type, so a single precision delay
-    # has single precision masses.
-    w = float(partype(d))(width)
+    # The window has the delay's precision, so a single precision delay has
+    # single precision masses. It is fixed, so it is a plain number whatever
+    # number the delay holds.
+    w = float(_primal_type(partype(d)))(width)
     c = double_interval_censored(d, Uniform(zero(w), w); interval = w)
     return ComposableRecurrences.delay_masses(c, lags; width = w)
 end
@@ -86,7 +88,11 @@ function ComposableRecurrences.delay_masses(
         _keep_precision(T, max(F[i + 1] - F[i], zero(F[i])))
     end
 end
-_keep_precision(::Type{T}, x) where {T <: Union{Float16, Float32}} = T(x)
+function _keep_precision(
+        ::Type{T}, x::AbstractFloat
+    ) where {T <: Union{Float16, Float32}}
+    return T(x)
+end
 _keep_precision(::Type, x) = x
 
 # Primary event censoring is part of the delay already.

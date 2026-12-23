@@ -50,6 +50,10 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence gain and add as parameters over a transpose | works (5.6 s / 16.9 µs) | works (1.5 s / 10.9 µs) |
 | Recurrence grouped totals with imports and a spill (Allocate) | works (11.9 s / 60.4 µs) | works (3.3 s / 287.4 µs) |
 | Recurrence grouped totals with empty groups (Allocate) | works (1.2 s / 11.0 µs) | works (2.0 s / 13.8 µs) |
+| Recurrence with a weight on lag 0 | works (1.1 s / 4.6 µs) | works (1.2 s / 6.2 µs) |
+| Recurrence with a weight on lag 0 and constant imports | works (32.5 s / 7.1 µs) | works (2.4 s / 9.2 µs) |
+| Recurrence with a weight on lag 0 for each stratum and constant imports | works (6.2 s / 7.7 µs) | works (1.3 s / 26.8 µs) |
+| Recurrence with a weight on lag 0 by stratum and time | works (5.9 s / 24.5 µs) | works (1.8 s / 47.9 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
 | Recurrence Redistribute of a time-varying movement | works (5.7 s / 47.2 µs) | works (2.6 s / 164.8 µs) |
 | Recurrence Redistribute with a leak | works (3.5 s / 48.4 µs) | works (2.7 s / 100.1 µs) |
@@ -58,10 +62,15 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence grouped totals with time-varying imports (Allocate) | works (7.8 s / 17.8 µs) | works (2.3 s / 40.5 µs) |
 | Recurrence sparse coupling | works (34.8 s / 8.9 µs) | works (2.8 s / 12.5 µs) |
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
-| Recurrence with no lags, an add input and a depletion (Lags) | works (31.0 s / 7.5 µs) | works (3.7 s / 11.4 µs) |
-| Convolution on a few lags (Lags) | works (42.2 s / 7.8 µs) | works (3.2 s / 61.4 µs) |
-| Recurrence kernel on a few lags (Lags) | works (30.1 s / 8.2 µs) | works (3.0 s / 9.4 µs) |
-| Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (12.5 s / 9.4 µs) | works (1.3 s / 72.7 µs) |
+| Recurrence with no lags, an add input and a depletion (Lags) | works (4.4 s / 9.9 µs) | works (1.3 s / 9.1 µs) |
+| Convolution on a few lags (Lags) | works (3.5 s / 7.2 µs) | works (1.4 s / 40.0 µs) |
+| Recurrence kernel on a few lags (Lags) | works (4.7 s / 7.3 µs) | works (1.2 s / 6.5 µs) |
+| Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (2.6 s / 9.5 µs) | works (1.6 s / 29.5 µs) |
+| Recurrence time-varying kernel on a few lags with a coupling (Lags) | works (2.4 s / 6.9 µs) | works (1.5 s / 8.7 µs) |
+| Recurrence Primary kernel on a few lags per stratum (Lags) | works (4.1 s / 6.7 µs) | works (1.6 s / 9.1 µs) |
+| Recurrence time-varying pairwise kernel on a few lags (Lags) | works (3.0 s / 7.2 µs) | works (1.6 s / 34.2 µs) |
+| Recurrence routes on a few lags (Lags) | works (4.2 s / 6.5 µs) | works (2.1 s / 30.7 µs) |
+| Convolution kernel on a few lags and its transpose (Lags) | works (39.5 s / 5.8 µs) | works (2.9 s / 35.8 µs) |
 | Recurrence pairwise kernel | works (4.6 s / 37.1 µs) | works (2.0 s / 189.0 µs) |
 | Recurrence time-varying kernel and coupling | works (3.7 s / 8.7 µs) | works (1.9 s / 46.5 µs) |
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
@@ -152,6 +161,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Growth rate from a kernel built an entry at a time | works (76.7 s / 19.4 µs) | works (6.3 s / 12.4 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate of one stratum | works (52.7 s / 8.5 µs) | works (4.1 s / 12.3 µs) |
+| Growth rate of strata with a kernel each and one gain | works (52.5 s / 16.0 µs) | works (4.8 s / 55.1 µs) |
+| Growth rate of strata with a factor each | works (52.6 s / 22.7 µs) | works (6.1 s / 56.9 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
 | Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
 | Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
@@ -446,6 +457,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate from a kernel built an entry at a time | reverse | cpu | 12 | works | 5.1e-16 | 6.3 | 12.4 | 2.8 |  |  |
 | registry | Growth rate of one stratum | forward | cpu | 12 | works | 1.2e-15 | 52.7 | 8.5 | 0.5 |  |  |
 | registry | Growth rate of one stratum | reverse | cpu | 12 | works | 7.9e-16 | 4.1 | 12.3 | 3.1 |  |  |
+| registry | Growth rate of strata with a factor each | forward | cpu | 12 | works | 1.6e-16 | 52.6 | 22.7 | 1.3 |  |  |
+| registry | Growth rate of strata with a factor each | reverse | cpu | 12 | works | 2.3e-15 | 6.1 | 56.9 | 10.5 |  |  |
+| registry | Growth rate of strata with a kernel each and one gain | forward | cpu | 12 | works | 1.9e-16 | 52.5 | 16.0 | 3.0 |  |  |
+| registry | Growth rate of strata with a kernel each and one gain | reverse | cpu | 12 | works | 6.2e-16 | 4.8 | 55.1 | 9.7 |  |  |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 41.1 | 211.2 | 12.5 |  |  |
 | registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 7.5 | 218.6 | 66.3 |  |  |
 | registry | Window sums over gapped and overlapping windows | forward | cpu | 12 | works | 2.0e-16 | 1.3 | 14.6 | 1.4 |  |  |
@@ -556,14 +571,24 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | rec_cp_traced | reverse | cpu | 400 | works | 1.2e-15 | 13.5 | 1281.8 | 83.6 |  |  |
 | cases | rec_sparse | forward | cpu | 400 | works | 3.7e-16 | 2.7 | 13.2 | 15.2 |  |  |
 | cases | rec_sparse | reverse | cpu | 400 | works | 1.0e-15 | 1.5 | 350.8 | 10959.0 |  |  |
-| registry | Recurrence kernel on a few lags (Lags) | forward | cpu | 12 | works | 0.0e+00 | 30.1 | 8.2 | 0.4 |  |  |
-| registry | Recurrence kernel on a few lags (Lags) | reverse | cpu | 12 | works | 8.1e-16 | 3.0 | 9.4 | 4.8 |  |  |
-| registry | Convolution on a few lags (Lags) | forward | cpu | 12 | works | 3.3e-16 | 42.2 | 7.8 | 1.9 |  |  |
-| registry | Convolution on a few lags (Lags) | reverse | cpu | 12 | works | 4.4e-15 | 3.2 | 61.4 | 52.8 |  |  |
-| registry | Recurrence with no lags, an add input and a depletion (Lags) | forward | cpu | 12 | works | 2.1e-16 | 31.0 | 7.5 | 0.5 |  |  |
-| registry | Recurrence with no lags, an add input and a depletion (Lags) | reverse | cpu | 12 | works | 5.5e-15 | 3.7 | 11.4 | 4.4 |  |  |
-| registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 12.5 | 9.4 | 0.9 |  |  |
-| registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 1.1e-14 | 1.3 | 72.7 | 15.8 |  |  |
+| registry | Recurrence kernel on a few lags (Lags) | forward | cpu | 12 | works | 0.0e+00 | 4.7 | 7.3 | 0.5 |  |  |
+| registry | Recurrence kernel on a few lags (Lags) | reverse | cpu | 12 | works | 8.1e-16 | 1.2 | 6.5 | 3.4 |  |  |
+| registry | Convolution on a few lags (Lags) | forward | cpu | 12 | works | 3.3e-16 | 3.5 | 7.2 | 1.3 |  |  |
+| registry | Convolution on a few lags (Lags) | reverse | cpu | 12 | works | 4.4e-15 | 1.4 | 40.0 | 51.0 |  |  |
+| registry | Recurrence with no lags, an add input and a depletion (Lags) | forward | cpu | 12 | works | 2.1e-16 | 4.4 | 9.9 | 0.7 |  |  |
+| registry | Recurrence with no lags, an add input and a depletion (Lags) | reverse | cpu | 12 | works | 5.5e-15 | 1.3 | 9.1 | 4.0 |  |  |
+| registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 2.6 | 9.5 | 1.3 |  |  |
+| registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 6.6e-15 | 1.6 | 29.5 | 16.0 |  |  |
+| registry | Recurrence time-varying kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 6.2e-16 | 2.4 | 6.9 | 1.7 |  |  |
+| registry | Recurrence time-varying kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 1.1e-15 | 1.5 | 8.7 | 28.0 |  |  |
+| registry | Recurrence Primary kernel on a few lags per stratum (Lags) | forward | cpu | 12 | works | 1.7e-15 | 4.1 | 6.7 | 1.7 |  |  |
+| registry | Recurrence Primary kernel on a few lags per stratum (Lags) | reverse | cpu | 12 | works | 3.8e-15 | 1.6 | 9.1 | 40.2 |  |  |
+| registry | Recurrence time-varying pairwise kernel on a few lags (Lags) | forward | cpu | 12 | works | 3.1e-16 | 3.0 | 7.2 | 1.3 |  |  |
+| registry | Recurrence time-varying pairwise kernel on a few lags (Lags) | reverse | cpu | 12 | works | 3.2e-15 | 1.6 | 34.2 | 95.6 |  |  |
+| registry | Recurrence routes on a few lags (Lags) | forward | cpu | 12 | works | 0.0e+00 | 4.2 | 6.5 | 1.8 |  |  |
+| registry | Recurrence routes on a few lags (Lags) | reverse | cpu | 12 | works | 1.2e-14 | 2.1 | 30.7 | 27.9 |  |  |
+| registry | Convolution kernel on a few lags and its transpose (Lags) | forward | cpu | 12 | works | 2.8e-16 | 39.5 | 5.8 | 1.0 |  |  |
+| registry | Convolution kernel on a few lags and its transpose (Lags) | reverse | cpu | 12 | works | 5.1e-16 | 2.9 | 35.8 | 56.2 |  |  |
 | registry | Growth rate at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 58.7 | 107.1 | 10.6 |  |  |
 | registry | Growth rate at a very small reproduction number | reverse | cpu | 12 | works | 3.7e-16 | 4.9 | 90.6 | 24.9 |  |  |
 | registry | Growth rate of strata that mix at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 60.7 | 159.7 | 93.6 |  |  |
@@ -572,6 +597,14 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate of strata that mix with a kernel each at a very small reproduction number | reverse | cpu | 12 | works | 7.4e-16 | 183.3 | 894.1 | 402.3 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 103.8 | 490.3 | 275.5 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 6.4e-16 | 119.1 | 721.9 | 2494.5 |  |  |
+| registry | Recurrence with a weight on lag 0 and constant imports | forward | cpu | 12 | works | 1.2e-16 | 32.5 | 7.1 | 0.3 |  |  |
+| registry | Recurrence with a weight on lag 0 and constant imports | reverse | cpu | 12 | works | 5.4e-16 | 2.4 | 9.2 | 5.6 |  |  |
+| registry | Recurrence with a weight on lag 0 for each stratum and constant imports | forward | cpu | 12 | works | 0.0e+00 | 6.2 | 7.7 | 1.4 |  |  |
+| registry | Recurrence with a weight on lag 0 for each stratum and constant imports | reverse | cpu | 12 | works | 3.8e-16 | 1.3 | 26.8 | 28.4 |  |  |
+| registry | Recurrence with a weight on lag 0 | forward | cpu | 12 | works | 2.6e-16 | 1.1 | 4.6 | 0.6 |  |  |
+| registry | Recurrence with a weight on lag 0 | reverse | cpu | 12 | works | 4.3e-15 | 1.2 | 6.2 | 7.9 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | forward | cpu | 12 | works | 3.8e-16 | 5.9 | 24.5 | 1.7 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | reverse | cpu | 12 | works | 5.7e-16 | 1.8 | 47.9 | 48.4 |  |  |
 | cases | pressure_single | forward | cpu | 20 | works | 1.6e-16 | 19.8 | 4.8 | 0.5 |  |  |
 | cases | pressure_single | reverse | cpu | 20 | works | 2.7e-16 | 4.4 | 6.4 | 6.5 |  |  |
 | cases | pressure_single | forward | cpu | 400 | works | 1.5e-16 | 19.5 | 7.0 | 4.0 |  |  |
