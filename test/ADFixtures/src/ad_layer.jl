@@ -141,10 +141,7 @@ function backend_names()
 end
 
 function _enzyme(mode)
-    return AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(mode),
-        function_annotation = Enzyme.Const
-    )
+    return AutoEnzyme(; mode, function_annotation = Enzyme.Const)
 end
 
 @doc raw"""
