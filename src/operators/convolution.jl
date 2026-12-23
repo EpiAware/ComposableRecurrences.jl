@@ -555,7 +555,9 @@ function _copy_times!(z, i, x, j, n, S)
     return copyto!(z, S * (i - 1) + 1, x, S * (j - 1) + 1, S * n)
 end
 _zeros_to(::AbstractVector, ::Type{Tp}, r) where {Tp} = zeros(Tp, r)
-_zeros_to(x::AbstractMatrix, ::Type{Tp}, r) where {Tp} = zeros(Tp, size(x, 1), r)
+function _zeros_to(x::AbstractMatrix, ::Type{Tp}, r) where {Tp}
+    return zeros(Tp, size(x, 1), r)
+end
 
 # The first `r` outputs, in blocks of time. `o` times of `z` come before the
 # first output, so a later block is the same sum with more of them.
@@ -591,9 +593,9 @@ function _sum_strata!(ts, Y, C, z, o)
 end
 _by_columns(C) = size(C, 2) <= 2size(C, 1)
 
-# In blocks of four lags, with one pass per
-# lag for the first entries that only a block's earlier lags reach. The
-# first `o` entries of `x` come before the first of `Y`.
+# In blocks of four lags, with one pass per lag for the first entries that
+# only a block's earlier lags reach. The first `o` entries of `x` come before
+# the first of `Y`.
 function _convolve_shifted!(Y, c, x, s, o)
     N = length(Y)
     s == 0 && return Y
@@ -791,9 +793,9 @@ function _add_times!(x̄, ȳ, v, start)
 end
 
 # `x̄[j] += c[d + 1] Ȳ[j + s d - o]` and `c̄[d + 1] += Σ_j Ȳ[j + s d - o] x[j]`
-# over the entries of `x` and the first `N` of `Ȳ`: four lags a pass over the entries they
-# all reach, each read of `Ȳ` serving both, then one pass per lag for the
-# rest.
+# over the entries of `x` and the first `N` of `Ȳ`: four lags a pass over the
+# entries they all reach, each read of `Ȳ` serving both, then one pass per lag
+# for the rest.
 function _shifted_back!(x̄, c̄, c, x, Ȳ, s, o, N)
     n = length(x)
     L = min(length(c), (o + N) ÷ s)
