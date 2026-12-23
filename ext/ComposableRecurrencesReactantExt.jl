@@ -25,7 +25,9 @@ using Reactant: Reactant,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
 
 # The precision of a traced number.
-function ComposableRecurrences._primal_type(::Type{<:TracedRNumber{T}}) where {T}
+function ComposableRecurrences._primal_type(
+        ::Type{<:TracedRNumber{T}}
+    ) where {T}
     return T
 end
 
