@@ -138,6 +138,7 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
             kernel::K, coupling::C, modifiers::M, names::Val = Val(nothing)
         ) where {K, C, M <: Tuple}
         _check_kernel_shape(kernel)
+        _check_from_lag_one(kernel)
         _check_coupling_shape(coupling)
         _check_pairwise_coupling(kernel, coupling)
         _check_secondary(coupling, modifiers)
@@ -875,14 +876,18 @@ end
 # than the cycle walk for 72- and 104-byte duals; 8-byte floats lose.
 const _INPLACE_BYTES = 64
 
-# Wide numbers are transposed in place so the output takes over the buffer.
+# Wide numbers are transposed in place so the output takes over the buffer,
+# as does one series whose buffer holds its run alone, already in the
+# output's layout.
 function _output(H::Matrix{Tp}, D, T, h::AbstractMatrix) where {Tp}
-    (isbitstype(Tp) && sizeof(Tp) > _INPLACE_BYTES) ||
+    isbitstype(Tp) && (sizeof(Tp) > _INPLACE_BYTES || _one_run(H, D, T)) ||
         return _public(H, (D + 1):(D + T), h)
     S = size(H, 2)
     x = _transpose!(vec(H), D + T, S)
     return reshape(deleteat!(x, 1:(D * S)), S, T)
 end
+
+_one_run(H, D, T) = size(H, 2) == 1 && size(H, 1) == D + T
 
 # Cycle-following in-place transpose of the `m × n` matrix in `x[1:(m * n)]`;
 # the division by `n` is by multiplication.
@@ -1890,7 +1895,7 @@ _independent(coupling, kernel, modifiers, rec, H) = false
 function _independent(
         ::_PointwiseCoupling, kernel, modifiers::Tuple, rec, H
     )
-    return !(kernel isa _PairwiseKernel) && _all_series(modifiers, rec, H) &&
+    return !_reads_strata(kernel) && _all_series(modifiers, rec, H) &&
         !_reads_across(modifiers)
 end
 

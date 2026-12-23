@@ -321,6 +321,18 @@ function ComposableRecurrences._column(
     return max(τ - i, 1)
 end
 
+# The same for a `Lags` kernel: each of its lags runs at a traced step.
+function ComposableRecurrences._reads_lag(
+        ::TimeVarying{Primary}, τ::TracedRNumber, l
+    )
+    return true
+end
+function ComposableRecurrences._lag_column(
+        ::TimeVarying{Primary}, τ::TracedRNumber, l
+    )
+    return max(τ - l, 1)
+end
+
 # A ragged column's weight at a traced step: zero past the column's end,
 # read from a valid index either way.
 function ComposableRecurrences._weight(
