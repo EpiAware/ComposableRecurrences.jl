@@ -1979,8 +1979,9 @@ function _effective_reproduction_trace(w, θ)
 end
 
 # The pressures the trace records under a scalar and a diagonal coupling,
-# for one series, and for a run with no input and an integer coefficient,
-# which records no convolutions for the reverse pass but its pressures.
+# for one series with and without a modifier, and for a run with no input and
+# an integer coefficient, which records no convolutions for the reverse pass
+# but its pressures.
 function _pressure_trace_shapes(w, θ)
     g, logh, logR, κ, ϵ = _unpack(θ, (L,), (S, L), (S, T), (1,), (S, T))
     h, x = exp.(logh), exp.(logR)
@@ -1995,10 +1996,13 @@ function _pressure_trace_shapes(w, θ)
     y3, tr3 = returning_trace(w(series), x[1, :]; history = h[1, :])
     integer = Recurrence(g; coupling = Diagonal([1, 2, 1]))
     y4, tr4 = returning_trace(w(integer); history = h, add = ϵ)
+    plain = Recurrence(g)
+    y5, tr5 = returning_trace(w(plain), x[1, :]; history = h[1, :])
     return sum(WS .* log.(tr1.pressure)) + sum(WS .* log.(y1)) +
         sum(WS .* log.(tr2.pressure)) + sum(WS .* log.(y2)) +
         sum(W1 .* log.(tr3.pressure)) + sum(W1 .* log.(y3)) +
-        sum(WS .* tr4.pressure) + sum(WS .* y4)
+        sum(WS .* tr4.pressure) + sum(WS .* y4) +
+        sum(W1 .* log.(tr5.pressure)) + sum(W1 .* log.(y5))
 end
 
 # The pressure and a named modifier's trace, read by name from one call
@@ -4643,12 +4647,12 @@ function backend_plain_scenarios()
         "Growth rate from a kernel built an entry at a time",
         "Growth rate of one stratum",
         "Growth rate of strata with a factor each",
-        "Growth rate of strata with a kernel each and one gain",
         "Convolution transpose of a constant series",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",
         "Growth rate of strata that mix with a kernel each at a very small " *
             "reproduction number",
+        "Growth rate of each stratum at a very small reproduction number",
     ]
     mixed = "Growth rate and profile of strata that mix"
     variance = "Incidence variance from an offspring variance"

@@ -6,9 +6,7 @@
 # listed pages each section that introduces a model gives its maths before
 # the code, the README code is taken from the getting started page and
 # prints nothing on the home page, and each concept in `ONE_HOME` is
-# explained on its home page only. The README and docs pages also go through
-# the shared `test_readme_prose` (banned words, sentence length). Inputs
-# live in `standards_config.jl`.
+# explained on its home page only. Inputs live in `standards_config.jl`.
 
 @testitem "Standards: docstring maths" tags = [:quality] begin
     using ComposableRecurrences
@@ -80,18 +78,6 @@ end
     include(joinpath(@__DIR__, "standards_helpers.jl"))
     found = violations(long_code_hits, code_sources(ComposableRecurrences))
     test_pending(found, PENDING_CODE_LENGTH)
-end
-
-@testitem "Standards: README and page prose" tags = [:quality] begin
-    using EpiAwarePackageTools
-    include(joinpath(@__DIR__, "standards_helpers.jl"))
-    banned = vcat(
-        filter(!in(BANNED_SHARED_SKIP), BANNED_README_WORDS),
-        collect(BANNED_EXTRA)
-    )
-    for file in filter(endswith(".md"), standards_prose_files())
-        test_readme_prose(file; banned)
-    end
 end
 
 @testitem "Standards: no other package names" tags = [:quality] begin

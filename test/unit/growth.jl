@@ -812,3 +812,31 @@ end
     @test growth_gain(Recurrence(g; coupling = [1.0 0.0; 0.0 1.0]), 0.1) ≈
         growth_gain(Recurrence(g), 0.1)
 end
+
+@testitem "growth: a negative weight gives NaN" begin
+    using ComposableRecurrences
+    using LinearAlgebra: I
+    CR = ComposableRecurrences
+    mixing = [0.5 0.5; 0.3 0.7]
+    k = [0.6, -0.1, 0.5]
+    # A weight below zero from rounding leaves the rate, at any gain.
+    small = [0.6, -1.0e-17, 0.5]
+    for c in (1.0e-100, 1.5, 1.0e30), coupling in (1.0I, mixing)
+        rate(k) = CR.growth(Recurrence(k; coupling), c).rate
+        @test rate(small) ≈ rate(max.(small, 0.0))
+        @test isnan(rate(k))
+    end
+    for kernel in (
+            CR.Lags([1, 2, 3], k), TimeVarying(repeat(k, 1, 4)),
+            TimeVarying([k, k, k, k]),
+            TimeVarying(CR.Derived(identity, k), CR.Primary()),
+            Pairwise(mixing .* reshape(k, 1, 1, 3)),
+            Pairwise(mixing => [0.5, 0.3], 1.0I => k),
+        )
+        @test all(isnan, CR.growth(Recurrence(kernel), 1.2; at = 4).rate)
+    end
+    # A stratum solved as a series of its own gives NaN alone.
+    W = PerStratum([0.6 -0.1 0.5; 0.2 0.5 0.3])
+    @test isnan.(CR.growth(Recurrence(W), 1.2).rate) == [true, false]
+    @test @inferred(CR.growth(Recurrence(Float32.(k)), 1.2f0)).rate isa Float32
+end

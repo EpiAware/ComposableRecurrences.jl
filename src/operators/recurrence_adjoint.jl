@@ -457,7 +457,7 @@ end
     L >= 1 || return zero(carry)
     _older_back!(kw, w, p̄, H, H̄, t + D - L - 1, L, k)
     β = @inbounds _at(gain, k, τ) * _coef(C, k) * newest
-    return muladd(β, carry, β * h̄)
+    return _add_traced(muladd(β, carry, β * h̄), pr, C, newest, k, t)
 end
 # One unit's run through its modifiers carries its cotangent too: each step
 # sends each stratum's last value its pressure's times the newest weight.
@@ -657,6 +657,12 @@ end
 const _TracedPressure = NamedTuple{(:P, :X, :Q̄)}
 _traced_pressure(pr, k, t) = false
 _traced_pressure(pr::_TracedPressure, k, t) = _trace_slot(pr.Q̄, k, t)
+# The cotangent `c` that a step carries to a stratum's last value, with the
+# share of the pressure's own.
+@inline _add_traced(c, pr, C, newest, k, t) = c
+@inline function _add_traced(c, pr::_TracedPressure, C, newest, k, t)
+    return muladd(_coef(C, k) * newest, _traced_pressure(pr, k, t), c)
+end
 _trace_slot(::Nothing, k, t) = false
 _trace_slot(X̄, k, t) = isempty(X̄) ? zero(eltype(X̄)) : @inbounds X̄[k, t]
 
