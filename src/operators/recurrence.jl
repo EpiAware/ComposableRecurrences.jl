@@ -134,7 +134,7 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
     coupling::C
     "The modifiers, applied in order after the core of each step."
     modifiers::M
-    function Recurrence(
+    @inline function Recurrence(
             kernel::K, coupling::C, modifiers::M, names::Val = Val(nothing)
         ) where {K, C, M <: Tuple}
         _check_kernel_shape(kernel)
@@ -166,7 +166,7 @@ end
     )
     _check_no_step(width)
     _check_no_delays(kernel)
-    k, C = _fold(kernel, _as_coupling(coupling))
+    k, C = _fold(_given(kernel), _as_coupling(coupling))
     ms = _as_modifiers(modifiers)
     return Recurrence(
         _with_same_day(k, same_day), C, Tuple(ms), _modifier_names(ms)
@@ -179,12 +179,12 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence(
 )
 
 # A coupling is strata × strata, so a bare third axis can only be time.
-_as_coupling(C) = C
-_as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
+@inline _as_coupling(C) = _given(C)
+@inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
 
 # One modifier given alone is a tuple of one.
-_as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
-_as_modifiers(m) = ismodifier(m) ? (m,) : m
+@inline _as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
+@inline _as_modifiers(m) = ismodifier(m) ? (m,) : m
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
@@ -198,7 +198,7 @@ _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 # a coupling in the form its kernels take. Route couplings in a `Pairwise`
 # kernel are stored as given.
 _stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
-_stored_coupling(C) = C
+@inline _stored_coupling(C) = C
 
 # Only a kernel takes `Primary()` indexing: the coupling and modifiers are
 # walked once here, so the walk at each call checks only that they cover
@@ -239,7 +239,7 @@ end
 
 # A kernel and coupling with a cheaper equivalent form, such as routes that
 # fold into one kernel, are replaced by it.
-_fold(kernel, coupling) = (kernel, coupling)
+@inline _fold(kernel, coupling) = (kernel, coupling)
 
 @implements PieceInterface Recurrence [
     Arguments(;
@@ -985,13 +985,15 @@ end
 
 # A number seeds one lag of one stratum: a length-one history, with a row
 # when the inputs have a row per stratum.
-_seed_history(h, like) = h
+@inline _seed_history(h, like) = _given(h)
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
 # `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
-_seed_history(h::PerStratum, like) = _strata_history(h.x)
-_strata_history(x::AbstractVector) = reshape(x, length(x), 1)
-_strata_history(x::AbstractMatrix) = x
+@inline _seed_history(h::PerStratum, like) = _strata_history(_given(h.x))
+# A copy, as a view of a caller's constant vector would hold constant memory
+# where a differentiated history is expected.
+@inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
+@inline _strata_history(x::AbstractMatrix) = x
 _strata_history(x) = _bad_strata_history(x)
 @noinline function _bad_strata_history(x)
     throw(

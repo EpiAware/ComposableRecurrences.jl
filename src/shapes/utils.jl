@@ -392,7 +392,8 @@ end
 # whose length is not in its type, as static analysis may pass.
 @generated function _tuple_map(f, xs::Tuple{Vararg{Any, N}}) where {N}
     N isa Int || return :(map(f, xs))
-    return :(($((:(f(xs[$i])) for i in 1:N)...),))
+    ex = Expr(:tuple, (:(f(xs[$i])) for i in 1:N)...)
+    return Expr(:block, Expr(:meta, :inline), ex)
 end
 
 # `foreach` over a tuple, unrolled so each call is static at any length.

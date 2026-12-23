@@ -73,14 +73,14 @@ const _SameDayRecurrence = Recurrence{<:_SameDay}
 @doc raw"""
 Return the recurrence `r` without its weight on lag 0.
 """
-function _earlier_lags(r::_SameDayRecurrence)
+@inline function _earlier_lags(r::_SameDayRecurrence)
     return Recurrence(
         _Checked(), r.kernel.kernel, r.coupling, r.modifiers, _names(r)
     )
 end
 # The factor of the coupling on each stratum's own pressure, as a parameter.
-_own_factor(C::UniformScaling) = C.λ
-_own_factor(C::Diagonal) = PerStratum(C.diag)
+@inline _own_factor(C::UniformScaling) = C.λ
+@inline _own_factor(C::Diagonal) = PerStratum(C.diag)
 
 # A call's gain or add as a parameter: a vector is over time, and a matrix is
 # strata × time, of traced numbers as well.
