@@ -129,3 +129,31 @@ end
     Yc, cc = CR._run_forward(r2, args...)
     @test pointer(Yc) != pointer(cc.H, 2 * 2 + 1)
 end
+
+@testitem "Carried: the pressure's own cotangent reaches the last value" setup = [AdjointCheck] begin
+    using ComposableRecurrences, LinearAlgebra
+    rng = Xoshiro(26)
+    T = 6
+    clamped = (CR.Transform(clamp, 0.0, 30.0),)
+    # One series, or one stratum, for each kernel that runs in one loop.
+    for L in (1, 3), modifiers in ((), clamped), J in (I, 0.8I)
+        g = rand(rng, L) ./ L
+        R, h = 0.5 .+ rand(rng, T), rand(rng, L)
+        for k in (g, CR.Lags([1, L + 1], [0.4, 0.5]))
+            hk = k isa CR.Lags ? rand(rng, L + 1) : h
+            r = CR._WithTrace(Recurrence(k; coupling = J, modifiers))
+            @test pullback_matches(r, recargs(R, nothing, hk)...)
+        end
+        r = Recurrence(PerStratum(g'[:, :]); coupling = J, modifiers)
+        args = recargs(R'[:, :], nothing, h'[:, :])
+        @test pullback_matches(CR._WithTrace(r), args...)
+    end
+    # One group of strata that a modifier steps together.
+    flows = CR.Depletion(
+        CR.Flow(1 => 2, 0.3), CR.Flow(2 => 3, 0.2), CR.Flow(3 => 1, 0.1);
+        pools = (:A, :B, :C)
+    )
+    r = Recurrence([1.0]; modifiers = (flows,))
+    args = recargs(0.5 .+ rand(rng, 3, T), nothing, rand(rng, 3, 1))
+    @test pullback_matches(CR._WithTrace(r), args...)
+end
