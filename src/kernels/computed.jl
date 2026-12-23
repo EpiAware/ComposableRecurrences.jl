@@ -29,6 +29,7 @@ function _convolve!(ex::Serial, Y, c::_ComputedKernel, X, m, start)
     sc = _walk_scratch(x, T, (L,), Val(false))
     cohorts = _cohorts(X, m, stop)
     xr = _lags_contiguous(x)
+    W = Vector{T}(undef, L)
     ks = axes(Y, 2)
     for k0 in _walk_groups(x, ks), τ in max(1, start - L + 1):cohorts
         imax = _imax(τ, L, 0, stop)
@@ -45,6 +46,15 @@ function _convolve!(ex::Serial, Y, c::_ComputedKernel, X, m, start)
                 @inbounds Y[τ + i - start, k1] += w1 * x1
                 return nothing
             end
+        elseif !_stratified(x)
+            # Several that share their weights read them from one walk.
+            _walk_values!(W, x, _no_record(sc), k0, τ, imax)
+            for k in kw
+                xk = @inbounds X[m + τ, k]
+                @inbounds @simd for i in i0:imax
+                    Y[τ + i - start, k] += W[i] * xk
+                end
+            end
         else
             # Several: a loop over the strata inside the walk would hold up
             # its chain of products, so each reads the walk after it, its
@@ -55,13 +65,20 @@ function _convolve!(ex::Serial, Y, c::_ComputedKernel, X, m, start)
     end
     return Y
 end
+# Cohort `τ`'s weights on lags `0` to `imax - 1`, written as it is walked.
+function _walk_values!(W, x, sc, k, τ, imax)
+    _walk_cohort!(x, sc, k, τ, 0, imax, eltype(W)) do i, l, st
+        @inbounds W[i] = _walk_value(x, st, k, i, τ, l)
+    end
+    return W
+end
 # Cohort `τ`'s weights for each stratum in `kw`, read from its walk, times
 # its input. Kept out of line, so the one-stratum loop compiles without it.
 @noinline function _add_strata!(Y, xr, sc, X, kw, τ, i0, imax, m, start)
     for k in kw
         xk = @inbounds X[m + τ, k]
         @inbounds @simd for i in i0:imax
-            w = _value(xr, sc, k, i, τ, i - 1, 1)
+            w = _value(xr, sc, k, i, τ, i - 1)
             Y[τ + i - start, k] += w * xk
         end
     end
@@ -214,7 +231,7 @@ function _normalised_walk_back!(X̄, Y, x̄, x, c, X, Ȳ, m, start, stop)
         c2 = _safe_slope(total) * dot * invs^2
         for i in 1:L
             v = @inbounds W̄[i] * invs - c2
-            _add_value!(x̄, x.x, inner, v, k0, i, τ, i - 1, 1)
+            _add_value!(x̄, x.x, inner, v, k0, i, τ, i - 1)
         end
         _walk_cohort_back!(x̄, x.x, inner, k0, τ, 0, L, T)
     end
@@ -275,23 +292,48 @@ function _convolve_back!(
     L = _nlags(c)
     T = eltype(X̄)
     sc = _walk_scratch(x, T, (L,), Val(false))
+    # Strata that share their weights read them from one walk, and send back
+    # one cotangent for each.
+    shared = !_stratified(x) && size(Ȳ, 2) > 1
+    W, W̄ = Vector{T}(undef, L), zeros(T, L)
     cohorts = _cohorts(X̄, m, stop)
     ks = axes(Ȳ, 2)
     for k0 in _walk_groups(x, ks), τ in max(1, start - L + 1):cohorts
         imax = _imax(τ, L, 0, stop)
-        _walk_cohort!(x, sc, k0, τ, 0, imax, T)
-        for k in _walk_strata(x, ks, k0)
-            xk = @inbounds X[m + τ, k]
-            acc = zero(T)
-            for i in max(1, start - τ + 1):imax
-                @inbounds begin
+        if shared
+            _walk_values!(W, x, sc, k0, τ, imax)
+            i0 = max(1, start - τ + 1)
+            for k in ks
+                xk = @inbounds X[m + τ, k]
+                acc = zero(T)
+                @inbounds @simd for i in i0:imax
                     ȳ = Ȳ[τ + i - start, k]
-                    acc += _value(x, sc, k, i, τ, i - 1, 1) * ȳ
-                    x̄ === nothing ||
-                        _add_value!(x̄, x, sc, ȳ * xk, k, i, τ, i - 1, 1)
+                    acc += W[i] * ȳ
+                    W̄[i] += ȳ * xk
+                end
+                @inbounds X̄[m + τ, k] += acc
+            end
+            for i in i0:imax
+                @inbounds begin
+                    v, W̄[i] = W̄[i], zero(T)
+                    x̄ === nothing || _add_value!(x̄, x, sc, v, k0, i, τ, i - 1)
                 end
             end
-            @inbounds X̄[m + τ, k] += acc
+        else
+            _walk_cohort!(x, sc, k0, τ, 0, imax, T)
+            for k in _walk_strata(x, ks, k0)
+                xk = @inbounds X[m + τ, k]
+                acc = zero(T)
+                for i in max(1, start - τ + 1):imax
+                    @inbounds begin
+                        ȳ = Ȳ[τ + i - start, k]
+                        acc += _value(x, sc, k, i, τ, i - 1) * ȳ
+                        x̄ === nothing ||
+                            _add_value!(x̄, x, sc, ȳ * xk, k, i, τ, i - 1)
+                    end
+                end
+                @inbounds X̄[m + τ, k] += acc
+            end
         end
         x̄ === nothing || _walk_cohort_back!(x̄, x, sc, k0, τ, 0, imax, T)
     end
@@ -357,8 +399,8 @@ function _recur(
     )
     return Y, H, states, _with_computed(inner, r.kernel, n, sc), rows
 end
-# A plain call keeps nothing: the weights are filled in blocks and the run
-# returns only its output, or with `:trace` the trace its steps write.
+# A plain call keeps nothing: the run returns only its output, or with `:trace`
+# the trace its steps write.
 function _recur(
         r::Recurrence{<:_ComputedKernel}, gain, add, h, s0, τ0, stop,
         cache::Union{Val{:primal}, Val{:trace}}; kwargs...
@@ -484,35 +526,14 @@ function _run_forward(op::_KernelWeights, n)
 end
 _primal(op::_KernelWeights, n) = first(_weights_walk(op, n, Val(false)))
 function _weights_walk(op::_KernelWeights, n, keep)
-    x = op.kernel.x
     n = max(n, 0)
-    last = _last_time(op, n)
-    _check_coef_times(x, n, last)
-    _check_lag_times(x, n, op.offset)
-    Tp = float(param_eltype(x))
-    L = _coef_lags(x)
-    like = _coef_array(x)
-    like === nothing || _check_device(like, x)
-    _on_gpu(like) && _lag_mapped(x) && _device_lag_map_error()
-    if _on_gpu(like)
-        ns = max(_coef_strata(x), 1)
-        return _device_fill(x, like, Tp, ns, L, n, op.offset, last)
-    end
-    return _host_weights_walk(Tp, op, x, L, n, last, keep)
-end
-
-function _host_weights_walk(::Type{Tp}, op, x, L, n, last, keep) where {Tp}
-    # Every weight of cohorts `1:n` lands by `last`, so the walk writes
-    # each; weights that stop sooner leave the later ones zero.
-    K = _stratified(x) ? _alloc(Tp, _coef_strata(x), L, n) : _alloc(Tp, L, n)
-    op.stop === nothing || fill!(K, zero(Tp))
-    return _walk_fill!(K, op.kernel, op.offset, last, keep)
+    return _fill_kernel(op.kernel, op.offset, n, _last_time(op, n), keep)
 end
 function pullback!(grads, op::_KernelWeights, ::Run, cache)
     _count_pullback()
     x̄ = cotangent(cotangent(grads.piece, :kernel), :x)
     x̄ === nothing && return nothing
     last = _last_time(op, cache.n)
-    _walk_weights_back!(x̄, op.kernel, grads.y, op.offset, last, cache.sc)
+    _weights_back!(x̄, op.kernel, grads.y, op.offset, last, cache.sc)
     return nothing
 end

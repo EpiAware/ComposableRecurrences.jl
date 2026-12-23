@@ -958,15 +958,6 @@ function ComposableRecurrences._host_fill_kernel(
     ) where {Tp <: TracedRNumber}
     return _traced_fill_kernel(Tp, x, ns, L, n, o, last), nothing
 end
-function ComposableRecurrences._host_weights_walk(
-        ::Type{Tp}, op, x, L, n, last, keep
-    ) where {Tp <: TracedRNumber}
-    CR = ComposableRecurrences
-    xd = CR._densified(op.kernel, last).x
-    ns = max(CR._coef_strata(xd), 1)
-    return _traced_fill_kernel(Tp, xd, ns, L, n, op.offset, last), nothing
-end
-
 function _traced_fill_kernel(::Type{Tp}, x, ns, L, n, o, last) where {Tp}
     CR = ComposableRecurrences
     strat = CR._stratified(x)
