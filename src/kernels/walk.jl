@@ -590,14 +590,34 @@ function _dense_walk_back!(x̄, x, K̄, o, last, sc)
         imax = _imax(τ, L, o, last)
         scj = _walk_column(sc, _walk_index(sc, g, τ, length(gs)))
         kept || _walk_cohort!(x, scj, k0, τ, o, imax, T)
-        for k in _walk_strata(x, ks, k0), i in 1:imax
-            v = @inbounds _weight(K̄, k, i, τ)
-            # A slope that is infinite where nothing reads the weight must
-            # not reach the coefficients.
-            iszero(v) && continue
-            @inbounds _add_value!(x̄, x, scj, v, k, i, τ, i - 1 + o)
+        kw = _walk_strata(x, ks, k0)
+        # A lag map reads a buffer of its weights' cotangents, which is
+        # quicker filled first; otherwise one loop back does both.
+        if _lag_mapped(x)
+            for i in 1:imax
+                _add_weight!(x̄, x, scj, K̄, kw, i, τ, i - 1 + o)
+            end
+            _walk_cohort_back!(x̄, x, scj, k0, τ, o, imax, T)
+        else
+            a = _walk_cotangent(x, T)
+            for i in imax:-1:1
+                _add_weight!(x̄, x, scj, K̄, kw, i, τ, i - 1 + o)
+                a = _walk_back(x̄, x, scj, a, k0, i, τ, i - 1 + o)
+            end
         end
-        _walk_cohort_back!(x̄, x, scj, k0, τ, o, imax, T)
+    end
+    return nothing
+end
+@doc raw"""
+Add the cotangents in `K̄` of the weights of strata `ks` on lag index `i` of
+cohort `τ` to the coefficients' mirror `x̄`.
+"""
+@inline function _add_weight!(x̄, x, sc, K̄, ks, i, τ, l)
+    for k in ks
+        v = @inbounds _weight(K̄, k, i, τ)
+        # A slope that is infinite where nothing reads the weight must not
+        # reach the coefficients.
+        iszero(v) || @inbounds _add_value!(x̄, x, sc, v, k, i, τ, l)
     end
     return nothing
 end
