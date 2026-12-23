@@ -264,22 +264,24 @@ end
     using ComposableRecurrences, Random
     using Base.ScopedValues: with
     import ComposableRecurrences as CR
-    # A fixed kernel over a plain array with no history from the first time
-    # convolves in the layout of the input; a zero history takes the
-    # time-first buffer and gives the same output.
+    # A fixed kernel over a plain array from the first time convolves in the
+    # layout of the input. A threaded call takes the time-first buffer and
+    # gives the same output.
     rng = Xoshiro(41)
     for S in (0, 1, 3), T in (1, 4, 11), L in (1, 4, 7, 13),
             vec_in in (false, true)
         vec_in && S != 1 && continue
         x = vec_in ? rand(rng, T) : rand(rng, S, T)
         c = rand(rng, L)
-        h0 = vec_in ? zeros(1) : zeros(S, 1)
+        buffered = CR.Threaded(; ntasks = 1)
         gs = (true, 0.4, vec_in ? rand(rng, T) : rand(rng, S, T))
         as = (nothing, vec_in ? rand(rng, T) : rand(rng, S, T))
         for g in gs, a in as, stop in (T, T - 1)
             gg = g isa AbstractArray ? (vec_in ? g[1:stop] : g[:, 1:stop]) : g
             aa = a isa AbstractArray ? (vec_in ? a[1:stop] : a[:, 1:stop]) : a
-            ref = Convolution(c)(x; history = h0, gain = gg, add = aa, stop)
+            ref = with(CR.EXECUTOR => buffered) do
+                Convolution(c)(x; gain = gg, add = aa, stop)
+            end
             @test Convolution(c)(x; gain = gg, add = aa, stop) ≈ ref
         end
     end
@@ -308,54 +310,62 @@ end
     @test eltype(Convolution(Float32.(c))(Float32.(X))) == Float32
 end
 
-@testitem "Convolution: the in-layout rule's reverse pass matches the buffer's" begin
+@testitem "Convolution: the in-layout rule matches the buffer's" tags = [:threads] begin
     using ComposableRecurrences, Random
+    using Base.ScopedValues: with
     const CR = ComposableRecurrences
     # The rule's forward and reverse passes, driven without an AD backend: a
-    # call in the layout of its input gives the cotangents of the same call
-    # through the time-first buffer, which a zero history forces.
+    # call in the layout of its input gives the output and cotangents of the
+    # same call through the time-first buffer, which a threaded call takes.
     rng = Xoshiro(45)
-    mirror(::Bool) = nothing
-    mirror(::Nothing) = nothing
+    mirror(::Union{Bool, Nothing}) = nothing
     mirror(v::Real) = Ref(zero(v))
     mirror(v::AbstractArray) = zero(v)
     value(m::Base.RefValue) = m[]
+    value(m::PerStratum) = m.x
     value(m) = m
-    for S in (1, 3), (T, L) in ((9, 4), (5, 9), (12, 7)),
-            vec_in in (false, true), scaled in (false, true),
-            stop in (T, T - 2), wx in (true, false), wk in (true, false)
-        vec_in && S != 1 && continue
-        x = vec_in ? rand(rng, T) : rand(rng, S, T)
-        k = rand(rng, L)
-        shape = vec_in ? (stop,) : (S, stop)
-        gain = scaled ? rand(rng, shape...) : true
-        add = scaled ? rand(rng, shape...) : nothing
-        ȳ = rand(rng, shape...)
-        h0 = vec_in ? zeros(1) : zeros(S, 1)
-        function grads(history)
-            c = Convolution(k)
-            y, cache = CR._run_forward(c, x, gain, add, history, 1, stop)
-            g = (;
-                piece = (; kernel = wk ? zero(k) : nothing), y = ȳ,
-                args = (
-                    wx ? zero(x) : nothing, mirror(gain), mirror(add),
-                    mirror(history),
-                ),
+    same(a, b) = a === nothing ? b === nothing : value(a) ≈ value(b)
+    # Series shorter and longer than the kernel, stops inside, at and past
+    # the end of `x` and past its last lag, and histories shorter and longer
+    # than the lags that read them.
+    for S in (0, 1, 3, 7), (T, L) in ((9, 4), (5, 9), (12, 7), (3, 1)),
+            stop in (T - 2, T, T + 2, T + 12), M in (nothing, 0, 1, 10),
+            shared in (true, false), scaled in (false, true),
+            (wx, wk, wh) in (
+                (true, true, true), (true, false, false), (false, true, false),
             )
-            CR.pullback!(g, c, CR.Run(), cache)
-            return y, cache, g
+        # `S = 0` is one series, as a vector.
+        S == 0 && !shared && continue
+        array(n) = S == 0 ? rand(rng, n) : rand(rng, S, n)
+        x, ȳ = array(T), array(stop)
+        c = Convolution(shared ? rand(rng, L) : PerStratum(rand(rng, S, L)))
+        # A gain and an add input that cover two times past the output.
+        gain, add = scaled ? (array(stop + 2), array(stop + 2)) :
+            (true, nothing)
+        history = M === nothing ? nothing : array(M)
+        function run(ex)
+            return with(CR.EXECUTOR => ex) do
+                y, cache = CR._run_forward(c, x, gain, add, history, 1, stop)
+                k̄ = shared ? zero(c.kernel) : PerStratum(zero(c.kernel.x))
+                g = (;
+                    piece = (; kernel = wk ? k̄ : nothing), y = ȳ,
+                    args = (
+                        wx ? zero(x) : nothing, mirror(gain), mirror(add),
+                        wh ? mirror(history) : nothing,
+                    ),
+                )
+                CR.pullback!(g, c, CR.Run(), cache)
+                return y, cache, g
+            end
         end
-        yl, cl, gl = grads(nothing)
-        yb, cb, gb = grads(h0)
-        @test cl isa CR._LayoutCache
+        yl, cl, gl = run(CR.Serial())
+        yb, cb, gb = run(CR.Threaded(; ntasks = 1))
+        # Few strata with many lags of their own keep the buffer.
+        @test (cl isa CR._LayoutCache) == (shared || S == 1 || L <= 2S)
         @test !(cb isa CR._LayoutCache)
         @test yl ≈ yb
-        wk && @test gl.piece.kernel ≈ gb.piece.kernel
-        wx && @test gl.args[1] ≈ gb.args[1]
-        for i in 2:3
-            gl.args[i] === nothing && continue
-            @test value(gl.args[i]) ≈ value(gb.args[i])
-        end
+        @test same(gl.piece.kernel, gb.piece.kernel)
+        @test all(map(same, gl.args, gb.args))
     end
     # A cache that holds its input takes a copy of it; any other cache is
     # returned as it is.

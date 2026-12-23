@@ -544,6 +544,195 @@ end
     @test rate ≈ each
 end
 
+@testitem "growth: every kernel form is scaled at a very small reproduction number" begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra
+    CR = ComposableRecurrences
+    # Euler–Lotka in logs, as the sum itself overflows.
+    function residual(R, k, ρ)
+        t = [log(x) - ρ * l for (l, x) in enumerate(k) if x > 0]
+        top = maximum(t)
+        return log(R) + top + log(sum(exp.(t .- top)))
+    end
+    # The largest term is at the last lag, where `exp(-ρ l)` overflows: a
+    # scale of zero would hold it at the largest float and lose the root.
+    k = vcat(0.5, 0.5, zeros(196), 1.0e-300)
+    L = length(k)
+    R = 1.0e-6
+    ρ = CR.growth(Recurrence(k), R).rate
+    @test abs(residual(R, k, ρ)) < 1.0e-10
+    @test CR._overflows(ρ, L)
+    K = [0.7 0.3; 0.4 0.6]
+    primary = CR.Primary()
+    # Each form with the time at which its step reads `k`.
+    series = (
+        ("computed", TimeVarying(CR.Derived(identity, k), primary), L + 1),
+        (
+            "computed by cohort",
+            TimeVarying(CR.Derived(*, k, 1.0), primary), L + 1,
+        ),
+        ("change points", TimeVarying([1 => k, 3 => 0.5 .* k]), 1),
+        ("change points, later", TimeVarying([1 => 0.5 .* k, 3 => k]), 3),
+        ("columns", TimeVarying([k, 0.5 .* k]), 1),
+        ("stacked columns", TimeVarying{CR.Secondary}(CR._Ragged([k, k])), 2),
+        ("over time", TimeVarying(hcat(k, 0.5 .* k)), 1),
+        ("over time, later", TimeVarying(hcat(0.5 .* k, k)), 2),
+        ("by cohort", TimeVarying(repeat(k, 1, L + 1), primary), L + 1),
+        ("lags", CR.Lags([1, 2, L], [0.5, 0.5, 1.0e-300]), 1),
+        (
+            "change points by cohort",
+            TimeVarying([1 => k, 3 => k], primary), L + 1,
+        ),
+        # The first cohort has every lag and the rest the first two, which
+        # at `L + 1` read `k` again.
+        (
+            "columns by cohort",
+            TimeVarying(vcat([k], [k[1:2] for _ in 1:L]), primary), L + 1,
+        ),
+    )
+    @testset "$name" for (name, kernel, at) in series
+        r = Recurrence(kernel)
+        rate = CR.growth(r, R; at).rate
+        @test rate isa Float64
+        @test rate ≈ ρ rtol = 1.0e-10
+        # A gain over time is read at `at`.
+        @test CR.growth(r, fill(R, at); at).rate ≈ ρ rtol = 1.0e-10
+        @test CR.growth_gain(r, rate; at) ≈ R rtol = 1.0e-8
+        # The derivative is the implicit one, `∂ρ/∂R = A / (R B)`, with `A`
+        # and `B` the sums of `k_l e^{-ρ l}` and `l k_l e^{-ρ l}` scaled.
+        E = [
+            x > 0 ? exp(log(x) - rate * l - (-rate * L)) : 0.0
+                for (l, x) in enumerate(k)
+        ]
+        A, B = sum(E), sum((1:L) .* E)
+        @test ForwardDiff.derivative(x -> CR.growth(r, x; at).rate, R) ≈
+            A / (R * B) rtol = 1.0e-8
+    end
+    # Strata, with a kernel each or a pairwise kernel, mixing or not.
+    G = vcat(k', k')
+    strata = (
+        (
+            "per stratum over time",
+            TimeVarying(PerStratum(cat(G, G; dims = 3))), I,
+        ),
+        (
+            "per stratum, change points",
+            TimeVarying([1 => PerStratum(G), 3 => PerStratum(0.5 .* G)]), I,
+        ),
+        (
+            "per stratum, computed",
+            TimeVarying(CR.Derived(identity, PerStratum(G)), primary), I,
+        ),
+        (
+            "per stratum over time, mixing",
+            TimeVarying(PerStratum(cat(G, G; dims = 3))), K,
+        ),
+        (
+            "per stratum, change points, mixing",
+            TimeVarying([1 => PerStratum(G), 3 => PerStratum(0.5 .* G)]), K,
+        ),
+        (
+            "pairwise over time", TimeVarying(
+                Pairwise(reshape(vec(K) * transpose(vcat(k, k)), 2, 2, L, 2))
+            ), I,
+        ),
+        (
+            "pairwise by cohort", TimeVarying(
+                Pairwise(
+                    reshape(
+                        vec(K) * transpose(repeat(k, L + 1)), 2, 2, L, L + 1
+                    )
+                ),
+                primary,
+            ), I,
+        ),
+    )
+    @testset "$name" for (name, kernel, coupling) in strata
+        r = Recurrence(kernel; coupling)
+        at = kernel isa TimeVarying{CR.Primary} ? L + 1 : 1
+        out = CR.growth(r, PerStratum([R, R]); at)
+        @test all(≈(ρ; rtol = 1.0e-10), out.rate)
+        @test sum(out.profile) ≈ 1
+        gain = CR.growth_gain(r, out.rate; at)
+        @test all(≈(R; rtol = 1.0e-8), gain)
+    end
+end
+
+@testitem "growth: a kernel over time for one series reads its time" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    g = [0.2, 0.5, 0.3]
+    # An `L × T` matrix is one series over time, not `L` strata.
+    r = Recurrence(TimeVarying(hcat(g, 2 .* g, 4 .* g)))
+    for (at, c) in ((1, 1), (2, 2), (3, 4))
+        out = CR.growth(r, 1.5; at)
+        @test out.rate isa Float64
+        @test out.profile === true
+        @test out.rate ≈ CR.growth(Recurrence(c .* g), 1.5).rate
+        @test CR.growth_gain(r, out.rate; at) ≈ 1.5
+    end
+    # Its steps grow at the rate of the time they are read at.
+    rate = CR.growth(r, 1.5; at = 3).rate
+    h = CR.exponential_history(1.0, rate, 3)
+    y = Recurrence(TimeVarying(hcat(g, g, 4 .* g, 4 .* g)))(
+        1.5; history = h, start = 3, stop = 4
+    )
+    @test y[2] ≈ exp(rate) * y[1]
+    # With a gain per stratum the strata share it.
+    out = CR.growth(r, PerStratum([1.5, 3.0]); at = 2)
+    @test out.rate ≈ [
+        CR.growth(Recurrence(2 .* g), 1.5).rate,
+        CR.growth(Recurrence(2 .* g), 3.0).rate,
+    ]
+    # Change points of lag vectors are one series too.
+    pw = Recurrence(TimeVarying([1 => g, 2 => 2 .* g]))
+    @test CR.growth(pw, 1.5; at = 2).rate ≈
+        CR.growth(Recurrence(2 .* g), 1.5).rate
+    @test CR.growth_gain(pw, 0.1) ≈ CR.growth_gain(Recurrence(g), 0.1)
+end
+
+@testitem "growth: a kernel by cohort is read once it has every lag" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    g = [0.2, 0.5, 0.3]
+    computed = Recurrence(TimeVarying(CR.Derived(identity, g), CR.Primary()))
+    cohort = Recurrence(TimeVarying(repeat(g, 1, 6), CR.Primary()))
+    for r in (computed, cohort)
+        @test_throws "take at > 3" CR.growth(r, 1.5)
+        @test_throws "take at > 3" CR.growth(r, 1.5; at = 3)
+        @test_throws "take at > 3" CR.growth_gain(r, 0.1)
+        @test CR.growth(r, 1.5; at = 4).rate ≈
+            CR.growth(Recurrence(g), 1.5).rate
+        @test CR.growth_gain(r, 0.1; at = 4) ≈
+            CR.growth_gain(Recurrence(g), 0.1)
+    end
+    # Lag `l` is read from the cohort at `at - l`.
+    W = [1.0 2.0 3.0 4.0; 1.0 2.0 3.0 4.0]
+    r = Recurrence(TimeVarying(W, CR.Primary()))
+    @test CR.growth(r, 1.0; at = 4).rate ≈
+        CR.growth(Recurrence([3.0, 2.0]), 1.0).rate
+end
+
+@testitem "growth: the scale is the logarithm of the sums" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # Terms at the first and the last lag, whose scales are 700 apart.
+    for w in (1.0e-300, 1.0e-20, 0.0), ρ in (-23.0, -3.5, 4.0)
+        k = vcat(0.5, 0.5, zeros(196), w)
+        t = [log(big(x)) - ρ * l for (l, x) in enumerate(k) if x > 0]
+        s = Float64(log(sum(exp, t)))
+        scale(kernel, ρ, n) = CR._log_scale(
+            CR._growth_core(Recurrence(kernel), 1), ρ, 1, n
+        )
+        @test scale(k, ρ, nothing) ≈ s
+        # The largest of strata that share a rate, and one for each stratum.
+        G = PerStratum(vcat(k', 0.5 .* k'))
+        @test scale(G, ρ, 2) ≈ s
+        @test scale(G, [ρ, ρ], 2) ≈ [s, s - log(2)]
+    end
+    core = CR._growth_core(Recurrence(zeros(9)), 1)
+    @test CR._log_scale(core, -99.0, 1, nothing) == 0
+end
+
 @testitem "growth: second derivatives of the rate and of the gain" begin
     using ComposableRecurrences, ForwardDiff
     using ComposableRecurrences: growth, growth_gain
