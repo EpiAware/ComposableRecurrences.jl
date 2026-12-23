@@ -703,7 +703,10 @@ A number that is not known when traced is returned as it is.
 _leading(mixes, lin, gain, at, ρ, L) = ρ
 function _leading(::Val{false}, lin, gain, at, ρ::Real, L)
     _may_be_negative(lin.kernel) || return ρ
-    k = [only(_one_lag(lin, gain, at, one(ρ), l, L)) for l in 1:L]
+    k = Vector{typeof(ρ)}(undef, L)
+    for l in 1:L
+        k[l] = only(_one_lag(lin, gain, at, one(ρ), l, L))
+    end
     return _leads(k, ρ) ? ρ : _nan_like(ρ)
 end
 function _leading(::Val{false}, lin, gain, at, ρ::AbstractVector{<:Real}, L)
@@ -754,14 +757,21 @@ Return whether no root of ``\sum_l k_l e^{-r l} = 1`` has a larger real part
 than its root `ρ`.
 """
 function _leads(k, ρ)
-    b = [sign(x) * exp(log(abs(x)) - ρ * l) for (l, x) in enumerate(k)]
-    for l in (length(b) - 1):-1:1
-        b[l] += b[l + 1]
+    n = length(k)
+    # Loops, as a comprehension inside the one over strata stops inference.
+    b = Vector{typeof(ρ)}(undef, n)
+    for l in n:-1:1
+        x = sign(k[l]) * exp(log(abs(k[l])) - ρ * l)
+        b[l] = l == n ? x : x + b[l + 1]
     end
-    for m in length(b):-1:2
+    next = copy(b)
+    for m in n:-1:2
         q = b[m] / b[1]
         abs(q) < 1 || return false
-        b = [b[l] - q * b[m - l + 1] for l in 1:(m - 1)]
+        for l in 1:(m - 1)
+            next[l] = b[l] - q * b[m - l + 1]
+        end
+        copyto!(b, next)
     end
     return true
 end
