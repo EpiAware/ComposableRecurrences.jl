@@ -49,12 +49,7 @@ function _convolve!(ex::Serial, Y, c::_ComputedKernel, X, m, start)
         elseif !_stratified(x)
             # Several that share their weights read them from one walk.
             _walk_values!(W, x, _no_record(sc), k0, τ, imax)
-            for k in kw
-                xk = @inbounds X[m + τ, k]
-                @inbounds @simd for i in i0:imax
-                    Y[τ + i - start, k] += W[i] * xk
-                end
-            end
+            _add_strata!(Y, W, nothing, X, kw, τ, i0, imax, m, start)
         else
             # Several: a loop over the strata inside the walk would hold up
             # its chain of products, so each reads the walk after it, its
