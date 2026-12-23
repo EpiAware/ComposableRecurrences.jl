@@ -256,3 +256,17 @@ end
     @test all(iszero, run(CR.Depletion(0.0, CR.Floor())))
     @test all(iszero, run(CR.Depletion(100.0; pools = (S = 0.0,))))
 end
+
+@testitem "An empty Allocate group leaves the total's gradient finite" begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    CR = ComposableRecurrences
+    # The second group holds no strata, so its total is not shared out; its
+    # pullback still multiplies an empty sum, which must not give NaN.
+    f(θ) = sum(
+        Recurrence([0.5]; modifiers = (CR.Allocate([1:2, 3:2], θ[1]),))(
+            ones(2, 3); history = ones(2, 1)
+        )
+    )
+    @test ForwardDiff.gradient(f, [6.0]) ≈ [3.0]
+    @test ReverseDiff.gradient(f, [6.0]) ≈ [3.0]
+end

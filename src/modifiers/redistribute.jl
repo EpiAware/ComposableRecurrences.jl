@@ -211,9 +211,7 @@ end
 end
 # The factor on an origin's own value, `1 - e o`, with `o` the column sum of
 # `K` and the diagonal `d` added back after: NaN when the share it moves to
-# the others, `e (o - d)`, is not between 0 and 1: an intensity computed in
-# the run is not checked where it is given, and a reused tape replays
-# without that check.
+# the others, `e (o - d)`, is not between 0 and 1.
 @inline function _kept(e, o, d)
     return _or_nan((e >= 0) & (e * (o - d) <= 1), 1 - e * o)
 end
@@ -268,8 +266,9 @@ const _MOVED = "between 0 and 1 once multiplied by the sum of its column " *
 function _check_moved(E::AbstractMatrix, o)
     return _check_values(:ε, E .* o, v -> 0 <= _primal_value(v) <= 1, _MOVED)
 end
-# A parameter read at each origin by time is checked against the largest
-# column sum; one computed in the run is held non-negative as it is read.
+# A parameter given as numbers is checked against the largest column sum.
+# For one computed in the run, such as a `Derived`, `_check_values` does
+# nothing: `_kept` gives NaN in the step instead.
 function _check_moved(E, o)
     big = isempty(o) ? zero(eltype(o)) : maximum(o)
     ok = v -> 0 <= _primal_value(v) * big <= 1

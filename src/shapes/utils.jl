@@ -374,9 +374,10 @@ function _check_population(N)
 end
 
 # The same ranges inside a run, where a value outside its range gives NaN,
-# not a plausible number: a run on a device or in the C library cannot
-# throw, and a reused tape replays without the checks made where it was
-# recorded. A fixed integer was checked where it was given.
+# not a plausible number. A value computed in the run is not checked where
+# it is given, a run on a device or in the C library cannot throw, and a
+# reused tape replays without the checks made where it was recorded. A
+# fixed integer was checked where it was given.
 # `&`, not `&&`, so a traced value needs no branch.
 _unit_or_nan(x) = _or_nan((_primal_value(x) >= 0) & (_primal_value(x) <= 1), x)
 _nonnegative_or_nan(x) = _or_nan(_primal_value(x) >= 0, x)

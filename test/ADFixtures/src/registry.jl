@@ -2248,7 +2248,7 @@ const _SCENARIOS = [
         "Recurrence Redistribute of a time-varying movement",
         _movement_time_varying,
         () -> _flat(
-            G0, [0.0 0.5 0.2; 0.6 0.0 0.3; 0.4 0.5 0.0],
+            G0, [0.1 0.5 0.2; 0.6 0.1 0.3; 0.4 0.5 0.1],
             [0.1 + 0.01 * k + 0.005 * t for k in 1:S, t in 1:T],
             fill(log(5.0), S, L), LOGR,
         ),
@@ -2256,7 +2256,7 @@ const _SCENARIOS = [
     (
         "Recurrence Redistribute with a leak", _movement_leak,
         () -> _flat(
-            G0, [0.0 0.4 0.2; 0.5 0.0 0.3; 0.3 0.4 0.0],
+            G0, [0.1 0.4 0.2; 0.5 0.1 0.3; 0.3 0.4 0.1],
             [0.1 + 0.01 * k + 0.005 * t for k in 1:S, t in 1:T],
             fill(log(5.0), S, L), LOGR,
         ),
@@ -2265,7 +2265,7 @@ const _SCENARIOS = [
         "Recurrence Redistribute of a movement read from recent outputs",
         _movement_recent,
         () -> _flat(
-            [0.0 0.5 0.2; 0.6 0.0 0.3; 0.4 0.5 0.0], [0.05],
+            [0.1 0.5 0.2; 0.6 0.1 0.3; 0.4 0.5 0.1], [0.05],
             fill(log(5.0), S, L), LOGR,
         ),
     ),

@@ -576,9 +576,7 @@ const _Pointwise = Union{_Depleting, _Flowing}
 const _Drawless = Depletion{<:NamedTuple, <:Tuple{_Flows}}
 
 # The population a form reads, one where the `Depletion` has none.
-# NaN for a negative population or starting pool, as a value computed in
-# the run, or replayed on a tape, is not checked where it is given. Zero
-# stays valid: an empty pool draws nothing.
+# NaN for a negative population; zero is a valid empty pool.
 _pop(N, k, t) = _nonnegative_or_nan(param(N, k, t))
 _pop(::Nothing, k, t) = true
 _add_pop!(N̄, N, x, k, t) = add_param!(N̄, N, x, k, t)
@@ -617,8 +615,7 @@ function _check_modifier_strata(m::Depletion, S, coupling = nothing)
     return nothing
 end
 _check_piece_groups(fs::Tuple, G) = _check_flow_groups(fs, G)
-# The weights are constant, so they are checked once per call, which a
-# reused tape replays too.
+# The weights are constant, so they are checked once per call.
 function _check_piece_groups(d::_DrawFrom, G)
     _check_param_strata(:N, d.N, G)
     _check_weights(d.weights)
@@ -829,8 +826,7 @@ _to_stratum(::ToStratum, b, u) = b + u
 _to_queue(o, Q, u) = Q
 _to_queue(::ToQueue, Q, u) = u
 
-# A pool's weight at a step, NaN outside its range, as a computed weight is
-# not checked where it is given.
+# A pool's weight at a step, NaN outside 0 to 1.
 _weight_at(w, g, t) = _unit_or_nan(param(w, g, t))
 # Promoted to one type so `_take_back` indexes them without a union; a fixed
 # weight of one promotes to an exact one.

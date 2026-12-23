@@ -507,6 +507,8 @@ end
     return ifelse(on, i, ifelse(none, zero(i), oftype(i, NaN)))
 end
 # An empty group, of `n = 0` strata, carries nothing, whatever its total.
+# Its pullback multiplies an empty sum by this, so a NaN here would reach
+# the total's cotangent.
 @inline function _per_sum(b, s, n)
     i = _per_sum(b, s)
     return ifelse(iszero(n), zero(i), i)
