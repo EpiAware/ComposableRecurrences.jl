@@ -165,6 +165,19 @@ end
     @test only(added(1.5; seed...)) ≈ (1.5 * 0.8 + 2) / (1 - 1.5 * 0.2)
 end
 
+@testitem "same_day: a run seeded at its growth rate stays at it" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: exponential_history, growth
+    R, C = PerStratum([1.3, 0.9]), [0.7 0.3; 0.2 0.8]
+    for same_day in (0.2, PerStratum([0.1, 0.2]))
+        r = Recurrence([0.4, 0.3]; same_day, coupling = C)
+        (; rate, profile) = growth(r, R)
+        h = exponential_history(10 .* profile, rate, 2)
+        y = r(R; history = h, stop = 4)
+        @test y ≈ exp(rate) .* [h[:, 2] y[:, 1:3]]
+    end
+end
+
 @testitem "same_day: a daily renewal follows a continuous-time model" begin
     using CensoredDistributions, ComposableRecurrences, Distributions
     using ComposableRecurrences: Depletion, Hazard, delay_masses
