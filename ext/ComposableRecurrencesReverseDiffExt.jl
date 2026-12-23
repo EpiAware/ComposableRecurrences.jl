@@ -169,8 +169,14 @@ function (back::_Back{X})(ȳ, leaves) where {X}
     return _map_leaves(_cotangent, leaves, ms)
 end
 
+# The reverse pass reads the arrays that are not tracked after the caller may
+# have overwritten them, so the tape keeps a copy of its own, of the same type.
+_kept(x) = x
+_kept(x::Union{TrackedArray, AbstractArray{<:TrackedReal}}) = x
+# An array with no memory of its own, such as a range, cannot be overwritten.
+_kept(x::AbstractArray) = isbits(x) ? x : Base.unaliascopy(x)
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
-    return ReverseDiff.track(_tape_apply, X, leaves...)
+    return ReverseDiff.track(_tape_apply, X, _map_leaves(_kept, leaves)...)
 end
 
 # A recompiled tape runs its forward pass again, so the cache for the reverse
@@ -205,8 +211,9 @@ end
 function ComposableRecurrences._recompute_apply(
         ::Type{X}, leaves...
     ) where {X}
-    template = _recompute_value(X, _map_leaves(_val, leaves))
-    return ReverseDiff.track(_recompute_node, X, leaves...), template
+    kept = _map_leaves(_kept, leaves)
+    template = _recompute_value(X, _map_leaves(_val, kept))
+    return ReverseDiff.track(_recompute_node, X, kept...), template
 end
 
 function _recompute_node end
