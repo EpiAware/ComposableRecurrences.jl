@@ -371,3 +371,34 @@ if _FULL && _selected("primal") && isdefined(ComposableRecurrences, :FFTMethod)
         SUITE["Convolution methods"] = methods
     end
 end
+
+# A kernel per stratum and a history before the first time, beside the plain
+# call: all three sum in the layout of the input. A form that goes back to a
+# transposed copy takes two to three times as long.
+if _selected("primal") && isdefined(ComposableRecurrences, :PerStratum)
+    let forms = BenchmarkGroup(), S = 50, T = 120, L = 7
+        backend = AutoMooncake(; config = nothing)
+        x, h = rand(S, T), rand(S, L)
+        k, K = fill(1 / L, L), fill(1 / L, S, L)
+        cases = (
+            ("shared kernel", k, k -> Convolution(k)(x)),
+            ("shared kernel, history", k, k -> Convolution(k)(x; history = h)),
+            (
+                "kernel per stratum", K,
+                K -> Convolution(ComposableRecurrences.PerStratum(K))(x),
+            ),
+        )
+        for (name, k, f) in cases
+            loss = k -> sum(f(k))
+            prep = DI.prepare_gradient(loss, backend, k)
+            forms["$name forward"] = @benchmarkable(
+                $f($k), evals = 1, seconds = 1, gctrial = false
+            )
+            forms["$name Mooncake gradient"] = @benchmarkable(
+                DI.gradient($loss, $prep, $backend, $k),
+                evals = 1, seconds = 1, gctrial = false
+            )
+        end
+        SUITE["Convolution forms"] = forms
+    end
+end
