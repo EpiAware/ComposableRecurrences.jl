@@ -93,15 +93,15 @@ include_history)`, it covers the absolute times `start:stop` and returns
   [`ComposableRecurrences.step`](@ref), or with `forward!` on
   [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
+  A delay's mass on lag 0 is its `same_day` weight.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 - `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
   [parameter](@ref ComposableRecurrences.param); `nothing` for none.
   `kernel` still starts at lag 1 and nothing is rescaled, so the two
   together hold all of a delay's masses.
-  ``v^{(0)}_t`` is then
-  ``(\gamma_t \odot K_t\, p_t + a_t) / (1 - K_{t,ii}\, \gamma_t k_{i,0}(t))``
-  ([The same step](@ref explanation-same-step)).
+  ``p_{t,i}`` then gains ``k_{i,0}(t)\, y_{t,i}``, and the step solves for
+  its own output ([The same step](@ref explanation-same-step)).
 
 # Examples
 ```jldoctest
@@ -162,8 +162,8 @@ end
         kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
         same_day = nothing
     )
-    lags === nothing || return Recurrence(
-        _delay_kernel(kernel, lags, 1, width); coupling, modifiers, same_day
+    lags === nothing || return _delay_recurrence(
+        kernel, _as_coupling(coupling), modifiers, lags, width, same_day
     )
     _check_no_step(width)
     _check_no_delays(kernel)
@@ -1011,22 +1011,16 @@ Base.@constprop :aggressive @inline function _invoke(
         ), S
     )
     include_history && _check_joinable(state)
-    args, stop = _call_args(r, gain, history, state, add, start, stop)
-    rec = _record(record)
-    base = _earlier_lags(r)
-    out = _routed(
-        rec, base, _reroute(route, base), args, stop, include_history, own
-    )
-    return _with_day_pressure(
-        _wants(Pressure, rec), r, out, args, include_history
+    args = _run_args(r, gain, history, state, add, start)
+    return _called(
+        _record(record), r, route, args, stop, include_history, own
     )
 end
 # A recurrence with no weight on lag 0 runs as it is.
 _earlier_lags(r) = r
-@inline function _call_args(r, gain, history, state, add, start, stop)
-    return _run_args(r, gain, history, state, add, start), stop
+@inline function _called(rec, r, route, args, stop, joined, own)
+    return _routed(rec, r, route, args, stop, joined, own)
 end
-_with_day_pressure(wanted, r, out, args, joined) = out
 # The run to the last time of `at`, kept at the times in `at`. A recurrence
 # reads its earlier outputs, so every time up to the last is computed.
 function _at_run(r, route, gain, at; stop, record, include_history, kwargs...)
