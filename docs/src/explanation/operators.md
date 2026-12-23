@@ -136,7 +136,7 @@ y_t = \gamma_t \sum_{l=1}^{L} k_l \, y_{t-l} = \gamma_t \sum_{l=0}^{L} \tilde k_
 ```
 
 where ``y_t`` is the output at time ``t``, ``k_l`` the kernel weight on lag ``l``, and ``\tilde k`` the convolution kernel `vcat(0, k)`.
-A recurrence's value cannot depend on itself in the same step, so its first weight is on the previous value.
+Without [`same_day`](@ref explanation-same-step), a recurrence's value cannot depend on itself in the same step, so its first weight is on the previous value.
 A convolution can weight the input at the current time, as a reporting delay of zero does.
 Both are written as the quantity is usually written, so a generation interval or a delay goes in unchanged.
 
@@ -152,6 +152,36 @@ round.(y ./ p; digits = 2)
 The outputs over their weighted sum are the gain the run was given.
 The same identity recovers any quantity inside a step from the outputs.
 An operator returns its outputs and what `record` asks for, and any other intermediate is recomputed in this way.
+
+## [The same step](@id explanation-same-step)
+
+A step reads earlier outputs only, so an infection cannot lead to another within the day.
+With a short generation time that biases the reproduction number.
+`same_day` gives the kernel a weight ``w_0`` on lag 0, and the step solves for its own output:
+
+```math
+y_t = \gamma_t \left( w_0\, y_t + p_t \right) + a_t
+\quad \Rightarrow \quad
+y_t = \frac{\gamma_t\, p_t + a_t}{1 - \gamma_t w_0}.
+```
+
+```@example operators
+delay = [0.2, 0.5, 0.3]                 # masses on lags 0, 1 and 2
+daily = Recurrence(delay[2:end]; same_day = delay[1])
+dropped = Recurrence(delay[2:end])
+number(r) = round(ComposableRecurrences.growth_gain(r, 0.1); digits = 2)
+number(daily), number(dropped)
+```
+
+Infections growing at 0.1 a day imply a reproduction number of 1.11, and one of 1.43 when the cases of the same day are left out.
+
+- The kernel still starts at lag 1 and nothing is rescaled, so ``w_0`` and the kernel together hold the whole delay.
+- ``w_0`` is a [parameter](@ref ComposableRecurrences.param), so it can vary by stratum and time.
+- Added values ``a_t`` lead to more within their own step too.
+- [`pressure`](@ref ComposableRecurrences.pressure) and [`growth`](@ref ComposableRecurrences.growth) include the weight.
+- When ``\gamma_t w_0`` is one or more, each case leads to at least one more within the step, without end, and the output is `Inf` or a number over `1e150`.
+  A shorter step gives a smaller ``w_0``.
+- Strata must not mix, and the recurrence takes no modifiers.
 
 ## [Time base](@id explanation-time-base)
 
