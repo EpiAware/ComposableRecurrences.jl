@@ -270,8 +270,8 @@ Return the number of strata, from the first of `xs`, the kernel and the
 coupling that has a row per stratum.
 """
 function _growth_strata(r::Recurrence, xs...)
-    # A tuple, not a loop over mixed types, whose reverse pass Mooncake
-    # cannot compile.
+    # A tuple, not a loop over mixed types, whose reverse pass a
+    # backend may fail to compile.
     n = _first_known(
         (map(_rows_of, xs)..., _kernel_rows(r.kernel), _rows_of(r.coupling))
     )
