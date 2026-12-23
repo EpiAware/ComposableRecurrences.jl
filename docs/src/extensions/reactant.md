@@ -41,6 +41,7 @@ Three things do not trace.
   The constructors take only real numbers.
   Build the kernel outside the traced function, or pass its weights.
   The scenarios with a Poisson or negative binomial delay fail for this reason.
+  A continuous delay of a type of your own traces when its closed-form `convolved_cdf` with a uniform event does.
 - **A reverse pass over a value for each stratum as the history.**
   Reactant's optimiser gives an invalid program for that gradient.
   The forward call traces, and the bug is for Reactant to fix.

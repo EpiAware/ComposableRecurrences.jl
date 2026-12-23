@@ -24,6 +24,13 @@ using Reactant: Reactant,
     AnyTracedRMatrix,
     AnyTracedRVector, TracedRNumber, materialize_traced_array, unwrapped_eltype
 
+# The precision of a traced number.
+function ComposableRecurrences._primal_type(
+        ::Type{<:TracedRNumber{T}}
+    ) where {T}
+    return T
+end
+
 # A traced call compiles as one program: the time loop compiles to a
 # single loop whose body is the step, so the program does not grow with the
 # number of steps. A loop over at least `min_strata` strata runs as the
