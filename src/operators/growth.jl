@@ -673,21 +673,48 @@ function _rate_step(x, lin, gain, at, v, L)
     return _newton_iterate(first(x), m, d, s)
 end
 
+# The first step from a root held fixed has the right first derivative and the
+# second the right second one, each step adding an order. Nested dual numbers
+# show the order, but a backend run twice over plain numbers does not, so there
+# are two steps unless the number type needs more.
 @doc raw"""
-Return `(; rate, profile)` after one Newton step from the root `ρ`, which
-carries the derivative.
+Return the number of steps from a fixed value that give a number of type `T` the
+derivatives it carries.
+"""
+_derivative_steps(::Type{T}) where {T} = max(2, _dual_levels(T))
+# Where `exp(-ρ l)` could overflow, its derivative in a rate that carries one
+# would, so a first derivative takes the one step it needs.
+@doc raw"""
+Return the number of steps from the fixed root `ρ` over `L` lags.
+"""
+function _derivative_steps(::Type{T}, ρ, L) where {T}
+    return _dual_levels(T) < 2 && _overflows(ρ, L) ? 1 : _derivative_steps(T)
+end
+@doc raw"""
+Return `(; rate, profile)` after the Newton steps from the root `ρ` that carry
+its derivatives.
 """
 function _growth_step(::Val{false}, ::Val{false}, lin, gain, at, ρ)
     L = _nlags(lin.kernel)
-    v = one(_growth_float(lin, gain))
-    m, d, s = _discounted(lin, gain, at, v, ρ, L)
-    return (; rate = ρ + (s + log(m)) * m / d, profile = true)
+    T = _growth_float(lin, gain)
+    v = one(T)
+    rate = ρ * v
+    for _ in 1:_derivative_steps(T, ρ, L)
+        m, d, s = _discounted(lin, gain, at, v, rate, L)
+        rate += (s + log(m)) * m / d
+    end
+    return (; rate, profile = true)
 end
 function _growth_step(::Val{false}, ::Val{true}, lin, gain, at, ρ)
     L = _nlags(lin.kernel)
-    v = one.(_growth_zeros(_growth_float(lin, gain), ρ, length(ρ)))
-    m, d, s = _discounted(lin, gain, at, v, ρ, L)
-    return (; rate = ρ .+ (s .+ log.(m)) .* m ./ d, profile = true)
+    T = _growth_float(lin, gain)
+    v = one.(_growth_zeros(T, ρ, length(ρ)))
+    rate = ρ .* v
+    for _ in 1:_derivative_steps(T, ρ, L)
+        m, d, s = _discounted(lin, gain, at, v, rate, L)
+        rate = rate .+ (s .+ log.(m)) .* m ./ d
+    end
+    return (; rate, profile = true)
 end
 
 @doc raw"""
@@ -1114,17 +1141,24 @@ function _eigen_jacobian(
     M = _primal_matrix(lin, gain, at, ρ, L, S)
     s = _mixed_scale(lin, ρ, L, at)
     Dv = _fixed(_unscale(_lagged_at(lin, gain, at, v, ρ, L, s), s))
-    # Filled block by block in an array like `M`, so that it takes the
+    return ρ, v, _inverse(_bordered(M - I, .-Dv))
+end
+@doc raw"""
+Return the matrix `[A b; 1ᵀ 0]`.
+"""
+function _bordered(A, b)
+    # Filled block by block in an array like `A`, so that it takes the
     # number type of the entries, tracked or not. The last row is a view
     # with two ranges: a traced array cannot take a row written through a
     # view indexed by an integer.
-    T = promote_type(eltype(M), eltype(Dv))
-    J = similar(M, T, S + 1, S + 1)
-    view(J, 1:S, 1:S) .= M - I
-    view(J, 1:S, S + 1) .= .-Dv
+    S = length(b)
+    T = promote_type(eltype(A), eltype(b))
+    J = similar(A, T, S + 1, S + 1)
+    view(J, 1:S, 1:S) .= A
+    view(J, 1:S, S + 1) .= b
     view(J, (S + 1):(S + 1), 1:S) .= one(T)
     view(J, (S + 1):(S + 1), (S + 1):(S + 1)) .= zero(T)
-    return ρ, v, _inverse(J)
+    return J
 end
 
 # The profile sums to one, so the last entry of `F` is zero and the last
@@ -1140,16 +1174,32 @@ factorisation would throw.
 """
 _inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
 _inverse(J::SparseMatrixCSC) = _inverse(Matrix(J))
+# Strata that do not reach each other can share the largest eigenvalue. It has
+# no derivative then, so its vectors are left as they are.
+@doc raw"""
+Return the inverse of `J`, or zeros when it has none.
+"""
+function _inverse_or_zero(J)
+    F = lu(J; check = false)
+    return all(isfinite, J) && issuccess(F) ? inv(F) : zero(J)
+end
+_inverse_or_zero(J::SparseMatrixCSC) = _inverse_or_zero(Matrix(J))
 
-# One Newton step on `F` from the root, with the root and the inverse
-# Jacobian held fixed, so only `M(ρ) v` is in the callers' number types.
+# Newton steps on `F` from the root, with the inverse Jacobian held fixed, so
+# each adds one order of derivative.
 function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     S = length(v)
     L = _nlags(lin.kernel)
-    s = _mixed_scale(lin, ρ, L, at)
-    Mv = _unscale(_applied_at(lin, gain, at, v, ρ, L, s), s)
-    Δ = _newton_pair(Jinv, Mv .- v)
-    return (; rate = ρ - Δ[S + 1], profile = v .- view(Δ, 1:S))
+    T = _growth_float(lin, gain)
+    rate, profile = ρ * one(T), v .* one(T)
+    for _ in 1:_derivative_steps(T, ρ, L)
+        s = _mixed_scale(lin, rate, L, at)
+        Mv = _unscale(_applied_at(lin, gain, at, profile, rate, L, s), s)
+        Δ = _newton_pair(Jinv, Mv .- profile)
+        rate -= Δ[S + 1]
+        profile = profile .- view(Δ, 1:S)
+    end
+    return (; rate, profile)
 end
 
 function _growth_gain(
@@ -1174,22 +1224,30 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     c = _entry_peak(M)
     return _descaled(inv(_largest_eigenvalue(M ./ c)), s + log(c))
 end
-# `uᵀ M v / uᵀ v` does not change with small changes of the vectors, so with
-# them held fixed its derivative is that of the eigenvalue, whenever the
-# power iteration stopped.
+# `uᵀ M v / uᵀ v` has an error of the product of those of `u` and `v`. From
+# vectors held fixed its first derivative is right, and each Newton step of
+# `v` on `F(v, λ) = (M v - λ v, Σ v - 1)`, with the inverse Jacobian held
+# fixed, adds an order.
 @doc raw"""
-Return the largest eigenvalue of `M`, with its derivative.
+Return the largest eigenvalue of `M`, with its derivatives.
 """
 function _largest_eigenvalue(M)
-    v, u = _recomputed(_eigen_vectors, M)
+    v0, u, λ0, Jinv = _recomputed(_eigen_pair, M)
+    S, T = length(v0), eltype(M)
+    v, λ = v0 .* one(T), λ0 * one(T)
+    for _ in 2:_derivative_steps(T)
+        Δ = _newton_pair(Jinv, M * v .- λ .* v)
+        v = v .- view(Δ, 1:S)
+        λ -= Δ[S + 1]
+    end
     return dot(u, M * v) / dot(u, v)
 end
 @doc raw"""
-Return the right and left vectors of the largest eigenvalue of `M`, with no
-derivative.
+Return the right and left vectors of the largest eigenvalue of `M`, the
+eigenvalue and the inverse Jacobian of `F` there, with no derivative.
 """
-function _eigen_vectors(M)
+function _eigen_pair(M)
     P = _fixed(M)
-    _, v, u = _dominant(P, 8 * _growth_tol(P)^2)
-    return v, u
+    λ, v, u = _dominant(P, 8 * _growth_tol(P)^2)
+    return v, u, λ, _inverse_or_zero(_bordered(P - λ * I, .-v))
 end

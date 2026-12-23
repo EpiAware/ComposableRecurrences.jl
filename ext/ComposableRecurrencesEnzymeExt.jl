@@ -8,7 +8,7 @@ module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _Current, _check_form, _checked_call, _count_lags, _count_pullback,
-    _eigen_vectors, _growth_root, _log_scale, _check_parts, _check_secondary,
+    _eigen_pair, _growth_root, _log_scale, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
@@ -210,8 +210,9 @@ EnzymeRules.inactive(::typeof(_checked_call), args...) = nothing
 # Nor is the root of `growth` on primal values: the Newton step after it
 # carries the derivative.
 EnzymeRules.inactive(::typeof(_growth_root), args...) = nothing
-# Nor are the vectors of an eigenvalue, which carries the derivative.
-EnzymeRules.inactive(::typeof(_eigen_vectors), args...) = nothing
+# Nor are the vectors and the Jacobian of an eigenvalue: the steps after it
+# carry the derivative.
+EnzymeRules.inactive(::typeof(_eigen_pair), args...) = nothing
 # Nor is the log scale of its sums: they are the same at any scale, so a
 # derivative through the scale only cancels, at sizes that overflow.
 EnzymeRules.inactive(::typeof(_log_scale), args...) = nothing
