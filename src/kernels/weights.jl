@@ -19,6 +19,7 @@ where ``\eta_{k,j}(\tau)`` is the hazard at lag ``j``, any argument of a
 first lag the hazard acts at and ``l_0`` is the kernel's first lag (0 in
 a [`Convolution`](@ref), 1 in a [`Recurrence`](@ref)).
 Lags before `from` have survival one.
+A hazard below 0 or above 1 makes the survival `NaN` from its lag on.
 The share of a cohort that has left by each lag, its cumulative
 distribution, is `1 - Survival(hazard)`, and
 `kernel_weights(TimeVarying(1 - Survival(hazard), Primary()), n)` returns
