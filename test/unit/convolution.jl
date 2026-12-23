@@ -264,27 +264,7 @@ end
     using ComposableRecurrences, Random
     using Base.ScopedValues: with
     import ComposableRecurrences as CR
-    # A fixed kernel over a plain array from the first time convolves in the
-    # layout of the input. A threaded call takes the time-first buffer and
-    # gives the same output.
     rng = Xoshiro(41)
-    for S in (0, 1, 3), T in (1, 4, 11), L in (1, 4, 7, 13),
-            vec_in in (false, true)
-        vec_in && S != 1 && continue
-        x = vec_in ? rand(rng, T) : rand(rng, S, T)
-        c = rand(rng, L)
-        buffered = CR.Threaded(; ntasks = 1)
-        gs = (true, 0.4, vec_in ? rand(rng, T) : rand(rng, S, T))
-        as = (nothing, vec_in ? rand(rng, T) : rand(rng, S, T))
-        for g in gs, a in as, stop in (T, T - 1)
-            gg = g isa AbstractArray ? (vec_in ? g[1:stop] : g[:, 1:stop]) : g
-            aa = a isa AbstractArray ? (vec_in ? a[1:stop] : a[:, 1:stop]) : a
-            ref = with(CR.EXECUTOR => buffered) do
-                Convolution(c)(x; gain = gg, add = aa, stop)
-            end
-            @test Convolution(c)(x; gain = gg, add = aa, stop) ≈ ref
-        end
-    end
     # The call takes the in-layout path and allocates only its output.
     X, c = rand(rng, 8, 260), rand(rng, 42)
     conv = Convolution(c)
@@ -302,7 +282,7 @@ end
         sizeof(X) + 256
     end
     @test (@allocated conv(X)) <= bound skip = coverage
-    # Loops split across tasks keep the buffer, and agree.
+    # Times split across tasks agree.
     @test with(CR.EXECUTOR => CR.Threaded(; min_work = 0)) do
         conv(X)
     end ≈ conv(X)
@@ -310,62 +290,70 @@ end
     @test eltype(Convolution(Float32.(c))(Float32.(X))) == Float32
 end
 
-@testitem "Convolution: the in-layout rule matches the buffer's" tags = [:threads] begin
-    using ComposableRecurrences, Random
+@testitem "Convolution: the in-layout rule on every form it takes" tags = [:threads] setup = [Reference] begin
+    using ComposableRecurrences, LinearAlgebra, Random
     using Base.ScopedValues: with
     const CR = ComposableRecurrences
-    # The rule's forward and reverse passes, driven without an AD backend: a
-    # call in the layout of its input gives the output and cotangents of the
-    # same call through the time-first buffer, which a threaded call takes.
+    # The output is affine in each input `u`, so its cotangent `ū` is right
+    # when `ū ⋅ δ = ȳ ⋅ (y(u + δ) - y(u))` for any step `δ`. The rule runs
+    # without an AD backend, on one task and with its times split.
     rng = Xoshiro(45)
     mirror(::Union{Bool, Nothing}) = nothing
     mirror(v::Real) = Ref(zero(v))
     mirror(v::AbstractArray) = zero(v)
     value(m::Base.RefValue) = m[]
-    value(m::PerStratum) = m.x
     value(m) = m
-    same(a, b) = a === nothing ? b === nothing : value(a) ≈ value(b)
     # Series shorter and longer than the kernel, stops inside, at and past
-    # the end of `x` and past its last lag, and histories shorter and longer
-    # than the lags that read them.
+    # the end of `x` and past its last lag, late starts, and histories
+    # shorter and longer than the lags that read them.
     for S in (0, 1, 3, 7), (T, L) in ((9, 4), (5, 9), (12, 7), (3, 1)),
-            stop in (T - 2, T, T + 2, T + 12), M in (nothing, 0, 1, 10),
-            shared in (true, false), scaled in (false, true),
-            (wx, wk, wh) in (
-                (true, true, true), (true, false, false), (false, true, false),
-            )
+            stop in (T - 2, T, T + 2, T + 12), start in (1, 3),
+            M in (nothing, 0, 1, 10), shared in (true, false),
+            scaled in (false, true), wx in (true, false), wk in (true, false)
+        start > stop + 1 && continue
         # `S = 0` is one series, as a vector.
-        S == 0 && !shared && continue
         array(n) = S == 0 ? rand(rng, n) : rand(rng, S, n)
-        x, ȳ = array(T), array(stop)
-        c = Convolution(shared ? rand(rng, L) : PerStratum(rand(rng, S, L)))
+        x, ȳ = array(T), array(stop - start + 1)
+        k = shared ? rand(rng, L) : rand(rng, max(S, 1), L)
+        kernel(k) = shared ? k : PerStratum(k)
         # A gain and an add input that cover two times past the output.
         gain, add = scaled ? (array(stop + 2), array(stop + 2)) :
             (true, nothing)
-        history = M === nothing ? nothing : array(M)
-        function run(ex)
-            return with(CR.EXECUTOR => ex) do
-                y, cache = CR._run_forward(c, x, gain, add, history, 1, stop)
-                k̄ = shared ? zero(c.kernel) : PerStratum(zero(c.kernel.x))
-                g = (;
-                    piece = (; kernel = wk ? k̄ : nothing), y = ȳ,
-                    args = (
-                        wx ? zero(x) : nothing, mirror(gain), mirror(add),
-                        wh ? mirror(history) : nothing,
-                    ),
-                )
+        h = M === nothing ? nothing : array(M)
+        y(k, x, gain, add, h) = Convolution(kernel(k))(
+            x; gain, add, history = h, start, stop
+        )
+        us = (k, x, gain, add, h)
+        rows(v) = S == 0 ? reshape(v, 1, :) : v
+        sums = naive_convolution(
+            (t, s, d) -> shared ? k[d + 1] : k[s, d + 1],
+            hcat(rows(x), zeros(max(S, 1), max(stop - T, 0))), L;
+            hist = h === nothing ? nothing : rows(h)
+        )[:, start:stop]
+        ref = !scaled ? sums :
+            rows(gain)[:, start:stop] .* sums .+ rows(add)[:, start:stop]
+        @test rows(y(us...)) ≈ ref
+        for ex in (CR.Serial(), CR.Threaded(; min_work = 0, ntasks = 3))
+            ūs = (
+                wk ? zero(k) : nothing, wx ? zero(x) : nothing,
+                mirror(gain), mirror(add), wx ? mirror(h) : nothing,
+            )
+            with(CR.EXECUTOR => ex) do
+                c = Convolution(kernel(k))
+                out, cache = CR._run_forward(c, x, gain, add, h, start, stop)
+                @test cache isa CR._LayoutCache
+                @test rows(out) ≈ ref
+                k̄ = wk ? kernel(ūs[1]) : nothing
+                g = (; piece = (; kernel = k̄), y = ȳ, args = ūs[2:5])
                 CR.pullback!(g, c, CR.Run(), cache)
-                return y, cache, g
+            end
+            for (i, ū) in enumerate(ūs)
+                ū === nothing && continue
+                δ = rand(rng, size(us[i])...)
+                Δ = y(Base.setindex(us, us[i] .+ δ, i)...) .- y(us...)
+                @test dot(value(ū), δ) ≈ dot(ȳ, Δ) atol = 1.0e-10
             end
         end
-        yl, cl, gl = run(CR.Serial())
-        yb, cb, gb = run(CR.Threaded(; ntasks = 1))
-        # Few strata with many lags of their own keep the buffer.
-        @test (cl isa CR._LayoutCache) == (shared || S == 1 || L <= 2S)
-        @test !(cb isa CR._LayoutCache)
-        @test yl ≈ yb
-        @test same(gl.piece.kernel, gb.piece.kernel)
-        @test all(map(same, gl.args, gb.args))
     end
     # A cache that holds its input takes a copy of it; any other cache is
     # returned as it is.

@@ -134,8 +134,9 @@ that one `min_work` sets where each of them breaks even:
   a vector step: one loop per step, counted in full;
 - independent strata, each over the whole series: one loop per call,
   counted as an eighth, so it splits from eight times `min_work`;
-- a convolution with a fixed kernel and its lag contributions: one loop per
-  call of vector multiply-adds, counted as a sixteenth; a convolution that
+- a convolution with a fixed kernel, over its times, and its lag
+  contributions, over their strata: one loop per call of vector
+  multiply-adds, counted as a sixteenth; a convolution that
   forms each output as one dot, such as one with a time-varying kernel,
   counts as independent strata do.
 
