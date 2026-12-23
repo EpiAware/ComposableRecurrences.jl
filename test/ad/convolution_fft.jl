@@ -73,16 +73,9 @@ end
     test_fft_gradients(AutoReverseDiff())
 end
 
-@testitem "FFT convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [FFTAD] begin
-    using Enzyme: Enzyme
+@testitem "FFT convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [FFTAD, RuntimeEnzyme] begin
     import EnzymeTestUtils
-    using ADTypes: AutoEnzyme
-    test_fft_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+    test_fft_gradients(runtime_enzyme(Enzyme.Reverse))
     # The rule's own check, with the transform both ways.
     rng = Xoshiro(3)
     c = Convolution(rand(rng, 5); method = CR.FFTMethod())
@@ -104,16 +97,9 @@ end
     CR.test_adjoint(AutoMooncake(; config = nothing), c, args...)
 end
 
-@testitem "FFT convolution gradients with FFTA loaded: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse] setup = [FFTAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
+@testitem "FFT convolution gradients with FFTA loaded: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse] setup = [FFTAD, RuntimeEnzyme] begin
     import FFTA
-    test_fft_gradients_with_ffta(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+    test_fft_gradients_with_ffta(runtime_enzyme(Enzyme.Reverse))
 end
 
 @testitem "FFT convolution gradients with FFTA loaded: Mooncake reverse" tags = [:ad, :mooncake, :mooncake_reverse] setup = [FFTAD] begin
@@ -123,15 +109,8 @@ end
     test_fft_gradients_with_ffta(AutoMooncake(; config = nothing))
 end
 
-@testitem "FFT convolution gradients: Enzyme forward" tags = [:ad, :enzyme, :enzyme_forward, :compat_floor] setup = [FFTAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
-    test_fft_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Forward),
-            function_annotation = Enzyme.Const,
-        )
-    )
+@testitem "FFT convolution gradients: Enzyme forward" tags = [:ad, :enzyme, :enzyme_forward, :compat_floor] setup = [FFTAD, RuntimeEnzyme] begin
+    test_fft_gradients(runtime_enzyme(Enzyme.Forward))
 end
 
 # The transform's Enzyme rules against finite differences, called directly,
@@ -308,13 +287,6 @@ end
     test_wide_gradients(AutoMooncake(; config = nothing))
 end
 
-@testitem "Wide-range convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [WideAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
-    test_wide_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+@testitem "Wide-range convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [WideAD, RuntimeEnzyme] begin
+    test_wide_gradients(runtime_enzyme(Enzyme.Reverse))
 end
