@@ -54,8 +54,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence with a weight on lag 0 and constant imports | works (32.5 s / 7.1 µs) | works (2.4 s / 9.2 µs) |
 | Recurrence with a weight on lag 0 for each stratum and constant imports | works (6.2 s / 7.7 µs) | works (1.3 s / 26.8 µs) |
 | Recurrence with a weight on lag 0 by stratum and time | works (5.9 s / 24.5 µs) | works (1.8 s / 47.9 µs) |
-| Recurrence with a weight on lag 0 and a pool | works (49.8 s / 92.8 µs) | works (6.7 s / 192.1 µs) |
-| Recurrence with a weight on lag 0, a coupling and a pool | works (21.9 s / 291.7 µs) | works (9.6 s / 1080.1 µs) |
+| Recurrence with a weight on lag 0 and a pool | works (43.6 s / 31.1 µs) | works (3.9 s / 97.0 µs) |
+| Recurrence with a weight on lag 0, a coupling and a pool | works (26.9 s / 79.0 µs) | works (8.6 s / 304.9 µs) |
 | Recurrence delays of each pair with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence delays of each route with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
@@ -640,10 +640,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | cases | pressure_single | reverse | cpu | 20 | works | 2.7e-16 | 4.4 | 6.4 | 6.5 |  |  |
 | cases | pressure_single | forward | cpu | 400 | works | 1.5e-16 | 19.5 | 7.0 | 4.0 |  |  |
 | cases | pressure_single | reverse | cpu | 400 | works | 8.3e-16 | 3.4 | 39.4 | 1437.6 |  |  |
-| registry | Recurrence with a weight on lag 0 and a pool | forward | cpu | 12 | works | 4.5e-14 | 49.8 | 92.8 | 5.8 |  |  |
-| registry | Recurrence with a weight on lag 0 and a pool | reverse | cpu | 12 | works | 2.9e-14 | 6.7 | 192.1 | 311.6 |  |  |
-| registry | Recurrence with a weight on lag 0, a coupling and a pool | forward | cpu | 12 | works | 1.8e-16 | 21.9 | 291.7 | 17.3 |  |  |
-| registry | Recurrence with a weight on lag 0, a coupling and a pool | reverse | cpu | 12 | works | 2.5e-15 | 9.6 | 1080.1 | 506.9 |  |  |
+| registry | Recurrence with a weight on lag 0 and a pool | forward | cpu | 12 | works | 7.0e-10 | 43.6 | 31.1 | 4.4 |  |  |
+| registry | Recurrence with a weight on lag 0 and a pool | reverse | cpu | 12 | works | 5.2e-09 | 3.9 | 97.0 | 79.1 |  |  |
+| registry | Recurrence with a weight on lag 0, a coupling and a pool | forward | cpu | 12 | works | 0.0e+00 | 26.9 | 79.0 | 5.4 |  |  |
+| registry | Recurrence with a weight on lag 0, a coupling and a pool | reverse | cpu | 12 | works | 1.7e-15 | 8.6 | 304.9 | 275.6 |  |  |
 | registry | Recurrence delays of each pair with their lag 0 | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each pair with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
