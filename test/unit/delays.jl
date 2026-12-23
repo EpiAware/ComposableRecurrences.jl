@@ -270,18 +270,22 @@ end
     @test_throws ArgumentError Convolution(d)
 end
 
-@testitem "Recurrence: a delay distribution from lag 1" setup = [DelayCases] begin
+@testitem "Recurrence: a delay distribution keeps its lag 0" setup = [DelayCases] begin
     d = NegativeBinomial(4, 0.6)
-    # `lags` counts from lag 0, so 5 lags give 4 kernel entries.
+    # `lags` counts from lag 0, so 5 lags read 4 earlier outputs.
     r = @inferred Recurrence(d; lags = 5)
-    @test length(r.kernel) == 4
-    @test r.kernel ≈ tail(d, 5)
+    @test CR.nlags(r) == 4
     R = fill(1.3, 8)
     h = ones(4)
-    @test r(R; history = h) ≈ Recurrence(tail(d, 5))(R; history = h)
+    m = masses(d, 5)
+    own(; kwargs...) = Recurrence(m[2:end]; same_day = m[1], kwargs...)
+    @test r(R; history = h) ≈ own()(R; history = h)
     C = [0.9 0.1; 0.2 0.8]
     rc = Recurrence(d; lags = 5, coupling = C)
     @test rc.coupling == C
+    RS, hS = fill(1.3, 2, 8), ones(2, 4)
+    @test rc(RS; history = hS) ≈ own(; coupling = C)(RS; history = hS)
+    @test_throws "leave same_day out" Recurrence(d; lags = 5, same_day = 0.1)
     @test_throws ArgumentError Recurrence(d)
 end
 
@@ -332,16 +336,15 @@ end
     c = Convolution(PerStratum(ds); lags = 4)
     @test size(c.kernel.x) == (3, 4)
     r = Recurrence(PerStratum(ds); lags = 4)
-    @test size(r.kernel.x) == (3, 3)
     for (i, d) in enumerate(ds)
         @test c.kernel.x[i, :] ≈ masses(d, 4)
-        @test r.kernel.x[i, :] ≈ tail(d, 4)
     end
     x = [1.0 2.0 3.0 4.0; 2.0 1.0 0.5 1.0; 3.0 3.0 1.0 2.0]
     @test c(x) ≈ Convolution(PerStratum(c.kernel.x))(x)
-    h = ones(3, 3)
-    @test r(ones(3, 5); history = h) ≈
-        Recurrence(PerStratum(r.kernel.x))(ones(3, 5); history = h)
+    h, G = ones(3, 3), c.kernel.x
+    @test r(ones(3, 5); history = h) ≈ Recurrence(
+        PerStratum(G[:, 2:end]); same_day = PerStratum(G[:, 1])
+    )(ones(3, 5); history = h)
 end
 
 @testitem "TimeVarying: a delay distribution per time" setup = [DelayCases] begin
@@ -357,11 +360,10 @@ end
     x = [1.0, 2.0, 4.0, 3.0, 1.0]
     @test cp(x) ≈ Convolution(TimeVarying(c.kernel.x, CR.Primary()))(x)
     r = @inferred Recurrence(TimeVarying(ds); lags = 3)
-    @test r.kernel.x ≈ c.kernel.x[2:end, :]
-    @test r(ones(5); history = ones(2)) ≈
-        Recurrence(TimeVarying(c.kernel.x[2:end, :]))(
-        ones(5); history = ones(2)
-    )
+    G = c.kernel.x
+    @test r(ones(5); history = ones(2)) ≈ Recurrence(
+        TimeVarying(G[2:end, :]); same_day = TimeVarying(G[1, :])
+    )(ones(5); history = ones(2))
 end
 
 @testitem "TimeVarying: a delay distribution per stratum and time" setup = [DelayCases] begin
@@ -369,28 +371,25 @@ end
     c = @inferred Convolution(TimeVarying(PerStratum(D)); lags = 3)
     @test size(c.kernel.x.x) == (2, 3, 4)
     r = Recurrence(TimeVarying(PerStratum(D), CR.Primary()); lags = 3)
-    @test r.kernel isa TimeVarying{CR.Primary}
+    @test CR._earlier_lags(r).kernel isa TimeVarying{CR.Primary}
     for s in 1:2, t in 1:4
         @test c.kernel.x.x[s, :, t] ≈ masses(D[s, t], 3)
-        @test r.kernel.x.x[s, :, t] ≈ tail(D[s, t], 3)
+        @test CR._earlier_lags(r).kernel.x.x[s, :, t] ≈ tail(D[s, t], 3)
     end
     P = [Poisson(0.5 + i + j + t / 4) for i in 1:2, j in 1:2, t in 1:4]
     rp = @inferred Recurrence(TimeVarying(Pairwise(P)); lags = 3)
-    @test size(rp.kernel.x.x) == (2, 2, 2, 4)
-    @test rp.kernel.x.x[1, 2, :, 3] ≈ tail(P[1, 2, 3], 3)
+    @test size(CR._earlier_lags(rp).kernel.x.x) == (2, 2, 2, 4)
+    @test CR._earlier_lags(rp).kernel.x.x[1, 2, :, 3] ≈ tail(P[1, 2, 3], 3)
 end
 
 @testitem "Pairwise: a delay distribution per pair" setup = [DelayCases] begin
     D = [Poisson(1.0) Poisson(2.0); Geometric(0.4) Poisson(3.0)]
     @inferred Recurrence(Pairwise(fill(Poisson(1.0), 2, 2)); lags = 4)
     r = Recurrence(Pairwise(D); lags = 4)
-    @test size(r.kernel.x) == (2, 2, 3)
+    @test size(CR._earlier_lags(r).kernel.x) == (2, 2, 3)
     for i in 1:2, j in 1:2
-        @test r.kernel.x[i, j, :] ≈ tail(D[i, j], 4)
+        @test CR._earlier_lags(r).kernel.x[i, j, :] ≈ tail(D[i, j], 4)
     end
-    h = ones(2, 3)
-    @test r(ones(2, 6); history = h) ≈
-        Recurrence(Pairwise(r.kernel.x))(ones(2, 6); history = h)
 end
 
 @testitem "Pairwise routes: delay distributions on routes" setup = [DelayCases] begin
@@ -398,21 +397,17 @@ end
     C2 = [0.0 0.4; 0.4 0.0]
     d1, d2 = Poisson(1.0), NegativeBinomial(2, 0.5)
     r = Recurrence(Pairwise(C1 => d1, C2 => d2); lags = 5)
-    @test r.kernel.couplings == (C1, C2)
-    @test r.kernel.kernels[1] ≈ tail(d1, 5)
-    @test r.kernel.kernels[2] ≈ tail(d2, 5)
-    ref = Recurrence(Pairwise(C1 => tail(d1, 5), C2 => tail(d2, 5)))
-    R = fill(1.2, 2, 6)
-    h = ones(2, 4)
-    @test r(R; history = h) ≈ ref(R; history = h)
+    @test CR._earlier_lags(r).kernel.couplings == (C1, C2)
+    @test CR._earlier_lags(r).kernel.kernels[1] ≈ tail(d1, 5)
+    @test CR._earlier_lags(r).kernel.kernels[2] ≈ tail(d2, 5)
     # A route of masses beside a route of a distribution.
     g = [0.5, 0.3]
     mixed = Recurrence(Pairwise(C1 => g, C2 => d2); lags = 5)
-    @test mixed.kernel.kernels[1] == g
-    @test mixed.kernel.kernels[2] ≈ tail(d2, 5)
+    @test CR._earlier_lags(mixed).kernel.kernels[1] == g
+    @test CR._earlier_lags(mixed).kernel.kernels[2] ≈ tail(d2, 5)
     # A route kernel per stratum.
     ps = Recurrence(Pairwise(C1 => PerStratum([d1, d2])); lags = 3)
-    @test ps.kernel.x[2, :] ≈ tail(d2, 3)
+    @test CR._earlier_lags(ps).kernel.x[2, :] ≈ tail(d2, 3)
     @test_throws ArgumentError Recurrence(Pairwise(C1 => d1, C2 => d2))
     @test_throws ArgumentError Recurrence(Pairwise(C1 => d1); lags = 1)
     # Routes of arrays alone take no `lags`.
@@ -427,7 +422,8 @@ end
         @test m ≈ by_hand
         @test CR.delay_masses(d, 5; width = float(n)) ≈ by_hand
         @test Convolution(d; lags = 5, width = n).kernel ≈ by_hand
-        @test Recurrence(d; lags = 5, width = n).kernel ≈ by_hand[2:end]
+        r = Recurrence(d; lags = 5, width = n)
+        @test CR._earlier_lags(r).kernel ≈ by_hand[2:end]
     end
     @test CR.delay_masses(Poisson(2.0), 4; width = 1) == masses(Poisson(2.0), 4)
     for width in (0.25, 1.5, 0, -2)
@@ -569,7 +565,7 @@ end
     c = @inferred Convolution((a, b); lags = 4)
     @test c.kernel ≈ full(a, b)
     r = @inferred Recurrence((a, b); lags = 4, coupling = [0.9 0.1; 0.2 0.8])
-    @test r.kernel ≈ full(a, b)[2:end]
+    @test CR._earlier_lags(r).kernel ≈ full(a, b)[2:end]
     x = [1.0, 3.0, 2.0, 5.0, 4.0]
     @test c(x) ≈ Convolution(full(a, b))(x)
     # Delays chain through their own masses.
@@ -586,7 +582,8 @@ end
     # A chain per stratum.
     d2, e2 = Poisson(2.5), Geometric(0.6)
     ps = @inferred Recurrence(PerStratum([(d, e), (d2, e2)]); lags = 4)
-    @test ps.kernel.x[2, :] ≈ cut(full(m(d2), m(e2)), 4)[2:end]
+    @test CR._earlier_lags(ps).kernel.x[2, :] ≈
+        cut(full(m(d2), m(e2)), 4)[2:end]
     @test_throws ArgumentError Convolution((a, b))
     @test_throws ArgumentError Recurrence((a, b))
     # A tuple of anything else is no delay, so it keeps the kernel errors.
@@ -644,7 +641,7 @@ end
     c = @inferred Convolution(d; lags = 4)
     @test c.kernel ≈ masses(d, 4)
     r = @inferred Recurrence(d; lags = 4, coupling = [0.9 0.1; 0.2 0.8])
-    @test r.kernel ≈ tail(d, 4)
+    @test CR._earlier_lags(r).kernel ≈ tail(d, 4)
     x = [1.0, 3.0, 2.0, 5.0, 4.0]
     @test c(x) ≈ Convolution(masses(d, 4))(x)
     @test_throws ArgumentError Convolution(d)
@@ -661,20 +658,20 @@ end
 @testitem "A delay type of its own: in each wrapper" setup = [OwnDelay] begin
     ds = [GeometricDelay(0.2), GeometricDelay(0.5), GeometricDelay(0.7)]
     ps = @inferred Recurrence(PerStratum(ds); lags = 4)
-    @test size(ps.kernel.x) == (3, 3)
-    @test ps.kernel.x[2, :] ≈ tail(ds[2], 4)
+    @test size(CR._earlier_lags(ps).kernel.x) == (3, 3)
+    @test CR._earlier_lags(ps).kernel.x[2, :] ≈ tail(ds[2], 4)
     tv = @inferred Convolution(TimeVarying(ds); lags = 3)
     @test tv.kernel.x[:, 3] ≈ masses(ds[3], 3)
     D = [GeometricDelay(0.1 * (i + j)) for i in 1:2, j in 1:2]
     pw = @inferred Recurrence(Pairwise(D); lags = 4)
-    @test pw.kernel.x[2, 1, :] ≈ tail(D[2, 1], 4)
+    @test CR._earlier_lags(pw).kernel.x[2, 1, :] ≈ tail(D[2, 1], 4)
     G = [GeometricDelay(0.1 * (s + t)) for s in 1:2, t in 1:3]
     tvs = @inferred Recurrence(TimeVarying(PerStratum(G)); lags = 3)
-    @test tvs.kernel.x.x[2, :, 3] ≈ tail(G[2, 3], 3)
+    @test CR._earlier_lags(tvs).kernel.x.x[2, :, 3] ≈ tail(G[2, 3], 3)
     C1 = [0.9 0.1; 0.1 0.9]
     rt = Recurrence(Pairwise(C1 => ds[1], 0.5I => [0.2, 0.1]); lags = 4)
-    @test rt.kernel.kernels[1] ≈ tail(ds[1], 4)
-    @test rt.kernel.kernels[2] == [0.2, 0.1]
+    @test CR._earlier_lags(rt).kernel.kernels[1] ≈ tail(ds[1], 4)
+    @test CR._earlier_lags(rt).kernel.kernels[2] == [0.2, 0.1]
     @test_throws ArgumentError Recurrence(Pairwise(C1 => ds[1]))
     @test_throws ArgumentError Recurrence(ds; lags = 3)
 end
@@ -692,7 +689,7 @@ end
     c = @inferred Convolution(SteppedDelay(0.3); lags = 4, width = 3)
     @test c.kernel ≈ vec(sum(reshape(units, 3, :); dims = 1))
     r = Recurrence(SteppedDelay(0.3); lags = 4, width = 3)
-    @test r.kernel ≈ c.kernel[2:end]
+    @test CR._earlier_lags(r).kernel ≈ c.kernel[2:end]
     # A method that serves a width of 1 only still takes the keyword.
     @test Convolution(GeometricDelay(0.4); lags = 4, width = 1).kernel ≈
         masses(GeometricDelay(0.4), 4)
@@ -760,15 +757,16 @@ end
     @test c.kernel ≈ censored(d, 30)
     g = Gamma(2.0, 3.0)
     r = @inferred Recurrence(g; lags = 20)
-    @test r.kernel ≈ censored(g, 20)[2:end]
+    @test CR._earlier_lags(r).kernel ≈ censored(g, 20)[2:end]
     ps = Recurrence(PerStratum([g, Gamma(3.0, 2.0)]); lags = 6)
-    @test ps.kernel.x[2, :] ≈ censored(Gamma(3.0, 2.0), 6)[2:end]
+    @test CR._earlier_lags(ps).kernel.x[2, :] ≈
+        censored(Gamma(3.0, 2.0), 6)[2:end]
     # A discrete and a continuous delay on separate routes.
     mixed = Pairwise(
         [0.9 0.1; 0.1 0.9] => Poisson(2.0), [0.0 0.4; 0.4 0.0] => g
     )
     rt = Recurrence(mixed; lags = 6)
-    @test rt.kernel.kernels[2] ≈ censored(g, 6)[2:end]
+    @test CR._earlier_lags(rt).kernel.kernels[2] ≈ censored(g, 6)[2:end]
 end
 
 @testitem "Continuous delays: gradients reach the parameters" setup = [ReferenceAD, CensoredDelays] begin
@@ -791,9 +789,9 @@ end
     c = @inferred Convolution(d; lags = 5, width = 7)
     @test c.kernel ≈ m
     r = @inferred Recurrence(d; lags = 5, width = 7)
-    @test r.kernel ≈ m[2:end]
+    @test CR._earlier_lags(r).kernel ≈ m[2:end]
     ps = Recurrence(PerStratum([d, Gamma(3.0, 2.0)]); lags = 5, width = 7)
-    @test ps.kernel.x[1, :] ≈ m[2:end]
+    @test CR._earlier_lags(ps).kernel.x[1, :] ≈ m[2:end]
 end
 
 @testitem "Continuous delays: a quarter-day width on a daily delay" setup = [CensoredDelays] begin
@@ -828,7 +826,8 @@ end
     @test m isa Vector{Float64}
     @test m ≈ [cdf(d, l + 1) - cdf(d, l) for l in 0:11]
     @test Convolution(ic; lags = 12).kernel ≈ m
-    @test Recurrence(ic; lags = 12).kernel ≈ m[2:end]
+    r = Recurrence(ic; lags = 12)
+    @test CR._earlier_lags(r).kernel ≈ m[2:end]
     # The same masses as double interval censoring when the primary event
     # is censored by hand.
     pc = primary_censored(d, Uniform(0, 1))

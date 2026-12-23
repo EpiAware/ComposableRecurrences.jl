@@ -45,7 +45,7 @@ masses = ComposableRecurrences.delay_masses(gi, 15)
 end
 ```
 
-A `Recurrence` built from this delay takes the masses from lag 1 as its kernel.
+A `Recurrence` built from this delay takes the masses from lag 1 as its kernel, and the mass on lag 0 as the infections that lead to more [within the same step](@ref explanation-same-step).
 
 ::: details Discrete and continuous delays
 
@@ -169,13 +169,12 @@ The third steps by week, with the delays censored on weeks.
 
 ```@example time-units
 weekly_renewal = Recurrence(gi; lags = 4, width = 7)
-k = weekly_renewal.kernel
-round.(k; digits = 3), round(sum(k); digits = 2)
+round.(ComposableRecurrences.delay_masses(gi, 4; width = 7); digits = 3)
 ```
 
-A `Recurrence` kernel starts at lag 1, so the mass within one step, ``p_0``, is left out.
-With a generation interval shorter than the step much of the mass lies there.
-Here the kernel sums to about 0.6, so the weekly model drops the 40% of transmission that happens within the week of infection.
+With a generation interval shorter than the step much of its mass lies within one step.
+Here about 40% is on lag 0, the infections that lead to more within their own week, and the renewal [keeps them](@ref explanation-same-step).
+A reproduction number above about 2.5 would then give infections without end within the week, so a growing epidemic needs a shorter step.
 
 ## [Steps finer than the data's unit](@id time-units-finer)
 
