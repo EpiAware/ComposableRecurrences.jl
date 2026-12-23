@@ -166,7 +166,7 @@ end
 
 # An array of tracked numbers that is not a tracked `Array`: a view, a wrapper,
 # or an array built an entry at a time.
-@testitem "ReverseDiff tape: arrays of tracked numbers are recorded whole" tags = [:ad, :reversediff] begin
+@testitem "ReverseDiff tape: arrays of tracked numbers are recorded whole" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, ForwardDiff, ReverseDiff
     using ComposableRecurrences: Depletion, Truncate
     using LinearAlgebra: Diagonal, I, Symmetric
@@ -198,14 +198,35 @@ end
     ]
     points = (x, 1.5 .* x, 0.5 .* x, 3 .* x)
     @testset "$name" for (name, f) in pairs(forms)
-        tape = ReverseDiff.GradientTape(f, x)
         # One node for the call, not some for each step.
-        @test length(tape.tape) < 30
-        compiled = ReverseDiff.compile(tape)
+        @test length(ReverseDiff.GradientTape(f, x).tape) < 30
+        # Recorded at each end of the range and replayed at every point.
+        tapes = map((x, last(points))) do θ
+            return ReverseDiff.compile(ReverseDiff.GradientTape(f, θ))
+        end
         for θ in points
             ∇ = ForwardDiff.gradient(f, θ)
             @test ReverseDiff.gradient(f, θ) ≈ ∇
-            @test ReverseDiff.gradient!(compiled, θ) ≈ ∇
+            @test all(t -> ReverseDiff.gradient!(t, θ) ≈ ∇, tapes)
+        end
+    end
+end
+
+@testitem "ReverseDiff tape: the transpose of a kernel on a constant series" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, FillArrays, ForwardDiff, ReverseDiff
+    W = [cos(k + 2t) for k in 1:2, t in 1:9]
+    series(p) = sum(W[1, :] .* (Convolution(p)'(Fill(1.5, 9))))
+    shared(p) = sum(W .* (Convolution(p)'(Fill(1.5, 2, 9))))
+    own(p) = sum(
+        W .* (Convolution(PerStratum(reshape(p, 2, 3)))'(Fill(1.5, 2, 9)))
+    )
+    p = [0.4, 0.1, 0.3, 0.2, 0.05, 0.15]
+    @testset "$f" for f in (series, shared, own)
+        @test ReverseDiff.gradient(f, p) ≈ ForwardDiff.gradient(f, p)
+        # Recorded at one point and replayed at the other, each way round.
+        for (at, to) in ((p, -20 .* p), (-20 .* p, p))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, at))
+            @test ReverseDiff.gradient!(tape, to) ≈ ForwardDiff.gradient(f, to)
         end
     end
 end
