@@ -136,7 +136,7 @@ end
     )
     @test_throws "not both" r(ones(6); history = ones(2), state = st)
     # Without a seed there is nothing earlier to read.
-    @test r(ones(6)) == zeros(6)
+    @test r(ones(6); add = [1.0; zeros(5)])[1:3] == [1.0, 1.0, 2.0]
     # A short seed is zero-padded; the padding has no column and is skipped.
     @test r(ones(6); history = [1.0], start = 2) ≈ [1.0, 2.0, 3.0, 5.0, 8.0]
 end

@@ -530,6 +530,31 @@ function delay_fixed(wrap, z::Size)
     return f, _flat(_gi(L), ones(L), [1.0 + 0.5 * _noise(t, 4) for t in 1:T])
 end
 
+# The same delay with its input as a matrix of one stratum.
+function delay_row(wrap, z::Size)
+    (; T, L) = z
+    W = reshape(_weights(T), 1, T)
+    f = function (θ)
+        g, h, x = _unpack(θ, (L,), (1, L), (1, T))
+        return sum(
+            W .* wrap(Convolution(vcat(zero(eltype(θ)), g)))(x; history = h)
+        )
+    end
+    return f, last(delay_fixed(wrap, z))
+end
+
+# The growth rate of each stratum, with a generation interval they share.
+# `growth` is not an operator, so there is nothing to wrap.
+function growth_shared(wrap, z::Size)
+    (; L, S) = z
+    f = function (θ)
+        g, R = _unpack(θ, (L,), (S,))
+        r = Recurrence(collect(g))
+        return sum(CR.growth(r, PerStratum(collect(R))).rate)
+    end
+    return f, _flat(_gi(L), [1.0 + 0.4 * _noise(k, 3) for k in 1:S])
+end
+
 # A time-varying per-stratum delay, indexed by output (secondary) or input
 # (primary) time.
 function _delay_varying(wrap, z::Size, indexing)
@@ -1014,6 +1039,14 @@ const CASES = [
     ),
     Case("delay_fixed", "fixed delay with history", delay_fixed, [1], false),
     Case(
+        "delay_row", "fixed delay of a matrix of one stratum", delay_row, [1],
+        false,
+    ),
+    Case(
+        "growth_shared", "growth rate of each stratum, one kernel",
+        growth_shared, [1, 3, 50], false,
+    ),
+    Case(
         "delay_secondary", "time-varying delay by output time",
         delay_secondary, [5, 50], false,
     ),
@@ -1171,6 +1204,7 @@ const REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "ward_flows" => (:depletion_pools,),
     "strata_waning" => (:depletion_pools,),
     "transform" => (:Transform,),
+    "growth_shared" => (:growth,),
     "capacity_beds" => (:pool_fill,),
     # The coupling on `Recent` came after `Recent`.
     "recent_coupled" => (:Recent, :_reads_across),
@@ -1257,7 +1291,7 @@ const TIERS = Dict(
             "strata_mixing",
             "bvd_patch",
             "bvd_renewal_call",
-            "bvd_patches_call", "delay_fixed",
+            "bvd_patches_call", "delay_fixed", "delay_row", "growth_shared",
             "conv_fixed",
             "tv_piecewise_secondary_k5",
             "tv_piecewise_primary_k5",

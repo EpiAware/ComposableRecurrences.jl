@@ -357,17 +357,16 @@ end
             @test value(gl.args[i]) ≈ value(gb.args[i])
         end
     end
-    # A cache that holds its input keeps a copy only when the inputs may be
-    # overwritten; any other cache is returned as it is.
+    # A cache that holds its input takes a copy of it; any other cache is
+    # returned as it is.
     x = rand(rng, 2, 6)
     _, cache = CR._run_forward(
         Convolution(rand(rng, 3)), x, true, nothing, nothing, 1, nothing
     )
-    @test CR._keep_inputs(cache, false) === cache
-    kept = CR._keep_inputs(cache, true)
+    kept = CR._keep_inputs(cache)
     @test kept.x == x && kept.x !== x
     other = (; X = x)
-    @test CR._keep_inputs(other, true) === other
+    @test CR._keep_inputs(other) === other
 end
 
 @testitem "Convolution: time-varying kernel indexed by output" setup = [Reference] begin

@@ -1,7 +1,8 @@
 module ComposableRecurrencesFunctorsExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate, Gather, Lags,
-    _Checked, _Flat, _OldestFirstPiecewise, _Ones, _Piecewise, _Ragged,
+    _Checked, _Flat, _OldestFirstPiecewise, _Ones, _Piecewise,
+    _Ragged,
     _WindowSums, _allocate_flat
 using Functors: Functors, fmap
 

@@ -181,6 +181,7 @@ A scenario is a name, a scalar loss of a flat parameter vector and its starting 
 
 `ADFixtures.scenarios()` gives each scenario's function as written, which is what the benchmarks time.
 `ADFixtures.scenarios(; dynamic = true)` gives it behind one dynamic call, which the gradient tests use so that Enzyme compiles a scenario once for every call a test makes.
+Enzyme forward takes the direct calls, as it can give a wrong gradient without an error where the return type is not inferred.
 A backend pays a run-time lookup at that call, of a microsecond or more, so no benchmark takes it: `ADFixtures.direct_call` stops a timing run that does.
 
 :::

@@ -86,7 +86,7 @@ end
     @test lines[2] == "true"
 end
 
-@testitem "delay_lags: a bound, a quantile and a cap" setup = [DelayCases] begin
+@testitem "delay_lags: a bound, a quantile and a given length" setup = [DelayCases] begin
     using CensoredDistributions: interval_censored
     lags = CR.delay_lags
     d = Gamma(2.0, 2.5)
@@ -104,16 +104,20 @@ end
     @test lags(truncated(d; upper = 19.5)) == 21
     @test lags(truncated(d; upper = 0.9); width = 0.3) == 4
     @test lags(Dirac(3)) == 4
-    # A cap past the length changes nothing, and one short of it is an error
-    # that names the length needed.
-    @test lags(d; max_delay = 100) == lags(d; max_delay = Inf) == lags(d)
-    @test lags(d; max_delay = 24.9) == 25
-    @test_throws "it needs max_delay >= 24" lags(d; max_delay = 23.9)
-    # A bound may be cut where little lies past the cap.
+    # A given length is the length, whatever the delay's parameters and bound.
+    for d in (d, Gamma(1.0, 1.0), truncated(d; upper = 20), Dirac(3))
+        @test lags(d; max_delay = 100) == 101
+        @test lags(d; max_delay = 24.1) == 26
+        @test lags(d; max_delay = 28, width = 7) == 5
+        @test lags(d; max_delay = 29, width = 7) == 6
+    end
+    # One that leaves out too much names the length needed.
+    @test_throws "it needs max_delay >= 24" lags(d; max_delay = 22.9)
+    # A bound may be cut where little lies past the length.
     long = truncated(d; upper = 60)
     @test lags(long) == 61
-    @test lags(long; max_delay = 30.7) == 31
-    @test lags(long; max_delay = 30.7, width = 7) == 5
+    @test lags(long; max_delay = 30.7) == 32
+    @test lags(long; max_delay = 30.7, width = 7) == 6
     @test_throws "it needs max_delay >= 24" lags(long; max_delay = 10)
     @test lags(Poisson(1.0e-4); max_delay = 0) == 1
 end
@@ -139,6 +143,7 @@ end
     @test lags(Maybe(d, 0.3); max_delay = 24) == lags(d)
     @test_throws ArgumentError lags(Maybe(d, 0.3); max_delay = 20)
     @test lags(Maybe(d, 0.0)) == 1
+    @test lags(Maybe(d, 0.0); max_delay = 24) == 25
 end
 
 @testitem "delay_lags: checks its settings" setup = [DelayCases] begin
@@ -146,6 +151,7 @@ end
     for kwargs in (
             (; cutoff = 0), (; cutoff = 1), (; cutoff = NaN),
             (; width = 0), (; width = Inf), (; max_delay = -1),
+            (; max_delay = Inf),
             (; max_delay = NaN), (; max_delay = "3"),
         )
         @test_throws ArgumentError CR.delay_lags(d; kwargs...)
@@ -219,12 +225,12 @@ end
         # A recurrence starts at lag 1.
         @test nlags(Recurrence(d; lags = lags + 1, width)) == lags
     end
-    # A cap is in the delay's unit.
+    # `max_delay` is in the delay's unit.
     d = truncated(Gamma(2.0, 2.5); upper = 60)
     @test delay_lags(d; width = 7) == 10
     @test delay_lags(d; width = 7, max_delay = 28) == 5
     @test_throws "is NaN" delay_lags(Gamma(2.0, Inf; check_args = false))
-    # Nothing of the delay lies within the cap.
+    # Nothing of the delay lies within the length.
     @test_throws "leaves out 1.0" delay_lags(
         LogNormal(4.0, 0.01); max_delay = 5
     )

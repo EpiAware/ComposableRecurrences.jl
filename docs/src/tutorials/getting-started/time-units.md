@@ -7,6 +7,10 @@ It assumes you have worked through [Three towns, step by step](@ref tutorial-thr
 ```@example time-units
 using ComposableRecurrences, Distributions, CensoredDistributions
 using ComposableRecurrences: Transform
+using CairoMakie, AlgebraOfGraphics, DataFramesMeta
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+small = (size = (600, 280),)
 gi = Gamma(2.0, 2.5)   # a generation interval in days, mean 5 days
 ```
 
@@ -34,10 +38,14 @@ It is 1 by default, so a delay in days gives masses on days.
 
 ```@example time-units
 masses = ComposableRecurrences.delay_masses(gi, 15)
-Recurrence(gi; lags = 15).kernel ≈ masses[2:end]
+
+@chain DataFrame(lag = 0:14, mass = masses) begin
+    data(_) * mapping(:lag, :mass) * visual(BarPlot)
+    draw(_; axis = (xlabel = "Lag (days)", ylabel = "Mass"), figure = small)
+end
 ```
 
-The kernel of a renewal process is these masses from lag 1.
+A `Recurrence` built from this delay takes the masses from lag 1 as its kernel.
 
 ::: details Discrete and continuous delays
 
@@ -77,10 +85,19 @@ Two gamma delays with the same scale sum to a gamma delay, so the two forms can 
 ```@example time-units
 chained = Convolution((Gamma(5.0, 1.0), Gamma(2.0, 1.0)); lags = 20).kernel
 summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
-round(maximum(abs, chained .- summed); digits = 3)
+
+@chain DataFrame(
+    lag = repeat(0:19, 2), mass = vcat(chained, summed),
+    form = repeat(["tuple", "one delay"], inner = 20)
+) begin
+    data(_) * mapping(:lag, :mass, color = :form => "") *
+        visual(ScatterLines, linewidth = 2)
+    draw(_; axis = (xlabel = "Lag (days)", ylabel = "Mass"), figure = small)
+end
 ```
 
-The difference is the rounding that each separately censored delay carries.
+The two are close.
+The tuple is a little wider, from the rounding that each separately censored delay carries.
 
 ## [Parameters coarser than the step](@id time-units-parameters)
 

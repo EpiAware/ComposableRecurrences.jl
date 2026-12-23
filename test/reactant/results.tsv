@@ -242,6 +242,10 @@ works	9.6e-16	76.7	19.4	0.3				Growth rate from a kernel built an entry at a tim
 works	5.1e-16	6.3	12.4	2.8				Growth rate from a kernel built an entry at a time	reverse	registry	cpu	12	0.0
 works	1.2e-15	52.7	8.5	0.5				Growth rate of one stratum	forward	registry	cpu	12	0.0
 works	7.9e-16	4.1	12.3	3.1				Growth rate of one stratum	reverse	registry	cpu	12	0.0
+works	1.6e-16	52.6	22.7	1.3				Growth rate of strata with a factor each	forward	registry	cpu	12	0.0
+works	2.3e-15	6.1	56.9	10.5				Growth rate of strata with a factor each	reverse	registry	cpu	12	0.0
+works	1.9e-16	52.5	16.0	3.0				Growth rate of strata with a kernel each and one gain	forward	registry	cpu	12	0.0
+works	6.2e-16	4.8	55.1	9.7				Growth rate of strata with a kernel each and one gain	reverse	registry	cpu	12	0.0
 works	1.9e-16	41.1	211.2	12.5				Growth rate and profile of strata that mix	forward	registry	cpu	12	0.0
 works	2.3e-15	7.5	218.6	66.3				Growth rate and profile of strata that mix	reverse	registry	cpu	12	0.0
 works	2.0e-16	1.3	14.6	1.4				Window sums over gapped and overlapping windows	forward	registry	cpu	12	0.0
@@ -352,14 +356,24 @@ works	1.1e-16	17.3	114.5	10.1				rec_cp_traced	forward	cases	cpu	400	0.0
 works	1.2e-15	13.5	1281.8	83.6				rec_cp_traced	reverse	cases	cpu	400	0.0
 works	3.7e-16	2.7	13.2	15.2				rec_sparse	forward	cases	cpu	400	0.0
 works	1.0e-15	1.5	350.8	10959.0				rec_sparse	reverse	cases	cpu	400	0.0
-works	0.0e+00	30.1	8.2	0.4				Recurrence kernel on a few lags (Lags)	forward	registry	cpu	12	0.0
-works	8.1e-16	3.0	9.4	4.8				Recurrence kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
-works	3.3e-16	42.2	7.8	1.9				Convolution on a few lags (Lags)	forward	registry	cpu	12	0.0
-works	4.4e-15	3.2	61.4	52.8				Convolution on a few lags (Lags)	reverse	registry	cpu	12	0.0
-works	2.1e-16	31.0	7.5	0.5				Recurrence with no lags, an add input and a depletion (Lags)	forward	registry	cpu	12	0.0
-works	5.5e-15	3.7	11.4	4.4				Recurrence with no lags, an add input and a depletion (Lags)	reverse	registry	cpu	12	0.0
-works	4.3e-16	12.5	9.4	0.9				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0
-works	1.1e-14	1.3	72.7	15.8				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	reverse	registry	cpu	12	0.0
+works	0.0e+00	4.7	7.3	0.5				Recurrence kernel on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	8.1e-16	1.2	6.5	3.4				Recurrence kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	3.3e-16	3.5	7.2	1.3				Convolution on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	4.4e-15	1.4	40.0	51.0				Convolution on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	2.1e-16	4.4	9.9	0.7				Recurrence with no lags, an add input and a depletion (Lags)	forward	registry	cpu	12	0.0
+works	5.5e-15	1.3	9.1	4.0				Recurrence with no lags, an add input and a depletion (Lags)	reverse	registry	cpu	12	0.0
+works	4.3e-16	2.6	9.5	1.3				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0
+works	6.6e-15	1.6	29.5	16.0				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	reverse	registry	cpu	12	0.0
+works	6.2e-16	2.4	6.9	1.7				Recurrence time-varying kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0
+works	1.1e-15	1.5	8.7	28.0				Recurrence time-varying kernel on a few lags with a coupling (Lags)	reverse	registry	cpu	12	0.0
+works	1.7e-15	4.1	6.7	1.7				Recurrence Primary kernel on a few lags per stratum (Lags)	forward	registry	cpu	12	0.0
+works	3.8e-15	1.6	9.1	40.2				Recurrence Primary kernel on a few lags per stratum (Lags)	reverse	registry	cpu	12	0.0
+works	3.1e-16	3.0	7.2	1.3				Recurrence time-varying pairwise kernel on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	3.2e-15	1.6	34.2	95.6				Recurrence time-varying pairwise kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	0.0e+00	4.2	6.5	1.8				Recurrence routes on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	1.2e-14	2.1	30.7	27.9				Recurrence routes on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	2.8e-16	39.5	5.8	1.0				Convolution kernel on a few lags and its transpose (Lags)	forward	registry	cpu	12	0.0
+works	5.1e-16	2.9	35.8	56.2				Convolution kernel on a few lags and its transpose (Lags)	reverse	registry	cpu	12	0.0
 works	0.0e+00	58.7	107.1	10.6				Growth rate at a very small reproduction number	forward	registry	cpu	12	0.0
 works	3.7e-16	4.9	90.6	24.9				Growth rate at a very small reproduction number	reverse	registry	cpu	12	0.0
 works	0.0e+00	60.7	159.7	93.6				Growth rate of strata that mix at a very small reproduction number	forward	registry	cpu	12	0.0
@@ -368,3 +382,15 @@ works	0.0e+00	278.0	773.1	149.0				Growth rate of strata that mix with a kernel 
 works	7.4e-16	183.3	894.1	402.3				Growth rate of strata that mix with a kernel each at a very small reproduction number	reverse	registry	cpu	12	0.0
 works	0.0e+00	103.8	490.3	275.5				Growth rate of strata that mix with a kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
 works	6.4e-16	119.1	721.9	2494.5				Growth rate of strata that mix with a kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	1.2e-16	32.5	7.1	0.3				Recurrence with a weight on lag 0 and constant imports	forward	registry	cpu	12	0.0
+works	5.4e-16	2.4	9.2	5.6				Recurrence with a weight on lag 0 and constant imports	reverse	registry	cpu	12	0.0
+works	0.0e+00	6.2	7.7	1.4				Recurrence with a weight on lag 0 for each stratum and constant imports	forward	registry	cpu	12	0.0
+works	3.8e-16	1.3	26.8	28.4				Recurrence with a weight on lag 0 for each stratum and constant imports	reverse	registry	cpu	12	0.0
+works	2.6e-16	1.1	4.6	0.6				Recurrence with a weight on lag 0	forward	registry	cpu	12	0.0
+works	4.3e-15	1.2	6.2	7.9				Recurrence with a weight on lag 0	reverse	registry	cpu	12	0.0
+works	3.8e-16	5.9	24.5	1.7				Recurrence with a weight on lag 0 by stratum and time	forward	registry	cpu	12	0.0
+works	5.7e-16	1.8	47.9	48.4				Recurrence with a weight on lag 0 by stratum and time	reverse	registry	cpu	12	0.0
+works	1.6e-16	19.8	4.8	0.5				pressure_single	forward	cases	cpu	20	0.0
+works	2.7e-16	4.4	6.4	6.5				pressure_single	reverse	cases	cpu	20	0.0
+works	1.5e-16	19.5	7.0	4.0				pressure_single	forward	cases	cpu	400	0.0
+works	8.3e-16	3.4	39.4	1437.6				pressure_single	reverse	cases	cpu	400	0.0

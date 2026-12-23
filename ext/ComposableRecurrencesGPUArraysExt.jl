@@ -135,6 +135,20 @@ function CR._kernel_back!(
     )
 end
 
+# A kernel on a few lags: one stratum per kernel index, or for weights that
+# mix strata one sender per kernel index.
+function CR._kernel_back!(
+        kbuf, ḡ, g::CR.Lags, p̄::AnyGPUArray, H, H̄, t, τ, L
+    )
+    return CR._device_kernel_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
+end
+function CR._kernel_back!(
+        kbuf, ḡ, g::CR._LagsOf{CR._LagPairwise}, p̄::AnyGPUArray, H, H̄, t,
+        τ, L
+    )
+    return CR._device_pairwise_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
+end
+
 # A pairwise kernel's pullback on device arrays, one sender per kernel
 # index.
 function CR._kernel_back!(

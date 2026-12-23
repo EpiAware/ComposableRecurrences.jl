@@ -55,7 +55,7 @@ _param_slots(m̄, ::Gather) = m̄
 
 # == Checks ==
 
-function _check_param(name, x::Gather)
+@inline function _check_param(name, x::Gather)
     _check_param(name, x.p)
     _check_gather_rows(name, x)
     return x
@@ -65,7 +65,7 @@ function _check_param_strata(name, x::Gather, S)
 end
 _check_rows(name, x::Gather, n, what) = _check_nrows(name, x.rows, n, what)
 _check_constant(name, x::Gather) = (_check_constant(name, x.p); x)
-_float_param(x::Gather) = Gather(_float_param(x.p), x.rows)
+@inline _float_param(x::Gather) = Gather(_float_param(x.p), x.rows)
 function _describe(x::Gather)
     return string("Gather(", _describe(x.p), ", ", length(x.rows), " rows)")
 end

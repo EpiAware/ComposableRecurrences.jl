@@ -7,6 +7,7 @@ module ComposableRecurrencesReverseDiffExt
 using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
     _is_leaf, _leaf_paths, _pack, _rebuild_leaves, _recompute_apply,
     _run_forward, _run_pullback!, _tape_apply
+using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
     TrackedArray,
@@ -32,8 +33,31 @@ end
 _val(x) = x
 _val(x::Union{TrackedArray, TrackedReal}) = value(x)
 # An array of tracked numbers, as a kernel built an entry at a time holds, is
-# not a tracked leaf, but a value recomputed from it runs on its values.
-_val(x::AbstractArray{<:TrackedReal}) = map(value, x)
+# not a tracked leaf, but a value recomputed from it runs on its values, in an
+# array of its own whatever wraps the tracked one.
+_val(x::AbstractArray{<:TrackedReal}) = convert(Array, map(value, x))
+_val(x::Diagonal{<:TrackedReal}) = Diagonal(_val(x.diag))
+function ComposableRecurrences._recompute_leaf(
+        ::Type{<:AbstractArray{<:TrackedReal}}
+    )
+    return true
+end
+
+@inline function ComposableRecurrences._replayed(
+        f::F, x::TrackedReal, y::Real
+    ) where {F}
+    return ReverseDiff.ForwardOptimize(f)(x, y)
+end
+@inline function ComposableRecurrences._replayed(
+        f::F, x::Real, y::TrackedReal
+    ) where {F}
+    return ReverseDiff.ForwardOptimize(f)(x, y)
+end
+@inline function ComposableRecurrences._replayed(
+        f::F, x::TrackedReal, y::TrackedReal
+    ) where {F}
+    return ReverseDiff.ForwardOptimize(f)(x, y)
+end
 
 # The scale of the growth sums is read from values with no derivative, and
 # a tracked number's value is read in its place.
@@ -44,12 +68,20 @@ function ComposableRecurrences._peak_value(x::TrackedReal)
     return ComposableRecurrences._peak_value(value(x))
 end
 
+# A tape holds first derivatives, and the steps it records stay as they are when
+# it is replayed.
+ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}) = 1
+ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}, ρ, L) = 1
+
 # The type of `T` with each tracked array or number as the one it holds, the
 # type of the value the call runs on. A type that cannot be rebuilt from its
 # parameters stays as it is.
 function _primal_type(::Type{T}) where {T}
     T <: TrackedArray && return T.parameters[4]
     T <: TrackedReal && return T.parameters[1]
+    T <: AbstractArray{<:TrackedReal} && _is_leaf(T) &&
+        !(T <: Diagonal) &&
+        return Array{_primal_type(eltype(T)), ndims(T)}
     (T isa DataType && isconcretetype(T) && !isempty(T.parameters)) || return T
     P = try
         T.name.wrapper{map(_primal_parameter, T.parameters)...}
@@ -142,8 +174,14 @@ function (back::_Back{X})(ȳ, leaves) where {X}
     return _map_leaves(_cotangent, leaves, ms)
 end
 
+# The reverse pass reads the arrays that are not tracked after the caller may
+# have overwritten them, so the tape keeps a copy of its own, of the same type.
+_kept(x) = x
+_kept(x::Union{TrackedArray, AbstractArray{<:TrackedReal}}) = x
+# An array with no memory of its own, such as a range, cannot be overwritten.
+_kept(x::AbstractArray) = isbits(x) ? x : Base.unaliascopy(x)
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
-    return ReverseDiff.track(_tape_apply, X, leaves...)
+    return ReverseDiff.track(_tape_apply, X, _map_leaves(_kept, leaves)...)
 end
 
 # A recompiled tape runs its forward pass again, so the cache for the reverse
@@ -178,8 +216,9 @@ end
 function ComposableRecurrences._recompute_apply(
         ::Type{X}, leaves...
     ) where {X}
-    template = _recompute_value(X, _map_leaves(_val, leaves))
-    return ReverseDiff.track(_recompute_node, X, leaves...), template
+    kept = _map_leaves(_kept, leaves)
+    template = _recompute_value(X, _map_leaves(_val, kept))
+    return ReverseDiff.track(_recompute_node, X, kept...), template
 end
 
 function _recompute_node end
