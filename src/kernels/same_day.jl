@@ -22,6 +22,9 @@ end
 _nlags(k::_SameDay) = _nlags(k.kernel)
 param_eltype(k::_SameDay) = param_eltype((k.kernel, k.weight))
 _coef_array(k::_SameDay) = _coef_array(k.kernel)
+@inline function _copied(k::_SameDay)
+    return _SameDay(_copied(k.kernel), _copied(k.weight), _copied(k.coupling))
+end
 _check_kernel_shape(k::_SameDay) = _check_kernel_shape(k.kernel)
 function _describe(k::_SameDay)
     return string(
@@ -350,18 +353,18 @@ end
 
 # The earlier lags alone grow at the same rate with the gain and coupling
 # `(I - R C w)⁻¹ R C`, which is `R c / (1 - R c w)` where strata do not mix.
-function growth(r::_SameDayRecurrence, gain = true; at::Integer = 1)
-    lin = _growth_core(r)
+@inline function growth(r::_SameDayRecurrence, gain = true; at::Integer = 1)
+    lin = _growth_core(r, gain)
     C = _day_coupling(lin)
     return _day_growth(
         Val(_closed(lin)), lin, C, _values_at(_input_param(gain), at), at
     )
 end
-function _day_growth(::Val{true}, r, C, R, at)
+@inline function _day_growth(::Val{true}, r, C, R, at)
     w, c = _values_at(r.kernel.weight, at), _values_at(_own_factor(C), at)
     return growth(_earlier_lags(r), _per_stratum(_same_day_gain.(R, w, c)); at)
 end
-function _day_growth(::Val{false}, r, C, R, at)
+@inline function _day_growth(::Val{false}, r, C, R, at)
     A = I - R .* _day_matrix(r, C, at)
     k = _folded(r.kernel.kernel, A, R, r.coupling, at)
     return growth(k; at)
@@ -383,38 +386,39 @@ _matrix_of(C, at, S) = _matrix_of(C, at)
 _matrix_of(C::UniformScaling, at, S) = Matrix(C, S, S)
 _matrix_of(C::AbstractMatrix, at) = C
 _matrix_of(C::TimeVarying, at) = C.x[:, :, at]
-function _folded(kernel, A, R, C, at)
+@inline function _folded(kernel, A, R, C, at)
     return Recurrence(kernel; coupling = A \ (R .* _matrix_of(C, at)))
 end
-function _folded(kernel::Pairwise, A, R, C, at)
+@inline function _folded(kernel::Pairwise, A, R, C, at)
     S, _, L = size(kernel.x)
     x = A \ (R .* reshape(kernel.x, S, S * L))
     return Recurrence(Pairwise(reshape(x, S, S, L)))
 end
 
-function growth_gain(r::_SameDayRecurrence, rate; at::Integer = 1)
-    lin = _growth_core(r)
+@inline function growth_gain(r::_SameDayRecurrence, rate; at::Integer = 1)
+    lin = _growth_core(r, rate)
     return _day_growth_gain(Val(_closed(lin)), lin, rate, at)
 end
-function _folded(R::_Routes, A, γ, C, at)
+@inline function _folded(R::_Routes, A, γ, C, at)
     S = size(A, 1)
     Cs = map(K -> A \ (γ .* _matrix_of(K, at, S)), R.couplings)
     return Recurrence(_Routes(_Checked(), Cs, R.kernels))
 end
 
-function _day_growth_gain(::Val{true}, r, rate, at)
+@inline function _day_growth_gain(::Val{true}, r, rate, at)
     G = growth_gain(_earlier_lags(r), rate; at)
     w = _values_at(r.kernel.weight, at)
     c = _values_at(_own_factor(_day_coupling(r)), at)
     return G ./ (1 .+ c .* G .* w)
 end
-function _day_growth_gain(::Val{false}, r, rate, at)
+@inline function _day_growth_gain(::Val{false}, r, rate, at)
     lin = _earlier_lags(r)
     ρ = float(rate) * one(_growth_float(r))
     S, L = _growth_strata(lin), _nlags(lin.kernel)
-    M = _discounted_matrix(lin, true, at, ρ, L, S) .+
+    s = _mixed_scale(lin, ρ, L, at, S)
+    M = _unscale(_matrix_at(lin, true, at, ρ, L, S, s), s) .+
         _day_matrix(r, _day_coupling(r), at)
-    return inv(first(_dominant(M, 8 * _growth_tol(M)^2)))
+    return inv(_largest_eigenvalue(M))
 end
 _values_at(x::Number, at) = x
 _values_at(x::PerStratum, at) = x.x

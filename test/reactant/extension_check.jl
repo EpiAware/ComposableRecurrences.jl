@@ -176,6 +176,24 @@ end
         pw_call(pw_op, r1d)
 end
 
+# The methods for traced numbers leave the growth rate of plain ones inferred.
+@testset "Growth is inferred with Reactant loaded" begin
+    CR = ComposableRecurrences
+    g, K = [0.1, 0.3, 0.4, 0.2], [0.8 0.1 0.1; 0.1 0.8 0.1; 0.1 0.1 0.8]
+    G, R = repeat(g', 3), PerStratum([1.5, 1.2, 0.9])
+    @test (@inferred CR.growth(Recurrence(g), 1.5)).rate > 0
+    for r in (
+            Recurrence(g), Recurrence(PerStratum(G)),
+            Recurrence(TimeVarying(PerStratum(repeat(G, 1, 1, 5)))),
+            Recurrence(g; coupling = K),
+            Recurrence(PerStratum(G); coupling = K),
+            Recurrence(CR.Pairwise(reshape(K, 3, 3, 1) .* reshape(g, 1, 1, 4))),
+        )
+        rate = (@inferred CR.growth(r, R)).rate
+        @test all(isfinite, @inferred CR.growth_gain(r, rate))
+    end
+end
+
 # A delay with a traced rate, with its own closed form for the CDF of a delay
 # from a uniform primary event: a numeric one reads quantiles of the delay,
 # which a traced number does not have while tracing.
@@ -310,6 +328,57 @@ end
     @test Float64(f(x, gain(1.5))) ≈ rate(g, 1.5)
     @test isnan(Float64(f(x, gain(-1.0))))
     @test isnan(Float64(f(x, gain(0.0))))
+end
+
+# A traced rate's value is not known while tracing, so the sums are always
+# scaled: at a very small reproduction number with a long kernel, where
+# `exp(-ρ l)` overflows, a traced `growth` and `growth_gain` give the host's
+# values, for one series and for strata that mix or do not, with a traced
+# kernel or a host one, and the gradient is the host's.
+@testset "Reactant growth at a very small reproduction number" begin
+    CR = ComposableRecurrences
+    C = Reactant.ConcreteRNumber
+    k = vcat(0.5, 0.5, zeros(196), 1.0e-300)
+    pair = vcat(0.5, 0.5, zeros(197))
+    K = [0.7 0.3; 0.4 0.6]
+    rate(g, R) = CR.growth(Recurrence(g), R).rate
+    gain(g, ρ) = CR.growth_gain(Recurrence(g), ρ)
+    for g in (k, pair, [0.2, 0.5, 0.3]), R in (1.5, 1.0e-6)
+        x = Reactant.to_rarray(g)
+        ρ = rate(g, R)
+        @test Float64((Reactant.@compile rate(x, C(R)))(x, C(R))) ≈ ρ
+        @test Float64((Reactant.@compile rate(g, C(R)))(g, C(R))) ≈ ρ
+        @test Float64((Reactant.@compile gain(x, C(ρ)))(x, C(ρ))) ≈ R
+    end
+    x = Reactant.to_rarray(pair)
+    @test isnan(Float64((Reactant.@compile rate(x, C(-1.0)))(x, C(-1.0))))
+    mixed(g, R) = CR.growth(
+        Recurrence(g; coupling = K), PerStratum([R, R])
+    ).rate
+    mixed_gain(g, ρ) = CR.growth_gain(Recurrence(g; coupling = K), ρ)
+    ρ = mixed(pair, 1.0e-6)
+    @test Float64((Reactant.@compile mixed(x, C(1.0e-6)))(x, C(1.0e-6))) ≈ ρ
+    @test Float64((Reactant.@compile mixed_gain(x, C(ρ)))(x, C(ρ))) ≈ 1.0e-6
+    # One stratum coupled to itself, whose matrix is one entry.
+    alone(g, R) = CR.growth(
+        Recurrence(g; coupling = ones(1, 1)), PerStratum([R])
+    ).rate
+    y = Reactant.to_rarray([0.2, 0.5, 0.3])
+    @test Float64((Reactant.@compile alone(y, C(1.5)))(y, C(1.5))) ≈
+        rate([0.2, 0.5, 0.3], 1.5)
+    apart(g, R) = CR.growth(Recurrence(g), PerStratum([R, 1.0e-3])).rate
+    @test Array((Reactant.@compile apart(x, C(1.0e-6)))(x, C(1.0e-6))) ≈
+        apart(pair, 1.0e-6)
+    loss(g, R) = rate(g, R)^2
+    f = Reactant.@compile Enzyme.gradient(Enzyme.Reverse, loss, x, C(1.0e-6))
+    ∂g, ∂R = f(Enzyme.Reverse, loss, x, C(1.0e-6))
+    r = rate(pair, 1.0e-6)
+    E = exp.(-r .* (1:2) .+ 2r)
+    A, B = sum(0.5 .* E), sum((1:2) .* 0.5 .* E)
+    # The implicit derivatives, `∂ρ/∂R = A / (R B)` and
+    # `∂ρ/∂k_l = e^{-ρ l} / B` scaled as `E` is.
+    @test Float64(∂R) ≈ 2r * A / (1.0e-6 * B)
+    @test Array(∂g)[1:2] ≈ 2r .* E ./ B
 end
 
 @testset "Reactant traced masses in a chain of delays" begin
