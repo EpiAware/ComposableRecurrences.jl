@@ -7,7 +7,8 @@ module ComposableRecurrencesMooncakeExt
 using ADTypes: AutoMooncake
 using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_flow_parts, _check_form, _check_given, _check_nonnegative,
-    _checked_call, _count_lags, _growth_root, _log_scale, _recompute_apply,
+    _checked_call, _count_lags, _eigen_vectors, _growth_root, _log_scale,
+    _recompute_apply,
     _tape_apply, _check_parts, _check_pieces, _check_population,
     _check_secondary, _check_unit, _convolve_masses, _convolve_masses_back!,
     _current,
@@ -129,6 +130,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # carries the derivative.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_growth_root), Vararg,
+}
+# Nor are the vectors of an eigenvalue, which carries the derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_eigen_vectors), Any,
 }
 # Nor is the log scale of its sums: they are the same at any scale, so a
 # derivative through the scale only cancels, at sizes that overflow.

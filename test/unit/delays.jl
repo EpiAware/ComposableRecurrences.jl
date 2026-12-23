@@ -105,19 +105,19 @@ end
     @test lags(truncated(d; upper = 0.9); width = 0.3) == 4
     @test lags(Dirac(3)) == 4
     # A given length is the length, whatever the delay's parameters and bound.
-    @test lags(d; max_delay = Inf) == lags(d)
     for d in (d, Gamma(1.0, 1.0), truncated(d; upper = 20), Dirac(3))
         @test lags(d; max_delay = 100) == 101
-        @test lags(d; max_delay = 24.9) == 25
+        @test lags(d; max_delay = 24.1) == 26
         @test lags(d; max_delay = 28, width = 7) == 5
+        @test lags(d; max_delay = 29, width = 7) == 6
     end
     # One that leaves out too much names the length needed.
-    @test_throws "it needs max_delay >= 24" lags(d; max_delay = 23.9)
+    @test_throws "it needs max_delay >= 24" lags(d; max_delay = 22.9)
     # A bound may be cut where little lies past the length.
     long = truncated(d; upper = 60)
     @test lags(long) == 61
-    @test lags(long; max_delay = 30.7) == 31
-    @test lags(long; max_delay = 30.7, width = 7) == 5
+    @test lags(long; max_delay = 30.7) == 32
+    @test lags(long; max_delay = 30.7, width = 7) == 6
     @test_throws "it needs max_delay >= 24" lags(long; max_delay = 10)
     @test lags(Poisson(1.0e-4); max_delay = 0) == 1
 end
@@ -151,6 +151,7 @@ end
     for kwargs in (
             (; cutoff = 0), (; cutoff = 1), (; cutoff = NaN),
             (; width = 0), (; width = Inf), (; max_delay = -1),
+            (; max_delay = Inf),
             (; max_delay = NaN), (; max_delay = "3"),
         )
         @test_throws ArgumentError CR.delay_lags(d; kwargs...)

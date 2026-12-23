@@ -280,6 +280,43 @@ function _scan_param_gain(w, θ)
     return sum(W1 .* log.(y))
 end
 
+# A kernel with a weight on lag 0: of one series with imports, and of strata
+# with a weight that varies by stratum and time.
+function _same_day(w, θ)
+    g, w0, logh, logR, loga = _unpack(θ, (L,), (1,), (L,), (T,), (T,))
+    y = w(Recurrence(g; same_day = only(w0)))(
+        exp.(logR); history = exp.(logh), add = exp.(loga)
+    )
+    return sum(W1 .* log.(y))
+end
+function _same_day_strata(w, θ)
+    G, W, logh, logR = _unpack(θ, (S, L), (S, T), (S, L), (S, T))
+    r = Recurrence(
+        PerStratum(G); same_day = TimeVarying(PerStratum(W)), coupling = 0.9I
+    )
+    (; y, pressure) = w(r)(
+        exp.(logR); history = exp.(logh),
+        record = ComposableRecurrences.Pressure()
+    )
+    return sum(WS .* log.(y)) + sum(abs2, pressure)
+end
+# The same with imports that are not differentiated.
+function _same_day_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (1,), (L,), (T,))
+    y = w(Recurrence(g; same_day = only(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS[1, :]
+    )
+    return sum(W1 .* log.(y))
+end
+function _same_day_strata_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (S,), (S, L), (S, T))
+    y = w(Recurrence(g; same_day = PerStratum(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS
+    )
+    return sum(log.(y))
+end
+const IMPORTS = [0.5 + 0.1 * k + 0.05 * t for k in 1:S, t in 1:T]
+
 # The one-lag scan, and a delay, each seeded by a number.
 function _scan_number_history(w, θ)
     logh, logR = _unpack(θ, (1,), (T,))
@@ -2134,6 +2171,29 @@ const _SCENARIOS = [
         ),
     ),
     (
+        "Recurrence with a weight on lag 0", _same_day,
+        () -> _flat(G0, [0.1], zeros(L), LOGR[1, :], W1),
+    ),
+    (
+        "Recurrence with a weight on lag 0 and constant imports",
+        _same_day_imports,
+        () -> _flat(G0, [0.1], zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence with a weight on lag 0 for each stratum and constant " *
+            "imports",
+        _same_day_strata_imports,
+        () -> _flat(G0, [0.1, 0.2, 0.05], zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence with a weight on lag 0 by stratum and time",
+        _same_day_strata,
+        () -> _flat(
+            repeat(G0', S), [0.1 + 0.01 * (k + t) for k in 1:S, t in 1:T],
+            zeros(S, L), LOGR
+        ),
+    ),
+    (
         "Recurrence grouped totals with empty groups and imports (Allocate)",
         _allocate_empty_imports,
         () -> _flat(
@@ -3086,7 +3146,8 @@ push!(
         () -> _flat([log(1.6)], repeat(log.(G0)', S), [0.1]),
     ),
     (
-        "Growth rate of strata with a factor each", OperatorFree(_growth_factors),
+        "Growth rate of strata with a factor each",
+        OperatorFree(_growth_factors),
         () -> _flat(
             [log(1.6), log(0.9), log(1.2)], log.(G0), repeat(log.(G0)', S),
             [0.2, 0.0, -0.3]
@@ -3258,6 +3319,8 @@ const _PROBES = Dict{Symbol, Function}(
     :window_spans => () -> _accepts(
         () -> ComposableRecurrences.window_sums([1.0, 2.0], [1], [2])
     ),
+    # A `Recurrence` kernel with a weight on lag 0.
+    :same_day => () -> _accepts(() -> Recurrence([0.5]; same_day = 0.1)),
     :primary_recurrence => () -> _accepts(
         () -> Recurrence(
             TimeVarying(ones(1, 2), ComposableRecurrences.Primary())
@@ -3400,6 +3463,11 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:table_lag_map,),
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
+    "Recurrence with a weight on lag 0" => (:same_day,),
+    "Recurrence with a weight on lag 0 and constant imports" => (:same_day,),
+    "Recurrence with a weight on lag 0 for each stratum and constant imports" =>
+        (:same_day,),
+    "Recurrence with a weight on lag 0 by stratum and time" => (:same_day,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),
     "Convolution on a few lags (Lags)" => (:Lags, :conv_lags),
     "Recurrence with no lags, an add input and a depletion (Lags)" =>
