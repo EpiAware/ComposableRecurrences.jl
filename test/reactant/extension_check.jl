@@ -17,11 +17,17 @@ const EXT = Base.get_extension(
 const KA_EXT = Base.get_extension(
     ComposableRecurrences, :ComposableRecurrencesReactantKernelAbstractionsExt
 )
+# The ambiguities a method of extension `ext` is part of. Those between the
+# package and another package loaded here are not the extension's.
+function added_ambiguities(ext)
+    pairs = Test.detect_ambiguities(ComposableRecurrences, ext)
+    return filter(p -> any(m -> m.module === ext, p), pairs)
+end
 @testset "Reactant extension" begin
     @test EXT !== nothing
-    @test isempty(Test.detect_ambiguities(ComposableRecurrences, EXT))
+    @test isempty(added_ambiguities(EXT))
     @test KA_EXT !== nothing
-    @test isempty(Test.detect_ambiguities(ComposableRecurrences, KA_EXT))
+    @test isempty(added_ambiguities(KA_EXT))
 end
 
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
