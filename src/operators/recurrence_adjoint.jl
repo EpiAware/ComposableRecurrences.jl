@@ -609,8 +609,9 @@ end
 const _TracedPressure = NamedTuple{(:P, :X, :Q̄)}
 _traced_pressure(pr, k, t) = false
 _traced_pressure(pr::_TracedPressure, k, t) = _trace_slot(pr.Q̄, k, t)
-# The cotangent `c` that a step carries to a stratum's last value, with the
-# share of the pressure's own.
+# Add the returned pressure's own cotangent to the cotangent `c` that a step
+# carries to a stratum's last value. The pressure is linear in that value, with
+# slope the coefficient times the newest weight.
 @inline _add_traced(c, pr, C, newest, k, t) = c
 @inline function _add_traced(c, pr::_TracedPressure, C, newest, k, t)
     return muladd(_coef(C, k) * newest, _traced_pressure(pr, k, t), c)
