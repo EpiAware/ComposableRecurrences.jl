@@ -165,12 +165,24 @@ the hazard there.
 @inline function _walk_survival(x::Survival, sc, st, k, i, τ, l)
     inner = _walk(x.hazard, sc.hazard, st[2], k, i, τ, l)
     s = st[1]
-    η = l < x.from ? zero(s) : _walk_hazard!(sc, x.hazard, inner, k, i, τ, l)
+    η = if l < x.from
+        zero(s)
+    else
+        _in_unit(_walk_hazard!(sc, x.hazard, inner, k, i, τ, l))
+    end
     s *= one(s) - η
     _record!(sc, i, s, η)
     return (s, inner), η
 end
 
+@doc raw"""
+Return `x`, or NaN when its value is below 0 or above 1 by more than rounding.
+"""
+@inline function _in_unit(x)
+    h = one(_primal_float(x)) / 2
+    out = abs(_primal_value(x) - h) > h + sqrt(eps(h))
+    return ifelse(out, oftype(float(x), NaN), float(x))
+end
 @doc raw"""
 Return a `Survival`'s hazard at an entry, keeping its partials where `sc` holds
 them.

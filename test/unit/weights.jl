@@ -737,6 +737,25 @@ end
     @test terms ≈ normalised
 end
 
+@testitem "Computed kernels: a hazard outside 0 to 1 gives NaN" begin
+    using ComposableRecurrences: ComposableRecurrences as CR, Derived, TimeVarying
+    kw(x) = CR.kernel_weights(TimeVarying(x, CR.Primary()), 2)
+    for T in (Float32, Float64), bad in (T(-0.05), T(1.2), T(NaN))
+        h = T[0.2, bad, 0.3]
+        s = kw(CR.Survival(h))
+        @test s isa Matrix{T}
+        @test s[1, :] == [T(0.8), T(0.8)] && all(isnan, s[2:3, :])
+        masses = kw(CR.Increments(1 - CR.Survival(h)))
+        @test masses[1, :] ≈ [T(0.2), T(0.2)] && all(isnan, masses[2:3, :])
+        # A map computes the hazard, and one before `from` is not read.
+        @test isequal(kw(CR.Survival(Derived(*, h, one(T)))), s)
+        @test kw(CR.Survival(h; from = 2))[:, 1] ≈ T[1, 1, 0.7]
+        # A hazard of zero, one, or either to rounding is in range.
+        edge = T[-eps(T), 0, 1 + 2 * eps(T)]
+        @test kw(CR.Survival(edge))[:, 1] ≈ T[1, 1, 0] atol = 8 * eps(T)
+    end
+end
+
 @testitem "Computed kernels: lag maps over a kernel's weights" tags = [:threads] setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived
