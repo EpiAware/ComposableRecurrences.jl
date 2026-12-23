@@ -84,12 +84,28 @@ end
     )
 end
 
-@testitem "A vector intensity has one entry per origin" begin
+@testitem "A vector intensity of one value is used for every origin" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
     K = [0 1.0; 1.0 0]
-    @test_throws DimensionMismatch CR.Redistribute(K, [0.5])
-    @test_throws DimensionMismatch CR.Redistribute(K, PerStratum([0.5]))
+    @test CR.Redistribute(K, [0.5]).M == CR.Redistribute(K, 0.5).M
+    @test_throws DimensionMismatch CR.Redistribute(K, [0.1, 0.2, 0.3])
+    @test_throws DimensionMismatch CR.Redistribute(
+        K, PerStratum([0.1, 0.2, 0.3])
+    )
+end
+
+@testitem "The diagonal of K stays where it is" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # Column sums of 9.3, but each origin moves 0.3 of 0.1 to the others.
+    K = [9.0 0.2; 0.3 9.0]
+    run(ε) = Recurrence([0.0]; modifiers = (CR.Redistribute(K, ε),))(
+        ones(2, 2); history = zeros(2, 1), add = ones(2, 2)
+    )
+    @test all(isfinite, run(0.3))
+    @test all(isfinite, run([0.3 0.3; 0.3 0.3]))
+    @test all(isfinite, run(CR.Derived(x -> x, TimeVarying(fill(0.3, 2)))))
 end
 
 @testitem "Hazard with no population and a pool left is NaN" begin
@@ -160,4 +176,83 @@ end
         @test isnan(ReverseDiff.value(t.tape.output))
         @test all(isnan, ∇)
     end
+end
+
+@testitem "A computed value outside its range is NaN in the step" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # A weight computed from a constant is read at each step.
+    w = CR.Derived(x -> 2x, PerStratum([0.9]))
+    form = CR.Hazard(; weights = (S = 1, V = w))
+    m = CR.Depletion(100.0, form; pools = (S = 10.0, V = 40.0))
+    y = Recurrence([1.0]; modifiers = m)(ones(3); history = [1.0], add = 50.0)
+    @test all(isnan, y)
+    # An intensity computed in the run that moves more than an origin holds.
+    ε = CR.Derived(x -> 2x, TimeVarying(fill(0.75, 2)))
+    r = Recurrence([0.0]; modifiers = (CR.Redistribute([0 1.0; 1.0 0], ε),))
+    y = r(ones(2, 2); history = zeros(2, 1), add = [1.0 1.0; 4.0 4.0])
+    @test any(isnan, y)
+    ok = CR.Derived(x -> 2x, TimeVarying(fill(0.25, 2)))
+    r = Recurrence([0.0]; modifiers = (CR.Redistribute([0 1.0; 1.0 0], ok),))
+    @test all(isfinite, r(ones(2, 2); history = zeros(2, 1), add = ones(2, 2)))
+end
+
+@testitem "A replayed negative population is NaN in the Hazard step" begin
+    using ComposableRecurrences, ReverseDiff
+    CR = ComposableRecurrences
+    f(θ) = sum(
+        Recurrence([1.0]; modifiers = CR.Depletion(θ[1]))(
+            ones(3); history = [1.0], add = 5.0
+        )
+    )
+    t = ReverseDiff.compile(ReverseDiff.GradientTape(f, [100.0]))
+    ∇ = zeros(1)
+    @test all(isfinite, ReverseDiff.gradient!(∇, t, [100.0]))
+    ReverseDiff.gradient!(∇, t, [-5.0])
+    @test isnan(ReverseDiff.value(t.tape.output))
+end
+
+@testitem "A replayed negative population or pool is NaN in the step" begin
+    using ComposableRecurrences, ReverseDiff
+    CR = ComposableRecurrences
+    run(m, h) = sum(
+        Recurrence([0.5, 0.5]; modifiers = (m,))(1.5; history = h, stop = 5)
+    )
+    one = ones(2)
+    two = ones(2, 2)
+    cases = (
+        (x -> CR.Depletion(x[1]), [50.0], one),
+        (x -> CR.Depletion(x[1], CR.Floor()), [50.0], one),
+        (x -> CR.Depletion(100.0; pools = (S = x[1],)), [50.0], one),
+        (
+            x -> CR.Depletion(100.0, CR.Floor(); pools = (S = x[1],)),
+            [50.0], one,
+        ),
+        (x -> CR.Depletion(PerStratum(x)), [50.0, 50.0], two),
+    )
+    for (f, x0, h) in cases
+        t = ReverseDiff.compile(ReverseDiff.GradientTape(x -> run(f(x), h), x0))
+        ∇ = zeros(length(x0))
+        @test all(isfinite, ReverseDiff.gradient!(∇, t, x0))
+        x1 = copy(x0)
+        x1[1] = -5.0
+        ReverseDiff.gradient!(∇, t, x1)
+        @test isnan(ReverseDiff.value(t.tape.output))
+    end
+end
+
+@testitem "A computed negative population or pool is NaN in the step" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    run(m) = Recurrence([0.5, 0.5]; modifiers = (m,))(
+        1.5; history = [1.0, 1.0], stop = 5
+    )
+    x = CR.Derived(+, -5.0, PerStratum([0.0]))
+    @test all(isnan, run(CR.Depletion(x)))
+    @test all(isnan, run(CR.Depletion(x, CR.Floor())))
+    @test all(isnan, run(CR.Depletion(100.0; pools = (S = x,))))
+    @test all(isnan, run(CR.Depletion(100.0, CR.Floor(); pools = (S = x,))))
+    # A population or pool of zero draws nothing.
+    @test all(iszero, run(CR.Depletion(0.0, CR.Floor())))
+    @test all(iszero, run(CR.Depletion(100.0; pools = (S = 0.0,))))
 end

@@ -200,7 +200,9 @@ function _rule_cases(S)
     # Moves between strata: a matrix, and a kernel with an intensity over
     # time.
     moves = CR.Redistribute(0.9 .* C; leak = true)
-    E = [0.1 + 0.01 * k + 0.005 * t for k in 1:S, t in 1:T]
+    # The intensity repeats every ten origins, so the share moved stays
+    # below one at many strata.
+    E = [0.1 + 0.01 * mod1(k, 10) + 0.005 * t for k in 1:S, t in 1:T]
     movement = CR.Redistribute(0.6 .* (ones(S, S) .- I(S)) ./ (S - 1), E)
     # The intensity read from recent outputs, whose scale every origin
     # shares.

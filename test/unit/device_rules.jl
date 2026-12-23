@@ -1436,10 +1436,24 @@ end
 # parameters and every type that says how it is rebuilt from its fields.
 @testitem "adapt knows every type that holds a call's arrays" begin
     using ComposableRecurrences
-    using Adapt, ConstructionBase, GPUArrays, InteractiveUtils, JLArrays
+    using Adapt, ConstructionBase, GPUArrays, JLArrays
     using KernelAbstractions
     import ComposableRecurrences as CR
     wrapper(T) = Base.unwrap_unionall(T).name.wrapper
+    # The package's types whose supertype is `A`, as `subtypes` gives them,
+    # read from the module so the test needs no InteractiveUtils.
+    own = filter(
+        x -> x isa Type && Base.unwrap_unionall(x) isa DataType,
+        [getfield(CR, n) for n in names(CR; all = true) if isdefined(CR, n)]
+    )
+    function children(A)
+        a = Base.unwrap_unionall(A).name
+        return unique(
+            wrapper(T) for T in own
+                if Base.unwrap_unionall(T).name !== a &&
+                supertype(Base.unwrap_unionall(T)).name === a
+        )
+    end
     # The type `T` of a method `constructorof(::Type{<:T})`.
     function rebuilt(m)
         T = Base.unwrap_unionall(m.sig).parameters[2]
@@ -1450,8 +1464,8 @@ end
         parentmodule(m) === CR
     end
     held = union(
-        map(rebuilt, ms), subtypes(CR.AbstractOperator),
-        subtypes(CR.AbstractParameter),
+        map(rebuilt, ms), children(CR.AbstractOperator),
+        children(CR.AbstractParameter),
         [CR.NoAdjoint, CR._Reversed]
     )
     unknown = which(Adapt.adapt_structure, Tuple{Any, Any})
