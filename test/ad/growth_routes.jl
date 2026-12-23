@@ -145,13 +145,14 @@ end
     # Over this many lags the sums are scaled to keep them from overflowing.
     long(x) = [kernel(x); zeros(eltype(x), 597)]
     long_series(x) = growth(Recurrence(long(x)), 4 * x[6]).rate
+    long_decline(x) = growth(Recurrence(long(x)), x[6] / 7).rate
     function long_mixed(x)
         r = Recurrence(long(x); coupling = reshape(x[1:4], 2, 2))
         return growth(r, PerStratum(4 .* x[6:7])).rate
     end
     forward = AutoEnzyme(; mode = Enzyme.Forward)
     x = [vec(COUPLINGS[1]); 1.0; 1.3; 1.2]
-    for f in (gain, mixed, series, long_series, long_mixed)
+    for f in (gain, mixed, series, long_series, long_decline, long_mixed)
         @testset "$f" begin
             @test hessian(f, SecondOrder(forward, forward), x) ≈
                 ForwardDiff.hessian(f, x)

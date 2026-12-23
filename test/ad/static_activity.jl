@@ -170,6 +170,9 @@ end
         return sum(abs2, CR.pressure(r, reshape(θ, S, T); history = h))
     end
     @inline pool(N; kwargs...) = (CR.Depletion(N, CR.Hazard(false); kwargs...),)
+    @inline function convolved(x, gain, add, history)
+        return sum(abs2, Convolution(g)(x; gain, add, history))
+    end
     constant_cases = [
         ("a coupling", θ -> renewal(θ; coupling = K), vec(R)),
         ("a coupling over time", θ -> renewal(θ; coupling = Kt), vec(R)),
@@ -190,6 +193,30 @@ end
         (
             "the outputs and history of a pressure",
             θ -> sum(abs2, CR.pressure(Recurrence(θ), x1; history = h1)), g,
+        ),
+        (
+            "a convolution's kernel, gain, imports and history",
+            θ -> convolved(reshape(θ, S, T), R, A, h), vec(R),
+        ),
+        (
+            "a convolution's kernel, inputs, imports and history",
+            θ -> convolved(R, reshape(θ, S, T), A, h), vec(R),
+        ),
+        (
+            "a convolution's kernel, inputs, gain and history",
+            θ -> convolved(R, R, reshape(θ, S, T), h), vec(A),
+        ),
+        (
+            "a convolution's kernel, inputs, gain and imports",
+            θ -> convolved(R, R, A, reshape(θ, S, :)), vec(h),
+        ),
+        (
+            "a convolution of one series",
+            θ -> sum(abs2, Convolution(g)(θ; gain = x1, history = h1)), x1,
+        ),
+        (
+            "a convolution's transpose",
+            θ -> sum(abs2, Convolution(g)'(reshape(θ, S, :); tail = h)), vec(R),
         ),
         (
             "a weight on lag 0, a Diagonal coupling and imports",
@@ -344,4 +371,83 @@ end
 
 @testitem "Enzyme forward in its default mode: a weight on lag 0 beside constants" tags = [:ad, :enzyme, :enzyme_forward] setup = [SameDayConstants] begin
     check_same_day(Enzyme.Forward)
+end
+
+@testsnippet GrowthConstants begin
+    using ComposableRecurrences
+    # Its hooks must not reach a gradient that another backend takes.
+    using ReverseDiff: ReverseDiff
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+    using LinearAlgebra: Diagonal
+    import ComposableRecurrences as CR
+
+    const w = [0.6, 0.4]
+    const W = PerStratum([0.6 0.4; 0.3 0.7])
+    const K = [0.9 0.1; 0.5 0.5]
+    const R = PerStratum([1.2, 0.8])
+    const P = CR.Pairwise(cat(K, 0.5 .* K; dims = 3))
+    const Wt = TimeVarying(PerStratum(cat(W.x, W.x; dims = 3)))
+    const D = Diagonal([0.9, 0.8])
+    coupling(θ) = [θ[1] θ[2]; θ[3] θ[4]]
+    # Inlined, as a call that is passed the recurrence needs runtime activity.
+    @inline rate(r, gain) = sum(CR.growth(r, gain).rate)
+    constant_growth = [
+        ("weights", θ -> rate(Recurrence(w; coupling = coupling(θ)), 1.2)),
+        ("coupling", θ -> rate(Recurrence(θ[1:2]; coupling = K), 1.2)),
+        (
+            "weights and gain",
+            θ -> rate(Recurrence(w; coupling = coupling(θ)), R),
+        ),
+        (
+            "weights and coupling",
+            θ -> rate(Recurrence(w; coupling = K), PerStratum(θ[1:2])),
+        ),
+        (
+            "weights per stratum",
+            θ -> rate(Recurrence(W; coupling = coupling(θ)), 1.2),
+        ),
+        ("strata alone", θ -> rate(Recurrence(W), PerStratum(θ[1:2]))),
+        ("one series", θ -> rate(Recurrence(w), θ[1])),
+        ("shared weights", θ -> rate(Recurrence(w), PerStratum(θ[1:2]))),
+        ("a gain", θ -> rate(Recurrence(θ[1:2]), R)),
+        (
+            "weights over time",
+            θ -> rate(Recurrence(Wt; coupling = coupling(θ)), 1.2),
+        ),
+        ("weights that mix", θ -> rate(Recurrence(P), PerStratum(θ[1:2]))),
+        (
+            "weights on a few lags",
+            θ -> rate(
+                Recurrence(CR.Lags([1, 3], w); coupling = coupling(θ)), 1.2
+            ),
+        ),
+        (
+            "Diagonal coupling",
+            θ -> rate(Recurrence(θ[1:2]; coupling = D), 1.2),
+        ),
+        (
+            "weights, for the gain",
+            θ -> CR.growth_gain(Recurrence(w; coupling = coupling(θ)), 0.1),
+        ),
+        (
+            "coupling, for the gain",
+            θ -> CR.growth_gain(Recurrence(θ[1:2]; coupling = K), 0.1),
+        ),
+    ]
+    function test_constant_growth(mode)
+        θ = [0.9, 0.1, 0.5, 0.5]
+        @testset "constant $name" for (name, f) in constant_growth
+            G = only(Enzyme.gradient(mode, Const(f), copy(θ)))
+            @test collect(G) ≈ ForwardDiff.gradient(f, θ)
+        end
+    end
+end
+
+@testitem "Growth beside constant globals, Enzyme reverse in its default mode" tags = [:ad, :enzyme, :enzyme_reverse] setup = [GrowthConstants] begin
+    test_constant_growth(Enzyme.Reverse)
+end
+
+@testitem "Growth beside constant globals, Enzyme forward in its default mode" tags = [:ad, :enzyme, :enzyme_forward] setup = [GrowthConstants] begin
+    test_constant_growth(Enzyme.Forward)
 end

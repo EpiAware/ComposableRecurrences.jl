@@ -66,12 +66,13 @@ round(rate; digits = 4), round.(profile; digits = 3), grows
 (0.2507, [0.793, 0.207], true)
 ```
 """
-function growth(r::Recurrence, gain = true; at::Integer = 1)
-    lin = _growth_core(r)
+@inline function growth(r::Recurrence, gain = true; at::Integer = 1)
+    lin = _growth_core(r, gain)
     _check_growth_at(lin.kernel, at)
-    _separate(lin.kernel, lin.coupling, gain) &&
-        return _growth_separate(lin, gain, Int(at))
-    return _growth(_growth_float(lin, gain), lin, gain, Int(at))
+    γ = _copied(gain)
+    _separate(lin.kernel, lin.coupling, γ) &&
+        return _growth_separate(lin, γ, Int(at))
+    return _growth(_growth_float(lin, γ), lin, γ, Int(at))
 end
 const _HostPointwise = Union{UniformScaling, Diagonal{<:Number, <:Vector}}
 # Strata that do not mix are separate series, and a series sums its lags
@@ -169,8 +170,8 @@ round(R; digits = 4), CR.growth(r, R).rate ≈ 0.1
 (1.2307, true)
 ```
 """
-function growth_gain(r::Recurrence, rate; at::Integer = 1)
-    lin = _growth_core(r)
+@inline function growth_gain(r::Recurrence, rate; at::Integer = 1)
+    lin = _growth_core(r, rate)
     _check_growth_at(lin.kernel, at)
     stratified = _either(_stratified(lin, true), _stratified_rate(rate))
     T = _growth_float(lin, rate)
@@ -212,12 +213,33 @@ _by_cohort(R::_Routes) = any(_by_cohort, R.kernels)
 # == The linear core ==
 
 @doc raw"""
-Return the recurrence with the kernel and coupling of `r` and no modifiers.
+Return the recurrence with the kernel and coupling of `r` and no modifiers, for
+a solve with the gain or rate `x`.
 """
-_growth_core(r::Recurrence{<:Any, <:Any, Tuple{}}) = r
-function _growth_core(r::Recurrence)
+@inline function _growth_core(r::Recurrence, x)
+    return Recurrence(_copied(r.kernel), _copied(r.coupling), (), Val(nothing))
+end
+# One array is beside no other.
+const _OneArray = Recurrence{<:AbstractVector{<:Number}, <:UniformScaling}
+@inline function _growth_core(r::_OneArray, ::Number)
     return Recurrence(r.kernel, r.coupling, (), Val(nothing))
 end
+# The static activity analysis of a reverse AD backend rejects constant arrays
+# held beside differentiated ones, and takes a copy of them. The recurrence
+# holds both, so the calls that take it apart are inlined.
+@doc raw"""
+Return the kernel or coupling `x` with its float arrays copied.
+"""
+@inline _copied(x) = x
+@inline _copied(x::AbstractArray{<:AbstractFloat}) = copy(x)
+@inline _copied(x::PerStratum) = PerStratum(_copied(x.x))
+@inline _copied(x::Pairwise{<:AbstractArray}) = Pairwise(_copied(x.x))
+@inline function _copied(
+        x::TimeVarying{I, <:Union{AbstractArray, PerStratum, Pairwise}}
+    ) where {I}
+    return TimeVarying{I}(_copied(x.x))
+end
+@inline _copied(k::Lags) = Lags(_Checked(), k.lags, _copied(k.x), k.depth)
 
 @doc raw"""
 Return whether strata mix, as a `Val` read from the types.
@@ -790,6 +812,19 @@ Return the number of steps from a fixed value that give a number of type `T` the
 derivatives it carries.
 """
 _derivative_steps(::Type{T}) where {T} = max(2, _dual_levels(T))
+# A zero weight times an overflow is NaN, and the derivative of `exp(-ρ l)` in
+# the second step is larger than its value by that of the rate. Numbers that do
+# not show more than one derivative then stop at the first step.
+@doc raw"""
+Return whether the steps from the fixed root `ρ` end at the first, as the
+derivative of `exp(-ρ l)` for the lags up to `L` could overflow in a second.
+"""
+function _one_step(::Type{T}, ρ, L) where {T}
+    return _dual_levels(T) < 2 && _near_overflow(ρ, L)
+end
+_near_overflow(ρ, L) = false
+_near_overflow(ρ::Real, L) = -ρ * L > 0.9 * log(floatmax(typeof(ρ)))
+_near_overflow(ρ::AbstractVector{<:Real}, L) = any(x -> _near_overflow(x, L), ρ)
 @doc raw"""
 Return `(; rate, profile)` after the Newton steps from the root `ρ` that carry
 its derivatives.
@@ -802,6 +837,7 @@ function _growth_step(::Val{false}, ::Val{false}, lin, gain, at, ρ)
     for _ in 1:_derivative_steps(T)
         m, d, s = _discounted(lin, gain, at, v, rate, L)
         rate += (s + log(m)) * m / d
+        _one_step(T, ρ, L) && break
     end
     return (; rate, profile = true)
 end
@@ -813,6 +849,7 @@ function _growth_step(::Val{false}, ::Val{true}, lin, gain, at, ρ)
     for _ in 1:_derivative_steps(T)
         m, d, s = _discounted(lin, gain, at, v, rate, L)
         rate = rate .+ (s .+ log.(m)) .* m ./ d
+        _one_step(T, ρ, L) && break
     end
     return (; rate, profile = true)
 end
@@ -1297,6 +1334,7 @@ function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
         Δ = _newton_pair(Jinv, Mv .- profile)
         rate -= Δ[S + 1]
         profile = profile .- view(Δ, 1:S)
+        _one_step(T, ρ, L) && break
     end
     return (; rate, profile)
 end

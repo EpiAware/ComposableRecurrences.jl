@@ -721,7 +721,7 @@ end
         t = [log(big(x)) - ρ * l for (l, x) in enumerate(k) if x > 0]
         s = Float64(log(sum(exp, t)))
         scale(kernel, ρ, n) = CR._log_scale(
-            CR._growth_core(Recurrence(kernel)), ρ, 1, n
+            CR._growth_core(Recurrence(kernel), 1), ρ, 1, n
         )
         @test scale(k, ρ, nothing) ≈ s
         # The largest of strata that share a rate, and one for each stratum.
@@ -729,7 +729,7 @@ end
         @test scale(G, ρ, 2) ≈ s
         @test scale(G, [ρ, ρ], 2) ≈ [s, s - log(2)]
     end
-    core = CR._growth_core(Recurrence(zeros(9)))
+    core = CR._growth_core(Recurrence(zeros(9)), 1)
     @test CR._log_scale(core, -99.0, 1, nothing) == 0
 end
 

@@ -234,6 +234,21 @@ end
     end
 end
 
+# A hazard outside 0 to 1 gives NaN when its value is not known while tracing.
+@testset "Reactant hazard outside 0 to 1" begin
+    CR = ComposableRecurrences
+    delay(h) = TimeVarying(CR.Increments(1 - CR.Survival(h)), CR.Primary())
+    f(h) = Convolution(delay(h))(ones(4))
+    g = Reactant.@compile f(Reactant.to_rarray([0.2, 0.3, 0.4]))
+    h = [0.1, 1.0, 0.4]
+    @test Array(g(Reactant.to_rarray(h))) ≈ f(h)
+    # The traced product reads every lag, so the first time is NaN too.
+    for h in ([0.1, 1.2, 0.4], [0.1, -0.2, 0.4])
+        @test all(isnan, f(h)[2:end])
+        @test all(isnan, Array(g(Reactant.to_rarray(h))))
+    end
+end
+
 # A traced coefficient skips only the check that its entries are `Real`: a
 # traced PerStratum is still a vector or a matrix.
 @testset "Reactant traced coefficient shapes" begin

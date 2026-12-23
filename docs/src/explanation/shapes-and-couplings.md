@@ -76,7 +76,7 @@ The others compute a coefficient from parameters or from the run:
 
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
 - [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter or kernel read by stratum `k` at row `rows[k]` of `p`, so strata [share the rows](@ref explanation-shared-parameters) they read.
-- [`Lags(lags, w)`](@ref ComposableRecurrences.Lags): a `Recurrence` kernel with weights `w` on the lags `lags` alone, shared or `PerStratum(W)`, so each step reads only those lags.
+- [`Lags(lags, w)`](@ref ComposableRecurrences.Lags): a kernel with weights `w` on the lags `lags` alone, any dense kernel with one weight for each lag read, so each step reads only those lags.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
 - [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`, whose masses sum to one less the survival through the last lag.
 - [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags, so `Normalised(Increments(1 - Survival(h)))` sums to one; it fills on the host only.
@@ -85,7 +85,11 @@ The others compute a coefficient from parameters or from the run:
 
 A kernel that reads a few distant lags, such as lag `s` of a seasonal model, is `Lags(lags, w)`.
 It runs as the dense kernel with zeros between the lags, but each step costs the number of lags given, not the largest lag.
-A `Convolution`, `TimeVarying`, `Pairwise` or routes kernel stays dense.
+The weights take the dense kernel's wrappers, with the lag axis holding one weight for each lag read.
+So `Lags(lags, PerStratum(W))` has weights per stratum, `Lags(lags, TimeVarying(G))` weights per time, and `Lags(lags, Pairwise(A))` weights that mix strata.
+A wrapper outside `Lags` builds the same kernel, so `PerStratum(Lags(lags, W))` is `Lags(lags, PerStratum(W))`.
+A `Lags` kernel can also be a route of `Pairwise(C => k, ...)`.
+In a `Convolution` the lags start at 0, as the dense kernel's do.
 
 ```@example shapes
 using ComposableRecurrences: Lags

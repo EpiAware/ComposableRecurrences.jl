@@ -1,7 +1,7 @@
 module ComposableRecurrencesFunctorsExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate, Gather, Lags,
-    _Checked, _ConvLags, _Flat, _OldestFirstPiecewise, _Ones, _Piecewise,
+    _Checked, _Flat, _OldestFirstPiecewise, _Ones, _Piecewise,
     _Ragged,
     _WindowSums, _allocate_flat
 using Functors: Functors, fmap
@@ -22,9 +22,6 @@ function Functors.functor(::Type{<:Gather}, g)
 end
 function Functors.functor(::Type{<:Lags}, g)
     return (; x = g.x), y -> Lags(_Checked(), g.lags, y.x, g.depth)
-end
-function Functors.functor(::Type{<:_ConvLags}, g)
-    return (; x = g.x), y -> _ConvLags(g.lags, y.x, g.depth)
 end
 function Functors.functor(::Type{<:Allocate}, m)
     return (; total = m.total, imports = m.imports),
