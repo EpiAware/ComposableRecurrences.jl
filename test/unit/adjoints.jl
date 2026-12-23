@@ -475,18 +475,23 @@ end
 
 @testitem "Adjoint: Recurrence reverse pass in threaded blocks" tags = [:threads] setup = [AdjointCheck, AdjointModifiers] begin
     using ComposableRecurrences
+    using ComposableRecurrences: Derived, Gather, Recent
     using Base.ScopedValues: with
     rng = Xoshiro(16)
-    S, L, T = 5, 3, 9
+    S, L, T, W = 5, 3, 9, 5
     g = rand(rng, L) ./ 2
     K = rand(rng, S, S) ./ 4
-    h = 1 .+ rand(rng, S, L)
+    h = 1 .+ rand(rng, S, W)
     R = 0.5 .+ rand(rng, S, T)
     ϵ = randn(rng, S, T)
+    w = rand(rng, W)
+    pools = CR.Allocate([1:2, 3:5], 6.0)
     mods = (
         CR.Depletion(PerStratum(fill(60.0, S)), CR.Floor()),
         CR.Transform(+, 0.2),
     )
+    two = CR.Threaded(; min_work = 0, ntasks = 2)
+    all = CR.Threaded(; min_work = 0)
     ops = (
         Recurrence(g; modifiers = mods),
         Recurrence(
@@ -496,46 +501,23 @@ end
             PerStratum(rand(rng, S, L)); coupling = Diagonal(rand(rng, S))
         ),
         Recurrence(
-            TimeVarying(rand(rng, L, T)); modifiers = (
-                PoolDepletion(fill(40.0, S)),
-            )
+            TimeVarying(rand(rng, L, T));
+            modifiers = (PoolDepletion(fill(40.0, S)),)
         ),
         Recurrence(g; coupling = K, modifiers = mods),
         Recurrence(Pairwise(rand(rng, S, S, L) ./ S); modifiers = mods),
         # Allocate shares a total over non-negative values, so they are
         # shifted above zero first.
         Recurrence(
-            g; modifiers = (
-                CR.Transform(+, 5.0), CR.Allocate([1:2, 3:5], 6.0),
-                CR.Transform(+, 0.1),
-            )
+            g; modifiers = (CR.Transform(+, 5.0), pools, CR.Transform(+, 0.1))
         ),
     )
-    for ex in (
-            CR.Threaded(; min_work = 0, ntasks = 2), CR.Threaded(
-                ; min_work = 0
-            ),
-        )
+    for r in ops, ex in (two, all)
         with(CR.EXECUTOR => ex) do
-            for r in ops
-                @test pullback_matches(r, recargs(R, ϵ, h)...)
-                @test pullback_matches(r, recargs(R[1, :], nothing, h)...)
-            end
+            @test pullback_matches(r, recargs(R, ϵ, h[:, 1:L])...)
+            @test pullback_matches(r, recargs(R[1, :], nothing, h[:, 1:L])...)
         end
     end
-end
-
-@testitem "Adjoint: threaded reverse pass with outputs read and routes" tags = [:threads] setup = [AdjointCheck] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: Derived, Recent
-    using Base.ScopedValues: with
-    rng = Xoshiro(18)
-    S, L, T, W = 4, 3, 9, 5
-    g = rand(rng, L) ./ 2
-    K = rand(rng, S, S) ./ 4
-    h = 1 .+ rand(rng, S, W)
-    R = 0.5 .+ rand(rng, S, T)
-    w = rand(rng, W)
     # Each stratum reads its own outputs, so the strata split; a coupled
     # read mixes the strata, so its reverse pass runs serially.
     own = (
@@ -543,18 +525,35 @@ end
         CR.Transform(clamp, 0.0, 10.0 - Recent(3)),
     )
     across = (CR.Transform(*, Derived(exp, -0.05 * Recent(w; coupling = K))),)
-    ops = (
-        (Recurrence(g; modifiers = own), true),
-        (Recurrence(g; coupling = K, modifiers = own), true),
-        (Recurrence(g; modifiers = across), false),
-        (Recurrence(Pairwise(K => g, 0.5I => rand(rng, 2))), true),
-    )
-    ex = CR.Threaded(; min_work = 0, ntasks = 2)
-    with(CR.EXECUTOR => ex) do
-        for (r, splits) in ops
-            n = CR._SPLIT_BLOCKS[]
-            @test pullback_matches(r, recargs(R, nothing, h)...)
-            @test (CR._SPLIT_BLOCKS[] > n) == splits
+    for (r, splits) in (
+            (Recurrence(g; modifiers = own), true),
+            (Recurrence(g; coupling = K, modifiers = own), true),
+            (Recurrence(g; modifiers = across), false),
+            (Recurrence(Pairwise(K => g, 0.5I => rand(rng, 2))), true),
+        )
+        n = CR._SPLIT_BLOCKS[]
+        @test with(CR.EXECUTOR => two) do
+            pullback_matches(r, recargs(R, nothing, h)...)
+        end
+        @test (CR._SPLIT_BLOCKS[] > n) == splits
+    end
+    # Strata that share an entry of a parameter add into it: a row gathered
+    # by several, and a gain every stratum reads at one time. Threaded blocks
+    # add into copies.
+    varying(x) = TimeVarying(PerStratum(x))
+    δ = varying([0.1 * sin(k + t) for k in 1:S, t in 1:T])
+    G = Gather(varying(1 .+ rand(rng, 2, T)), [1, 1, 2, 2, 2])
+    shared, add = TimeVarying(1 .+ rand(rng, T)), Derived(exp, δ)
+    plain, pooled = Recurrence(g), Recurrence(g; modifiers = (pools,))
+    gathered = Recurrence(g; modifiers = (CR.Transform(+, G),))
+    for (r, gain, a) in (
+                (plain, G, Derived(*, δ, G)), (gathered, G, Derived(*, δ, G)),
+                (pooled, G, Derived(*, δ, G)), (plain, Derived(exp, δ), add),
+                (pooled, Derived(exp, δ), add), (plain, shared, add),
+                (pooled, shared, add),
+            ), ex in (CR.Serial(), two, all)
+        with(CR.EXECUTOR => ex) do
+            @test pullback_matches(r, recargs(gain, a, h; stop = T)...)
         end
     end
 end
@@ -963,62 +962,6 @@ end
     for (i, r) in enumerate(ops), (j, gain) in enumerate(gains)
         add = adds[mod1(i + j, length(adds))]
         @test pullback_matches(r, recargs(gain, add, h; stop = T)...)
-    end
-end
-
-@testitem "Adjoint: a Gather parameter adds into the rows it read" tags = [:threads] setup = [AdjointCheck] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: Derived, Gather
-    using Base.ScopedValues: with
-    S, T = 5, 6
-    rows = [1, 1, 2, 2, 2]
-    P = [1.0 + p + 0.1 * t for p in 1:2, t in 1:T]
-    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
-    h = ones(S, 2)
-    G = Gather(TimeVarying(PerStratum(P)), rows)
-    add = Derived(*, TimeVarying(PerStratum(δ)), G)
-    ops = (
-        Recurrence([0.5, 0.3]),
-        Recurrence([0.5, 0.3]; modifiers = (CR.Transform(+, G),)),
-        Recurrence([0.5, 0.3]; modifiers = (CR.Allocate([1:2, 3:5], 6.0),)),
-    )
-    # Strata that share a row add into it; threaded blocks add into copies.
-    for ex in (CR.Serial(), CR.Threaded(; min_work = 0, ntasks = 2))
-        with(CR.EXECUTOR => ex) do
-            for r in ops
-                @test pullback_matches(r, recargs(G, add, h; stop = T)...)
-            end
-        end
-    end
-end
-
-@testitem "Adjoint: gain and add parameters in threaded blocks" tags = [:threads] setup = [AdjointCheck] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: Derived
-    using Base.ScopedValues: with
-    S, T = 5, 7
-    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
-    h = ones(S, 2)
-    # A gain every stratum reads at one time adds into shared entries.
-    gains = (
-        Derived(exp, TimeVarying(PerStratum(δ))),
-        TimeVarying(collect(range(1.0, 1.4; length = T))),
-    )
-    add = Derived(exp, TimeVarying(PerStratum(δ)))
-    ops = (
-        Recurrence([0.5, 0.3]),
-        Recurrence([0.5, 0.3]; modifiers = (CR.Allocate([1:2, 3:5], 6.0),)),
-    )
-    for ex in (
-            CR.Threaded(; min_work = 0, ntasks = 2), CR.Threaded(
-                ; min_work = 0
-            ),
-        )
-        with(CR.EXECUTOR => ex) do
-            for r in ops, gain in gains
-                @test pullback_matches(r, recargs(gain, add, h; stop = T)...)
-            end
-        end
     end
 end
 
@@ -1684,139 +1627,59 @@ end
     @test pullback_matches(r, recargs(ones(3, 5), nothing, h)...)
 end
 
-@testitem "Adjoint: coupling pullbacks called directly" setup = [ReferenceAD, AdjointCheck] begin
+@testitem "Adjoint: coupling pullbacks called directly" setup = [AdjointCheck] begin
     # `I` and `Diagonal` couplings have fused paths inside the recurrence
-    # rule; their `Pressure` pullbacks are public and checked here.
+    # rule. A dense coupling takes its fast loop for an array mirror, a
+    # wrapped one or none, and the generic loop for any other mirror or a
+    # view. All send back `Kᵀ q̄` and `q̄ pᵀ` for the matrix `K` read at `t`.
     rng = Xoshiro(3)
-    p, q̄ = randn(rng, 3), randn(rng, 3)
-    for (C, m̄, θ) in (
-            (2.5I, (; λ = Ref(0.0)), [2.5]),
-            (Diagonal([0.5, 1.5, 2.0]), (; diag = zeros(3)), [0.5, 1.5, 2.0]),
-        )
-        rebuild(θ) = C isa UniformScaling ? θ[1] * I : Diagonal(θ)
-        function pressure(θ, p)
-            q = zeros(promote_type(eltype(θ), eltype(p)), 3)
-            CR.forward!(rebuild(θ), CR.Pressure(), q, p, 1)
-            return sum(q̄ .* q)
-        end
-        p̄ = zeros(3)
-        CR.pullback!(
-            (; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, 1
-        )
-        @test p̄ ≈ ReferenceAD.gradient(x -> pressure(θ, x), p)
-        @test mirror_vec(m̄, C isa UniformScaling ? (; λ = 2.5) : C) ≈
-            ReferenceAD.gradient(x -> pressure(x, p), θ)
-    end
-end
-
-@testitem "Adjoint: dense coupling pullback with every mirror" setup = [AdjointCheck] begin
-    # A dense matrix takes its fast loop for a matrix mirror, a wrapped one
-    # or none, and the generic loop for any other mirror; all agree.
-    rng = Xoshiro(4)
-    C, p, q̄ = randn(rng, 3, 3), randn(rng, 3), randn(rng, 3)
-    p̄ref = transpose(C) * q̄
-    C̄ref = q̄ * transpose(p)
-    for (m̄, read) in (
-            (zeros(3, 3), identity), ((; x = zeros(3, 3)), m -> m.x),
-            (view(zeros(3, 3), :, :), identity), (nothing, nothing),
-        )
-        p̄ = zeros(3)
-        CR.pullback!(
-            (; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, 1
-        )
-        @test p̄ ≈ p̄ref
-        read === nothing || @test read(m̄) ≈ C̄ref
-    end
-    # Mismatched sizes are an error, not a read past the end.
-    @test_throws DimensionMismatch CR.pullback!(
-        (
-            ; piece = zeros(2, 2), q = q̄, p = zeros(3),
-        ), C, CR.Pressure(), nothing, p, 1
-    )
-    @test_throws DimensionMismatch CR.pullback!(
-        (
-            ; piece = nothing, q = q̄, p = zeros(2),
-        ), C, CR.Pressure(), nothing, p, 1
-    )
-    @test_throws "their cotangent 2" CR.pullback!(
-        (
-            ; piece = nothing, q = q̄, p = zeros(2),
-        ), C, CR.Pressure(), nothing, p, 1
-    )
-    @test_throws "pressures are 3 and 2" CR.forward!(
-        C, CR.Pressure(), zeros(3), zeros(2), 1
-    )
-end
-
-@testitem "Adjoint: time-varying dense coupling pullback with every mirror" setup = [AdjointCheck] begin
-    # A dense 3-array read at time `t` takes its fast loop for a 3-array
-    # mirror, a wrapped one or none, and the generic loop for any other
-    # mirror; all agree with the slice's transposed product.
-    rng = Xoshiro(5)
-    X, p, q̄ = randn(rng, 3, 3, 4), randn(rng, 3), randn(rng, 3)
-    C, t = TimeVarying(X), 2
-    p̄ref = transpose(X[:, :, t]) * q̄
-    X̄ref = q̄ * transpose(p)
-    for (m̄, read) in (
-            ((; x = zeros(3, 3, 4)), m -> m.x),
-            ((; x = (; x = zeros(3, 3, 4))), m -> m.x.x),
-            ((; x = view(zeros(3, 3, 4), :, :, :)), m -> m.x),
-            ((; x = nothing), nothing), (nothing, nothing),
-        )
-        p̄ = zeros(3)
-        CR.pullback!(
-            (; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, t
-        )
-        @test p̄ ≈ p̄ref
-        read === nothing || @test read(m̄)[:, :, t] ≈ X̄ref
-        read === nothing || @test iszero(read(m̄)[:, :, 1])
-    end
-    # Mismatched sizes are an error, not a read past the end.
-    @test_throws DimensionMismatch CR.pullback!(
-        (
-            ; piece = (; x = zeros(2, 2, 4)), q = q̄, p = zeros(3),
-        ), C, CR.Pressure(),
-        nothing, p, t
-    )
-    @test_throws DimensionMismatch CR.pullback!(
-        (
-            ; piece = nothing, q = q̄, p = zeros(2),
-        ), C, CR.Pressure(), nothing, p, t
-    )
-    @test_throws "their cotangent 2" CR.pullback!(
-        (
-            ; piece = nothing, q = q̄, p = zeros(2),
-        ), C, CR.Pressure(), nothing, p, t
-    )
-    @test_throws BoundsError CR.pullback!(
-        (
-            ; piece = nothing, q = q̄, p = zeros(3),
-        ), C, CR.Pressure(), nothing, p, 5
-    )
-end
-
-@testitem "Adjoint: coupling pullback on a matrix view and a time-varying view" setup = [AdjointCheck] begin
-    # A coupling that is not a dense `Array` takes the generic loop; its
-    # cotangents match the transposed products.
-    rng = Xoshiro(6)
-    A, X = randn(rng, 3, 3), randn(rng, 3, 3, 4)
     p, q̄, t = randn(rng, 3), randn(rng, 3), 2
-    for (C, M, m̄, read) in (
-            (view(A, :, :), A, zeros(3, 3), identity),
+    A, X = randn(rng, 3, 3), randn(rng, 3, 3, 4)
+    d, At, K̄ = [0.5, 1.5, 2.0], X[:, :, t], q̄ * transpose(p)
+    m2, m3 = () -> zeros(3, 3), () -> zeros(3, 3, 4)
+    At_only(x) = (@test iszero(x[:, :, 1]); x[:, :, t])
+    function back(C, m̄; q = q̄, p̄ = zeros(3), t = t)
+        CR.pullback!(
+            (; piece = m̄, q, p = p̄), C, CR.Pressure(), nothing, p, t
+        )
+        return p̄
+    end
+    fixed, varying = A, TimeVarying(X)
+    for (C, K, m̄, read, ref) in (
+            (2.5I, 2.5I, (; λ = Ref(0.0)), m -> m.λ[], tr(K̄)),
             (
-                TimeVarying(view(X, :, :, :)),
-                X[:, :, t],
-                (; x = zeros(3, 3, 4)),
-                m -> m.x[:, :, t],
+                Diagonal(d), Diagonal(d), (; diag = zeros(3)), m -> m.diag,
+                diag(K̄),
+            ),
+            (fixed, A, m2(), identity, K̄),
+            (fixed, A, (; x = m2()), m -> m.x, K̄),
+            (fixed, A, view(m2(), :, :), identity, K̄),
+            (fixed, A, nothing, nothing, nothing),
+            (view(A, :, :), A, m2(), identity, K̄),
+            (varying, At, (; x = m3()), m -> At_only(m.x), K̄),
+            (varying, At, (; x = (; x = m3())), m -> At_only(m.x.x), K̄),
+            (varying, At, (; x = view(m3(), :, :, :)), m -> At_only(m.x), K̄),
+            (varying, At, (; x = nothing), nothing, nothing),
+            (varying, At, nothing, nothing, nothing),
+            (
+                TimeVarying(view(X, :, :, :)), At, (; x = m3()),
+                m -> At_only(m.x), K̄,
             ),
         )
-        p̄ = zeros(3)
-        CR.pullback!(
-            (; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, t
-        )
-        @test p̄ ≈ transpose(M) * q̄
-        @test read(m̄) ≈ q̄ * transpose(p)
+        @test back(C, m̄) ≈ transpose(K) * q̄
+        read === nothing || @test read(m̄) ≈ ref
     end
+    # Mismatched sizes are an error, not a read past the end.
+    short = zeros(2)
+    for (C, small) in ((fixed, zeros(2, 2)), (varying, (; x = zeros(2, 2, 4))))
+        @test_throws DimensionMismatch back(C, small)
+        @test_throws DimensionMismatch back(C, nothing; p̄ = short)
+        @test_throws "their cotangent 2" back(C, nothing; p̄ = short)
+    end
+    @test_throws BoundsError back(varying, nothing; t = 5)
+    @test_throws "pressures are 3 and 2" CR.forward!(
+        fixed, CR.Pressure(), zeros(3), short, 1
+    )
 end
 
 @testitem "Adjoint: the local step's dual numbers compare by value" begin
