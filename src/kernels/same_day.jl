@@ -919,10 +919,17 @@ _near_zero(e, x) = !(_size(e) > _newton_tol(typeof(_size(x))) * _size(x))
 # Whether the modifiers' value, with its slope in `y`, follows the slope over
 # the change `Δ` of the input `x`. A curve through zero bends away from its
 # slope by about `(y / x - slope) (Δ / x)²`, and a kink by up to `Δ`.
-@inline function _on_slope(ms, y, Δ, x)
+@inline function _on_slope(ms, y, Δ, x::_IEEEFloat)
     bend = first(y) - last(y) * x
-    little(size) = _bends_little(_smooth(ms), size(bend), size(Δ), size(x))
-    return little(_size) && little(abs ∘ _primal_value)
+    return _bends_little(_smooth(ms), abs(bend), abs(Δ), abs(x))
+end
+# The derivatives an AD number type carries follow the slopes too.
+@inline function _on_slope(ms, y, Δ, x)
+    ratio(z) = max(
+        abs(_primal_value(z) / _primal_value(x)), _size(z) / _size(x)
+    )
+    bend = ratio(first(y) - last(y) * x)
+    return _bends_little(_smooth(ms), bend, ratio(Δ), one(bend))
 end
 function _bends_little(smooth, bend, e, c)
     F = typeof(c)

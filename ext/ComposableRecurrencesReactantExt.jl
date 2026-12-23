@@ -628,7 +628,7 @@ end
 # A traced loop with no fixed number of passes has no reverse pass, so a step
 # that solves for its own output takes a fixed number.
 ComposableRecurrences._solve_passes(::Type{<:TracedRNumber}) = 30, true
-ComposableRecurrences._newton_passes(::Type{<:TracedRNumber}) = 8, true
+ComposableRecurrences._newton_passes(::Type{<:TracedRNumber}) = 12, true
 ComposableRecurrences._in_memory(::AnyTracedRVector) = false
 # Dual numbers hold no traced numbers, so the slope is that of the line from
 # zero to the value. The last change is too small to move the state.
