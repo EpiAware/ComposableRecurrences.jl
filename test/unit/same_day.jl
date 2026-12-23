@@ -165,6 +165,40 @@ end
     @test only(added(1.5; seed...)) ≈ (1.5 * 0.8 + 2) / (1 - 1.5 * 0.2)
 end
 
+@testitem "same_day: any number of strata and any size of pool" setup = [SameDaySolve] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Depletion, Truncate
+    using LinearAlgebra
+    (; passes, weights, g) = SameDaySolve
+    # Few strata are solved by elimination and more by repeated passes.
+    for S in (1, 2, 5, 8, 9), share in (0.1, 0.4), n in (nothing, 20.0, 1.0e5)
+        K = [(1 + (i == j) + 0.1i) / (S + 2) for i in 1:S, j in 1:S]
+        R = [0.8 + 0.1 * mod(i + t, 6) for i in 1:S, t in 1:12]
+        h = [1.0 + 0.5 * mod(i * l, 3) for i in 1:S, l in 1:3]
+        N = n === nothing ? nothing : fill(n, S)
+        ms = n === nothing ? () : (Depletion(n),)
+        r = Recurrence(g; same_day = share, coupling = K, modifiers = ms)
+        W = weights(l -> K * (l == 1 ? share : g[l - 1]), 4)
+        @test r(R; history = h) ≈ passes(R, W, h; N) rtol = 1.0e-7
+    end
+    # A pool drawn in full until it is empty has a kink in its draw.
+    for C in (true, [0.8 0.2; 0.3 0.7]), n in (6.0, 13.0, 40.0)
+        S = C === true ? 1 : 2
+        R, h = fill(1.3, S, 8), ones(S, 3)
+        coupling = C === true ? 1.0I(1) : C
+        r = Recurrence(
+            g; same_day = 0.3, coupling, modifiers = (Depletion(n, Truncate()),)
+        )
+        y = r(R; history = h)
+        z, left = hcat(h, y), fill(n, S)
+        for t in 1:8
+            x = sum(g[l] * z[:, 3 + t - l] for l in 1:3) + 0.3 * y[:, t]
+            @test y[:, t] ≈ min.(1.3 * coupling * x, left)
+            left .-= y[:, t]
+        end
+    end
+end
+
 @testitem "same_day: a run seeded at its growth rate stays at it" begin
     using ComposableRecurrences
     using ComposableRecurrences: exponential_history, growth
@@ -254,11 +288,15 @@ end
 end
 
 @testitem "same_day: what it does not take is an error" begin
-    using ComposableRecurrences
+    using ComposableRecurrences, Distributions
     @test_throws "one for each pair" Recurrence(
         Pairwise(ones(2, 2, 1)); same_day = 0.1
     )
     @test_throws "same_day is a vector" Recurrence([0.5]; same_day = [0.1])
+    d = Pairwise(fill(Poisson(2.0), 2, 2))
+    @test_throws "do not vary over time" Recurrence(
+        Pairwise(TimeVarying(ones(2, 2, 3)) => d); lags = 3
+    )
 end
 
 @testitem "JLArrays: a weight on lag 0 matches the CPU" begin

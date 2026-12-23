@@ -433,8 +433,7 @@ _per_stratum(x::AbstractVector) = PerStratum(x)
 # Strata that mix, and modifiers, make the step's own output an equation over
 # every stratum. This whole-step modifier takes the core `v` of the earlier
 # lags and returns the fixed point `y` of `y = M(v + R C (w y))`, with `M` the
-# modifiers' steps from the state before the step. Each pass adds the cases
-# one more generation later within the step.
+# modifiers' steps from the state before the step.
 struct _SolvedStep{G, W, C, M <: Tuple}
     gain::G
     weight::W
@@ -575,12 +574,9 @@ end
 _newton_tol(::Type{F}) where {F} = max(F(1.0e-10), 8 * eps(F))
 
 # Overwrite `y` with the fixed point of `pass!(g, y, args...)`, which writes
-# the value after `y` into `g`, and return whether it settled. Each new value
-# is drawn along the line through the last two (Anderson's method with one
-# past value), which about halves the passes and is the secant method for one
-# stratum. A new value below zero where the pass gave none is not taken: with
-# `R w` above one the only fixed point is negative, and the passes then grow
-# without end.
+# the value after `y` into `g`, and return whether it settled, by Anderson's
+# method with one past value. A new value below zero where the pass gave none
+# is not taken: with `R w` above one the only fixed point is negative.
 function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
     g = similar(y)
     pass!(g, y, args...)
