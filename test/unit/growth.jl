@@ -813,63 +813,30 @@ end
         growth_gain(Recurrence(g), 0.1)
 end
 
-@testitem "growth: a negative weight gives the fastest root or NaN" begin
+@testitem "growth: a negative weight gives NaN" begin
     using ComposableRecurrences
-    using LinearAlgebra: I, eigvals
+    using LinearAlgebra: I
     CR = ComposableRecurrences
-
-    # The growth of the history is the log of the companion matrix's largest
-    # eigenvalue, and there is none when that is not real and positive.
-    function fastest(k, c)
-        L = length(k)
-        λ = eigvals([c .* k'; Matrix(I, L - 1, L)])
-        top = argmax(abs.(λ))
-        real(λ[top]) > 0 && abs(imag(λ[top])) < 1.0e-8 || return NaN
-        return log(real(λ[top]))
-    end
-    rate(k, c; kw...) = CR.growth(Recurrence(k; kw...), c).rate
     mixing = [0.5 0.5; 0.3 0.7]
-
-    # A weight below zero from rounding leaves the rate, at any gain.
-    rounding = [fill(0.05, 10); -1.0e-17; fill(0.05, 9)]
-    for c in (1.0e-100, 1.5, 1.0e30)
-        ρ = fastest(rounding, c)
-        @test rate(rounding, c) ≈ ρ
-        @test only(rate(rounding, PerStratum([c]))) ≈ ρ
-        @test rate(rounding, c; coupling = mixing) ≈ ρ
-    end
-    # A weight well below zero, with and without a real fastest root.
-    for k in ([0.6, -0.1, 0.5], [0.9, -0.4, 0.2, -0.05]), c in (0.7, 1.2, 3.0)
-        ρ = fastest(k, c)
-        @test isapprox(rate(k, c), ρ; nans = true)
-        @test isapprox(only(rate(k, PerStratum([c]))), ρ; nans = true)
-        @test isnan(rate(k, c; coupling = mixing))
-    end
-    for k in ([0.1, -2.0, 1.5], [0.5, -1.0, 1.5])
-        @test isnan(fastest(k, 1.0)) && isnan(rate(k, 1.0))
-    end
-    # Every kernel form is read at the time of the step.
     k = [0.6, -0.1, 0.5]
-    ρ = fastest(k, 1.2)
-    over_time = hcat(k, [0.1, -2.0, 1.5])
-    at = 4
-    for kernel in (
-            CR.Lags([1, 2, 3], k), TimeVarying(over_time[:, ones(Int, at)]),
-            TimeVarying(CR.Derived(identity, k), CR.Primary()),
-        )
-        @test CR.growth(Recurrence(kernel), 1.2; at).rate ≈ ρ
+    # A weight below zero from rounding leaves the rate, at any gain.
+    small = [0.6, -1.0e-17, 0.5]
+    for c in (1.0e-100, 1.5, 1.0e30), coupling in (1.0I, mixing)
+        rate(k) = CR.growth(Recurrence(k; coupling), c).rate
+        @test rate(small) ≈ rate(max.(small, 0.0))
+        @test isnan(rate(k))
     end
-    r = Recurrence(TimeVarying(over_time))
-    @test CR.growth(r, 1.2; at = 1).rate ≈ ρ
-    @test isnan(CR.growth(r, 1.2; at = 2).rate)
-    K32 = Float32.(mixing) .* reshape(Float32[0.6, -1.0e-9, 0.5], 1, 1, 3)
-    out = @inferred CR.growth(Recurrence(CR.Pairwise(K32)), 1.2f0)
-    @test out.rate isa Float32 && out.rate > 0
-    K32[1, 2, 2] = -0.1f0
-    @test isnan(CR.growth(Recurrence(CR.Pairwise(K32)), 1.2f0).rate)
-    # One stratum's negative weight does not touch the other's rate.
-    W = PerStratum([0.6 -0.1 0.5; 0.1 -2.0 1.5; 0.2 0.5 0.3])
-    ρ = rate(W, 1.2)
-    @test ρ[[1, 3]] ≈ [fastest(W.x[i, :], 1.2) for i in (1, 3)]
-    @test isnan(ρ[2])
+    for kernel in (
+            CR.Lags([1, 2, 3], k), TimeVarying(repeat(k, 1, 4)),
+            TimeVarying([k, k, k, k]),
+            TimeVarying(CR.Derived(identity, k), CR.Primary()),
+            Pairwise(mixing .* reshape(k, 1, 1, 3)),
+            Pairwise(mixing => [0.5, 0.3], 1.0I => k),
+        )
+        @test all(isnan, CR.growth(Recurrence(kernel), 1.2; at = 4).rate)
+    end
+    # A stratum solved as a series of its own gives NaN alone.
+    W = PerStratum([0.6 -0.1 0.5; 0.2 0.5 0.3])
+    @test isnan.(CR.growth(Recurrence(W), 1.2).rate) == [true, false]
+    @test @inferred(CR.growth(Recurrence(Float32.(k)), 1.2f0)).rate isa Float32
 end

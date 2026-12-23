@@ -33,12 +33,8 @@ the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix must all reach each other, directly or through others, and it
 is an error when they do not: solve each group that does alone.
 The modifiers of `r` are not applied.
-An input with no rate gives `NaN`.
-With a negative weight in the kernel the equation can have several roots, of
-which the history grows at the largest.
-For strata that do not mix the rate is that root, and `NaN` when it is not a
-real number.
-For strata that mix it is `NaN` unless the negative weights are rounding.
+An input with no rate gives `NaN`, and so does a kernel with a negative weight
+larger than rounding.
 
 # Arguments
 - `r`: the recurrence.
@@ -678,103 +674,28 @@ Return the root with no derivative, or NaN when the solve did not settle.
 """
 _root(ρ::Number, found) = ifelse(found, _fixed(ρ), _nan_like(ρ))
 _root(ρ, found) = ifelse.(found, _fixed(ρ), _nan_like(zero(eltype(ρ))))
-
-# == Negative weights ==
-
-# Asked first, as a kernel with none has one root. A kernel computed from its
-# arguments may have some whatever their signs.
+# With a negative weight the equation can have several roots, and the one the
+# solve finds need not be the rate a run follows.
 @doc raw"""
-Return whether kernel `k` could have a negative weight, from its values.
+Return whether kernel `k` has a negative weight larger than rounding, at any
+time, or up to time `at` where its weights are computed.
 """
-_may_be_negative(k) = true
-_may_be_negative(k::AbstractArray{<:Number}) = any(x -> _primal_value(x) < 0, k)
-function _may_be_negative(
-        k::Union{PerStratum, Pairwise, TimeVarying, _Piecewise, Lags}
-    )
-    return _may_be_negative(k.x)
+_has_negative(k, at) = false
+function _has_negative(k::AbstractArray{<:Number}, at)
+    size = mapreduce(abs ∘ _primal_value, max, k)
+    return mapreduce(_primal_value, min, k) < -_growth_tol(size) * size
 end
-_may_be_negative(k::Gather) = _may_be_negative(k.p)
-_may_be_negative(k::_Routes) = any(_may_be_negative, k.kernels)
-
-@doc raw"""
-Return the root `ρ`, or NaN where a negative weight could give a larger one.
-A number that is not known when traced is returned as it is.
-"""
-_leading(mixes, lin, gain, at, ρ, L) = ρ
-function _leading(::Val{false}, lin, gain, at, ρ::Real, L)
-    _may_be_negative(lin.kernel) || return ρ
-    k = Vector{typeof(ρ)}(undef, L)
-    for l in 1:L
-        k[l] = only(_one_lag(lin, gain, at, one(ρ), l, L))
-    end
-    return _leads(k, ρ) ? ρ : _nan_like(ρ)
+function _has_negative(k::Union{PerStratum, Pairwise, _Piecewise, Lags}, at)
+    return _has_negative(k.x, at)
 end
-function _leading(::Val{false}, lin, gain, at, ρ::AbstractVector{<:Real}, L)
-    _may_be_negative(lin.kernel) || return ρ
-    v = one.(ρ)
-    k = reduce(hcat, [_one_lag(lin, gain, at, v, l, L) for l in 1:L])
-    r = [
-        _leads(view(k, j, :), x) ? x : _nan_like(x)
-            for (j, x) in enumerate(Array(ρ))
-    ]
-    return _like(ρ, r)
+_has_negative(k::TimeVarying, at) = _has_negative(k.x, at)
+function _has_negative(k::_ComputedKernel, at)
+    return _has_negative(kernel_weights(k, at - 1; stop = at), at)
 end
-function _leading(::Val{true}, lin, gain, at, ρ::Real, L)
-    _may_be_negative(lin.kernel) || return ρ
-    low = high = oftype(ρ, -Inf)
-    v = _growth_zeros(
-        typeof(ρ), _growth_exemplar(lin, gain), _growth_strata(lin, gain)
-    )
-    for j in eachindex(v), l in 1:L
-        view(v, j:j) .= one(ρ)
-        for x in _one_lag(lin, gain, at, v, l, L)
-            t = log(abs(x)) - ρ * l
-            low, high = x < 0 ? (max(low, t), high) : (low, max(high, t))
-        end
-        view(v, j:j) .= zero(ρ)
-    end
-    return low <= high + log(_growth_tol(ρ)) ? ρ : _nan_like(ρ)
-end
-@doc raw"""
-Return what the step gives each stratum from the history `v` at lag `l` alone,
-with no derivative, on the host.
-"""
-function _one_lag(lin, gain, at, v, l, L)
-    T = eltype(v)
-    e = [i == L - l + 1 ? one(T) : zero(T) for i in 1:L]
-    h = v isa Number ? e : v .* transpose(_like(v, e))
-    y = lin(gain; history = h, start = at, stop = at)
-    return _primal_value.(vec(Array(y)))
-end
-
-# With `z = exp(ρ - r)` for a root `r` and `a_l = k_l exp(-ρ l)`, which sum to
-# one, `r` is a root of `Σ a_l z^l = 1`, so `ρ` leads when none but `z = 1` is
-# within the unit circle. Dividing by `1 - z` leaves the polynomial whose
-# coefficients are the sums of `a` from each lag on, and the Schur-Cohn
-# recursion takes one degree off it at a time.
-@doc raw"""
-Return whether no root of ``\sum_l k_l e^{-r l} = 1`` has a larger real part
-than its root `ρ`.
-"""
-function _leads(k, ρ)
-    n = length(k)
-    # Loops, as a comprehension inside the one over strata stops inference.
-    b = Vector{typeof(ρ)}(undef, n)
-    for l in n:-1:1
-        x = sign(k[l]) * exp(log(abs(k[l])) - ρ * l)
-        b[l] = l == n ? x : x + b[l + 1]
-    end
-    next = copy(b)
-    for m in n:-1:2
-        q = b[m] / b[1]
-        abs(q) < 1 || return false
-        for l in 1:(m - 1)
-            next[l] = b[l] - q * b[m - l + 1]
-        end
-        copyto!(b, next)
-    end
-    return true
-end
+_has_negative(k::Gather, at) = _has_negative(k.p, at)
+_has_negative(k::_Ragged, at) = _has_negative(k.values, at)
+_has_negative(k::_Columns, at) = any(x -> _has_negative(x, at), k.columns)
+_has_negative(k::_Routes, at) = mapreduce(g -> _has_negative(g, at), |, k.kernels)
 
 # == Strata that do not mix ==
 
@@ -802,7 +723,7 @@ function _growth_root(::Val{false}, stratified, lin, gain, at)
     (ρ, _), found = _iterate_until(
         _rate_step, _settled, (ρ0, ρ0), _GROWTH_STEPS, lin, gain, at, v, L
     )
-    return _leading(Val(false), lin, gain, at, _root(ρ, found), L)
+    return _root(ρ, found .& !_has_negative(lin.kernel, at))
 end
 @doc raw"""
 Return the next Newton iterate of the rate from `x`, for strata that do not
@@ -1229,7 +1150,7 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     )
     # One Newton step on `F` takes the pair from the square root of the
     # precision to the precision, and the Jacobian is read there.
-    ρ = _leading(Val(true), lin, gain, at, _root(ρ, found), L)
+    ρ = _root(ρ, found & !_has_negative(lin.kernel, at))
     M, s = _primal_matrix(lin, gain, at, ρ, L, S)
     v = _dominant(M)[2]
     Jinv = _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
