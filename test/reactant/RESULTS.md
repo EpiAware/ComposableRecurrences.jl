@@ -13,7 +13,7 @@ Total run time 49.9 min, timeout 600 s a case.
 - `forward`: `Reactant.@compile` of the call against plain Julia.
 - `reverse`: `Enzyme.gradient` inside `@compile` of the loss, against ForwardDiff.
 - AD registry scenarios (`test/ADFixtures`) are at the registry's size and are checked as the AD tests check them: entry by entry, at the scenario's tolerance (`1e-8`, or `1e-4` with single-precision parameters). Scenarios Reactant cannot run are listed in the registry with the reason.
-- Hand-written cases (`cases.jl`) cover what the registry cannot: the harness control, a resumed call, a joined traced history, a check at the call, a user's pure steps, change points and a sparse coupling from traced values, calls across 1000 strata, independent and through a dense coupling with a depletion, and how compile and run time grow with the number of steps (L = 4 lags, S = 3 strata in the others). Their loss is a weighted sum of the output, checked to a relative error below `1e-8`.
+- Hand-written cases (`cases.jl`) cover what the registry cannot: the harness control, a resumed call, a joined traced history, a check at the call, a user's pure steps, the pressure of a series alone, change points and a sparse coupling from traced values, calls across 1000 strata, independent and through a dense coupling with a depletion, and how compile and run time grow with the number of steps (L = 4 lags, S = 3 strata in the others). Their loss is a weighted sum of the output, checked to a relative error below `1e-8`.
 - `works` cells give compile time (s) / median run time (µs); `wrong` means the check failed.
 - Each suite runs in one process, so the first row's forward compile time includes Reactant's fixed first-compile cost; the control row of the hand-written cases measures it.
 - No GPU cell was run.
@@ -50,6 +50,10 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence gain and add as parameters over a transpose | works (5.6 s / 16.9 µs) | works (1.5 s / 10.9 µs) |
 | Recurrence grouped totals with imports and a spill (Allocate) | works (11.9 s / 60.4 µs) | works (3.3 s / 287.4 µs) |
 | Recurrence grouped totals with empty groups (Allocate) | works (1.2 s / 11.0 µs) | works (2.0 s / 13.8 µs) |
+| Recurrence with a weight on lag 0 | works (1.1 s / 4.6 µs) | works (1.2 s / 6.2 µs) |
+| Recurrence with a weight on lag 0 and constant imports | works (32.5 s / 7.1 µs) | works (2.4 s / 9.2 µs) |
+| Recurrence with a weight on lag 0 for each stratum and constant imports | works (6.2 s / 7.7 µs) | works (1.3 s / 26.8 µs) |
+| Recurrence with a weight on lag 0 by stratum and time | works (5.9 s / 24.5 µs) | works (1.8 s / 47.9 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
 | Recurrence Redistribute of a time-varying movement | works (5.7 s / 47.2 µs) | works (2.6 s / 164.8 µs) |
 | Recurrence Redistribute with a leak | works (3.5 s / 48.4 µs) | works (2.7 s / 100.1 µs) |
@@ -152,6 +156,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Growth rate from a kernel built an entry at a time | works (76.7 s / 19.4 µs) | works (6.3 s / 12.4 µs) |
 | Growth rate from a reproduction number | works (6.9 s / 10.2 µs) | works (2.0 s / 10.0 µs) |
 | Growth rate of one stratum | works (52.7 s / 8.5 µs) | works (4.1 s / 12.3 µs) |
+| Growth rate of strata with a kernel each and one gain | works (52.5 s / 16.0 µs) | works (4.8 s / 55.1 µs) |
+| Growth rate of strata with a factor each | works (52.6 s / 22.7 µs) | works (6.1 s / 56.9 µs) |
 | Growth rate and profile of strata that mix | works (41.1 s / 211.2 µs) | works (7.5 s / 218.6 µs) |
 | Growth rate at a very small reproduction number | works (58.7 s / 107.1 µs) | works (4.9 s / 90.6 µs) |
 | Growth rate of strata that mix at a very small reproduction number | works (60.7 s / 159.7 µs) | works (13.1 s / 182.0 µs) |
@@ -190,6 +196,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence, 3 strata, dense K, traced history joined | works (6.2 s / 8.7 µs) | works (6.1 s / 14.0 µs) | works (1.5 s / 58.1 µs) | works (1.9 s / 1479.4 µs) |
 | Recurrence, resume from returned state | works (5.5 s / 11.1 µs) | works (5.8 s / 17.0 µs) | works (1.6 s / 10.9 µs) | works (1.5 s / 38.3 µs) |
 | Recurrence, custom pointwise modifier checked at the call | works (3.5 s / 10.6 µs) | works (3.4 s / 11.4 µs) | works (1.3 s / 8.8 µs) | works (1.4 s / 39.1 µs) |
+| pressure of a single series, fixed kernel | works (19.8 s / 4.8 µs) | works (19.5 s / 7.0 µs) | works (4.4 s / 6.4 µs) | works (3.4 s / 39.4 µs) |
 | Convolution, fixed kernel | works (5.5 s / 6.8 µs) | works (5.8 s / 29.9 µs) | works (1.2 s / 6.9 µs) | works (1.3 s / 42.9 µs) |
 | Convolution, kernel computed from a Derived | works (3.5 s / 58.4 µs) | works (11.4 s / 152.4 µs) | works (2.1 s / 102.7 µs) | works (17.5 s / 326.0 µs) |
 | Recurrence, per-stratum change points held as host constants | works (2.8 s / 7.3 µs) | works (2.7 s / 17.3 µs) | works (1.6 s / 21.2 µs) | works (1.5 s / 1111.7 µs) |
@@ -445,6 +452,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate from a kernel built an entry at a time | reverse | cpu | 12 | works | 5.1e-16 | 6.3 | 12.4 | 2.8 |  |  |
 | registry | Growth rate of one stratum | forward | cpu | 12 | works | 1.2e-15 | 52.7 | 8.5 | 0.5 |  |  |
 | registry | Growth rate of one stratum | reverse | cpu | 12 | works | 7.9e-16 | 4.1 | 12.3 | 3.1 |  |  |
+| registry | Growth rate of strata with a factor each | forward | cpu | 12 | works | 1.6e-16 | 52.6 | 22.7 | 1.3 |  |  |
+| registry | Growth rate of strata with a factor each | reverse | cpu | 12 | works | 2.3e-15 | 6.1 | 56.9 | 10.5 |  |  |
+| registry | Growth rate of strata with a kernel each and one gain | forward | cpu | 12 | works | 1.9e-16 | 52.5 | 16.0 | 3.0 |  |  |
+| registry | Growth rate of strata with a kernel each and one gain | reverse | cpu | 12 | works | 6.2e-16 | 4.8 | 55.1 | 9.7 |  |  |
 | registry | Growth rate and profile of strata that mix | forward | cpu | 12 | works | 1.9e-16 | 41.1 | 211.2 | 12.5 |  |  |
 | registry | Growth rate and profile of strata that mix | reverse | cpu | 12 | works | 2.3e-15 | 7.5 | 218.6 | 66.3 |  |  |
 | registry | Window sums over gapped and overlapping windows | forward | cpu | 12 | works | 2.0e-16 | 1.3 | 14.6 | 1.4 |  |  |
@@ -571,11 +582,23 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Growth rate of strata that mix with a kernel each at a very small reproduction number | reverse | cpu | 12 | works | 7.4e-16 | 183.3 | 894.1 | 402.3 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | forward | cpu | 12 | works | 0.0e+00 | 103.8 | 490.3 | 275.5 |  |  |
 | registry | Growth rate of strata that mix with a kernel over time at a very small reproduction number | reverse | cpu | 12 | works | 6.4e-16 | 119.1 | 721.9 | 2494.5 |  |  |
+| registry | Recurrence with a weight on lag 0 and constant imports | forward | cpu | 12 | works | 1.2e-16 | 32.5 | 7.1 | 0.3 |  |  |
+| registry | Recurrence with a weight on lag 0 and constant imports | reverse | cpu | 12 | works | 5.4e-16 | 2.4 | 9.2 | 5.6 |  |  |
+| registry | Recurrence with a weight on lag 0 for each stratum and constant imports | forward | cpu | 12 | works | 0.0e+00 | 6.2 | 7.7 | 1.4 |  |  |
+| registry | Recurrence with a weight on lag 0 for each stratum and constant imports | reverse | cpu | 12 | works | 3.8e-16 | 1.3 | 26.8 | 28.4 |  |  |
+| registry | Recurrence with a weight on lag 0 | forward | cpu | 12 | works | 2.6e-16 | 1.1 | 4.6 | 0.6 |  |  |
+| registry | Recurrence with a weight on lag 0 | reverse | cpu | 12 | works | 4.3e-15 | 1.2 | 6.2 | 7.9 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | forward | cpu | 12 | works | 3.8e-16 | 5.9 | 24.5 | 1.7 |  |  |
+| registry | Recurrence with a weight on lag 0 by stratum and time | reverse | cpu | 12 | works | 5.7e-16 | 1.8 | 47.9 | 48.4 |  |  |
+| cases | pressure_single | forward | cpu | 20 | works | 1.6e-16 | 19.8 | 4.8 | 0.5 |  |  |
+| cases | pressure_single | reverse | cpu | 20 | works | 2.7e-16 | 4.4 | 6.4 | 6.5 |  |  |
+| cases | pressure_single | forward | cpu | 400 | works | 1.5e-16 | 19.5 | 7.0 | 4.0 |  |  |
+| cases | pressure_single | reverse | cpu | 400 | works | 8.3e-16 | 3.4 | 39.4 | 1437.6 |  |  |
 
 ## The Reactant extension
 
 `ext/ComposableRecurrencesReactantExt.jl` loads with Reactant.
-Each method below was found by tracing the cases in this folder one failure at a time, first as a shim here and now in the extension.
+Each method below is needed to trace the cases in this folder.
 
 1. `param_eltype` for traced arrays.
    A traced array's eltype is `TracedRNumber{T}`, which is not a `Real`, so the generic array method runs `mapreduce(param_eltype, promote_type, x; init = Bool)`.
@@ -631,5 +654,5 @@ The soft minimum of `Truncate(κ)` (`_soft_min`) keeps its early returns in the 
 
 Things to keep in mind when reading the tables.
 The control row's compile time is Reactant's fixed first-compile cost; the rest of a cell's compile time does not grow with `T`.
-Custom adjoints through the `pullback!` seam are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
+The `pullback!` methods are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
 A `Recent` read without a coupling, with a window longer than the kernel, runs about ten times slower than plain Julia per step on CPU.

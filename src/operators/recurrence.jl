@@ -53,7 +53,8 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
     for [batches](@ref explanation-batches); zeros stand for any that are
-    missing ([History and state](@ref explanation-history-state)).
+    missing, and a call with no history needs an `add` input or a modifier
+    ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.
@@ -94,6 +95,13 @@ include_history)`, it covers the absolute times `start:stop` and returns
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
+- `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
+  [parameter](@ref ComposableRecurrences.param); `nothing` for none.
+  `kernel` still starts at lag 1 and nothing is rescaled, so the two
+  together hold all of a delay's masses.
+  ``v^{(0)}_t`` is then
+  ``(\gamma_t \odot K_t\, p_t + a_t) / (1 - K_{t,ii}\, \gamma_t k_{i,0}(t))``
+  ([The same step](@ref explanation-same-step)).
 
 # Examples
 ```jldoctest
@@ -150,16 +158,19 @@ end
 # compiler inlining it by itself, and a reverse AD backend's static activity
 # analysis then rejects the constant kernel in the returned operator.
 @inline function Recurrence(
-        kernel; coupling = I, modifiers = (), lags = nothing, width = 1
+        kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
+        same_day = nothing
     )
     lags === nothing || return Recurrence(
-        _delay_kernel(kernel, lags, 1, width); coupling, modifiers
+        _delay_kernel(kernel, lags, 1, width); coupling, modifiers, same_day
     )
     _check_no_step(width)
     _check_no_delays(kernel)
     k, C = _fold(_given(kernel), _as_coupling(coupling))
     ms = _as_modifiers(modifiers)
-    return Recurrence(k, C, Tuple(ms), _modifier_names(ms))
+    return Recurrence(
+        _with_same_day(k, same_day), C, Tuple(ms), _modifier_names(ms)
+    )
 end
 
 # Without a kernel each stratum carries its previous value forward.
@@ -1021,10 +1032,22 @@ Base.@constprop :aggressive @inline function _invoke(
         ), S
     )
     include_history && _check_joinable(state)
-    args = _run_args(r, gain, history, state, add, start)
+    args, stop = _call_args(r, gain, history, state, add, start, stop)
     rec = _record(record)
-    return _routed(rec, r, route, args, stop, include_history, own)
+    base = _earlier_lags(r)
+    out = _routed(
+        rec, base, _reroute(route, base), args, stop, include_history, own
+    )
+    return _with_day_pressure(
+        _wants(Pressure, rec), r, out, args, include_history
+    )
 end
+# A recurrence with no weight on lag 0 runs as it is.
+_earlier_lags(r) = r
+@inline function _call_args(r, gain, history, state, add, start, stop)
+    return _run_args(r, gain, history, state, add, start), stop
+end
+_with_day_pressure(wanted, r, out, args, joined) = out
 # The run to the last time of `at`, kept at the times in `at`. A recurrence
 # reads its earlier outputs, so every time up to the last is computed.
 function _at_run(r, route, gain, at; stop, record, include_history, kwargs...)
@@ -1232,6 +1255,22 @@ _check_strata(name, x::_ParamInput, S) = _check_param_strata(name, x, S)
 _check_input_times(name, x, stop) = nothing
 _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
 
+# With no history and no add input a run stays at zero, unless a modifier or a
+# coupling of the user's own adds to it. `name` is what the call names its
+# history.
+_check_started(r::Recurrence, name, history, add) = nothing
+function _check_started(
+        ::Recurrence{
+            <:Any, <:Union{UniformScaling, AbstractMatrix}, Tuple{},
+        }, name, ::Nothing, ::Nothing
+    )
+    throw(
+        ArgumentError(
+            "without $name or add every output is zero: pass $name, the " *
+                "values to start from, or add, an input added at each step"
+        )
+    )
+end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
@@ -1239,6 +1278,7 @@ _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
     _require_one_based(add)
+    state === nothing && _check_started(r, :history, history, add)
     h, s0, τ0 = _resume(history, state, start, gain, add, r.modifiers)
     _check_primary_seed(r.kernel, history, start)
     return gain, add, h, s0, τ0

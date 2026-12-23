@@ -96,9 +96,26 @@ draw(
 
 onset_to_death = Convolution((wA, wD); lags = 8)
 deaths_direct = onset_to_death(onsets; gain = h * f)
-deaths_direct ≈ deaths
 
-# The one delay returns the deaths of the two delays in sequence.
+weights = [
+    "Onset to admission" => wA, "Admission to death" => wD,
+    "Onset to death" => onset_to_death.kernel,
+]
+delays = reduce(
+    vcat, [
+        DataFrame(lag = eachindex(w) .- 1, weight = w, delay = name)
+            for (name, w) in weights
+    ]
+)
+draw(
+    data(delays) *
+        mapping(:lag, :weight, col = :delay => sorter(first.(weights))) *
+        visual(BarPlot);
+    axis = (xlabel = "Delay (days)", ylabel = "Probability")
+)
+
+# The mean delay from onset to death is 3.1 days, the sum of 1.1 days to admission and 2.0 days from admission to death.
+# The one delay gives the same deaths as the two in sequence.
 
 # ## Performance
 #

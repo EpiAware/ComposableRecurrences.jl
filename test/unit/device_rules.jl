@@ -1453,6 +1453,8 @@ end
         subtypes(CR.AbstractParameter),
         [CR.NoAdjoint, CR._Reversed]
     )
+    # Other tests in this process may define operators of their own.
+    filter!(T -> parentmodule(T) === CR, held)
     unknown = which(Adapt.adapt_structure, Tuple{Any, Any})
     host = filter(held) do T
         which(Adapt.adapt_structure, Tuple{Any, T}) === unknown

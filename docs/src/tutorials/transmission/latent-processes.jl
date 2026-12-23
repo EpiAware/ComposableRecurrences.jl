@@ -86,27 +86,14 @@ plot_series("Random walk" => rw, "AR(2)" => ar, "MA(2)" => ma; ylabel = "Value")
 # where ``\phi_t`` is the AR coefficient on day ``t`` and ``\epsilon_t`` the innovations above.
 # Here ``\phi_t`` falls linearly from 0.95 on day 1 to 0.5 on day 100.
 # The coefficient is a [`TimeVarying`](@ref) kernel with one column per day.
-# With one lag it can also be the gain on a kernel of one weight of 1.
-#
-# ::: details Why the gain form matches
-#
-# The gain multiplies the lag sum before the `add` input is added.
-# With a kernel of one weight of 1 the lag sum is ``z_{t-1}``, so a gain of ``\phi_t`` gives ``\phi_t z_{t-1} + \epsilon_t``.
-#
-# :::
 
 φ = range(0.95, 0.5; length = T)
 φ_by_day = TimeVarying(reshape(collect(φ), 1, :))
-by_kernel = autoregression(φ_by_day, ϵ; history = [0.0])
-by_gain = Recurrence([1.0])(φ; history = [0.0], add = ϵ)
-by_kernel ≈ by_gain
-
-# The two forms agree to rounding error.
-# The figure compares the process with one whose coefficient stays at 0.95.
+falling = autoregression(φ_by_day, ϵ; history = [0.0])
 
 plot_series(
     "Fixed at 0.95" => autoregression([0.95], ϵ),
-    "Falling from 0.95 to 0.5" => by_kernel; ylabel = "Value"
+    "Falling from 0.95 to 0.5" => falling; ylabel = "Value"
 )
 
 # ## An AR(1) process as the log reproduction number

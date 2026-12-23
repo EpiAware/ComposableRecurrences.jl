@@ -101,7 +101,7 @@ end
     @test y[:, 2] ./ y[:, 1] ≈ exp.(out.rate)
 end
 
-@testitem "growth: one stratum is solved as a series" begin
+@testitem "growth: strata that do not mix are each solved as a series" begin
     using ComposableRecurrences, ForwardDiff
     CR = ComposableRecurrences
     g = [0.2, 0.3, 0.3, 0.1, 0.05, 0.05]
@@ -119,13 +119,131 @@ end
         [series.rate]
     # A gain with no rate is NaN.
     @test isnan(only(CR.growth(one, PerStratum([0.0])).rate))
-    # Two strata take the solve over strata.
-    two = Recurrence(PerStratum(vcat(row, row)))
-    @test CR.growth(two, PerStratum([1.5, 1.5])).rate ≈ fill(series.rate, 2)
+    # Several strata, with a kernel each or one between them.
+    R = [1.5, 0.7, 0.0]
+    rates = [CR.growth(Recurrence(g), x).rate for x in R]
+    for r in (Recurrence(PerStratum(repeat(row, 3))), Recurrence(g))
+        out = @inferred CR.growth(r, PerStratum(R))
+        @test isequal(out.rate, rates)
+        @test out.profile === true
+    end
+    scaled = CR.growth(Recurrence(g; coupling = 0.5 * CR.I), PerStratum(R))
+    @test scaled.rate[1] == CR.growth(Recurrence(g), 0.75).rate
+    @test_throws DimensionMismatch CR.growth(
+        Recurrence(PerStratum(repeat(row, 2))), PerStratum(R)
+    )
     # The derivative is the series'.
     d(x) = only(CR.growth(one, PerStratum([x])).rate)
     @test ForwardDiff.derivative(d, 1.5) ≈
         ForwardDiff.derivative(x -> CR.growth(Recurrence(g), x).rate, 1.5)
+end
+
+# A scaled coupling scales the gain, whichever way the kernel is written.
+@testitem "growth: every kernel form reads a scaled coupling" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Gather, Lags
+    using LinearAlgebra: Diagonal, I
+    CR = ComposableRecurrences
+    g, R, T = [0.1, 0.3, 0.3, 0.2, 0.1], 1.5, 8
+    @testset "$S strata, coupling $c" for S in (1, 3), c in (1, 2, 0.5)
+        rate = CR.growth(Recurrence(g), c * R).rate
+        rows = repeat(reshape(g, 1, :), S)
+        kernels = (
+            g, PerStratum(rows), Gather(PerStratum(rows), collect(1:S)),
+            TimeVarying(repeat(g, 1, T)),
+            TimeVarying(PerStratum(repeat(rows, 1, 1, T))),
+            Lags(1:5, g), Lags(1:5, PerStratum(rows)),
+        )
+        # One stratum can take the coupling as a matrix too.
+        couplings = (c * I, Diagonal(fill(c, S)), fill(c, 1, 1))
+        S == 1 || (couplings = couplings[1:2])
+        @testset "$(nameof(typeof(k))) $i, $(nameof(typeof(C)))" for
+            (i, k) in pairs(kernels), C in couplings
+
+            r = Recurrence(k; coupling = C)
+            rates = CR.growth(r, PerStratum(fill(R, S))).rate
+            @test all(isapprox.(rates, rate; rtol = 1.0e-10))
+            # The recurrence started at that rate keeps to it.
+            h = CR.exponential_history(ones(S), rate, 5)
+            y = r(fill(R, S, 2); history = h)
+            @test y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), S)
+        end
+    end
+end
+
+@testitem "growth: a Diagonal coupling gives each stratum its rate" begin
+    using ComposableRecurrences, ForwardDiff
+    using LinearAlgebra: Diagonal
+    CR = ComposableRecurrences
+    g, d, R = [0.1, 0.3, 0.3, 0.2, 0.1], [2.0, 1.0, 0.5], [1.5, 0.9, 1.2]
+    rates(x) = [CR.growth(Recurrence(g), y).rate for y in x]
+    rows = repeat(reshape(g, 1, :), 3)
+    for k in (g, PerStratum(rows), TimeVarying(repeat(g, 1, 8)))
+        r = Recurrence(k; coupling = Diagonal(d))
+        out = @inferred CR.growth(r, PerStratum(R))
+        @test out.rate ≈ rates(d .* R)
+        @test out.profile === true
+        # The coupling alone gives the number of strata.
+        @test CR.growth(r, 1.5).rate ≈ rates(1.5 .* d)
+        @test CR.growth_gain(r, out.rate) ≈ R
+    end
+    rate(x) = CR.growth(Recurrence(g), x).rate
+    # A matrix of weights over time is one series.
+    @test CR.growth(Recurrence(TimeVarying(repeat(g, 1, 8))), 1.5).rate ≈
+        rate(1.5)
+    by_factor(x) = CR.growth(Recurrence(g; coupling = Diagonal(x)), 1.5).rate
+    @test ForwardDiff.jacobian(by_factor, d) ≈
+        Diagonal(1.5 .* ForwardDiff.derivative.(rate, 1.5 .* d))
+    @test_throws DimensionMismatch CR.growth(
+        Recurrence(g; coupling = Diagonal(d)), PerStratum([1.5, 1.5])
+    )
+end
+
+@testitem "growth: strata that do not all reach each other are an error" begin
+    using ComposableRecurrences, SparseArrays
+    using ComposableRecurrences: Pairwise
+    CR = ComposableRecurrences
+    g = [0.5, 0.5]
+    block = [0.8 0.2 0.0; 0.2 0.8 0.0; 0.0 0.0 1.0]
+    triangle = [0.8 0.0 0.0; 0.1 0.8 0.0; 0.1 0.2 1.0]
+    ring = [0.0 0.0 1.0; 1.0 0.0 0.0; 0.0 1.0 0.0]
+    R = PerStratum([1.5, 1.2, 1.1])
+    kernel(K) = Pairwise(cat(0.5 .* K, 0.5 .* K; dims = 3))
+    for K in (block, triangle, permutedims(triangle))
+        for r in (
+                Recurrence(g; coupling = K),
+                Recurrence(g; coupling = sparse(K)),
+                Recurrence(g; coupling = TimeVarying(cat(ring, K; dims = 3))),
+                Recurrence(kernel(K)),
+            )
+            @test_throws "does not reach stratum" CR.growth(r, R; at = 2)
+        end
+    end
+    # A coupling that is an identity matrix is one of them, whatever rounding
+    # does to equal gains.
+    for K in ([1.0 0.0; 0.0 1.0], sparse([1.0 0.0; 0.0 1.0])), R in 0.2:0.1:5,
+            other in (R, 1.3R)
+
+        @test_throws "does not reach stratum" CR.growth(
+            Recurrence(fill(1 / 3, 3); coupling = K), PerStratum([R, other])
+        )
+    end
+    mixed = [0.8 0.2; 0.2 0.8]
+    @test_throws "takes a number" CR.growth_gain(
+        Recurrence(g; coupling = mixed), [0.1, 0.2]
+    )
+    # A gain that needs the sums scaled, with a sparse coupling.
+    huge = PerStratum([1.0e150, 1.0e150])
+    @test CR.growth(Recurrence(g; coupling = sparse(mixed)), huge).rate ≈
+        CR.growth(Recurrence(g; coupling = mixed), huge).rate
+    # Strata may reach each other through others alone.
+    @test isfinite(CR.growth(Recurrence(g; coupling = ring), R).rate)
+    # A stratum with no transmission of its own is still reached.
+    @test isfinite(
+        CR.growth(
+            Recurrence(g; coupling = block .+ 0.1), PerStratum([1.5, 0.0, 1.1])
+        ).rate
+    )
 end
 
 @testitem "growth: strata that mix have one rate and a profile" begin

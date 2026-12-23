@@ -78,14 +78,15 @@ function ComposableRecurrences.delay_lags(
     width isa Real && 0 < width < Inf || throw(
         ArgumentError("width is a positive number, got $(_describe(width))")
     )
-    max_delay === nothing || max_delay isa Real && max_delay >= 0 || throw(
+    max_delay === nothing ||
+        max_delay isa Real && 0 <= max_delay < Inf || throw(
         ArgumentError(
-            "max_delay is a non-negative number or nothing, got " *
-                _describe(max_delay)
+            "max_delay is a finite number of at least zero, got " *
+                "$(_describe(max_delay)); leave it out for the delay's own " *
+                "length"
         )
     )
-    cap = max_delay === nothing ? Inf : max_delay
-    return _count_lags(d, cap, cutoff, width)
+    return _count_lags(d, max_delay, cutoff, width)
 end
 
 function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
@@ -99,24 +100,25 @@ function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
                 "no number of lags; check its parameters"
         )
     )
-    total > 0 || return 1
     reached(l) = F(l * width) >= (1 - cutoff) * total
-    upper = Float64(_peak_value(maximum(p)))
-    n = isfinite(upper) ? ceil(Int, _near_whole(upper / width)) :
-        _quantile_lag(reached, p)
-    # Compared as floats: an unset or a large cap is no integer.
-    cap = floor(_near_whole(Float64(max_delay / width)))
-    cap >= n && return n + 1
-    reached(cap) || throw(
+    if max_delay === nothing
+        total > 0 || return 1
+        upper = Float64(_peak_value(maximum(p)))
+        isfinite(upper) && return ceil(Int, _near_whole(upper / width)) + 1
+        return _quantile_lag(reached, p) + 1
+    end
+    # The delay's parameters do not change a length that is given.
+    n = ceil(Int, _near_whole(Float64(max_delay / width)))
+    reached(n) || throw(
         ArgumentError(
             "max_delay = $(max_delay) leaves out " *
-                "$(round(1 - F(cap * width) / total; sigdigits = 3)) of " *
+                "$(round(1 - F(n * width) / total; sigdigits = 3)) of " *
                 "$(_describe(p)), more than cutoff = $(cutoff); it needs " *
                 "max_delay >= $(_quantile_lag(reached, p) * width), or a " *
                 "delay truncated there"
         )
     )
-    return Int(cap) + 1
+    return n + 1
 end
 # A number of lags within rounding of a whole one, such as 0.3 / 0.1.
 _near_whole(x) = isapprox(x, round(x)) ? round(x) : x

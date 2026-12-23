@@ -116,23 +116,25 @@ Return the number of lags, from lag 0, that a delay `d` runs for: the `lags`
 of a [`Recurrence`](@ref), a [`Convolution`](@ref) or
 [`ComposableRecurrences.delay_masses`](@ref).
 
-A delay with a finite upper bound ``u``, such as a truncated one, runs to it,
-and any other delay to its ``1 - c`` quantile,
+A delay runs to `max_delay` when it is given, rounded up to a whole lag.
+Without it, a delay with a finite upper bound ``u``, such as a truncated one,
+runs to that, and any other delay to its ``1 - c`` quantile,
 
 ```math
 L = 1 + \begin{cases}
+\lceil m / \Delta \rceil & \text{with a longest delay } m, \\
 \lceil u / \Delta \rceil & \text{with a finite bound,} \\
 \min \{ n : F(n \Delta) \ge (1 - c)\, F(\infty) \} & \text{otherwise},
 \end{cases}
 ```
 
-with ``F`` the distribution function of the delay, ``c`` = `cutoff` and
-``\Delta`` = `width`.
+with ``F`` the distribution function of the delay, ``m`` = `max_delay`,
+``c`` = `cutoff` and ``\Delta`` = `width`.
 A delay that may never happen has ``F(\infty) < 1``, so its quantile is that
 of the delay when it happens.
-`max_delay` caps the length at the whole lags it holds.
-A cap that leaves out more than `cutoff` of the delay is an error, and one
-longer than the delay changes nothing.
+A `max_delay` that leaves out more than `cutoff` of the delay is an error.
+With `max_delay` the length does not depend on the delay's parameters, so give
+it where the parameters are estimated and a compiled gradient is reused.
 
 The masses on those lags sum to the mass of the delay less at most `cutoff` of
 it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
@@ -148,8 +150,8 @@ Where the parameters carry the numbers of an AD backend, an
   which runs for the sum of its delays' longest lags.
 
 # Keyword Arguments
-- `max_delay`: the longest delay to keep, in the delay's own unit; none by
-  default.
+- `max_delay`: the longest delay to keep, finite and in the delay's own unit;
+  by default the delay's own length.
 - `cutoff`: the share of the delay that may be left out, in ``(0, 1)``.
 - `width`: the width of a lag in the delay's own unit.
 
@@ -158,12 +160,12 @@ Where the parameters carry the numbers of an AD backend, an
 using ComposableRecurrences, Distributions
 using ComposableRecurrences: delay_lags
 d = Gamma(2.0, 2.5)
-delay_lags(d), delay_lags(d; cutoff = 0.05), delay_lags(d; width = 7),
-delay_lags(truncated(d; upper = 14))
+delay_lags(d), delay_lags(d; max_delay = 30), delay_lags(d; cutoff = 0.05),
+delay_lags(d; width = 7), delay_lags(truncated(d; upper = 14))
 
 # output
 
-(25, 13, 5, 15)
+(25, 31, 13, 5, 15)
 ```
 """
 function delay_lags end

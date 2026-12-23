@@ -307,14 +307,14 @@ _coef_array(x::Union{PerStratum, TimeVarying}) = _coef_array(x.x)
 _coef_array(x::_Piecewise) = _coef_array(x.x)
 _coef_array(x::Survival) = _coef_array(x.hazard)
 _coef_array(x::LagMap) = _coef_array(x.x)
-_coef_array(x::Derived) = _first_array(map(_coef_array, x.args))
+_coef_array(x::Derived) = _first_known(map(_coef_array, x.args))
 @doc raw"""
 Return the first entry of tuple `a` that is not `nothing`, or `nothing` when
 there is none.
 """
-_first_array(::Tuple{}) = nothing
-_first_array(a::Tuple{Nothing, Vararg}) = _first_array(Base.tail(a))
-_first_array(a::Tuple) = first(a)
+_first_known(::Tuple{}) = nothing
+_first_known(a::Tuple{Nothing, Vararg}) = _first_known(Base.tail(a))
+_first_known(a::Tuple) = first(a)
 
 # == Change points, made dense for a call ==
 

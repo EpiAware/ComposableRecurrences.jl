@@ -14,7 +14,7 @@
 # ## Packages used
 
 using ComposableRecurrences
-using ComposableRecurrences: Depletion, Pressure, Trace
+using ComposableRecurrences: Depletion, Pressure
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
@@ -63,17 +63,16 @@ T = 75
 R = [1.8 - clamp((t - 50) / 6, 0, 1) for t in 1:T]
 seed = fill(10.0, 6)
 
-## The infections of `renewal` over their pressure on each day, with the
-## pressure.
+## The infections of `renewal` over their pressure on each day.
 function reproduction_number(renewal, R, history)
     run = renewal(R; history, record = Pressure())
-    return run.y ./ run.pressure, run.pressure
+    return run.y ./ run.pressure
 end
 
-R_hat, q = reproduction_number(Recurrence(gi), R, seed)
-maximum(abs, R_hat .- R)
+R_hat = reproduction_number(Recurrence(gi), R, seed)
+plot_reproduction_numbers(long("Instantaneous" => R_hat))
 
-# The ratio equals ``R_t`` to rounding error on every day.
+# The ratio is the ``R_t`` given as the gain: 1.8 to day 50, then a fall to 0.8.
 #
 # ::: details Zero pressure, strata and unrecorded pressure
 #
@@ -102,25 +101,12 @@ maximum(abs, R_hat .- R)
 
 N = 60_000.0
 depleted = Recurrence(gi; modifiers = (Depletion(N),))
-R_eff, q_depleted = reproduction_number(depleted, R, seed)
+R_eff = reproduction_number(depleted, R, seed)
 
 plot_reproduction_numbers(long("Gain" => R, "Effective" => R_eff))
 
 # The effective reproduction number is below 1 from day 38, two days after infections peak and 12 days before the gain starts to fall.
 # On day 75 it is 0.23 against a gain of 0.8, with 28% of the population still susceptible.
-#
-# The right-hand side of the equation is checked against the pool that the modifier records.
-# With `Trace()` in `record` a call also returns the [`Trace`](@ref ComposableRecurrences.Trace) of each modifier, whose first row for a `Depletion` is the pool after each day.
-
-## The pool before each day, from the trace of a `Depletion` of `N`.
-pool_before(trace, N) = [N; trace[1, 1:(end - 1)]]
-
-traced = depleted(R; history = seed, record = Trace())
-S_before = pool_before(only(traced.trace), N)
-λ = R .* q_depleted ./ N
-R_eff ≈ R .* S_before ./ N .* -expm1.(-λ) ./ λ
-
-# The check holds to rounding error.
 #
 # ::: details Imports and the ratio
 #

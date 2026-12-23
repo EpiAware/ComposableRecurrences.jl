@@ -254,3 +254,80 @@ end
     @test_throws ArgumentError ext._unshared(x, x, ext._Distinct())
     @test_throws ArgumentError ext._unshared(x, dx, x, ext._Distinct())
 end
+
+# A weight on lag 0 changes the gain and the add, so each of them, the weight
+# and the kernel is a constant beside the others in turn.
+@testsnippet SameDayConstants begin
+    using ComposableRecurrences
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+
+    function check_same_day(mode)
+        g, G, R, h = [0.4, 0.3], [0.4 0.3; 0.3 0.3], fill(1.2, 6), [2.0, 3.0]
+        a = collect(range(0.0, 1.0; length = 6))
+        A, H, W = [a'; 2a'], [h'; h'], fill(0.2, 6)
+        kernel(θ) = θ[1:2]
+        gain(θ) = θ[3:8]
+        gains(θ) = reshape(θ[3:14], 2, 6)
+        weight(θ) = θ[15]
+        weights(θ) = PerStratum(θ[15:16])
+        # Each call is written out, as an operator holding constants beside
+        # parameters is only given to one that is inlined.
+        cases = [
+            "add" => θ -> sum(
+                sin, Recurrence(kernel(θ); same_day = weight(θ))(
+                    gain(θ); history = h, add = a
+                )
+            ),
+            "add and weight" => θ -> sum(
+                sin, Recurrence(kernel(θ); same_day = 0.2)(
+                    gain(θ); history = h, add = a
+                )
+            ),
+            "add and weight over time" => θ -> sum(
+                sin, Recurrence(kernel(θ); same_day = TimeVarying(W))(
+                    gain(θ); history = h, add = a
+                )
+            ),
+            "add and gain" => θ -> sum(
+                sin, Recurrence(kernel(θ); same_day = weight(θ))(
+                    R; history = h, add = a
+                )
+            ),
+            "gain" => θ -> sum(
+                sin, Recurrence(kernel(θ); same_day = weight(θ))(
+                    R; history = h
+                )
+            ),
+            "add and kernel" => θ -> sum(
+                sin, Recurrence(g; same_day = weight(θ))(
+                    gain(θ); history = h, add = a
+                )
+            ),
+            "add and kernel of each stratum" => θ -> sum(
+                sin, Recurrence(PerStratum(G); same_day = weights(θ))(
+                    PerStratum(θ[3:4]); history = H, add = A
+                )
+            ),
+            "add over strata" => θ -> sum(
+                sin, Recurrence(kernel(θ); same_day = weights(θ))(
+                    gains(θ); history = H, add = A
+                )
+            ),
+        ]
+        θ = [0.4, 0.3, fill(1.1, 12)..., 0.2, 0.1]
+        @testset "$name" for (name, f) in cases
+            ∇ = only(Enzyme.gradient(mode, Const(f), θ))
+            @test collect(∇) ≈ ForwardDiff.gradient(f, θ)
+        end
+        return nothing
+    end
+end
+
+@testitem "Enzyme reverse in its default mode: a weight on lag 0 beside constants" tags = [:ad, :enzyme, :enzyme_reverse] setup = [SameDayConstants] begin
+    check_same_day(Enzyme.Reverse)
+end
+
+@testitem "Enzyme forward in its default mode: a weight on lag 0 beside constants" tags = [:ad, :enzyme, :enzyme_forward] setup = [SameDayConstants] begin
+    check_same_day(Enzyme.Forward)
+end

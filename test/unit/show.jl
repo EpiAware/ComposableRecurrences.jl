@@ -12,6 +12,8 @@
         "Depletion(pools (:B,), flows (0 => B), draw Truncate())"
     @test plain(Recurrence(ones(6))) == "Recurrence(6 lags)"
     @test plain(Recurrence([1.0])) == "Recurrence(1 lag)"
+    @test plain(Recurrence([1.0]; same_day = 0.2)) ==
+        "Recurrence(1 lag, same_day 0.2)"
     @test plain(
         Recurrence(
             ones(6); coupling = K, modifiers = (CR.Depletion(PerStratum(pop)),)
