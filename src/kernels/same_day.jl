@@ -558,6 +558,9 @@ _mix!(q, C, p, t) = (forward!(C, Pressure(), q, p, t); nothing)
 _mix!(q, C::_PointwiseCoupling, p, t) = _scale_by!(q, _own_factor(C), p, t)
 
 const _SOLVE_PASSES = 1000
+# Whether a solve at eltype `T` may stop once it settles, after `n` passes. A
+# tape of single numbers replays the passes it was recorded with at any point.
+_may_settle(::Type, n) = true
 _solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
 
 # Overwrite `y` with the fixed point of `pass!(g, y, args...)`, which writes
@@ -570,10 +573,11 @@ _solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
 function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
     g = similar(y)
     pass!(g, y, args...)
-    r = g .- y
+    r = similar(g)
+    r .= g .- y
     last = (copy(g), zero(y))
-    for _ in 1:_SOLVE_PASSES
-        if _fixed_found(r, g)
+    for n in 1:_SOLVE_PASSES
+        if _fixed_found(r, g) && _may_settle(eltype(g), n)
             copyto!(y, g)
             return true
         end
@@ -819,13 +823,13 @@ _day_factor(m::_SolvedStratum, k, t) = param(m.gain, k, t) *
     y0 = d < 1 ? v / (1 - d) : zero(v)
     y = pass(y0)
     r0 = y - y0
-    for _ in 1:_SOLVE_PASSES
+    for n in 1:_SOLVE_PASSES
         g = pass(y)
         r = g - y
         done = !(_size(r) > _secant_tol(typeof(g)) * _size(g))
         θ = _secant(r, r0)
         y, y0, r0 = _above_zero(g - θ * (g - (y0 + r0)), g), y, r
-        done && return y
+        done && _may_settle(typeof(g), n) && return y
     end
     return _largest(v)
 end
