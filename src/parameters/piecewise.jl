@@ -283,7 +283,8 @@ function _convolve_body!(k, Y, c::_TVPiecewise{Secondary}, X, m, start)
     for j in _segment(p, start):_segment(p, stop)
         a, b = _span(p.starts, j, start, stop)
         y = view(Y, (a - start + 1):(b - start + 1), k)
-        _convolve_series!(y, _conv_weights(c, k, j), X, k, m, a)
+        w = _conv_weights(c, k, j)
+        _convolve_shifted!(y, w, view(X, :, k), 1, m + a - 1)
     end
     return nothing
 end
@@ -312,10 +313,10 @@ function _convolve_body!(k, Y, c::_TVPiecewise{Primary}, X, m, start)
     for j in 1:_nsegments(p)
         a, b = _span(p.starts, j, lo, stop)
         b < max(a, start) && continue
-        Xj = view(X, (m + a):(m + b), k:k)
+        Xj = view(X, (m + a):(m + b), k)
         y = view(Y, (max(a, start) - start + 1):(b - start + 1), k)
         w = _conv_weights(c, k, j)
-        _convolve_series!(y, w, Xj, 1, 0, max(a, start) - a + 1)
+        _convolve_shifted!(y, w, Xj, 1, max(a, start) - a)
     end
     for j in 1:(_nsegments(p) - 1)
         a, b = _span(p.starts, j, lo, stop)
