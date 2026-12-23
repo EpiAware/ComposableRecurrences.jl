@@ -698,6 +698,19 @@ Return the number of steps from a fixed value that give a number of type `T` the
 derivatives it carries.
 """
 _derivative_steps(::Type{T}) where {T} = max(2, _dual_levels(T))
+# A zero weight times an overflow is NaN, and the derivative of `exp(-ρ l)` in
+# the second step is larger than its value by that of the rate. Numbers that do
+# not show more than one derivative then stop at the first step.
+@doc raw"""
+Return whether the steps from the fixed root `ρ` end at the first, as the
+derivative of `exp(-ρ l)` for the lags up to `L` could overflow in a second.
+"""
+function _one_step(::Type{T}, ρ, L) where {T}
+    return _dual_levels(T) < 2 && _near_overflow(ρ, L)
+end
+_near_overflow(ρ, L) = false
+_near_overflow(ρ::Real, L) = -ρ * L > 0.9 * log(floatmax(typeof(ρ)))
+_near_overflow(ρ::AbstractVector{<:Real}, L) = any(x -> _near_overflow(x, L), ρ)
 @doc raw"""
 Return `(; rate, profile)` after the Newton steps from the root `ρ` that carry
 its derivatives.
@@ -710,6 +723,7 @@ function _growth_step(::Val{false}, ::Val{false}, lin, gain, at, ρ)
     for _ in 1:_derivative_steps(T)
         m, d, s = _discounted(lin, gain, at, v, rate, L)
         rate += (s + log(m)) * m / d
+        _one_step(T, ρ, L) && break
     end
     return (; rate, profile = true)
 end
@@ -721,6 +735,7 @@ function _growth_step(::Val{false}, ::Val{true}, lin, gain, at, ρ)
     for _ in 1:_derivative_steps(T)
         m, d, s = _discounted(lin, gain, at, v, rate, L)
         rate = rate .+ (s .+ log.(m)) .* m ./ d
+        _one_step(T, ρ, L) && break
     end
     return (; rate, profile = true)
 end
@@ -1205,6 +1220,7 @@ function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
         Δ = _newton_pair(Jinv, Mv .- profile)
         rate -= Δ[S + 1]
         profile = profile .- view(Δ, 1:S)
+        _one_step(T, ρ, L) && break
     end
     return (; rate, profile)
 end
