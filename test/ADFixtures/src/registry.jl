@@ -649,6 +649,44 @@ function _sparse_lags_strata(w, θ)
     return sum(WS .* w(r)(R; history = exp.(logh)))
 end
 
+# Weights on a few lags in each other form: per time with a coupling,
+# per time read at the value's own time, pairwise per time, as routes, and
+# in a convolution from lag 0 with its transpose.
+function _sparse_lags_time(w, θ)
+    G, logh, logR = _unpack(θ, (2, T), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([1, L], TimeVarying(G))
+    r = Recurrence(kernel; coupling = K0)
+    return sum(WS .* log.(w(r)(exp.(logR); history = exp.(logh))))
+end
+function _sparse_lags_primary(w, θ)
+    G, logh, logR = _unpack(θ, (S, 2, T), (S, L), (S, T))
+    G = TimeVarying(PerStratum(G), ComposableRecurrences.Primary())
+    kernel = ComposableRecurrences.Lags([1, L], G)
+    y = w(Recurrence(kernel))(
+        exp.(logR); history = exp.(logh), start = L + 1
+    )
+    return sum(WS[:, (L + 1):end] .* log.(y))
+end
+function _sparse_lags_pairwise(w, θ)
+    P, logh, R = _unpack(θ, (S, S, 2, T), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([2, L], TimeVarying(Pairwise(P)))
+    return sum(WS .* w(Recurrence(kernel))(R; history = exp.(logh)))
+end
+const K1 = [0.6 0.0 0.0; 0.0 0.6 0.0; 0.0 0.0 0.6]
+function _sparse_lags_routes(w, θ)
+    g, G, logh, R = _unpack(θ, (2,), (S, 1), (S, L), (S, T))
+    Lags = ComposableRecurrences.Lags
+    kernel = Pairwise(K0 => Lags([1, L], g), K1 => Lags([2], PerStratum(G)))
+    return sum(WS .* w(Recurrence(kernel))(R; history = exp.(logh)))
+end
+function _sparse_lags_conv(w, θ)
+    g, X, H = _unpack(θ, (3,), (S, T), (S, L))
+    c = Convolution(ComposableRecurrences.Lags([0, 2, L], g))
+    y = w(c)(X; history = H)
+    z = w(transpose(c))(X; tail = repeat(X[:, end], 1, L))
+    return sum(WS .* y) + sum(WS .* z)
+end
+
 function _pairwise(w, θ)
     P, logh, R = _unpack(θ, (S, S, L), (S, L), (S, T))
     r = Recurrence(Pairwise(P))
@@ -2277,6 +2315,30 @@ const _SCENARIOS = [
         () -> _flat([0.5 0.3; 0.4 0.4; 0.6 0.2], zeros(S, L), 1 .+ LOGR),
     ),
     (
+        "Recurrence time-varying kernel on a few lags with a coupling (Lags)",
+        _sparse_lags_time,
+        () -> _flat(fill(0.4, 2, T), zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence Primary kernel on a few lags per stratum (Lags)",
+        _sparse_lags_primary,
+        () -> _flat(fill(0.3, S, 2, T), zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence time-varying pairwise kernel on a few lags (Lags)",
+        _sparse_lags_pairwise,
+        () -> _flat(fill(0.1, S, S, 2, T), zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Recurrence routes on a few lags (Lags)", _sparse_lags_routes,
+        () -> _flat([0.4, 0.2], fill(0.3, S, 1), zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Convolution kernel on a few lags and its transpose (Lags)",
+        _sparse_lags_conv,
+        () -> _flat([0.5, 0.3, 0.2], 1 .+ LOGR, ones(S, L)),
+    ),
+    (
         "Recurrence pairwise kernel", _pairwise,
         () -> _flat(fill(0.1, S, S, L), zeros(S, L), 1 .+ LOGR),
     ),
@@ -3474,6 +3536,13 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:Lags, :empty_lags),
     "Recurrence per-stratum kernel on a few lags with a coupling (Lags)" =>
         (:Lags,),
+    "Recurrence time-varying kernel on a few lags with a coupling (Lags)" =>
+        (:Lags,),
+    "Recurrence Primary kernel on a few lags per stratum (Lags)" => (:Lags,),
+    "Recurrence time-varying pairwise kernel on a few lags (Lags)" =>
+        (:Lags,),
+    "Recurrence routes on a few lags (Lags)" => (:Lags,),
+    "Convolution kernel on a few lags and its transpose (Lags)" => (:Lags,),
     "Recurrence with a value for each stratum as its history" =>
         (:strata_history,),
     "Convolution with a value for each stratum as its history" =>

@@ -38,6 +38,9 @@
                 @test DI.gradient(f, prep, backend, θ) ≈
                     ForwardDiff.gradient(f, θ)
             end
+            # A hazard above one is no survival, on a replayed tape too.
+            θ = [first(POINTS)[1:2]; 0.2; first(POINTS)[4:end]]
+            @test any(isnan, DI.gradient(f, prep, backend, θ))
         end
         return nothing
     end

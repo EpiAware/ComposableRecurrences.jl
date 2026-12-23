@@ -73,7 +73,9 @@ Check a route's kernel `g`, which may hold delays until the operator is built
 with `lags`, and reject routes given as a kernel.
 """
 function _check_route_kernel(g)
-    return _has_delays(typeof(g)) ? nothing : _check_kernel_shape(g)
+    _has_delays(typeof(g)) && return nothing
+    _check_kernel_shape(g)
+    return _check_from_lag_one(g)
 end
 function _check_route_kernel(::_Routes)
     throw(ArgumentError("a route's kernel cannot itself be routes"))
@@ -320,8 +322,9 @@ function _routes_back!(
     )
 end
 
-function _kernel_finish!(ḡ, kbufs::Tuple)
+# Each route's buffer adds into its kernel's cotangent as that kernel reads it.
+function _kernel_finish!(ḡ, kbufs::Tuple, k)
     ḡs = _route_mirrors(cotangent(ḡ, :kernels), kbufs)
-    foreach(_kernel_finish!, ḡs, kbufs)
+    foreach(_kernel_finish!, ḡs, kbufs, k.kernels)
     return nothing
 end
