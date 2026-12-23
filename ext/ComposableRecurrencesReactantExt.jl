@@ -1089,11 +1089,14 @@ function _traced_coef_vec(
     s = ComposableRecurrences._survival_of(x)
     hs = _traced_coef_vec(s.hazard, k, τ, L, o, last, Tp)
     S = _traced_coef_vec(s, k, τ, L, o, last, Tp)
-    return map(1:L) do i
-        η = i - 1 + o < s.from ? zero(Tp) : hs[i]
-        prev = i == 1 ? one(Tp) : S[i - 1]
-        ComposableRecurrences._hazard_mass(x, η, prev, i)
-    end
+    # A comprehension, not `map`, which hands a traced program indices it
+    # cannot compare.
+    return [
+        ComposableRecurrences._hazard_mass(
+            x, i - 1 + o < s.from ? zero(Tp) : hs[i],
+            i == 1 ? one(Tp) : S[i - 1], i
+        ) for i in 1:L
+    ]
 end
 function _traced_coef_vec(
         x::ComposableRecurrences.Normalised, k, τ, L, o, last, ::Type{Tp}
