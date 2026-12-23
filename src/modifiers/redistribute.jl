@@ -30,12 +30,15 @@ epsilon.
 
 # Arguments
 - `M`: the movement matrix, `M[p, q]` the share of origin `q` realised in
-  destination `p`.
+  destination `p`, non-negative.
 - `K`: in place of `M`, the `S × S` kernel matrix, `K[p, q]` the weight
-  from origin `q` to `p`.
+  from origin `q` to `p`, non-negative.
 - `ε`: with `K`, the origin intensity: one value, a vector over origins, an
   origins × time matrix, `PerStratum` or `TimeVarying(PerStratum)` of
   these, or any other parameter, read at each step.
+  The share moved from origin `q` to the others, ``\varepsilon_q`` times
+  the sum of column `q` of `K` off the diagonal, is between 0 and 1.
+  A vector of one value is used for every origin.
 
 # Keyword Arguments
 - `leak`: `false` (the default), or `true` to allow columns summing to less
@@ -105,9 +108,25 @@ end
 
 # The docstring of `Redistribute` gives the maths.
 function _kernel_movement(K::AbstractMatrix, ε::Union{Real, AbstractVector})
+    _check_origins(K, ε)
     return _movement(K, _origins(ε))
 end
+# A vector holds one intensity per origin, or one used for them all.
+_check_origins(K, ε) = nothing
+function _check_origins(K, ε::AbstractVector)
+    length(ε) in (1, size(K, 2)) || _origins_error(K, ε)
+    return nothing
+end
+@noinline function _origins_error(K, ε)
+    throw(
+        DimensionMismatch(
+            "ε holds $(length(ε)) values for the $(size(K, 2)) origins " *
+                "of K; give one per origin, or one for them all"
+        )
+    )
+end
 function _kernel_movement(K::AbstractMatrix, ε::AbstractMatrix)
+    _check_movement_range(K, ε)
     return TimeVarying(_Movement(K, ε))
 end
 function _kernel_movement(K::AbstractMatrix, ε::PerStratum{<:AbstractVector})
@@ -119,7 +138,9 @@ function _kernel_movement(
     return _kernel_movement(K, ε.x.x)
 end
 function _kernel_movement(K::AbstractMatrix, ε)
-    return TimeVarying(_Movement(K, _check_param(:ε, ε)))
+    E = _check_param(:ε, ε)
+    _check_movement_range(K, E)
+    return TimeVarying(_Movement(K, E))
 end
 function _kernel_movement(K, ε)
     throw(
@@ -188,6 +209,12 @@ end
     )
     return nothing
 end
+# The factor on an origin's own value, `1 - e o`, with `o` the column sum of
+# `K` and the diagonal `d` added back after: NaN when the share it moves to
+# the others, `e (o - d)`, is not between 0 and 1.
+@inline function _kept(e, o, d)
+    return _or_nan((e >= 0) & (e * (o - d) <= 1), 1 - e * o)
+end
 _intensity(E::AbstractMatrix, q, t) = E[q, t]
 _intensity(E, q, t) = param(E, q, t)
 _add_intensity!(Ē, E::AbstractMatrix, x, q, t) = add_cotangent!(Ē, x, q, t)
@@ -208,7 +235,7 @@ function _colsum(K, b)
 end
 function Base.getindex(m::_Movement, p::Integer, q::Integer, t::Integer)
     e = _intensity(m.E, q, t)
-    return (p == q) * (1 - e * _colsum(m.K, q)) + m.K[p, q] * e
+    return (p == q) * _kept(e, _colsum(m.K, q), m.K[q, q]) + m.K[p, q] * e
 end
 _over_time(::_Movement) = true
 _array(m::_Movement) = m
@@ -224,6 +251,29 @@ end
 _check_leaf(name, ::TimeVarying{Secondary, <:_Movement}, ::Nothing) = nothing
 _check_coupling_shape(::TimeVarying{Secondary, <:_Movement}) = nothing
 _check_columns(::_Movement, leak) = nothing
+# A kernel movement moves the share `ε_q o_q` of origin `q` to the others,
+# with `o` the column sums of a non-negative `K` without its diagonal, so
+# that share is between 0 and 1. Checked where it is built; in the run each
+# step holds it (see `_kept`).
+function _check_movement_range(K, E)
+    _check_nonnegative(:K, K)
+    o = vec(sum(K; dims = 1)) .- view(K, diagind(K))
+    _check_moved(E, o)
+    return nothing
+end
+const _MOVED = "between 0 and 1 once multiplied by the sum of its column " *
+    "of K off the diagonal"
+function _check_moved(E::AbstractMatrix, o)
+    return _check_values(:ε, E .* o, v -> 0 <= _primal_value(v) <= 1, _MOVED)
+end
+# A parameter given as numbers is checked against the largest column sum.
+# For one computed in the run, such as a `Derived`, `_check_values` does
+# nothing: `_kept` gives NaN in the step instead.
+function _check_moved(E, o)
+    big = isempty(o) ? zero(eltype(o)) : maximum(o)
+    ok = v -> 0 <= _primal_value(v) * big <= 1
+    return _check_values(:ε, E, ok, _MOVED)
+end
 # With one stratum a movement of a kernel and an intensity is the identity
 # whatever their values (`1 − ε o + K ε` with `o = K`), so nothing moves and
 # neither has a gradient: the step passes the value on with no arrivals.
@@ -245,7 +295,7 @@ function forward!(C::TimeVarying{Secondary, <:_Movement}, ::Pressure, q, p, t)
             q[a] += K[a, b] * w
             o += K[a, b]
         end
-        q[b] += (1 - e * o) * p[b]
+        q[b] += _kept(e, o, K[b, b]) * p[b]
     end
     return nothing
 end
@@ -270,7 +320,7 @@ function pullback!(
             o += K[a, b]
             add_cotangent!(K̄, w * (q̄[a] - q̄[b]), a, b)
         end
-        p̄[b] += e * c + (1 - e * o) * q̄[b]
+        p̄[b] += e * c + _kept(e, o, K[b, b]) * q̄[b]
         _add_intensity!(Ē, E, p[b] * (c - o * q̄[b]), b, t)
     end
     return nothing
@@ -319,7 +369,7 @@ function forward!(
             o += K[a, b]
         end
         s[b] -= K[b, b] * w
-        v[b] = (1 - e * o) * v[b] + K[b, b] * w
+        v[b] = _kept(e, o, K[b, b]) * v[b] + K[b, b] * w
     end
     for a in eachindex(v, s)
         v[a] += s[a]
@@ -346,8 +396,8 @@ function _movement_arrivals!(a, s, K, E, v, t)
 end
 function _movement_keep!(a, v, s, K, E, t)
     e = _intensity(E, a, t)
-    @inbounds v[a] = (1 - e * _colsum(K, a)) * v[a] + K[a, a] * (e * v[a]) +
-        s[a]
+    @inbounds k = _kept(e, _colsum(K, a), K[a, a])
+    @inbounds v[a] = k * v[a] + K[a, a] * (e * v[a]) + s[a]
     return nothing
 end
 # A parameter intensity can cost a pass over the strata per read, such as
@@ -376,8 +426,8 @@ function _movement_arrivals!(a, s, K, e::AbstractVector, v)
 end
 function _movement_keep!(a, v, s, K, e::AbstractVector)
     @inbounds ea = e[a]
-    @inbounds v[a] = (1 - ea * _colsum(K, a)) * v[a] + K[a, a] * (ea * v[a]) +
-        s[a]
+    @inbounds k = _kept(ea, _colsum(K, a), K[a, a])
+    @inbounds v[a] = k * v[a] + K[a, a] * (ea * v[a]) + s[a]
     return nothing
 end
 
@@ -423,6 +473,7 @@ end
 _movement_array(M::AbstractMatrix) = M
 _movement_array(M::TimeVarying) = M.x
 function _check_columns(A, leak)
+    _check_entries(A)
     tol = sqrt(eps(float(_primal_type(eltype(A)))))
     lo, hi = _column_sum_range(A)
     ok = leak ? hi <= 1 + tol : (abs(lo - 1) <= tol && abs(hi - 1) <= tol)
@@ -438,6 +489,22 @@ end
         )
     )
 end
+# A share moved is never negative, so neither is an entry of `M`.
+function _check_entries(A)
+    lo = first(_range_but_nan(_entries(A)))
+    lo >= 0 || _entries_error(lo)
+    return nothing
+end
+@noinline function _entries_error(lo)
+    throw(
+        ArgumentError(
+            "every entry of M, a share of an origin moved to a " *
+                "destination, is non-negative, got $lo"
+        )
+    )
+end
+_entries(A) = A
+_entries(A::Diagonal) = A.diag
 # The smallest and largest column sums over every column (and time), but
 # for any NaN sum, which passes (see `_meets`): one pass over a host
 # array, a reduction elsewhere. Where every sum is NaN the range is one.
@@ -558,7 +625,7 @@ function pullback!(
                 o += K[a, b]
                 add_cotangent!(K̄, w * (s̄[a] - s̄[b]), a, b)
             end
-            v̄[b] = e * c + (1 - e * o) * s̄[b]
+            v̄[b] = e * c + _kept(e, o, K[b, b]) * s̄[b]
             ē = v[b] * (c - o * s̄[b])
         else
             xe = -d * v[b] * e
@@ -568,8 +635,8 @@ function pullback!(
                 add_cotangent!(K̄, w * (s̄[a] - s̄[b]) - xe, a, b)
             end
             add_cotangent!(K̄, xe, b, b)
-            diag = -(1 - e * o + K[b, b] * e) * d
-            v̄[b] = diag + e * c + (1 - e * o) * s̄[b]
+            diag = -(_kept(e, o, K[b, b]) + K[b, b] * e) * d
+            v̄[b] = diag + e * c + _kept(e, o, K[b, b]) * s̄[b]
             ē = v[b] * (c - o * s̄[b]) - d * v[b] * (K[b, b] - o)
         end
         _add_intensity!(Ē, E, ē, b, t)
@@ -632,8 +699,8 @@ function _movement_back_body!(b, K̄, Ē, K, E, v̄, s̄, v, t)
         add_cotangent!(K̄, w * (s̄[a] - s̄[b]) - xe, a, b)
     end
     add_cotangent!(K̄, xe, b, b)
-    @inbounds diag = -(1 - e * o + K[b, b] * e) * d
-    @inbounds v̄[b] = diag + e * c + (1 - e * o) * s̄[b]
+    @inbounds diag = -(_kept(e, o, K[b, b]) + K[b, b] * e) * d
+    @inbounds v̄[b] = diag + e * c + _kept(e, o, K[b, b]) * s̄[b]
     @inbounds ē = v[b] * (c - o * s̄[b]) - d * v[b] * (K[b, b] - o)
     _add_intensity!(Ē, E, ē, b, t)
     return nothing

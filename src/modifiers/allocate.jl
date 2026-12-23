@@ -6,27 +6,31 @@ given from outside the model, each stratum keeping its share of its group:
 
 ```math
 \begin{aligned}
-\sigma_p &= \max\Big(\sum_{j \in G_p} v_j,\ \epsilon\Big), \\
+\sigma_p &= \sum_{j \in G_p} v_j, \\
 v'_i &= T_{t,p}\, \frac{v_i}{\sigma_p}, \quad i \in G_p,
 \end{aligned}
 ```
 
 where ``v_i`` is stratum ``i``'s value after the earlier modifiers, ``G_p``
-the strata of group ``p``, ``T_{t,p}`` its total at time ``t`` and
-``\epsilon`` the machine epsilon of the buffer eltype.
+the strata of group ``p`` and ``T_{t,p}`` its total at time ``t``.
+A total cannot be shared out over values that sum to zero or less, so such
+a group gives `NaN`, unless its total is zero.
 With `imports = (fraction, pattern)` a fraction ``\phi_{t,p}`` of each total
 is placed by the import pattern ``h = P_t v`` and the rest by the spilled
 values ``u = M_t v`` (``u = v`` without `spill`):
 
 ```math
 \begin{aligned}
-\sigma^u_p &= \max\Big(\sum_{j \in G_p} u_j,\ \epsilon\Big), \qquad
-\sigma^h_p = \max\Big(\sum_{j \in G_p} h_j,\ \epsilon\Big), \qquad
-r_p = \frac{1}{\sigma^h_p} \sum_{j \in G_p} h_j, \\
+\sigma^u_p &= \sum_{j \in G_p} u_j, \qquad
+\sigma^h_p = \sum_{j \in G_p} h_j, \qquad
+r_p = \mathbb{1}\big[\sigma^h_p > 0\big], \\
 v'_i &= T_{t,p} \Big((1 - \phi_{t,p} r_p) \frac{u_i}{\sigma^u_p}
     + \phi_{t,p} \frac{h_i}{\sigma^h_p}\Big), \quad i \in G_p.
 \end{aligned}
 ```
+
+A group with no imports, ``\sigma^h_p = 0``, places its whole total by
+``u``, and its term in ``h`` is zero.
 
 `total` and `fraction` are [parameters](@ref ComposableRecurrences.param)
 over groups, not strata: `PerStratum` holds one value per group, and a bare
@@ -39,11 +43,12 @@ import pattern and a spill.
   partitioning the strata; a group may be empty, as `Int[]` or `3:2`.
   They are stored flat, in the fields `strata` (each group's strata in
   turn) and `offsets` (where each group starts).
-- `total`: each group's total.
+- `total`: each group's total, non-negative.
 
 # Keyword Arguments
 - `imports`: `nothing` (the default), or `(fraction, pattern)` with
-  `fraction` the share of each group's total placed by the import pattern
+  `fraction` the share of each group's total placed by the import pattern,
+  between 0 and 1,
   and `pattern` an `S × S` coupling, or `TimeVarying` of an `S × S × T`
   array; a bare `S × S × T` array is read as the latter.
   With imports the trace of a call with `record = Trace()` holds the state
@@ -87,6 +92,7 @@ struct Allocate{T, I}
         strata, offsets = _flat_groups(groups)
         p = _as_param(total)
         _check_group_param(:total, p, length(groups))
+        _check_nonnegative(:total, p)
         im = _imports(imports, spill, length(groups))
         return new{typeof(p), typeof(im)}(strata, offsets, p, im)
     end
@@ -146,6 +152,7 @@ function _imports(imports, spill, P)
     )
     fraction, pattern = _as_param(imports[1]), _as_coupling(imports[2])
     _check_group_param(:fraction, fraction, P)
+    _check_unit(:fraction, fraction)
     _check_pattern(pattern)
     spill isa Union{Nothing, Redistribute} || throw(
         ArgumentError(
@@ -283,11 +290,11 @@ function forward!(
     )
     return nothing
 end
-# Group `p`'s imports, `a (h_k / max(Σh, ε) + (1 - r) u_k / max(Σu, ε))`
-# with `a = T φ` and `r = Σh / max(Σh, ε)`: the pattern's term of the step,
-# and the share of `a` the step gave the spilled values below the floor.
+# Group `p`'s imports, `a (h_k / Σh + (1 - r) u_k / Σu)` with `a = T φ`
+# and `r` one when the pattern places anything: the pattern's term of the
+# step, and the share of `a` the step gave the spilled values for want of
+# a pattern.
 function _imports_trace_body!(p, imp, u, h, strata, offsets, total, fraction, t)
-    ε = eps(eltype(imp))
     zs = view(strata, (offsets[p] + 1):offsets[p + 1])
     su = zero(eltype(imp))
     sh = zero(eltype(imp))
@@ -295,9 +302,10 @@ function _imports_trace_body!(p, imp, u, h, strata, offsets, total, fraction, t)
         su += u[k]
         sh += h[k]
     end
-    a = param(total, p, t) * param(fraction, p, t)
-    mh = max(sh, ε)
-    ch, cu = a / mh, a * (1 - sh / mh) / max(su, ε)
+    a = _total_at(total, p, t) * _fraction_at(fraction, p, t)
+    ih = _per_pattern(sh)
+    b = a * (1 - sh * ih)
+    ch, cu = a * ih, b * _per_sum(b, su, length(zs))
     for k in zs
         imp[k] = ch * h[k] + cu * u[k]
     end
@@ -305,10 +313,10 @@ function _imports_trace_body!(p, imp, u, h, strata, offsets, total, fraction, t)
 end
 # The state rows' cotangents go to the state after the step; the imports'
 # to the spilled values (the step's input without a spill), the pattern and
-# the parameters. With `A = Σ ī_k h_k` and `B = Σ ī_k u_k` per group, the
-# pattern's cotangent is `a (ī_k / m_h - A / Σh²)` above the floor and
-# `a (ī_k / ε - B / (ε m_u))` below it, the spilled values' is
-# `a (1 - r)(ī_k / m_u - B / m_u²)`, and `a`'s is `A / m_h + (1 - r) B / m_u`.
+# the parameters. With `A = Σ ī_k h_k`, `B = Σ ī_k u_k`, `i_h = 1 / Σh` and
+# `i_u = 1 / Σu` per group, the pattern's cotangent is `a i_h (ī_k - A i_h)`,
+# the spilled values' `a (1 - r) i_u (ī_k - B i_u)`, and `a`'s
+# `A i_h + (1 - r) B i_u`; a pattern that places nothing has none.
 function pullback!(
         grads, m::_TracedImports, ::Trace, v, s, t
     )
@@ -330,7 +338,6 @@ function pullback!(
     h̄ = view(s̄′, (n - S + 1):n)
     T̄ = cotangent(grads.piece, :total)
     φ̄ = cotangent(cotangent(grads.piece, :imports), :fraction)
-    ε = eps(eltype(u))
     for p in 1:_ngroups(m)
         zs = _group(m, p)
         su, sh = zero(eltype(u)), zero(eltype(u))
@@ -341,18 +348,18 @@ function pullback!(
             A += ī[k] * h[k]
             B += ī[k] * u[k]
         end
-        T, φ = param(m.total, p, t), param(fraction, p, t)
+        T = _total_at(m.total, p, t)
+        φ = _fraction_at(fraction, p, t)
         a = T * φ
-        mh, mu = max(sh, ε), max(su, ε)
-        c = 1 - sh / mh
-        ā = A / mh + c * B / mu
+        ih = _per_pattern(sh)
+        c = 1 - sh * ih
+        iu = _per_sum(a * c, su, length(zs))
+        ā = A * ih + c * B * iu
         add_param!(T̄, m.total, φ * ā, p, t)
         add_param!(φ̄, fraction, T * ā, p, t)
-        dh = sh >= ε ? A / sh^2 : B / (mh * mu)
-        du = su >= ε ? B / mu^2 : zero(B)
         for k in zs
-            h̄[k] += a * (ī[k] / mh - dh)
-            ū[k] += a * c * (ī[k] / mu - du)
+            h̄[k] += a * ih * (ī[k] - A * ih)
+            ū[k] += a * c * iu * (ī[k] - B * iu)
         end
     end
     return nothing
@@ -388,13 +395,13 @@ function forward!(m::Allocate{<:Any, Nothing}, ::Step, v, s, t)
 end
 
 function _allocate_body!(p, v, strata, offsets, total, t)
-    ε = eps(eltype(v))
     zs = view(strata, (offsets[p] + 1):offsets[p + 1])
     tot = zero(eltype(v))
     for k in zs
         tot += v[k]
     end
-    c = param(total, p, t) / max(tot, ε)
+    T = _total_at(total, p, t)
+    c = T * _per_sum(T, tot, length(zs))
     for k in zs
         v[k] *= c
     end
@@ -402,7 +409,8 @@ function _allocate_body!(p, v, strata, offsets, total, t)
 end
 
 # Per group, with `a = Σ ȳ_k v_k / s_p`: the total's cotangent is `a` and
-# `v̄_k = (T_p / s_p)(ȳ_k − a)`; on the floor the sum term drops.
+# `v̄_k = (T_p / s_p)(ȳ_k − a)`; a group that cannot be shared out gives
+# zero for a total of zero and NaN otherwise, as its step does.
 # A total shared by the groups adds into stacked copies of its cotangent.
 function pullback!(grads, m::Allocate{<:Any, Nothing}, ::Step, v, s, t)
     strata, offsets = _like(v, m.strata), _like(v, m.offsets)
@@ -417,7 +425,6 @@ function pullback!(grads, m::Allocate{<:Any, Nothing}, ::Step, v, s, t)
 end
 function _allocate_back!(ps, acc, v̄, v, strata, offsets, total, t)
     T̄ = cotangent(_unown(acc), :total)
-    ε = eps(eltype(v))
     for p in ps
         zs = view(strata, (offsets[p] + 1):offsets[p + 1])
         tot = zero(eltype(v))
@@ -426,13 +433,13 @@ function _allocate_back!(ps, acc, v̄, v, strata, offsets, total, t)
             tot += v[k]
             a += v̄[k] * v[k]
         end
-        sp = max(tot, ε)
-        a /= sp
+        T = _total_at(total, p, t)
+        i = _per_sum(T, tot, length(zs))
+        a *= i
         add_param!(T̄, total, a, p, t)
-        c = param(total, p, t) / sp
-        on = tot >= ε
+        c = T * i
         for k in zs
-            v̄[k] = c * (on ? v̄[k] - a : v̄[k])
+            v̄[k] = c * (v̄[k] - a)
         end
     end
     return nothing
@@ -466,7 +473,6 @@ function _spill!(r::Redistribute, u, v, t)
 end
 
 function _import_body!(p, v, u, h, strata, offsets, total, fraction, t)
-    ε = eps(eltype(v))
     zs = view(strata, (offsets[p] + 1):offsets[p + 1])
     su = zero(eltype(v))
     sh = zero(eltype(v))
@@ -474,21 +480,44 @@ function _import_body!(p, v, u, h, strata, offsets, total, fraction, t)
         su += u[k]
         sh += h[k]
     end
-    T, φ = param(total, p, t), param(fraction, p, t)
-    cu, ch = _import_weights(T, φ, su, sh, ε)
+    T, φ = _total_at(total, p, t), _fraction_at(fraction, p, t)
+    cu, ch = _import_weights(T, φ, su, sh, length(zs))
     for k in zs
         v[k] = cu * u[k] + ch * h[k]
     end
     return nothing
 end
 
-# The weights of `u` and `h` in a group's output. A pattern summing to less
-# than the floor places the share `φ r` of the total, with `r = sh / ε`, and
-# the rest goes by `u`; the weights have no branch on the values.
-function _import_weights(T, φ, su, sh, ε)
-    mh = max(sh, ε)
-    return T * (1 - φ * sh / mh) / max(su, ε), T * φ / mh
+# The weights of `u` and `h` in a group's output. A pattern that places
+# nothing leaves the whole total to `u`; the weights have no branch on the
+# values.
+function _import_weights(T, φ, su, sh, n)
+    ih = _per_pattern(sh)
+    b = T * (1 - φ * sh * ih)
+    return b * _per_sum(b, su, n), T * φ * ih
 end
+
+# `1 / s` for a group's values summing to `s > 0`. A group summing to zero
+# can only carry nothing, so gives zero when its share `b` is zero and NaN
+# otherwise, as does a negative sum: no share is lost or made up.
+@inline function _per_sum(b, s)
+    on = _primal_value(s) > 0
+    i = inv(ifelse(on, s, one(s)))
+    none = iszero(_primal_value(s)) & iszero(_primal_value(b))
+    return ifelse(on, i, ifelse(none, zero(i), oftype(i, NaN)))
+end
+# An empty group, of `n = 0` strata, carries nothing, whatever its total.
+# Its pullback multiplies an empty sum by this, so a NaN here would reach
+# the total's cotangent.
+@inline function _per_sum(b, s, n)
+    i = _per_sum(b, s)
+    return ifelse(iszero(n), zero(i), i)
+end
+# An import pattern summing to zero places nothing, which is no error.
+@inline _per_pattern(s) = _per_sum(zero(s), s)
+# A group's total and import fraction at a step, NaN outside their range.
+_total_at(total, p, t) = _nonnegative_or_nan(param(total, p, t))
+_fraction_at(fraction, p, t) = _unit_or_nan(param(fraction, p, t))
 
 # The step keeps `u` and `h` in its state, so the reverse pass records the
 # state after each step and the pullback reads them there (see
@@ -520,7 +549,7 @@ function _imports_pullback!(groups_back!::F, grads, m, v, s, t) where {F}
     T̄, φ̄ = cotangent(grads.piece, :total), cotangent(īm, :fraction)
     u, h = _spilled_and_pattern(_field(grads, :after), spill, pattern, v, t)
     pass = _field(grads, :pass)
-    groups_back!(T̄, φ̄, m, v̄, h̄, u, h, t, eps(eltype(v)))
+    groups_back!(T̄, φ̄, m, v̄, h̄, u, h, t)
     r̄, P̄ = cotangent(īm, :spill), cotangent(īm, :pattern)
     _spill_back!(spill, r̄, v̄, s̄, v, t, _field(pass, :vc), pass)
     _pattern_back!(pattern, P̄, h̄, v̄, v, t, _field(pass, :hb))
@@ -528,22 +557,17 @@ function _imports_pullback!(groups_back!::F, grads, m, v, s, t) where {F}
     return nothing
 end
 
-function _host_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
+function _host_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t)
     (; total, imports) = m
     for p in 1:_ngroups(m)
         zs = _group(m, p)
-        _import_back!(
-            T̄, φ̄, total, imports.fraction, v̄, h̄, u, h, zs, p, t, ε
-        )
+        _import_back!(T̄, φ̄, total, imports.fraction, v̄, h̄, u, h, zs, p, t)
     end
     return nothing
 end
 
-# Group `p`'s pullback over its strata `zs`, which no other group writes,
-# with the floor `ε` of the state's element type.
-@inline function _import_back!(
-        T̄, φ̄, total, fraction, v̄, h̄, u, h, zs, p, t, ε
-    )
+# Group `p`'s pullback over its strata `zs`, which no other group writes.
+@inline function _import_back!(T̄, φ̄, total, fraction, v̄, h̄, u, h, zs, p, t)
     su = zero(eltype(u))
     sh = zero(eltype(u))
     au = zero(eltype(v̄))
@@ -554,28 +578,27 @@ end
         au += v̄[k] * u[k]
         ah += v̄[k] * h[k]
     end
-    T, φ = param(total, p, t), param(fraction, p, t)
-    cu, ch = _import_weights(T, φ, su, sh, ε)
-    mh = max(sh, ε)
-    r = sh / mh
-    au /= max(su, ε)
-    ah /= mh
+    T, φ = _total_at(total, p, t), _fraction_at(fraction, p, t)
+    ih = _per_pattern(sh)
+    r = sh * ih
+    b = T * (1 - φ * r)
+    iu = _per_sum(b, su, length(zs))
+    cu, ch = b * iu, T * φ * ih
+    au *= iu
+    ah *= ih
     add_param!(T̄, total, (1 - φ * r) * au + φ * ah, p, t)
     add_param!(φ̄, fraction, T * (ah - r * au), p, t)
-    on = su >= ε
-    # Below the floor `h` moves the share through `r`, not through `mh`.
-    bh = sh > ε ? ah : au
     for k in zs
         ȳk = v̄[k]
-        h̄[k] += ch * (ȳk - bh)
-        v̄[k] = cu * (on ? ȳk - au : ȳk)
+        h̄[k] += ch * (ȳk - ah)
+        v̄[k] = cu * (ȳk - au)
     end
     return nothing
 end
 # On a device each group's pullback is one index of a kernel. Groups that
 # share the total's or the fraction's cotangent, such as a scalar's, add
 # into stacked copies of it; a per-group one is written by its group alone.
-function _device_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
+function _device_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t)
     G = _ngroups(m)
     strata, offsets = _like(v̄, m.strata), _like(v̄, m.offsets)
     slots = (;
@@ -585,18 +608,18 @@ function _device_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
     accs = _accumulators(Serial(), v̄, G, G, slots)
     _reduce_blocks!(
         _imports_back_blocks!, accs, G, m.total, m.imports.fraction,
-        v̄, h̄, u, h, strata, offsets, t, ε
+        v̄, h̄, u, h, strata, offsets, t
     )
     _reduce!(accs)
     return nothing
 end
 function _imports_back_blocks!(
-        ps, acc, total, fraction, v̄, h̄, u, h, strata, offsets, t, ε
+        ps, acc, total, fraction, v̄, h̄, u, h, strata, offsets, t
     )
     (; T̄, φ̄) = _unown(acc)
     for p in ps
         zs = view(strata, (offsets[p] + 1):offsets[p + 1])
-        _import_back!(T̄, φ̄, total, fraction, v̄, h̄, u, h, zs, p, t, ε)
+        _import_back!(T̄, φ̄, total, fraction, v̄, h̄, u, h, zs, p, t)
     end
     return nothing
 end

@@ -372,20 +372,40 @@ function _check_population(N)
     ok = v -> 0 <= _primal_value(v) < Inf
     return _check_values(:N, N, ok, "finite and non-negative")
 end
+
+# The same ranges inside a run, where a value outside its range gives NaN,
+# not a plausible number. A value computed in the run is not checked where
+# it is given, a run on a device or in the C library cannot throw, and a
+# reused tape replays without the checks made where it was recorded. A
+# fixed integer was checked where it was given.
+# `&`, not `&&`, so a traced value needs no branch.
+_unit_or_nan(x) = _or_nan((_primal_value(x) >= 0) & (_primal_value(x) <= 1), x)
+_nonnegative_or_nan(x) = _or_nan(_primal_value(x) >= 0, x)
+_or_nan(ok, x::Integer) = x
+@inline _or_nan(ok, x) = ifelse(ok, x, oftype(x, NaN))
 _check_values(name, x, ok, what) = nothing
 # NaN passes, so a sampler's proposal gives a NaN output, not an error.
-_meets(ok, v) = ok(v) || isnan(_primal_value(v))
-function _check_values(name, x::Real, ok, what)
+_meets(ok::F, v) where {F} = ok(v) || isnan(_primal_value(v))
+# Each takes `ok` as a type parameter, so a trimmed build compiles the test
+# it is given.
+function _check_values(name, x::Real, ok::F, what) where {F}
     _meets(ok, x) || throw(ArgumentError("$name is $what, got $x"))
     return nothing
 end
-function _check_values(name, x::Union{PerStratum, TimeVarying}, ok, what)
+function _check_values(
+        name, x::Union{PerStratum, TimeVarying}, ok::F, what
+    ) where {F}
     return _check_values(name, x.x, ok, what)
 end
-function _check_values(name, x::AbstractArray{<:Real}, ok, what)
-    i = findfirst(v -> !_meets(ok, v), x)
-    i === nothing || throw(ArgumentError("$name is $what, got $(x[i])"))
+# A reduction, so a device array is not indexed; it is read on the host only
+# to report the value outside its range.
+function _check_values(name, x::AbstractArray{<:Real}, ok::F, what) where {F}
+    all(v -> _meets(ok, v), x) || _values_error(name, collect(x), ok, what)
     return nothing
+end
+@noinline function _values_error(name, x, ok::F, what) where {F}
+    i = findfirst(v -> !_meets(ok, v), x)
+    throw(ArgumentError("$name is $what, got $(x[i])"))
 end
 
 # == Unrolled tuple helpers ==

@@ -87,7 +87,8 @@ end
 @inline function step(::Hazard, θ, v, s)
     x = _hazard(v, s, _some_people(θ.N), _alpha_value(θ.α))
     e, em = _exp_neg(x)
-    return -s * em, s * e
+    ok = _has_people(θ.N, s)
+    return _or_nan(ok, -s * em), _or_nan(ok, s * e)
 end
 
 # Kept beside the local derivative for the empty pool: with an exponent
@@ -103,7 +104,9 @@ end
     s̄ = -ȳ * em + s̄′ * e
     α == 1 || (s̄ += e * (ȳ - s̄′) * (α - 1) * x)
     ᾱ = _primal_value(r) <= 0 ? zero(x̄ * x) : _times_log(α, r, x̄ * x)
-    return x̄ * h / N, s̄, (; α = ᾱ, N = -x̄ * α * x / N)
+    ok = _has_people(θ.N, s)
+    v̄, N̄ = _or_nan(ok, x̄ * h / N), _or_nan(ok, -x̄ * α * x / N)
+    return v̄, _or_nan(ok, s̄), (; α = ᾱ, N = N̄)
 end
 
 @implements PieceInterface{(:pullback,)} Hazard [
@@ -382,6 +385,13 @@ _times_log(::Bool, r, c) = zero(c)
 # The pool of a population of zero is empty, so any other divisor gives the
 # share left, zero, where `0 / 0` is NaN.
 _some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
+# A pool left in a population of zero, or a negative population, has no
+# hazard, so the draw is NaN; the result is replaced, not the divisor, so
+# the step's arithmetic is the same.
+@inline function _has_people(N, s)
+    n, z = _primal_value(N), _primal_value(s)
+    return (n > 0) | (iszero(n) & (z <= 0))
+end
 # The hazard's rate, `v / N` scaled by the share power. An exponent of `true`
 # scales by one, which dual numbers would still multiply out. The rate is held
 # where `exp(-x)` is already zero, so a large one has finite derivatives.

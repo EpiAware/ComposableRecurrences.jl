@@ -102,7 +102,8 @@
     # Movement between every pair of strata from a kernel whose columns sum
     # to `c` and an intensity per origin and time, or a matrix of moves.
     move_kernel(S, c = 0.6) = c .* (ones(S, S) .- I(S)) ./ max(S - 1, 1)
-    intensity(S) = [0.1 + 0.01 * k + 0.005 * t for k in 1:S, t in 1:T]
+    # Scaled by the strata, so no origin moves more than it holds.
+    intensity(S) = [0.1 + 0.5 * k / S + 0.005 * t for k in 1:S, t in 1:T]
     movement(S; kw...) = CR.Redistribute(move_kernel(S), intensity(S); kw...)
     moves(S) = Matrix(0.8I, S, S) .+ 0.2 .* (ones(S, S) .- I(S)) ./ (S - 1)
     function totals(S)

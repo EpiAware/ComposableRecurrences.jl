@@ -183,9 +183,17 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence(
 @inline _as_coupling(C) = _given(C)
 @inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
 
-# One modifier given alone is a tuple of one.
+# One modifier given alone is a tuple of one; anything else is refused.
 @inline _as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
-@inline _as_modifiers(m) = ismodifier(m) ? (m,) : m
+@inline _as_modifiers(m) = ismodifier(m) ? (m,) : _not_modifiers(m)
+@noinline function _not_modifiers(m)
+    throw(
+        ArgumentError(
+            "modifiers is a modifier or a tuple or named tuple of them, got " *
+                _describe(m)
+        )
+    )
+end
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.

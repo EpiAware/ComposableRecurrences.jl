@@ -264,8 +264,17 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
 end
 
 # A kernel a Convolution cannot read with `method` throws here, and a kernel
-# is stored as the convolution reads it (see `Lags`).
+# is stored as the convolution reads it (see `Lags`). A `Gather` kernel is
+# for a Recurrence.
 _check_conv_kernel(kernel, method) = nothing
+@noinline function _check_conv_kernel(kernel::Gather, method)
+    throw(
+        ArgumentError(
+            "a Gather kernel is for a Recurrence, not a Convolution; give " *
+                "the rows as the kernel, got $(_describe(kernel))"
+        )
+    )
+end
 @inline _conv_kernel(kernel) = kernel
 
 # A kernel of weights on the lags `lags`, as the kernel from lag 0: zeros

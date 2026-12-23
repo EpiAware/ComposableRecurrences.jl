@@ -18,8 +18,7 @@
                 R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S
             ]
             for (p, zs) in enumerate(groups)
-                sp = max(sum(v[zs]), eps(Tp))
-                v[zs] .= total(p, t) .* v[zs] ./ sp
+                v[zs] .= total(p, t) .* v[zs] ./ sum(v[zs])
             end
             Y[:, L + t] .= v
         end
@@ -48,7 +47,6 @@
         )
         Y = zeros(Tp, S, L + T)
         Y[:, 1:L] .= h
-        floor_ = eps(Tp)
         for t in 1:T
             v = [
                 R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S
@@ -71,12 +69,12 @@
             ]
             hh = pattern(t) * v
             for (p, zs) in enumerate(groups)
-                su = max(sum(u[zs]), floor_)
-                sh = sum(hh[zs])
-                mh = max(sh, floor_)
+                su, sh = sum(u[zs]), sum(hh[zs])
+                # A pattern that places nothing leaves the total to `u`.
+                r, mh = sh > 0 ? (1, sh) : (0, one(sh))
                 Tt, φ = total(p, t), fraction(p, t)
                 v[zs] .= Tt .* (
-                    (1 - φ * sh / mh) .* u[zs] ./ su .+ φ .* hh[zs] ./ mh
+                    (1 - φ * r) .* u[zs] ./ su .+ φ .* hh[zs] ./ mh
                 )
             end
             Y[:, L + t] .= v
@@ -231,16 +229,19 @@ end
     @inferred r(ones(3, 4); history = ones(3, 2))
 end
 
-@testitem "Allocate: a group whose sum is below the floor" setup = [AllocateChecks] begin
+@testitem "Allocate: a group with a small or zero sum" setup = [AllocateChecks] begin
     using ComposableRecurrences
     CR = ComposableRecurrences
     m = CR.Allocate([1:2, 3:3], PerStratum([4.0, 2.0]))
+    # A group summing to zero cannot carry its total.
     v = [1.0, 3.0, 0.0]
     CR.forward!(m, CR.Step(), v, zeros(3), 1)
-    @test v ≈ [1.0, 3.0, 0.0]
+    @test v[1:2] ≈ [1.0, 3.0]
+    @test isnan(v[3])
+    # A small sum is divided by as it is.
     v = [1.0e-20, 3.0e-20, 1.0]
     CR.forward!(m, CR.Step(), v, zeros(3), 1)
-    @test v ≈ [4.0e-20, 12.0e-20, 2.0] ./ [eps(), eps(), 1.0]
+    @test v ≈ [1.0, 3.0, 2.0]
 end
 
 @testitem "Allocate: imports keep the totals near an empty pattern" setup = [ReferenceAD] begin
@@ -285,7 +286,7 @@ end
         @test c.s
         @test c.θ
     end
-    # On the floor the sum term drops.
+    # A group whose values sum to very little.
     tiny = [1.0e-18, 2.0e-18, 0.4, 2.0, 0.9]
     c = ModifierChecks.check_pullback(
         x -> CR.Allocate(groups, PerStratum(x)), [4.0, 2.0, 1.0], tiny,
@@ -361,8 +362,8 @@ end
         @test c.s
         @test c.θ
     end
-    # A group with no imports from the pattern, and one whose values are
-    # below the floor.
+    # A group with no imports from the pattern, and one whose values sum to
+    # very little.
     P = copy(P0)
     P[[3, 5], :] .= 0.0
     tiny = [1.0e-18, 2.0e-18, 0.4, 2.0, 0.9]
@@ -511,14 +512,16 @@ end
     (; g, R, h, groups, TT, FF, P0, K0) = AllocateChecks
     W = reshape(range(0.2, 1.4; length = 40), 5, 8)
     # The groups with empty groups first, between them and last; the empty
-    # groups take rows of the totals and fractions of their own.
+    # groups take rows of the totals and fractions of their own, a fraction
+    # being between 0 and 1.
     padded = [3:2, groups[1], Int[], groups[2], 6:5, groups[3], 1:0]
     kept, empty = [2, 4, 6], [1, 3, 5, 7]
-    function pad(X)
-        Y = [100.0 + p + t for p in 1:7, t in axes(X, 2)]
+    function pad(X, scale = 1.0)
+        Y = [scale * (100.0 + p + t) for p in 1:7, t in axes(X, 2)]
         Y[kept, :] .= X
         return Y
     end
+    padf(X) = pad(X, 1 / 200)
     M0 = CR.Redistribute(K0, [0.1, 0.2, 0.15, 0.05, 0.3]).M
     # Without imports, with them, and with a spill too.
     function split(gs, tot, fr, case)
@@ -541,7 +544,7 @@ end
     v = [0.8, 1.3, 0.4, 2.0, 0.9]
     ex = CR.Threaded(; min_work = 0, ntasks = 3)
     for case in (:plain, :imports, :spill)
-        r = recurrence(padded, pad(TT), pad(FF), case)
+        r = recurrence(padded, pad(TT), padf(FF), case)
         r0 = recurrence(groups, TT, FF, case)
         # The empty groups leave the split as it is without them.
         y = r0(R; history = h)
@@ -552,17 +555,17 @@ end
             W .* recurrence(gs, tot, fr, case)(R; history = h)
         )
         grad(f, x) = ReferenceAD.gradient(f, x)
-        gT = grad(x -> loss(padded, x, pad(FF), R), pad(TT))
+        gT = grad(x -> loss(padded, x, padf(FF), R), pad(TT))
         @test all(iszero, gT[empty, :])
         @test gT[kept, :] ≈ grad(x -> loss(groups, x, FF, R), TT)
-        gF = grad(x -> loss(padded, pad(TT), x, R), pad(FF))
+        gF = grad(x -> loss(padded, pad(TT), x, R), padf(FF))
         @test all(iszero, gF[empty, :])
         if case === :plain
             @test all(iszero, gF)
         else
             @test gF[kept, :] ≈ grad(x -> loss(groups, TT, x, R), FF)
         end
-        @test grad(x -> loss(padded, pad(TT), pad(FF), x), R) ≈
+        @test grad(x -> loss(padded, pad(TT), padf(FF), x), R) ≈
             grad(x -> loss(groups, TT, FF, x), R)
         # A threaded executor and a trace see the same split.
         threaded = with(() -> r(R; history = h), CR.EXECUTOR => ex)
@@ -578,9 +581,10 @@ end
         @test all(map(same, tr, tr0))
         # The pullback of a step against a local Jacobian; the empty groups'
         # totals and fractions get zero cotangents.
-        θ = case === :plain ? vec(pad(TT)) : vcat(vec(pad(TT)), vec(pad(FF)))
+        θ = vec(pad(TT))
+        case === :plain || (θ = vcat(θ, vec(padf(FF))))
         function build(x)
-            fr = case === :plain ? pad(FF) : reshape(x[57:end], 7, 8)
+            fr = case === :plain ? padf(FF) : reshape(x[57:end], 7, 8)
             return split(padded, reshape(x[1:56], 7, 8), fr, case)
         end
         c = ModifierChecks.check_pullback(
@@ -627,18 +631,14 @@ end
     tot = [10.0 + t for p in 1:2, t in 1:(T + 2)]
     fr = [0.2 + 0.01p for p in 1:2, t in 1:(T + 2)]
     R, h = fill(1.2, S, T + 2), ones(S, 2)
-    # All of `φ T` placed by the import term: by the pattern `H`, and below
-    # the floor partly by the spilled values `U`.
+    # All of `φ T` placed by the import term: by the pattern `H`, or by the
+    # spilled values `U` where the pattern places nothing.
     function naive(U, H, tot, fr)
         out = similar(H)
         for t in axes(H, 2), (p, zs) in enumerate(groups)
             a = tot[p, t + 2] * fr[p, t + 2]
             sh, su = sum(H[zs, t]), sum(U[zs, t])
-            r = sh / max(sh, eps())
-            out[zs, t] .= a .* (
-                H[zs, t] ./ max(sh, eps()) .+
-                    (1 - r) .* U[zs, t] ./ max(su, eps())
-            )
+            out[zs, t] .= sh > 0 ? a .* H[zs, t] ./ sh : a .* U[zs, t] ./ su
             @assert sum(out[zs, t]) ≈ a
         end
         return out
@@ -683,21 +683,19 @@ end
         @test keys(alone) == (:y, :pressure)
         @test alone.pressure == out.pressure
     end
-    # Below the floor the pattern places `φ r T` with `r = Σ h / ε` and the
-    # spilled values the rest of `φ T`; with no pattern at all they place
-    # all of it.
-    for Pd in ([1.0e-17 0.0; 0.0 2.0e-17], zeros(2, 2))
+    # A pattern that places very little places all of `φ T`; with no
+    # pattern at all the spilled values place it.
+    for (Pd, share) in (
+            ([1.0e-17 0.0; 0.0 2.0e-17], [0.25, 0.75]),
+            (zeros(2, 2), [0.4, 0.6]),
+        )
         m = CR.Allocate([1:2], 100.0; imports = (0.3, Pd))
         q = Recurrence(Float64[]; modifiers = (; m))
         o = q(
             zeros(2, 1); history = zeros(2, 0),
             add = reshape([4.0, 6.0], 2, 1), record = CR.Trace()
         )
-        (; pattern, imports) = o.trace.m
-        r = sum(pattern) / eps()
-        @test r < 1
-        @test sum(imports) ≈ 30
-        @test imports ≈ 30 .* (pattern ./ eps() .+ (1 - r) .* [0.4, 0.6])
+        @test o.trace.m.imports ≈ 30 .* share
         @test sum(o.y) ≈ 100
     end
     # Without imports the split keeps no state, so records nothing.
