@@ -5,8 +5,8 @@
 module ComposableRecurrencesReverseDiffExt
 
 using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
-    _is_leaf, _leaf_paths, _pack, _rebuild_leaves, _recompute_apply,
-    _run_forward, _run_pullback!, _tape_apply
+    _is_leaf, _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves,
+    _recompute_apply, _run_forward, _run_pullback!, _tape_apply
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
@@ -15,14 +15,26 @@ using ReverseDiff: ReverseDiff,
     value
 
 # A tracked leaf holds floats in a dense array or as a number, as the rules do.
+# Any other array of tracked numbers, such as a view of a tracked array or
+# `[x, 50.0]`, is copied to a tracked array as the call is recorded (`_joined`):
+# a run on its numbers one by one would keep the side of each choice that was
+# taken at the recorded point.
 function ComposableRecurrences._tracked_leaf(
-        ::Type{<:TrackedArray{<:Base.IEEEFloat, <:Any, <:Any, <:Array}}
-    )
-    return true
+        ::Type{<:TrackedArray{<:Base.IEEEFloat, <:Any, <:Any, V}}
+    ) where {V}
+    return _ok(V)
 end
 ComposableRecurrences._tracked_leaf(
     ::Type{<:TrackedReal{<:Base.IEEEFloat}}
 ) = true
+ComposableRecurrences._tracked_leaf(
+    ::Type{<:AbstractArray{<:TrackedReal{<:Base.IEEEFloat}}}
+) = true
+_joined(x) = x
+_joined(x::TrackedArray) = _ok(typeof(value(x))) ? identity.(x) : x
+_joined(x::TrackedArray{<:Any, <:Any, <:Any, <:Array}) = x
+_joined(x::AbstractArray{<:TrackedReal}) = identity.(convert(Array, x))
+_joined(x::Diagonal{<:TrackedReal}) = _joined(x.diag)
 # The operators whose call returns one array.
 function ComposableRecurrences._tape_op(
         ::Type{<:Union{Recurrence, Convolution}}
@@ -31,10 +43,12 @@ function ComposableRecurrences._tape_op(
 end
 
 _val(x) = x
-_val(x::Union{TrackedArray, TrackedReal}) = value(x)
-# An array of tracked numbers, as a kernel built an entry at a time holds, is
-# not a tracked leaf, but a value recomputed from it runs on its values, in an
-# array of its own whatever wraps the tracked one.
+_val(x::TrackedReal) = value(x)
+_val(x::TrackedArray) = convert(_host_type(typeof(value(x))), value(x))
+# A view or another wrapper of an array is run on as an array.
+_host_type(::Type{V}) where {V} = _ok(V) ? Array{eltype(V), ndims(V)} : V
+# An array of tracked numbers that a value is recomputed from runs on its
+# values, in an array of its own whatever wraps the tracked one.
 _val(x::AbstractArray{<:TrackedReal}) = convert(Array, map(value, x))
 _val(x::Diagonal{<:TrackedReal}) = Diagonal(_val(x.diag))
 function ComposableRecurrences._recompute_leaf(
@@ -71,13 +85,12 @@ end
 # A tape holds first derivatives, and the steps it records stay as they are when
 # it is replayed.
 ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}) = 1
-ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}, ρ, L) = 1
 
 # The type of `T` with each tracked array or number as the one it holds, the
 # type of the value the call runs on. A type that cannot be rebuilt from its
 # parameters stays as it is.
 function _primal_type(::Type{T}) where {T}
-    T <: TrackedArray && return T.parameters[4]
+    T <: TrackedArray && return _host_type(T.parameters[4])
     T <: TrackedReal && return T.parameters[1]
     T <: AbstractArray{<:TrackedReal} && _is_leaf(T) &&
         !(T <: Diagonal) &&
@@ -93,8 +106,17 @@ end
 _primal_parameter(p) = p isa Type ? _primal_type(p) : p
 # The call's operator and arguments rebuilt around the leaves' values.
 @generated function _rebuild_values(::Type{X}, vals::Tuple) where {X}
-    return :(_rebuild_leaves($(_primal_type(X)), vals))
+    types = map(p -> _path_type(X, p), _leaf_paths(X))
+    leaves = map(eachindex(types)) do i
+        types[i] <: Diagonal{<:TrackedReal} ? :(_diagonal(vals[$i])) :
+            :(vals[$i])
+    end
+    return :(_rebuild_leaves($(_primal_type(X)), ($(leaves...),)))
 end
+# A `Diagonal` of tracked numbers is recorded as its diagonal.
+_diagonal(::Nothing) = nothing
+_diagonal(x::AbstractVector) = Diagonal(x)
+_diagonal(x::Diagonal) = x
 
 # The mirror `pullback!` accumulates a leaf's cotangent into, `nothing` for a
 # leaf that is not tracked.
@@ -123,7 +145,10 @@ end
 @generated function _assemble(::Type{X}, ms::Tuple) where {X}
     k = Ref(0)
     function build(T)
-        _is_leaf(T) && return :(ms[$(k[] += 1)])
+        if _is_leaf(T)
+            m = :(ms[$(k[] += 1)])
+            return T <: Diagonal{<:TrackedReal} ? :(_diagonal($m)) : m
+        end
         T === Nothing && return :nothing
         parts = [build(fieldtype(T, i)) for i in 1:fieldcount(T)]
         T <: Tuple && return :(($(parts...),))
@@ -181,7 +206,8 @@ _kept(x::Union{TrackedArray, AbstractArray{<:TrackedReal}}) = x
 # An array with no memory of its own, such as a range, cannot be overwritten.
 _kept(x::AbstractArray) = isbits(x) ? x : Base.unaliascopy(x)
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
-    return ReverseDiff.track(_tape_apply, X, _map_leaves(_kept, leaves)...)
+    kept = _map_leaves(_joined, _map_leaves(_kept, leaves))
+    return ReverseDiff.track(_tape_apply, X, kept...)
 end
 
 # A recompiled tape runs its forward pass again, so the cache for the reverse

@@ -36,11 +36,13 @@ function _constant_transpose(kernel, v, dims, n, start, stop)
     m = clamp.(n + 1 .- (start:stop), 0, _nlags(kernel)) .+ 1
     return _over_strata(v .* _sums_from_zero(kernel, m), dims)
 end
+# `zero` of an array tracked on a tape starts a tape of its own, which loses the
+# gradient of whatever it is joined to.
 function _sums_from_zero(k::AbstractVector, m)
-    return cumsum(vcat(zero(k[1:1]), k))[m]
+    return cumsum(vcat(false .* k[1:1], k))[m]
 end
 function _sums_from_zero(k::PerStratum, m)
-    return cumsum(hcat(zero(k.x[:, 1:1]), k.x); dims = 2)[:, m]
+    return cumsum(hcat(false .* k.x[:, 1:1], k.x); dims = 2)[:, m]
 end
 # A shared kernel serves every stratum.
 _over_strata(z::AbstractVector, dims::NTuple{1, Int}) = z
