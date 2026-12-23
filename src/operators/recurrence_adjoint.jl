@@ -432,11 +432,13 @@ function _carried_back!(
     carry = _unit_row(H̄, 0, u)
     for t in reverse(steps)
         τ = τ0 + t - 1
-        ȳ = _plus(_unit_row(H̄, D + t, u), carry)
+        h̄ = _unit_row(H̄, D + t, u)
+        ȳ = _plus(h̄, carry)
         y = _unit_row(H, D + t, u)
         v̄ = @inbounds _thread_back(ms, acc.m̄s, rec, s̄s, ȳ, τ, t, u, y)
         carry = _carried_value_back!(
-            w, b, u, acc, v̄, carry, pr, gain, coupling, H, H̄, t, τ, L, D
+            ms, w, b, u, acc, v̄, h̄, carry, pr, gain, coupling, H, H̄, t,
+            τ, L, D
         )
     end
     _add_row!(H̄, D + first(steps) - 1, carry, u)
@@ -469,30 +471,33 @@ end
 # lags, and the cotangent its last values carry to the step before. The gain
 # and coefficient scale the newest weight, so a step waits on few products.
 @inline function _carried_value_back!(
-        w, b, k::Integer, acc, v̄k, carry, pr, gain, coupling, H, H̄, t, τ, L, D
+        ms, w, b, k::Integer, acc, v̄k, h̄k, carry, pr, gain, coupling, H, H̄,
+        t, τ, L, D
     )
     p̄ = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
     L >= 1 || return zero(carry)
     _older_back!(b, w, p̄, H, H̄, t + D - L - 1, L, k)
     newest = @inbounds w[L]
     β = @inbounds _at(gain, k, τ) * _coef(coupling, k) * newest
-    return oftype(carry, _add_traced(β * v̄k, pr, coupling, newest, k, t))
+    c = _scaled_carry(ms, β, v̄k, h̄k, carry)
+    return oftype(carry, _add_traced(c, pr, coupling, newest, k, t))
 end
 @inline function _carried_value_back!(
-        w::Tuple, b::Tuple, u::_Group{
-            n,
-        }, acc, v̄::Tuple, carry::Tuple, pr, gain,
-        coupling, H, H̄, t, τ, L, D
+        ms, w::Tuple, b::Tuple, u::_Group{n}, acc, v̄::Tuple, h̄::Tuple,
+        carry::Tuple, pr, gain, coupling, H, H̄, t, τ, L, D
     ) where {n}
     ks = _strata(u)
     return ntuple(Val(n)) do i
         @inline
         return _carried_value_back!(
-            w[i], b[i], ks[i], acc, v̄[i], carry[i], pr, gain, coupling, H, H̄,
-            t, τ, L, D
+            ms, w[i], b[i], ks[i], acc, v̄[i], h̄[i], carry[i], pr, gain,
+            coupling, H, H̄, t, τ, L, D
         )
     end
 end
+# With no modifiers `v̄` is `h̄ + carry`, so a step waits on one multiply-add.
+@inline _scaled_carry(ms, β, v̄, h̄, carry) = β * v̄
+@inline _scaled_carry(::Tuple{}, β, v̄, h̄, carry) = muladd(β, carry, β * h̄)
 _stratum_buffer(kb::AbstractMatrix, ::AbstractVector, k) = view(kb, :, k)
 function _stratum_buffer(
         kb::AbstractMatrix, ::Union{PerStratum, Gather{<:PerStratum}}, k
