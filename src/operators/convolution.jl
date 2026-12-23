@@ -577,8 +577,10 @@ function _sum_layout!(ts, Y, c::AbstractVector, z, o)
 end
 # A kernel per stratum has its own weight for each entry, so its loops run
 # along the strata. With few strata and many lags those are too short, and
-# each stratum is copied out and summed as a series.
+# each stratum is copied out and summed as a series. One stratum's own kernel
+# is a shared one.
 function _sum_layout!(ts, Y, c::PerStratum, z, o)
+    size(c.x, 1) == 1 && return _sum_layout!(ts, Y, vec(c.x), z, o)
     return _sum_strata!(ts, _strata_rows(Y), c.x, _strata_rows(z), o)
 end
 function _sum_strata!(ts, Y, C, z, o)
@@ -747,8 +749,13 @@ function _sum_layout_back!(ts, x̄, c̄, c::AbstractVector, x, Ȳ, o, r)
     return nothing
 end
 function _sum_layout_back!(ts, x̄, c̄, c::PerStratum, x, Ȳ, o, r)
+    C̄ = cotangent(c̄, :x)
+    if size(c.x, 1) == 1
+        k̄ = C̄ === nothing ? nothing : vec(C̄)
+        return _sum_layout_back!(ts, x̄, k̄, vec(c.x), x, Ȳ, o, r)
+    end
     x̄, x, Ȳ = _strata_rows(x̄), _strata_rows(x), _strata_rows(Ȳ)
-    return _sum_strata_back!(ts, x̄, cotangent(c̄, :x), c.x, x, Ȳ, o, r)
+    return _sum_strata_back!(ts, x̄, C̄, c.x, x, Ȳ, o, r)
 end
 function _sum_strata_back!(ts, x̄, C̄, C, x, Ȳ, o, r)
     _by_columns(C) && return _columns_back!(ts, x̄, C̄, C, x, Ȳ, o, r)
