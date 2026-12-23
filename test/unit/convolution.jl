@@ -339,7 +339,9 @@ end
         array(n) = S == 0 ? rand(rng, n) : rand(rng, S, n)
         x, ȳ = array(T), array(stop)
         c = Convolution(shared ? rand(rng, L) : PerStratum(rand(rng, S, L)))
-        gain, add = scaled ? (array(stop), array(stop)) : (true, nothing)
+        # A gain and an add input that cover two times past the output.
+        gain, add = scaled ? (array(stop + 2), array(stop + 2)) :
+            (true, nothing)
         history = M === nothing ? nothing : array(M)
         function run(ex)
             return with(CR.EXECUTOR => ex) do

@@ -722,12 +722,13 @@ function _scale_back_layout(ḡ, ā, ȳ, Y, gain)
     return _affine_layout!(similar(Y), ȳ, gain, nothing)
 end
 # Add `ȳ .* v` into the cotangent of a gain or add input: entry by entry when
-# it has the output's shape, else as one sum a time for all strata.
+# it has the strata of the output, else as one sum a time for all strata. The
+# input may cover later times than the output.
 _add_times!(::Nothing, ȳ, v) = nothing
 function _add_times!(
         x̄::AbstractArray{<:Any, N}, ȳ::AbstractArray{<:Any, N}, v
     ) where {N}
-    x̄ .+= ȳ .* v
+    view(x̄, axes(ȳ)...) .+= ȳ .* v
     return nothing
 end
 function _add_times!(x̄, ȳ, v)
