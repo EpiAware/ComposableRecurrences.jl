@@ -156,6 +156,10 @@ Return the recurrence `r` without its weight on lag 0.
         _Checked(), r.kernel.kernel, r.coupling, r.modifiers, _names(r)
     )
 end
+# A coupling whose weight of each pair of strata can be read in host memory.
+const _DayMatrix = Union{
+    StridedMatrix, TimeVarying{<:Any, <:StridedArray{<:Any, 3}},
+}
 # The factor of the coupling on each stratum's own pressure, as a parameter.
 @inline _own_factor(C::UniformScaling) = C.λ
 @inline _own_factor(C::Diagonal) = PerStratum(C.diag)
@@ -561,7 +565,14 @@ _mix!(q, C::_PointwiseCoupling, p, t) = _scale_by!(q, _own_factor(C), p, t)
 # where the values are not known when traced. A tape of single numbers replays
 # the passes it was recorded with at any point, so it takes them all too.
 _solve_passes(::Type) = 1000, false
-_solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
+_newton_passes(::Type) = 1000, false
+function _solve_tol(::Type{T}) where {T}
+    F = float(_primal_type(T))
+    return max(F(1.0e-8), 8 * eps(F))
+end
+
+# Newton's method squares the error, so a closer solution costs it little.
+_newton_tol(::Type{F}) where {F} = max(F(1.0e-10), 8 * eps(F))
 
 # Overwrite `y` with the fixed point of `pass!(g, y, args...)`, which writes
 # the value after `y` into `g`, and return whether it settled. Each new value
@@ -596,12 +607,16 @@ function _take_passes!(
         copyto!(y, g)
         pass!(g, y, args...)
     end
-    y .= _if_settled.(g, y)
+    y .+= _if_small.(g .- y, y)
     return true
 end
-# The value `g` of the last pass, given `y` of the one before. A traced solve
-# gives NaN where the two differ.
-_if_settled(g, y) = g
+# The last change `Δ` of the value `y`. A solve that takes a fixed number of
+# passes gives NaN where they were too few.
+_if_small(Δ, y) = Δ
+function _small_or_nan(Δ, y)
+    d, z = _primal_value(Δ), _primal_value(y)
+    return ifelse(abs(d) <= 1.0f-6 * abs(z), Δ, oftype(Δ, NaN))
+end
 function _next_value!(y, g, r, g0, r0)
     θ = _mixing(r, r0)
     y .= g .- θ .* (g .- g0)
@@ -619,10 +634,11 @@ end
 # The derivatives an AD number type carries settle only as the passes add up,
 # and the values settle first, so it takes plain passes.
 _mixing(r, r0) = zero(_primal_type(eltype(r)))
-# Whether the pass changed no value by more than rounding, or gave a NaN.
+# Whether the pass changed no value by much, or gave a NaN. The error left is
+# smaller than the change by the share of the cases on their own step.
 function _fixed_found(r, g)
     change = _reduce(_size, max, r)
-    return !(change > _solve_tol(eltype(g)) * _reduce(_size, max, g))
+    return !(change > 10 * _solve_tol(eltype(g)) * _reduce(_size, max, g))
 end
 _size(x) = abs(x)
 # `mapreduce`, as a loop in host memory, where it allocates over two arrays.
@@ -644,10 +660,9 @@ function _step_pass!(g, y, m::_SolvedStep, b, s, s0, ss, p, q, t)
     _stages!(m.modifiers, ss, g, t)
     return nothing
 end
-function forward!(m::_SolvedStep, ::Step, v, s, t)
+function _repeat_step!(m::_SolvedStep, v, s, t)
     b, s0, p, q = copy(v), copy(s), similar(v), similar(v)
     ss = _parts_state(m.modifiers, s, length(v))
-    fill!(v, zero(eltype(v)))
     settled = _solve_fixed!(_step_pass!, v, m, b, s, s0, ss, p, q, t)
     settled || fill!(v, _largest(first(v)))
     return nothing
@@ -656,7 +671,7 @@ end
 # With `y` known the step is `M(x, s)` at `x = v + R C (w y)`. The cotangent of
 # `y` is the fixed point of `ȳ′ = ȳ + (R C w)ᵀ x̄`, with `x̄` the cotangent the
 # modifiers give `x` from `ȳ′`. The parameters take theirs once it has settled.
-function pullback!(grads, m::_SolvedStep, ::Step, v, s, t)
+function _repeat_back!(grads, m::_SolvedStep, v, s, t)
     S = length(v)
     ms, y, v̄, s̄ = m.modifiers, grads.out, grads.v, grads.s
     p, q, p̄, q̄ = similar(v̄), similar(v̄), similar(v̄), similar(v̄)
@@ -830,56 +845,102 @@ end
 _day_factor(m::_SolvedStratum, k, t) = param(m.gain, k, t) *
     param(_own_factor(m.coupling), k, t) * param(m.weight, k, t)
 
-# The fixed point by the secant method, from the value without the modifiers.
-@inline function _solve_stratum(m::_SolvedStratum, v, s::Tuple, t, k)
-    d = _day_factor(m, k, t)
-    pass(y) = first(_stratum_stages(m.modifiers, v + d * y, s, t, k))
-    passes, every = _solve_passes(typeof(d * v))
-    every && return _take_passes(pass, v, passes)
-    y0 = d < 1 ? v / (1 - d) : zero(v)
-    y = pass(y0)
-    r0 = y - y0
-    for _ in 1:passes
-        g = pass(y)
-        r = g - y
-        done = !(_size(r) > _secant_tol(typeof(g)) * _size(g))
-        θ = _secant(r, r0)
-        y, y0, r0 = _above_zero(g - θ * (g - (y0 + r0)), g), y, r
-        done && return y
-    end
-    return _largest(v)
+# The modifiers' value and state on one stratum at the input `x`, each paired
+# with its slope in `x`, from one pass of dual numbers.
+@inline function _sloped_stages(ms, x, s::Tuple, t, k)
+    G = typeof(ForwardDiff.Tag(_StepTag(), typeof(x)))
+    y, s′ = _stratum_stages(ms, Dual{G}(x, one(x)), s, t, k)
+    return _with_slope(y, G), map(z -> _with_slope(z, G), s′)
 end
-@inline function _take_passes(pass::F, y, passes) where {F}
-    for _ in 1:(passes - 1)
-        y = pass(y)
-    end
-    return _if_settled(pass(y), y)
-end
-function _secant(r::_IEEEFloat, r0)
-    θ = r / (r - r0)
-    return isfinite(θ) ? θ : zero(θ)
-end
-_secant(r, r0) = zero(_primal_type(typeof(r)))
-# The error of a secant value is about the product of the last two changes.
-_secant_tol(::Type{T}) where {T <: _IEEEFloat} = sqrt(eps(T))
-_secant_tol(::Type{T}) where {T} = _solve_tol(T)
-_above_zero(y, g) = y < 0 <= g ? g : y
+@inline _with_slope(y::Dual{G}, ::Type{G}) where {G} =
+    value(y), ForwardDiff.partials(y, 1)
+@inline _with_slope(y, ::Type{G}) where {G} = y, zero(y)
+@inline _moved_by(Δ, y, s) = _moved(y, Δ), map(z -> _moved(z, Δ), s)
+@inline _moved((y, slope)::Tuple, Δ) = y + slope * Δ
 
-function _solved_step(m, v, s::Tuple, t, k)
-    y = _solve_stratum(m, v, s, t, k)
-    last(_solve_passes(typeof(y))) ||
-        _primal_value(y) < _primal_value(_largest(y)) ||
-        return y, map(x -> oftype(x, NaN), s)
-    return _stratum_stages(m.modifiers, v + _day_factor(m, k, t) * y, s, t, k)
+# The step's value `y` and state at the input `x = v + d y`, by Newton's
+# method from the input without the modifiers. The last change is small enough
+# to follow the slopes, whose error is its square, so most steps take one or
+# two passes over the modifiers.
+@inline function _solved_step(m::_SolvedStratum, v, s::Tuple, t, k)
+    d = _day_factor(m, k, t)
+    p = d * _first_share(m.modifiers, s, t, k)
+    x = v + _newton_change(p * v, p)
+    passes, every = _newton_passes(typeof(x))
+    for pass in 1:passes
+        y, s′ = _sloped_stages(m.modifiers, x, s, t, k)
+        e, p = v + d * first(y) - x, d * last(y)
+        !every && _near_zero(e, x) && return first(y), map(first, s′)
+        Δ = _newton_change(e, p)
+        if every ? pass == passes : _on_slope(m.modifiers, y, Δ, x)
+            return _moved_by(_if_small(Δ, x), y, s′)
+        end
+        x = _next_input(x, e, Δ, p)
+        every || _primal_value(x) < _primal_value(_largest(x)) || break
+    end
+    return _unending(x, s)
 end
-# The step is linear in the cotangents, so that of its value, `ȳ + d v̄(ȳ)`,
-# comes from two passes.
+_unending(x, s) = _largest(x), map(z -> oftype(x, NaN), s)
+# About the share of a small value that the modifiers keep, for a first guess.
+_first_share(::Tuple{}, ::Tuple{}, t, k) = true
+@inline function _first_share(ms::Tuple, s::Tuple, t, k)
+    here, rest = _split_states(first(ms), s)
+    return _small_share(first(ms), here, t, k) *
+        _first_share(Base.tail(ms), rest, t, k)
+end
+_small_share(m, s, t, k) = true
+const _HazardPool = _OnePool{
+    <:Union{Tuple{D}, Tuple{D, _Flows}},
+} where {D <: _DrawFrom{<:Hazard, <:Any, <:Any, _Drop}}
+@inline function _small_share(m::_HazardPool, s::Tuple, t, k)
+    d, S = first(m.pieces), only(s)
+    N = _some_people(_pop(d.N, k, t))
+    return S / N * _share_power(S / N, _alpha_value(d.form.α))
+end
+# Whether the modifiers' value has no kink in the input.
+_smooth(::Tuple{Vararg{_HazardPool}}) = true
+_smooth(::Tuple) = false
+
+# The change of an input whose cases on the same step are `e` more than it
+# allows for and grow by `p` with each more. Without a solution on that line,
+# where `p` is one or more, it is another pass.
+_newton_change(e, p) = _replayed(_line_change, e, p)
+function _line_change(e, p)
+    below = _primal_value(p) < 1
+    return e / ifelse(below, 1 - p, one(p))
+end
+# The next input, not below zero where a pass gives none. The inputs of a
+# pool that `p` of one or more is yet to empty double.
+function _next_input(x, e, Δ, p)
+    a, b = x + Δ, x + e
+    last(_newton_passes(typeof(x))) && return a
+    _primal_value(p) < 1 || return max(b, 2x)
+    return _primal_value(a) < 0 <= _primal_value(b) ? b : a
+end
+# Whether the error `e` of the input `x` is as good as none, or NaN.
+_near_zero(e, x) = !(_size(e) > _newton_tol(typeof(_size(x))) * _size(x))
+# Whether the modifiers' value, with its slope in `y`, follows the slope over
+# the change `Δ` of the input `x`. A curve through zero bends away from its
+# slope by about `(y / x - slope) (Δ / x)²`, and a kink by up to `Δ`.
+@inline function _on_slope(ms, y, Δ, x)
+    bend = first(y) - last(y) * x
+    little(size) = _bends_little(_smooth(ms), size(bend), size(Δ), size(x))
+    return little(_size) && little(abs ∘ _primal_value)
+end
+function _bends_little(smooth, bend, e, c)
+    F = typeof(c)
+    smooth || return !(e > F(1.0e-5) * c)
+    return !(e > c / 8 || bend * e^2 > _newton_tol(F) * c^3)
+end
+
+# With `y` known the step is the modifiers' at the input `v + d y`, where the
+# cotangent `ȳ` of its value also takes that of the cases on the same step.
 function _solved_back(grads, m, v, s::Tuple, ȳ, s̄::Tuple, y, t, k)
     ms, m̄ = m.modifiers, grads.piece
     R, w, d = param(m.gain, k, t), param(m.weight, k, t), _day_factor(m, k, t)
-    x, none = v + d * y, _mirrors_of(nothing, ms)
-    a = first(_stratum_back(ms, none, x, s, one(ȳ), map(zero, s̄), t, k))
-    b = first(_stratum_back(ms, none, x, s, zero(ȳ), s̄, t, k))
+    x = v + d * y
+    (_, a), s′ = _sloped_stages(ms, x, s, t, k)
+    b = _sum_back(s′, s̄)
     total = (ȳ + d * b) / (1 - d * a)
     v̄, s̄′ = _stratum_back(ms, _part_mirrors(m̄, ms), x, s, total, s̄, t, k)
     if m̄ !== nothing
@@ -890,6 +951,10 @@ function _solved_back(grads, m, v, s::Tuple, ȳ, s̄::Tuple, y, t, k)
     end
     return v̄, s̄′
 end
+# The cotangent of the input from those of the state it moves.
+_sum_back(::Tuple{}, ::Tuple{}) = false
+_sum_back(s::Tuple, s̄::Tuple) = last(first(s)) * first(s̄) +
+    _sum_back(Base.tail(s), Base.tail(s̄))
 _add_param_of!(::Nothing, x, v, k, t) = nothing
 _add_param_of!(x̄, x, v, k, t) = add_param!(x̄, x, v, k, t)
 
@@ -908,7 +973,214 @@ function _block_step(m::_SolvedStratum, v::Tuple, s::Tuple, t, g)
     return (y,), s′
 end
 function _block_back(grads, m::_SolvedStratum, v::Tuple, s::Tuple, t, g)
-    y = _solve_stratum(m, only(v), s, t, g)
+    y, _ = _solved_step(m, only(v), s, t, g)
     v̄, s̄ = _solved_back(grads, m, only(v), s, only(grads.v), grads.s, y, t, g)
     return (v̄,), s̄
+end
+
+# == Strata that mix by a matrix ==
+
+# Where each stratum steps by itself and a few of them mix by a matrix,
+# Newton's method solves the strata together. They are held in tuples, whose
+# loops the compiler unrolls. Elimination over more strata costs more than
+# repeated passes.
+function forward!(m::_SolvedStep, ::Step, v, s, t)
+    NS = _direct_states(m, v)
+    NS === nothing && return _repeat_step!(m, v, s, t)
+    done = _few(n -> _solve_step!(NS, n, m, v, s, t), length(v))
+    done || _repeat_step!(m, v, s, t)
+    return nothing
+end
+function pullback!(grads, m::_SolvedStep, ::Step, v, s, t)
+    NS = _direct_states(m, v)
+    NS === nothing && return _repeat_back!(grads, m, v, s, t)
+    done = _few(n -> _solve_back!(NS, n, grads, m, v, s, t), length(v))
+    done || _repeat_back!(grads, m, v, s, t)
+    return nothing
+end
+@inline function _direct_states(m, v)
+    m.coupling isa _DayMatrix && _in_memory(v) || return nothing
+    return _stratum_states(m.modifiers)
+end
+# Whether the values are read one at a time without cost.
+_in_memory(v) = !_on_gpu(v)
+# Run `f` with the number of strata as a type where there are few, and return
+# whether it ran.
+@inline function _few(f::F, S) where {F}
+    S == 1 && return f(Val(1))
+    S == 2 && return f(Val(2))
+    S == 3 && return f(Val(3))
+    S == 4 && return f(Val(4))
+    S == 5 && return f(Val(5))
+    S == 6 && return f(Val(6))
+    S == 7 && return f(Val(7))
+    S == 8 && return f(Val(8))
+    return false
+end
+@inline _mix_of(B, y) = map(b -> _dot(b, y), B)
+@inline _dot(a::Tuple{Any}, b::Tuple{Any}) = only(a) * only(b)
+@inline _dot(a::Tuple, b::Tuple) = first(a) * first(b) +
+    _dot(Base.tail(a), Base.tail(b))
+
+# The mix `R C w` of the outputs on their own step, or its transpose.
+@inline function _day_mix(m, t, n, back)
+    R = ntuple(k -> param(m.gain, k, t), n)
+    w = ntuple(k -> param(m.weight, k, t), n)
+    f(i, j) = @inbounds R[i] * _pair_weight(m.coupling, i, j, t) * w[j]
+    return ntuple(i -> ntuple(j -> back ? f(j, i) : f(i, j), n), n)
+end
+Base.@propagate_inbounds _pair_weight(C::AbstractMatrix, i, j, t) = C[i, j]
+Base.@propagate_inbounds _pair_weight(C::TimeVarying, i, j, t) = C.x[i, j, t]
+
+# `(I - B D)⁻¹ x`, where `D` holds the slopes `a`, and whether each case leads
+# to less than one more. `B D` has no negative entry, so that is where every
+# pivot is positive.
+@inline function _solve_mix(B, a, x, n)
+    A = ntuple(i -> ntuple(j -> (i == j) - B[i][j] * a[j], n), n)
+    return _eliminate(A, x)
+end
+# One over a pivot, or the largest value where it is not positive, so that a
+# replayed tape gives no finite count there.
+function _pivot_scale(z, p)
+    return one(z) / ifelse(_primal_value(p) > 0, p, inv(_largest(p)))
+end
+@inline _eliminate(::Tuple{}, ::Tuple{}) = (), true
+@inline function _eliminate(A::Tuple, x::Tuple)
+    row, z = first(A), first(x)
+    c, u = _replayed(_pivot_scale, z, first(row)), Base.tail(row)
+    ls = map(r -> first(r) * c, Base.tail(A))
+    rest = map(ls, Base.tail(A)) do l, r
+        map((a, b) -> a - l * b, Base.tail(r), u)
+    end
+    y, ok = _eliminate(rest, map((l, b) -> b - l * z, ls, Base.tail(x)))
+    y1 = isempty(y) ? z * c : (z - _dot(u, y)) * c
+    return (y1, y...), ok & (_primal_value(first(row)) > 0)
+end
+# The state entries of stratum `k`, and their new values.
+@inline _own_state(s, ::Val{NS}, S, k) where {NS} =
+    ntuple(i -> @inbounds(s[(i - 1) * S + k]), Val(NS))
+@inline function _keep!(v, s, y, s′::Tuple, k)
+    S = length(v)
+    @inbounds v[k] = y
+    @inbounds for i in eachindex(s′)
+        s[(i - 1) * S + k] = s′[i]
+    end
+    return nothing
+end
+
+@inline function _solve_step!(NS, n, m, v, s, t)
+    S, ms = length(v), m.modifiers
+    B = _day_mix(m, t, n, false)
+    b = ntuple(k -> @inbounds(v[k]), n)
+    passes, every = _newton_passes(eltype(v))
+    if isempty(ms)
+        y, ok = _solve_mix(B, ntuple(_ -> true, n), b, n)
+        for k in 1:S
+            @inbounds v[k] = every || ok ? y[k] : _largest(v[k])
+        end
+        return true
+    end
+    ss = ntuple(k -> _own_state(s, NS, S, k), n)
+    a = ntuple(k -> _first_share(ms, ss[k], t, k), n)
+    x = map(+, b, _mix_of(B, map(*, a, b)))
+    x = map(+, b, _mix_of(B, map(*, a, x)))
+    for pass in 1:passes
+        out, e = _mixed_pass(B, ms, b, x, ss, t, n)
+        if !every && all(map(_near_zero, e, x))
+            for k in 1:S
+                _keep!(v, s, first(first(out[k])), map(first, last(out[k])), k)
+            end
+            return true
+        end
+        Δ, ok = _solve_mix(B, map(o -> last(first(o)), out), e, n)
+        if every ? pass == passes : ok && _all_on_slope(ms, out, Δ, x)
+            for k in 1:S
+                last = _if_small(Δ[k], x[k])
+                _keep!(v, s, _moved_by(last, out[k]...)..., k)
+            end
+            return true
+        end
+        if every
+            x = map(+, x, Δ)
+            continue
+        end
+        x = ok ? map(_above_zero, x, e, Δ) : map(_past, x, e)
+        all(map(_unlimited, x)) || break
+    end
+    for k in 1:S
+        _keep!(v, s, _unending(v[k], ss[k])..., k)
+    end
+    return true
+end
+@inline function _all_on_slope(ms, out, Δ, x)
+    return all(map((o, Δ, x) -> _on_slope(ms, first(o), Δ, x), out, Δ, x))
+end
+@inline function _mixed_pass(B, ms, b, x, ss, t, n)
+    out = ntuple(k -> _sloped_stages(ms, x[k], ss[k], t, k), n)
+    q = _mix_of(B, map(o -> first(first(o)), out))
+    return out, map((b, q, x) -> b + q - x, b, q, x)
+end
+_unlimited(x) = _primal_value(x) < _primal_value(_largest(x))
+_past(x, e) = max(x + e, 2x)
+_above_zero(x, e, Δ) = _primal_value(x + Δ) < 0 <= _primal_value(x + e) ?
+    x + e : x + Δ
+
+# The cotangents of the outputs with those of the cases on their own step
+# solve the transposed equation, and the rest is one reverse of the step.
+@inline function _solve_back!(NS, n, grads, m, v, s, t)
+    S, ms, y = length(v), m.modifiers, grads.out
+    ȳ = ntuple(k -> @inbounds(grads.v[k]), n)
+    y = ntuple(k -> @inbounds(grads.out[k]), n)
+    Bt = _day_mix(m, t, n, true)
+    if isempty(ms)
+        x̄, _ = _solve_mix(Bt, ntuple(_ -> true, n), ȳ, n)
+        for k in 1:S
+            @inbounds grads.v[k] = x̄[k]
+        end
+    else
+        q = _mix_of(_day_mix(m, t, n, false), y)
+        x = ntuple(k -> @inbounds(v[k]) + q[k], n)
+        ss = ntuple(k -> _own_state(s, NS, S, k), n)
+        s̄s = ntuple(k -> _own_state(grads.s, NS, S, k), n)
+        out = ntuple(k -> _sloped_stages(ms, x[k], ss[k], t, k), n)
+        a = map(o -> last(first(o)), out)
+        b = ntuple(k -> _sum_back(last(out[k]), s̄s[k]), n)
+        total, _ = _solve_mix(Bt, a, map(+, ȳ, _mix_of(Bt, b)), n)
+        m̄s = _part_mirrors(grads.piece, ms)
+        accs = _accumulators(Serial(), v, S, S, _param_slots(m̄s, ms))
+        _reduce_blocks!(
+            _mixed_back!, accs, S, grads.v, grads.s, ms, x, ss, total, s̄s, t
+        )
+        _reduce!(accs)
+    end
+    grads.piece === nothing || _day_mix_back!(grads.piece, m, grads.v, y, t)
+    return true
+end
+function _mixed_back!(ks, acc, v̄, s̄, ms, x, ss, total, s̄s, t)
+    m̄s = _unown(acc)
+    for k in ks
+        back = _stratum_back(ms, m̄s, x[k], ss[k], total[k], s̄s[k], t, k)
+        _keep!(v̄, s̄, back..., k)
+    end
+    return nothing
+end
+function _day_mix_back!(m̄, m, x̄, y, t)
+    R̄, w̄, C̄ = map(f -> cotangent(m̄, f), (:gain, :weight, :coupling))
+    S = length(x̄)
+    for j in 1:S, i in 1:S
+        R, w = param(m.gain, i, t), param(m.weight, j, t)
+        c = @inbounds _pair_weight(m.coupling, i, j, t)
+        g = x̄[i] * y[j]
+        _add_param_of!(R̄, m.gain, c * w * g, i, t)
+        _add_param_of!(w̄, m.weight, R * c * g, j, t)
+        _add_pair!(C̄, m.coupling, R * w * g, i, j, t)
+    end
+    return nothing
+end
+_add_pair!(::Nothing, C, g, i, j, t) = nothing
+_add_pair!(C̄::AbstractMatrix, C, g, i, j, t) = (C̄[i, j] += g; nothing)
+function _add_pair!(C̄, C::TimeVarying, g, i, j, t)
+    x̄ = cotangent(C̄, :x)
+    x̄ === nothing || (x̄[i, j, t] += g)
+    return nothing
 end

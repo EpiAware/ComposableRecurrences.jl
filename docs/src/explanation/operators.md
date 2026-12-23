@@ -191,7 +191,8 @@ y_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot y_t) + a_t\big).
 ```
 
 A pool that runs low then limits the cases of the same step too, and the output stays finite whatever ``\gamma_t w_0`` is.
-The step is repeated until its output no longer changes, which takes about 3 to 10 times as long as a run without ``w_0``.
+The output is solved for at each step to a relative error of about `1e-8`.
+A run takes up to about twice as long as one without ``w_0`` for one series or for a few strata, and about 4 to 7 times as long for more than eight strata that mix.
 
 ### [Where the first cases go](@id explanation-first-cases)
 
