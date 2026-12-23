@@ -254,7 +254,6 @@ _as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
         ::Val{false}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
     )
     (; kernel, coupling, modifiers) = r
-    _check_repeats(param_eltype((r, gain, add, h, s0)))
     m = _solved(
         kernel.kernel, kernel.weight, _input_param(gain), _day_coupling(r),
         modifiers
@@ -274,8 +273,6 @@ _as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
         _wants(Pressure, rec), r, route, out, args, joined
     )
 end
-# Whether a step at eltype `T` can repeat until its values settle.
-_check_repeats(T) = nothing
 _one_state(::Tuple{}) = Bool[]
 _one_state(ss::Tuple) = reduce(vcat, map(vec, ss))
 # The pressure `q` over the times from `τ0` as an add input, times the gain.
@@ -557,9 +554,9 @@ end
 _mix!(q, C, p, t) = (forward!(C, Pressure(), q, p, t); nothing)
 _mix!(q, C::_PointwiseCoupling, p, t) = _scale_by!(q, _own_factor(C), p, t)
 
-# The most passes a solve at eltype `T` takes, and whether it takes them all. A
-# tape of single numbers replays the passes it was recorded with at any point, so
-# it takes the same number whether they settled or not.
+# The most passes a solve at eltype `T` takes, and whether it takes them all, as
+# where the values are not known when traced. A tape of single numbers replays
+# the passes it was recorded with at any point, so it takes them all too.
 _solve_passes(::Type) = 1000, false
 _solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
 
@@ -573,12 +570,12 @@ _solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
 function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
     g = similar(y)
     pass!(g, y, args...)
-    r = similar(g)
-    r .= g .- y
+    passes, every = _solve_passes(eltype(g))
+    every && return _take_passes!(pass!, y, g, passes, args...)
+    r = g .- y
     last = (copy(g), zero(y))
-    passes, all_of_them = _solve_passes(eltype(g))
     for _ in 1:passes
-        if !all_of_them && _fixed_found(r, g)
+        if _fixed_found(r, g)
             copyto!(y, g)
             return true
         end
@@ -587,9 +584,19 @@ function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
         pass!(g, y, args...)
         r .= g .- y
     end
-    copyto!(y, g)
-    return all_of_them
+    return false
 end
+function _take_passes!(pass!::F, y, g, passes, args::Vararg{Any, N}) where {F, N}
+    for _ in 1:passes
+        copyto!(y, g)
+        pass!(g, y, args...)
+    end
+    y .= _if_settled.(g, y)
+    return true
+end
+# The value `g` of the last pass, given `y` of the one before. A traced solve
+# gives NaN where the two differ.
+_if_settled(g, y) = g
 function _next_value!(y, g, r, g0, r0)
     θ = _mixing(r, r0)
     y .= g .- θ .* (g .- g0)
@@ -626,7 +633,7 @@ end
 # One pass of the step: the values `g` after the cases of `y` on their own
 # step join `b`, from the state `s0` into `ss`, views of `s`.
 function _step_pass!(g, y, m::_SolvedStep, b, s, s0, ss, p, q, t)
-    copyto!(s, s0)
+    isempty(s) || copyto!(s, s0)
     _own_pressure!(q, p, m, y, t)
     g .= b .+ q
     _stages!(m.modifiers, ss, g, t)
@@ -655,7 +662,7 @@ function pullback!(grads, m::_SolvedStep, ::Step, v, s, t)
     _solve_fixed!(
         _step_pass_back!, v̄, m, ȳ, s̄, s̄0, s̄s, rec, p, p̄, q̄, x, y, t
     )
-    copyto!(s̄, s̄0)
+    isempty(s̄) || copyto!(s̄, s̄0)
     _inputs_back!(ms, _part_mirrors(grads.piece, ms), rec, s̄s, v̄, t, y)
     _own_pressure_back!(p̄, q̄, grads.piece, m, v̄, p, y, t)
     return nothing
@@ -663,7 +670,7 @@ end
 function _step_pass_back!(
         g, total, m::_SolvedStep, ȳ, s̄, s̄0, s̄s, rec, p, p̄, q̄, x̄, y, t
     )
-    copyto!(s̄, s̄0)
+    isempty(s̄) || copyto!(s̄, s̄0)
     copyto!(x̄, total)
     none = _mirrors_of(nothing, m.modifiers)
     _inputs_back!(m.modifiers, none, rec, s̄s, x̄, t, y)
@@ -822,19 +829,26 @@ _day_factor(m::_SolvedStratum, k, t) = param(m.gain, k, t) *
 @inline function _solve_stratum(m::_SolvedStratum, v, s::Tuple, t, k)
     d = _day_factor(m, k, t)
     pass(y) = first(_stratum_stages(m.modifiers, v + d * y, s, t, k))
+    passes, every = _solve_passes(typeof(d * v))
+    every && return _take_passes(pass, v, passes)
     y0 = d < 1 ? v / (1 - d) : zero(v)
     y = pass(y0)
     r0 = y - y0
-    passes, all_of_them = _solve_passes(typeof(y))
     for _ in 1:passes
         g = pass(y)
         r = g - y
         done = !(_size(r) > _secant_tol(typeof(g)) * _size(g))
         θ = _secant(r, r0)
         y, y0, r0 = _above_zero(g - θ * (g - (y0 + r0)), g), y, r
-        done && !all_of_them && return y
+        done && return y
     end
-    return all_of_them ? y : _largest(v)
+    return _largest(v)
+end
+@inline function _take_passes(pass::F, y, passes) where {F}
+    for _ in 1:(passes - 1)
+        y = pass(y)
+    end
+    return _if_settled(pass(y), y)
 end
 function _secant(r::_IEEEFloat, r0)
     θ = r / (r - r0)

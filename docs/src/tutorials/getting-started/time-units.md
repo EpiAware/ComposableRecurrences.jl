@@ -174,7 +174,7 @@ round.(ComposableRecurrences.delay_masses(gi, 4; width = 7); digits = 3)
 
 With a generation interval shorter than the step much of its mass lies within one step.
 Here about 40% is on lag 0, the infections that lead to more within their own week, and the renewal [keeps them](@ref explanation-same-step).
-A reproduction number above about 2.5 would then give infections without end within the week, and an output of `Inf`, so a growing epidemic needs a shorter step.
+A reproduction number above about 2.5 would then give infections without end within the week, so a growing epidemic needs a shorter step.
 
 ## [Steps finer than the data's unit](@id time-units-finer)
 

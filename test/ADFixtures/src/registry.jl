@@ -4599,12 +4599,6 @@ const REACTANT_BROKEN = Dict(
         "Convolution Poisson delay distribution on a step of two units",
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
-    ],
-    # A step repeats until its values settle, which the package refuses to
-    # trace.
-    "a weight on lag 0 with a coupling or modifiers" => [
-        "Recurrence with a weight on lag 0 and a pool",
-        "Recurrence with a weight on lag 0, a coupling and a pool",
         "Recurrence delays of each pair with their lag 0",
         "Recurrence delays of each route with their lag 0",
     ],

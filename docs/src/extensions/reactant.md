@@ -32,7 +32,7 @@ A traced call ignores the set [executor](@ref executors), and Enzyme differentia
 ## What does not trace
 
 A sparse coupling built from traced nonzeros traces, and so do change points written as `Pair.(starts, values)` over traced values.
-Four things do not trace.
+Three things do not trace.
 
 - **A user modifier that branches with `if` on a traced value.**
   A traced program cannot follow a branch on a value it does not have.
@@ -45,9 +45,8 @@ Four things do not trace.
 - **A reverse pass over a value for each stratum as the history.**
   Reactant's optimiser gives an invalid program for that gradient.
   The forward call traces, and the bug is for Reactant to fix.
-- **A weight on lag 0 with strata that mix or modifiers.**
-  Each step repeats until its output settles, and a reverse pass needs a fixed number of repeats.
-  The call throws an error that says so.
-  Give a kernel that starts at lag 1, or call the recurrence outside Reactant.
+
+A recurrence with [a weight on lag 0](@ref explanation-same-step) and strata that mix or modifiers repeats each step 50 times, where other calls stop once the step settles.
+A step that has not settled by then gives `NaN`, which can happen when each case leads to more than about 0.7 others on its own day.
 
 The [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) records which scenarios compile and match.

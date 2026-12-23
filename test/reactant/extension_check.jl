@@ -398,16 +398,16 @@ end
     @test Reactant.@compile(f(x))(x) ≈ 8.0
 end
 
-@testset "Reactant refuses a step that repeats until it settles" begin
-    r = CR.Recurrence([0.5]; same_day = 0.1, coupling = [1.0 0.1; 0.1 1.0])
+# A step that solves for its own output takes a fixed number of passes, and
+# gives NaN where it has not settled.
+@testset "Reactant weight on lag 0 with a coupling" begin
+    CR = ComposableRecurrences
+    r = CR.Recurrence([0.5]; same_day = 0.4, coupling = [1.0 0.1; 0.1 1.0])
     f(g) = r(g; history = ones(2, 1))
-    err = try
-        Reactant.@compile f(Reactant.to_rarray(ones(2, 5)))
-    catch e
-        e
-    end
-    @test err isa ArgumentError
-    @test occursin("lag 0", sprint(showerror, err))
+    compiled = Reactant.@compile f(Reactant.to_rarray(ones(2, 5)))
+    g = fill(1.2, 2, 5)
+    @test Array(compiled(Reactant.to_rarray(g))) ≈ f(g)
+    @test all(isnan, Array(compiled(Reactant.to_rarray(2 .* g))))
 end
 
 # Reactant compiles the kernels through CUDA.jl, so a traced call without it
