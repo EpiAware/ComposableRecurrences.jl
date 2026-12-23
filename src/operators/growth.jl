@@ -695,7 +695,9 @@ end
 _has_negative(k::Gather, at) = _has_negative(k.p, at)
 _has_negative(k::_Ragged, at) = _has_negative(k.values, at)
 _has_negative(k::_Columns, at) = any(x -> _has_negative(x, at), k.columns)
-_has_negative(k::_Routes, at) = mapreduce(g -> _has_negative(g, at), |, k.kernels)
+function _has_negative(k::_Routes, at)
+    return mapreduce(g -> _has_negative(g, at), |, k.kernels)
+end
 
 # == Strata that do not mix ==
 
