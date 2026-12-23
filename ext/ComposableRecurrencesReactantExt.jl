@@ -1079,7 +1079,7 @@ function _traced_coef_vec(
     for i in 1:L
         l = i - 1 + o
         if l >= x.from
-            s = s * (one(Tp) - hs[i])
+            s = s * (one(Tp) - ComposableRecurrences._in_unit(hs[i]))
         end
         out[i] = s
     end
@@ -1101,7 +1101,8 @@ function _traced_coef_vec(
     # cannot compare.
     return [
         ComposableRecurrences._hazard_mass(
-            x, i - 1 + o < s.from ? zero(Tp) : hs[i],
+            x, i - 1 + o < s.from ? zero(Tp) :
+                ComposableRecurrences._in_unit(hs[i]),
             i == 1 ? one(Tp) : S[i - 1], i
         ) for i in 1:L
     ]
