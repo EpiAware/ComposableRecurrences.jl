@@ -62,7 +62,7 @@ round(rate; digits = 4), round.(profile; digits = 3), grows
 ```
 """
 @inline function growth(r::Recurrence, gain = true; at::Integer = 1)
-    lin = _growth_core(r)
+    lin = _growth_core(r, gain)
     _check_growth_at(lin.kernel, at)
     γ = _copied(gain)
     _separate(lin.kernel, lin.coupling, γ) &&
@@ -166,7 +166,7 @@ round(R; digits = 4), CR.growth(r, R).rate ≈ 0.1
 ```
 """
 @inline function growth_gain(r::Recurrence, rate; at::Integer = 1)
-    lin = _growth_core(r)
+    lin = _growth_core(r, rate)
     _check_growth_at(lin.kernel, at)
     stratified = _either(_stratified(lin, true), _stratified_rate(rate))
     T = _growth_float(lin, rate)
@@ -208,10 +208,16 @@ _by_cohort(R::_Routes) = any(_by_cohort, R.kernels)
 # == The linear core ==
 
 @doc raw"""
-Return the recurrence with the kernel and coupling of `r` and no modifiers.
+Return the recurrence with the kernel and coupling of `r` and no modifiers, for
+a solve with the gain or rate `x`.
 """
-@inline function _growth_core(r::Recurrence)
+@inline function _growth_core(r::Recurrence, x)
     return Recurrence(_copied(r.kernel), _copied(r.coupling), (), Val(nothing))
+end
+# One array is beside no other.
+const _OneArray = Recurrence{<:AbstractVector{<:Number}, <:UniformScaling}
+@inline function _growth_core(r::_OneArray, ::Number)
+    return Recurrence(r.kernel, r.coupling, (), Val(nothing))
 end
 # The static activity analysis of a reverse AD backend rejects constant arrays
 # held beside differentiated ones, and takes a copy of them. The recurrence

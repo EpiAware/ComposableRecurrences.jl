@@ -361,7 +361,8 @@ end
     const Wt = TimeVarying(PerStratum(cat(W.x, W.x; dims = 3)))
     const D = Diagonal([0.9, 0.8])
     coupling(θ) = [θ[1] θ[2]; θ[3] θ[4]]
-    rate(r, gain) = sum(CR.growth(r, gain).rate)
+    # Inlined, as a call that is passed the recurrence needs runtime activity.
+    @inline rate(r, gain) = sum(CR.growth(r, gain).rate)
     constant_growth = [
         ("weights", θ -> rate(Recurrence(w; coupling = coupling(θ)), 1.2)),
         ("coupling", θ -> rate(Recurrence(θ[1:2]; coupling = K), 1.2)),
@@ -378,6 +379,9 @@ end
             θ -> rate(Recurrence(W; coupling = coupling(θ)), 1.2),
         ),
         ("strata alone", θ -> rate(Recurrence(W), PerStratum(θ[1:2]))),
+        ("one series", θ -> rate(Recurrence(w), θ[1])),
+        ("shared weights", θ -> rate(Recurrence(w), PerStratum(θ[1:2]))),
+        ("a gain", θ -> rate(Recurrence(θ[1:2]), R)),
         (
             "weights over time",
             θ -> rate(Recurrence(Wt; coupling = coupling(θ)), 1.2),
