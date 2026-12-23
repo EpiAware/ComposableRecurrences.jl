@@ -698,14 +698,6 @@ Return the number of steps from a fixed value that give a number of type `T` the
 derivatives it carries.
 """
 _derivative_steps(::Type{T}) where {T} = max(2, _dual_levels(T))
-# Where `exp(-ρ l)` could overflow, its derivative in a rate that carries one
-# would, so a first derivative takes the one step it needs.
-@doc raw"""
-Return the number of steps from the fixed root `ρ` over `L` lags.
-"""
-function _derivative_steps(::Type{T}, ρ, L) where {T}
-    return _dual_levels(T) < 2 && _overflows(ρ, L) ? 1 : _derivative_steps(T)
-end
 @doc raw"""
 Return `(; rate, profile)` after the Newton steps from the root `ρ` that carry
 its derivatives.
@@ -715,7 +707,7 @@ function _growth_step(::Val{false}, ::Val{false}, lin, gain, at, ρ)
     T = _growth_float(lin, gain)
     v = one(T)
     rate = ρ * v
-    for _ in 1:_derivative_steps(T, ρ, L)
+    for _ in 1:_derivative_steps(T)
         m, d, s = _discounted(lin, gain, at, v, rate, L)
         rate += (s + log(m)) * m / d
     end
@@ -726,7 +718,7 @@ function _growth_step(::Val{false}, ::Val{true}, lin, gain, at, ρ)
     T = _growth_float(lin, gain)
     v = one.(_growth_zeros(T, ρ, length(ρ)))
     rate = ρ .* v
-    for _ in 1:_derivative_steps(T, ρ, L)
+    for _ in 1:_derivative_steps(T)
         m, d, s = _discounted(lin, gain, at, v, rate, L)
         rate = rate .+ (s .+ log.(m)) .* m ./ d
     end
@@ -1207,7 +1199,7 @@ function _growth_step(::Val{true}, stratified, lin, gain, at, (ρ, v, Jinv))
     L = _nlags(lin.kernel)
     T = _growth_float(lin, gain)
     rate, profile = ρ * one(T), v .* one(T)
-    for _ in 1:_derivative_steps(T, ρ, L)
+    for _ in 1:_derivative_steps(T)
         s = _mixed_scale(lin, rate, L, at, S)
         Mv = _unscale(_applied_at(lin, gain, at, profile, rate, L, s), s)
         Δ = _newton_pair(Jinv, Mv .- profile)
