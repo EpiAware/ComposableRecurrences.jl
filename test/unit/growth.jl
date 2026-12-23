@@ -543,3 +543,83 @@ end
     @test all(isfinite, rate)
     @test rate ≈ each
 end
+
+@testitem "growth: second derivatives of the rate and of the gain" begin
+    using ComposableRecurrences, ForwardDiff
+    using ComposableRecurrences: growth, growth_gain
+    using LinearAlgebra: I
+    g = [0.5, 0.3, 0.2]
+    # The rate and gain again in `BigFloat`: the eigenvalue from the powers of
+    # `M + I`, and the root by bisection.
+    function eigenvalue(M)
+        B = M + I
+        for _ in 1:12
+            B = B * B
+            B ./= sum(B)
+        end
+        v = vec(sum(B; dims = 2))
+        return sum(M * v) / sum(v)
+    end
+    discount(g, ρ) = sum(g[l] * exp(-ρ * l) for l in 1:3)
+    function root(f)
+        a, b = big(-3.0), big(3.0)
+        for _ in 1:220
+            m = (a + b) / 2
+            f(m) > 0 ? (a = m) : (b = m)
+        end
+        return a
+    end
+    function differences(f, x)
+        h, n, X = big(1.0e-15), length(x), big.(x)
+        e(i) = [j == i ? h : big(0.0) for j in 1:n]
+        d(i, j) = f(X + e(i) + e(j)) - f(X + e(i) - e(j)) -
+            f(X - e(i) + e(j)) + f(X - e(i) - e(j))
+        return [Float64(d(i, j) / (4 * h^2)) for i in 1:n, j in 1:n]
+    end
+    same(f, exact, x) = @test ForwardDiff.hessian(f, x) ≈
+        differences(exact, x) atol = 1.0e-10
+    # One series, growing, still and shrinking.
+    series(x) = root(ρ -> x[4] * discount(x, ρ) - 1)
+    for R in (1.4, 1.0, 1.0 + 1.0e-9, 0.6)
+        same(x -> growth(Recurrence(x[1:3]), x[4]).rate, series, [g; R])
+    end
+    # Strata that do not mix, each as a series and together.
+    each(x) = series(x[1:4]) + series([x[1:3]; x[5]])
+    rows(x) = repeat(reshape(x[1:3], 1, 3), 2)
+    for kernel in (
+            rows, x -> TimeVarying(PerStratum(repeat(rows(x), 1, 1, 2))),
+        )
+        k(x) = kernel(x) isa Matrix ? PerStratum(kernel(x)) : kernel(x)
+        same(
+            x -> sum(growth(Recurrence(k(x)), PerStratum(x[4:5])).rate),
+            each, [g; 1.4; 1.0]
+        )
+    end
+    # Strata that mix: rows of equal sums, columns of equal sums and neither.
+    for K in (
+            [0.8 0.2; 0.3 0.7], [0.8 0.3; 0.2 0.7], [0.9 0.2; 0.1 0.4],
+            [0.6 0.3 0.1; 0.2 0.5 0.3; 0.25 0.25 0.5],
+        )
+        S = size(K, 1)
+        coupling(x) = reshape(x[1:(S * S)], S, S)
+        same(
+            x -> growth_gain(Recurrence(g; coupling = coupling(x)), x[end]),
+            x -> 1 / (eigenvalue(coupling(x)) * discount(g, x[end])),
+            [vec(K); 0.1]
+        )
+        rate(x) = growth(
+            Recurrence(g; coupling = coupling(x)),
+            PerStratum(x[(S * S + 1):end])
+        ).rate
+        exact(x) = root(
+            ρ -> eigenvalue(x[(S * S + 1):end] .* coupling(x)) *
+                discount(g, ρ) - 1
+        )
+        for R in (1.3, 1.0)
+            same(rate, exact, [vec(K); fill(R, S)])
+        end
+    end
+    # A coupling whose strata share the largest eigenvalue keeps its value.
+    @test growth_gain(Recurrence(g; coupling = [1.0 0.0; 0.0 1.0]), 0.1) ≈
+        growth_gain(Recurrence(g), 0.1)
+end

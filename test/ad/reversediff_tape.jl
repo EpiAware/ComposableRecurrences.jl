@@ -94,3 +94,72 @@ end
         end
     end
 end
+
+@testitem "ReverseDiff tape: constants overwritten after the call" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: Depletion, Pairwise, Transform, growth
+    using LinearAlgebra: Diagonal
+    using SparseArrays: SparseMatrixCSC, nonzeros, sparse
+    x = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] ./ 2
+    X, h, K = [x'; 2x'], ones(2, 3), [0.8 0.2; 0.3 0.7]
+    entries(c) = c
+    entries(c::Diagonal) = c.diag
+    entries(c::SparseMatrixCSC) = nonzeros(c)
+    # The loss gives the call a copy of `c` and overwrites it once it returns.
+    function overwritten(call, c)
+        return function (k)
+            own = copy(c)
+            y = call(k, own)
+            fill!(entries(own), 7.0)
+            return sum(abs2, y)
+        end
+    end
+    run(r, R = 1.2; kw...) = r(R; history = h, kw...)
+    losses = (
+        overwritten((k, b) -> Convolution(k)(b), x),
+        overwritten((k, C) -> run(Recurrence(k; coupling = C); stop = 5), K),
+        overwritten(
+            (k, C) -> run(Recurrence(k; coupling = C); stop = 5),
+            Diagonal([0.8, 0.9])
+        ),
+        overwritten(
+            (k, C) -> run(Recurrence(k; coupling = C); stop = 5), sparse(K)
+        ),
+        overwritten(
+            (k, C) -> run(Recurrence(k; coupling = transpose(C)); stop = 5), K
+        ),
+        overwritten((k, R) -> run(Recurrence(k), view(R, 1:2, 2:5)), X),
+        overwritten((k, a) -> run(Recurrence(k); add = a), X),
+        overwritten((k, H) -> Recurrence(k)(1.2; history = H, stop = 5), h),
+        overwritten(
+            (k, G) -> run(
+                Recurrence(PerStratum(G)), PerStratum(k[1:2]); stop = 5
+            ), [0.5 0.3 0.1; 0.2 0.2 0.2]
+        ),
+        overwritten(
+            (k, P) -> run(
+                Recurrence(Pairwise(P)), PerStratum(k[1:2]); stop = 5
+            ),
+            fill(0.2, 2, 2, 3)
+        ),
+        overwritten([50.0, 60.0]) do k, N
+            r = Recurrence(k; modifiers = (Depletion(PerStratum(N)),))
+            return run(r; stop = 5)
+        end,
+        overwritten(x) do k, a
+            r = Recurrence(k; modifiers = (Transform(*, TimeVarying(a)),))
+            return run(r; stop = 6)
+        end,
+        overwritten(K) do k, C
+            return [growth(Recurrence(k; coupling = C), 1.3).rate]
+        end,
+    )
+    k = [0.5, 0.3, 0.2]
+    for f in losses
+        ∇ = ForwardDiff.gradient(f, k)
+        @test ReverseDiff.gradient(f, k) ≈ ∇
+        # The replay is after the first run has overwritten its copy.
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, [0.4, 0.4, 0.1]))
+        @test ReverseDiff.gradient!(tape, k) ≈ ∇
+    end
+end
