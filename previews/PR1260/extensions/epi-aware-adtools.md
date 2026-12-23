@@ -1,0 +1,21 @@
+# The number of lags of a differentiated delay
+
+[`delay_lags`](/lib/public#ComposableRecurrences.delay_lags) counts the lags a delay runs for from the values of its parameters. Inside a gradient those parameters carry derivatives, which many distribution functions do not take. Loading EpiAwareADTools lets the count strip them first; CensoredDistributions loads it.
+
+```julia
+using ComposableRecurrences, CensoredDistributions, Distributions, ForwardDiff
+function reports(θ)
+    delay = Gamma(θ[1], θ[2])
+    lags = ComposableRecurrences.delay_lags(delay)
+    return sum(Convolution(delay; lags)(ones(10)))
+end
+round.(ForwardDiff.gradient(reports, [2.0, 1.5]); digits = 2)
+
+# output
+
+2-element Vector{Float64}:
+ -1.47
+ -1.92
+```
+
+The masses keep their derivatives, and the number of lags has none.
