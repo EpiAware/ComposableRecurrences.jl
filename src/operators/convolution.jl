@@ -234,7 +234,7 @@ delay(collect(1.0:8.0); history = ones(3), at = [8, 2, 8])
 struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
-    function Convolution(
+    @inline function Convolution(
             kernel::K; method = Direct(), lags = nothing, width = 1
         ) where {K}
         lags isa AbstractUnitRange &&
@@ -259,14 +259,14 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
         _check_conv_kernel(kernel, method)
         _check_kernel_shape(kernel)
         _check_one_based(kernel)
-        return new{K, typeof(method)}(_conv_kernel(kernel))
+        return new{K, typeof(method)}(_conv_kernel(_given(kernel)))
     end
 end
 
 # A kernel a Convolution cannot read with `method` throws here, and a kernel
 # is stored as the convolution reads it (see `Lags`).
 _check_conv_kernel(kernel, method) = nothing
-_conv_kernel(kernel) = kernel
+@inline _conv_kernel(kernel) = kernel
 
 # A kernel of weights on the lags `lags`, as the kernel from lag 0: zeros
 # on the lags before the first, so every body, the transpose and the terms
@@ -368,7 +368,7 @@ end
 # The call builds the positional arguments
 # `(x, gain, add, history, start, stop)` and routes them through the native
 # rules; `route` is `c` or `NoAdjoint(c)`.
-function _invoke(
+@inline function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing, at = nothing
     )
