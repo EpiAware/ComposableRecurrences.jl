@@ -157,9 +157,10 @@ Return the recurrence `r` without its weight on lag 0.
     )
 end
 # A coupling whose weight of each pair of strata can be read in host memory.
-const _DayMatrix = Union{
-    StridedMatrix, TimeVarying{<:Any, <:StridedArray{<:Any, 3}},
+const _DayPairs = Union{
+    StridedMatrix, TimeVarying{<:Any, <:StridedArray{<:Any, 3}}, UniformScaling,
 }
+const _DayMatrix = Union{_DayPairs, _DayRoutes{<:Tuple{Vararg{_DayPairs}}}}
 # The factor of the coupling on each stratum's own pressure, as a parameter.
 @inline _own_factor(C::UniformScaling) = C.λ
 @inline _own_factor(C::Diagonal) = PerStratum(C.diag)
@@ -567,7 +568,7 @@ _solve_passes(::Type) = 1000, false
 _newton_passes(::Type) = 1000, false
 function _solve_tol(::Type{T}) where {T}
     F = float(_primal_type(T))
-    return max(F(1.0e-8), 8 * eps(F))
+    return max(F(1.0e-9), 8 * eps(F))
 end
 
 # Newton's method squares the error, so a closer solution costs it little.
@@ -634,7 +635,7 @@ _mixing(r, r0) = zero(_primal_type(eltype(r)))
 # smaller than the change by the share of the cases on their own step.
 function _fixed_found(r, g)
     change = _reduce(_size, max, r)
-    return !(change > 10 * _solve_tol(eltype(g)) * _reduce(_size, max, g))
+    return !(change > _solve_tol(eltype(g)) * _reduce(_size, max, g))
 end
 _size(x) = abs(x)
 # `mapreduce`, as a loop in host memory, where it allocates over two arrays.
@@ -1025,8 +1026,14 @@ end
     f(i, j) = @inbounds R[i] * _pair_weight(m.coupling, i, j, t) * w[j]
     return ntuple(i -> ntuple(j -> back ? f(j, i) : f(i, j), n), n)
 end
-Base.@propagate_inbounds _pair_weight(C::AbstractMatrix, i, j, t) = C[i, j]
+Base.@propagate_inbounds _pair_weight(C, i, j, t) = C[i, j]
 Base.@propagate_inbounds _pair_weight(C::TimeVarying, i, j, t) = C.x[i, j, t]
+Base.@propagate_inbounds function _pair_weight(R::_DayRoutes, i, j, t)
+    return mapreduce(+, R.couplings, R.weights) do C, w
+        Base.@_propagate_inbounds_meta
+        return _pair_weight(C, i, j, t) * param(w, j, t)
+    end
+end
 
 # `(I - B D)⁻¹ x`, where `D` holds the slopes `a`, and whether each case leads
 # to less than one more. `B D` has no negative entry, so that is where every
@@ -1178,4 +1185,17 @@ function _add_pair!(C̄, C::AbstractMatrix, g, i, j, t)
 end
 function _add_pair!(C̄, C::TimeVarying, g, i, j, t)
     return add_cotangent!(cotangent(C̄, :x), g, i, j, t)
+end
+function _add_pair!(C̄, C::UniformScaling, g, i, j, t)
+    return i == j ? add_cotangent!(cotangent(C̄, :λ), g) : nothing
+end
+function _add_pair!(R̄, R::_DayRoutes, g, i, j, t)
+    C̄s = _mirrors_of(cotangent(R̄, :couplings), R.couplings)
+    w̄s = _mirrors_of(cotangent(R̄, :weights), R.weights)
+    _tuples_foreach(R.couplings, R.weights, C̄s, w̄s) do C, w, C̄, w̄
+        _add_pair!(C̄, C, g * param(w, j, t), i, j, t)
+        _add_param_of!(w̄, w, g * _pair_weight(C, i, j, t), j, t)
+        return nothing
+    end
+    return nothing
 end
