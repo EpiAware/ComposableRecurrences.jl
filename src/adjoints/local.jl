@@ -288,6 +288,14 @@ function _leave(H::Dual{T}) where {T}
     return Dual{T}(E, -E * p), Dual{T}(g, _leave_slope(v, E, g) * p)
 end
 
+# The largest of a value and its partial derivatives, which a fixed point
+# settles together.
+function _size(x::Dual)
+    return mapreduce(
+        _size, max, ForwardDiff.partials(x); init = _size(value(x))
+    )
+end
+
 # == Parameters as a vector ==
 
 # The float parameters of a part as one vector, a part rebuilt from such a

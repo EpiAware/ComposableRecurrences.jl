@@ -16,6 +16,7 @@ const DEVICE_PLAIN = Set(
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
         "Recurrence routes on a few lags (Lags)",
+        "Recurrence delays of each route with their lag 0",
         # A device call runs the direct method whatever was asked, so these
         # `FFTMethod()` scenarios keep plain AD there and say why.
         "Convolution long kernel by the transform",

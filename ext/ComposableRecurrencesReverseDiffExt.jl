@@ -86,6 +86,16 @@ end
 # it is replayed.
 ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}) = 1
 
+# A call recorded number by number, as `NoAdjoint` asks for, repeats a step
+# often enough for a replay at another point to settle.
+ComposableRecurrences._solve_passes(::Type{<:TrackedReal}) = 30, true
+ComposableRecurrences._newton_passes(::Type{<:TrackedReal}) = 4, true
+function ComposableRecurrences._if_small(Δ::TrackedReal, y)
+    return ComposableRecurrences._replayed(
+        ComposableRecurrences._small_or_nan, Δ, y
+    )
+end
+
 # The type of `T` with each tracked array or number as the one it holds, the
 # type of the value the call runs on. A type that cannot be rebuilt from its
 # parameters stays as it is.
