@@ -163,3 +163,22 @@ end
         @test ReverseDiff.gradient!(tape, k) ≈ ∇
     end
 end
+
+@testitem "ReverseDiff tape: the transpose of a kernel on a constant series" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, FillArrays, ForwardDiff, ReverseDiff
+    W = [cos(k + 2t) for k in 1:2, t in 1:9]
+    series(p) = sum(W[1, :] .* (Convolution(p)'(Fill(1.5, 9))))
+    shared(p) = sum(W .* (Convolution(p)'(Fill(1.5, 2, 9))))
+    own(p) = sum(
+        W .* (Convolution(PerStratum(reshape(p, 2, 3)))'(Fill(1.5, 2, 9)))
+    )
+    p = [0.4, 0.1, 0.3, 0.2, 0.05, 0.15]
+    @testset "$f" for f in (series, shared, own)
+        @test ReverseDiff.gradient(f, p) ≈ ForwardDiff.gradient(f, p)
+        # Recorded at one point and replayed at the other, each way round.
+        for (at, to) in ((p, -20 .* p), (-20 .* p, p))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, at))
+            @test ReverseDiff.gradient!(tape, to) ≈ ForwardDiff.gradient(f, to)
+        end
+    end
+end
