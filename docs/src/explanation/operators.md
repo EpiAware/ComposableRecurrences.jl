@@ -208,7 +208,8 @@ renewal = Recurrence(masses[2:end]; same_day = masses[1])
 round.(renewal(R; add = R .* caused)[1:5]; digits = 2)
 ```
 
-Against a continuous-time SIR model with 1000 people, ``R = 2`` and a mean generation time of 4 days, the largest daily gap is 1.3% of the peak with the first cases at time 0, and 3.8% with them in `history`.
+This was compared with a continuous-time SIR model of 1000 people, with ``R = 2`` and a mean generation time of 4 days.
+The largest daily gap is 1.3% of the peak with the first cases at time 0, and 3.8% with them in `history`.
 Without the weight on lag 0 it is about 60% either way.
 
 ## [Time base](@id explanation-time-base)

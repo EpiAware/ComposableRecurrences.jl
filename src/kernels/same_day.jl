@@ -557,10 +557,10 @@ end
 _mix!(q, C, p, t) = (forward!(C, Pressure(), q, p, t); nothing)
 _mix!(q, C::_PointwiseCoupling, p, t) = _scale_by!(q, _own_factor(C), p, t)
 
-const _SOLVE_PASSES = 1000
-# Whether a solve at eltype `T` may stop once it settles, after `n` passes. A
-# tape of single numbers replays the passes it was recorded with at any point.
-_may_settle(::Type, n) = true
+# The most passes a solve at eltype `T` takes, and whether it takes them all. A
+# tape of single numbers replays the passes it was recorded with at any point, so
+# it takes the same number whether they settled or not.
+_solve_passes(::Type) = 1000, false
 _solve_tol(::Type{T}) where {T} = 64 * eps(float(_primal_type(T)))
 
 # Overwrite `y` with the fixed point of `pass!(g, y, args...)`, which writes
@@ -576,8 +576,9 @@ function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
     r = similar(g)
     r .= g .- y
     last = (copy(g), zero(y))
-    for n in 1:_SOLVE_PASSES
-        if _fixed_found(r, g) && _may_settle(eltype(g), n)
+    passes, all_of_them = _solve_passes(eltype(g))
+    for _ in 1:passes
+        if !all_of_them && _fixed_found(r, g)
             copyto!(y, g)
             return true
         end
@@ -586,7 +587,8 @@ function _solve_fixed!(pass!::F, y, args::Vararg{Any, N}) where {F, N}
         pass!(g, y, args...)
         r .= g .- y
     end
-    return false
+    copyto!(y, g)
+    return all_of_them
 end
 function _next_value!(y, g, r, g0, r0)
     θ = _mixing(r, r0)
@@ -823,15 +825,16 @@ _day_factor(m::_SolvedStratum, k, t) = param(m.gain, k, t) *
     y0 = d < 1 ? v / (1 - d) : zero(v)
     y = pass(y0)
     r0 = y - y0
-    for n in 1:_SOLVE_PASSES
+    passes, all_of_them = _solve_passes(typeof(y))
+    for _ in 1:passes
         g = pass(y)
         r = g - y
         done = !(_size(r) > _secant_tol(typeof(g)) * _size(g))
         θ = _secant(r, r0)
         y, y0, r0 = _above_zero(g - θ * (g - (y0 + r0)), g), y, r
-        done && _may_settle(typeof(g), n) && return y
+        done && !all_of_them && return y
     end
-    return _largest(v)
+    return all_of_them ? y : _largest(v)
 end
 function _secant(r::_IEEEFloat, r0)
     θ = r / (r - r0)
@@ -845,7 +848,8 @@ _above_zero(y, g) = y < 0 <= g ? g : y
 
 function _solved_step(m, v, s::Tuple, t, k)
     y = _solve_stratum(m, v, s, t, k)
-    _primal_value(y) < _primal_value(_largest(y)) ||
+    last(_solve_passes(typeof(y))) ||
+        _primal_value(y) < _primal_value(_largest(y)) ||
         return y, map(x -> oftype(x, NaN), s)
     return _stratum_stages(m.modifiers, v + _day_factor(m, k, t) * y, s, t, k)
 end

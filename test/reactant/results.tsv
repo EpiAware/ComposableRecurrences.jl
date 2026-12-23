@@ -374,14 +374,6 @@ works	0.0e+00	4.2	6.5	1.8				Recurrence routes on a few lags (Lags)	forward	regi
 works	1.2e-14	2.1	30.7	27.9				Recurrence routes on a few lags (Lags)	reverse	registry	cpu	12	0.0
 works	2.8e-16	39.5	5.8	1.0				Convolution kernel on a few lags and its transpose (Lags)	forward	registry	cpu	12	0.0
 works	5.1e-16	2.9	35.8	56.2				Convolution kernel on a few lags and its transpose (Lags)	reverse	registry	cpu	12	0.0
-works	0.0e+00	58.7	107.1	10.6				Growth rate at a very small reproduction number	forward	registry	cpu	12	0.0
-works	3.7e-16	4.9	90.6	24.9				Growth rate at a very small reproduction number	reverse	registry	cpu	12	0.0
-works	0.0e+00	60.7	159.7	93.6				Growth rate of strata that mix at a very small reproduction number	forward	registry	cpu	12	0.0
-works	7.4e-16	13.1	182.0	241.1				Growth rate of strata that mix at a very small reproduction number	reverse	registry	cpu	12	0.0
-works	0.0e+00	278.0	773.1	149.0				Growth rate of strata that mix with a kernel each at a very small reproduction number	forward	registry	cpu	12	0.0
-works	7.4e-16	183.3	894.1	402.3				Growth rate of strata that mix with a kernel each at a very small reproduction number	reverse	registry	cpu	12	0.0
-works	0.0e+00	103.8	490.3	275.5				Growth rate of strata that mix with a kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
-works	6.4e-16	119.1	721.9	2494.5				Growth rate of strata that mix with a kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
 works	0.0e+00	87.9	257.3	93.4				Growth rate at a very small reproduction number	forward	registry	cpu	12	0.0
 works	3.4e-16	8.2	254.3	88.2				Growth rate at a very small reproduction number	reverse	registry	cpu	12	0.0
 works	0.0e+00	117.6	97.8	503.8				Growth rate of strata that mix at a very small reproduction number	forward	registry	cpu	12	0.0

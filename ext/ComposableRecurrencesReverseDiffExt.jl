@@ -87,8 +87,8 @@ end
 ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}) = 1
 
 # A call recorded number by number, as `NoAdjoint` asks for, repeats a step
-# often enough for a replay at another point to settle too.
-ComposableRecurrences._may_settle(::Type{<:TrackedReal}, n) = n >= 100
+# often enough for a replay at another point to settle.
+ComposableRecurrences._solve_passes(::Type{<:TrackedReal}) = 50, true
 
 # The type of `T` with each tracked array or number as the one it holds, the
 # type of the value the call runs on. A type that cannot be rebuilt from its
