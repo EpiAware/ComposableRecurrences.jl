@@ -170,6 +170,9 @@ end
         return sum(abs2, CR.pressure(r, reshape(θ, S, T); history = h))
     end
     @inline pool(N; kwargs...) = (CR.Depletion(N, CR.Hazard(false); kwargs...),)
+    @inline function convolved(x, gain, add, history)
+        return sum(abs2, Convolution(g)(x; gain, add, history))
+    end
     constant_cases = [
         ("a coupling", θ -> renewal(θ; coupling = K), vec(R)),
         ("a coupling over time", θ -> renewal(θ; coupling = Kt), vec(R)),
@@ -190,6 +193,30 @@ end
         (
             "the outputs and history of a pressure",
             θ -> sum(abs2, CR.pressure(Recurrence(θ), x1; history = h1)), g,
+        ),
+        (
+            "a convolution's kernel, gain, imports and history",
+            θ -> convolved(reshape(θ, S, T), R, A, h), vec(R),
+        ),
+        (
+            "a convolution's kernel, inputs, imports and history",
+            θ -> convolved(R, reshape(θ, S, T), A, h), vec(R),
+        ),
+        (
+            "a convolution's kernel, inputs, gain and history",
+            θ -> convolved(R, R, reshape(θ, S, T), h), vec(A),
+        ),
+        (
+            "a convolution's kernel, inputs, gain and imports",
+            θ -> convolved(R, R, A, reshape(θ, S, :)), vec(h),
+        ),
+        (
+            "a convolution of one series",
+            θ -> sum(abs2, Convolution(g)(θ; gain = x1, history = h1)), x1,
+        ),
+        (
+            "a convolution's transpose",
+            θ -> sum(abs2, Convolution(g)'(reshape(θ, S, :); tail = h)), vec(R),
         ),
         (
             "a weight on lag 0, a Diagonal coupling and imports",
@@ -348,6 +375,8 @@ end
 
 @testsnippet GrowthConstants begin
     using ComposableRecurrences
+    # Its hooks must not reach a gradient that another backend takes.
+    using ReverseDiff: ReverseDiff
     using Enzyme: Enzyme, Const
     using ForwardDiff: ForwardDiff
     using LinearAlgebra: Diagonal
