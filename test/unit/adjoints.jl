@@ -1640,7 +1640,7 @@ end
         )
         return p̄
     end
-    fixed, varying = A, TimeVarying(X)
+    fixed, varying = A, CR.TimeVarying(X)
     for (C, K, m̄, read, ref) in (
             (2.5I, 2.5I, (; λ = Ref(0.0)), m -> m.λ[], tr(K̄)),
             (
@@ -1658,7 +1658,7 @@ end
             (varying, At, (; x = nothing), nothing, nothing),
             (varying, At, nothing, nothing, nothing),
             (
-                TimeVarying(view(X, :, :, :)), At, (; x = m3()),
+                CR.TimeVarying(view(X, :, :, :)), At, (; x = m3()),
                 m -> At_only(m.x), K̄,
             ),
         )
