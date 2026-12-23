@@ -555,9 +555,11 @@ function _check_conv_kernel(k::Lags, method)
     )
     return nothing
 end
-function _conv_kernel(k::Lags)
-    l = Array(k.lags)
-    return _rewrapped_depth(k, isempty(l) ? 1 : last(l) + 1)
+_conv_kernel(k::Lags) = _rewrapped_depth(k, _conv_depth(k.lags))
+# The lags a convolution spans, from lag 0, read from a host copy.
+function _conv_depth(lags)
+    l = Array(lags)
+    return isempty(l) ? 1 : last(l) + 1
 end
 _rewrapped_depth(k::Lags, depth) = Lags(_Checked(), k.lags, k.x, depth)
 function _check_primary_history(k::Lags, history)

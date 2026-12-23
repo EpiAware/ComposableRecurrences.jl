@@ -7,7 +7,9 @@
 module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
-    _Current, _check_form, _checked_call, _count_lags, _count_pullback,
+    _Current, _check_form, _check_from_lag_one, _check_lags,
+    _check_nonnegative, _check_population, _check_unit, _checked_call,
+    _conv_depth, _count_lags, _count_pullback,
     _recomputed, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
@@ -216,6 +218,15 @@ EnzymeRules.inactive(::typeof(_count_lags), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_secondary), args...) = nothing
 # Nor is the `Depletion` constructor's check that its form has a step.
 EnzymeRules.inactive(::typeof(_check_form), args...) = nothing
+# Nor are the checks of a modifier's values and of a `Lags` kernel's lags, or
+# the depth of those lags. On a GPU they copy from the device, which Enzyme
+# cannot reverse.
+EnzymeRules.inactive(::typeof(_check_population), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_nonnegative), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_unit), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_lags), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_from_lag_one), args...) = nothing
+EnzymeRules.inactive(::typeof(_conv_depth), args...) = nothing
 EnzymeRules.inactive(::typeof(_start_times), args...) = nothing
 # Nor is the `Allocate` constructor's check and flattening of its groups.
 EnzymeRules.inactive(::typeof(_flat_groups), args...) = nothing

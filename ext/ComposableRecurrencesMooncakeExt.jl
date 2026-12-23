@@ -6,7 +6,8 @@ module ComposableRecurrencesMooncakeExt
 
 using ADTypes: AutoMooncake
 using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
-    _check_flow_parts, _check_form, _check_given, _check_nonnegative,
+    _check_flow_parts, _check_form, _check_from_lag_one, _check_given,
+    _check_lags, _check_nonnegative, _conv_depth,
     _checked_call, _count_lags, _recomputed,
     _tape_apply, _check_parts, _check_pieces, _check_population,
     _check_secondary, _check_unit, _convolve_masses, _convolve_masses_back!,
@@ -131,6 +132,13 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_recomputed), Vararg}
 # Nor is the number of lags of a delay, an integer.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_count_lags), Any, Any, Any, Any,
+}
+# Nor are the checks of a `Lags` kernel's lags, or their depth. They copy the
+# lags to the host, which Mooncake cannot trace on a GPU.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_check_lags), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_conv_depth), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_from_lag_one), Any,
 }
 # Nor is the call recorded on another backend's tape. It is never run under
 # Mooncake, and a derived rule for it walks the types of that backend.
