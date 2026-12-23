@@ -1084,11 +1084,26 @@ function _traced_coef_vec(
     return [i == 1 ? u[1] : u[i] - u[i - 1] for i in 1:L]
 end
 function _traced_coef_vec(
+        x::ComposableRecurrences._HazardMass, k, τ, L, o, last, ::Type{Tp}
+    ) where {Tp}
+    s = ComposableRecurrences._survival_of(x)
+    hs = _traced_coef_vec(s.hazard, k, τ, L, o, last, Tp)
+    S = _traced_coef_vec(s, k, τ, L, o, last, Tp)
+    # A comprehension, not `map`, which hands a traced program indices it
+    # cannot compare.
+    return [
+        ComposableRecurrences._hazard_mass(
+            x, i - 1 + o < s.from ? zero(Tp) : hs[i],
+            i == 1 ? one(Tp) : S[i - 1], i
+        ) for i in 1:L
+    ]
+end
+function _traced_coef_vec(
         x::ComposableRecurrences.Normalised, k, τ, L, o, last, ::Type{Tp}
     ) where {Tp}
     u = _traced_coef_vec(x.x, k, τ, L, o, τ + L + o, Tp)
     tot = sum(u)
-    fl = zero(Tp) + eps(unwrapped_eltype(Tp))
+    fl = zero(Tp) + sqrt(floatmin(unwrapped_eltype(Tp)))
     denom = max(tot, fl)
     return [u[i] / denom for i in 1:L]
 end
