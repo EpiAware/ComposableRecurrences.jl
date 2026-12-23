@@ -1186,3 +1186,62 @@ end
     cut = kernel_weights(k(h), 4; stop = 6)
     @test cut == [t + l - 1 <= 6 ? full[l, t] : 0.0 for l in 1:5, t in 1:4]
 end
+
+@testitem "Computed kernels: the masses of a small hazard keep their digits" setup = [PullbackChecks, ReferenceAD] begin
+    using ComposableRecurrences, ForwardDiff
+    using ComposableRecurrences: Derived, Increments, Normalised, Primary,
+        Survival, _KernelWeights, kernel_weights
+    (; rule_vjp, reference_vjp) = PullbackChecks
+    L, n = 8, 5
+    kw(x) = kernel_weights(TimeVarying(x, Primary()), n)
+    # The hazard times the survival before it, from a product in `BigFloat`.
+    function exact(h, c = 1, from = 0)
+        s, w = big(1.0), big.(zeros(L))
+        for l in 1:L
+            η = l - 1 < from ? big(0.0) : big(h[l])
+            w[l] = s * η + (l == 1 ? big(c) - 1 : 0)
+            s *= 1 - η
+        end
+        return w
+    end
+    for scale in (0.1, 1.0e-4, 1.0e-8, 1.0e-17, 1.0e-150)
+        h = scale .* (1.0 .+ 0.1 .* (1:L))
+        w = exact(h)
+        @test kw(Increments(1 - Survival(h)))[:, 1] ≈ w rtol = 1.0e-14
+        @test kw(Normalised(Increments(1 - Survival(h))))[:, 1] ≈ w ./ sum(w)
+        @test kw(Increments(1 - Survival(h; from = 1)))[:, 1] ≈ exact(h, 1, 1)
+        # The gradient of a log mass is that of its hazard and those before.
+        logs(v) = sum(log, kw(Increments(1 - Survival(exp.(v))))[:, 1])
+        @test ForwardDiff.gradient(logs, log.(h)) ≈
+            [1 - (L - l) * h[l] / (1 - h[l]) for l in 1:L]
+    end
+    # A last hazard of one leaves nothing, and a constant other than one adds
+    # to the first lag.
+    h = [fill(0.3, L - 1); 1.0]
+    @test sum(kw(Increments(1 - Survival(h))); dims = 1) ≈ ones(1, n)
+    @test kw(Increments(1.2 - Survival(h)))[:, 1] ≈ exact(h, 1.2)
+    # The rule's pullback for each way the weights are filled: one stratum or
+    # two, a cheap hazard or one that keeps its partials, by lag or by time.
+    x, X = 1 .+ 0.1 .* (1:n), [1 + 0.1 * k * t for k in 1:2, t in 1:n]
+    hs = 0.2 .+ 0.01 .* (1:(n + L))
+    q = collect(0.5 .+ 0.02 .* (1:L))
+    hazards = (
+        (h, x), (Derived(*, q, TimeVarying(hs)), x),
+        (Derived((a, b) -> 1 / (1 + exp(-a - b)), q, TimeVarying(hs)), x),
+        (PerStratum([q'; 0.5 .* q']), X),
+    )
+    for (hazard, input) in hazards, c in (1, 1.2), from in (0, 2),
+            map in (Increments, Normalised ∘ Increments)
+
+        k = TimeVarying(map(c - Survival(hazard; from)), Primary())
+        @test kernel_weights(k, n) isa Array
+        for op in (Convolution(k), _KernelWeights(k))
+            args = op isa Convolution ?
+                (input, true, nothing, nothing, 1, n) : (n,)
+            y = op isa Convolution ? op(input) : kernel_weights(k, n)
+            ȳ = reshape(sin.(1:length(y)), size(y))
+            @test rule_vjp(op, args, ȳ) ≈
+                reference_vjp(ReferenceAD.jacobian, op, args, ȳ)
+        end
+    end
+end

@@ -156,12 +156,19 @@ Return the states of arguments `a` at an entry, each from its state in `st`.
     return (head, rest...)
 end
 @inline function _walk(x::Survival, sc, st, k, i, τ, l)
+    return first(_walk_survival(x, sc, st, k, i, τ, l))
+end
+@doc raw"""
+Return the state of survival `x` at an entry from that at the lag before, and
+the hazard there.
+"""
+@inline function _walk_survival(x::Survival, sc, st, k, i, τ, l)
     inner = _walk(x.hazard, sc.hazard, st[2], k, i, τ, l)
     s = st[1]
     η = l < x.from ? zero(s) : _walk_hazard!(sc, x.hazard, inner, k, i, τ, l)
     s *= one(s) - η
     _record!(sc, i, s, η)
-    return (s, inner)
+    return (s, inner), η
 end
 
 @doc raw"""
@@ -266,6 +273,15 @@ end
     w = u - st[1]
     @inbounds sc.W[i] = w
     return (u, inner, w)
+end
+@inline function _walk(x::_HazardMass, sc, st, k, i, τ, l)
+    before = st[2][2]
+    after, η = _walk_survival(
+        _survival_of(x), sc.inner[2], before, k, i, τ, l
+    )
+    w = _hazard_mass(x, η, first(before), i)
+    @inbounds sc.W[i] = w
+    return (zero(w), (nothing, after), w)
 end
 # A total needs every lag, so the first lag walks the kernel inside through
 # all of them; the state holds the weight.
@@ -416,6 +432,24 @@ _tail_mirrors(ā::Tuple) = Base.tail(ā)
     _add_value!(x̄x, x.x, sc.inner, w̄ - a[1], k, i, τ, l, 1)
     return (w̄, _walk_back(x̄x, x.x, sc.inner, a[2], k, i, τ, l))
 end
+# The mass `h_i S_{i-1}` sends its cotangent to the hazard and to the survival
+# before, whose own step back carries the rest.
+@inline function _walk_back(x̄, x::_HazardMass, sc, a, k, i, τ, l)
+    c̄, s̄ = _mass_mirrors(x̄, x)
+    s, ssc = _survival_of(x), sc.inner[2]
+    w̄ = @inbounds sc.W̄[i]
+    @inbounds sc.W̄[i] = zero(w̄)
+    c̄ === nothing || i > 1 || add_cotangent!(c̄, w̄)
+    if s̄ !== nothing && l >= s.from
+        prev = i == 1 ? one(w̄) : @inbounds ssc.S[i - 1]
+        h̄ = cotangent(s̄, :hazard)
+        _add_hazard!(h̄, s.hazard, ssc, prev * w̄, k, i, τ, l)
+        i == 1 || @inbounds(ssc.P[i - 1] += w̄ * ssc.H[i])
+    end
+    inner = _walk_back(s̄, s, ssc, a[2][2], k, i, τ, l)
+    return (w̄, (a[2][1], inner))
+end
+@inline _walk_back(::Nothing, x::_HazardMass, sc, a, k, i, τ, l) = a
 @inline function _walk_back(x̄, x::Normalised, sc, a, k, i, τ, l)
     i == 1 && _walk_total_back!(x̄, x, sc, k, τ, l)
     return a

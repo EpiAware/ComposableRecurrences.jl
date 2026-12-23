@@ -823,6 +823,35 @@ function _block_back!(x̄, x::Survival, sc, τ0, nb, o, last)
     return nothing
 end
 
+# == Masses from a hazard ==
+
+# The increments of `c - S`, with `S` the survival of hazard `h`, are
+# `h_l S_{l-1}`, with `c - 1` more at the first lag. As differences they
+# would lose the digits of a small hazard beside a survival near one.
+const _HazardMass = Increments{
+    <:Derived{typeof(-), <:Tuple{Number, Survival}},
+}
+@doc raw"""
+Return the survival that the masses `x` are of.
+"""
+_survival_of(x::_HazardMass) = x.x.args[2]
+@doc raw"""
+Return the mass at lag index `i` from the hazard `η` there and the survival
+`prev` before it.
+"""
+@inline function _hazard_mass(x::_HazardMass, η, prev, i)
+    w = η * prev
+    return i == 1 ? w + (first(x.x.args) - one(w)) : w
+end
+@doc raw"""
+Return the mirrors of the number and of the survival in the masses' mirror `x̄`,
+each `nothing` when absent.
+"""
+@inline function _mass_mirrors(x̄, x::_HazardMass)
+    ā = _arg_mirrors(cotangent(cotangent(x̄, :x), :args), x.x.args)
+    return _first_mirror(ā), _first_mirror(_tail_mirrors(ā))
+end
+
 # == Lag maps, a block of cohorts at a time ==
 
 # `U` holds the values of the kernel inside, `W` the map's and `W̄` their
@@ -877,6 +906,20 @@ function _block!(x::LagMap, sc, τ0, nb, o, last)
     end
     return nothing
 end
+function _block!(x::_HazardMass, sc, τ0, nb, o, last)
+    _block!(x.x, sc.inner, τ0, nb, o, last)
+    from, (; S, H) = _survival_of(x).from, sc.inner[2]
+    W = sc.W
+    T = eltype(W)
+    for k in axes(W, 3), i in axes(W, 2)
+        @inbounds for b in 1:_bmax(τ0, nb, i, o, last)
+            η = i - 1 + o < from ? zero(T) : H[b, i, k]
+            prev = i == 1 ? one(T) : S[b, i - 1, k]
+            W[b, i, k] = _hazard_mass(x, η, prev, i)
+        end
+    end
+    return nothing
+end
 Base.@propagate_inbounds function _value(
         x::LagMap, sc::_LagScratch, k, i, τ, l, b
     )
@@ -911,6 +954,31 @@ function _block_back!(x̄, x::LagMap, sc, τ0, nb, o, last)
     end
     full = _inner_last(x, τ0, nb, L, o, last)
     _block_back!(x̄x, x.x, sc.inner, τ0, nb, o, full)
+    return nothing
+end
+# The mass `h_i S_{i-1}` sends its cotangent to the hazard and to the survival
+# before, whose own pass back carries the rest.
+_block_back!(::Nothing, x::_HazardMass, sc, τ0, nb, o, last) = nothing
+function _block_back!(x̄, x::_HazardMass, sc, τ0, nb, o, last)
+    c̄, s̄ = _mass_mirrors(x̄, x)
+    s, ssc, W̄ = _survival_of(x), sc.inner[2], sc.W̄
+    T = eltype(W̄)
+    for k in axes(W̄, 3), i in axes(W̄, 2)
+        l = i - 1 + o
+        @inbounds for b in 1:_bmax(τ0, nb, i, o, last)
+            w̄ = W̄[b, i, k]
+            W̄[b, i, k] = zero(T)
+            c̄ === nothing || i > 1 || add_cotangent!(c̄, w̄)
+            (s̄ === nothing || l < s.from) && continue
+            prev = i == 1 ? one(T) : ssc.S[b, i - 1, k]
+            _add_value!(
+                cotangent(s̄, :hazard), s.hazard, ssc.hazard, prev * w̄, k, i,
+                τ0 + b - 1, l, b
+            )
+            i == 1 || (ssc.S̄[b, i - 1, k] += w̄ * ssc.H[b, i, k])
+        end
+    end
+    _block_back!(cotangent(x̄, :x), x.x, sc.inner, τ0, nb, o, last)
     return nothing
 end
 @doc raw"""
