@@ -444,22 +444,20 @@ end
 _tracked_leaf(::Type) = false
 _tape_op(::Type) = false
 function _tape_apply end
+# The code that asks hook `f` of each of the types.
+_any_type(f, types) = Expr(:||, (:($f($T)) for T in types)..., false)
 # Whether a call is recorded: the operator allows it, a leaf is tracked and
-# every other leaf is one the rules take. The generator only reads the leaf
-# types; the hooks run in an ordinary function, as a generator does not see
-# methods that an extension adds after it.
+# every other leaf is one the rules take. The hooks are called from the
+# generated code, not by the generator, which does not see methods that an
+# extension adds after it. Each is a call on one known type, so the branch
+# folds whatever compiler a backend brings.
 @generated function _tape_gate(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     leaves = map(p -> _path_type(X, p), _leaf_paths(X))
-    return :(_tape_leaves_ok($op, $(Tuple{leaves...})))
-end
-Base.@assume_effects :foldable function _tape_leaves_ok(
-        ::Type{O}, ::Type{L}
-    ) where {O, L}
-    _tape_op(O) || return false
-    leaves = fieldtypes(L)
-    return any(_tracked_leaf, leaves) && all(
-        T -> _tracked_leaf(T) || _ok(T), leaves
+    others = filter(!_ok, collect(Any, leaves))
+    return :(
+        _tape_op($op) && $(_any_type(:_tracked_leaf, leaves)) &&
+            $(Expr(:&&, true, (:(_tracked_leaf($T)) for T in others)...))
     )
 end
 @generated function _tape_call(op, args::Vararg{Any, N}) where {N}
@@ -490,7 +488,7 @@ _recompute_leaf(::Type{T}) where {T} = _tracked_leaf(T)
     leaves = map(p -> _path_expr(roots[first(p)], Base.tail(p)), paths)
     types = map(p -> _path_type(X, p), paths)
     return quote
-        if _recompute_ok($(Tuple{types...}))
+        if $(_any_type(:_recompute_leaf, types))
             Y, template = _recompute_apply($X, $(leaves...))
             return _unpack(template, Y, 1)[1]
         end
@@ -505,10 +503,7 @@ end
 @generated function _recompute_active(args::Vararg{Any, N}) where {N}
     X = Tuple{args...}
     types = map(p -> _path_type(X, p), _leaf_paths(X))
-    return :(_recompute_ok($(Tuple{types...})))
-end
-Base.@assume_effects :foldable function _recompute_ok(::Type{L}) where {L}
-    return any(_recompute_leaf, fieldtypes(L))
+    return _any_type(:_recompute_leaf, types)
 end
 # The values of a call's result in one vector, and the result rebuilt from
 # such a vector along the shape of a template.
