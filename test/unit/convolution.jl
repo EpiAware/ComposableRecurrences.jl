@@ -341,7 +341,9 @@ end
             with(CR.EXECUTOR => ex) do
                 c = Convolution(kernel(k))
                 out, cache = CR._run_forward(c, x, gain, add, h, start, stop)
-                @test cache isa CR._LayoutCache
+                # Few strata with many lags of their own take a copy.
+                @test (cache isa CR._LayoutCache) ==
+                    (shared || S <= 1 || L <= 2S)
                 @test rows(out) ≈ ref
                 k̄ = wk ? kernel(ūs[1]) : nothing
                 g = (; piece = (; kernel = k̄), y = ȳ, args = ūs[2:5])
