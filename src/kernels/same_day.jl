@@ -1041,7 +1041,7 @@ function _pivot_scale(z, p)
     return one(z) / ifelse(_primal_value(p) > 0, p, inv(_largest(p)))
 end
 @inline _eliminate(::Tuple{}, ::Tuple{}) = (), true
-@inline function _eliminate(A::Tuple, x::Tuple)
+@inline function _eliminate(A::Tuple{Tuple, Vararg{Tuple}}, x::Tuple)
     row, z = first(A), first(x)
     c, u = _replayed(_pivot_scale, z, first(row)), Base.tail(row)
     ls = map(r -> first(r) * c, Base.tail(A))
@@ -1173,10 +1173,9 @@ function _day_mix_back!(m̄, m, x̄, y, t)
     end
     return nothing
 end
-_add_pair!(::Nothing, C, g, i, j, t) = nothing
-_add_pair!(C̄::AbstractMatrix, C, g, i, j, t) = (C̄[i, j] += g; nothing)
+function _add_pair!(C̄, C::AbstractMatrix, g, i, j, t)
+    return add_cotangent!(C̄, g, i, j)
+end
 function _add_pair!(C̄, C::TimeVarying, g, i, j, t)
-    x̄ = cotangent(C̄, :x)
-    x̄ === nothing || (x̄[i, j, t] += g)
-    return nothing
+    return add_cotangent!(cotangent(C̄, :x), g, i, j, t)
 end
