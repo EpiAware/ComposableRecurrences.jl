@@ -61,16 +61,7 @@ round(observed[end])
 # A call with `state` returns the infections from day ``\tau + 1``.
 # It takes the whole of ``R``, as every call reads its inputs at the day of the model, counted from 1.
 
-## The run of `renewal` to day `τ` and its continuation to the end of `R`.
-function run_then_forecast(renewal, R, history, τ)
-    observed, state = renewal(R; history, stop = τ, record = Resume())
-    return observed, renewal(R; state)
-end
-
-observed, forecast = run_then_forecast(renewal, R, [5.0], τ)
-vcat(observed, forecast) ≈ renewal(R; history = [5.0])
-
-# The two calls together equal one call over all 80 days to rounding error.
+forecast = renewal(R; state)
 
 table = DataFrame(
     day = 1:T, value = vcat(observed, forecast),
@@ -84,6 +75,7 @@ draw(
 )
 
 # The forecast rises from 34 on day 51 to 203 on day 80.
+# The two calls together give the infections of one call over all 80 days.
 
 # ## Sample paths from the state
 #

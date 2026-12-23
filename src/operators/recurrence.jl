@@ -53,7 +53,8 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
     for [batches](@ref explanation-batches); zeros stand for any that are
-    missing ([History and state](@ref explanation-history-state)).
+    missing, and a call with no history needs an `add` input or a modifier
+    ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.
@@ -133,10 +134,11 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
     coupling::C
     "The modifiers, applied in order after the core of each step."
     modifiers::M
-    function Recurrence(
+    @inline function Recurrence(
             kernel::K, coupling::C, modifiers::M, names::Val = Val(nothing)
         ) where {K, C, M <: Tuple}
         _check_kernel_shape(kernel)
+        _check_from_lag_one(kernel)
         _check_coupling_shape(coupling)
         _check_pairwise_coupling(kernel, coupling)
         _check_secondary(coupling, modifiers)
@@ -165,7 +167,7 @@ end
     )
     _check_no_step(width)
     _check_no_delays(kernel)
-    k, C = _fold(kernel, _as_coupling(coupling))
+    k, C = _fold(_given(kernel), _as_coupling(coupling))
     ms = _as_modifiers(modifiers)
     return Recurrence(
         _with_same_day(k, same_day), C, Tuple(ms), _modifier_names(ms)
@@ -178,12 +180,12 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence(
 )
 
 # A coupling is strata × strata, so a bare third axis can only be time.
-_as_coupling(C) = C
-_as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
+@inline _as_coupling(C) = _given(C)
+@inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
 
 # One modifier given alone is a tuple of one.
-_as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
-_as_modifiers(m) = ismodifier(m) ? (m,) : m
+@inline _as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
+@inline _as_modifiers(m) = ismodifier(m) ? (m,) : m
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
@@ -197,7 +199,7 @@ _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 # a coupling in the form its kernels take. Route couplings in a `Pairwise`
 # kernel are stored as given.
 _stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
-_stored_coupling(C) = C
+@inline _stored_coupling(C) = C
 
 # Only a kernel takes `Primary()` indexing: the coupling and modifiers are
 # walked once here, so the walk at each call checks only that they cover
@@ -238,7 +240,7 @@ end
 
 # A kernel and coupling with a cheaper equivalent form, such as routes that
 # fold into one kernel, are replaced by it.
-_fold(kernel, coupling) = (kernel, coupling)
+@inline _fold(kernel, coupling) = (kernel, coupling)
 
 @implements PieceInterface Recurrence [
     Arguments(;
@@ -874,14 +876,18 @@ end
 # than the cycle walk for 72- and 104-byte duals; 8-byte floats lose.
 const _INPLACE_BYTES = 64
 
-# Wide numbers are transposed in place so the output takes over the buffer.
+# Wide numbers are transposed in place so the output takes over the buffer,
+# as does one series whose buffer holds its run alone, already in the
+# output's layout.
 function _output(H::Matrix{Tp}, D, T, h::AbstractMatrix) where {Tp}
-    (isbitstype(Tp) && sizeof(Tp) > _INPLACE_BYTES) ||
+    isbitstype(Tp) && (sizeof(Tp) > _INPLACE_BYTES || _one_run(H, D, T)) ||
         return _public(H, (D + 1):(D + T), h)
     S = size(H, 2)
     x = _transpose!(vec(H), D + T, S)
     return reshape(deleteat!(x, 1:(D * S)), S, T)
 end
+
+_one_run(H, D, T) = size(H, 2) == 1 && size(H, 1) == D + T
 
 # Cycle-following in-place transpose of the `m × n` matrix in `x[1:(m * n)]`;
 # the division by `n` is by multiplication.
@@ -984,13 +990,15 @@ end
 
 # A number seeds one lag of one stratum: a length-one history, with a row
 # when the inputs have a row per stratum.
-_seed_history(h, like) = h
+@inline _seed_history(h, like) = _given(h)
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
 # `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
-_seed_history(h::PerStratum, like) = _strata_history(h.x)
-_strata_history(x::AbstractVector) = reshape(x, length(x), 1)
-_strata_history(x::AbstractMatrix) = x
+@inline _seed_history(h::PerStratum, like) = _strata_history(_given(h.x))
+# A copy, as a view of a caller's constant vector would hold constant memory
+# where a differentiated history is expected.
+@inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
+@inline _strata_history(x::AbstractMatrix) = x
 _strata_history(x) = _bad_strata_history(x)
 @noinline function _bad_strata_history(x)
     throw(
@@ -1246,6 +1254,22 @@ _check_strata(name, x::_ParamInput, S) = _check_param_strata(name, x, S)
 _check_input_times(name, x, stop) = nothing
 _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
 
+# With no history and no add input a run stays at zero, unless a modifier or a
+# coupling of the user's own adds to it. `name` is what the call names its
+# history.
+_check_started(r::Recurrence, name, history, add) = nothing
+function _check_started(
+        ::Recurrence{
+            <:Any, <:Union{UniformScaling, AbstractMatrix}, Tuple{},
+        }, name, ::Nothing, ::Nothing
+    )
+    throw(
+        ArgumentError(
+            "without $name or add every output is zero: pass $name, the " *
+                "values to start from, or add, an input added at each step"
+        )
+    )
+end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
@@ -1253,6 +1277,7 @@ _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
     _require_one_based(add)
+    state === nothing && _check_started(r, :history, history, add)
     h, s0, τ0 = _resume(history, state, start, gain, add, r.modifiers)
     _check_primary_seed(r.kernel, history, start)
     return gain, add, h, s0, τ0
@@ -1864,7 +1889,7 @@ _independent(coupling, kernel, modifiers, rec, H) = false
 function _independent(
         ::_PointwiseCoupling, kernel, modifiers::Tuple, rec, H
     )
-    return !(kernel isa _PairwiseKernel) && _all_series(modifiers, rec, H) &&
+    return !_reads_strata(kernel) && _all_series(modifiers, rec, H) &&
         !_reads_across(modifiers)
 end
 

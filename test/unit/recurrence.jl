@@ -649,6 +649,28 @@ end
         Recurrence(g)(1.0; history = h, add = ϵ)
 end
 
+@testitem "Recurrence: a start from nothing is an error" begin
+    using ComposableRecurrences
+    using LinearAlgebra: Diagonal
+    using ComposableRecurrences: NoAdjoint, Resume, Transform
+    g, R = [0.6, 0.4], fill(1.2, 4)
+    r = Recurrence(g)
+    @test_throws "without history or add" r(R)
+    @test_throws "without history or add" r(1.2; stop = 4)
+    @test_throws "without history or add" NoAdjoint(r)(R)
+    @test_throws "without history or add" Recurrence([0.9])(R)
+    for coupling in ([0.9 0.1; 0.2 0.8], Diagonal([0.5, 0.6]))
+        @test_throws ArgumentError Recurrence(g; coupling)(ones(2, 4))
+    end
+    # A history of zeros, an add input, a state and a modifier are each a
+    # start.
+    @test iszero(r(R; history = zeros(2)))
+    @test r(R; add = ones(4))[1] == 1
+    @test Recurrence(g; modifiers = Transform(+, 1.0))(R)[1] == 1
+    (; state) = r(R; history = ones(2), stop = 2, record = Resume())
+    @test r(R; state) ≈ r(R; history = ones(2))[3:4]
+end
+
 @testitem "Recurrence: history shorter than the kernel is zero-padded" setup = [Reference] begin
     using ComposableRecurrences, Random
     rng = Xoshiro(15)
@@ -673,13 +695,15 @@ end
         )
         H = reshape(collect(1.0:((D + T) * S)), D + T, S)
         want = permutedims(H[(D + 1):end, :])
-        # Plain floats and narrow duals are copied out; the buffer is kept.
+        # Plain floats and narrow duals are copied out and the buffer is
+        # kept, except for one series, whose buffer is already the output's
+        # layout, so the output takes it over.
         for Hn in (copy(H), ForwardDiff.Dual.(H, 2 .* H))
             Hc = copy(Hn)
             y = CR._output(Hn, D, T, zeros(S, 1))
             @test y isa Matrix{eltype(Hn)}
             @test ForwardDiff.value.(y) == want
-            @test Hn == Hc
+            S > 1 && @test Hn == Hc
         end
         # Dual numbers with twelve partials are transposed in place.
         Hw = map(x -> ForwardDiff.Dual(x, ntuple(k -> k * x, 12)...), H)
@@ -899,7 +923,7 @@ end
 @testitem "Recurrence: forward(r, Run(), R) and record infer" begin
     using ComposableRecurrences, Test
     CR = ComposableRecurrences
-    # The two entry points beside `r(R)`, with and without a history, for
+    # The two entry points beside `r(R)`, from an add input or a history, for
     # one series, coupled strata and a modifier with state.
     cases = (
         (Recurrence([0.5, 0.5]), fill(1.1, 6), ones(2)),
@@ -916,9 +940,9 @@ end
     )
     stated(r, R; kw...) = r(R; kw..., record = ComposableRecurrences.Resume())
     for (r, R, h) in cases
-        @test (@inferred CR.forward(r, CR.Run(), R)) isa Tuple
+        @test (@inferred CR.forward(r, CR.Run(), R; add = 1.0)) isa Tuple
         @test (@inferred CR.forward(r, CR.Run(), R; history = h)) isa Tuple
-        @test (@inferred stated(r, R)) isa NamedTuple{(:y, :state)}
+        @test (@inferred stated(r, R; add = 1.0)) isa NamedTuple{(:y, :state)}
         @test (@inferred stated(r, R; history = h)) isa NamedTuple{(:y, :state)}
         @test r(R; history = h, record = ()) == (; y = r(R; history = h))
     end
@@ -1533,7 +1557,7 @@ end
     @test r(R; history = h, start = 3, include_history = true) ==
         vcat(h, r(R; history = h, start = 3))
     for q in (r, Recurrence([0.9]))
-        @test q(R; include_history = true) == q(R)
+        @test q(R; add = 1.0, include_history = true) == q(R; add = 1.0)
     end
     # A resumed call has no seed to join.
     @test_throws ArgumentError r(R; state = out.state, include_history = true)
@@ -1563,4 +1587,18 @@ end
     @test w == H[3, :]
     @test_throws DimensionMismatch CR._copy_row!(zeros(2), H, 1)
     @test_throws BoundsError CR._copy_row!(zeros(3), H, 5)
+end
+
+@testitem "Recurrence: a one-lag kernel, a gain and a convolution give one series" begin
+    using ComposableRecurrences
+    x = abs.(sin.(1:30))
+    keep = 0.85
+    kept = Recurrence([keep])(; history = [0.0], add = x)
+    @test kept ≈ Convolution(keep .^ (0:29))(x)
+    # A weight that varies over time, as the kernel or as the gain.
+    φ = collect(range(0.95, 0.5; length = 30))
+    by_kernel = Recurrence(TimeVarying(reshape(φ, 1, :)))(;
+        history = [0.0], add = x
+    )
+    @test by_kernel ≈ Recurrence([1.0])(φ; history = [0.0], add = x)
 end

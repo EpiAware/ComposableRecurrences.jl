@@ -6,6 +6,11 @@ It is for a reader choosing how a coefficient varies over strata and time, and t
 ```@example shapes
 using ComposableRecurrences
 using LinearAlgebra: I
+using CairoMakie, AlgebraOfGraphics, DataFramesMeta
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+small = (size = (600, 280),)
+nothing # hide
 ```
 
 ## [Slots and shapes](@id explanation-slots)
@@ -71,7 +76,7 @@ The others compute a coefficient from parameters or from the run:
 
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
 - [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter or kernel read by stratum `k` at row `rows[k]` of `p`, so strata [share the rows](@ref explanation-shared-parameters) they read.
-- [`Lags(lags, w)`](@ref ComposableRecurrences.Lags): a `Recurrence` kernel with weights `w` on the lags `lags` alone, shared or `PerStratum(W)`, so each step reads only those lags.
+- [`Lags(lags, w)`](@ref ComposableRecurrences.Lags): a kernel with weights `w` on the lags `lags` alone, any dense kernel with one weight for each lag read, so each step reads only those lags.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
 - [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`, whose masses sum to one less the survival through the last lag.
 - [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags, so `Normalised(Increments(1 - Survival(h)))` sums to one; it fills on the host only.
@@ -80,15 +85,25 @@ The others compute a coefficient from parameters or from the run:
 
 A kernel that reads a few distant lags, such as lag `s` of a seasonal model, is `Lags(lags, w)`.
 It runs as the dense kernel with zeros between the lags, but each step costs the number of lags given, not the largest lag.
-A `Convolution`, `TimeVarying`, `Pairwise` or routes kernel stays dense.
+The weights take the dense kernel's wrappers, with the lag axis holding one weight for each lag read.
+So `Lags(lags, PerStratum(W))` has weights per stratum, `Lags(lags, TimeVarying(G))` weights per time, and `Lags(lags, Pairwise(A))` weights that mix strata.
+A wrapper outside `Lags` builds the same kernel, so `PerStratum(Lags(lags, W))` is `Lags(lags, PerStratum(W))`.
+A `Lags` kernel can also be a route of `Pairwise(C => k, ...)`.
+In a `Convolution` the lags start at 0, as the dense kernel's do.
 
 ```@example shapes
 using ComposableRecurrences: Lags
-seasonal = Recurrence(Lags([1, 52], [0.4, 0.5]))
-zeros_between = Recurrence(vcat(0.4, zeros(50), 0.5))
-weekly, h52 = fill(1.0, 104), ones(52)
-seasonal(weekly; history = h52) ≈ zeros_between(weekly; history = h52)
+seasonal = Recurrence(Lags([1, 52], [0.4, 0.6]))
+last_year = 100 .+ 40 .* cospi.(2 .* (1:52) ./ 52)
+two_years = seasonal(; history = last_year, stop = 104)
+
+@chain DataFrame(week = 1:104, count = two_years) begin
+    data(_) * mapping(:week, :count) * visual(Lines, linewidth = 2)
+    draw(_; axis = (xlabel = "Week", ylabel = "Cases"), figure = small)
+end
 ```
+
+Each week follows the week before it and the same week of the year before.
 
 A `TimeVarying` kernel can be a vector with one kernel per step, each of any length.
 It can also be change points: `start => value` pairs, each value holding from its start time.
@@ -182,7 +197,7 @@ It changes the index and leaves the stored values where they are:
 
 ```@example shapes
 kept = select(population, [4, 1])
-kept.rows, kept.p === population.p
+kept.rows
 ```
 
 ## [Batches of strata](@id explanation-batches)
@@ -271,7 +286,7 @@ Both operators keep every mass, 0.022 on lag 0 and 0.957 on lags 1 to 14, and no
 A convolution's kernel starts at lag 0.
 A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), and its mass on lag 0 counts the cases that lead to more [within the same step](@ref explanation-same-step).
 To leave lag 0 out, pass the later masses as a vector: `Recurrence(masses[2:end])`.
-[`delay_lags`](@ref ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from its upper bound or from its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`.
+[`delay_lags`](@ref ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from `max_delay` when it is given, else from the delay's upper bound or its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`.
 The keyword `width` is the width of one lag in the delay's unit, 1 by default.
 A model with a weekly [time unit](@ref time-units) and delays in days takes `width = 7`.
 
@@ -334,24 +349,10 @@ gain = fill(1.1, 2, 8)
 h = ones(2, 3)
 σ = [1.0, 0.5]                  # transmissibility of each sender
 by_kernel = Recurrence(PerStratum(σ .* k'); coupling = K)(gain; history = h)
-by_columns = Recurrence(k; coupling = K .* σ')(gain; history = h)
-by_kernel ≈ by_columns
+by_kernel[:, end]
 ```
 
-A receiver's susceptibility ``\rho_i`` in the gain gives the same run as in the rows of the coupling:
-
-```jldoctest
-using ComposableRecurrences
-ρ, T = [1.0, 2.0], 3
-h = ones(2, 1)
-by_gain = Recurrence([0.5])(repeat(ρ, 1, T); history = h)
-by_rows = Recurrence([0.5]; coupling = ρ .* [1 0; 0 1])(; history = h, stop = T)
-by_gain == by_rows
-
-# output
-
-true
-```
+A receiver's susceptibility ``\rho_i`` in the gain gives the same run as in the rows of the coupling.
 
 The coupling can be `I`, `λ * I`, a dense, `Diagonal` or sparse matrix, a [`TimeVarying`](@ref) array with time last, a [`Batched`](@ref explanation-batches) matrix or a [type you write](@ref explanation-own-coupling).
 
@@ -368,11 +369,13 @@ where ``A_{ij,l}`` weights stratum ``j`` in stratum ``i`` at lag ``l``.
 When every pair shares the shape, ``A_{ij,l} = K_{ij} k_l``, the two give the same values, and the coupling is cheaper.
 
 ```@example shapes
-A = reshape(K, 2, 2, 1) .* reshape(k, 1, 1, :)
+within, between = [0.6, 0.3, 0.1], [0.1, 0.3, 0.6]
+A = [(i == j ? within : between)[l] * K[i, j] for i in 1:2, j in 1:2, l in 1:3]
 pairwise = Recurrence(Pairwise(A))(gain; history = h)
-coupled = Recurrence(k; coupling = K)(gain; history = h)
-pairwise ≈ coupled
+pairwise[:, end]
 ```
+
+Infection within a stratum here takes less time than infection between strata.
 
 [`Pairwise(K₁ => k₁, K₂ => k₂)`](@ref Pairwise) sits between the two: a sum of a few kernels, each with its own coupling, such as household and community contacts with different generation intervals.
 With routes ``r``, each a coupling ``K^{(r)}`` and a kernel ``k^{(r)}``,

@@ -16,7 +16,7 @@ end
 
 _with_same_day(kernel, ::Nothing) = kernel
 function _with_same_day(kernel, w)
-    return _SameDay(kernel, _check_param(:same_day, _as_param(w)))
+    return _SameDay(kernel, _check_param(:same_day, _as_param(_given(w))))
 end
 
 _nlags(k::_SameDay) = _nlags(k.kernel)
@@ -126,39 +126,42 @@ end
 # == A call ==
 
 @doc raw"""
-Return `x / (1 - c R w)`, or the largest float when `c R w` is one or more, as
-each case then leads to at least one more on its own day, without end.
+Return `x / (1 - c R w)`, or the square root of the largest float when `c R w`
+is one or more, as each case then leads to at least one more on its own day,
+without end.
 A zero stays zero and a NaN stays NaN.
 """
-function _over_same_day(x, R, w, c)
-    d = 1 - c * R * w
+_over_same_day(x, R, w, c) = _replayed(_solve_day, x, c * R * w)
+function _solve_day(x, p)
+    d = 1 - p
     ends = !(_primal_value(d) <= 0)
     y = x / ifelse(ends, d, one(d))
-    # Infinity would be NaN where a loop multiplies it by a pressure of zero.
+    # Infinity would be NaN where a loop multiplies it by a pressure of zero,
+    # and so would the product of two gains that a one-lag run takes at once.
     top = ifelse(_primal_value(x) == 0, zero(y), _largest(y))
     return ifelse(ends, y, top)
 end
-_largest(y) = oftype(y, floatmax(_primal_float(y)))
+_largest(y) = oftype(y, sqrt(floatmax(_primal_float(y))))
 _same_day_gain(R, w, c) = _over_same_day(R, R, w, c)
 
 const _SameDayRecurrence = Recurrence{<:_SameDay}
 @doc raw"""
 Return the recurrence `r` without its weight on lag 0.
 """
-function _earlier_lags(r::_SameDayRecurrence)
+@inline function _earlier_lags(r::_SameDayRecurrence)
     return Recurrence(
         _Checked(), r.kernel.kernel, r.coupling, r.modifiers, _names(r)
     )
 end
 # The factor of the coupling on each stratum's own pressure, as a parameter.
-_own_factor(C::UniformScaling) = C.λ
-_own_factor(C::Diagonal) = PerStratum(C.diag)
+@inline _own_factor(C::UniformScaling) = C.λ
+@inline _own_factor(C::Diagonal) = PerStratum(C.diag)
 
 # A call's gain or add as a parameter: a vector is over time, and a matrix is
 # strata × time, of traced numbers as well.
-_input_param(x) = x
-_input_param(x::AbstractVector) = TimeVarying(x)
-_input_param(x::AbstractMatrix) = TimeVarying(PerStratum(x))
+@inline _input_param(x) = x
+@inline _input_param(x::AbstractVector) = TimeVarying(x)
+@inline _input_param(x::AbstractMatrix) = TimeVarying(PerStratum(x))
 
 @inline function _called(
         rec, r::_SameDayRecurrence, route, args, stop, joined, own
@@ -189,19 +192,57 @@ end
 @inline function _day_called(
         ::Val{true}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
     )
-    R, w, c = _input_param(gain), r.kernel.weight, _own_factor(_day_coupling(r))
+    solve = (
+        _input_param(_given(gain)), r.kernel.weight,
+        _own_factor(_day_coupling(r)),
+    )
     base = _earlier_lags(r)
     args = (
-        Derived(_same_day_gain, R, w, c), _day_add(_input_param(add), R, w, c),
-        h, s0, τ0,
+        _day_input(_same_day_gain, stop, solve),
+        _day_add(_input_param(_given(add)), stop, solve), h, s0, τ0,
     )
     out = _routed(rec, base, _reroute(route, base), args, stop, joined, own)
     return _with_day_pressure(
         _wants(Pressure, rec), r, route, out, args, joined
     )
 end
-_day_add(::Nothing, R, w, c) = nothing
-_day_add(a, R, w, c) = Derived(_over_same_day, a, R, w, c)
+@inline _day_add(::Nothing, stop, solve) = nothing
+@inline function _day_add(a, stop, solve)
+    return _day_input(_over_same_day, stop, (a, solve...))
+end
+# The input `f.(xs...)` of a run to time `stop`. It is worked out before the
+# run, so an array that is a constant is not held beside one that is
+# differentiated. A form of parameter other than an array is read as it runs.
+@inline function _day_input(f::F, stop, xs) where {F}
+    strata = _any_strata(xs...)
+    vals = map(x -> _day_columns(strata, x, stop), xs)
+    return _day_input(f, strata, vals, xs)
+end
+@inline function _day_input(
+        f::F, strata, vals::Tuple{Vararg{Union{Number, AbstractArray}}}, xs
+    ) where {F}
+    return _as_input(strata, f.(vals...))
+end
+@inline _day_input(f::F, strata, vals, xs) where {F} = Derived(f, xs...)
+_any_strata(x) = _has_strata(x)
+_any_strata(x, xs...) = _either(_has_strata(x), _any_strata(xs...))
+# Parameter `x` up to time `stop`, for a broadcast over time, or over strata
+# × time where one of the parameters has a row for each stratum.
+@inline _day_columns(strata, x, stop) = nothing
+@inline _day_columns(strata, x::Number, stop) = x
+@inline _day_columns(strata, x::PerStratum{<:AbstractVector}, stop) = x.x
+@inline function _day_columns(
+        strata, x::TimeVarying{<:Any, <:AbstractVector}, stop
+    )
+    v = view(x.x, 1:stop)
+    return strata === Val(true) ? transpose(v) : v
+end
+@inline function _day_columns(strata, x::TimeVarying{<:Any, <:PerStratum}, stop)
+    X = x.x.x
+    return X isa AbstractMatrix ? view(X, :, 1:stop) : nothing
+end
+_as_input(strata, x) = x
+_as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
 
 # The run that solves each step gives the outputs. Added back as imports,
 # the cases of the step's own outputs make the recurrence of the earlier lags

@@ -147,4 +147,3 @@ low ≈ dense
 ```
 
 The rank-one coupling gives the same run as the dense matrix `u * w'`.
-

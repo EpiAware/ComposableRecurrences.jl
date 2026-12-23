@@ -155,6 +155,7 @@ end
     end
     @test Z ≈ hand[1:4]
     @test_throws "Resume()" reverse(r)(R; record = CR.Resume())
+    @test_throws "without tail or add" reverse(r)(R)
     @test_throws "pass stop" reverse(r)(1.5)
     points = Recurrence(TimeVarying([1 => g, 3 => g]))
     @test_throws "not one array" reverse(points)(R)
@@ -167,4 +168,18 @@ end
     @test_throws MethodError reverse(r)(R; history = [1.0])
     primary = Recurrence(TimeVarying(ones(2, 4), CR.Primary()))
     @test_throws "takes no tail" reverse(primary)(R; tail = [1.0])
+end
+
+@testitem "Reverse: descendants are the derivative of the total infections" begin
+    using ComposableRecurrences
+    using ForwardDiff: ForwardDiff
+    g, K = [0.5, 0.3, 0.2], [0.9 0.2; 0.1 0.8]
+    S, T = 2, 12
+    e = [1 + 0.1 * sin(t + s) for s in 1:S, t in 1:T]
+    # Each infection's expected descendants, itself included.
+    W = reverse(Recurrence(g; coupling = transpose(K)))(e; add = e)
+    descendants = 1 .+ Convolution(g; lags = 1:3)'(K' * W)
+    r = Recurrence(g; coupling = K)
+    total(a) = sum(r(e; history = ones(S, 3), add = reshape(a, S, T)))
+    @test reshape(ForwardDiff.gradient(total, zeros(S * T)), S, T) ≈ descendants
 end

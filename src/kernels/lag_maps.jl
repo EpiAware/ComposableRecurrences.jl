@@ -39,6 +39,8 @@ where ``x_{k,l}(\tau)`` is the weight of the kernel `TimeVarying(x,
 Primary())`, and ``x`` before the kernel's first lag is zero.
 On a cumulative distribution, such as `1 - Survival(hazard)`, it gives the
 probability mass at each lag.
+The mass of `1 - Survival(hazard)` is taken as the hazard times the survival
+to the lag before, so a small hazard keeps its digits.
 `Normalised(Increments(1 - Survival(hazard)))` rescales the masses to sum
 to one over the lags, as they otherwise leave out the delays after
 ``L - 1``.
@@ -82,13 +84,14 @@ Inside a kernel `TimeVarying(Normalised(x), Primary())`, the weight on lag
 ``l`` of cohort ``\tau`` in stratum ``k`` is
 
 ```math
-w_{k,l}(\tau) = \frac{x_{k,l}(\tau)}{\max_\epsilon \sum_{j} x_{k,j}(\tau)},
+w_{k,l}(\tau) = \frac{x_{k,l}(\tau)}{\sum_{j} x_{k,j}(\tau)},
 ```
 
 where ``x_{k,l}(\tau)`` is the weight of the kernel `TimeVarying(x,
-Primary())`, the sum runs over all of the kernel's lags, and a total that
-is at most `eps` is replaced by `eps`, so a cohort whose weights are all
-zero keeps weights of zero.
+Primary())` and the sum runs over all of the kernel's lags.
+A total below ``10^{-154}``, or ``10^{-19}`` in single precision, is replaced
+by a number of that size, so a cohort whose weights are all zero keeps
+weights of zero.
 A total that is not finite is kept: a `NaN` total gives that cohort
 weights of `NaN`, and an infinite one gives zero for its finite entries
 and `NaN` for its infinite ones.
@@ -350,7 +353,7 @@ function _table_back!(X̄, Y, t̄, x, X, Ȳ, m, start)
             _add_table!(t̄, t, s * (W̄[i] - W̄[i + 1]), k0, i, τ)
         end
         x isa Normalised &&
-            @inbounds(_add_table!(t̄, t, -slope * dsum * s^2, k0, L, τ))
+            @inbounds(_add_table!(t̄, t, -slope * (dsum * s) * s, k0, L, τ))
         @inbounds for i in i0:imax
             W̄[i] = zero(T)
         end
@@ -360,16 +363,19 @@ end
 
 # == The maps along one cohort's lags ==
 
+# The square root of the smallest normal float, so that the square of its
+# inverse, in the total's derivative, is finite.
+_total_floor(t) = sqrt(floatmin(typeof(t)))
 @doc raw"""
-Return total `t`, or `eps` when `t` is at most `eps`, as a `max` with no branch
-on its value.
+Return total `t`, or its floor when `t` is less, as a `max` with no branch on its
+value.
 """
-_safe_total(t) = max(t, eps(typeof(t)))
+_safe_total(t) = max(t, _total_floor(t))
 @doc raw"""
-Return the slope of the floored total at `t`: one above `eps`, and zero at or
-below it.
+Return the slope of the floored total at `t`: one above the floor, and zero at
+or below it.
 """
-_safe_slope(t) = ifelse(t > eps(typeof(t)), one(t), zero(t))
+_safe_slope(t) = ifelse(t > _total_floor(t), one(t), zero(t))
 
 @doc raw"""
 Write the weights of lags `1:n` from the values `u` of the kernel inside the lag
@@ -418,7 +424,7 @@ function _lag_map_back!(ū, ::Normalised, w̄, u, n)
         dot += w̄[i] * u[i]
     end
     s = _safe_total(total)
-    c = _safe_slope(total) * dot / s^2
+    c = _safe_slope(total) * (dot / s) / s
     @inbounds for i in 1:n
         ū[i] = w̄[i] / s - c
     end

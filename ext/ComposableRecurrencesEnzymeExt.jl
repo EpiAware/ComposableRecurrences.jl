@@ -8,7 +8,7 @@ module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _Current, _check_form, _checked_call, _count_lags, _count_pullback,
-    _growth_root, _log_scale, _check_parts, _check_secondary,
+    _eigen_pair, _growth_root, _log_scale, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
@@ -210,6 +210,9 @@ EnzymeRules.inactive(::typeof(_checked_call), args...) = nothing
 # Nor is the root of `growth` on primal values: the Newton step after it
 # carries the derivative.
 EnzymeRules.inactive(::typeof(_growth_root), args...) = nothing
+# Nor are the vectors and the Jacobian of an eigenvalue: the steps after it
+# carry the derivative.
+EnzymeRules.inactive(::typeof(_eigen_pair), args...) = nothing
 # Nor is the log scale of its sums: they are the same at any scale, so a
 # derivative through the scale only cancels, at sizes that overflow.
 EnzymeRules.inactive(::typeof(_log_scale), args...) = nothing
@@ -360,11 +363,7 @@ function EnzymeRules.augmented_primal(
         m::Const, start::Const, extra::Vararg{Annotation, N}
     ) where {N}
     _fft_convolve!(Y.val, kernel.val, X.val, m.val, start.val, _vals(extra)...)
-    # The reverse pass reads the kernel and the input: keep copies if later
-    # code overwrites them.
-    ow = EnzymeRules.overwritten(config)
-    c = ow[3] ? deepcopy(kernel.val) : nothing
-    tape = (c, ow[4] ? copy(X.val) : nothing)
+    tape = (deepcopy(kernel.val), copy(X.val))
     p = EnzymeRules.needs_primal(config) ? Y.val : nothing
     s = EnzymeRules.needs_shadow(config) ?
         _out_shadow(Y, EnzymeRules.width(config)) : nothing
@@ -376,8 +375,7 @@ function EnzymeRules.reverse(
         ::Type, tape, Y::Annotation, kernel::Annotation, X::Annotation,
         m::Const, start::Const, extra::Vararg{Annotation, N}
     ) where {N}
-    c = something(tape[1], kernel.val)
-    Xv = something(tape[2], X.val)
+    c, Xv = tape
     w = EnzymeRules.width(config)
     k̄s = kernel isa Active ? ntuple(_ -> _kernel_mirror(c), w) : nothing
     # The input cotangent of a constant input is not needed: one buffer
@@ -434,8 +432,7 @@ function EnzymeRules.augmented_primal(
         a::Annotation{<:_Floats}, b::Annotation{<:_Floats}
     )
     _convolve_masses!(c.val, a.val, b.val)
-    ow = EnzymeRules.overwritten(config)
-    tape = (ow[3] ? copy(a.val) : nothing, ow[4] ? copy(b.val) : nothing)
+    tape = (copy(a.val), copy(b.val))
     p = EnzymeRules.needs_primal(config) ? c.val : nothing
     s = EnzymeRules.needs_shadow(config) ?
         _out_shadow(c, EnzymeRules.width(config)) : nothing
@@ -446,7 +443,7 @@ function EnzymeRules.reverse(
         ::Type{<:Annotation}, tape, c::Annotation{<:_Floats},
         a::Annotation{<:_Floats}, b::Annotation{<:_Floats}
     )
-    av, bv = something(tape[1], a.val), something(tape[2], b.val)
+    av, bv = tape
     for i in 1:EnzymeRules.width(config)
         c̄ = _lane(c, i)
         c̄ === nothing && continue
@@ -457,9 +454,7 @@ end
 
 # One stratum's one-lag scan (`_scan!`) takes its own rule, without the
 # leaves and mirrors of the operators' rule; its reverse pass is the
-# package's `_scan_back!`. The outputs are copied only when the caller
-# overwrites them before the reverse pass, since the cotangents of the
-# coefficient and gain read them.
+# package's `_scan_back!`, which reads the outputs and the gain.
 const _ScanOut = Annotation{<:Array{<:_IEEEFloat}}
 function EnzymeRules.augmented_primal(
         config::EnzymeRules.RevConfig, ::Const{typeof(_scan!)},
@@ -470,7 +465,7 @@ function EnzymeRules.augmented_primal(
     _scan!(
         y.val, c.val, gain.val, add.val, v.val, τ0.val, k.val, S.val, o.val
     )
-    tape = EnzymeRules.overwritten(config)[2] ? copy(y.val) : nothing
+    tape = (copy(y.val), copy(gain.val))
     return EnzymeRules.AugmentedReturn(nothing, nothing, tape)
 end
 function EnzymeRules.reverse(
@@ -480,14 +475,14 @@ function EnzymeRules.reverse(
         o::Const
     )
     _count_pullback()
-    yv = something(tape, y.val)
+    yv, gv = tape
     w = EnzymeRules.width(config)
     sums = ntuple(Val(w)) do i
         ȳ = _lane(y, i)
         ȳ === nothing && return nothing
         out = _scan_back!(
-            _scan_slots(gain, i), _scan_slots(add, i), ȳ, yv, c.val,
-            gain.val, v.val, τ0.val, k.val, S.val, o.val
+            _scan_slots(gain, i), _scan_slots(add, i), ȳ, yv, c.val, gv,
+            v.val, τ0.val, k.val, S.val, o.val
         )
         _scan_zero!(ȳ, k.val, S.val, o.val)
         return out
@@ -539,23 +534,29 @@ end
     return :(($(tops...),))
 end
 
-# Whether `ow`, one flag per leaf, marks a leaf of the operator's input,
-# the second argument.
-@generated function _input_overwritten(::Type{X}, ow::Tuple) where {X}
-    idx = findall(p -> first(p) == 2, _leaf_paths(X))
-    isempty(idx) && return false
-    return foldl((a, b) -> :($a || $b), (:(ow[$i]) for i in idx))
+# Whether any leaf of the operator takes a cotangent.
+@generated function _operator_active(::Type{X}, leaves::Tuple) where {X}
+    idx = findall(p -> first(p) == 1, _leaf_paths(X))
+    return Expr(:||, false, (:(_takes(leaves[$i])) for i in idx)...)
 end
+_takes(::Const) = false
+_takes(a) = !_shares(a)
 
-# The leaves' values with a copy of each of the operator's float arrays.
-# The forward pass runs on the copies and the reverse pass rebuilds the
-# operator from them, so it reads the values the call ran on even when later
-# code overwrites the operator's arrays. `Enzyme`'s overwritten marks do not
-# cover this: they mark a `Diagonal` whose array is written after the call
-# as kept, so every array is copied, once per call; against a gradient's
-# cost this measures at most about 1 µs, on a small, cheap coupling.
-@generated function _kept_operator(::Type{X}, vals::Tuple) where {X}
-    keep(i, p) = first(p) == 1 ? :(_kept_leaf(vals[$i])) : :(vals[$i])
+# Later code may overwrite an array before the reverse pass reads it.
+# `Enzyme`'s overwritten marks can miss that, even for a plain vector, so
+# every rule here copies what its reverse pass reads, once per call.
+
+# The leaves' values with a copy of each of the operator's float arrays, and
+# of those of a gain or add input given as a parameter. The forward pass runs
+# on the copies and the reverse pass rebuilds the operator from them. The
+# cache holds its own copy of an input that is an array; the reverse pass does
+# not read a tuple of series or of states.
+@generated function _kept_leaves(::Type{X}, vals::Tuple) where {X}
+    function keep(i, p)
+        T = fieldtype(X, first(p))
+        given = first(p) > 1 && T <: Union{Tuple, AbstractArray}
+        return given ? :(vals[$i]) : :(_kept_leaf(vals[$i]))
+    end
     return :(($(map(keep, eachindex(_leaf_paths(X)), _leaf_paths(X))...),))
 end
 # A copy of the same type, as the operator is rebuilt field by field. An
@@ -615,13 +616,11 @@ function EnzymeRules.augmented_primal(
     ) where {X, RA <: Annotation, N}
     EnzymeRules.width(config) == 1 ||
         throw(ArgumentError("batched Enzyme reverse mode is not supported"))
-    vals = _kept_operator(X, _map_leaves(_val, leaves))
+    vals = _kept_leaves(X, _map_leaves(_val, leaves))
     args = _rebuild_leaves(X, vals)
     y, cache = _run_forward(args...)
-    # A cache that holds the input keeps a copy of it when later code may
-    # overwrite it.
-    ow = _input_overwritten(X, Base.tail(EnzymeRules.overwritten(config)))
-    cache = _keep_inputs(cache, ow)
+    # The input a cache holds is read only for the operator's cotangent.
+    _operator_active(X, leaves) && (cache = _keep_inputs(cache))
     dy, cache = EnzymeRules.needs_shadow(config) ? _shadow_of(
             first(args), y, cache
         ) :
@@ -696,7 +695,7 @@ end
 # Enzyme differentiates it correctly but slower than the coupling's own
 # `pullback!`, which this rule runs, clearing `w̄` because the step
 # overwrites `w`. `z` is a buffer the next route overwrites, so an active
-# coupling keeps a copy.
+# coupling keeps a copy, as every call does of the coupling's values.
 const _SparseArg = Union{
     Const{<:SparseMatrixCSC}, Duplicated{<:SparseMatrixCSC},
     DuplicatedNoNeed{<:SparseMatrixCSC},
@@ -709,7 +708,7 @@ function EnzymeRules.augmented_primal(
     EnzymeRules.width(config) == 1 ||
         throw(ArgumentError("batched Enzyme reverse mode is not supported"))
     _route_forward!(C.val, w.val, z.val, τ.val)
-    tape = _active(C) ? copy(z.val) : nothing
+    tape = (copy(nonzeros(C.val)), _active(C) ? copy(z.val) : nothing)
     return EnzymeRules.AugmentedReturn(nothing, nothing, tape)
 end
 function EnzymeRules.reverse(
@@ -717,7 +716,12 @@ function EnzymeRules.reverse(
         ::Type{<:Annotation}, tape, C::_SparseArg, w::Annotation, z::Annotation,
         τ::Annotation
     )
-    _active(w) && _route_pullback!(C.val, _shadow(C), w.dval, z, tape)
+    if _active(w)
+        nz, z0 = tape
+        (; m, n, colptr, rowval) = C.val
+        K = SparseMatrixCSC(m, n, colptr, rowval, nz)
+        _route_pullback!(K, _shadow(C), w.dval, z, z0)
+    end
     return (nothing, nothing, nothing, nothing)
 end
 # A shadow that is its primal is constant under runtime activity.

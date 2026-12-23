@@ -91,7 +91,7 @@ end
 
 @testitem "same_day: chains with no end give no finite count" begin
     using ComposableRecurrences
-    huge(y) = y > 1.0e300
+    huge(y) = y > 1.0e150
     for g in ([0.5], [0.5, 0.0], [0.5, 0.2])
         r = Recurrence(g; same_day = 0.25)
         for R in (4.0, 5.0)

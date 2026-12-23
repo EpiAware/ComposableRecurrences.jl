@@ -300,6 +300,22 @@ function _same_day_strata(w, θ)
     )
     return sum(WS .* log.(y)) + sum(abs2, pressure)
 end
+# The same with imports that are not differentiated.
+function _same_day_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (1,), (L,), (T,))
+    y = w(Recurrence(g; same_day = only(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS[1, :]
+    )
+    return sum(W1 .* log.(y))
+end
+function _same_day_strata_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (S,), (S, L), (S, T))
+    y = w(Recurrence(g; same_day = PerStratum(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS
+    )
+    return sum(log.(y))
+end
+const IMPORTS = [0.5 + 0.1 * k + 0.05 * t for k in 1:S, t in 1:T]
 
 # A weight on lag 0 with a pool for each stratum, with and without a coupling,
 # and from the delay of each pair and of each route.
@@ -668,6 +684,44 @@ function _sparse_lags_strata(w, θ)
     kernel = ComposableRecurrences.Lags([2, L], PerStratum(G))
     r = Recurrence(kernel; coupling = K0)
     return sum(WS .* w(r)(R; history = exp.(logh)))
+end
+
+# Weights on a few lags in each other form: per time with a coupling,
+# per time read at the value's own time, pairwise per time, as routes, and
+# in a convolution from lag 0 with its transpose.
+function _sparse_lags_time(w, θ)
+    G, logh, logR = _unpack(θ, (2, T), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([1, L], TimeVarying(G))
+    r = Recurrence(kernel; coupling = K0)
+    return sum(WS .* log.(w(r)(exp.(logR); history = exp.(logh))))
+end
+function _sparse_lags_primary(w, θ)
+    G, logh, logR = _unpack(θ, (S, 2, T), (S, L), (S, T))
+    G = TimeVarying(PerStratum(G), ComposableRecurrences.Primary())
+    kernel = ComposableRecurrences.Lags([1, L], G)
+    y = w(Recurrence(kernel))(
+        exp.(logR); history = exp.(logh), start = L + 1
+    )
+    return sum(WS[:, (L + 1):end] .* log.(y))
+end
+function _sparse_lags_pairwise(w, θ)
+    P, logh, R = _unpack(θ, (S, S, 2, T), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([2, L], TimeVarying(Pairwise(P)))
+    return sum(WS .* w(Recurrence(kernel))(R; history = exp.(logh)))
+end
+const K1 = [0.6 0.0 0.0; 0.0 0.6 0.0; 0.0 0.0 0.6]
+function _sparse_lags_routes(w, θ)
+    g, G, logh, R = _unpack(θ, (2,), (S, 1), (S, L), (S, T))
+    Lags = ComposableRecurrences.Lags
+    kernel = Pairwise(K0 => Lags([1, L], g), K1 => Lags([2], PerStratum(G)))
+    return sum(WS .* w(Recurrence(kernel))(R; history = exp.(logh)))
+end
+function _sparse_lags_conv(w, θ)
+    g, X, H = _unpack(θ, (3,), (S, T), (S, L))
+    c = Convolution(ComposableRecurrences.Lags([0, 2, L], g))
+    y = w(c)(X; history = H)
+    z = w(transpose(c))(X; tail = repeat(X[:, end], 1, L))
+    return sum(WS .* y) + sum(WS .* z)
 end
 
 function _pairwise(w, θ)
@@ -2196,6 +2250,17 @@ const _SCENARIOS = [
         () -> _flat(G0, [0.1], zeros(L), LOGR[1, :], W1),
     ),
     (
+        "Recurrence with a weight on lag 0 and constant imports",
+        _same_day_imports,
+        () -> _flat(G0, [0.1], zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence with a weight on lag 0 for each stratum and constant " *
+            "imports",
+        _same_day_strata_imports,
+        () -> _flat(G0, [0.1, 0.2, 0.05], zeros(S, L), LOGR),
+    ),
+    (
         "Recurrence with a weight on lag 0 by stratum and time",
         _same_day_strata,
         () -> _flat(
@@ -2302,6 +2367,30 @@ const _SCENARIOS = [
         "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
         _sparse_lags_strata,
         () -> _flat([0.5 0.3; 0.4 0.4; 0.6 0.2], zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Recurrence time-varying kernel on a few lags with a coupling (Lags)",
+        _sparse_lags_time,
+        () -> _flat(fill(0.4, 2, T), zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence Primary kernel on a few lags per stratum (Lags)",
+        _sparse_lags_primary,
+        () -> _flat(fill(0.3, S, 2, T), zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence time-varying pairwise kernel on a few lags (Lags)",
+        _sparse_lags_pairwise,
+        () -> _flat(fill(0.1, S, S, 2, T), zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Recurrence routes on a few lags (Lags)", _sparse_lags_routes,
+        () -> _flat([0.4, 0.2], fill(0.3, S, 1), zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Convolution kernel on a few lags and its transpose (Lags)",
+        _sparse_lags_conv,
+        () -> _flat([0.5, 0.3, 0.2], 1 .+ LOGR, ones(S, L)),
     ),
     (
         "Recurrence pairwise kernel", _pairwise,
@@ -2968,19 +3057,43 @@ function _growth_rate(θ)
     r = Recurrence(exp.(logg))
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
 end
-# One stratum with the coupling `I`: `growth` solves it as a series and
-# returns the rate in a vector of one.
+# One stratum with the coupling `I`, with a kernel of its own and with one
+# that strata share: `growth` solves it as a series and returns the rate in a
+# vector of one.
 function _growth_one_stratum(θ)
     logR, logg = _unpack(θ, (1,), (L,))
     r = Recurrence(PerStratum(reshape(exp.(logg), 1, L)))
-    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
-    return only(out.rate)^2
+    R = PerStratum(exp.(logR))
+    own = only(ComposableRecurrences.growth(r, R).rate)
+    shared = only(ComposableRecurrences.growth(Recurrence(exp.(logg)), R).rate)
+    return own^2 + sin(shared)
 end
+const WG = [0.7, -0.4, 1.1]
+# The rate of each of the strata that do not mix, with a factor each on the
+# weights they share and on weights of their own.
+function _growth_factors(θ)
+    logR, logg, logG, logd = _unpack(θ, (S,), (L,), (S, L), (S,))
+    D, R = Diagonal(exp.(logd)), PerStratum(exp.(logR))
+    shared = Recurrence(exp.(logg); coupling = D)
+    own = Recurrence(PerStratum(exp.(logG)); coupling = D)
+    growth = ComposableRecurrences.growth
+    return sum(WG .* growth(shared, R).rate) + sum(growth(own, R).rate .^ 2)
+end
+
+# The rate of strata with weights of their own under a gain that is a number,
+# and the gain that gives them a rate.
+function _growth_one_gain(θ)
+    logR, logG, ρ = _unpack(θ, (1,), (S, L), (1,))
+    r = Recurrence(PerStratum(exp.(logG)))
+    out = ComposableRecurrences.growth(r, exp(only(logR)))
+    return sum(WG .* out.rate) +
+        sum(ComposableRecurrences.growth_gain(r, only(ρ)) .^ 2)
+end
+
 # The same for strata that mix: the rate and the profile over strata, from
 # a Newton step on both. The coupling is `K0` scaled entry by entry by the
 # exponential of its parameters, so that it mixes the strata at the zero
 # vector too.
-const WG = [0.7, -0.4, 1.1]
 function _growth_strata(θ)
     logR, logG, logK = _unpack(θ, (S,), (S, L), (S, S))
     r = Recurrence(PerStratum(exp.(logG)); coupling = K0 .* exp.(logK))
@@ -3061,6 +3174,19 @@ push!(
     (
         "Growth rate of one stratum", OperatorFree(_growth_one_stratum),
         () -> _flat([log(1.6)], log.(G0)),
+    ),
+    (
+        "Growth rate of strata with a kernel each and one gain",
+        OperatorFree(_growth_one_gain),
+        () -> _flat([log(1.6)], repeat(log.(G0)', S), [0.1]),
+    ),
+    (
+        "Growth rate of strata with a factor each",
+        OperatorFree(_growth_factors),
+        () -> _flat(
+            [log(1.6), log(0.9), log(1.2)], log.(G0), repeat(log.(G0)', S),
+            [0.2, 0.0, -0.3]
+        ),
     ),
     (
         "Growth rate and profile of strata that mix",
@@ -3276,6 +3402,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a reproduction number" => (:growth,),
     "Growth rate from a kernel built an entry at a time" => (:growth,),
     "Growth rate of one stratum" => (:growth,),
+    "Growth rate of strata with a factor each" => (:_check_reach,),
+    "Growth rate of strata with a kernel each and one gain" => (:_check_reach,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
     "Growth rate of strata that mix at a very small reproduction number" =>
@@ -3302,6 +3430,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
     "Recurrence with a weight on lag 0" => (:same_day,),
+    "Recurrence with a weight on lag 0 and constant imports" => (:same_day,),
+    "Recurrence with a weight on lag 0 for each stratum and constant imports" =>
+        (:same_day,),
     "Recurrence with a weight on lag 0 by stratum and time" => (:same_day,),
     "Recurrence with a weight on lag 0 and a pool" => (:same_day_parts,),
     "Recurrence with a weight on lag 0, a coupling and a pool" =>
@@ -3314,6 +3445,13 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:Lags, :empty_lags),
     "Recurrence per-stratum kernel on a few lags with a coupling (Lags)" =>
         (:Lags,),
+    "Recurrence time-varying kernel on a few lags with a coupling (Lags)" =>
+        (:Lags,),
+    "Recurrence Primary kernel on a few lags per stratum (Lags)" => (:Lags,),
+    "Recurrence time-varying pairwise kernel on a few lags (Lags)" =>
+        (:Lags,),
+    "Recurrence routes on a few lags (Lags)" => (:Lags,),
+    "Convolution kernel on a few lags and its transpose (Lags)" => (:Lags,),
     "Recurrence with a value for each stratum as its history" =>
         (:strata_history,),
     "Convolution with a value for each stratum as its history" =>
@@ -4420,6 +4558,8 @@ function backend_plain_scenarios()
         "Growth rate from a reproduction number",
         "Growth rate from a kernel built an entry at a time",
         "Growth rate of one stratum",
+        "Growth rate of strata with a factor each",
+        "Growth rate of strata with a kernel each and one gain",
         "Convolution transpose of a constant series",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",
