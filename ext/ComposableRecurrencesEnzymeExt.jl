@@ -8,7 +8,7 @@ module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _Current, _check_form, _checked_call, _count_lags, _count_pullback,
-    _eigen_pair, _growth_root, _log_scale, _check_parts, _check_secondary,
+    _recomputed, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
@@ -207,15 +207,9 @@ end
 EnzymeRules.inactive(::typeof(_check_parts), args...) = nothing
 # Nor are a call's checks against its recurrence, which return only sizes.
 EnzymeRules.inactive(::typeof(_checked_call), args...) = nothing
-# Nor is the root of `growth` on primal values: the Newton step after it
-# carries the derivative.
-EnzymeRules.inactive(::typeof(_growth_root), args...) = nothing
-# Nor are the vectors and the Jacobian of an eigenvalue: the steps after it
-# carry the derivative.
-EnzymeRules.inactive(::typeof(_eigen_pair), args...) = nothing
-# Nor is the log scale of its sums: they are the same at any scale, so a
-# derivative through the scale only cancels, at sizes that overflow.
-EnzymeRules.inactive(::typeof(_log_scale), args...) = nothing
+# Nor is a value found by a search, such as the root of `growth`, its vectors
+# or the log scale of its sums: the steps after it carry the derivative.
+EnzymeRules.inactive(::typeof(_recomputed), args...) = nothing
 # Nor is the number of lags of a delay, an integer.
 EnzymeRules.inactive(::typeof(_count_lags), args...) = nothing
 # Nor is its check that only the kernel takes `Primary()` indexing.

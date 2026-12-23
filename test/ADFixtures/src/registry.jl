@@ -4645,12 +4645,12 @@ function backend_plain_scenarios()
         "Growth rate from a kernel built an entry at a time",
         "Growth rate of one stratum",
         "Growth rate of strata with a factor each",
-        "Growth rate of strata with a kernel each and one gain",
         "Convolution transpose of a constant series",
         "Growth rate at a very small reproduction number",
         "Growth rate of strata that mix at a very small reproduction number",
         "Growth rate of strata that mix with a kernel each at a very small " *
             "reproduction number",
+        "Growth rate of each stratum at a very small reproduction number",
     ]
     mixed = "Growth rate and profile of strata that mix"
     variance = "Incidence variance from an offspring variance"

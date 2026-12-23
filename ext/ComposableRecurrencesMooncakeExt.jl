@@ -7,8 +7,7 @@ module ComposableRecurrencesMooncakeExt
 using ADTypes: AutoMooncake
 using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_flow_parts, _check_form, _check_given, _check_nonnegative,
-    _checked_call, _count_lags, _eigen_pair, _growth_root, _log_scale,
-    _recompute_apply,
+    _checked_call, _count_lags, _recomputed,
     _tape_apply, _check_parts, _check_pieces, _check_population,
     _check_secondary, _check_unit, _convolve_masses, _convolve_masses_back!,
     _current,
@@ -126,21 +125,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_checked_call), Vararg,
 }
-# Nor is the root of `growth` on primal values: the Newton step after it
-# carries the derivative.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_growth_root), Vararg,
-}
-# Nor are the vectors and the Jacobian of an eigenvalue: the steps after it
-# carry the derivative.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_eigen_pair), Any,
-}
-# Nor is the log scale of its sums: they are the same at any scale, so a
-# derivative through the scale only cancels, at sizes that overflow.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_log_scale), Vararg,
-}
+# Nor is a value found by a search, such as the root of `growth`, its vectors
+# or the log scale of its sums: the steps after it carry the derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_recomputed), Vararg}
 # Nor is the number of lags of a delay, an integer.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_count_lags), Any, Any, Any, Any,
@@ -149,9 +136,6 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # Mooncake, and a derived rule for it walks the types of that backend.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_tape_apply), Vararg,
-}
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_recompute_apply), Vararg,
 }
 # Nor is its check that only the kernel takes `Primary()` indexing.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
