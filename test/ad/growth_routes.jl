@@ -137,15 +137,17 @@ end
     using DifferentiationInterface: SecondOrder, hessian
     # The numbers of the inner pass do not show the outer one, so the steps
     # that carry a second derivative are taken for plain numbers too.
-    K, g = COUPLINGS[1], [0.5, 0.3, 0.2]
-    recurrence(x) = Recurrence(g .* x[5]; coupling = reshape(x[1:4], 2, 2))
+    kernel(x) = [0.5, 0.3, 0.2] .* x[5]
+    recurrence(x) = Recurrence(kernel(x); coupling = reshape(x[1:4], 2, 2))
     gain(x) = ComposableRecurrences.growth_gain(recurrence(x), 0.1)
     mixed(x) = growth(recurrence(x), PerStratum(x[6:7])).rate
-    series(x) = growth(Recurrence(g .* x[5]), x[6]).rate
-    forward = AutoEnzyme(; mode = Enzyme.set_runtime_activity(Enzyme.Forward))
-    x = [vec(K); 1.0; 1.3; 1.2]
+    series(x) = growth(Recurrence(kernel(x)), x[6]).rate
+    forward = AutoEnzyme(; mode = Enzyme.Forward)
+    x = [vec(COUPLINGS[1]); 1.0; 1.3; 1.2]
     for f in (gain, mixed, series)
-        @test hessian(f, SecondOrder(forward, forward), x) ≈
-            ForwardDiff.hessian(f, x)
+        @testset "$f" begin
+            @test hessian(f, SecondOrder(forward, forward), x) ≈
+                ForwardDiff.hessian(f, x)
+        end
     end
 end
