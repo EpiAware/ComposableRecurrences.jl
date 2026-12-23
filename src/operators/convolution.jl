@@ -562,7 +562,7 @@ end
 # The first `r` outputs, in blocks of time. `o` times of `z` come before the
 # first output, so a later block is the same sum with more of them.
 function _sum_times!(ex, Y, c, z, o, r)
-    work = _work(_StepLoop(), Y, _nstrata(Y) * r * _nlags(c))
+    work = _work(_RunLoop(), Y, _nstrata(Y) * r * _nlags(c))
     _blocks!(_sum_layout!, ex, Y, r, work, Y, c, z, o)
     return Y
 end
@@ -729,7 +729,7 @@ end
 function _sum_times_back!(ex, x̄, c̄, c, x, Ȳ, o, r)
     f = max(o - _nlags(c) + 2, 1)
     n = o + r - f + 1
-    work = _work(_StepLoop(), x, _nstrata(x) * r * _nlags(c))
+    work = _work(_RunLoop(), x, _nstrata(x) * r * _nlags(c))
     accs = _accumulators(ex, x, n, work, (; c̄))
     _reduce_blocks!(_sum_block_back!, accs, n, x̄, c, x, Ȳ, o, r, f)
     _reduce!(accs)

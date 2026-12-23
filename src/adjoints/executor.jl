@@ -135,7 +135,7 @@ that one `min_work` sets where each of them breaks even:
 - independent strata, each over the whole series: one loop per call,
   counted as an eighth, so it splits from eight times `min_work`;
 - a convolution with a fixed kernel, over its times: one loop per call,
-  counted in full.
+  counted as an eighth too.
   Its lag contributions, and a convolution with a time-varying kernel, run
   over the strata and count as a sixteenth.
 
