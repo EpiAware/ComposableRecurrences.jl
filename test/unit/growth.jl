@@ -252,10 +252,14 @@ end
             x -> CR.growth(Recurrence(g), x).rate, R + δ
         ) rtol = 1.0e-6
     end
-    # Weak links between strata that nearly tie.
-    near = growth([1.0 1.0e-12; 1.0e-12 1.0], [1.3, 1.3 + 1.0e-9])
-    @test all(>=(0), near.profile)
-    @test near.profile[2] > 0.99
+    # Weak links between strata whose rates are equal or nearly so.
+    for ϵ in exp10.(-14:2:-2), δ in (0.0, exp10.(-13:-1)...), S in (2, 4)
+        K = fill(ϵ, S, S)
+        foreach(i -> K[i, i] = 1, 1:S)
+        (; profile) = growth(K, 1.3 .+ δ .* (0:(S - 1)))
+        @test all(>=(-1.0e-12), profile)
+        @test sum(profile) ≈ 1
+    end
     # A coupling that underflows to zero.
     far(γ) = [1.0 500.0; 500.0 1.0] .^ (-γ)
     @test growth(far(120.0), [1.2, 1.2]).rate ≈

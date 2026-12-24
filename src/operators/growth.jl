@@ -33,6 +33,7 @@ the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 Strata that mix but do not all reach each other, directly or through others,
 grow in the long run at the rate of the fastest group that does, which is
 `rate`; `profile` is that group's, and is zero in strata it does not reach.
+Groups that tie for the fastest rate share the profile evenly.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`, and so does a kernel with a negative weight
 larger than rounding.
