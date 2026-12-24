@@ -240,7 +240,7 @@ function _add_lag!(
     return mul!(P, X, transpose(A), true, true)
 end
 function _add_lag!(P, X, A)
-    for b in axes(P, 2), a in axes(X, 2)
+    for a in axes(X, 2), b in axes(P, 2)
         w = A[b, a]
         @inbounds @simd ivdep for t in axes(P, 1)
             P[t, b] = muladd(w, X[t, a], P[t, b])
