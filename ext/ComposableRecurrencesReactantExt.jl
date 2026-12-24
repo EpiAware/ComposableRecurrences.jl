@@ -560,6 +560,7 @@ end
 # A traced matrix's values are not known while tracing, so it is inverted
 # as it is: one that is not finite gives values that are not finite.
 ComposableRecurrences._inverse(J::AnyTracedRMatrix, u, Dv) = inv(J)
+ComposableRecurrences._nearly_tied(::AnyTracedRMatrix) = false
 ComposableRecurrences._inverse_or_zero(J::AnyTracedRMatrix) = inv(J)
 # The solves read single entries of traced arrays.
 function ComposableRecurrences._growth(

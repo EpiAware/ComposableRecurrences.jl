@@ -260,6 +260,13 @@ end
         @test all(>=(-1.0e-12), profile)
         @test sum(profile) ≈ 1
     end
+    # Two strata have their profile in closed form: with equal kernels and
+    # links `ϵ` the shares are in the ratio `(δ + √(δ² + 4ϵ²)) / 2ϵ`, for `δ`
+    # the difference of the gains, over 1.3 at this size.
+    ϵ, δ = 1.0e-10, 1.0e-7
+    ratio = (δ / 1.3 + hypot(δ / 1.3, 2ϵ)) / 2ϵ
+    @test growth([1 ϵ; ϵ 1], [1.3, 1.3 + δ]).profile ≈
+        [1, ratio] ./ (1 + ratio) rtol = 1.0e-6
     # A coupling that underflows to zero.
     far(γ) = [1.0 500.0; 500.0 1.0] .^ (-γ)
     @test growth(far(120.0), [1.2, 1.2]).rate ≈

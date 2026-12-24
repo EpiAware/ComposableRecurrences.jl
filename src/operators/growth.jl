@@ -1104,8 +1104,13 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     # precision to the precision, and the Jacobian is read there.
     ρ = _root(ρ, found & !_has_negative(lin.kernel, at))
     M, s = _primal_matrix(lin, gain, at, ρ, L, S)
-    _, v, u = _dominant(M, 8 * _growth_tol(M)^2)
+    _, v, u = _dominant(M)
     Jinv = _eigen_jacobian(lin, gain, at, ρ, v, u, M, s, L)
+    # The step overshoots from vectors that settled between nearly equal ones.
+    if _nearly_tied(Jinv)
+        _, v, u = _dominant(M, 8 * _growth_tol(M)^2)
+        Jinv = _eigen_jacobian(lin, gain, at, ρ, v, u, M, s, L)
+    end
     Δz = _newton_pair(Jinv, M * v .- v)
     ρ, v = ρ - Δz[S + 1], v .- view(Δz, 1:S)
     M, s = _primal_matrix(lin, gain, at, ρ, L, S)
@@ -1185,6 +1190,14 @@ end
 Return the Newton step `J⁻¹ F` on `F = (r, 0)`.
 """
 _newton_pair(Jinv, r) = view(Jinv, :, eachindex(r)) * r
+
+# The entries of `J⁻¹` grow as the inverse of the gap between the two largest
+# eigenvalues, and the power iteration stops once an error is `_growth_tol`.
+@doc raw"""
+Return whether the eigenvector that `Jinv` is the inverse Jacobian of needs a
+closer power iteration.
+"""
+_nearly_tied(Jinv) = maximum(abs, Jinv) * _growth_tol(Jinv) > 1.0e-4
 
 # Two groups of strata that do not reach each other can grow at the same rate,
 # and `J` then has no inverse. The rate still follows from the left vector, by
