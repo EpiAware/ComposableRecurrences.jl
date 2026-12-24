@@ -127,8 +127,10 @@ function _reverse!(ex, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, s
         acc = (; ādd, ḡain, C̄, ḡ = kslots, m̄s)
         U = _nunits(modifiers, S)
         accs = _accumulators(ex, H, U, _work(_RunLoop(), H, T * work), acc)
+        body = _gathers(H, kernel, modifiers) ? _series_gather_back! :
+            _series_back!
         _reduce_blocks!(
-            _series_back!, accs, U,
+            body, accs, U,
             H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, modifiers, H,
             τ0, L, D, T
         )
@@ -371,6 +373,55 @@ function _series_back!(
                 )
             end
         end
+    end
+    return nothing
+end
+
+# On a device a write misses the cache that a thread's reads share, so a step
+# there writes one value: its pressure's cotangent, over the output's, which no
+# later step reads. The steps it sends to read it back, as a forward step reads
+# the outputs, and the kernel's cotangent is summed once the run is over.
+_gathers(H, kernel, ms) = _on_gpu(H) && kernel isa _FixedWeights &&
+    _series_values(ms) === nothing
+function _series_gather_back!(
+        ks, acc, H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, ms, H, τ0, L,
+        D, T
+    )
+    for k in ks
+        g = _stratum_weights(kernel, k)
+        for t in T:-1:1
+            τ = τ0 + t - 1
+            ȳ = @inbounds(H̄[D + t, k]) + _sent_back(g, H̄, t, D, L, T, k)
+            v̄ = _thread_back(
+                ms, acc.m̄s, rec, s̄s, ȳ, τ, t, k, @inbounds(H[D + t, k])
+            )
+            p̄ = _core_back!(acc, v̄, pr, gain, coupling, t, τ, k)
+            @inbounds H̄[D + t, k] = p̄
+        end
+        for t in max(1 - L, 1 - D):0
+            @inbounds H̄[D + t, k] += _sent_back(g, H̄, t, D, L, T, k)
+        end
+        kbuf === nothing || _kernel_sums!(
+            _stratum_buffer(kbuf, kernel, k), H, H̄, D, L, T, k
+        )
+    end
+    return nothing
+end
+# The cotangent of the value at step `t` from the steps after it that read it.
+@inline function _sent_back(g, H̄, t, D, L, T, k)
+    acc = zero(eltype(H̄))
+    for u in max(t + 1, 1):min(T, t + L)
+        acc = @inbounds muladd(g[L + 1 + t - u], H̄[D + u, k], acc)
+    end
+    return acc
+end
+@inline function _kernel_sums!(kb, H, H̄, D, L, T, k)
+    for l in 1:L
+        acc = zero(eltype(H̄))
+        for t in 1:T
+            acc = @inbounds muladd(H̄[D + t, k], H[D + t - L + l - 1, k], acc)
+        end
+        @inbounds kb[l] += acc
     end
     return nothing
 end
