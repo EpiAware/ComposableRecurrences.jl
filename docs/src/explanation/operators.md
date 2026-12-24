@@ -192,8 +192,9 @@ y_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot y_t) + a_t\big).
 
 A pool that runs low then limits the cases of the same step too, and the output stays finite whatever ``\gamma_t w_0`` is.
 
-A modifier that adds noise is spread wider by the solve, as the cases it adds lead to more within the step.
-Declare [`aftersolve`](@ref ComposableRecurrences.aftersolve) for its type to add the noise once to the solved value instead.
+An amount ``\epsilon`` that a modifier adds leads to more within the step too, so without a coupling it moves the output by ``\epsilon / (1 - \gamma_t w_0)``.
+Noise is spread wider in the same way.
+Declare [`aftersolve`](@ref ComposableRecurrences.aftersolve) for a noise modifier's type to add the noise once to the solved value instead.
 Every modifier after it then acts on the noisy value too, so a pool placed there loses what the noise made of the cases.
 
 The output is solved for at each step to a relative error of about `1e-8`.

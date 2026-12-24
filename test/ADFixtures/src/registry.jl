@@ -103,7 +103,8 @@ end
 # `record` before them, `state = true` or `trace = true` before that, and
 # `with_state` before that. The trace comes back as `(y, tr)` with the
 # modifiers' traces in `tr.modifiers` and the pressure in `tr.pressure`,
-# on every release.
+# on every release. They are inlined, as a call that takes an operator with
+# constant arrays beside fitted ones needs runtime activity from Enzyme.
 const MARKER_RECORD = isdefined(ComposableRecurrences, :Resume)
 const RECORD_KEYWORD = isdefined(ComposableRecurrences, :_recorded)
 const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
@@ -111,7 +112,7 @@ const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
 const _STATE_NAMES = (:state,)
 const _TRACE_NAMES = (:trace,)
 const _PRESSURE_NAMES = (:pressure,)
-function returning_state(op, args...; kwargs...)
+@inline function returning_state(op, args...; kwargs...)
     if MARKER_RECORD
         return op(args...; kwargs..., record = ComposableRecurrences.Resume())
     end
@@ -119,7 +120,7 @@ function returning_state(op, args...; kwargs...)
     STATE_KEYWORD && return op(args...; kwargs..., state = true)
     return ComposableRecurrences.with_state(op, args...; kwargs...)
 end
-function returning_trace(op, args...; kwargs...)
+@inline function returning_trace(op, args...; kwargs...)
     if MARKER_RECORD
         rec = (ComposableRecurrences.Pressure(), ComposableRecurrences.Trace())
         out = op(args...; kwargs..., record = rec)
@@ -130,7 +131,7 @@ function returning_trace(op, args...; kwargs...)
 end
 # Pressure-only call; older releases return the whole trace.
 const NAMED_RECORDS = isdefined(ComposableRecurrences, :_RECORD_PARTS)
-function returning_pressure(op, args...; kwargs...)
+@inline function returning_pressure(op, args...; kwargs...)
     if MARKER_RECORD
         rec = ComposableRecurrences.Pressure()
         out = op(args...; kwargs..., record = rec)
@@ -577,7 +578,7 @@ end
 # with `leak = true`. Enzyme's rule tester perturbs the operator's matrix
 # itself by finite differences, which a matrix whose columns must sum to
 # one would refuse at `Init`; columns below one leave it room.
-_leaky(M) = ComposableRecurrences.Redistribute(0.9 .* M; leak = true)
+@inline _leaky(M) = ComposableRecurrences.Redistribute(0.9 .* M; leak = true)
 
 # The grouped totals with imports: a share of each group's total lands in
 # the pattern the other group sends, read before the first group's strata
@@ -1025,8 +1026,9 @@ function _primary_ragged(w, θ)
 end
 
 # A pool of susceptibles `S` and protected `V`, drawn from at weight `σ` on
-# `V`, with the doses moving `S` into `V` and any further `flows`.
-function _leaky(N, doses, σ, flows...)
+# `V`, with the doses moving `S` into `V` and any further `flows`. Inlined,
+# as Enzyme's default mode refuses a call that returns it.
+@inline function _leaky(N, doses, σ, flows...)
     CR = ComposableRecurrences
     return CR.Depletion(
         N, CR.Hazard(; weights = (S = 1, V = σ)),
@@ -1581,12 +1583,14 @@ end
 # Ring vaccination: removals from the susceptible pool scale with the sum of
 # the last week's cases. The scale is read from `θ` directly: Enzyme reverse
 # finds no shadow for a scalar read from a reshaped view of `θ` and passed
-# through the `Depletion` constructor.
+# through the `Depletion` constructor. The population is a constant of its
+# own, as Enzyme's default mode refuses a broadcast over a constant global.
+const POP_REMOVALS = 10 .* POP
 function _recent_removals(w, θ)
     logh, logR = _unpack(view(θ, 2:length(θ)), (S, 7), (S, T))
     CR = ComposableRecurrences
     dep = CR.Depletion(
-        PerStratum(10 .* POP), CR.Hazard(),
+        PerStratum(POP_REMOVALS), CR.Hazard(),
         CR.Flow(:S => 0, θ[1] * CR.Recent(7); form = CR.Truncate())
     )
     r = Recurrence(G0; coupling = K0, modifiers = (dep,))
@@ -3790,10 +3794,10 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
-    "Convolution at a few times of a long series" => (:_at_each,),
-    "Convolution at shared times of each series" => (:_at_each,),
-    "Convolution at times of each stratum" => (:_at_each,),
-    "Convolution at a few times of each stratum of long series" => (:_at_each,),
+    "Convolution at a few times of a long series" => (:_SPARSE,),
+    "Convolution at shared times of each series" => (:_SPARSE,),
+    "Convolution at times of each stratum" => (:_SPARSE,),
+    "Convolution at a few times of each stratum of long series" => (:_SPARSE,),
     "Recurrence at chosen times" => (:_at_run,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums of a constant series times a parameter" => (:window_sums,),

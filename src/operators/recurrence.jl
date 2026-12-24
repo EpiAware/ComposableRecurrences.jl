@@ -102,7 +102,8 @@ include_history)`, it covers the absolute times `start:stop` and returns
   together hold all of a delay's masses.
   ``p_{t,i}`` then gains ``k_{i,0}(t)\, y_{t,i}``, and the step solves for
   its own output ([The same step](@ref explanation-same-step)).
-  The modifiers act inside that solve, up to the first that declares
+  The modifiers act inside that solve, so what one adds to the value leads
+  to more within the step, up to the first that declares
   [`ComposableRecurrences.aftersolve`](@ref); it and those after it act once
   on the solved value.
 
