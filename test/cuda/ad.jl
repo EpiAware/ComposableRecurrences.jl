@@ -14,7 +14,7 @@ using DifferentiationInterface: gradient
 using Enzyme: Enzyme
 using ForwardDiff: ForwardDiff
 using Mooncake: Mooncake
-using LinearAlgebra: I
+using LinearAlgebra: Diagonal, I
 using SparseArrays: sparse
 
 CUDA.functional() || error("no functional CUDA GPU")
@@ -83,6 +83,14 @@ function cases(A, sp)
                     CR.Depletion(200.0, CR.Hazard()),
                     CR.Redistribute(A(0.9 .* C); leak = true),
                 )
+            ), pmf,
+        ),
+        "growth, strata that do not mix" => (
+            θ -> sum(
+                A(cos.(1:S)) .* CR.growth(
+                    Recurrence(θ; coupling = Diagonal(A(0.9 .+ 0.01 .* (1:S)))),
+                    PerStratum(A(1 .+ 0.1 .* (1:S)))
+                ).rate
             ), pmf,
         ),
         "contributions, Primary reporting triangle" => (
