@@ -372,14 +372,33 @@ end
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing, at = nothing
     )
-    at === nothing || return _at_each(
-        t -> _invoke(c, route, x; gain, add, history, start = t, stop = t),
-        t -> _invoke(c, route, x; gain, add, history, stop = t), x, at
-    )
+    at === nothing || return _invoke_at(c, route, x, gain, add, history, at)
     # A number becomes an array here, before the rules, as they add a
     # history's cotangent into an array in place.
     h = _seed_history(history, x)
     return adjoint_call(route, x, gain, add, h, start, stop)
+end
+
+# A call for each time of `at` over that one time, joined along the time axis,
+# when `at` is sparse; otherwise one call to the last time, kept at `at`, which
+# may repeat or reorder times. The calls are in a loop, not a `map` over a
+# closure: a closure stores a constant array beside a fitted one, which the
+# default mode of a reverse-mode backend rejects.
+@inline function _invoke_at(c, route, x, gain, add, history, at)
+    if !_is_sparse(at)
+        stop = _last_time(at)
+        y = _invoke(c, route, x; gain, add, history, stop)
+        return _gather(y, at, 1)
+    end
+    times = _times(at)
+    t = first(times)
+    ys = [_invoke(c, route, x; gain, add, history, start = t, stop = t)]
+    for t in Iterators.drop(times, 1)
+        push!(
+            ys, _invoke(c, route, x; gain, add, history, start = t, stop = t)
+        )
+    end
+    return _gather(_join_times(x, ys), _positions(at, times), 1)
 end
 
 # A Convolution has no modifiers, so its cache holds no state.
