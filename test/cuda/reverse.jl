@@ -9,7 +9,6 @@
 using CUDA, KernelAbstractions
 using ComposableRecurrences
 using ComposableRecurrences: ComposableRecurrences as CR
-using Enzyme: Enzyme, Active, Const, Duplicated
 
 CUDA.functional() || error("no functional CUDA GPU")
 CUDA.allowscalar(false)
@@ -24,62 +23,55 @@ function best_ms(f)
     end
 end
 
-renewal(R, g, h) = sum(abs2, Recurrence(g)(R; history = h))
-function depleted(R, g, h)
-    S = size(R, 1)
-    pool = CR.Depletion(PerStratum(fill!(similar(R, S), 1.0f6)))
-    return sum(abs2, Recurrence(g; modifiers = (pool,))(R; history = h))
+renewal(g, S) = Recurrence(g)
+function depleted(g, S)
+    pool = CR.Depletion(PerStratum(fill!(similar(g, S), 1.0f6)))
+    return Recurrence(g; modifiers = (pool,))
 end
-function coupled(R, g, h)
-    S = size(R, 1)
-    C = fill!(similar(R, S, S), 1 / S)
-    return sum(abs2, Recurrence(g; coupling = C)(R; history = h))
-end
+coupled(g, S) = Recurrence(g; coupling = fill!(similar(g, S, S), 1 / S))
 
-const MODE = Enzyme.set_runtime_activity(Enzyme.Reverse)
-# The gradient in the gain alone, or in the kernel too.
-function gradient!(loss, R, R̄, g, ḡ, h, fit_kernel)
-    fill!(R̄, 0)
-    fill!(ḡ, 0)
-    kernel = fit_kernel ? Duplicated(g, ḡ) : Const(g)
-    Enzyme.autodiff(
-        MODE, Const(loss), Active, Duplicated(R, R̄), kernel, Const(h)
-    )
-    return R̄
+# The package's forward and reverse passes, as an AD backend's rule runs them,
+# for the gradient in the gain `R`, or in the operator's parameters too.
+function gradient!(r, R, R̄, h, fit_operator)
+    args = (CR._run_args(r, R, h, nothing, nothing, 1)..., nothing)
+    y, cache = CR._run_forward(r, args...)
+    piece = fit_operator ? CR._zero_mirror(r) : nothing
+    rest = map(_ -> nothing, Base.tail(args))
+    CR._run_pullback!((; piece, y = 2 .* y, args = (R̄, rest...)), r, cache)
+    return piece
 end
 
 function main()
     println(CUDA.name(CUDA.device()), ", Julia ", VERSION)
     println(
         "| Problem | Strata | Type | Forward, ms | Gradient in the gain, ms | ",
-        "And in the kernel, ms | Ratios to forward |"
+        "And in the operator, ms | Ratios to forward |"
     )
     println("|:--|--:|:--|--:|--:|--:|:--|")
     sizes = (
         (renewal, (256, 1_000, 10_000, 100_000)),
         (depleted, (1_000, 100_000)), (coupled, (1_000,)),
     )
-    for F in (Float64, Float32), (loss, strata) in sizes, S in strata
+    for F in (Float64, Float32), (build, strata) in sizes, S in strata
         g = CuArray(F.(range(1, 2; length = L) ./ 1.5L))
         R = CuArray(F.(1 .+ 0.1 .* sin.((1:S) .+ (1:T)')))
-        h, R̄, ḡ = CUDA.ones(F, S, L), zero(R), zero(g)
-        forward = best_ms(() -> loss(R, g, h))
-        reverse = best_ms(() -> gradient!(loss, R, R̄, g, ḡ, h, false))
-        both = best_ms(() -> gradient!(loss, R, R̄, g, ḡ, h, true))
+        h, R̄, r = CUDA.ones(F, S, L), zero(R), build(g, S)
+        forward = best_ms(() -> r(R; history = h))
+        reverse = best_ms(() -> gradient!(r, R, R̄, h, false))
+        both = best_ms(() -> gradient!(r, R, R̄, h, true))
         fmt(x) = round(x; sigdigits = 3)
         println(
-            "| $loss | $S | $F | $(fmt(forward)) | $(fmt(reverse)) | ",
+            "| $build | $S | $F | $(fmt(forward)) | $(fmt(reverse)) | ",
             "$(fmt(both)) | $(fmt(reverse / forward)), ",
             "$(fmt(both / forward)) |"
         )
         flush(stdout)
-        S == 100_000 && F == Float32 && loss === renewal || continue
+        S == 100_000 && F == Float32 && build === renewal || continue
         # Every kernel launch, in order, with its threads and its time.
         println("\nThe launches of the renewal's gradient in its gain:")
-        profile = CUDA.@profile trace = true gradient!(
-            loss, R, R̄, g, ḡ, h, false
-        )
-        show(IOContext(stdout, :limit => false, :displaysize => (500, 400)), profile)
+        profile = CUDA.@profile trace = true gradient!(r, R, R̄, h, false)
+        wide = IOContext(stdout, :limit => false, :displaysize => (500, 400))
+        show(wide, profile)
         println()
     end
     return nothing
