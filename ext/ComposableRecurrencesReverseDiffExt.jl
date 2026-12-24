@@ -5,7 +5,7 @@
 module ComposableRecurrencesReverseDiffExt
 
 using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
-    _is_leaf, _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves,
+    _Pressure, _is_leaf, _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves,
     _recompute_apply, _run_forward, _run_pullback!, _tape_apply
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
@@ -37,7 +37,7 @@ _joined(x::AbstractArray{<:TrackedReal}) = identity.(convert(Array, x))
 _joined(x::Diagonal{<:TrackedReal}) = _joined(x.diag)
 # The operators whose call returns one array.
 function ComposableRecurrences._tape_op(
-        ::Type{<:Union{Recurrence, Convolution}}
+        ::Type{<:Union{Recurrence, Convolution, _Pressure}}
     )
     return true
 end

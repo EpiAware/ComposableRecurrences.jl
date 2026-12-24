@@ -230,3 +230,37 @@ end
         end
     end
 end
+
+@testitem "ReverseDiff tape: the pressure of known outputs takes the rule" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: Primary, pressure
+    y = [1.5 + sin(k + t) for k in 1:2, t in 1:9]
+    h = [1.0 + 0.1k * l for k in 1:2, l in 1:2]
+    W = [cos(k + 2t) for k in 1:2, t in 1:9]
+    loss(r, y, h) = sum(W[axes(y, 1), :] .* pressure(r, y; history = h) .^ 2)
+    forms = (
+        one = p -> loss(Recurrence(p[1:2]), y[1, :]', h[1, :]'),
+        shared = p -> loss(Recurrence(p[1:2]), y, h),
+        own = p -> loss(Recurrence(PerStratum(reshape(p[1:4], 2, 2))), y, h),
+        pairwise = p -> loss(Recurrence(Pairwise(reshape(p, 2, 2, 2))), y, h),
+        coupled = p -> loss(
+            Recurrence(p[1:2]; coupling = reshape(p[3:6], 2, 2)), y, h
+        ),
+        over_time = p -> loss(
+            Recurrence(TimeVarying([1 => p[1:2], 5 => p[3:4]])), y, h
+        ),
+        outputs = p -> loss(Recurrence(p[1:2]), p[3] .* y, p[4] .* h),
+    )
+    x = [0.4, 0.1, 0.3, 0.2, 0.05, 0.15, 0.25, 0.35]
+    @testset "$name" for (name, f) in pairs(forms)
+        # One node for the call, not some for each step.
+        @test length(ReverseDiff.GradientTape(f, x).tape) < 30
+        # Recorded at one point and replayed at the other, each way round.
+        for (at, to) in ((x, reverse(x)), (reverse(x), x))
+            ∇ = ForwardDiff.gradient(f, to)
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, at))
+            @test ReverseDiff.gradient(f, to) ≈ ∇
+            @test ReverseDiff.gradient!(tape, to) ≈ ∇
+        end
+    end
+end
