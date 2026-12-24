@@ -78,3 +78,26 @@ end
     using Enzyme
     check(AutoEnzyme(; mode = Enzyme.Reverse))
 end
+
+@testitem "Censored delays, ReverseDiff compiled: a replay recounts the lags" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences, Distributions, CensoredDistributions
+    using ForwardDiff, ReverseDiff
+    short, long = [0.5, 0.4], [2.0, 0.5]
+    function reports(θ; kwargs...)
+        d = LogNormal(θ[1], θ[2])
+        lags = ComposableRecurrences.delay_lags(d; cutoff = 0.05, kwargs...)
+        return sum(abs2, Convolution(d; lags)(1.0:40.0))
+    end
+    function recorded(f)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, short))
+        return θ -> ReverseDiff.gradient!(zeros(2), tape, θ)
+    end
+    # The lags of the short delay leave out most of the long one.
+    own = recorded(reports)
+    @test own(short) ≈ ForwardDiff.gradient(reports, short)
+    @test_throws "recorded with 5 lags" own(long)
+    @test own(short) ≈ ForwardDiff.gradient(reports, short)
+    given(m) = θ -> reports(θ; max_delay = m)
+    @test_throws "max_delay = 12 leaves out" recorded(given(12))(long)
+    @test recorded(given(60))(long) ≈ ForwardDiff.gradient(given(60), long)
+end

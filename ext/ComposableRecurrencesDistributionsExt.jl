@@ -7,7 +7,8 @@
 module ComposableRecurrencesDistributionsExt
 
 using ComposableRecurrences: ComposableRecurrences, _check_no_mass_below_zero,
-    _continuous_masses, _count_lags, _describe, _peak_value, _plain_delay
+    _continuous_masses, _count_lags, _describe, _on_replay, _peak_value,
+    _plain_delay
 using Distributions: ContinuousUnivariateDistribution,
     DiscreteUnivariateDistribution, UnivariateDistribution, cdf, pdf, var
 
@@ -92,7 +93,20 @@ end
 function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
     p = _plain_delay(d)
     _check_no_mass_below_zero(p)
-    F(x) = Float64(_peak_value(cdf(p, x)))
+    if max_delay === nothing
+        n = _own_lags(p, cutoff, width)
+    else
+        # The delay's parameters do not change a length that is given.
+        n = ceil(Int, _near_whole(Float64(max_delay / width))) + 1
+        _check_left_out(p, n, max_delay, cutoff, width)
+    end
+    _on_replay(q -> _check_left_out(q, n, max_delay, cutoff, width), d, p)
+    return n
+end
+
+# The delay's distribution function in lags, and its value at infinity.
+function _reach(p, width)
+    F(l) = Float64(_peak_value(cdf(p, l * width)))
     total = F(Inf)
     isnan(total) && throw(
         ArgumentError(
@@ -100,25 +114,35 @@ function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
                 "no number of lags; check its parameters"
         )
     )
-    reached(l) = F(l * width) >= (1 - cutoff) * total
-    if max_delay === nothing
-        total > 0 || return 1
-        upper = Float64(_peak_value(maximum(p)))
-        isfinite(upper) && return ceil(Int, _near_whole(upper / width)) + 1
-        return _quantile_lag(reached, p) + 1
-    end
-    # The delay's parameters do not change a length that is given.
-    n = ceil(Int, _near_whole(Float64(max_delay / width)))
-    reached(n) || throw(
+    return F, total
+end
+
+function _own_lags(p, cutoff, width)
+    F, total = _reach(p, width)
+    total > 0 || return 1
+    upper = Float64(_peak_value(maximum(p)))
+    isfinite(upper) && return ceil(Int, _near_whole(upper / width)) + 1
+    return _quantile_lag(l -> F(l) >= (1 - cutoff) * total, p) + 1
+end
+
+# A replayed tape keeps the `n` lags it was recorded with, so this runs again
+# there on the delay's new parameters.
+function _check_left_out(p, n, max_delay, cutoff, width)
+    F, total = _reach(p, width)
+    reached(l) = F(l) >= (1 - cutoff) * total
+    reached(n - 1) && return nothing
+    kept = max_delay === nothing ?
+        "a gradient recorded with $(n) lags, and replayed at new parameters," :
+        "max_delay = $(max_delay)"
+    throw(
         ArgumentError(
-            "max_delay = $(max_delay) leaves out " *
-                "$(round(1 - F(n * width) / total; sigdigits = 3)) of " *
+            "$(kept) leaves out " *
+                "$(round(1 - F(n - 1) / total; sigdigits = 3)) of " *
                 "$(_describe(p)), more than cutoff = $(cutoff); it needs " *
                 "max_delay >= $(_quantile_lag(reached, p) * width), or a " *
                 "delay truncated there"
         )
     )
-    return n + 1
 end
 # A number of lags within rounding of a whole one, such as 0.3 / 0.1.
 _near_whole(x) = isapprox(x, round(x)) ? round(x) : x

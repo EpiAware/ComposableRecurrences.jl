@@ -135,6 +135,8 @@ of the delay when it happens.
 A `max_delay` that leaves out more than `cutoff` of the delay is an error.
 With `max_delay` the length does not depend on the delay's parameters, so give
 it where the parameters are estimated and a compiled gradient is reused.
+A compiled ReverseDiff tape keeps the number of lags it was recorded with, and
+a replay where those leave out more than `cutoff` of the delay is an error.
 
 The masses on those lags sum to the mass of the delay less at most `cutoff` of
 it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
@@ -179,6 +181,9 @@ end
 function _count_lags end
 # The delay with the values of its parameters, where they carry derivatives.
 _plain_delay(d) = d
+# Run `check` on the plain delay again whenever a tape that holds `d` is
+# replayed; `p` is the plain delay now.
+_on_replay(check, d, p) = nothing
 
 function _check_no_mass_below_zero(d)
     minimum(d) < 0 && throw(
