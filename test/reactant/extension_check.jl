@@ -589,3 +589,62 @@ end
     cmd = `$(Base.julia_cmd()) --project=$project --startup-file=no -e $code`
     @test success(pipeline(cmd; stdout = devnull, stderr = stderr))
 end
+
+# A dense coupling is solved on whole arrays: the traced program has no
+# kernel call, so it needs no raising, and is the same size on both sides of
+# `TRACED_MIN_STRATA`. Values and gradients are the host's for a kernel that
+# strata share and one for each, and for gains held in time or not.
+@testset "Reactant growth with a dense coupling" begin
+    CR = ComposableRecurrences
+    g = [0.4, 0.3, 0.2, 0.1]
+    dense(S) = [(i == j ? 0.8 : 0.0) + 0.2 / S for i in 1:S, j in 1:S]
+    gains(S) = [1 + 0.3 * (i - 1) / S for i in 1:S]
+    shared(R, g, K) = CR.growth(
+        Recurrence(g; coupling = K), PerStratum(R)
+    ).rate
+    each(R, g, K) = CR.growth(
+        Recurrence(PerStratum(R .* transpose(g)); coupling = K)
+    ).rate
+    timed(R, g, K) = CR.growth(
+        Recurrence(g; coupling = K),
+        TimeVarying(PerStratum(R .* [1.0 0.5])); at = 2
+    ).rate
+    profile(R, g, K) = CR.growth(
+        Recurrence(g; coupling = K), PerStratum(R)
+    ).profile
+    scale(R, g, K) = CR.growth_gain(
+        Recurrence(g; coupling = K), sum(R) / (10 * length(R))
+    )
+    grad(f, R, g, K) = Enzyme.gradient(
+        Enzyme.Reverse, Enzyme.Const(f), R, g, K
+    )
+    inputs(S) = Reactant.to_rarray.((gains(S), g, dense(S)))
+    function program(f, S)
+        x = inputs(S)
+        return string(Reactant.@code_hlo optimize = false f(x...))
+    end
+    nops(m) = count(l -> occursin("stablehlo.", l), split(m, '\n'))
+    for f in (shared, each, scale, (x...) -> grad(shared, x...))
+        small, large = program(f, 4), program(f, 40)
+        @test nops(large) <= 1.1 * nops(small)
+        @test !occursin("kernel_call", large)
+    end
+    for S in (1, 4, 40)
+        x, h = inputs(S), (gains(S), g, dense(S))
+        for f in (shared, each, timed, scale)
+            # One stratum with a gain of one has a rate of zero.
+            @test isapprox(
+                Float64(Reactant.@jit f(x...)), f(h...);
+                atol = 1.0e-12, rtol = 1.0e-8
+            )
+        end
+        @test Array(Reactant.@jit profile(x...)) ≈ profile(h...)
+    end
+    for S in (4, 40), f in (shared, each, scale)
+        R, K = gains(S), dense(S)
+        ∂R, ∂g, ∂K = Reactant.@jit grad(f, inputs(S)...)
+        @test Array(∂R) ≈ ForwardDiff.gradient(R -> f(R, g, K), R)
+        @test Array(∂g) ≈ ForwardDiff.gradient(g -> f(R, g, K), g)
+        S == 4 && @test Array(∂K) ≈ ForwardDiff.gradient(K -> f(R, g, K), K)
+    end
+end

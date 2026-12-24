@@ -927,6 +927,13 @@ const _ArrayKernel = Union{
 const _DenseMixed = Recurrence{
     <:_ArrayKernel, <:AbstractMatrix{<:Real}, Tuple{},
 }
+# The scaled forms take a number that is not `Real` too, as a traced one is.
+const _ScaledDense = Recurrence{
+    <:Union{
+        AbstractVector{<:Number}, PerStratum{<:AbstractMatrix{<:Number}},
+    },
+    <:AbstractMatrix{<:Number}, Tuple{},
+}
 # One exponential, then a running product over the lags.
 @doc raw"""
 Return the sum of stratum `j`'s kernel discounted at `ρ`, and the same
@@ -976,32 +983,48 @@ function _lag_sums(k::PerStratum, ρ, j, s)
     end
     return w, d
 end
-function _matrix_at(lin::_DenseMixed, gain, at, ρ, L, S, ::Nothing)
+function _matrix_at(lin::_ScaledDense, gain, at, ρ, L, S, ::Nothing)
     return _discounted_matrix(lin, gain, at, ρ, L, S)
 end
-function _lagged_at(lin::_DenseMixed, gain, at, v, ρ, L, ::Nothing)
+function _lagged_at(lin::_ScaledDense, gain, at, v, ρ, L, ::Nothing)
     return _lagged(lin, gain, at, v, ρ, L)
 end
-function _applied_at(lin::_DenseMixed, gain, at, v, ρ, L, ::Nothing)
+function _applied_at(lin::_ScaledDense, gain, at, v, ρ, L, ::Nothing)
     return _applied(lin, gain, at, v, ρ, L)
 end
-function _matrix_at(lin::_DenseMixed, gain, at, ρ, L, S, s)
-    K = lin.coupling
-    w = [first(_lag_sums(lin.kernel, ρ, j, s)) for j in 1:S]
-    a = [_at(gain, i, at) for i in 1:S]
+function _matrix_at(lin::_ScaledDense, gain, at, ρ, L, S, s)
+    w, _ = _strata_lag_sums(lin.kernel, ρ, S, s)
     # As an outer product, which a traced program takes where a matrix of
     # scalars joined entry by entry is a concatenation of equal parts.
-    return (a .* K) .* transpose(w)
+    return (_strata_gain(gain, at, ρ, S) .* lin.coupling) .* transpose(w)
 end
-function _lagged_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
-    K = lin.coupling
-    d = [last(_lag_sums(lin.kernel, ρ, j, s)) * v[j] for j in eachindex(v)]
-    return [_at(gain, i, at) * _row_dot(K, i, d) for i in eachindex(v)]
+function _lagged_at(lin::_ScaledDense, gain, at, v, ρ, L, s)
+    _, d = _strata_lag_sums(lin.kernel, ρ, length(v), s)
+    return _strata_mixed(lin.coupling, gain, at, d .* v, ρ)
 end
-function _applied_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
-    K = lin.coupling
-    w = [first(_lag_sums(lin.kernel, ρ, j, s)) * v[j] for j in eachindex(v)]
-    return [_at(gain, i, at) * _row_dot(K, i, w) for i in eachindex(v)]
+function _applied_at(lin::_ScaledDense, gain, at, v, ρ, L, s)
+    w, _ = _strata_lag_sums(lin.kernel, ρ, length(v), s)
+    return _strata_mixed(lin.coupling, gain, at, w .* v, ρ)
+end
+# These three read the strata one at a time. A tracing backend adds methods
+# for a traced `ρ` that read them as whole arrays, so that its program does
+# not grow with the strata.
+@doc raw"""
+Return the scaled `_lag_sums` of the kernel of each of `S` strata.
+"""
+function _strata_lag_sums(k, ρ, S, s)
+    sums = [_lag_sums(k, ρ, j, s) for j in 1:S]
+    return first.(sums), last.(sums)
+end
+@doc raw"""
+Return the gain of each of `S` strata at step `at`.
+"""
+_strata_gain(gain, at, ρ, S) = [_at(gain, i, at) for i in 1:S]
+@doc raw"""
+Return the gain of each stratum times the coupling `K` applied to `x`.
+"""
+function _strata_mixed(K, gain, at, x, ρ)
+    return [_at(gain, i, at) * _row_dot(K, i, x) for i in eachindex(x)]
 end
 function _discounted_matrix(
         lin::_DenseMixed, gain, at, ρ, L::Integer, S::Integer
