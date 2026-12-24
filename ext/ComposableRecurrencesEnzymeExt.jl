@@ -12,7 +12,7 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
-    _primal, _rebuild_leaves, _shadowed,
+    _primal, _rebuild_leaves, _Rows, _rows_cotangent, _shadowed,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
     _spawn_blocks, _spawn_chunks, _start_times, _untraced
@@ -79,6 +79,10 @@ function _ezs(x::SparseMatrixCSC, dx::SparseMatrixCSC, mode)
     return (; nzval = _ezs(nonzeros(x), nonzeros(dx), mode))
 end
 _ezs(x::Diagonal, dx::Diagonal, mode) = (; diag = _ezs(x.diag, dx.diag, mode))
+# A state's rows of a buffer mirror as the same rows of the buffer's.
+_ezs(x::_Rows, dx::_Rows, mode) = _rows_cotangent(
+    x, _ezs(x.buffer, dx.buffer, mode)
+)
 _ezs(x::Union{Tuple, NamedTuple}, dx, mode) = map(
     (a, b) -> _ezs(a, b, mode), x, dx
 )
