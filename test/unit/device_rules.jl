@@ -1323,6 +1323,33 @@ end
     CR._reduce_blocks!(add!, accs, n, v)
     CR._reduce!(accs)
     @test Array(ḡ)[1] == sum(1:n)
+    # A pool for each stratum is not copied for each block, whether strata mix
+    # or not, and one shared pool is.
+    H = JLArray(zeros(3, n))
+    function copied(N)
+        r = Recurrence(
+            JLArray([0.5, 0.3]); modifiers = (CR.Depletion(N, CR.Hazard()),)
+        )
+        m̄s = CR._mirrors(CR._zero_mirror(r).modifiers, r.modifiers)
+        return CR._stack_length(CR._step_slots(m̄s, r.modifiers, H))
+    end
+    @test copied(PerStratum(JLArray(fill(1.0e4, n)))) == 0
+    @test copied(1.0e4) == 1
+    function pool_gradient(A)
+        r = Recurrence(
+            A([0.5, 0.3]);
+            modifiers = (CR.Depletion(PerStratum(A(fill(50.0, n)))),)
+        )
+        R, h = A([1 + 0.1sin(k + t) for k in 1:n, t in 1:4]), A(ones(n, 2))
+        args = (CR._run_args(r, R, h, nothing, nothing, 1)..., nothing)
+        y, cache = CR._run_forward(r, args...)
+        piece, R̄ = CR._zero_mirror(r), zero(R)
+        rest = map(_ -> nothing, Base.tail(args))
+        CR._run_pullback!((; piece, y = 2 .* y, args = (R̄, rest...)), r, cache)
+        N̄ = piece.modifiers[1].pieces[1].N.x
+        return Array(R̄), Array(piece.kernel), Array(N̄)
+    end
+    @test all(map(≈, pool_gradient(JLArray), pool_gradient(Array)))
     # A cotangent that cannot be stacked is an error, not a wrong result.
     @test_throws ArgumentError CR._stack(:x, 2, x)
 end
