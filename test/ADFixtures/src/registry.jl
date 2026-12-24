@@ -3614,8 +3614,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Growth rate from a reproduction number" => (:growth,),
     "Growth rate from a kernel built an entry at a time" => (:growth,),
     "Growth rate of one stratum" => (:growth,),
-    "Growth rate of strata with a factor each" => (:_check_reach,),
-    "Growth rate of strata with a kernel each and one gain" => (:_check_reach,),
+    "Growth rate of strata with a factor each" => (:_series_coupling,),
+    "Growth rate of strata with a kernel each and one gain" =>
+        (:_series_coupling,),
     "Growth rate and profile of strata that mix" => (:growth,),
     "Growth rate at a very small reproduction number" => (:_overflows,),
     "Growth rate of strata that mix at a very small reproduction number" =>
