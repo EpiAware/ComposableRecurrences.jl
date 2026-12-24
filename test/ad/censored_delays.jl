@@ -5,6 +5,7 @@
 # censors.
 @testsnippet CensoredDelayAD begin
     using ComposableRecurrences, Distributions, CensoredDistributions
+    using EpiAwareADTools: truncated_ad_safe
     using ADTypes
     using DifferentiationInterface: gradient
 
@@ -24,6 +25,12 @@
         lags = ComposableRecurrences.delay_lags(d; cutoff = 0.2)
         return sum(W .* Convolution(d; lags)(X))
     end
+    # A fitted delay cut off at a fixed time.
+    function cut(θ)
+        d = truncated_ad_safe(Gamma(θ[1], exp(θ[2])); upper = 6.0)
+        lags = ComposableRecurrences.delay_lags(d)
+        return sum(W .* Convolution(d; lags)(X))
+    end
     function central(f, θ; ε = 1.0e-6)
         return map(
             i -> (
@@ -34,7 +41,7 @@
     end
     function check(backend)
         θ = [1.2, log(0.75)]
-        for f in (interval, double, counted)
+        for f in (interval, double, counted, cut)
             g = gradient(f, backend, θ)
             @test g ≈ central(f, θ) rtol = 1.0e-5
             @test all(!iszero, g)
@@ -99,5 +106,9 @@ end
     @test own(short) ≈ ForwardDiff.gradient(reports, short)
     given(m) = θ -> reports(θ; max_delay = m)
     @test_throws "max_delay = 12 leaves out" recorded(given(12))(long)
-    @test recorded(given(60))(long) ≈ ForwardDiff.gradient(given(60), long)
+    # With the lags fixed a replay is right for each family of delay.
+    for law in (LogNormal, Gamma)
+        f(θ) = sum(abs2, Convolution(law(θ[1], θ[2]); lags = 61)(1.0:40.0))
+        @test recorded(f)(long) ≈ ForwardDiff.gradient(f, long)
+    end
 end

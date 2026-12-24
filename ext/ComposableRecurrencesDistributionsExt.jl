@@ -93,14 +93,16 @@ end
 function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
     p = _plain_delay(d)
     _check_no_mass_below_zero(p)
-    if max_delay === nothing
-        n = _own_lags(p, cutoff, width)
-    else
-        # The delay's parameters do not change a length that is given.
-        n = ceil(Int, _near_whole(Float64(max_delay / width))) + 1
-        _check_left_out(p, n, max_delay, cutoff, width)
-    end
+    n = _lags_kept(p, max_delay, cutoff, width)
     _on_replay(q -> _check_left_out(q, n, max_delay, cutoff, width), d, p)
+    return n
+end
+
+_lags_kept(p, ::Nothing, cutoff, width) = _own_lags(p, cutoff, width)
+# The delay's parameters do not change a length that is given.
+function _lags_kept(p, max_delay, cutoff, width)
+    n = ceil(Int, _near_whole(Float64(max_delay / width))) + 1
+    _check_left_out(p, n, max_delay, cutoff, width)
     return n
 end
 

@@ -16,7 +16,8 @@ end
 function ComposableRecurrences._on_replay(
         check::F, d::UnivariateDistribution, p
     ) where {F}
-    p === d || nondifferentiable(() -> check(ComposableRecurrences._plain_delay(d)))()
+    p === d && return nothing
+    nondifferentiable(() -> check(ComposableRecurrences._plain_delay(d)))()
     return nothing
 end
 
