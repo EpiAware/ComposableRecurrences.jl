@@ -4,9 +4,10 @@
 # records several tracked operations for each step.
 module ComposableRecurrencesReverseDiffExt
 
-using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
-    _Pressure, _is_leaf, _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves,
-    _recompute_apply, _run_forward, _run_pullback!, _tape_apply
+using ComposableRecurrences: ComposableRecurrences, AbstractOperator,
+    _SplitRows, _WithState, _WithTrace, _is_leaf, _leaf_paths, _ok, _pack,
+    _path_type, _rebuild_leaves, _recompute_apply, _run_forward,
+    _run_pullback!, _tape_apply
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
@@ -35,11 +36,13 @@ _joined(x::TrackedArray) = _ok(typeof(value(x))) ? identity.(x) : x
 _joined(x::TrackedArray{<:Any, <:Any, <:Any, <:Array}) = x
 _joined(x::AbstractArray{<:TrackedReal}) = identity.(convert(Array, x))
 _joined(x::Diagonal{<:TrackedReal}) = _joined(x.diag)
-# The operators whose call returns one array.
+# Every operator, a new one included, except those whose call returns several
+# arrays, as one node has one output.
+ComposableRecurrences._tape_op(::Type{<:AbstractOperator}) = true
 function ComposableRecurrences._tape_op(
-        ::Type{<:Union{Recurrence, Convolution, _Pressure}}
+        ::Type{<:Union{_WithState, _WithTrace, _SplitRows}}
     )
-    return true
+    return false
 end
 
 _val(x) = x
