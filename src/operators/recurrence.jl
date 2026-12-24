@@ -969,8 +969,11 @@ end
 @inline _seed_history(h, like) = _given(h)
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
-# `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
-@inline _seed_history(h::PerStratum, like) = _strata_history(_given(h.x))
+# `PerStratum(x)` seeds strata: a vector is one lag of each stratum. The copy
+# is made of the `_shadowed` array, so that a backend sees the caller's own.
+@inline function _seed_history(h::PerStratum, like)
+    return _strata_history(_given(_shadowed_leaf(h.x)))
+end
 # A copy, as a view of a caller's constant vector would hold constant memory
 # where a differentiated history is expected.
 @inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
@@ -1001,7 +1004,7 @@ Base.@constprop :aggressive @inline function _invoke(
         include_history::Bool = false, own::Bool = false, at = nothing
     )
     at === nothing || return _at_run(
-        r, route, gain, at; history, state, add, start, stop, record,
+        r, route, gain, at, history, state, add, start, stop, record,
         include_history, own
     )
     S = _batch_strata(history, gain, add)
@@ -1025,13 +1028,16 @@ _earlier_lags(r) = r
 end
 # The run to the last time of `at`, kept at the times in `at`. A recurrence
 # reads its earlier outputs, so every time up to the last is computed.
-function _at_run(r, route, gain, at; stop, record, include_history, kwargs...)
+@inline function _at_run(
+        r, route, gain, at, history, state, add, start, stop, record,
+        include_history, own
+    )
     stop === nothing && record === nothing && !include_history || throw(
         ArgumentError("at is not used with stop, record or include_history")
     )
     last = _last_time(at)
-    y = _invoke(r, route, gain; kwargs..., stop = last)
-    return _gather(y, at, kwargs[:start])
+    y = _invoke(r, route, gain; history, state, add, start, own, stop = last)
+    return _gather(y, at, start)
 end
 # One call over the flags, so that a rule derived from types alone splits.
 # Inlined, as `_run_args` is, so a backend that differentiates the call

@@ -588,7 +588,24 @@ function EnzymeRules.forward(
     P = EnzymeRules.needs_primal(config)
     EnzymeRules.needs_shadow(config) || return P ? x.val : nothing
     dx = _shadow_array(config, x)
+    EnzymeRules.runtime_activity(config) || _check_tangents(x.val, dx)
     return P ? _with_shadow(x.val, dx) : dx
+end
+# In forward mode an array in a global that is not constant, passed by keyword
+# to an operator in such a global, comes with itself as its tangent.
+_check_tangents(x, dxs::Tuple) = foreach(dx -> _check_tangents(x, dx), dxs)
+_check_tangents(x, dx) = dx === x ? _own_tangent_error() : nothing
+@noinline function _own_tangent_error()
+    throw(
+        ArgumentError(
+            "an array of a call is its own tangent, which would give a wrong " *
+                "gradient. Enzyme's forward mode does this to a global that " *
+                "is not `const` when it is passed by keyword: make it " *
+                "`const`, pass it to the loss as an argument, or put the " *
+                "code in a function. A direction equal to the array must be " *
+                "a copy of it"
+        )
+    )
 end
 _with_shadow(y, dy) = Duplicated(y, dy)
 _with_shadow(y, dys::Tuple) = BatchDuplicated(y, dys)
