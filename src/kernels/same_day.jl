@@ -249,14 +249,14 @@ _closed(r::_SameDayRecurrence) = _closed(
 # the first that asks to (`aftersolve`) and all after it.
 @inline _solve_head(::Tuple{}) = ()
 @inline _solve_head(ms::Tuple) = _solve_head(Val(aftersolve(first(ms))), ms)
-@inline _solve_head(::Val{true}, ms) = ()
-@inline _solve_head(::Val{false}, ms) = (
+@inline _solve_head(::Val{true}, ms::Tuple) = ()
+@inline _solve_head(::Val{false}, ms::Tuple) = (
     first(ms), _solve_head(Base.tail(ms))...,
 )
 @inline _solve_tail(::Tuple{}) = ()
 @inline _solve_tail(ms::Tuple) = _solve_tail(Val(aftersolve(first(ms))), ms)
-@inline _solve_tail(::Val{true}, ms) = ms
-@inline _solve_tail(::Val{false}, ms) = _solve_tail(Base.tail(ms))
+@inline _solve_tail(::Val{true}, ms::Tuple) = ms
+@inline _solve_tail(::Val{false}, ms::Tuple) = _solve_tail(Base.tail(ms))
 # How the outputs weighted on lag 0 mix.
 _day_coupling(r) = _day_coupling(r.kernel.coupling, r.coupling)
 _day_coupling(::Nothing, C) = C
@@ -367,12 +367,12 @@ end
 # The solver's states: one for the modifiers it solves with, then the others'.
 _solver_start(::Nothing, head) = nothing
 function _solver_start(s0, head)
-    own, others = _split_states(Tuple(s0), head)
+    own, others = _shared_states(Tuple(s0), head)
     return (_one_state(own), others...)
 end
-_split_states(ss::Tuple, ::Tuple{}) = (), ss
-function _split_states(ss::Tuple, head::Tuple)
-    own, others = _split_states(Base.tail(ss), Base.tail(head))
+_shared_states(ss::Tuple, ::Tuple{}) = (), ss
+function _shared_states(ss::Tuple, head::Tuple)
+    own, others = _shared_states(Base.tail(ss), Base.tail(head))
     return (first(ss), own...), others
 end
 # Each step's solved value, which is its output when no modifier acts on it.
