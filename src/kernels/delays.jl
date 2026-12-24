@@ -179,8 +179,9 @@ end
 # The count for one delay, from its checked settings. It returns an integer,
 # so each AD backend has a rule that holds it out of differentiation.
 function _count_lags end
-# The delay with the values of its parameters, where they carry derivatives.
-_plain_delay(d) = d
+# `f` of the delay with the values of its parameters, where they carry
+# derivatives. An extension adds the method for a `Function`, here and below.
+_at_values(f, d) = f(d)
 # Run `check` on the plain delay again whenever a tape that holds `d` is
 # replayed.
 _on_replay(check, d) = nothing
