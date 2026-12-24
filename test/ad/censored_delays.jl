@@ -5,7 +5,7 @@
 # censors.
 @testsnippet CensoredDelayAD begin
     using ComposableRecurrences, Distributions, CensoredDistributions
-    using EpiAwareADTools: truncated_ad_safe
+    using EpiAwareADTools: EpiAwareADTools, truncated_ad_safe
     using ADTypes
     using DifferentiationInterface: gradient
 
@@ -31,6 +31,21 @@
         lags = ComposableRecurrences.delay_lags(d)
         return sum(W .* Convolution(d; lags)(X))
     end
+    # A delay that is not a type from Distributions.
+    struct OwnDelay{D}
+        d::D
+    end
+    Distributions.cdf(o::OwnDelay, x::Real) = cdf(o.d, x)
+    Base.minimum(o::OwnDelay) = minimum(o.d)
+    Base.maximum(o::OwnDelay) = maximum(o.d)
+    function EpiAwareADTools.primal_distribution(o::OwnDelay)
+        return OwnDelay(EpiAwareADTools.primal_distribution(o.d))
+    end
+    function own_type(θ)
+        d = Gamma(θ[1], exp(θ[2]))
+        lags = ComposableRecurrences.delay_lags(OwnDelay(d); cutoff = 0.1)
+        return sum(W .* Convolution(d; lags)(X))
+    end
     function central(f, θ; ε = 1.0e-6)
         return map(
             i -> (
@@ -41,7 +56,7 @@
     end
     function check(backend)
         θ = [1.2, log(0.75)]
-        for f in (interval, double, counted, cut)
+        for f in (interval, double, counted, cut, own_type)
             g = gradient(f, backend, θ)
             @test g ≈ central(f, θ) rtol = 1.0e-5
             @test all(!iszero, g)
@@ -86,7 +101,7 @@ end
     check(AutoEnzyme(; mode = Enzyme.Reverse))
 end
 
-@testitem "Censored delays, ReverseDiff compiled: a replay recounts the lags" tags = [:ad, :reversediff_compiled] begin
+@testitem "Censored delays, ReverseDiff compiled: a replay recounts the lags" tags = [:ad, :reversediff_compiled] setup = [CensoredDelayAD] begin
     using ComposableRecurrences, Distributions, CensoredDistributions
     using ForwardDiff, ReverseDiff
     short, long = [0.5, 0.4], [2.0, 0.5]
@@ -115,6 +130,17 @@ end
     mixed(θ) = MixtureModel(
         [LogNormal(θ[1], θ[2]), LogNormal(θ[1] + 0.1, 0.4)], [0.5, 0.5]
     )
-    counted(θ) = θ[1] * ComposableRecurrences.delay_lags(mixed(θ))
-    @test_throws "a gradient recorded with" recorded(counted)(long)
+    # So are those of a delay that is not a type from Distributions.
+    owned(θ) = OwnDelay(LogNormal(θ[1], θ[2]))
+    for law in (mixed, owned)
+        tallied(θ) = θ[1] * ComposableRecurrences.delay_lags(law(θ))
+        @test_throws "a gradient recorded with" recorded(tallied)(long)
+    end
+    # A type whose values cannot be read is an error, not a count that a replay
+    # would keep.
+    struct Unreadable{D}
+        d::D
+    end
+    unread(θ) = ComposableRecurrences.delay_lags(Unreadable(Gamma(θ[1], θ[2])))
+    @test_throws ArgumentError recorded(θ -> θ[1] * unread(θ))
 end
