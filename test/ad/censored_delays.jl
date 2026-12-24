@@ -111,4 +111,10 @@ end
         f(θ) = sum(abs2, Convolution(law(θ[1], θ[2]); lags = 61)(1.0:40.0))
         @test recorded(f)(long) ≈ ForwardDiff.gradient(f, long)
     end
+    # A mixture's parameters are followed through its components.
+    mixed(θ) = MixtureModel(
+        [LogNormal(θ[1], θ[2]), LogNormal(θ[1] + 0.1, 0.4)], [0.5, 0.5]
+    )
+    counted(θ) = θ[1] * ComposableRecurrences.delay_lags(mixed(θ))
+    @test_throws "a gradient recorded with" recorded(counted)(long)
 end
