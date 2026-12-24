@@ -152,11 +152,16 @@ Write one only where it is measurably faster, and check it with the `step`
 component of [`ComposableRecurrences.PieceInterface`](@ref).
 `v`, `s`, `v̄′` and `s̄′` are shaped as in `step`: scalars, tuples for a
 blockwise modifier, and `nothing` for the state of a stateless one.
+A second method may also take the step's output `v′` as a last argument, to
+reuse a costly function that the output holds.
+It is called in place of the first where the reverse pass has the output, and
+it returns the same cotangents.
 
 # Arguments
 - `m`: the modifier.
 - `θ`, `v`, `s`: the arguments `step` was given.
 - `v̄′`, `s̄′`: the cotangents of the step's outputs.
+- `v′`: the first output of `step`, in the optional second method only.
 
 # Examples
 ```jldoctest
