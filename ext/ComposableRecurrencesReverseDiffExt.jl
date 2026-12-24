@@ -4,9 +4,10 @@
 # records several tracked operations for each step.
 module ComposableRecurrencesReverseDiffExt
 
-using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
-    _is_leaf, _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves,
-    _recompute_apply, _run_forward, _run_pullback!, _tape_apply
+using ComposableRecurrences: ComposableRecurrences, AbstractOperator,
+    _SplitRows, _WithState, _WithTrace, _is_leaf, _leaf_paths, _ok, _pack,
+    _path_type, _rebuild_leaves, _recompute_apply, _run_forward,
+    _run_pullback!, _tape_apply
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
@@ -35,11 +36,17 @@ _joined(x::TrackedArray) = _ok(typeof(value(x))) ? identity.(x) : x
 _joined(x::TrackedArray{<:Any, <:Any, <:Any, <:Array}) = x
 _joined(x::AbstractArray{<:TrackedReal}) = identity.(convert(Array, x))
 _joined(x::Diagonal{<:TrackedReal}) = _joined(x.diag)
-# The operators whose call returns one array.
+# Every operator, a new one included, except those whose call returns several
+# arrays, as one node has one output.
+ComposableRecurrences._tape_op(::Type{<:AbstractOperator}) = true
 function ComposableRecurrences._tape_op(
-        ::Type{<:Union{Recurrence, Convolution}}
+        ::Type{<:Union{_WithState, _WithTrace, _SplitRows}}
     )
-    return true
+    return false
+end
+# `ReverseDiff` cannot reverse a `cat` along a `Val`.
+function ComposableRecurrences._append_times(K::TrackedArray, z)
+    return cat(K, z; dims = ndims(K))
 end
 
 _val(x) = x
@@ -215,7 +222,35 @@ _kept(x) = x
 _kept(x::Union{TrackedArray, AbstractArray{<:TrackedReal}}) = x
 # An array with no memory of its own, such as a range, cannot be overwritten.
 _kept(x::AbstractArray) = isbits(x) ? x : Base.unaliascopy(x)
+# A node goes on the tape of one of its inputs, so the gradient of an input on
+# another tape would be lost with no error.
+_leaf_tape(x) = nothing
+_leaf_tape(x::Union{TrackedArray, TrackedReal}) = ReverseDiff.tape(x)
+_leaf_tape(x::AbstractArray{<:TrackedReal}) =
+    isempty(x) ? nothing : ReverseDiff.tape(first(x))
+# Unrolled over the leaves, so only the tracked ones cost anything.
+@generated function _check_one_tape(leaves::Tuple)
+    tapes = [:(_leaf_tape(leaves[$i])) for i in 1:fieldcount(leaves)]
+    checks = [:(tape = _same_tape(tape, $t)) for t in tapes]
+    return :(tape = nothing; $(checks...); nothing)
+end
+_same_tape(tape, ::Nothing) = tape
+function _same_tape(tape, new)
+    new === ReverseDiff.NULL_TAPE && return tape
+    tape === nothing || tape === new || _tapes_error()
+    return new
+end
+@noinline function _tapes_error()
+    throw(
+        ArgumentError(
+            "the arrays of a call are on different ReverseDiff tapes, so a " *
+                "gradient would be lost; `zero(x)` of a tracked array " *
+                "starts a tape of its own, use `zero.(x)`"
+        )
+    )
+end
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
+    _check_one_tape(leaves)
     kept = _map_leaves(_joined, _map_leaves(_kept, leaves))
     return ReverseDiff.track(_tape_apply, X, kept...)
 end

@@ -89,9 +89,12 @@ parts, kernel_parts(swapped) == parts
 kernel_parts(r::Recurrence) = _kernel_parts(r.kernel)
 _kernel_parts(k) = (; kernel = k, same_day = nothing)
 _kernel_parts(k::_SameDay) = (; k.kernel, same_day = k.weight)
+
 # == A delay's mass on lag 0 ==
 
-function _delay_recurrence(kernel, C, modifiers, lags, width, same_day)
+@inline function _delay_recurrence(
+        kernel, C, modifiers, lags, width, same_day
+    )
     same_day === nothing || throw(
         ArgumentError(
             "a kernel of delays has its own weight on lag 0; leave same_day out"

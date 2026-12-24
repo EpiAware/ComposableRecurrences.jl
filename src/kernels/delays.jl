@@ -135,6 +135,8 @@ of the delay when it happens.
 A `max_delay` that leaves out more than `cutoff` of the delay is an error.
 With `max_delay` the length does not depend on the delay's parameters, so give
 it where the parameters are estimated and a compiled gradient is reused.
+A compiled gradient that is reused keeps the number of lags it was recorded
+with, and is an error where those leave out more than `cutoff` of the delay.
 
 The masses on those lags sum to the mass of the delay less at most `cutoff` of
 it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
@@ -177,8 +179,12 @@ end
 # The count for one delay, from its checked settings. It returns an integer,
 # so each AD backend has a rule that holds it out of differentiation.
 function _count_lags end
-# The delay with the values of its parameters, where they carry derivatives.
-_plain_delay(d) = d
+# `f` of the delay with the values of its parameters, where they carry
+# derivatives. An extension adds the method for a `Function`, here and below.
+_at_values(f, d) = f(d)
+# Run `check` on the plain delay again whenever a tape that holds `d` is
+# replayed.
+_on_replay(check, d) = nothing
 
 function _check_no_mass_below_zero(d)
     minimum(d) < 0 && throw(
@@ -325,7 +331,7 @@ end
 Return the masses of continuous delay `d`, which an extension that makes the
 censoring choice provides; until it loads, throw an error.
 """
-_continuous_masses(d, lags; kwargs...) = _no_censoring(d)
+_continuous_masses(d, lags, width) = _no_censoring(d)
 @doc raw"""
 Throw the error that continuous delay `d` has no masses on whole lags until a
 censoring choice discretises it.

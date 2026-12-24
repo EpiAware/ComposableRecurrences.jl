@@ -6,7 +6,9 @@ Use reverse mode:
 ```jldoctest
 using ComposableRecurrences, Enzyme
 using DifferentiationInterface: AutoEnzyme, gradient
-backend = AutoEnzyme(; mode = Enzyme.Reverse)
+backend = AutoEnzyme(;
+    mode = Enzyme.Reverse, function_annotation = Enzyme.Const
+)
 r = Recurrence([0.5, 0.3])
 loss(R) = sum(r(R; history = [1.0, 1.0]))
 round.(gradient(loss, backend, fill(1.1, 4)); digits = 3)
@@ -20,11 +22,35 @@ round.(gradient(loss, backend, fill(1.1, 4)); digits = 3)
  0.613
 ```
 
-Reverse mode through an operator's rule needs no runtime activity; forward mode and calls that take plain AD do.
+`function_annotation = Enzyme.Const` says that the loss itself holds nothing to differentiate.
+Without it Enzyme raises an `EnzymeMutabilityException` for many losses that capture an array, such as one that calls an operator twice.
+Turing and Wren pass the data of a model separately, so models written in them do not need it.
 
-Code outside the operators can need it too.
-Enzyme's default mode refuses a loss that reads its data from globals that are not `const`, or that computes with a constant global array or wraps one, as `K .+ 0.05` and `Diagonal(d)` do.
+The operators need no runtime activity, in reverse or forward mode, whichever of their arrays are fitted and whichever are constant.
+Leave it off where your own code allows, as it slows some forward gradients.
+
+Code outside the operators can need it.
+A function of your own that takes or returns an operator with a constant array beside a fitted one is refused unless it is inlined, so mark it `@inline`.
+Turn runtime activity on instead if that function also joins the parts of a run with `cat`, as inlining it can crash Julia.
+Enzyme's default mode also refuses some losses that read their data from globals that are not `const`, or that compute with a constant global array or wrap one, as `K .+ 0.05` and `Diagonal(d)` do.
 Pass the data to the loss as an argument, or build it inside the loss.
+
+Enzyme's forward mode can give a wrong gradient when data in a global that is not `const` is passed by keyword.
+Put the code in a function that takes the data as arguments, or make the operator `const`:
+
+```julia
+r = Recurrence([0.5, 0.3])
+imports = 0.4
+
+wrong(R) = sum(r(R; history = [1.0, 1.0], add = imports))
+
+right(R, r, imports) = sum(r(R; history = [1.0, 1.0], add = imports))
+gradient(right, backend, R, Constant(r), Constant(imports))
+```
+
+A call with an array in place of the number `imports` raises an error.
+With a single number the gradient is wrong with no error, and runtime activity does not help.
+A function of your own that takes data by keyword has the same fault for arrays and numbers.
 
 On Julia 1.13 Enzyme's reverse mode can crash Julia on a loss that calls a closure for each series of a tuple, as `sum(ntuple(k -> sum(w .* ys[k]), 3))` does.
 Sum over the series in a loop instead:

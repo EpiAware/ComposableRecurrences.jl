@@ -140,12 +140,7 @@ function backend_names()
     )
 end
 
-function _enzyme(mode)
-    return AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(mode),
-        function_annotation = Enzyme.Const
-    )
-end
+_enzyme(mode) = AutoEnzyme(; mode, function_annotation = Enzyme.Const)
 
 @doc raw"""
     benchmarked_backends()

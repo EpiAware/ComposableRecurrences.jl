@@ -84,7 +84,7 @@ epsilon; measured errors stay below about half of it.
 The check is on each output after the gain and add input, on each input
 cotangent with what it already holds, and on each kernel cotangent, summed
 over the strata when they share the kernel.
-A value whose estimate exceeds ``10^{-10}`` of it (``10^{-4}`` in `Float32`)
+A value whose estimate exceeds ``10^{-6}`` of it (``10^{-4}`` in `Float32`)
 has its sum taken directly instead, and once such sums would cost more than
 a quarter of the direct method, the whole pass takes the direct method.
 So the outputs and gradients match the direct method to that relative
@@ -367,19 +367,42 @@ end
 
 # The call builds the positional arguments
 # `(x, gain, add, history, start, stop)` and routes them through the native
-# rules; `route` is `c` or `NoAdjoint(c)`.
+# rules; `route` is `c` or `NoAdjoint(c)`. The keywords are read in one method
+# whatever `x` is, so that they are not packed for a run-time dispatch.
 @inline function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing, at = nothing
     )
-    at === nothing || return _at_each(
-        t -> _invoke(c, route, x; gain, add, history, start = t, stop = t),
-        t -> _invoke(c, route, x; gain, add, history, stop = t), x, at
-    )
+    at === nothing || return _invoke_at(c, route, x, gain, add, history, at)
+    return _convolved(c, route, x, gain, add, history, start, stop)
+end
+@inline function _convolved(c, route, x, gain, add, history, start, stop)
     # A number becomes an array here, before the rules, as they add a
     # history's cotangent into an array in place.
     h = _seed_history(history, x)
     return adjoint_call(route, x, gain, add, h, start, stop)
+end
+
+# A call for each time of `at` over that one time, joined along the time axis,
+# when `at` is sparse; otherwise one call to the last time, kept at `at`, which
+# may repeat or reorder times. The calls are in a loop, not a `map` over a
+# closure: a closure stores a constant array beside a fitted one, which the
+# default mode of a reverse-mode backend rejects.
+@inline function _invoke_at(c, route, x, gain, add, history, at)
+    if !_is_sparse(at)
+        stop = _last_time(at)
+        y = _invoke(c, route, x; gain, add, history, stop)
+        return _gather(y, at, 1)
+    end
+    times = _times(at)
+    t = first(times)
+    ys = [_invoke(c, route, x; gain, add, history, start = t, stop = t)]
+    for t in Iterators.drop(times, 1)
+        push!(
+            ys, _invoke(c, route, x; gain, add, history, start = t, stop = t)
+        )
+    end
+    return _gather(_join_times(x, ys), _positions(at, times), 1)
 end
 
 # A Convolution has no modifiers, so its cache holds no state.
@@ -1518,9 +1541,14 @@ vec(sum(by_output; dims = 1)) ≈ c(x), by_output[:, 4], by_input[:, 4]
 (true, [4.0, 1.2, 0.4], [4.0, 0.0, 0.0])
 ```
 """
-contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
-function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
-    return _contributions(n.op, n, x; kwargs...)
+@inline function contributions(
+        c::Union{Convolution, NoAdjoint{<:Convolution}}, x; gain = true,
+        history = nothing, start = 1, stop = nothing,
+        indexing::Union{Primary, Secondary} = Secondary()
+    )
+    return _contributions(
+        _route_op(c), c, x; gain, history, start, stop, indexing
+    )
 end
 
 @doc raw"""
@@ -1620,7 +1648,7 @@ function _table_inputs(K::AbstractArray{<:Any, 3})
     return fill!(similar(K, Bool, size(K, 1), size(K, 3)), true)
 end
 
-function _contributions(
+@inline function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
         stop = nothing, indexing::Union{Primary, Secondary} = Secondary()
     )
