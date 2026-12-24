@@ -7,8 +7,8 @@
 module ComposableRecurrencesDistributionsExt
 
 using ComposableRecurrences: ComposableRecurrences, _at_values,
-    _check_no_mass_below_zero, _continuous_masses, _count_lags, _describe, _on_replay,
-    _peak_value
+    _check_no_mass_below_zero, _continuous_masses, _count_lags, _describe,
+    _on_replay, _peak_value
 using Distributions: ContinuousUnivariateDistribution,
     DiscreteUnivariateDistribution, UnivariateDistribution, cdf, pdf, var
 

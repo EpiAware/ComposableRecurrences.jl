@@ -136,4 +136,11 @@ end
         tallied(θ) = θ[1] * ComposableRecurrences.delay_lags(law(θ))
         @test_throws "a gradient recorded with" recorded(tallied)(long)
     end
+    # A type whose values cannot be read is an error, not a count that a replay
+    # would keep.
+    struct Unreadable{D}
+        d::D
+    end
+    unread(θ) = ComposableRecurrences.delay_lags(Unreadable(Gamma(θ[1], θ[2])))
+    @test_throws ArgumentError recorded(θ -> θ[1] * unread(θ))
 end
