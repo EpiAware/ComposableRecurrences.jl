@@ -199,35 +199,67 @@ end
     )
 end
 
-@testitem "growth: strata that do not all reach each other are an error" begin
-    using ComposableRecurrences, SparseArrays
+@testitem "growth: strata that do not all reach each other grow as the fastest group" begin
+    using ComposableRecurrences, ForwardDiff, SparseArrays
     using ComposableRecurrences: Pairwise
     CR = ComposableRecurrences
     g = [0.5, 0.5]
     block = [0.8 0.2 0.0; 0.2 0.8 0.0; 0.0 0.0 1.0]
     triangle = [0.8 0.0 0.0; 0.1 0.8 0.0; 0.1 0.2 1.0]
     ring = [0.0 0.0 1.0; 1.0 0.0 0.0; 0.0 1.0 0.0]
-    R = PerStratum([1.5, 1.2, 1.1])
     kernel(K) = Pairwise(cat(0.5 .* K, 0.5 .* K; dims = 3))
-    for K in (block, triangle, permutedims(triangle))
+    growth(K, R) = CR.growth(Recurrence(g; coupling = K), PerStratum(R))
+    linked(K) = max.(K, 1.0e-12)
+    @testset "coupling $K, gains $R" for K in (
+                block, triangle, permutedims(triangle),
+            ), R in ([1.5, 1.2, 1.1], [1.1, 1.2, 1.6], [0.0, 0.0, 1.2])
+
+        # The limit of weak links between the groups.
+        out, near = growth(K, R), growth(linked(K), R)
+        @test out.rate ≈ near.rate rtol = 1.0e-6
+        @test out.profile ≈ near.profile atol = 1.0e-6
         for r in (
-                Recurrence(g; coupling = K),
                 Recurrence(g; coupling = sparse(K)),
                 Recurrence(g; coupling = TimeVarying(cat(ring, K; dims = 3))),
                 Recurrence(kernel(K)),
             )
-            @test_throws "does not reach stratum" CR.growth(r, R; at = 2)
+            @test CR.growth(r, PerStratum(R); at = 2).rate ≈ out.rate
         end
+        ∇ = ForwardDiff.gradient(x -> growth(K, x).rate, R)
+        @test ∇ ≈ ForwardDiff.gradient(x -> growth(linked(K), x).rate, R) atol =
+            1.0e-6
+        @test all(isfinite, ForwardDiff.gradient(k -> growth(k, R).rate, K))
+        @test CR.growth_gain(Recurrence(g; coupling = K), 0.05) ≈
+            CR.growth_gain(Recurrence(g; coupling = linked(K)), 0.05)
     end
-    # A coupling that is an identity matrix is one of them, whatever rounding
-    # does to equal gains.
-    for K in ([1.0 0.0; 0.0 1.0], sparse([1.0 0.0; 0.0 1.0])), R in 0.2:0.1:5,
-            other in (R, 1.3R)
+    # The fastest group is a single series.
+    @test growth(block, [1.1, 1.2, 1.6]).rate ≈
+        CR.growth(Recurrence(g), 1.6).rate
+    @test growth(block, [1.1, 1.2, 1.6]).profile ≈ [0, 0, 1]
+    # Groups that grow at the same rate, or nearly, have a finite derivative.
+    apart = [1.0 0.0; 0.0 1.0]
+    for K in (apart, sparse(apart), [1.0 0.0; 0.5 1.0]), R in 0.2:0.4:5,
+            δ in (0.0, 1.0e-12, 1.0e-9, 0.3)
 
-        @test_throws "does not reach stratum" CR.growth(
-            Recurrence(fill(1 / 3, 3); coupling = K), PerStratum([R, other])
-        )
+        gains = [R, R + δ]
+        out = growth(K, gains)
+        @test out.rate ≈ CR.growth(Recurrence(g), R + δ).rate atol = 1.0e-7
+        @test all(>=(-1.0e-12), out.profile)
+        @test sum(out.profile) ≈ 1
+        ∇ = ForwardDiff.gradient(x -> growth(K, x).rate, gains)
+        @test sum(∇) ≈
+            ForwardDiff.derivative(
+            x -> CR.growth(Recurrence(g), x).rate, R + δ
+        ) rtol = 1.0e-6
     end
+    # Weak links between strata that nearly tie.
+    near = growth([1.0 1.0e-12; 1.0e-12 1.0], [1.3, 1.3 + 1.0e-9])
+    @test all(>=(0), near.profile)
+    @test near.profile[2] > 0.99
+    # A coupling that underflows to zero.
+    far(γ) = [1.0 500.0; 500.0 1.0] .^ (-γ)
+    @test growth(far(120.0), [1.2, 1.2]).rate ≈
+        growth(far(110.0), [1.2, 1.2]).rate
     mixed = [0.8 0.2; 0.2 0.8]
     @test_throws "takes a number" CR.growth_gain(
         Recurrence(g; coupling = mixed), [0.1, 0.2]
@@ -237,7 +269,7 @@ end
     @test CR.growth(Recurrence(g; coupling = sparse(mixed)), huge).rate ≈
         CR.growth(Recurrence(g; coupling = mixed), huge).rate
     # Strata may reach each other through others alone.
-    @test isfinite(CR.growth(Recurrence(g; coupling = ring), R).rate)
+    @test isfinite(growth(ring, [1.5, 1.2, 1.1]).rate)
     # A stratum with no transmission of its own is still reached.
     @test isfinite(
         CR.growth(
@@ -294,8 +326,7 @@ end
     cycle = Recurrence([1.0]; coupling = [0.0 2.0; 0.5 0.0])
     @test CR.growth(cycle).rate ≈ 0 atol = 1.0e-12
     @test CR.growth(cycle).profile ≈ [2 / 3, 1 / 3]
-    # An input with no rate gives NaN: no gain, an infinite or NaN gain,
-    # and strata that do not reach each other.
+    # An input with no rate gives NaN: no gain, an infinite or NaN gain.
     for bad in (zeros(S), fill(Inf, S), fill(NaN, S), [1.5, Inf, 1.2])
         o = @inferred CR.growth(r, PerStratum(bad))
         @test isnan(o.rate)
