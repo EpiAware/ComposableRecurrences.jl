@@ -12,11 +12,11 @@ function ComposableRecurrences._plain_delay(d::UnivariateDistribution)
     return primal_distribution(d)
 end
 
-# A delay that is its own plain delay is on no tape.
+# Only a tape is replayed, so other numbers skip the check.
 function ComposableRecurrences._on_replay(
-        check::F, d::UnivariateDistribution, p
+        check::F, d::UnivariateDistribution
     ) where {F}
-    p === d && return nothing
+    ComposableRecurrences._tracked_leaf(safe_partype(d)) || return nothing
     nondifferentiable(() -> check(ComposableRecurrences._plain_delay(d)))()
     return nothing
 end

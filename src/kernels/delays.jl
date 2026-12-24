@@ -182,8 +182,8 @@ function _count_lags end
 # The delay with the values of its parameters, where they carry derivatives.
 _plain_delay(d) = d
 # Run `check` on the plain delay again whenever a tape that holds `d` is
-# replayed; `p` is the plain delay now.
-_on_replay(check, d, p) = nothing
+# replayed.
+_on_replay(check, d) = nothing
 
 function _check_no_mass_below_zero(d)
     minimum(d) < 0 && throw(
