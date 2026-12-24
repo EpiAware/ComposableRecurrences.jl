@@ -20,10 +20,13 @@ round.(gradient(loss, backend, fill(1.1, 4)); digits = 3)
  0.613
 ```
 
-Reverse mode through an operator's rule needs no runtime activity; forward mode and calls that take plain AD do.
+The operators need no runtime activity, in reverse or forward mode, whichever of their arrays are fitted and whichever are constant.
+Leave it off where your own code allows, as it slows some forward gradients.
 
-Code outside the operators can need it too.
-Enzyme's default mode refuses a loss that reads its data from globals that are not `const`, or that computes with a constant global array or wraps one, as `K .+ 0.05` and `Diagonal(d)` do.
+Code outside the operators can need it.
+A function of your own that takes or returns an operator with a constant array beside a fitted one is refused unless it is inlined, so mark it `@inline`.
+Turn runtime activity on instead if that function also joins the parts of a run with `cat`, as inlining it can crash Julia.
+Enzyme's default mode also refuses a loss that reads its data from globals that are not `const`, or that computes with a constant global array or wraps one, as `K .+ 0.05` and `Diagonal(d)` do.
 Pass the data to the loss as an argument, or build it inside the loss.
 
 On Julia 1.13 Enzyme's reverse mode can crash Julia on a loss that calls a closure for each series of a tuple, as `sum(ntuple(k -> sum(w .* ys[k]), 3))` does.
