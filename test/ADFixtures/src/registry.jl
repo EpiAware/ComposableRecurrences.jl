@@ -103,7 +103,8 @@ end
 # `record` before them, `state = true` or `trace = true` before that, and
 # `with_state` before that. The trace comes back as `(y, tr)` with the
 # modifiers' traces in `tr.modifiers` and the pressure in `tr.pressure`,
-# on every release.
+# on every release. They are inlined, as a call that takes an operator with
+# constant arrays beside fitted ones needs runtime activity from Enzyme.
 const MARKER_RECORD = isdefined(ComposableRecurrences, :Resume)
 const RECORD_KEYWORD = isdefined(ComposableRecurrences, :_recorded)
 const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
@@ -111,7 +112,7 @@ const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
 const _STATE_NAMES = (:state,)
 const _TRACE_NAMES = (:trace,)
 const _PRESSURE_NAMES = (:pressure,)
-function returning_state(op, args...; kwargs...)
+@inline function returning_state(op, args...; kwargs...)
     if MARKER_RECORD
         return op(args...; kwargs..., record = ComposableRecurrences.Resume())
     end
@@ -119,7 +120,7 @@ function returning_state(op, args...; kwargs...)
     STATE_KEYWORD && return op(args...; kwargs..., state = true)
     return ComposableRecurrences.with_state(op, args...; kwargs...)
 end
-function returning_trace(op, args...; kwargs...)
+@inline function returning_trace(op, args...; kwargs...)
     if MARKER_RECORD
         rec = (ComposableRecurrences.Pressure(), ComposableRecurrences.Trace())
         out = op(args...; kwargs..., record = rec)
@@ -130,7 +131,7 @@ function returning_trace(op, args...; kwargs...)
 end
 # Pressure-only call; older releases return the whole trace.
 const NAMED_RECORDS = isdefined(ComposableRecurrences, :_RECORD_PARTS)
-function returning_pressure(op, args...; kwargs...)
+@inline function returning_pressure(op, args...; kwargs...)
     if MARKER_RECORD
         rec = ComposableRecurrences.Pressure()
         out = op(args...; kwargs..., record = rec)
@@ -536,7 +537,7 @@ end
 # with `leak = true`. Enzyme's rule tester perturbs the operator's matrix
 # itself by finite differences, which a matrix whose columns must sum to
 # one would refuse at `Init`; columns below one leave it room.
-_leaky(M) = ComposableRecurrences.Redistribute(0.9 .* M; leak = true)
+@inline _leaky(M) = ComposableRecurrences.Redistribute(0.9 .* M; leak = true)
 
 # The grouped totals with imports: a share of each group's total lands in
 # the pattern the other group sends, read before the first group's strata
@@ -984,8 +985,9 @@ function _primary_ragged(w, θ)
 end
 
 # A pool of susceptibles `S` and protected `V`, drawn from at weight `σ` on
-# `V`, with the doses moving `S` into `V` and any further `flows`.
-function _leaky(N, doses, σ, flows...)
+# `V`, with the doses moving `S` into `V` and any further `flows`. Inlined,
+# as Enzyme's default mode refuses a call that returns it.
+@inline function _leaky(N, doses, σ, flows...)
     CR = ComposableRecurrences
     return CR.Depletion(
         N, CR.Hazard(; weights = (S = 1, V = σ)),

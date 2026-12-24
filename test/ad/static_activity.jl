@@ -463,3 +463,98 @@ end
 @testitem "Growth beside constant globals, Enzyme forward in its default mode" tags = [:ad, :enzyme, :enzyme_forward] setup = [GrowthConstants] begin
     test_constant_growth(Enzyme.Forward)
 end
+
+# An operator of constant and differentiated arguments, each given to Enzyme as
+# an argument. A convolution reads the input itself or a copy of it, by the
+# history and the times asked for.
+@testmodule MixedArguments begin
+    using ComposableRecurrences
+    using Enzyme: Enzyme, Active, Const, Duplicated
+    using ForwardDiff: ForwardDiff
+    using Test
+
+    convolve(kernel, x, ::Nothing; kw...) =
+        sum(abs2, Convolution(kernel)(x; kw...))
+    convolve(kernel, x, h; kw...) =
+        sum(abs2, Convolution(kernel)(x; history = h, kw...))
+    on_series(k, x, h) = convolve(k, x, h)
+    on_strata(K, X, H) = convolve(PerStratum(K), X, H)
+    late(k, x, h) = convolve(k, x, h; start = 3, stop = 5)
+    at_times(k, x, h) = convolve(k, x, h; at = [4, 2])
+    sparse_times(k, x, h) = convolve(k, x, h; at = [70, 130])
+    # Inlined, as Enzyme's default mode refuses a call that takes an operator
+    # with constant arrays beside fitted ones.
+    @inline recur(r, h) = sum(abs2, r(fill(1.1, 2, 6); history = h))
+    coupled(k, C, h) = recur(Recurrence(k; coupling = C), h)
+    function pooled(k, N, h)
+        pool = ComposableRecurrences.Depletion(PerStratum(N))
+        return recur(Recurrence(k; modifiers = (pool,)), h)
+    end
+    # Two routes, one with a constant coupling, and a recurrence that takes
+    # plain AD.
+    function routed(k, C, h)
+        r = Recurrence(Pairwise([0.5 0.1; 0.2 0.4] => k, C => [0.2, 0.1]))
+        return recur(r, h) +
+            recur(ComposableRecurrences.NoAdjoint(r), h)
+    end
+
+    function derivative(::Enzyme.ReverseMode, f, x, annotated)
+        dx = zero(x)
+        Enzyme.autodiff(
+            Enzyme.Reverse, Const(f), Active, annotated(Duplicated(x, dx))...
+        )
+        return dx
+    end
+    function derivative(::Enzyme.ForwardMode, f, x, annotated)
+        return map(eachindex(x)) do i
+            dx = zero(x)
+            dx[i] = 1
+            only(
+                Enzyme.autodiff(
+                    Enzyme.Forward, Const(f), annotated(Duplicated(x, dx))...
+                )
+            )
+        end
+    end
+    function check(mode, f, args, ::Val{i}) where {i}
+        put(z, wrap) = ntuple(j -> j == i ? z : wrap(args[j]), Val(3))
+        g = derivative(mode, f, copy(args[i]), z -> put(z, Const))
+        ref = ForwardDiff.gradient(z -> f(put(z, identity)...), args[i])
+        return @test vec(g) ≈ vec(ref)
+    end
+    function check(mode)
+        x, X = [1.0, 2.0, 3.0, 4.0], [1.0 2.0 3.0 4.0; 2.0 1.0 0.5 1.0]
+        k, K = [0.5, 0.3], [0.3 0.1; -0.2 0.4]
+        recurrences = (coupled, pooled, routed)
+        cases = (
+            ("series", on_series, k, x, (zeros(0), [1.0], [1.0, 2.0])),
+            (
+                "strata, shared kernel", on_series, k, X,
+                (ones(2, 0), ones(2, 1)),
+            ),
+            ("a kernel per stratum", on_strata, K, X, (ones(2, 0), ones(2, 1))),
+            ("later times", late, k, x, (zeros(0), [1.0])),
+            ("at times", at_times, k, x, ([1.0],)),
+            ("at a few late times", sparse_times, k, sin.(1:130), ([1.0],)),
+            ("coupling", coupled, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),
+            ("population", pooled, k, [60.0, 80.0], (ones(2, 2),)),
+            ("routes", routed, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),
+        )
+        return @testset "$name, history $(h === nothing ? h : size(h))" for (
+                    name, f, k, x, hs,
+                ) in cases, h in (f in recurrences ? hs : (nothing, hs...))
+
+            check(mode, f, (k, x, h), Val(1))
+            check(mode, f, (k, x, h), Val(2))
+            h === nothing || isempty(h) || check(mode, f, (k, x, h), Val(3))
+        end
+    end
+end
+
+@testitem "An operator beside constant arguments, Enzyme reverse in its default mode" tags = [:ad, :enzyme, :enzyme_reverse] setup = [MixedArguments] begin
+    MixedArguments.check(MixedArguments.Enzyme.Reverse)
+end
+
+@testitem "An operator beside constant arguments, Enzyme forward in its default mode" tags = [:ad, :enzyme, :enzyme_forward] setup = [MixedArguments] begin
+    MixedArguments.check(MixedArguments.Enzyme.Forward)
+end
