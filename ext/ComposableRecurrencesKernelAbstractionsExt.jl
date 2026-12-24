@@ -61,9 +61,11 @@ const _Adapted = Union{
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(
-        map(f -> adapt(to, f), Tuple(getfields(x)))...
+        map(f -> ComposableRecurrences._adapt_field(to, f), Tuple(getfields(x)))...
     )
 end
+# Apart from `adapt`, so that Enzyme can skip the move of an integer array.
+@inline ComposableRecurrences._adapt_field(to, x) = adapt(to, x)
 # A `Derived` was checked when it was built, and its checks would read
 # device arrays on the host (a `Gather`'s rows), so it is rebuilt unchecked.
 function Adapt.adapt_structure(to, x::Derived)

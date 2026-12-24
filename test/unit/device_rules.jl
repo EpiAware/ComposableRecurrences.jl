@@ -1484,3 +1484,21 @@ end
     @test skipped(CR._like, v, [3, 2, 1])
     @test !skipped(CR._like, v, [0.3, 0.2])
 end
+
+@testitem "Enzyme skips the move of an operator's integers" begin
+    # Enzyme cannot reverse a CUDA copy of a host array of integers.
+    using Adapt: adapt
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using Enzyme: EnzymeRules
+    using JLArrays, KernelAbstractions
+    skipped(x) = hasmethod(
+        EnzymeRules.inactive,
+        Tuple{typeof(CR._adapt_field), Type{JLArray}, typeof(x)}
+    )
+    @test skipped([1])
+    @test !skipped([1.0])
+    r = adapt(JLArray, Recurrence([1]))
+    @test r.kernel isa JLArray{Int}
+    @test Array(r(JLArray([1.0, 2.0]); history = JLArray([1.0]))) ==
+        Recurrence([1])([1.0, 2.0]; history = [1.0])
+end

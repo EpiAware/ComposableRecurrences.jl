@@ -28,6 +28,10 @@ _check_device(x, parts) = nothing
 # `x` on the device of `v`: host index arrays are copied to a device.
 _like(v, x) = x
 
+# Field `x` of an operator moved to a device by `to`, an Adapt.jl adaptor. The
+# KernelAbstractions extension gives its method.
+function _adapt_field end
+
 # `x` reversed along axis `d`.
 _reverse_dim(x::AbstractVector, d) = reverse(x)
 _reverse_dim(x, d) = reverse(x; dims = d)
