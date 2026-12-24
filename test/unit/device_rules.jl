@@ -1305,6 +1305,24 @@ end
     v = zeros(3)
     CR._add_slot!(CR._Slot(v, 2), 1.5, 1, 1)
     @test v == [0.0, 1.5, 0.0]
+    # Each index has a block, so a thread, of its own, until the copies of
+    # the shared cotangents would take too much memory.
+    blocks(n, acc) = last(CR._accumulators(CR.Serial(), x, n, n, acc)).m
+    n = 10 * CR._KERNEL_BLOCKS
+    @test blocks(n, (; ḡ = CR._Owned(x), λ = nothing)) == n
+    @test blocks(n, acc) == n
+    wide = JLArray(zeros(CR._STACKED_NUMBERS ÷ 300))
+    @test blocks(n, (; ḡ = wide)) == 300
+    @test blocks(n, (; ḡ = JLArray(zeros(CR._STACKED_NUMBERS)))) ==
+        CR._KERNEL_BLOCKS
+    # Blocks of several indices each add into their own copy.
+    add!(ks, acc, v) = foreach(k -> acc.ḡ[1] += v[k], ks)
+    v = JLArray(collect(1.0:n))
+    ḡ = JLArray(zeros(CR._STACKED_NUMBERS ÷ 300))
+    accs = CR._accumulators(CR.Serial(), x, n, n, (; ḡ))
+    CR._reduce_blocks!(add!, accs, n, v)
+    CR._reduce!(accs)
+    @test Array(ḡ)[1] == sum(1:n)
     # A cotangent that cannot be stacked is an error, not a wrong result.
     @test_throws ArgumentError CR._stack(:x, 2, x)
 end
