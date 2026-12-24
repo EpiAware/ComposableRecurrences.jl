@@ -5,6 +5,7 @@
 # censors.
 @testsnippet CensoredDelayAD begin
     using ComposableRecurrences, Distributions, CensoredDistributions
+    using EpiAwareADTools: truncated_ad_safe
     using ADTypes
     using DifferentiationInterface: gradient
 
@@ -24,6 +25,12 @@
         lags = ComposableRecurrences.delay_lags(d; cutoff = 0.2)
         return sum(W .* Convolution(d; lags)(X))
     end
+    # A fitted delay cut off at a fixed time.
+    function cut(θ)
+        d = truncated_ad_safe(Gamma(θ[1], exp(θ[2])); upper = 6.0)
+        lags = ComposableRecurrences.delay_lags(d)
+        return sum(W .* Convolution(d; lags)(X))
+    end
     function central(f, θ; ε = 1.0e-6)
         return map(
             i -> (
@@ -34,7 +41,7 @@
     end
     function check(backend)
         θ = [1.2, log(0.75)]
-        for f in (interval, double, counted)
+        for f in (interval, double, counted, cut)
             g = gradient(f, backend, θ)
             @test g ≈ central(f, θ) rtol = 1.0e-5
             @test all(!iszero, g)
@@ -77,4 +84,37 @@ end
 @testitem "Censored delays, Enzyme reverse: gradients reach the delay's parameters" tags = [:ad, :enzyme, :enzyme_reverse] setup = [CensoredDelayAD] begin
     using Enzyme
     check(AutoEnzyme(; mode = Enzyme.Reverse))
+end
+
+@testitem "Censored delays, ReverseDiff compiled: a replay recounts the lags" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences, Distributions, CensoredDistributions
+    using ForwardDiff, ReverseDiff
+    short, long = [0.5, 0.4], [2.0, 0.5]
+    function reports(θ; kwargs...)
+        d = LogNormal(θ[1], θ[2])
+        lags = ComposableRecurrences.delay_lags(d; cutoff = 0.05, kwargs...)
+        return sum(abs2, Convolution(d; lags)(1.0:40.0))
+    end
+    function recorded(f)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, short))
+        return θ -> ReverseDiff.gradient!(zeros(2), tape, θ)
+    end
+    # The lags of the short delay leave out most of the long one.
+    own = recorded(reports)
+    @test own(short) ≈ ForwardDiff.gradient(reports, short)
+    @test_throws "recorded with 5 lags" own(long)
+    @test own(short) ≈ ForwardDiff.gradient(reports, short)
+    given(m) = θ -> reports(θ; max_delay = m)
+    @test_throws "max_delay = 12 leaves out" recorded(given(12))(long)
+    # With the lags fixed a replay is right for each family of delay.
+    for law in (LogNormal, Gamma)
+        f(θ) = sum(abs2, Convolution(law(θ[1], θ[2]); lags = 61)(1.0:40.0))
+        @test recorded(f)(long) ≈ ForwardDiff.gradient(f, long)
+    end
+    # A mixture's parameters are followed through its components.
+    mixed(θ) = MixtureModel(
+        [LogNormal(θ[1], θ[2]), LogNormal(θ[1] + 0.1, 0.4)], [0.5, 0.5]
+    )
+    counted(θ) = θ[1] * ComposableRecurrences.delay_lags(mixed(θ))
+    @test_throws "a gradient recorded with" recorded(counted)(long)
 end
