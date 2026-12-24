@@ -1541,9 +1541,14 @@ vec(sum(by_output; dims = 1)) ≈ c(x), by_output[:, 4], by_input[:, 4]
 (true, [4.0, 1.2, 0.4], [4.0, 0.0, 0.0])
 ```
 """
-contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
-function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
-    return _contributions(n.op, n, x; kwargs...)
+@inline function contributions(
+        c::Union{Convolution, NoAdjoint{<:Convolution}}, x; gain = true,
+        history = nothing, start = 1, stop = nothing,
+        indexing::Union{Primary, Secondary} = Secondary()
+    )
+    return _contributions(
+        _route_op(c), c, x; gain, history, start, stop, indexing
+    )
 end
 
 @doc raw"""
@@ -1643,7 +1648,7 @@ function _table_inputs(K::AbstractArray{<:Any, 3})
     return fill!(similar(K, Bool, size(K, 1), size(K, 3)), true)
 end
 
-function _contributions(
+@inline function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
         stop = nothing, indexing::Union{Primary, Secondary} = Secondary()
     )

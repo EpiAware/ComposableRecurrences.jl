@@ -281,7 +281,8 @@ end
 end
 
 @testsnippet UntypedGlobals begin
-    using ComposableRecurrences
+    using CensoredDistributions, ComposableRecurrences
+    using Distributions: Gamma
     using Enzyme: Enzyme, Const
     using ForwardDiff: ForwardDiff
     import ComposableRecurrences as CR
@@ -291,7 +292,7 @@ end
     # keywords there gets each as its own tangent, a wrong gradient.
     module Data
     x, h, tail = fill(1.1, 8), [2.0, 3.0], [0.4, 0.2]
-    a, w = 0.3, 0.1
+    a, w, width = 0.3, 0.1, 1.0
     end
     x() = fill(1.1, 8)
     h() = [2.0, 3.0]
@@ -353,6 +354,18 @@ end
         (
             "a convolution's transpose",
             θ -> Convolution(kernel(θ))'(Data.x; tail = Data.tail),
+        ),
+        (
+            "contributions",
+            θ -> CR.contributions(
+                Convolution(kernel(θ)), Data.x; gain = Data.a
+            ),
+        ),
+        (
+            "the width of a delay's lags",
+            θ -> CR.delay_masses(
+                Gamma(exp(θ[1]), exp(θ[2])), 6; width = Data.width
+            ),
         ),
     ]
     function test_untyped_cases(mode)

@@ -61,7 +61,7 @@ true
         r::Union{Recurrence, NoAdjoint{<:Recurrence}}, y;
         history = nothing, start::Integer = 1
     )
-    return _pressure(_route_op(r), r, y, history, start)
+    return _pressure(_route_op(r), r, y; history, start)
 end
 # These are inlined, as a call is, so that no call returns an operator built
 # from constant arrays.
@@ -70,7 +70,7 @@ Check the arguments of `pressure` and compute it with `_Pressure`, taking
 the rule as `route` does.
 """
 @inline function _pressure(
-        whole::Recurrence, route, y, history, start
+        whole::Recurrence, route, y; history = nothing, start::Integer = 1
     )
     r = _earlier_lags(whole)
     h = history === nothing ? _empty_history(y) : _seed_history(history, y)
