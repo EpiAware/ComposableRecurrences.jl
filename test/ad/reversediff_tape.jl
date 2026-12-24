@@ -263,6 +263,9 @@ end
         transposed = p -> total(Convolution(p[1:3])'(X)),
         windows = p -> total(window_sums(p[1] .* X, 3:3:9)),
         contributed = p -> total(contributions(Convolution(p[1:3]), X[1, :])),
+        past_inputs = p -> total(
+            contributions(Convolution(hazard(p)), X[:, 1:7]; stop = 9)
+        ),
         weights = p -> total(kernel_weights(hazard(p), 9)),
         stacked = p -> total(
             CR.adjoint_call(CR._StackRows(), (p[1] .* X[1, :], p[2] .* X[2, :]))

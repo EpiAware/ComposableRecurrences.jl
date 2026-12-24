@@ -25,7 +25,7 @@ ADFixtures = {path = "../ADFixtures"}
 CensoredDistributions = {rev = "57ace8cace333206eb605d3758f78cce08af972c", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
 ComposableRecurrences = {path = "../.."}
 ConvolvedDistributions = {rev = "56e339d179f41c2cb857a65e918912f46e59793b", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
-EpiAwareADTools = {rev = "e68050f9cbf5a19c4ac47419dc7858153b267ead", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+EpiAwareADTools = {rev = "6cd7ee1807e08b2efd3bfce706bd5b65273999e5", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 
 [compat]
 ADTypes = "1.24.0"

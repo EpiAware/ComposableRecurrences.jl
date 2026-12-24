@@ -44,6 +44,10 @@ function ComposableRecurrences._tape_op(
     )
     return false
 end
+# `ReverseDiff` cannot reverse a `cat` along a `Val`.
+function ComposableRecurrences._append_times(K::TrackedArray, z)
+    return cat(K, z; dims = ndims(K))
+end
 
 _val(x) = x
 _val(x::TrackedReal) = value(x)

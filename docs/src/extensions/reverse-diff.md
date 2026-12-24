@@ -1,6 +1,7 @@
 # [ReverseDiff gradients](@id extension-reversediff)
 
-Loading ReverseDiff records a [`Recurrence`](@ref) or [`Convolution`](@ref) call that has tracked values as one node on the tape.
+Loading ReverseDiff records an operator's call that has tracked values as one node on the tape.
+This covers [`Recurrence`](@ref), [`Convolution`](@ref) and the functions built on them, such as [`pressure`](@ref ComposableRecurrences.pressure).
 The node runs the call on the values the tracked arrays and numbers hold, and its reverse pass is the operator's own [rule](@ref adjoint-routing).
 Without it, ReverseDiff records every step of the loop as tracked operations.
 
@@ -20,7 +21,7 @@ round.(ReverseDiff.gradient(loss, fill(1.1, 4)); digits = 3)
 ```
 
 The tracked values may be the gain, the kernel, the history or the added input.
-A call that holds a tracked value of another kind, such as an array of tracked numbers, or that returns its state, takes plain AD on tracked values.
+A call that returns several arrays, such as its state or its trace, takes plain AD on tracked values.
 A compiled tape runs the forward pass again on each gradient and keeps the cache of its reverse pass up to date.
 A value that a call finds by a search with no derivative, such as the root of a [`growth`](@ref ComposableRecurrences.growth) solve, is recomputed on each replay and adds nothing to the reverse pass.
 The derivative stays on the Newton step that follows the root.
