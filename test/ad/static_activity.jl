@@ -498,6 +498,23 @@ end
             recur(ComposableRecurrences.NoAdjoint(r), h)
     end
 
+    # A state stepped in place, one time at a time.
+    function advanced(k, N, h)
+        CR = ComposableRecurrences
+        R = fill(1.1, 2, 6)
+        r = Recurrence(
+            k; coupling = [0.8 0.2; 0.3 0.7],
+            modifiers = (CR.Depletion(PerStratum(N)),)
+        )
+        (; y, state) = r(R; history = h, stop = 1, record = CR.Resume())
+        total = sum(abs2, y)
+        for t in 2:6
+            (; y, state) = CR.advance!(r, state, R; stop = t)
+            total += sum(abs2, y)
+        end
+        return total
+    end
+
     function derivative(::Enzyme.ReverseMode, f, x, annotated)
         dx = zero(x)
         Enzyme.autodiff(
@@ -525,7 +542,7 @@ end
     function check(mode)
         x, X = [1.0, 2.0, 3.0, 4.0], [1.0 2.0 3.0 4.0; 2.0 1.0 0.5 1.0]
         k, K = [0.5, 0.3], [0.3 0.1; -0.2 0.4]
-        recurrences = (coupled, pooled, routed)
+        recurrences = (coupled, pooled, routed, advanced)
         cases = (
             ("series", on_series, k, x, (zeros(0), [1.0], [1.0, 2.0])),
             (
@@ -539,6 +556,7 @@ end
             ("coupling", coupled, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),
             ("population", pooled, k, [60.0, 80.0], (ones(2, 2),)),
             ("routes", routed, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),
+            ("a step at a time", advanced, k, [60.0, 80.0], (ones(2, 2),)),
         )
         return @testset "$name, history $(h === nothing ? h : size(h))" for (
                     name, f, k, x, hs,

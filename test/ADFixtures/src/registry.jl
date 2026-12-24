@@ -1542,12 +1542,14 @@ end
 # Ring vaccination: removals from the susceptible pool scale with the sum of
 # the last week's cases. The scale is read from `θ` directly: Enzyme reverse
 # finds no shadow for a scalar read from a reshaped view of `θ` and passed
-# through the `Depletion` constructor.
+# through the `Depletion` constructor. The population is a constant of its
+# own, as Enzyme's default mode refuses a broadcast over a constant global.
+const POP_REMOVALS = 10 .* POP
 function _recent_removals(w, θ)
     logh, logR = _unpack(view(θ, 2:length(θ)), (S, 7), (S, T))
     CR = ComposableRecurrences
     dep = CR.Depletion(
-        PerStratum(10 .* POP), CR.Hazard(),
+        PerStratum(POP_REMOVALS), CR.Hazard(),
         CR.Flow(:S => 0, θ[1] * CR.Recent(7); form = CR.Truncate())
     )
     r = Recurrence(G0; coupling = K0, modifiers = (dep,))
@@ -3737,10 +3739,10 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
-    "Convolution at a few times of a long series" => (:_at_each,),
-    "Convolution at shared times of each series" => (:_at_each,),
-    "Convolution at times of each stratum" => (:_at_each,),
-    "Convolution at a few times of each stratum of long series" => (:_at_each,),
+    "Convolution at a few times of a long series" => (:_SPARSE,),
+    "Convolution at shared times of each series" => (:_SPARSE,),
+    "Convolution at times of each stratum" => (:_SPARSE,),
+    "Convolution at a few times of each stratum of long series" => (:_SPARSE,),
     "Recurrence at chosen times" => (:_at_run,),
     "Window sums of each series, either way round" => (:window_sums,),
     "Window sums of a constant series times a parameter" => (:window_sums,),
