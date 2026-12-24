@@ -130,13 +130,6 @@ function _oldest_first(g::TimeVarying{I, <:_Piecewise{<:PerStratum}}) where {I}
     ks = [_oldest_first(PerStratum(view(G, :, :, j))) for j in axes(G, 3)]
     return _OldestFirstPiecewise{I}(ks, g.x.starts)
 end
-function _kdot(g::_TVPiecewise, H, t, τ, L, a)
-    acc = zero(eltype(H))
-    @inbounds for i in _lags(g, τ, L)
-        acc += _weight(g, a, a, i, _column(g, τ, i)) * H[t + L - i, a]
-    end
-    return acc
-end
 
 # One fixed kernel's buffer per segment, added into the values' cotangent
 # after the loop.

@@ -1121,7 +1121,7 @@ function _pairwise_sender_back!(
         b, kbuf, ḡ, g::TimeVarying{<:Any, <:Pairwise}, p̄, H, H̄, t, τ, L
     )
     for a in eachindex(p̄)
-        @inbounds _tv_back!(ḡ, g, p̄[a], H, H̄, t, τ, L, a, b:b)
+        _sender_back!(ḡ, g, p̄[a], H, H̄, t, τ, L, a, b)
     end
     return nothing
 end
@@ -1145,27 +1145,34 @@ end
     L > 1 && _span_back!(nothing, g, a, H, H̄, o + 1, 1, L - 1, k)
     return nothing
 end
-# Lag `i` reads column `τ`, or `τ - i` for a `Primary()` kernel, whose lags
-# before time 1 have no column. Lag runs innermost, so each sender's window is
-# read in order.
-function _kernel_back!(
-        kbuf, ḡ, g::TimeVarying{<:Any, <:Pairwise}, p̄, H, H̄, t, τ, L
+# Kernels over time go back as `_kdot` reads them: a column at once, and any
+# other kernel lag by lag.
+function _kernel_back_at!(
+        kbuf, ḡ, g::_TVColumns{Secondary}, a, H, H̄, t, τ, L, k
     )
-    for a in eachindex(p̄)
-        @inbounds _tv_back!(ḡ, g, p̄[a], H, H̄, t, τ, L, a, axes(H, 2))
-    end
+    w, w̄ = _wcolumn(g, k, τ), _wcolumn(ḡ, g, k, τ)
+    _tail_back!(w̄, H̄, w, H, a, k, t + L - 1, 0, length(w) - 1)
     return nothing
 end
 function _kernel_back_at!(kbuf, ḡ, g::TimeVarying, a, H, H̄, t, τ, L, k)
-    _tv_back!(ḡ, g, a, H, H̄, t, τ, L, k, k:k)
+    _sender_back!(ḡ, g, a, H, H̄, t, τ, L, k, k)
     return nothing
 end
-function _tv_back!(ḡ, g, pa, H, H̄, t, τ, L, a, senders)
-    for b in senders, i in _lags(g, τ, L)
-        j = t + L - i
-        c = _column(g, τ, i)
-        @inbounds _add_weight!(ḡ, g, pa * H[j, b], a, b, i, c)
-        @inbounds H̄[j, b] += pa * _weight(g, a, b, i, c)
+function _kernel_back_at!(
+        kbuf, ḡ, g::TimeVarying{<:Any, <:Pairwise}, a, H, H̄, t, τ, L, k
+    )
+    for b in axes(H, 2)
+        _sender_back!(ḡ, g, a, H, H̄, t, τ, L, k, b)
+    end
+    return nothing
+end
+@inline function _sender_back!(ḡ, g, pa, H, H̄, t, τ, L, a, b)
+    i, n = 1, length(_lags(g, τ, L))
+    @inbounds while i <= n
+        j, c = t + L - i, _column(g, τ, i)
+        _add_weight!(ḡ, g, pa * H[j, b], a, b, i, c)
+        H̄[j, b] = muladd(pa, _weight(g, a, b, i, c), H̄[j, b])
+        i += 1
     end
     return nothing
 end

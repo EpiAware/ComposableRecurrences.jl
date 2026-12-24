@@ -634,23 +634,6 @@ function _kdot(g::_TVColumns{Secondary}, H, t, τ, L, a)
     w = _wcolumn(g, a, τ)
     return _tail_dot(w, H, a, t + L - 1, 0, length(w) - 1)
 end
-# A per-stratum column is strided, so it is read entry by entry.
-function _kdot(g::_TVPerStratum{Secondary}, H, t, τ, L, a)
-    acc = zero(eltype(H))
-    @inbounds for i in 1:L
-        acc += _weight(g, a, a, i, τ) * H[t + L - i, a]
-    end
-    return acc
-end
-function _kdot(
-        g::Union{_TVColumns{Primary}, _TVPerStratum{Primary}}, H, t, τ, L, a
-    )
-    acc = zero(eltype(H))
-    @inbounds @_float_simd typeof(acc) for i in _lags(g, τ, L)
-        acc += _weight(g, a, a, i, _column(g, τ, i)) * H[t + L - i, a]
-    end
-    return acc
-end
 function _kdot(g::_OldestFirstPairwise, H, t, τ, L, a)
     acc = zero(eltype(H))
     for b in axes(H, 2)
@@ -658,14 +641,23 @@ function _kdot(g::_OldestFirstPairwise, H, t, τ, L, a)
     end
     return acc
 end
-# Lag innermost, so each sender's window is read in order.
+# Any other kernel over time steps through its array from lag to lag, as
+# `_weight` says. Vectorising such a loop slows it, and a `while` runs short
+# ones faster than a range.
+_kdot(g::TimeVarying, H, t, τ, L, a) = _sender_dot(g, H, t, τ, L, a, a)
 function _kdot(g::TimeVarying{<:Any, <:Pairwise}, H, t, τ, L, a)
     acc = zero(eltype(H))
-    lags = _lags(g, τ, L)
     for b in axes(H, 2)
-        @inbounds @_float_simd typeof(acc) for i in lags
-            acc += _weight(g, a, b, i, _column(g, τ, i)) * H[t + L - i, b]
-        end
+        acc += _sender_dot(g, H, t, τ, L, a, b)
+    end
+    return acc
+end
+@inline function _sender_dot(g, H, t, τ, L, a, b)
+    acc = zero(eltype(H))
+    i, n = 1, length(_lags(g, τ, L))
+    @inbounds while i <= n
+        acc += _weight(g, a, b, i, _column(g, τ, i)) * H[t + L - i, b]
+        i += 1
     end
     return acc
 end
