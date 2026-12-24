@@ -116,7 +116,10 @@ function _reverse!(ex, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, s
     _on_gpu(H) && _keep_mirrors!(modifiers, m̄s)
     s̄s = map(m -> _zeros(H, eltype(H), nstate(m, S)), modifiers)
     _seed_states!(s̄s, cotangent(st̄, :states))
-    kbuf = _kernel_buffer(ḡ, kernel, H, S, L)
+    lanes = _independent(coupling, kernel, modifiers, rec, H) &&
+        _runs_lanes(ex, H, kernel, L, S)
+    # The sums over all strata add into one column.
+    kbuf = _kernel_buffer(ḡ, kernel, H, lanes ? 1 : S, L)
     # Matrix gain and add inputs have a slot per stratum and step, a fixed
     # kernel's goes through `kbuf`, and steps on the calling task
     # (`_steps_back!`) are not copied.
@@ -127,11 +130,19 @@ function _reverse!(ex, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, s
         acc = (; ādd, ḡain, C̄, ḡ = kslots, m̄s)
         U = _nunits(modifiers, S)
         accs = _accumulators(ex, H, U, _work(_RunLoop(), H, T * work), acc)
-        _reduce_blocks!(
-            _series_back!, accs, U,
-            H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, modifiers, H,
-            τ0, L, D, T
-        )
+        if lanes
+            _reduce_blocks!(
+                _series_back!, accs, U,
+                H̄, kbuf, s̄s, rec, pr, gain, coupling, _lanes(kernel, H, S),
+                modifiers, H, τ0, L, D, T
+            )
+        else
+            _reduce_blocks!(
+                _series_back!, accs, U,
+                H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, modifiers, H,
+                τ0, L, D, T
+            )
+        end
     else
         m̄v = _all_pointwise(modifiers) ? _step_slots(m̄s, modifiers, H) :
             _Owned(m̄s)
@@ -370,8 +381,18 @@ function _series_back!(
                     coupling, ms, H, H̄, t, τ, L, D
                 )
             end
+            _sums_back!(_lane_column(kb, g), g, H, H̄, t + D - L, L)
         end
     end
+    return nothing
+end
+_lane_column(kb, g) = nothing
+_lane_column(kb::AbstractMatrix, ::_Lanes) = view(kb, :, 1)
+# A stratum's sum hands its cotangent to the step's `_sums_back!`.
+@inline function _kernel_back_at!(
+        kbuf, ḡ, g::_Lanes, a, H, H̄, t, τ, L, k
+    )
+    @inbounds g.p[k] = a
     return nothing
 end
 

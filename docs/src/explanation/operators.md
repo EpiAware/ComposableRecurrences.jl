@@ -431,6 +431,7 @@ A user coupling whose pressure is not an integer needs a float input.
 
 A call takes one of several loops, chosen from its kernel, coupling, modifiers and number of strata, and they add the same terms in different orders.
 A stratum computed alone and the same stratum computed among others therefore agree to rounding, a relative difference of about ``10^{-15}`` in `Float64`, and not bit for bit.
+The same holds for a plain call against a resumed or traced run of the same strata.
 
 :::
 
