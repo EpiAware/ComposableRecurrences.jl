@@ -282,8 +282,10 @@ masses = ComposableRecurrences.delay_masses(Gamma(2.0, 2.5), 15)
 round(masses[1]; digits = 3), round(sum(masses[2:end]); digits = 3)
 ```
 
-A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), so it keeps the masses on lags 1 to 14, 0.957 of the delay, and drops the 0.022 on lag 0.
-A convolution keeps lag 0, so `Convolution(d; lags = 4)` has 4 kernel entries and `Recurrence(d; lags = 4)` has 3.
+Both operators keep every mass, 0.022 on lag 0 and 0.957 on lags 1 to 14, and nothing is rescaled.
+A convolution's kernel starts at lag 0.
+A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), and its mass on lag 0 counts the cases that lead to more [within the same step](@ref explanation-same-step).
+To leave lag 0 out, pass the later masses as a vector: `Recurrence(masses[2:end])`.
 [`delay_lags`](@ref ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from `max_delay` when it is given, else from the delay's upper bound or its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`.
 The keyword `width` is the width of one lag in the delay's unit, 1 by default.
 A model with a weekly [time unit](@ref time-units) and delays in days takes `width = 7`.
@@ -302,11 +304,11 @@ function ComposableRecurrences.delay_masses(d::GeometricDelay, lags; width = 1)
     return map(l -> (1 - q) * q^l, 0:(lags - 1))
 end
 Convolution(GeometricDelay(0.5); lags = 3).kernel,
-Recurrence(GeometricDelay(0.5); lags = 3, width = 2).kernel
+Convolution(GeometricDelay(0.5); lags = 3, width = 2).kernel
 
 # output
 
-([0.5, 0.25, 0.125], [0.1875, 0.046875])
+([0.5, 0.25, 0.125], [0.75, 0.1875, 0.046875])
 ```
 
 Delays take the same wrappers as arrays, such as `PerStratum(ds)` or `TimeVarying(ds, Primary())`, with `Pairwise` for `Recurrence` only.

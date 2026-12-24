@@ -633,13 +633,15 @@ function _block!(x::Survival, sc, τ0, nb, o, last)
                 end
             elseif i == 1
                 @inbounds for b in 1:bm
-                    η = _value(x.hazard, sc.hazard, k, i, τ0 + b - 1, l, b)
+                    v = _value(x.hazard, sc.hazard, k, i, τ0 + b - 1, l, b)
+                    η = _in_unit(v)
                     H[b, i, k] = η
                     S[b, i, k] = one(T) - η
                 end
             else
                 @inbounds for b in 1:bm
-                    η = _value(x.hazard, sc.hazard, k, i, τ0 + b - 1, l, b)
+                    v = _value(x.hazard, sc.hazard, k, i, τ0 + b - 1, l, b)
+                    η = _in_unit(v)
                     H[b, i, k] = η
                     S[b, i, k] = S[b, i - 1, k] * (one(T) - η)
                 end

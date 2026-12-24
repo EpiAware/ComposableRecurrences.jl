@@ -256,12 +256,6 @@ function _output(
     return reshape(deleteat!(vec(P), 1:(S * D)), S, T)
 end
 
-# A run of independent strata without modifiers adds the newest lag last,
-# as on hardware floats: each step then waits on one dual multiply-add.
-function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:Dual})
-    return _Chained(g)
-end
-
 # A carried run's kernel sum on dual numbers stays behind a call, so it is
 # vectorised on its own. Compiled into the loop with the steps that read
 # it, the vectoriser packs the sum's partials in the order the next step's
@@ -269,8 +263,8 @@ end
 # then read through gathers and shuffles in place of consecutive loads. With
 # a hazard draw after the sum, a forward-mode gradient at 200 steps and 20
 # lags took about half as long again with the sum inlined.
-@noinline function _carried_dot(w, H::AbstractMatrix{<:Dual}, r, L, k, y)
-    return _window_dot(w, H, r, L, k, y)
+@noinline function _carried_older(w, H::AbstractMatrix{<:Dual}, t, L, k)
+    return _older_dot(w, H, t, L, k)
 end
 
 # Dual numbers branch on their value, as plain floats do. `e^{-x}` and
@@ -286,6 +280,14 @@ function _leave(H::Dual{T}) where {T}
     E, g = _leave(v)
     p = ForwardDiff.partials(H)
     return Dual{T}(E, -E * p), Dual{T}(g, _leave_slope(v, E, g) * p)
+end
+
+# The largest of a value and its partial derivatives, which a fixed point
+# settles together.
+function _size(x::Dual)
+    return mapreduce(
+        _size, max, ForwardDiff.partials(x); init = _size(value(x))
+    )
 end
 
 # == Parameters as a vector ==

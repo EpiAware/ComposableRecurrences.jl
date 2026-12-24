@@ -129,7 +129,7 @@ function _reverse!(ex, c, modifiers, H, H̄, Ȳ, r̄, ḡain, ādd, h̄, s̄0, s
         accs = _accumulators(ex, H, U, _work(_RunLoop(), H, T * work), acc)
         _reduce_blocks!(
             _series_back!, accs, U,
-            H̄, kbuf, s̄s, rec, pr, gain, c.add, coupling, kernel, modifiers, H,
+            H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, modifiers, H,
             τ0, L, D, T
         )
     else
@@ -350,23 +350,15 @@ end
 
 # Each stratum's step writes only its own slots and the block's accumulator.
 function _series_back!(
-        ks, acc, H̄, kbuf, s̄s, rec, pr, gain, add, coupling, kernel, ms, H, τ0,
-        L, D, T
+        ks, acc, H̄, kbuf, s̄s, rec, pr, gain, coupling, kernel, ms, H, τ0, L,
+        D, T
     )
     for (ts, g, j) in Iterators.reverse(_kernel_runs(kernel, τ0, T))
         kb = _run_buffer(kbuf, kernel, j)
-        c = _chain(g, ms, eltype(H))
-        if c isa _Chained && size(H, 2) == 1
-            _carried_back!(
-                c, _run_steps(ts, T), first(ks), acc, kb, pr, gain, coupling, H,
-                H̄, τ0, L, D
-            )
-            continue
-        end
-        if _one_unit(ms, H) && _carries(g, H)
+        if _one_unit(ms, H) && _carries(g, ms, H)
             _carried_back!(
                 g, _run_steps(ts, T), _unit(ms, size(H, 2), first(ks)), acc, kb,
-                s̄s, rec, pr, gain, add, coupling, ms, H, H̄, τ0, L, D
+                s̄s, rec, pr, gain, coupling, ms, H, H̄, τ0, L, D
             )
             continue
         end
@@ -429,78 +421,28 @@ end
     return nothing
 end
 
-# The carried cotangent avoids adding into `H̄` and reading it back; it is the
-# step's times the gain, coefficient and newest weight together, so each step
-# waits on one fused multiply-add.
+# One unit's run carries its cotangent, which avoids adding into `H̄` and
+# reading it back: each step sends each stratum's last value its pressure's
+# times the newest weight.
 function _carried_back!(
-        c, steps, k, acc, kb, pr, gain, coupling, H, H̄, τ0, L, D
-    )
-    carry = zero(eltype(H̄))
-    w = _stratum_weights(c.g, k)
-    newest = L >= 1 ? @inbounds(w[L]) : zero(eltype(w))
-    kw = _stratum_buffer(kb, c.g, k)
-    for t in reverse(steps)
-        carry = _chained_back!(
-            w, newest, kw, acc, pr, gain, coupling, H, H̄, carry, t,
-            τ0 + t - 1, L, D, k
-        )
-    end
-    row = D + first(steps) - 1
-    row >= 1 && @inbounds(H̄[row, k] += carry)
-    return nothing
-end
-@inline function _chained_back!(
-        w, newest, kw, acc, pr, gain, C, H, H̄, carry, t, τ, L, D, k
-    )
-    h̄ = @inbounds H̄[D + t, k]
-    p̄ = _core_back!(acc, h̄ + carry, pr, gain, C, t, τ, k)
-    L >= 1 || return zero(carry)
-    _older_back!(kw, w, p̄, H, H̄, t + D - L - 1, L, k)
-    β = @inbounds _at(gain, k, τ) * _coef(C, k) * newest
-    return _add_traced(muladd(β, carry, β * h̄), pr, C, newest, k, t)
-end
-# One unit's run through its modifiers carries its cotangent too: each step
-# sends each stratum's last value its pressure's times the newest weight.
-function _carried_back!(
-        g, steps, u, acc, kb, s̄s, rec, pr, gain, add, coupling, ms, H, H̄, τ0,
-        L, D
+        g, steps, u, acc, kb, s̄s, rec, pr, gain, coupling, ms, H, H̄, τ0, L, D
     )
     w = _unit_weights(g, u)
     b = _unit_buffers(kb, g, u)
-    _valueless(rec) && return _carried_steps_back!(
-        Val(true), w, b, steps, u, acc, s̄s, rec, pr, gain, add, coupling, ms,
-        H, H̄, τ0, L, D
-    )
-    return _carried_steps_back!(
-        Val(false), w, b, steps, u, acc, s̄s, rec, pr, gain, add, coupling, ms,
-        H, H̄, τ0, L, D
-    )
-end
-function _carried_steps_back!(
-        retake::Val, w, b, steps, u, acc, s̄s, rec, pr, gain, add, coupling, ms,
-        H, H̄, τ0, L, D
-    )
     carry = _unit_row(H̄, 0, u)
     for t in reverse(steps)
         τ = τ0 + t - 1
-        ȳ = _plus(_unit_row(H̄, D + t, u), carry)
+        h̄ = _unit_row(H̄, D + t, u)
+        ȳ = _plus(h̄, carry)
         y = _unit_row(H, D + t, u)
-        R = _retaken(retake, rec, w, u, H, gain, add, coupling, t, τ, L, D)
-        v̄ = @inbounds _thread_back(ms, acc.m̄s, R, s̄s, ȳ, τ, t, u, y)
+        v̄ = @inbounds _thread_back(ms, acc.m̄s, rec, s̄s, ȳ, τ, t, u, y)
         carry = _carried_value_back!(
-            w, b, u, acc, v̄, carry, pr, gain, coupling, H, H̄, t, τ, L, D
+            ms, w, b, u, acc, v̄, h̄, carry, pr, gain, coupling, H, H̄, t,
+            τ, L, D
         )
     end
     _add_row!(H̄, D + first(steps) - 1, carry, u)
     return nothing
-end
-# The records with the first modifier's values at step `t` taken again
-# from the buffer, for a run that recorded none (`_retakes`).
-@inline _retaken(::Val{false}, rec, w, u, H, gain, add, C, t, τ, L, D) = rec
-@inline function _retaken(::Val{true}, rec, w, u, H, gain, add, C, t, τ, L, D)
-    y = _unit_row(H, D + t - 1, u)
-    x = _carried_value(w, u, H, nothing, gain, add, C, y, t, τ, L, D)
-    return _given(rec, x)
 end
 @inline _plus(a, b) = a + b
 @inline function _plus(
@@ -526,32 +468,42 @@ end
     return nothing
 end
 # Unit `u`'s values' cotangents `v̄` back through the core and the older
-# lags, and the cotangent its last values carry to the step before.
+# lags, and the cotangent its last values carry to the step before. The gain
+# and coefficient scale the newest weight, so a step waits on few products.
 @inline function _carried_value_back!(
-        w, b, k::Integer, acc, v̄k, carry, pr, gain, coupling, H, H̄, t, τ, L, D
+        ms, w, b, k::Integer, acc, v̄k, h̄k, carry, pr, gain, coupling, H, H̄,
+        t, τ, L, D
     )
     p̄ = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
     L >= 1 || return zero(carry)
     _older_back!(b, w, p̄, H, H̄, t + D - L - 1, L, k)
-    return oftype(carry, p̄ * @inbounds(w[L]))
+    newest = @inbounds w[L]
+    β = @inbounds _at(gain, k, τ) * _coef(coupling, k) * newest
+    c = _scaled_carry(ms, β, v̄k, h̄k, carry)
+    return oftype(carry, _add_traced(c, pr, coupling, newest, k, t))
 end
 @inline function _carried_value_back!(
-        w::Tuple, b::Tuple, u::_Group{
-            n,
-        }, acc, v̄::Tuple, carry::Tuple, pr, gain,
-        coupling, H, H̄, t, τ, L, D
+        ms, w::Tuple, b::Tuple, u::_Group{n}, acc, v̄::Tuple, h̄::Tuple,
+        carry::Tuple, pr, gain, coupling, H, H̄, t, τ, L, D
     ) where {n}
     ks = _strata(u)
     return ntuple(Val(n)) do i
         @inline
         return _carried_value_back!(
-            w[i], b[i], ks[i], acc, v̄[i], carry[i], pr, gain, coupling, H, H̄,
-            t, τ, L, D
+            ms, w[i], b[i], ks[i], acc, v̄[i], h̄[i], carry[i], pr, gain,
+            coupling, H, H̄, t, τ, L, D
         )
     end
 end
+# With no modifiers `v̄` is `h̄ + carry`, so a step waits on one multiply-add.
+@inline _scaled_carry(ms, β, v̄, h̄, carry) = β * v̄
+@inline _scaled_carry(::Tuple{}, β, v̄, h̄, carry) = muladd(β, carry, β * h̄)
 _stratum_buffer(kb::AbstractMatrix, ::AbstractVector, k) = view(kb, :, k)
-_stratum_buffer(kb::AbstractMatrix, ::PerStratum, k) = view(kb, k, :)
+function _stratum_buffer(
+        kb::AbstractMatrix, ::Union{PerStratum, Gather{<:PerStratum}}, k
+    )
+    return view(kb, k, :)
+end
 _stratum_buffer(::Nothing, g, k) = nothing
 
 # `y` is the last modifier's output, the buffer's value; each other
@@ -577,7 +529,7 @@ Base.@propagate_inbounds function _series_stage_back!(
         ::Val{true}, m, m̄, rec, s̄, v̄, τ, t, k, y
     )
     R = first(rec)
-    vk, sk = _value_at(R, k, t), _state_at(_state_records(R), k, t)
+    vk, sk = R.V[k, t], _state_at(R.S, k, t)
     v̄, s̄k, a, b = _trace_out(
         R, m, m̄, v̄, s̄[k], vk, sk, τ, t, k, Base.tail(rec), y
     )
@@ -598,7 +550,7 @@ Base.@propagate_inbounds function _series_stage_back!(
     ) where {n}
     R = first(rec)
     ns = Val(_state_entries(_blocks(m)))
-    su = _group_state_at(_state_records(R), ns, u, t)
+    su = _group_state_at(R.S, ns, u, t)
     gg = (; piece = m̄, v = v̄, s = _gather(s̄, ns, u.G, u.g))
     v = _group_value_at(R, Val(n), u, t)
     v̄u, s̄u = @inline _block_back(gg, m, v, su, τ, u.g)
@@ -657,8 +609,9 @@ end
 const _TracedPressure = NamedTuple{(:P, :X, :Q̄)}
 _traced_pressure(pr, k, t) = false
 _traced_pressure(pr::_TracedPressure, k, t) = _trace_slot(pr.Q̄, k, t)
-# The cotangent `c` that a step carries to a stratum's last value, with the
-# share of the pressure's own.
+# Add the returned pressure's own cotangent to the cotangent `c` that a step
+# carries to a stratum's last value. The pressure is linear in that value, with
+# slope the coefficient times the newest weight.
 @inline _add_traced(c, pr, C, newest, k, t) = c
 @inline function _add_traced(c, pr::_TracedPressure, C, newest, k, t)
     return muladd(_coef(C, k) * newest, _traced_pressure(pr, k, t), c)

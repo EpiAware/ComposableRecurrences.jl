@@ -17,8 +17,7 @@ For one series with kernel ``k`` and no coupling,
 ``q_t = \sum_{l=1}^{L} k_l\, y_{t-l}``, the convolution of ``y`` with
 ``k`` lagged by one step.
 
-A recurrence with a weight on lag 0 (`same_day`) adds
-``K_{t,ii}\, k_{i,0}(t)\, y_{t,i}``.
+A recurrence with a weight on lag 0 (`same_day`) starts the sum at ``l = 0``.
 
 For the outputs of `r(gain; history)` without modifiers or an add input,
 ``y_t = \gamma_t \odot q_t``, so `y ./ pressure(r, y; history)` returns the
@@ -93,7 +92,7 @@ the rule as `route` does.
     op = _Pressure(_pressure_kernel(r, route, stop))
     q = adjoint_call(_reroute(route, op), y, h, Int(start))
     return _add_same_day(
-        whole, y isa AbstractVector ? vec(q) : q, y, Int(start)
+        whole, route, y isa AbstractVector ? vec(q) : q, y, Int(start)
     )
 end
 @doc raw"""

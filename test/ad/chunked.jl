@@ -120,7 +120,14 @@ end
 @testitem "A run in chunks, or advanced a step at a time, equals the single run, on the host and on a device, for every scenario" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
     using JLArrays: JLArrays
     JLArrays.allowscalar(false)
-    tol(θ) = eltype(θ) == Float32 ? 1.0f-5 : 1.0e-10
+    # A chunk and a whole run each stop within the solver's tolerance.
+    solved = (
+        "Recurrence with a weight on lag 0 and a pool",
+        "Recurrence with a weight on lag 0, a coupling and a pool",
+    )
+    @test solved ⊆ [s.name for s in losses()]
+    tol(s) = eltype(s.θ) == Float32 ? 1.0f-5 :
+        s.name in solved ? 1.0e-8 : 1.0e-10
     device_tol(θ) = eltype(θ) == Float32 ? 1.0f-4 : 1.0e-8
     attempt(f) =
     try
@@ -132,10 +139,10 @@ end
     @testset "$(s.name)" for s in losses()
         whole = s.loss(identity, s.θ)
         # Three chunks, with every stratum selected in place between them.
-        @test s.loss(chunked(3), s.θ) ≈ whole rtol = tol(s.θ)
+        @test s.loss(chunked(3), s.θ) ≈ whole rtol = tol(s)
         # A step at a time in the state's own buffer, and with the state
         # selected in place and passed through its vector between steps.
-        rtol = tol(s.θ)
+        rtol = tol(s)
         @test s.loss(stepped(; between = identity), s.θ) ≈ whole rtol = rtol
         through = stepped(; between = flat ∘ reselected)
         @test s.loss(through, s.θ) ≈ whole rtol = rtol
@@ -147,9 +154,9 @@ end
         else
             on_a_device[] += 1
             @test one ≈ whole rtol = device_tol(s.θ)
-            @test three ≈ one rtol = tol(s.θ)
+            @test three ≈ one rtol = tol(s)
             steps = on_device(3; resume = advanced, between = flat)
-            @test s.loss(steps, s.θ) ≈ one rtol = tol(s.θ)
+            @test s.loss(steps, s.θ) ≈ one rtol = tol(s)
         end
     end
     # Most of the registry runs on a device, so the device arm is not empty.

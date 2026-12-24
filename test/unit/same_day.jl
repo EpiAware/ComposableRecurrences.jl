@@ -16,6 +16,25 @@
         end
         return A \ b
     end
+    # Strata with weights `G[i, j, l]` from lag 0, by plain passes of each step,
+    # with a hazard draw from the populations `N`.
+    function passes(R, G, h; N = nothing)
+        y = float.(h)
+        s = N === nothing ? nothing : copy(N)
+        L = size(G, 3) - 1
+        for t in axes(R, 2)
+            p = sum(G[:, :, l + 1] * y[:, end + 1 - l] for l in 1:L)
+            x = zero(p)
+            for _ in 1:400
+                v = R[:, t] .* (p .+ G[:, :, 1] * x)
+                x = s === nothing ? v : s .* (1 .- exp.(-v ./ N))
+            end
+            s === nothing || (s .-= x)
+            y = hcat(y, x)
+        end
+        return y[:, (size(h, 2) + 1):end]
+    end
+    weights(f, L) = cat((f(l) for l in 1:L)...; dims = 3)
     const g = [0.2, 0.3, 0.25]
     const h = [1.0, 2.0, 3.0]
     const R = [1.1, 0.9, 1.4, 1.2, 0.8]
@@ -110,19 +129,212 @@ end
         reverse(back(reverse(R); add = reverse(a)))
 end
 
-@testitem "same_day: what it does not take is an error" begin
+@testitem "same_day: strata that mix, and modifiers" setup = [SameDaySolve] begin
+    using ComposableRecurrences, LinearAlgebra
+    using ComposableRecurrences: Depletion, Pressure, Resume, Trace, Transform
+    (; passes, weights, g) = SameDaySolve
+    K, w, N = [0.8 0.2; 0.3 0.7], [0.1, 0.2], [50.0, 60.0]
+    R = [1.1 0.9 1.4 1.2 0.8 1.0; 1.2 1.1 0.9 1.0 1.3 0.7]
+    h = [1.0 2.0 3.0; 2.0 3.0 4.0]
+    at(l) = l == 1 ? Diagonal(w) : g[l - 1] * I(2)
+    G, G1 = weights(l -> K * at(l), 4), weights(l -> Matrix(at(l)), 4)
+    pool = Depletion(PerStratum(N))
+    day = (; same_day = PerStratum(w))
+    for (C, W) in ((K, G), (I, G1)), (ms, n) in (((), nothing), ((; pool), N))
+        r = Recurrence(g; day..., coupling = C, modifiers = ms)
+        y = r(R; history = h)
+        @test y ≈ passes(R, W, h; N = n)
+        out = r(R; history = h, record = (Pressure(), Resume(), Trace()))
+        @test out.y ≈ y
+        isempty(ms) && @test out.y ./ out.pressure ≈ R
+        # The pools traced and carried are those of the outputs.
+        isempty(ms) || @test out.trace.pool[1:2, :] ≈ N .- cumsum(y; dims = 2)
+        (; state) = r(R; history = h, stop = 2, record = Resume())
+        @test r(R; state) ≈ y[:, 3:6]
+    end
+    # With no pool the output is the largest a run gives once `R w` reaches one,
+    # and with one it is what the pool holds.
+    endless(ms) = Recurrence([0.8]; same_day = 1.2, modifiers = ms)
+    seed = (; history = [1.0], stop = 1)
+    @test only(endless(())(1.0; seed...)) > 1.0e150
+    @test only(endless((Transform(+, 0.0),))(1.0; seed...)) > 1.0e150
+    y = only(endless((Depletion(100.0),))(1.0; seed...))
+    @test y ≈ 100 * (1 - exp(-(0.8 + 1.2y) / 100)) && y > 1
+    # Imports a modifier adds lead to more on their own step.
+    added = Recurrence([0.8]; same_day = 0.2, modifiers = (Transform(+, 2.0),))
+    @test only(added(1.5; seed...)) ≈ (1.5 * 0.8 + 2) / (1 - 1.5 * 0.2)
+end
+
+@testitem "same_day: any number of strata and any size of pool" setup = [SameDaySolve] begin
     using ComposableRecurrences
-    using ComposableRecurrences: Depletion
-    @test_throws "strata do not mix" Recurrence(
-        [0.5]; same_day = 0.1, coupling = ones(2, 2)
+    using ComposableRecurrences: Depletion, Truncate
+    using LinearAlgebra
+    (; passes, weights, g) = SameDaySolve
+    # Few strata are solved by elimination and more by repeated passes.
+    for S in (1, 2, 5, 8, 9), share in (0.1, 0.4), n in (nothing, 20.0, 1.0e5)
+        K = [(1 + (i == j) + 0.1i) / (S + 2) for i in 1:S, j in 1:S]
+        R = [0.8 + 0.1 * mod(i + t, 6) for i in 1:S, t in 1:12]
+        h = [1.0 + 0.5 * mod(i * l, 3) for i in 1:S, l in 1:3]
+        N = n === nothing ? nothing : fill(n, S)
+        ms = n === nothing ? () : (Depletion(n),)
+        r = Recurrence(g; same_day = share, coupling = K, modifiers = ms)
+        W = weights(l -> K * (l == 1 ? share : g[l - 1]), 4)
+        @test r(R; history = h) ≈ passes(R, W, h; N) rtol = 1.0e-7
+    end
+    # A pool drawn in full until it is empty has a kink in its draw.
+    for C in (true, [0.8 0.2; 0.3 0.7]), n in (6.0, 13.0, 40.0)
+        S = C === true ? 1 : 2
+        R, h = fill(1.3, S, 8), ones(S, 3)
+        coupling = C === true ? 1.0I(1) : C
+        r = Recurrence(
+            g; same_day = 0.3, coupling, modifiers = (Depletion(n, Truncate()),)
+        )
+        y = r(R; history = h)
+        z, left = hcat(h, y), fill(n, S)
+        for t in 1:8
+            x = sum(g[l] * z[:, 3 + t - l] for l in 1:3) + 0.3 * y[:, t]
+            @test y[:, t] ≈ min.(1.3 * coupling * x, left)
+            left .-= y[:, t]
+        end
+    end
+end
+
+@testitem "same_day: a run seeded at its growth rate stays at it" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: exponential_history, growth
+    R, C = PerStratum([1.3, 0.9]), [0.7 0.3; 0.2 0.8]
+    for same_day in (0.2, PerStratum([0.1, 0.2]))
+        r = Recurrence([0.4, 0.3]; same_day, coupling = C)
+        (; rate, profile) = growth(r, R)
+        h = exponential_history(10 .* profile, rate, 2)
+        y = r(R; history = h, stop = 4)
+        @test y ≈ exp(rate) .* [h[:, 2] y[:, 1:3]]
+    end
+end
+
+@testitem "same_day: a daily renewal follows a continuous-time model" begin
+    using CensoredDistributions, ComposableRecurrences, Distributions
+    using ComposableRecurrences: Depletion, Hazard, delay_masses
+    # New infections a day in an SIR model with all its first cases at time 0.
+    R, mean, N, first, T = 2.0, 4.0, 1000.0, 5.0, 60
+    function sir(; n = 2000)
+        S, I = N - first, first
+        return map(1:T) do _
+            S0 = S
+            for _ in 1:n
+                rate(S, I) = R / mean * S * I / N
+                # The midpoint method.
+                a = rate(S, I)
+                b = rate(S - a / 2n, I + (a - I / mean) / 2n)
+                S, I = S - b / n, I + (b - (I + (a - I / mean) / 2n) / mean) / n
+            end
+            S0 - S
+        end
+    end
+    y, d = sir(), Exponential(mean)
+    masses = delay_masses(d, T)
+    pool = Depletion(N, Hazard(); pools = (S = N - first,))
+    run(; same_day, kwargs...) = Recurrence(
+        masses[2:end]; same_day, modifiers = (pool,)
+    )(R; kwargs...)
+    gap(z) = maximum(abs, z .- y) / maximum(y)
+    caused = R .* first .* diff(cdf.(d, 0:T))
+    w0 = masses[1]
+    @test gap(run(; same_day = w0, add = caused)) < 0.015
+    @test gap(run(; same_day = w0, history = [first], stop = T)) < 0.04
+    @test gap(run(; same_day = nothing, history = [first], stop = T)) > 0.5
+end
+
+@testitem "same_day: a delay for each pair or route" setup = [SameDaySolve] begin
+    using ComposableRecurrences, Distributions, LinearAlgebra
+    using ComposableRecurrences: Depletion, Pressure, delay_masses, growth,
+        growth_gain
+    (; passes, weights) = SameDaySolve
+    d, d2, N = Poisson(2.0), Poisson(3.0), [60.0, 70.0]
+    m, m2 = delay_masses(d, 5), delay_masses(d2, 5)
+    R, h = [0.6 0.5 0.7 0.6; 0.7 0.6 0.5 0.6], ones(2, 4)
+    C1, C2 = [0.9 0.1; 0.1 0.9], [0.0 0.4; 0.4 0.0]
+    late = [0.0, 0.5, 0.3, 0.0, 0.0]
+    for (kernel, W) in (
+                Pairwise([d d2; d2 d]) => weights(
+                    l -> [m[l] m2[l]; m2[l] m[l]], 5
+                ),
+                Pairwise(C1 => d, C2 => d2) => weights(
+                    l -> m[l] * C1 + m2[l] * C2, 5
+                ),
+                Pairwise(I => d, 0.3I => d2) => weights(
+                    l -> (m[l] + 0.3 * m2[l]) * I(2), 5
+                ),
+                # A route of masses starts at lag 1.
+                Pairwise(C1 => late[2:3], C2 => d2) => weights(
+                    l -> late[l] * C1 + m2[l] * C2, 5
+                ),
+            ), n in (nothing, N)
+
+        ms = n === nothing ? () : (Depletion(PerStratum(N)),)
+        r = Recurrence(kernel; lags = 5, modifiers = ms)
+        y = r(R; history = h)
+        @test y ≈ passes(R, W, h; N = n)
+        out = r(R; history = h, record = Pressure())
+        n === nothing && @test out.y ./ out.pressure ≈ R
+        # The rate and profile solve the sum over every lag.
+        (; rate, profile) = growth(r, PerStratum([1.2, 1.1]))
+        rate isa Number || continue
+        M = Diagonal([1.2, 1.1]) *
+            sum(W[:, :, l] .* exp(-rate * (l - 1)) for l in 1:5)
+        @test M * profile ≈ profile
+        @test growth_gain(r, growth(r, 1.2).rate) ≈ 1.2
+    end
+end
+
+@testitem "same_day: the parts of a kernel rebuild the recurrence" begin
+    using ComposableRecurrences, Distributions
+    using ComposableRecurrences: Depletion, Lags, Primary, delay_masses,
+        kernel_parts, pressure
+    coupling, modifiers = [0.9 0.1; 0.3 0.7], (; pool = Depletion(50.0))
+    R, h = [1.1 0.9 1.4; 0.8 1.2 1.0], ones(2, 2)
+    W = [0.5 0.3; 0.4 0.2]
+    kernels = (
+        [0.5, 0.3], Lags([1, 2], [0.5, 0.3]), PerStratum(W),
+        TimeVarying(repeat([0.5, 0.3], 1, 3)),
+        TimeVarying(PerStratum(repeat(W, 1, 1, 3)), Primary()),
     )
-    @test_throws "strata do not mix" Recurrence(
+    weights = (
+        nothing, 0.1, PerStratum([0.1, 0.2]), TimeVarying([0.1, 0.2, 0.3]),
+    )
+    for kernel in kernels, same_day in weights
+        r = Recurrence(kernel; same_day, coupling, modifiers)
+        parts = @inferred kernel_parts(r)
+        @test parts.same_day === same_day || parts.same_day == same_day
+        rebuilt = Recurrence(parts.kernel; parts.same_day, coupling, modifiers)
+        @test typeof(rebuilt) === typeof(r)
+        kernel isa TimeVarying{Primary} && continue
+        @test rebuilt(R; history = h) == r(R; history = h)
+    end
+    # A delay gives its masses.
+    d = Poisson(2.0)
+    masses = delay_masses(d, 4)
+    parts = kernel_parts(Recurrence(d; lags = 4))
+    @test parts.kernel ≈ masses[2:end] && parts.same_day ≈ masses[1]
+    # Pairs have one weight each only on the earlier lags.
+    pairs = Pairwise(ones(2, 2, 1))
+    parts = kernel_parts(Recurrence(pairs))
+    @test parts == (; kernel = pairs, same_day = nothing)
+    for k in (Pairwise([d d; d d]), Pairwise(coupling => d, coupling' => d))
+        @test_throws "each pair of strata" kernel_parts(Recurrence(k; lags = 3))
+    end
+end
+
+@testitem "same_day: what it does not take is an error" begin
+    using ComposableRecurrences, Distributions
+    @test_throws "one for each pair" Recurrence(
         Pairwise(ones(2, 2, 1)); same_day = 0.1
     )
-    @test_throws "no modifiers" Recurrence(
-        [0.5]; same_day = 0.1, modifiers = (Depletion(100.0),)
-    )
     @test_throws "same_day is a vector" Recurrence([0.5]; same_day = [0.1])
+    d = Pairwise(fill(Poisson(2.0), 2, 2))
+    @test_throws "do not vary over time" Recurrence(
+        Pairwise(TimeVarying(ones(2, 2, 3)) => d); lags = 3
+    )
 end
 
 @testitem "JLArrays: a weight on lag 0 matches the CPU" begin

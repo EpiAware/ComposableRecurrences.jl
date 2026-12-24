@@ -1,5 +1,5 @@
 # One unit's carried run: one stratum, or one group of a blockwise modifier,
-# on either buffer layout, with its first values recorded or taken again.
+# on either buffer layout, against a local Jacobian.
 
 @testitem "Carried: one group against a naive loop, by lags" setup = [AdjointCheck, BlockChecks] begin
     using ComposableRecurrences
@@ -40,7 +40,7 @@ end
     @test one(R; history = h) ≈ padded(R; history = h)
 end
 
-@testitem "Carried: one stratum, with its values taken again or recorded" setup = [AdjointCheck, AdjointModifiers] begin
+@testitem "Carried: one stratum, with and without an add input" setup = [AdjointCheck, AdjointModifiers] begin
     using ComposableRecurrences
     rng = Xoshiro(23)
     T = 9
@@ -100,27 +100,20 @@ end
     end
 end
 
-@testitem "Carried: which layout and records a run takes" setup = [AdjointCheck, BlockChecks, AdjointModifiers] begin
+@testitem "Carried: which layout a run takes" setup = [AdjointCheck, BlockChecks, AdjointModifiers] begin
     using ComposableRecurrences
     rng = Xoshiro(25)
     T = 5
-    # Groups: strata × time up to the strata-major lag limit, and one lag
-    # records no values unless an add series is given.
+    # Groups: strata × time up to the strata-major lag limit.
     for L in 1:(CR._STRATA_MAJOR_LAGS + 1)
         r = Recurrence(rand(rng, L) ./ L; modifiers = (BlockChecks.Move(0.3),))
         R, h = 0.5 .+ rand(rng, 2, T), rand(rng, 2, L)
         _, c = CR._run_forward(r, recargs(R, nothing, h)...)
         @test c.major == (L <= CR._STRATA_MAJOR_LAGS)
-        @test size(first(c.rec).V, 2) == (L == 1 ? 0 : T)
-        _, ca = CR._run_forward(r, recargs(R, rand(rng, 2, T), h)...)
-        @test size(first(ca.rec).V, 2) == T
     end
-    # One stratum: only the first modifier's values are taken again.
     r = Recurrence([0.7]; modifiers = (Hazard(40.0), CR.Transform(*, 0.9)))
     _, c = CR._run_forward(r, recargs(0.5 .+ rand(rng, T), nothing, [1.0])...)
     @test !c.major
-    @test size(c.rec[1].V, 2) == 0
-    @test size(c.rec[2].V, 2) == T
     # A restored run's output is the columns of its buffer after the history.
     r2 = Recurrence([0.6, 0.2]; modifiers = (BlockChecks.Move(0.3),))
     args = recargs(0.5 .+ rand(rng, 2, T), nothing, rand(rng, 2, 2))
@@ -128,6 +121,23 @@ end
     @test pointer(Y) == pointer(c2.H, 2 * 2 + 1)
     Yc, cc = CR._run_forward(r2, args...)
     @test pointer(Yc) != pointer(cc.H, 2 * 2 + 1)
+end
+
+@testitem "Carried: one stratum agrees with the same one of two" setup = [AdjointCheck, AdjointModifiers] begin
+    using ComposableRecurrences
+    G = PerStratum([0.1 0.2; 0.5 0.3])
+    R, h = [1.1 0.9 1.2 1.3; 1.0 1.2 0.8 1.1], [1.0 2.0; 1.5 0.5]
+    # Two strata take the general step, one its own row of their kernel.
+    for modifiers in ((), (CR.Transform(clamp, 0.0, 30.0),), (Hazard(40.0),))
+        both = Recurrence(G; modifiers)(R; history = h)
+        for k in 1:2
+            r = Recurrence(CR.Gather(G, [k]); modifiers)
+            args = recargs(R[k:k, :], nothing, h[k:k, :])
+            @test first(CR._run_forward(r, args...)) ≈ both[k:k, :] rtol =
+                8 * eps()
+            @test pullback_matches(r, args...)
+        end
+    end
 end
 
 @testitem "Carried: the pressure's own cotangent reaches the last value" setup = [AdjointCheck] begin

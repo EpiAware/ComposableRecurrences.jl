@@ -237,12 +237,8 @@ _fold_one(C, g::Lags, R, J) = _reads_strata(g) ? (R, J) : (g, C)
 
 # == The forward step ==
 
-# Weights read through a buffer per stratum in the reverse pass: shared or
-# per-stratum, fixed in time. Their runs chain.
-const _FixedLagWeights = Union{
-    AbstractVector, PerStratum, Gather{<:PerStratum},
-}
-const _FixedLags = _LagsOf{_FixedLagWeights}
+# These are read through a buffer per stratum in the reverse pass.
+const _FixedLags = _LagsOf{_FixedWeights}
 
 # Stratum `a`'s weight on the `j`th lag, `l`, from stratum `b`, at time `τ`.
 # A time-varying weight reads column `τ`, or with `Primary()` the column
@@ -294,31 +290,31 @@ end
     return acc
 end
 
-# One series with no modifiers runs its steps in one loop, without the
-# general step's per-step dispatch: a step that reads only distant lags does
-# not wait on the one before, so the loop pipelines. Several strata, as the
-# general step runs them, read the kernel itself. As for the dense kernels,
-# only hardware floats and dual numbers chain; other number types, such as
-# traced ones, take the general step.
-_chain(g::_FixedLags, ::Tuple{}, ::Type{<:_IEEEFloat}) = _Chained(g)
-_chain(g::_FixedLags, ::Tuple{}, ::Type{<:Dual}) = _Chained(g)
-@inline _kdot(c::_Chained{<:Lags}, H, t, τ, L, a) = _kdot(c.g, H, t, τ, L, a)
+# One series with no modifiers runs its steps in one loop: a step that reads
+# only distant lags does not wait on the one before, so the loop pipelines.
+# Numbers other than floats and dual numbers take the general step.
+function _carries(
+        ::_FixedLags, ::Tuple{}, ::Array{<:Union{_IEEEFloat, Dual}}
+    )
+    return true
+end
 function _carried_run!(
-        c::_Chained{<:Lags}, steps, k, H, pr, gain, add, coupling, τ0, L, D
+        g::_FixedLags, steps, k::Integer, H, pr, gain, add, coupling, ::Tuple{},
+        states, rec, τ0, L, D
     )
     # One or two lags, as seasonal models read, keep their lags and weights
     # in registers, and lag 1, when read, its value.
-    n = length(c.g.lags)
+    n = length(g.lags)
     n == 0 && return _lags_run!((), steps, k, H, pr, gain, add, coupling, τ0, D)
     n == 1 && return _lags_run!(
-        _lag_terms(c.g, k, Val(1)), steps, k, H, pr, gain, add, coupling, τ0, D
+        _lag_terms(g, k, Val(1)), steps, k, H, pr, gain, add, coupling, τ0, D
     )
     n == 2 && return _lags_run!(
-        _lag_terms(c.g, k, Val(2)), steps, k, H, pr, gain, add, coupling, τ0, D
+        _lag_terms(g, k, Val(2)), steps, k, H, pr, gain, add, coupling, τ0, D
     )
     for t in steps
         τ = τ0 + t - 1
-        pk = _kdot(c.g, H, t + D - L, τ, L, k)
+        pk = _kdot(g, H, t + D - L, τ, L, k)
         _lags_store!(H, pr, gain, add, coupling, pk, t, τ, D, k)
     end
     return nothing
@@ -481,16 +477,16 @@ function _pairwise_sender_back!(
     )
     return _lags_sender_back!(b, kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
 end
-# The chained run's steps back, as the general step's for one series.
+# The run's steps back, as the general step's for one series.
 function _carried_back!(
-        c::_Chained{<:Lags}, steps, k, acc, kb, pr, gain, coupling, H, H̄, τ0,
-        L, D
+        g::_FixedLags, steps, k::Integer, acc, kb, s̄s, rec, pr, gain, coupling,
+        ::Tuple{}, H, H̄, τ0, L, D
     )
     for t in reverse(steps)
         τ = τ0 + t - 1
         v̄k = @inbounds H̄[D + t, k]
         p̄k = _core_back!(acc, v̄k, pr, gain, coupling, t, τ, k)
-        _kernel_back_at!(kb, acc.ḡ, c.g, p̄k, H, H̄, t + D - L, τ, L, k)
+        _kernel_back_at!(kb, acc.ḡ, g, p̄k, H, H̄, t + D - L, τ, L, k)
     end
     return nothing
 end
