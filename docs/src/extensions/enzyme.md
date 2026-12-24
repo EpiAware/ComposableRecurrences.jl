@@ -24,7 +24,8 @@ The operators need no runtime activity, in reverse or forward mode, whichever of
 Leave it off where your own code allows, as it slows some forward gradients.
 
 Code outside the operators can need it.
-A function of your own that returns an operator with a constant array beside a fitted one is refused unless it is inlined, so mark it `@inline`.
+A function of your own that takes or returns an operator with a constant array beside a fitted one is refused unless it is inlined, so mark it `@inline`.
+Turn runtime activity on instead if that function also joins the parts of a run with `cat`, as inlining it can crash Julia.
 Enzyme's default mode also refuses a loss that reads its data from globals that are not `const`, or that computes with a constant global array or wraps one, as `K .+ 0.05` and `Diagonal(d)` do.
 Pass the data to the loss as an argument, or build it inside the loss.
 
