@@ -93,17 +93,27 @@ end
 # Kept beside the local derivative for the empty pool: with an exponent
 # above one a dual pass multiplies the zero pool by the infinite slope of
 # its power, where this product form stays finite.
-@inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
+@inline function step_pullback(m::Hazard, θ, v, s, ȳ, s̄′)
+    x = _hazard(v, s, _some_people(θ.N), _alpha_value(θ.α))
+    return _hazard_back(θ, v, s, ȳ, s̄′, x, _exp_neg(x)...)
+end
+# The value drawn is `-s` times the exponential, so its share of the pool
+# gives the exponential back. Past a half, `1 - y / s` loses digits.
+@inline function step_pullback(m::Hazard, θ, v, s, ȳ, s̄′, y)
+    2 * y < s || return step_pullback(m, θ, v, s, ȳ, s̄′)
+    x = _hazard(v, s, _some_people(θ.N), _alpha_value(θ.α))
+    em = -y / s
+    return _hazard_back(θ, v, s, ȳ, s̄′, x, 1 + em, em)
+end
+@inline function _hazard_back(θ, v, s, ȳ, s̄′, x, e, em)
     α, N = _alpha_value(θ.α), _some_people(θ.N)
     r = s / N
     h = _share_power(r, α)
-    x = _hazard(v, s, N, α)
-    e, em = _exp_neg(x)
     x̄ = s * e * (ȳ - s̄′)
     s̄ = -ȳ * em + s̄′ * e
     α == 1 || (s̄ += e * (ȳ - s̄′) * (α - 1) * x)
     ᾱ = _primal_value(r) <= 0 ? zero(x̄ * x) : _times_log(α, r, x̄ * x)
-    return x̄ * h / N, s̄, (; α = ᾱ, N = -x̄ * α * x / N)
+    return x̄ * h * _inv_people(N), s̄, (; α = ᾱ, N = -x̄ * α * x / N)
 end
 
 @implements PieceInterface{(:pullback,)} Hazard [
@@ -382,11 +392,18 @@ _times_log(::Bool, r, c) = zero(c)
 # The pool of a population of zero is empty, so any other divisor gives the
 # share left, zero, where `0 / 0` is NaN.
 _some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
+# A step waits on `v` and not on the population, so `v * inv(N)` keeps the
+# division out of the wait. The inverse of a subnormal population is held at
+# the largest float, where `0 * Inf` is NaN.
+@inline function _inv_people(N)
+    i = inv(N)
+    return min(i, oftype(i, floatmax(_primal_float(i))))
+end
 # The hazard's rate, `v / N` scaled by the share power. An exponent of `true`
 # scales by one, which dual numbers would still multiply out. The rate is held
 # where `exp(-x)` is already zero, so a large one has finite derivatives.
 @inline function _hazard(v, s, N, α)
-    α === true && return v / N
+    α === true && return v * _inv_people(N)
     x = v / N * _share_power(s / N, α)
     return min(x, oftype(x, -2 * log(floatmin(_primal_float(x)))))
 end

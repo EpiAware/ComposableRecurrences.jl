@@ -36,7 +36,7 @@ _form_adjoint(form) = _step_rule(form)
 # added into its mirror `grads.piece`.
 @inline function _form_pullback(grads, form, v, s, N)
     θ = _form_theta(form, N)
-    v̄, s̄, θ̄ = _pure_back(form, θ, v, s, grads.v, grads.s, Val(true))
+    v̄, s̄, θ̄ = _pure_back_from(form, θ, v, s, grads, Val(true))
     _add_theta!(grads.piece, form, θ̄, 1, 1)
     return v̄, s̄, _population_cotangent(θ̄, v̄)
 end

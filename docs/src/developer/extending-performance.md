@@ -72,6 +72,7 @@ saturation_summary() # hide
 
 A `step_pullback` is therefore added only where a benchmark shows a gain, or where the local derivative fails ([A form at an empty pool](@ref extending-form-empty)).
 [`gradient_routes`](@ref ComposableRecurrences.gradient_routes) times the routes of a user's own model in one call.
+A step whose output already holds a costly function, as the hazard's draw holds its exponential, can reuse it through a second `step_pullback` method that also takes the output.
 The cases above are in the tier the benchmark workflow times on each change, so a change in the cost of any route is reported there.
 
 ## [Parity with a built-in](@id extending-parity)

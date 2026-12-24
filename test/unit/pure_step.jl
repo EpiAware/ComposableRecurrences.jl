@@ -837,3 +837,54 @@ end
     # A partial that is zero at the point is the same.
     @test all(isnan, CR._dual_back(z -> (z[1]^2, z[2]), (0.0, 1.0), (Inf, 1.0)))
 end
+
+@testitem "Pure step: a pullback may read the output, and trailing args do not ask for it" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    struct ReadsOutput{A}
+        a::A
+    end
+    struct TrailingArgs{A}
+        a::A
+    end
+    const Damped = Union{ReadsOutput, TrailingArgs}
+    CR.init(::Damped, θ, history) = 0.5
+    CR.step(::Damped, θ, v, s) = (y = v * exp(-θ.a * s); (y, s + y))
+    back(θ, v, s, v̄, s̄, y) = (
+        w = v̄ + s̄;
+        (w * exp(-θ.a * s), s̄ - w * θ.a * y, (; a = -w * s * y))
+    )
+    const READS = Ref(0)
+    function CR.step_pullback(m::ReadsOutput, θ, v, s, v̄, s̄)
+        return back(θ, v, s, v̄, s̄, first(CR.step(m, θ, v, s)))
+    end
+    function CR.step_pullback(::ReadsOutput, θ, v, s, v̄, s̄, y)
+        READS[] += 1
+        return back(θ, v, s, v̄, s̄, y)
+    end
+    function CR.step_pullback(m::TrailingArgs, θ, v, args...)
+        s, v̄, s̄ = args
+        length(args) == 3 || error("called with the output")
+        return back(θ, v, s, v̄, s̄, first(CR.step(m, θ, v, s)))
+    end
+    @test CR._has_output_pullback(ReadsOutput(0.1))
+    @test !CR._has_output_pullback(TrailingArgs(0.1))
+    @test CR._has_step_pullback(TrailingArgs(0.1))
+    h, R = [1.0, 2.0], [1.1, 0.9, 1.3, 1.2]
+    for M in (ReadsOutput, TrailingArgs)
+        f(a) = Recurrence([0.6, 0.4]; modifiers = (M(a),))
+        out, c = CR._run_forward(f(0.1), R, nothing, h, nothing, 1, 4)
+        ḡ = (;
+            piece = (;
+                kernel = zeros(2), coupling = nothing,
+                modifiers = ((; a = Ref(0.0)),),
+            ), y = ones(4),
+            args = (zeros(4), nothing, zeros(2), nothing),
+        )
+        CR.pullback!(ḡ, f(0.1), CR.Run(), c)
+        loss(a) = sum(f(a)(R; history = h))
+        @test only(ḡ.piece.modifiers).a[] ≈
+            (loss(0.1 + 1.0e-6) - loss(0.1 - 1.0e-6)) / 2.0e-6 rtol = 1.0e-6
+    end
+    @test READS[] == 4
+end

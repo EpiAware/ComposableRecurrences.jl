@@ -24,6 +24,7 @@
     branch(f, m) = f(m) ? 1 : 2.0
     const LOOKUPS = (
         CR._canonical, CR._has_init, CR._has_step_pullback, CR._has_trace,
+        CR._has_output_pullback,
         CR._has_whole_step, CR._has_whole_pullback, CR._has_whole_init,
         CR._has_whole_init_pullback, CR._has_whole_trace,
         m -> CR.uses_adjoint(m, CR.Step()), m -> CR.blocks(m) === nothing,

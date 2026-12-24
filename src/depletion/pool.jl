@@ -728,11 +728,13 @@ _run_mirror(m̄) = _head(_tail(cotangent(m̄, :pieces)))
 end
 @inline function _step_pullback(grads, m::_Depleting, v, s, t, k)
     d, d̄ = only(m.pieces), _draw_mirror(grads.piece)
-    g = (; piece = cotangent(d̄, :form), v = grads.v, s = grads.s)
+    g = merge(grads, (; piece = cotangent(d̄, :form)))
     v̄, s̄, N̄ = _form_pullback(g, d.form, v, s, _pop(d.N, k, t))
     _add_pop!(cotangent(d̄, :N), d.N, N̄, k, t)
     return v̄, s̄
 end
+
+_wants_output(m::_Depleting) = _has_output_pullback(only(m.pieces).form)
 
 # One pool drawn from, then flows on the pool.
 @inline function _step(m::_Flowing, v, s, t, k)
