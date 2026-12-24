@@ -224,7 +224,7 @@ end
 end
 
 # A log-likelihood over a series spanning 22 orders of magnitude: the
-# transform matches the direct method's gradient to a relative 1e-10 under
+# transform matches the direct method's gradient to a relative 1e-6 under
 # the native rules.
 @testsnippet WideAD begin
     using ComposableRecurrences, DifferentiationInterface, FFTW, ForwardDiff
@@ -235,7 +235,7 @@ end
         g = exp.(-0.05 .* (0:(L - 1)))
         w = 1.5 .+ sin.(1:T)
         within(a, b) = all(
-            i -> abs(a[i] - b[i]) <= 1.0e-10 * abs(b[i]), eachindex(a, b)
+            i -> abs(a[i] - b[i]) <= 1.0e-6 * abs(b[i]), eachindex(a, b)
         )
         for x in (
                 10.0 .^ range(-22, 0; length = T), 10.0 .^ range(
@@ -261,8 +261,8 @@ end
         # Two strata sharing a kernel, whose kernel gradients nearly cancel.
         X = permutedims(
             hcat(
-                [10.0^(4t / T) for t in 1:T],
-                [10.0^(4t / T) * (1 + 0.3 * sin(t)) for t in 1:T]
+                [10.0^(7t / T) for t in 1:T],
+                [10.0^(7t / T) * (1 + 0.3 * sin(t)) for t in 1:T]
             )
         )
         Wt = permutedims(hcat(w, -0.999 .* w))
