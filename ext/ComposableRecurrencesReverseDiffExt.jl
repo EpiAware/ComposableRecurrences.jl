@@ -215,7 +215,30 @@ _kept(x) = x
 _kept(x::Union{TrackedArray, AbstractArray{<:TrackedReal}}) = x
 # An array with no memory of its own, such as a range, cannot be overwritten.
 _kept(x::AbstractArray) = isbits(x) ? x : Base.unaliascopy(x)
+# A node goes on the tape of one of its inputs, so the gradient of an input on
+# another tape would be lost with no error.
+_leaf_tape(x) = nothing
+_leaf_tape(x::Union{TrackedArray, TrackedReal}) = ReverseDiff.tape(x)
+_leaf_tape(x::AbstractArray{<:TrackedReal}) =
+    isempty(x) ? nothing : ReverseDiff.tape(first(x))
+function _check_one_tape(leaves)
+    first_tape = nothing
+    for x in leaves
+        tape = _leaf_tape(x)
+        (tape === nothing || tape === ReverseDiff.NULL_TAPE) && continue
+        first_tape === nothing && (first_tape = tape)
+        tape === first_tape || throw(
+            ArgumentError(
+                "the arrays of a call are on different ReverseDiff tapes, " *
+                    "so a gradient would be lost; `zero(x)` of a tracked " *
+                    "array starts a tape of its own, use `zero.(x)`"
+            )
+        )
+    end
+    return nothing
+end
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
+    _check_one_tape(leaves)
     kept = _map_leaves(_joined, _map_leaves(_kept, leaves))
     return ReverseDiff.track(_tape_apply, X, kept...)
 end
