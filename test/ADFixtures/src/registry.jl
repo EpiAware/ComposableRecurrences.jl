@@ -253,7 +253,8 @@ const S, L, T = 3, 4, 12
 const W1 = [sin(t) for t in 1:T]
 const WS = [cos(a * t) for a in 1:S, t in 1:T]
 # The weights of traces with several rows per stratum. They are stacked here, as
-# Enzyme's default mode refuses a `vcat` of a constant global inside a loss.
+# on Julia 1.12 Enzyme's default mode refuses a `vcat` of a constant global
+# inside a loss.
 const WS_X2, WS_X3, WS_X4 = [WS; WS], [WS; WS; WS], [WS; WS; WS; WS]
 const G0 = exp.(-0.4 .* (1:L)) ./ sum(exp.(-0.4 .* (1:L)))
 const K0 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
