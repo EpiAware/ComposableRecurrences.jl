@@ -66,16 +66,8 @@ end
 # a call has a set-up cost of about a hundred outputs.
 const _SPARSE = 64
 
-# A call for each time of `at` over that one time, joined along the time
-# axis, when `at` is sparse; otherwise one call to the last time, kept at `at`.
-# `at` may repeat or reorder times.
-function _at_each(each, upto, x, at)
-    last = _last_time(at)
-    _count(at) * _SPARSE > last && return _gather(upto(last), at, 1)
-    times = _times(at)
-    y = _join_times(x, map(each, times))
-    return _gather(y, _positions(at, times), 1)
-end
+# Whether `at` is sparse in the run up to its last time.
+_is_sparse(at) = _count(at) * _SPARSE <= _last_time(at)
 _count(at::AbstractVector{<:Integer}) = length(at)
 _count(at::AbstractVector{<:AbstractVector}) = sum(length, at)
 _count(at) = _bad_at(at)
