@@ -102,8 +102,9 @@ end
     pool = Recurrence(; modifiers = (CR.Depletion(5000.0, CR.Hazard()),))
     run(gain, x) = sum(pool(gain; history = [1.0], add = TimeVarying(x)))
     delayed(gain, x) = sum(Convolution([0.5, 0.5])(x; gain))
+    seen(h, y) = sum(CR.pressure(Recurrence([0.5, 0.3]), y; history = h[1:2]))
     # `zero` of a tracked array starts a tape of its own.
-    for f in (run, delayed)
+    for f in (run, delayed, seen)
         @test_throws "different ReverseDiff tapes" ReverseDiff.gradient(
             x -> f(zero(x), x), x
         )
