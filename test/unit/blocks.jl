@@ -458,4 +458,3 @@ end
         1.0; history = [1.0], stop = 1
     )
 end
-
