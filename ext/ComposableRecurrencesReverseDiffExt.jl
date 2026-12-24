@@ -221,21 +221,26 @@ _leaf_tape(x) = nothing
 _leaf_tape(x::Union{TrackedArray, TrackedReal}) = ReverseDiff.tape(x)
 _leaf_tape(x::AbstractArray{<:TrackedReal}) =
     isempty(x) ? nothing : ReverseDiff.tape(first(x))
-function _check_one_tape(leaves)
-    first_tape = nothing
-    for x in leaves
-        tape = _leaf_tape(x)
-        (tape === nothing || tape === ReverseDiff.NULL_TAPE) && continue
-        first_tape === nothing && (first_tape = tape)
-        tape === first_tape || throw(
-            ArgumentError(
-                "the arrays of a call are on different ReverseDiff tapes, " *
-                    "so a gradient would be lost; `zero(x)` of a tracked " *
-                    "array starts a tape of its own, use `zero.(x)`"
-            )
+# Unrolled over the leaves, so only the tracked ones cost anything.
+@generated function _check_one_tape(leaves::Tuple)
+    tapes = [:(_leaf_tape(leaves[$i])) for i in 1:fieldcount(leaves)]
+    checks = [:(tape = _same_tape(tape, $t)) for t in tapes]
+    return :(tape = nothing; $(checks...); nothing)
+end
+_same_tape(tape, ::Nothing) = tape
+function _same_tape(tape, new)
+    new === ReverseDiff.NULL_TAPE && return tape
+    tape === nothing || tape === new || _tapes_error()
+    return new
+end
+@noinline function _tapes_error()
+    throw(
+        ArgumentError(
+            "the arrays of a call are on different ReverseDiff tapes, so a " *
+                "gradient would be lost; `zero(x)` of a tracked array " *
+                "starts a tape of its own, use `zero.(x)`"
         )
-    end
-    return nothing
+    )
 end
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
     _check_one_tape(leaves)
