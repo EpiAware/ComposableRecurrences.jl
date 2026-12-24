@@ -95,6 +95,24 @@ end
     end
 end
 
+@testitem "ReverseDiff tape: arguments on two tapes are an error" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ReverseDiff
+    CR = ComposableRecurrences
+    x = [20.0, 21.0, 22.0]
+    pool = Recurrence(; modifiers = (CR.Depletion(5000.0, CR.Hazard()),))
+    run(gain, x) = sum(pool(gain; history = [1.0], add = TimeVarying(x)))
+    delayed(gain, x) = sum(Convolution([0.5, 0.5])(x; gain))
+    seen(h, y) = sum(CR.pressure(Recurrence([0.5, 0.3]), y; history = h[1:2]))
+    # `zero` of a tracked array starts a tape of its own.
+    for f in (run, delayed, seen)
+        @test_throws "different ReverseDiff tapes" ReverseDiff.gradient(
+            x -> f(zero(x), x), x
+        )
+        @test ReverseDiff.gradient(x -> f(zero.(x), x), x) ≈
+            ReverseDiff.gradient(x -> f(zeros(3), x), x)
+    end
+end
+
 @testitem "ReverseDiff tape: constants overwritten after the call" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, ForwardDiff, ReverseDiff
     using ComposableRecurrences: Depletion, Pairwise, Transform, growth
