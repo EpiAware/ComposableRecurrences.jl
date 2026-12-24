@@ -103,7 +103,8 @@ end
 # `record` before them, `state = true` or `trace = true` before that, and
 # `with_state` before that. The trace comes back as `(y, tr)` with the
 # modifiers' traces in `tr.modifiers` and the pressure in `tr.pressure`,
-# on every release.
+# on every release. They are inlined, as a call that takes an operator with
+# constant arrays beside fitted ones needs runtime activity from Enzyme.
 const MARKER_RECORD = isdefined(ComposableRecurrences, :Resume)
 const RECORD_KEYWORD = isdefined(ComposableRecurrences, :_recorded)
 const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
@@ -111,7 +112,7 @@ const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
 const _STATE_NAMES = (:state,)
 const _TRACE_NAMES = (:trace,)
 const _PRESSURE_NAMES = (:pressure,)
-function returning_state(op, args...; kwargs...)
+@inline function returning_state(op, args...; kwargs...)
     if MARKER_RECORD
         return op(args...; kwargs..., record = ComposableRecurrences.Resume())
     end
@@ -130,7 +131,7 @@ end
 end
 # Pressure-only call; older releases return the whole trace.
 const NAMED_RECORDS = isdefined(ComposableRecurrences, :_RECORD_PARTS)
-function returning_pressure(op, args...; kwargs...)
+@inline function returning_pressure(op, args...; kwargs...)
     if MARKER_RECORD
         rec = ComposableRecurrences.Pressure()
         out = op(args...; kwargs..., record = rec)
@@ -984,7 +985,8 @@ function _primary_ragged(w, θ)
 end
 
 # A pool of susceptibles `S` and protected `V`, drawn from at weight `σ` on
-# `V`, with the doses moving `S` into `V` and any further `flows`.
+# `V`, with the doses moving `S` into `V` and any further `flows`. Inlined,
+# as Enzyme's default mode refuses a call that returns it.
 @inline function _leaky(N, doses, σ, flows...)
     CR = ComposableRecurrences
     return CR.Depletion(
