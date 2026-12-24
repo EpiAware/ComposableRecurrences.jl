@@ -15,8 +15,11 @@
             r(; history = [2.0], add = ones(3))
         @test r(R; history = 2.0, record = CR.Resume())[2].history ==
             r(R; history = [2.0], record = CR.Resume())[2].history
-        @test CR.forward(r, CR.Run(), R; history = 2.0)[1] ==
-            r(R; history = [2.0])
+        # The rule's run rounds its products in another order than a plain call
+        # of one lag does.
+        y = CR.forward(r, CR.Run(), R; history = 2.0)[1]
+        @test y == CR.forward(r, CR.Run(), R; history = [2.0])[1]
+        @test y ≈ r(R; history = [2.0]) rtol = 4 * eps()
         @test CR.pressure(r, R; history = 2.0) ==
             CR.pressure(r, R; history = [2.0])
     end
