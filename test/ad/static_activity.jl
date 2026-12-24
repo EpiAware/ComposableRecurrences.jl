@@ -464,10 +464,10 @@ end
     test_constant_growth(Enzyme.Forward)
 end
 
-# A convolution of constant and differentiated arguments, each given to Enzyme
-# as an argument. It reads the input itself or a copy of it, by the history and
-# the times asked for.
-@testmodule ConvolutionArguments begin
+# An operator of constant and differentiated arguments, each given to Enzyme as
+# an argument. A convolution reads the input itself or a copy of it, by the
+# history and the times asked for.
+@testmodule MixedArguments begin
     using ComposableRecurrences
     using Enzyme: Enzyme, Active, Const, Duplicated
     using ForwardDiff: ForwardDiff
@@ -480,6 +480,23 @@ end
     on_series(k, x, h) = convolve(k, x, h)
     on_strata(K, X, H) = convolve(PerStratum(K), X, H)
     late(k, x, h) = convolve(k, x, h; start = 3, stop = 5)
+    at_times(k, x, h) = convolve(k, x, h; at = [4, 2])
+    sparse_times(k, x, h) = convolve(k, x, h; at = [70, 130])
+    # Inlined, as Enzyme's default mode refuses a call that takes an operator
+    # with constant arrays beside fitted ones.
+    @inline recur(r, h) = sum(abs2, r(fill(1.1, 2, 6); history = h))
+    coupled(k, C, h) = recur(Recurrence(k; coupling = C), h)
+    function pooled(k, N, h)
+        pool = ComposableRecurrences.Depletion(PerStratum(N))
+        return recur(Recurrence(k; modifiers = (pool,)), h)
+    end
+    # Two routes, one with a constant coupling, and a recurrence that takes
+    # plain AD.
+    function routed(k, C, h)
+        r = Recurrence(Pairwise([0.5 0.1; 0.2 0.4] => k, C => [0.2, 0.1]))
+        return recur(r, h) +
+            recur(ComposableRecurrences.NoAdjoint(r), h)
+    end
 
     function derivative(::Enzyme.ReverseMode, f, x, annotated)
         dx = zero(x)
@@ -508,6 +525,7 @@ end
     function check(mode)
         x, X = [1.0, 2.0, 3.0, 4.0], [1.0 2.0 3.0 4.0; 2.0 1.0 0.5 1.0]
         k, K = [0.5, 0.3], [0.3 0.1; -0.2 0.4]
+        recurrences = (coupled, pooled, routed)
         cases = (
             ("series", on_series, k, x, (zeros(0), [1.0], [1.0, 2.0])),
             (
@@ -516,10 +534,15 @@ end
             ),
             ("a kernel per stratum", on_strata, K, X, (ones(2, 0), ones(2, 1))),
             ("later times", late, k, x, (zeros(0), [1.0])),
+            ("at times", at_times, k, x, ([1.0],)),
+            ("at a few late times", sparse_times, k, sin.(1:130), ([1.0],)),
+            ("coupling", coupled, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),
+            ("population", pooled, k, [60.0, 80.0], (ones(2, 2),)),
+            ("routes", routed, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),
         )
         return @testset "$name, history $(h === nothing ? h : size(h))" for (
                     name, f, k, x, hs,
-                ) in cases, h in (nothing, hs...)
+                ) in cases, h in (f in recurrences ? hs : (nothing, hs...))
 
             check(mode, f, (k, x, h), Val(1))
             check(mode, f, (k, x, h), Val(2))
@@ -528,10 +551,10 @@ end
     end
 end
 
-@testitem "A convolution beside constant arguments, Enzyme reverse in its default mode" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ConvolutionArguments] begin
-    ConvolutionArguments.check(ConvolutionArguments.Enzyme.Reverse)
+@testitem "An operator beside constant arguments, Enzyme reverse in its default mode" tags = [:ad, :enzyme, :enzyme_reverse] setup = [MixedArguments] begin
+    MixedArguments.check(MixedArguments.Enzyme.Reverse)
 end
 
-@testitem "A convolution beside constant arguments, Enzyme forward in its default mode" tags = [:ad, :enzyme, :enzyme_forward] setup = [ConvolutionArguments] begin
-    ConvolutionArguments.check(ConvolutionArguments.Enzyme.Forward)
+@testitem "An operator beside constant arguments, Enzyme forward in its default mode" tags = [:ad, :enzyme, :enzyme_forward] setup = [MixedArguments] begin
+    MixedArguments.check(MixedArguments.Enzyme.Forward)
 end

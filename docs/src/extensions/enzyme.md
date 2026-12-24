@@ -21,6 +21,7 @@ round.(gradient(loss, backend, fill(1.1, 4)); digits = 3)
 ```
 
 The operators need no runtime activity, in reverse or forward mode, whichever of their arrays are fitted and whichever are constant.
+Leave it off where your own code allows, as it slows some forward gradients.
 
 Code outside the operators can need it.
 A function of your own that returns an operator with a constant array beside a fitted one is refused unless it is inlined, so mark it `@inline`.
