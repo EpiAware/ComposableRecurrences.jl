@@ -60,8 +60,9 @@ const _Adapted = Union{
     _DayRoutes, _SolvedStep, _SolvedStratum,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
+    fields = Tuple(getfields(x))
     return constructorof(typeof(x))(
-        map(f -> ComposableRecurrences._adapt_field(to, f), Tuple(getfields(x)))...
+        map(f -> ComposableRecurrences._adapt_field(to, f), fields)...
     )
 end
 # Apart from `adapt`, so that Enzyme can skip the move of an integer array.
