@@ -165,6 +165,109 @@ end
     @test only(added(1.5; seed...)) ≈ (1.5 * 0.8 + 2) / (1 - 1.5 * 0.2)
 end
 
+@testitem "same_day: a modifier that acts on the solved value" begin
+    using ComposableRecurrences, LinearAlgebra
+    using ComposableRecurrences: NoAdjoint, Pressure, Resume, Trace, advance!
+    CR = ComposableRecurrences
+
+    struct SolvedNoise{E}
+        e::E
+    end
+    CR.isstateless(::SolvedNoise) = true
+    CR.aftersolve(::SolvedNoise) = true
+    CR.step(::SolvedNoise, θ, v, s) = (v + sqrt(v) * θ.e, nothing)
+
+    # Each step by plain passes with the pool of `N1`, then the noise once, then
+    # the pool of `N2`.
+    function by_hand(R, g, w, C, h, e, N1, N2)
+        y, P = copy(h), zero(R)
+        s1, s2 = copy(N1), copy(N2)
+        take(v, s, N) = s * -expm1(-v / N)
+        for t in axes(R, 2)
+            p = C * sum(g[l] * y[:, end + 1 - l] for l in eachindex(g))
+            x = zero(p)
+            for _ in 1:2000
+                x = take.(R[:, t] .* (p .+ C * (w .* x)), s1, N1)
+            end
+            P[:, t] = p .+ C * (w .* x)
+            s1 .-= x
+            z = take.(x .+ sqrt.(x) .* e[:, t], s2, N2)
+            s2 .-= z
+            y = hcat(y, z)
+        end
+        return y[:, (size(h, 2) + 1):end], P, s1, s2
+    end
+
+    S, T = 2, 7
+    R = [1 + 0.1 * cos(i * t) for i in 1:S, t in 1:T]
+    e = [0.1 * sin(3i + t) for i in 1:S, t in 1:T]
+    g, h, w = [0.3, 0.2], [1.0 2.0; 2.0 1.0], [0.3, 0.2]
+    # A pool with no end takes nothing from the value.
+    pool(N) = all(isfinite, N) ? (CR.Depletion(PerStratum(N)),) : ()
+    noise = SolvedNoise(TimeVarying(PerStratum(e)))
+    none = fill(Inf, S)
+    limit(N) = map(n -> isfinite(n) ? n : 1.0e12, N)
+    @testset "coupling $K, pools of $N1 before and $N2 after" for K in (
+                I, [0.7 0.3; 0.2 0.8],
+            ), N1 in (none, [20.0, 30.0]), N2 in (none, [15.0, 25.0])
+
+        r = Recurrence(
+            g; same_day = PerStratum(w), coupling = K,
+            modifiers = (pool(N1)..., noise, pool(N2)...)
+        )
+        C = K isa UniformScaling ? Matrix(1.0I, S, S) : K
+        y, P, s1, s2 = by_hand(R, g, w, C, h, e, limit(N1), limit(N2))
+        rtol = 1.0e-7
+        @test r(R; history = h) ≈ y rtol = rtol
+        @test NoAdjoint(r)(R; history = h) ≈ y rtol = rtol
+        out = r(R; history = h, record = (Pressure(), Trace(), Resume()))
+        @test out.y ≈ y rtol = rtol
+        @test out.pressure ≈ P rtol = rtol
+        pools = [
+            view(s, 1:S) for (m, s) in zip(r.modifiers, out.state.states)
+                if m isa CR.Depletion
+        ]
+        left = [s for (s, N) in ((s1, N1), (s2, N2)) if all(isfinite, N)]
+        @test length(pools) == length(left)
+        @test all(splat(isapprox), zip(pools, left))
+        joined = r(
+            R; history = h, record = Pressure(), include_history = true
+        )
+        @test joined.y ≈ hcat(h, y) rtol = rtol
+        @test joined.pressure ≈ hcat(zero(h), P) rtol = rtol
+        (; state) = r(R; history = h, stop = 3, record = Resume())
+        @test r(R; state) ≈ y[:, 4:end] rtol = rtol
+        @test advance!(r, state, R; stop = T).y ≈ y[:, 4:end] rtol = rtol
+        # One series, from the first stratum alone.
+        K isa UniformScaling || continue
+        one_pool(N) = isfinite(N) ? (CR.Depletion(N),) : ()
+        series = Recurrence(
+            g; same_day = w[1], modifiers = (
+                one_pool(N1[1])..., SolvedNoise(TimeVarying(e[1, :])),
+                one_pool(N2[1])...,
+            )
+        )
+        out = series(R[1, :]; history = h[1, :], record = Pressure())
+        @test out.y ≈ y[1, :] rtol = rtol
+        @test out.pressure ≈ P[1, :] rtol = rtol
+    end
+    # Without a weight on lag 0 the declaration changes nothing.
+    struct PlainNoise{E}
+        e::E
+    end
+    CR.isstateless(::PlainNoise) = true
+    CR.step(::PlainNoise, θ, v, s) = (v + sqrt(v) * θ.e, nothing)
+    plain = PlainNoise(noise.e)
+    @test Recurrence(g; modifiers = (noise,))(R; history = h) ==
+        Recurrence(g; modifiers = (plain,))(R; history = h)
+    @test !(
+        Recurrence(g; same_day = 0.3, modifiers = (noise,))(R; history = h) ≈
+            Recurrence(g; same_day = 0.3, modifiers = (plain,))(R; history = h)
+    )
+    r = Recurrence(g; same_day = 0.3, modifiers = (noise,))
+    @test (@inferred r(R; history = h)) isa Matrix{Float64}
+end
+
 @testitem "same_day: any number of strata and any size of pool" setup = [SameDaySolve] begin
     using ComposableRecurrences
     using ComposableRecurrences: Depletion, Truncate

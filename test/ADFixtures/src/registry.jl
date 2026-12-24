@@ -340,6 +340,47 @@ function _same_day_mixed(w, θ)
     return sum(WS .* log.(out.y)) + sum(out.trace.pool) / 100 +
         sum(abs2, out.pressure)
 end
+# Noise on the solved value of each step: of one series, and of strata that mix
+# between a pool the step solves with and one that takes the noisy value.
+struct SolvedNoise{E}
+    e::E
+end
+if isdefined(ComposableRecurrences, :aftersolve)
+    ComposableRecurrences.isstateless(::SolvedNoise) = true
+    ComposableRecurrences.aftersolve(::SolvedNoise) = true
+    function ComposableRecurrences.step(::SolvedNoise, θ, v, s)
+        return v + sqrt(v) * θ.e / 10, nothing
+    end
+end
+function _solved_noise(w, θ)
+    g, w0, logR, e = _unpack(θ, (L,), (1,), (T,), (T,))
+    r = Recurrence(
+        g; same_day = only(w0), modifiers = (SolvedNoise(TimeVarying(e)),)
+    )
+    out = w(r)(
+        exp.(logR); history = ones(L), record = ComposableRecurrences.Pressure()
+    )
+    return sum(W1 .* out.y) + sum(abs2, out.pressure)
+end
+function _solved_noise_pools(w, θ)
+    g, w0, logR, e, logN, K = _unpack(
+        θ, (L,), (S,), (S, T), (S, T), (S,), (S, S)
+    )
+    N = exp.(logN)
+    pool(N) = ComposableRecurrences.Depletion(PerStratum(N))
+    noise = SolvedNoise(TimeVarying(PerStratum(e)))
+    r = Recurrence(
+        g; same_day = PerStratum(w0), coupling = K,
+        modifiers = (; before = pool(N), noise, after = pool(2 .* N))
+    )
+    out = w(r)(
+        exp.(logR); history = ones(S, L), record = (
+            ComposableRecurrences.Pressure(), ComposableRecurrences.Trace(),
+        )
+    )
+    return sum(WS .* out.y) + sum(abs2, out.pressure) +
+        sum(out.trace.before) / 100 + sum(out.trace.after) / 100
+end
 function _same_day_pairs(w, θ)
     logμ, logR = _unpack(θ, (S, S), (S, T))
     r = Recurrence(Pairwise(Poisson.(exp.(logμ))); lags = L + 1)
@@ -2282,6 +2323,18 @@ const _SCENARIOS = [
         () -> _flat(G0, [0.05, 0.1, 0.2], LOGR, log.(POP), K0),
     ),
     (
+        "Recurrence noise on the solved value of a step", _solved_noise,
+        () -> _flat(G0, [0.1], LOGR[1, :], sin.(1:T)),
+    ),
+    (
+        "Recurrence noise on a solved value between two pools",
+        _solved_noise_pools,
+        () -> _flat(
+            G0, [0.05, 0.1, 0.2], LOGR, [sin(i + 2t) for i in 1:S, t in 1:T],
+            log.(POP), K0
+        ),
+    ),
+    (
         "Recurrence delays of each pair with their lag 0", _same_day_pairs,
         () -> _flat([0.8 + 0.05 * (i - j) for i in 1:S, j in 1:S], LOGR .- 1.2),
     ),
@@ -3597,6 +3650,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence with a weight on lag 0 and a pool" => (:same_day_parts,),
     "Recurrence with a weight on lag 0, a coupling and a pool" =>
         (:same_day_parts,),
+    "Recurrence noise on the solved value of a step" => (:aftersolve,),
+    "Recurrence noise on a solved value between two pools" => (:aftersolve,),
     "Recurrence delays of each pair with their lag 0" => (:same_day_parts,),
     "Recurrence delays of each route with their lag 0" => (:same_day_parts,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),

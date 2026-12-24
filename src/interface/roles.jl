@@ -796,6 +796,49 @@ CR.isstateless(CR.Transform(clamp, 0.0, 1.0)), CR.isstateless(CR.Depletion(9.0))
 isstateless(m) = false
 
 @doc raw"""
+Return whether modifier `m` acts on the solved value of a step with
+`same_day`.
+
+Such a step solves for its own output ``x``, with the modifiers before `m`,
+``M``, inside the solve.
+`m` and every modifier after it, ``M'``, then act once on the value it finds,
+
+```math
+x_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot x_t) + a_t\big), \qquad
+y_t = M'(x_t),
+```
+
+and later steps read ``y_t``.
+The default is `false`, where a modifier acts inside the solve.
+Noise around a day's expected cases declares it for its type, so that the
+noise is not spread wider by the cases it leads to on the same day.
+Without `same_day` it changes nothing.
+
+# Arguments
+- `m`: the modifier.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Noise{E}
+    e::E
+end
+CR.isstateless(::Noise) = true
+CR.step(::Noise, θ, v, s) = (v + θ.e, nothing)
+CR.aftersolve(::Noise) = true
+r = Recurrence([0.5]; same_day = 0.5, modifiers = (Noise(0.1),))
+r(1.0; history = [1.0], stop = 1)     # 0.5 / (1 - 0.5) + 0.1
+
+# output
+
+1-element Vector{Float64}:
+ 1.1
+```
+"""
+aftersolve(m) = false
+
+@doc raw"""
 Return the number of past outputs `x` reads from a recurrence's buffer,
 before the current step.
 
