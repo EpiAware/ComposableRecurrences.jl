@@ -388,6 +388,45 @@ end
     test_untyped_cases(Enzyme.Forward)
 end
 
+@testitem "Enzyme forward refuses an array that is its own tangent" tags = [:ad, :enzyme, :enzyme_forward] setup = [UntypedGlobals] begin
+    # The type of an operator in such a global is found as the loss runs too,
+    # so its call packs its keywords.
+    module Operators
+    using ComposableRecurrences
+    r = Recurrence([0.5, 0.3])
+    strata = Recurrence([0.5]; coupling = [0.8 0.2; 0.3 0.7])
+    c = Convolution([0.5, 0.3])
+    n = ComposableRecurrences.NoAdjoint(r)
+    seed, batches = PerStratum([2.0, 3.0]), ones(2, 2, 2)
+    end
+    θ = fill(1.1, 8)
+    cases = [
+        ("a recurrence", θ -> Operators.r(θ; history = Data.h)),
+        ("imports", θ -> Operators.r(θ; history = h(), add = Data.x)),
+        ("plain AD", θ -> Operators.n(θ; history = Data.h)),
+        ("a convolution", θ -> Operators.c(θ; history = Data.h)),
+        (
+            "a history of one value per stratum",
+            θ -> Operators.strata([θ θ]'; history = Operators.seed),
+        ),
+        (
+            "a batch axis",
+            θ -> Operators.r(
+                reshape(θ, 2, 2, 2); history = Operators.batches
+            ),
+        ),
+    ]
+    @testset "$name" for (name, f) in cases
+        loss = θ -> sum(abs2, f(θ))
+        @test_throws "is its own tangent" Enzyme.gradient(
+            Enzyme.Forward, Const(loss), θ
+        )
+        mode = Enzyme.set_runtime_activity(Enzyme.Forward)
+        G = only(Enzyme.gradient(mode, Const(loss), θ))
+        @test collect(G) ≈ ForwardDiff.gradient(loss, θ)
+    end
+end
+
 @testitem "Enzyme mirror modes" tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, Enzyme
     ext = Base.get_extension(

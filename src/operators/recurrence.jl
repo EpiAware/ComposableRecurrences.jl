@@ -969,8 +969,11 @@ end
 @inline _seed_history(h, like) = _given(h)
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
-# `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
-@inline _seed_history(h::PerStratum, like) = _strata_history(_given(h.x))
+# `PerStratum(x)` seeds strata: a vector is one lag of each stratum. The copy
+# is made of the `_shadowed` array, so that a backend sees the caller's own.
+@inline function _seed_history(h::PerStratum, like)
+    return _strata_history(_given(_shadowed_leaf(h.x)))
+end
 # A copy, as a view of a caller's constant vector would hold constant memory
 # where a differentiated history is expected.
 @inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
