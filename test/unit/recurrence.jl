@@ -1602,3 +1602,104 @@ end
     )
     @test by_kernel ≈ Recurrence([1.0])(φ; history = [0.0], add = x)
 end
+
+@testitem "Recurrence: lags summed over all strata match the definition" setup = [Reference] begin
+    using ComposableRecurrences, LinearAlgebra
+    CR = ComposableRecurrences
+    S0 = CR._LANE_STRATA
+    # Every remainder of the sums' four lags at a time, about the fewest
+    # strata, with histories shorter and longer than the kernel.
+    for Tp in (Float64, Float32), L in 4:9, S in (S0 - 1, S0, S0 + 1),
+            n in (L - 2, L, L + 3), ck in 1:3
+        T = 6
+        g = Tp[0.1 + abs(sin(i)) / L for i in 1:L]
+        h = Tp[cos(k + 3i) for k in 1:S, i in 1:n]
+        R = Tp[1 + 0.3 * sin(k * t) for k in 1:S, t in 1:T]
+        A = Tp[0.1 * cos(k + t) for k in 1:S, t in 1:T]
+        d = ck == 1 ? ones(Tp, S) : ck == 2 ? fill(Tp(0.9), S) :
+            Tp[0.8 + 0.1 * sin(k) for k in 1:S]
+        C = (I, Tp(0.9) * I, Diagonal(d))[ck]
+        r = Recurrence(g; coupling = C)
+        @test CR._strata_major(Tp, CR.Serial(), r, R, A, h, nothing, L, S) ==
+            (S >= S0)
+        # Values before the history are zero.
+        full = zeros(Tp, S, L)
+        m = min(n, L)
+        full[:, (L - m + 1):L] .= h[:, (n - m + 1):n]
+        want = naive_recurrence(
+            (t, a, b, i) -> a == b ? d[a] * g[i] : zero(Tp), full, T;
+            gain = (a, t) -> R[a, t], add = (a, t) -> A[a, t]
+        )
+        got = r(R; history = h, add = A)
+        @test eltype(got) === Tp
+        @test got ≈ want rtol = 50 * eps(Tp)
+    end
+end
+
+@testitem "Recurrence: the rule for lags summed over all strata matches ForwardDiff" setup = [AdjointCheck, AdjointModifiers] begin
+    rng = Xoshiro(4)
+    S0 = CR._LANE_STRATA
+    for L in 4:8, S in (S0, S0 + 1), n in (L - 2, L + 1), ck in 1:2, mk in 1:4
+        T = 5
+        C = (0.9 * I, Diagonal(0.8 .+ 0.2 .* rand(rng, S)))[ck]
+        N = PerStratum(50.0 .+ 10.0 .* rand(rng, S))
+        # None, a written pullback, one that reads a scalar pool, and a
+        # local derivative.
+        ms = (
+            (), (CR.Depletion(N),), (Hazard(40.0),), (PoolDepletion(N),),
+        )[mk]
+        r = Recurrence(rand(rng, L) ./ L; coupling = C, modifiers = ms)
+        R, h = 0.8 .+ 0.4 .* rand(rng, S, T), 1.0 .+ rand(rng, S, n)
+        @test CR._strata_major(
+            Float64, CR.Serial(), r, R, nothing, h, nothing, L, S
+        )
+        args = recargs(R, nothing, h)
+        @test pullback_matches(r, args...)
+        # The pressure's own cotangent joins each step's. The last two
+        # modifiers have no trace.
+        mk <= 2 && @test pullback_matches(CR._WithTrace(r), args...)
+        @test constant_kernel_matches(r, args...)
+    end
+end
+
+@testitem "Recurrence: a run in two parts matches one with lags summed over all strata" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # The two runs may add the lags in a different order, so they agree to
+    # rounding and not exactly.
+    L, S, T = 7, CR._LANE_STRATA, 12
+    r = Recurrence([0.3 / i for i in 1:L])
+    R = [1 + 0.3 * sin(k * t) for k in 1:S, t in 1:T]
+    h = [2 + sin(k + 3i) for k in 1:S, i in 1:L]
+    y = r(R; history = h)
+    y1 = r(R; history = h, stop = 5)
+    y2 = r(R; history = hcat(h, y1), start = 6, stop = T)
+    @test hcat(y1, y2) ≈ y rtol = 1.0e-13
+end
+
+@testitem "Recurrence: one group of linked pools takes the lags summed over all strata" setup = [AdjointCheck] begin
+    rng = Xoshiro(3)
+    T = 9
+    # One group that spans every stratum runs as a series. With more groups
+    # the vector step runs, which does not sum the lags this way.
+    for S in (CR._LANE_STRATA, CR._LANE_STRATA + 1), L in (4, 7), groups in 1:2
+        flows = CR.Depletion(
+            (CR.Flow(i => mod1(i + 1, S), 0.05 + 0.02i) for i in 1:S)...;
+            pools = ntuple(i -> Symbol(:P, i), S)
+        )
+        n = S * groups
+        r = Recurrence(
+            rand(rng, L) ./ L; coupling = 0.9I, modifiers = (flows,)
+        )
+        R, h = 0.8 .+ 0.4 .* rand(rng, n, T), 1 .+ rand(rng, n, L)
+        @test CR._strata_major(
+            Float64, CR.Serial(), r, R, nothing, h, nothing, L, n
+        ) == (groups == 1)
+        # Dual numbers take the other loop, so their values check this one's.
+        args = recargs(R, nothing, h)
+        dual = r(ForwardDiff.Dual.(R, 1.0); history = h)
+        @test r(R; history = h) ≈ ForwardDiff.value.(dual) rtol = 1.0e-13
+        @test pullback_matches(r, args...)
+        @test pullback_matches(CR._WithTrace(r), args...)
+    end
+end

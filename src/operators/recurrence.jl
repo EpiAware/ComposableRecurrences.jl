@@ -1924,6 +1924,87 @@ _pressures(C, pr) = copy(pr.X)
 _output_layout(q, h::AbstractVector) = vec(q)
 _output_layout(q, h) = q
 
+# == Lag sums over all strata ==
+
+# A fixed kernel whose sums at a step are taken for every stratum at once,
+# lag by lag, on a buffer held strata × time: each lag is a column, so the
+# strata fill the vector lanes. The lags are added in another order than one
+# stratum's window adds them, so the last digits differ. `p` holds the sums
+# of the step in hand and, in the reverse pass, their cotangents.
+struct _Lanes{G <: AbstractVector, V <: AbstractVector}
+    g::G
+    p::V
+end
+_lanes(kernel, H, S) = _Lanes(kernel, Vector{eltype(H)}(undef, S))
+# The fewest strata whose lag sums run over the strata. With 4 to 30 lags on
+# an Apple M-series CPU the value and the gradient are faster from 8, and the
+# gradient is slower at 6.
+const _LANE_STRATA = 8
+_takes_lanes(L, S) = L > _STRATA_MAJOR_LAGS && S >= _LANE_STRATA
+@inline _kdot(g::_Lanes, H, t, τ, L, a) = @inbounds g.p[a]
+# Fill the sums before a step, and send their cotangents back after one.
+@inline _fill_sums!(g, H, r, L) = nothing
+@inline _sums_back!(kb, g, H, H̄, r, L) = nothing
+function _fill_sums!(l::_Lanes, H::Transpose, r, L)
+    P, g, p = parent(H), l.g, l.p
+    S = length(p)
+    fill!(p, zero(eltype(p)))
+    i = 1
+    @inbounds while i + 3 <= L
+        a, b, c, d = g[i], g[i + 1], g[i + 2], g[i + 3]
+        o = r + i - 1
+        @simd ivdep for k in 1:S
+            p[k] += a * P[k, o] + b * P[k, o + 1] + c * P[k, o + 2] +
+                d * P[k, o + 3]
+        end
+        i += 4
+    end
+    @inbounds for j in i:L
+        a = g[j]
+        @simd ivdep for k in 1:S
+            p[k] = muladd(a, P[k, r + j - 1], p[k])
+        end
+    end
+    return nothing
+end
+function _sums_back!(kb, l::_Lanes, H::Transpose, H̄::Transpose, r, L)
+    P, P̄, g, p = parent(H), parent(H̄), l.g, l.p
+    S = length(p)
+    i = 1
+    @inbounds while i + 3 <= L
+        a, b, c, d = g[i], g[i + 1], g[i + 2], g[i + 3]
+        o = r + i - 1
+        ā = b̄ = c̄ = d̄ = zero(eltype(P̄))
+        @simd ivdep for k in 1:S
+            x = p[k]
+            if kb !== nothing
+                ā += x * P[k, o]
+                b̄ += x * P[k, o + 1]
+                c̄ += x * P[k, o + 2]
+                d̄ += x * P[k, o + 3]
+            end
+            P̄[k, o] += a * x
+            P̄[k, o + 1] += b * x
+            P̄[k, o + 2] += c * x
+            P̄[k, o + 3] += d * x
+        end
+        _add_at!(kb, ā, i)
+        _add_at!(kb, b̄, i + 1)
+        _add_at!(kb, c̄, i + 2)
+        _add_at!(kb, d̄, i + 3)
+        i += 4
+    end
+    @inbounds for j in i:L
+        a, ā = g[j], zero(eltype(P̄))
+        @simd ivdep for k in 1:S
+            kb === nothing || (ā += p[k] * P[k, r + j - 1])
+            P̄[k, r + j - 1] += a * p[k]
+        end
+        _add_at!(kb, ā, j)
+    end
+    return nothing
+end
+
 # == Step loops ==
 
 # Time outermost, so the strata overlap their waits on their own last
@@ -2093,6 +2174,7 @@ end
         D
     )
     τ = τ0 + t - 1
+    _fill_sums!(kernel, H, t + D - L, L)
     for k in ks
         _step_body!(
             _unit(ms, size(H, 2), k), H, pr, gain, add, coupling, kernel, p, q,
@@ -2214,8 +2296,9 @@ function _run(
     return (y,)
 end
 
-# The most lags the strata-major run takes. Past them the time-major buffer,
-# which reads each stratum's window contiguously, is the faster layout.
+# The most lags the strata-major run takes with fewer than `_LANE_STRATA`
+# strata. Past them the time-major buffer, which reads each stratum's window
+# contiguously, is the faster layout.
 const _STRATA_MAJOR_LAGS = 3
 
 # The recurrences the strata-major run takes: a fixed kernel and a pointwise
@@ -2229,8 +2312,9 @@ function _strata_major(::Type{Tp}, ex, r, gain, add, h, s0, L, S) where {Tp}
     # One stratum runs as a chained run, which rounds differently.
     return Tp <: _IEEEFloat && ex isa Serial && r isa _StrataMajorOp &&
         _on_host(gain) && _on_host(add) && h isa AbstractMatrix &&
-        _on_host(h) && s0 === nothing && S >= 2 &&
-        1 <= L <= _STRATA_MAJOR_LAGS && _strata_major_steps(Tp, r, S)
+        _on_host(h) && s0 === nothing && S >= 2 && L >= 1 &&
+        (L <= _STRATA_MAJOR_LAGS || _takes_lanes(L, S)) &&
+        _strata_major_steps(Tp, r, S)
 end
 _strata_major_steps(::Type, r::Recurrence{<:Any, <:Any, Tuple{}}, S) = true
 function _strata_major_steps(::Type{Tp}, r, S) where {Tp}
@@ -2281,6 +2365,9 @@ function _load_strata_major!(Hs::Matrix{Tp}, h, D) where {Tp}
     return Hs
 end
 function _strata_major_steps!(Hs, r, ::Tuple{}, gain, add, h, τ0, L, D, S, T)
+    _takes_lanes(L, S) && return _strata_major_lanes!(
+        Hs, r, (), gain, add, h, τ0, L, D, S, T
+    )
     g = _oldest_first(r.kernel)
     C = r.coupling
     Ht = transpose(Hs)
@@ -2295,9 +2382,26 @@ function _strata_major_steps!(Hs, r, ::Tuple{}, gain, add, h, τ0, L, D, S, T)
 end
 # With modifiers, the series step on the buffer read as time × strata.
 function _strata_major_steps!(Hs, r, ms::Tuple, gain, add, h, τ0, L, D, S, T)
+    _takes_lanes(L, S) && return _strata_major_lanes!(
+        Hs, r, ms, gain, add, h, τ0, L, D, S, T
+    )
+    kernel = _run_kernel(eltype(Hs), r.kernel, h, S)
+    return _strata_major_series!(
+        Hs, r, kernel, ms, gain, add, h, τ0, L, D, S, T
+    )
+end
+function _strata_major_lanes!(Hs, r, ms, gain, add, h, τ0, L, D, S, T)
+    Tp = eltype(Hs)
+    kernel = _lanes(_run_kernel(Tp, r.kernel, h, S), Hs, S)
+    return _strata_major_series!(
+        Hs, r, kernel, ms, gain, add, h, τ0, L, D, S, T
+    )
+end
+function _strata_major_series!(
+        Hs, r, kernel, ms, gain, add, h, τ0, L, D, S, T
+    )
     Tp = eltype(Hs)
     H = transpose(Hs)
-    kernel = _run_kernel(Tp, r.kernel, h, S)
     states = map(m -> _init_state(Tp, m, h, S, τ0, r.coupling), ms)
     _series_body!(
         1:_nunits(ms, S), Serial(), H, nothing, gain, add, r.coupling, kernel,
@@ -2405,12 +2509,22 @@ function _run_on(
     if _independent(coupling, kernel, modifiers, rec, H)
         # A stratum on its own reads only its kernel convolution, so the run
         # needs no pressure vectors.
-        _blocks!(
-            _series_body!, ex, H, _nunits(modifiers, S),
-            _work(_RunLoop(), H, T * work),
-            ex, H, pr, gain, add, coupling, kernel, nothing, nothing, modifiers,
-            states, rec, τ0, L, o, T
-        )
+        U, w = _nunits(modifiers, S), _work(_RunLoop(), H, T * work)
+        # Two plain calls, as passing the loop through a helper that picks the
+        # kernel slowed the run with few strata by 5 to 9%.
+        if _runs_lanes(ex, H, kernel, L, S)
+            _blocks!(
+                _series_body!, ex, H, U, w,
+                ex, H, pr, gain, add, coupling, _lanes(kernel, H, S), nothing,
+                nothing, modifiers, states, rec, τ0, L, o, T
+            )
+        else
+            _blocks!(
+                _series_body!, ex, H, U, w,
+                ex, H, pr, gain, add, coupling, kernel, nothing, nothing,
+                modifiers, states, rec, τ0, L, o, T
+            )
+        end
     else
         # The pressure vectors and the step's values for the modifiers.
         p = _zeros(h, Tp, S)
@@ -2447,6 +2561,13 @@ function _run_on(
             states,
         ) : _sink_trace(rec, pr, h)
     return Y, H, states, cache, (o + T - D + 1):(o + T)
+end
+# Whether a serial run on buffer `H` sums its lags over all strata at once.
+_runs_lanes(ex, H, kernel, L, S) = false
+function _runs_lanes(
+        ::Serial, H::Transpose{Tp, Matrix{Tp}}, ::Vector{Tp}, L, S
+    ) where {Tp <: _IEEEFloat}
+    return _takes_lanes(L, S)
 end
 # The array a buffer is held in, and whether it is read strata × time.
 _buffer_array(H) = H
