@@ -331,7 +331,7 @@ end
 Return the masses of continuous delay `d`, which an extension that makes the
 censoring choice provides; until it loads, throw an error.
 """
-_continuous_masses(d, lags; kwargs...) = _no_censoring(d)
+_continuous_masses(d, lags, width) = _no_censoring(d)
 @doc raw"""
 Throw the error that continuous delay `d` has no masses on whole lags until a
 censoring choice discretises it.

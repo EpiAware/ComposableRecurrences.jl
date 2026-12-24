@@ -6,13 +6,16 @@
 # == The call ==
 
 # A tuple of series, one per stratum, returns a tuple of outputs.
-function _invoke(
-        c::Convolution, route, x::Tuple{AbstractVector, Vararg{AbstractVector}};
-        gain = true, add = nothing, history = nothing, start = 1, stop = nothing
+function _convolved(
+        c, route, x::Tuple{AbstractVector, Vararg{AbstractVector}}, gain, add,
+        history, start, stop
     )
     X = _row_route(route, _StackRows())(x)
     Y = adjoint_call(route, X, gain, add, history, start, stop)
     return _row_route(route, _SplitRows{length(x)}())(Y)
+end
+function _invoke_at(c, route, x::Tuple, gain, add, history, at)
+    throw(ArgumentError("a Convolution of a tuple of series takes no at"))
 end
 # Under `NoAdjoint` the backend differentiates the copies too.
 @doc raw"""

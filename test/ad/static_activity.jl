@@ -280,6 +280,153 @@ end
     test_constant_cases(Enzyme.Forward, constant_cases)
 end
 
+@testsnippet UntypedGlobals begin
+    using CensoredDistributions, ComposableRecurrences
+    using Distributions: Gamma
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+    import ComposableRecurrences as CR
+
+    # Data in globals that are not constant, as at the REPL. The types of the
+    # arguments are found as the loss runs, and a call that packs its
+    # keywords there gets each as its own tangent, a wrong gradient.
+    module Data
+    x, h, tail = fill(1.1, 8), [2.0, 3.0], [0.4, 0.2]
+    a, w, width = 0.3, 0.1, 1.0
+    end
+    x() = fill(1.1, 8)
+    h() = [2.0, 3.0]
+    kernel(θ) = [exp(θ[1]), exp(θ[2])]
+    untyped_cases = [
+        (
+            "a history",
+            θ -> Recurrence(kernel(θ))(Data.x; history = Data.h),
+        ),
+        (
+            "a history of one number",
+            θ -> Recurrence(kernel(θ))(x(); history = Data.a),
+        ),
+        (
+            "imports",
+            θ -> Recurrence(kernel(θ))(x(); history = h(), add = Data.a),
+        ),
+        (
+            "chosen times",
+            θ -> Recurrence(kernel(θ))(x(); history = Data.h, at = [2, 7]),
+        ),
+        (
+            "a weight on lag 0",
+            θ -> Recurrence(kernel(θ); same_day = Data.w)(
+                x(); history = h()
+            ),
+        ),
+        (
+            "plain AD",
+            θ -> CR.NoAdjoint(Recurrence(kernel(θ)))(x(); history = Data.h),
+        ),
+        (
+            "a reversed recurrence",
+            θ -> reverse(Recurrence(kernel(θ)))(x(); tail = Data.h),
+        ),
+        (
+            "a resumed recurrence",
+            function (θ)
+                r = Recurrence(kernel(θ))
+                _, state = r(x(); history = h(), record = CR.Resume())
+                return first(CR.advance!(r, state, 1.1; add = Data.a))
+            end,
+        ),
+        (
+            "a pressure",
+            θ -> CR.pressure(Recurrence(kernel(θ)), x(); history = Data.h),
+        ),
+        ("a growth rate", θ -> CR.growth(Recurrence(kernel(θ)), Data.a).rate),
+        (
+            "a convolution's arrays",
+            θ -> Convolution(kernel(θ))(
+                Data.x; gain = Data.x, add = Data.x, history = Data.h
+            ),
+        ),
+        (
+            "a convolution's numbers",
+            θ -> Convolution(kernel(θ))(x(); gain = Data.a, add = Data.a),
+        ),
+        (
+            "a convolution's transpose",
+            θ -> Convolution(kernel(θ))'(Data.x; tail = Data.tail),
+        ),
+        (
+            "contributions",
+            θ -> CR.contributions(
+                Convolution(kernel(θ)), Data.x; gain = Data.a
+            ),
+        ),
+        (
+            "the width of a delay's lags",
+            θ -> CR.delay_masses(
+                Gamma(exp(θ[1]), exp(θ[2])), 6; width = Data.width
+            ),
+        ),
+    ]
+    function test_untyped_cases(mode)
+        θ = log.([0.5, 0.3])
+        @testset "$name, $m" for (name, f) in untyped_cases,
+                m in (mode, Enzyme.set_runtime_activity(mode))
+
+            loss = θ -> sum(abs2, f(θ))
+            G = only(Enzyme.gradient(m, Const(loss), θ))
+            @test collect(G) ≈ ForwardDiff.gradient(loss, θ)
+        end
+    end
+end
+
+@testitem "Enzyme reverse takes untyped globals" tags = [:ad, :enzyme, :enzyme_reverse] setup = [UntypedGlobals] begin
+    test_untyped_cases(Enzyme.Reverse)
+end
+
+@testitem "Enzyme forward takes untyped globals" tags = [:ad, :enzyme, :enzyme_forward] setup = [UntypedGlobals] begin
+    test_untyped_cases(Enzyme.Forward)
+end
+
+@testitem "Enzyme forward refuses an array that is its own tangent" tags = [:ad, :enzyme, :enzyme_forward] setup = [UntypedGlobals] begin
+    # The type of an operator in such a global is found as the loss runs too,
+    # so its call packs its keywords.
+    module Operators
+    using ComposableRecurrences
+    r = Recurrence([0.5, 0.3])
+    strata = Recurrence([0.5]; coupling = [0.8 0.2; 0.3 0.7])
+    c = Convolution([0.5, 0.3])
+    n = ComposableRecurrences.NoAdjoint(r)
+    seed, batches = PerStratum([2.0, 3.0]), ones(2, 2, 2)
+    end
+    θ = fill(1.1, 8)
+    cases = [
+        ("a recurrence", θ -> Operators.r(θ; history = Data.h)),
+        ("imports", θ -> Operators.r(θ; history = h(), add = Data.x)),
+        ("plain AD", θ -> Operators.n(θ; history = Data.h)),
+        ("a convolution", θ -> Operators.c(θ; history = Data.h)),
+        (
+            "a history of one value per stratum",
+            θ -> Operators.strata([θ θ]'; history = Operators.seed),
+        ),
+        (
+            "a batch axis",
+            θ -> Operators.r(
+                reshape(θ, 2, 2, 2); history = Operators.batches
+            ),
+        ),
+    ]
+    @testset "$name" for (name, f) in cases
+        loss = θ -> sum(abs2, f(θ))
+        @test_throws "is its own tangent" Enzyme.gradient(
+            Enzyme.Forward, Const(loss), θ
+        )
+        mode = Enzyme.set_runtime_activity(Enzyme.Forward)
+        G = only(Enzyme.gradient(mode, Const(loss), θ))
+        @test collect(G) ≈ ForwardDiff.gradient(loss, θ)
+    end
+end
+
 @testitem "Enzyme mirror modes" tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ComposableRecurrences, Enzyme
     ext = Base.get_extension(

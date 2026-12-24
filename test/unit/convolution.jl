@@ -973,6 +973,7 @@ end
     # Series of mixed eltypes promote; lengths must agree.
     @test c((a1, Float32.(a2)))[2] ≈ Y[2, :] rtol = 1.0e-6
     @test_throws DimensionMismatch c((a1, a2[1:7]))
+    @test_throws "takes no at" c((a1, a2); at = [2, 7])
     # Each rule's pullback against the Jacobian of the matrix call.
     W = [cos(k * t) for k in 1:2, t in 1:8]
     function loss_rows(v)

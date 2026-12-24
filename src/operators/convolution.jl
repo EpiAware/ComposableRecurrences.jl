@@ -367,12 +367,16 @@ end
 
 # The call builds the positional arguments
 # `(x, gain, add, history, start, stop)` and routes them through the native
-# rules; `route` is `c` or `NoAdjoint(c)`.
+# rules; `route` is `c` or `NoAdjoint(c)`. The keywords are read in one method
+# whatever `x` is, so that they are not packed for a run-time dispatch.
 @inline function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing, at = nothing
     )
     at === nothing || return _invoke_at(c, route, x, gain, add, history, at)
+    return _convolved(c, route, x, gain, add, history, start, stop)
+end
+@inline function _convolved(c, route, x, gain, add, history, start, stop)
     # A number becomes an array here, before the rules, as they add a
     # history's cotangent into an array in place.
     h = _seed_history(history, x)
@@ -1537,9 +1541,14 @@ vec(sum(by_output; dims = 1)) ≈ c(x), by_output[:, 4], by_input[:, 4]
 (true, [4.0, 1.2, 0.4], [4.0, 0.0, 0.0])
 ```
 """
-contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
-function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
-    return _contributions(n.op, n, x; kwargs...)
+@inline function contributions(
+        c::Union{Convolution, NoAdjoint{<:Convolution}}, x; gain = true,
+        history = nothing, start = 1, stop = nothing,
+        indexing::Union{Primary, Secondary} = Secondary()
+    )
+    return _contributions(
+        _route_op(c), c, x; gain, history, start, stop, indexing
+    )
 end
 
 @doc raw"""
@@ -1639,7 +1648,7 @@ function _table_inputs(K::AbstractArray{<:Any, 3})
     return fill!(similar(K, Bool, size(K, 1), size(K, 3)), true)
 end
 
-function _contributions(
+@inline function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
         stop = nothing, indexing::Union{Primary, Secondary} = Secondary()
     )

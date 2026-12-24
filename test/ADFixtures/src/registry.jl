@@ -252,6 +252,10 @@ _flat(xs...) = reduce(vcat, map(vec, xs))
 const S, L, T = 3, 4, 12
 const W1 = [sin(t) for t in 1:T]
 const WS = [cos(a * t) for a in 1:S, t in 1:T]
+# The weights of traces with several rows per stratum. They are stacked here, as
+# on Julia 1.12 Enzyme's default mode refuses a `vcat` of a constant global
+# inside a loss.
+const WS_X2, WS_X3, WS_X4 = [WS; WS], [WS; WS; WS], [WS; WS; WS; WS]
 const G0 = exp.(-0.4 .* (1:L)) ./ sum(exp.(-0.4 .* (1:L)))
 const K0 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
 const KS = sparse([0.8 0.2 0.0; 0.0 0.7 0.3; 0.1 0.0 0.9])
@@ -1140,7 +1144,7 @@ function _ward(w, θ)
     ward = _ward(confirm, ruleout, only(discharge), transfer)
     r = Recurrence([1.0]; modifiers = (ward,))
     y = w(r)(; history = zeros(2S, 1), add = adm, stop = T)
-    return sum([WS; WS] .* y)
+    return sum(WS_X2 .* y)
 end
 
 # The same ward from its parameters as given, so they are zero, where every
@@ -1730,7 +1734,7 @@ function _trace_pointwise(w, θ)
     r = Recurrence(G0; coupling = K0, modifiers = mods)
     y, tr = returning_trace(w(r), exp.(logR); history = exp.(logh))
     T1, T2 = tr.modifiers
-    return sum(WS .* log.(y)) + sum([WS; WS] .* T1) + sum([WS; WS; WS] .* T2)
+    return sum(WS .* log.(y)) + sum(WS_X2 .* T1) + sum(WS_X3 .* T2)
 end
 
 # User modifiers' traces on every kind of step. The groups pair the
@@ -1738,6 +1742,7 @@ end
 const CR = ComposableRecurrences
 const S4 = 4
 const WS4 = [cos(0.7 * a * t) for a in 1:S4, t in 1:T]
+const WS4_X3 = [WS4; WS4; WS4]
 const LOGR4 = [0.1 * sin(a + t) for a in 1:S4, t in 1:T]
 const POP4 = [60.0, 90.0, 70.0, 80.0]
 const USER_TRACES = MODIFIER_TRACES &&
@@ -1968,7 +1973,7 @@ function _hazard_copy(w, θ)
     m = HazardCopy(PerStratum(N), PerStratum(pool))
     r = Recurrence(G0; modifiers = (m,))
     y, tr = returning_trace(w(r), exp.(logR); history = seed)
-    return sum(WS4 .* log.(y)) + sum([WS4; WS4; WS4] .* only(tr.modifiers))
+    return sum(WS4 .* log.(y)) + sum(WS4_X3 .* only(tr.modifiers))
 end
 
 # The state traces of a pointwise and a grouped user modifier, before a
@@ -1982,7 +1987,7 @@ function _trace_user_default(w, θ)
     y, tr = returning_trace(w(r), exp.(logR); history = exp.(logh))
     T1, T2, T3 = tr.modifiers
     return sum(WS4 .* log.(y)) + sum(WS4 .* log.(T1)) + sum(WS4 .* T2) +
-        sum([WS4; WS4; WS4] .* T3)
+        sum(WS4_X3 .* T3)
 end
 
 # Traces a grouped and a whole-step user modifier write themselves.
@@ -2002,7 +2007,7 @@ function _trace_ward(w, θ)
     ward = _ward(confirm, ruleout, only(discharge), transfer)
     r = Recurrence([1.0]; modifiers = (ward,))
     y, tr = returning_trace(w(r); history = zeros(2S, 1), add = adm, stop = T)
-    return sum([WS; WS] .* y) + sum([WS; WS; WS; WS] .* only(tr.modifiers))
+    return sum(WS_X2 .* y) + sum(WS_X4 .* only(tr.modifiers))
 end
 
 # The ward, built behind a call as the capacity pools are.
@@ -2036,7 +2041,7 @@ function _trace_budget(w, θ)
     )
     r = Recurrence(PerStratum(GCAP); modifiers = (doses,))
     y, tr = returning_trace(w(r), exp.(logR); history = exp.(logh))
-    return sum(WS .* y) + sum([WS; WS; WS] .* only(tr.modifiers))
+    return sum(WS .* y) + sum(WS_X3 .* only(tr.modifiers))
 end
 
 # The effective reproduction number of a depleted run: its outputs over
@@ -2100,7 +2105,7 @@ function _named_record(w, θ)
     rec = (CR.Pressure(), CR.Trace())
     run = w(r)(exp.(logR); history = exp.(logh), record = rec)
     return sum(WS .* log.(run.pressure)) + sum(WS .* log.(run.y)) +
-        sum([WS; WS; WS] .* run.trace.pool) + sum(WS .* run.trace.spread)
+        sum(WS_X3 .* run.trace.pool) + sum(WS .* run.trace.spread)
 end
 
 # The relative tolerance of the rule testers in `test_adjoint`. They compare

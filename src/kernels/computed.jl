@@ -339,15 +339,18 @@ end
 # The terms of a convolution with a computed kernel: its weights that land
 # by `stop`, from the walk that fills them, then the terms of the kernel of
 # those weights. The walk reads no coefficient after `stop`.
-function _contributions(
-        c::_ComputedConvolution, route, x; stop = nothing, kwargs...
+@inline function _contributions(
+        c::_ComputedConvolution, route, x; gain = true, history = nothing,
+        start = 1, stop = nothing,
+        indexing::Union{Primary, Secondary} = Secondary()
     )
     last = stop === nothing ? _extent(x) : stop
     weights = _reroute(route, _KernelWeights(c.kernel, last))
     K = adjoint_call(weights, min(last, _extent(x)))
     dense = Convolution(_dense_kernel(_cover_times(K, last)))
     return _contributions(
-        dense, _reroute(route, dense), x; stop = last, kwargs...
+        dense, _reroute(route, dense), x; gain, history, start, stop = last,
+        indexing
     )
 end
 
