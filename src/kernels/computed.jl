@@ -357,8 +357,9 @@ function _cover_times(K::AbstractArray{<:Any, N}, last) where {N}
     more = max(last - size(K, N), 0)
     more == 0 && return K
     dims = ntuple(d -> d == N ? more : size(K, d), Val(N))
-    return cat(K, _zeros(K, eltype(K), dims...); dims = Val(N))
+    return _append_times(K, _zeros(K, eltype(K), dims...))
 end
+_append_times(K, z) = cat(K, z; dims = Val(ndims(K)))
 
 # == Recurrence ==
 

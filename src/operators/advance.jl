@@ -39,7 +39,7 @@ rest.y ≈ r(R; history = ones(2))[4:6]
 true
 ```
 """
-function advance!(
+@inline function advance!(
         r::Recurrence, state::State, gain = true; add = nothing,
         stop = state.t, record = nothing
     )
