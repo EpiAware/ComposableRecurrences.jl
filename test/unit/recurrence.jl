@@ -1676,3 +1676,30 @@ end
     y2 = r(R; history = hcat(h, y1), start = 6, stop = T)
     @test hcat(y1, y2) ≈ y rtol = 1.0e-13
 end
+
+@testitem "Recurrence: one group of linked pools takes the lags summed over all strata" setup = [AdjointCheck] begin
+    rng = Xoshiro(3)
+    T = 9
+    # One group that spans every stratum runs as a series. With more groups
+    # the vector step runs, which does not sum the lags this way.
+    for S in (CR._LANE_STRATA, CR._LANE_STRATA + 1), L in (4, 7), groups in 1:2
+        flows = CR.Depletion(
+            (CR.Flow(i => mod1(i + 1, S), 0.05 + 0.02i) for i in 1:S)...;
+            pools = ntuple(i -> Symbol(:P, i), S)
+        )
+        n = S * groups
+        r = Recurrence(
+            rand(rng, L) ./ L; coupling = 0.9I, modifiers = (flows,)
+        )
+        R, h = 0.8 .+ 0.4 .* rand(rng, n, T), 1 .+ rand(rng, n, L)
+        @test CR._strata_major(
+            Float64, CR.Serial(), r, R, nothing, h, nothing, L, n
+        ) == (groups == 1)
+        # Dual numbers take the other loop, so their values check this one's.
+        args = recargs(R, nothing, h)
+        dual = r(ForwardDiff.Dual.(R, 1.0); history = h)
+        @test r(R; history = h) ≈ ForwardDiff.value.(dual) rtol = 1.0e-13
+        @test pullback_matches(r, args...)
+        @test pullback_matches(CR._WithTrace(r), args...)
+    end
+end
