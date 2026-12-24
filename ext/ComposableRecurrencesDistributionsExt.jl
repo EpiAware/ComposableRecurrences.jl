@@ -6,9 +6,9 @@
 # censoring choice.
 module ComposableRecurrencesDistributionsExt
 
-using ComposableRecurrences: ComposableRecurrences, _check_no_mass_below_zero,
-    _continuous_masses, _count_lags, _describe, _on_replay, _peak_value,
-    _plain_delay
+using ComposableRecurrences: ComposableRecurrences, _at_values,
+    _check_no_mass_below_zero, _continuous_masses, _count_lags, _describe, _on_replay,
+    _peak_value
 using Distributions: ContinuousUnivariateDistribution,
     DiscreteUnivariateDistribution, UnivariateDistribution, cdf, pdf, var
 
@@ -91,7 +91,7 @@ function ComposableRecurrences.delay_lags(
 end
 
 function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
-    p = _plain_delay(d)
+    p = _at_values(identity, d)
     _check_no_mass_below_zero(p)
     n = _lags_kept(p, max_delay, cutoff, width)
     _on_replay(q -> _check_left_out(q, n, max_delay, cutoff, width), d)
