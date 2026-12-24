@@ -84,7 +84,7 @@ epsilon; measured errors stay below about half of it.
 The check is on each output after the gain and add input, on each input
 cotangent with what it already holds, and on each kernel cotangent, summed
 over the strata when they share the kernel.
-A value whose estimate exceeds ``10^{-10}`` of it (``10^{-4}`` in `Float32`)
+A value whose estimate exceeds ``10^{-6}`` of it (``10^{-4}`` in `Float32`)
 has its sum taken directly instead, and once such sums would cost more than
 a quarter of the direct method, the whole pass takes the direct method.
 So the outputs and gradients match the direct method to that relative
