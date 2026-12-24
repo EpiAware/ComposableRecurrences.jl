@@ -158,17 +158,10 @@ end
     test_executor_gradients(AutoReverseDiff())
 end
 
-@testitem "Executor gradients: Enzyme reverse" tags = [:ad, :executor, :enzyme, :enzyme_reverse] setup = [ExecutorAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
+@testitem "Executor gradients: Enzyme reverse" tags = [:ad, :executor, :enzyme, :enzyme_reverse] setup = [ExecutorAD, RuntimeEnzyme] begin
     # Runtime activity for the constant history; the losses close
     # over constant operators.
-    test_executor_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+    test_executor_gradients(runtime_enzyme(Enzyme.Reverse))
 end
 
 @testitem "Executor gradients: Mooncake reverse" tags = [:ad, :executor, :mooncake, :mooncake_reverse] setup = [ExecutorAD] begin
@@ -177,15 +170,8 @@ end
     test_executor_gradients(AutoMooncake(; config = nothing))
 end
 
-@testitem "Executor gradients: Enzyme forward" tags = [:ad, :executor, :enzyme, :enzyme_forward] setup = [ExecutorAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
-    test_executor_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Forward),
-            function_annotation = Enzyme.Const,
-        )
-    )
+@testitem "Executor gradients: Enzyme forward" tags = [:ad, :executor, :enzyme, :enzyme_forward] setup = [ExecutorAD, RuntimeEnzyme] begin
+    test_executor_gradients(runtime_enzyme(Enzyme.Forward))
 end
 
 @testitem "Executor gradients: Mooncake forward" tags = [:ad, :executor, :mooncake, :mooncake_forward] setup = [ExecutorAD] begin
@@ -194,15 +180,8 @@ end
     test_executor_gradients(AutoMooncakeForward())
 end
 
-@testitem "Executor gradients: Enzyme reverse splits the reverse pass" tags = [:ad, :executor, :enzyme, :enzyme_reverse] setup = [ExecutorAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
-    test_reverse_split(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+@testitem "Executor gradients: Enzyme reverse splits the reverse pass" tags = [:ad, :executor, :enzyme, :enzyme_reverse] setup = [ExecutorAD, RuntimeEnzyme] begin
+    test_reverse_split(runtime_enzyme(Enzyme.Reverse))
 end
 
 @testitem "Executor gradients: Mooncake reverse splits the reverse pass" tags = [:ad, :executor, :mooncake, :mooncake_reverse] setup = [ExecutorAD] begin

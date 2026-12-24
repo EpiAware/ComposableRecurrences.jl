@@ -47,9 +47,54 @@ end
     )
 end
 
+@doc raw"""
+    kernel_parts(r)
+
+Return the kernel of recurrence `r` as `(; kernel, same_day)`, the two
+arguments that [`Recurrence`](@ref) takes for it:
+
+```math
+w_0\, y_t + \sum_{l=1}^{L} w_l\, y_{t-l},
+```
+
+with `kernel` the weights ``w_1, \dots, w_L`` and `same_day` the weight
+``w_0``, or `nothing` when `r` has none.
+
+`kernel` is a vector when strata and times share it.
+It is a [`PerStratum`](@ref) with weights for each stratum, a
+[`TimeVarying`](@ref) with weights over time, and a [`Pairwise`](@ref) with
+weights for each pair of strata.
+A kernel given as delays comes back as its weights.
+
+With delays for each pair of strata, or on routes that do not share one kernel,
+the weights on lag 0 are not one `same_day`, so those are an `ArgumentError`.
+
+# Arguments
+- `r`: the recurrence.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+using ComposableRecurrences: kernel_parts
+r = Recurrence([0.5, 0.3]; same_day = 0.2, coupling = [0.9 0.1; 0.3 0.7])
+parts = kernel_parts(r)
+swapped = Recurrence(parts.kernel; parts.same_day, coupling = r.coupling')
+parts, kernel_parts(swapped) == parts
+
+# output
+
+((kernel = [0.5, 0.3], same_day = 0.2), true)
+```
+"""
+kernel_parts(r::Recurrence) = _kernel_parts(r.kernel)
+_kernel_parts(k) = (; kernel = k, same_day = nothing)
+_kernel_parts(k::_SameDay) = (; k.kernel, same_day = k.weight)
+
 # == A delay's mass on lag 0 ==
 
-function _delay_recurrence(kernel, C, modifiers, lags, width, same_day)
+@inline function _delay_recurrence(
+        kernel, C, modifiers, lags, width, same_day
+    )
     same_day === nothing || throw(
         ArgumentError(
             "a kernel of delays has its own weight on lag 0; leave same_day out"
@@ -124,6 +169,21 @@ function _split_day(k::TimeVarying{I, <:Pairwise}) where {I}
     x = k.x.x
     return TimeVarying{I}(Pairwise(x[:, :, 2:end, :])), true,
         TimeVarying(x[:, :, 1, :])
+end
+
+@noinline function _kernel_parts(
+        k::_SameDay{
+            <:Any, <:Any, <:Union{
+                AbstractMatrix, TimeVarying, _DayRoutes,
+            },
+        }
+    )
+    throw(
+        ArgumentError(
+            "the kernel has a weight on lag 0 for each pair of strata or " *
+                "each route, which is not one same_day weight"
+        )
+    )
 end
 
 # == A call ==

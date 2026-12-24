@@ -287,6 +287,44 @@ end
     end
 end
 
+@testitem "same_day: the parts of a kernel rebuild the recurrence" begin
+    using ComposableRecurrences, Distributions
+    using ComposableRecurrences: Depletion, Lags, Primary, delay_masses,
+        kernel_parts, pressure
+    coupling, modifiers = [0.9 0.1; 0.3 0.7], (; pool = Depletion(50.0))
+    R, h = [1.1 0.9 1.4; 0.8 1.2 1.0], ones(2, 2)
+    W = [0.5 0.3; 0.4 0.2]
+    kernels = (
+        [0.5, 0.3], Lags([1, 2], [0.5, 0.3]), PerStratum(W),
+        TimeVarying(repeat([0.5, 0.3], 1, 3)),
+        TimeVarying(PerStratum(repeat(W, 1, 1, 3)), Primary()),
+    )
+    weights = (
+        nothing, 0.1, PerStratum([0.1, 0.2]), TimeVarying([0.1, 0.2, 0.3]),
+    )
+    for kernel in kernels, same_day in weights
+        r = Recurrence(kernel; same_day, coupling, modifiers)
+        parts = @inferred kernel_parts(r)
+        @test parts.same_day === same_day || parts.same_day == same_day
+        rebuilt = Recurrence(parts.kernel; parts.same_day, coupling, modifiers)
+        @test typeof(rebuilt) === typeof(r)
+        kernel isa TimeVarying{Primary} && continue
+        @test rebuilt(R; history = h) == r(R; history = h)
+    end
+    # A delay gives its masses.
+    d = Poisson(2.0)
+    masses = delay_masses(d, 4)
+    parts = kernel_parts(Recurrence(d; lags = 4))
+    @test parts.kernel ≈ masses[2:end] && parts.same_day ≈ masses[1]
+    # Pairs have one weight each only on the earlier lags.
+    pairs = Pairwise(ones(2, 2, 1))
+    parts = kernel_parts(Recurrence(pairs))
+    @test parts == (; kernel = pairs, same_day = nothing)
+    for k in (Pairwise([d d; d d]), Pairwise(coupling => d, coupling' => d))
+        @test_throws "each pair of strata" kernel_parts(Recurrence(k; lags = 3))
+    end
+end
+
 @testitem "same_day: what it does not take is an error" begin
     using ComposableRecurrences, Distributions
     @test_throws "one for each pair" Recurrence(

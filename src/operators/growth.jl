@@ -30,8 +30,10 @@ With a coupling that does not mix strata, `I`, a multiple of it or a
 and `profile` is `true`.
 On ordinary arrays each of those strata is solved as a series, which is faster;
 the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
-Strata that mix must all reach each other, directly or through others, and it
-is an error when they do not: solve each group that does alone.
+Strata that mix but do not all reach each other, directly or through others,
+grow in the long run at the rate of the fastest group that does, which is
+`rate`; `profile` is that group's, and is zero in strata it does not reach.
+Groups that tie for the fastest rate share the profile evenly.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`, and so does a kernel with a negative weight
 larger than rounding.
@@ -1110,57 +1112,6 @@ function _largest_change(w, v)
     return c
 end
 
-# Strata that do not all reach each other have a growth rate for each group
-# that does, and no single profile. `ρ0` gives the number type: the values of
-# a traced number are not known, so it adds a method that checks nothing.
-@doc raw"""
-Throw an `ArgumentError` unless every stratum of `lin` reaches every other.
-"""
-function _check_reach(ρ0, lin, at, L, S)
-    A = _reach_matrix(lin.kernel, lin.coupling, lin, at, L, S)
-    from, to = _reached(A), _reached(transpose(A))
-    k = findfirst(i -> !(from[i] && to[i]), 1:S)
-    k === nothing || _reach_error(k, from[k])
-    return nothing
-end
-@noinline function _reach_error(k, from)
-    a, b = from ? (k, 1) : (1, k)
-    throw(
-        ArgumentError(
-            "growth solves strata that all reach each other for one rate; " *
-                "stratum $a does not reach stratum $b; solve each group of " *
-                "strata that reach each other alone, or take I or a " *
-                "Diagonal coupling when strata do not mix"
-        )
-    )
-end
-# The coupling alone says who reaches whom where the kernel does not mix.
-_reach_matrix(kernel, C::AbstractMatrix, lin, at, L, S) = C
-function _reach_matrix(kernel, C, lin, at, L, S)
-    return _discounted_matrix(lin, true, at, zero(_growth_float(lin)), L, S)
-end
-function _reach_matrix(
-        ::Union{_PairwiseKernel, _Routes}, C::AbstractMatrix, lin, at, L, S
-    )
-    return _discounted_matrix(lin, true, at, zero(_growth_float(lin)), L, S)
-end
-# The strata that stratum 1 reaches through the entries `A[i, j]`, from `j` to
-# `i`, that are not zero.
-function _reached(A)
-    S = size(A, 1)
-    seen, queue = falses(S), [1]
-    seen[1] = true
-    while !isempty(queue)
-        j = pop!(queue)
-        for i in 1:S
-            (seen[i] || _primal_value(A[i, j]) == 0) && continue
-            seen[i] = true
-            push!(queue, i)
-        end
-    end
-    return seen
-end
-
 # Newton on `log λ(ρ)`, convex and falling in `ρ` for a non-negative
 # matrix, with `λ'(ρ) = -uᵀ D v / uᵀ v` and `D v = -M'(ρ) v`. It returns the
 # root, its profile and the inverse of the Jacobian of
@@ -1169,7 +1120,6 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     L = _nlags(lin.kernel)
     S = _growth_strata(lin, gain)
     ρ0 = zero(_growth_float(lin, gain))
-    _check_reach(ρ0, lin, at, L, S)
     (ρ, _), found = _iterate_until(
         _eigen_step, _settled, (ρ0, ρ0), _GROWTH_STEPS, lin, gain, at, L, S
     )
@@ -1177,12 +1127,17 @@ function _growth_root(::Val{true}, stratified, lin, gain, at)
     # precision to the precision, and the Jacobian is read there.
     ρ = _root(ρ, found & !_has_negative(lin.kernel, at))
     M, s = _primal_matrix(lin, gain, at, ρ, L, S)
-    v = _dominant(M)[2]
-    Jinv = _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
+    _, v, u = _dominant(M)
+    Jinv = _eigen_jacobian(lin, gain, at, ρ, v, u, M, s, L)
+    # The step overshoots from vectors that settled between nearly equal ones.
+    if _nearly_tied(Jinv)
+        _, v, u = _dominant(M, 8 * _growth_tol(M)^2)
+        Jinv = _eigen_jacobian(lin, gain, at, ρ, v, u, M, s, L)
+    end
     Δz = _newton_pair(Jinv, M * v .- v)
     ρ, v = ρ - Δz[S + 1], v .- view(Δz, 1:S)
     M, s = _primal_matrix(lin, gain, at, ρ, L, S)
-    return ρ, v, _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
+    return ρ, v, _eigen_jacobian(lin, gain, at, ρ, v, u, M, s, L)
 end
 
 @doc raw"""
@@ -1228,12 +1183,11 @@ function _primal_matrix(lin, gain, at, ρ, L, S)
 end
 @doc raw"""
 Return the inverse Jacobian of `F` at the rate `ρ` and profile `v`, from
-`M(ρ)` and the log scale `s` of its sums.
+`M(ρ)`, its left vector `u` and the log scale `s` of its sums.
 """
-function _eigen_jacobian(lin, gain, at, ρ, v, M, s, L)
-    S = length(v)
+function _eigen_jacobian(lin, gain, at, ρ, v, u, M, s, L)
     Dv = _fixed(_unscale(_lagged_at(lin, gain, at, v, ρ, L, s), s))
-    return _inverse(_bordered(M - I, .-Dv))
+    return _inverse(_bordered(M - I, .-Dv), u, Dv)
 end
 @doc raw"""
 Return the matrix `[A b; 1ᵀ 0]`.
@@ -1260,12 +1214,34 @@ Return the Newton step `J⁻¹ F` on `F = (r, 0)`.
 """
 _newton_pair(Jinv, r) = view(Jinv, :, eachindex(r)) * r
 
+# The entries of `J⁻¹` grow as the inverse of the gap between the two largest
+# eigenvalues, and the power iteration stops once an error is `_growth_tol`.
 @doc raw"""
-Return the inverse of `J`, or NaN entries when `J` is not finite, where a
-factorisation would throw.
+Return whether the eigenvector that `Jinv` is the inverse Jacobian of needs a
+closer power iteration.
 """
-_inverse(J) = all(isfinite, J) ? inv(J) : fill(oftype(first(J), NaN), size(J))
-_inverse(J::SparseMatrixCSC) = _inverse(Matrix(J))
+_nearly_tied(Jinv) = maximum(abs, Jinv) * _growth_tol(Jinv) > 1.0e-4
+
+# Two groups of strata that do not reach each other can grow at the same rate,
+# and `J` then has no inverse. The rate still follows from the left vector, by
+# the last row `-uᵀ / uᵀ D v`, and the profile is left as it is.
+@doc raw"""
+Return the inverse of the Jacobian `J` of `F`, with left vector `u` and `D v`
+in `Dv`, or NaN entries when `J` is not finite, where a factorisation would
+throw.
+"""
+function _inverse(J, u, Dv)
+    all(isfinite, J) || return fill(oftype(first(J), NaN), size(J))
+    F = lu(J; check = false)
+    if issuccess(F)
+        Jinv = inv(F)
+        maximum(abs, Jinv) * eps(eltype(Jinv)) < 1.0e-3 && return Jinv
+    end
+    Jinv = zero(J)
+    view(Jinv, size(J, 1), eachindex(u)) .= .-u ./ dot(u, Dv)
+    return Jinv
+end
+_inverse(J::SparseMatrixCSC, u, Dv) = _inverse(Matrix(J), u, Dv)
 # Strata that do not reach each other can share the largest eigenvalue. It has
 # no derivative then, so its vectors are left as they are.
 @doc raw"""

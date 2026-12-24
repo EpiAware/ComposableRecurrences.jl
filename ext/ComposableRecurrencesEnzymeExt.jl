@@ -12,7 +12,7 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
-    _primal, _rebuild_leaves, _WindowSums,
+    _primal, _rebuild_leaves, _shadowed,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
     _spawn_blocks, _spawn_chunks, _start_times, _untraced
@@ -571,36 +571,41 @@ _kept_array(x::Transpose) = transpose(_kept_array(parent(x)))
 _kept_array(x::Adjoint) = adjoint(_kept_array(parent(x)))
 _kept_array(x::Diagonal) = Diagonal(_kept_array(x.diag))
 
-# The sums of `x` over windows are linear in `x`, so their tangent is the sums
-# of its tangent, and a constant `x` has none. Plain forward mode takes the
-# output of a constant `x`, built from constant memory, as a differentiable
-# variable and asks for runtime activity; here its shadow is zero.
-function EnzymeRules.forward(
-        config::EnzymeRules.FwdConfigWidth{W}, ::Const{_ADLeaves{X}},
-        ::Type{<:Annotation}, leaves::Vararg{Annotation, N}
-    ) where {W, N, X <: Tuple{_WindowSums, AbstractArray}}
-    vals = map(_val, leaves)
-    y = _primal(_rebuild_leaves(X, vals)...)
-    EnzymeRules.needs_shadow(
-        config
-    ) || return EnzymeRules.needs_primal(config) ? y : nothing
-    x = last(leaves)
-    # One tangent for each lane of a batch, as a tuple of its width.
-    dys = ntuple(Val(W)) do k
-        d = _lane_tangent(x, k)
-        return d === x.val ? zero(y) :
-            _primal(_rebuild_leaves(X, (Base.front(vals)..., d))...)
-    end
-    dy = W == 1 ? only(dys) : dys
-    return EnzymeRules.needs_primal(config) ? _with_shadow(y, dy) : dy
+# `_shadowed` gives a constant array a zero shadow of its own, so an operator
+# holding it beside a fitted array is differentiated as a whole. Under runtime
+# activity the shadow is the array itself, which marks it as constant.
+_shadow_array(config, x::Annotation) = x.dval
+function _shadow_array(config, x::Const)
+    dx = EnzymeRules.runtime_activity(config) ? x.val :
+        Enzyme.make_zero(x.val)
+    W = EnzymeRules.width(config)
+    return W == 1 ? dx : ntuple(Returns(dx), Val(W))
 end
-# An argument's tangent in lane `k`: constant, or its own shadow under runtime
-# activity, is its value.
-_lane_tangent(x::Const, k) = x.val
-_lane_tangent(x::Duplicated, k) = x.dval
-_lane_tangent(x::BatchDuplicated, k) = x.dval[k]
+function EnzymeRules.forward(
+        config::EnzymeRules.FwdConfig, ::Const{typeof(_shadowed)},
+        ::Type{<:Annotation}, x::Annotation
+    )
+    P = EnzymeRules.needs_primal(config)
+    EnzymeRules.needs_shadow(config) || return P ? x.val : nothing
+    dx = _shadow_array(config, x)
+    return P ? _with_shadow(x.val, dx) : dx
+end
 _with_shadow(y, dy) = Duplicated(y, dy)
 _with_shadow(y, dys::Tuple) = BatchDuplicated(y, dys)
+function EnzymeRules.augmented_primal(
+        config::EnzymeRules.RevConfig, ::Const{typeof(_shadowed)},
+        ::Type{<:Annotation}, x::Annotation
+    )
+    y = EnzymeRules.needs_primal(config) ? x.val : nothing
+    dy = EnzymeRules.needs_shadow(config) ? _shadow_array(config, x) : nothing
+    return EnzymeRules.AugmentedReturn(y, dy, nothing)
+end
+function EnzymeRules.reverse(
+        ::EnzymeRules.RevConfig, ::Const{typeof(_shadowed)},
+        ::Type{<:Annotation}, tape, x::Annotation
+    )
+    return (nothing,)
+end
 
 # The primal and shadow are typed by the return annotation, which is the
 # inferred return type of `_ADLeaves` and may be abstract.
