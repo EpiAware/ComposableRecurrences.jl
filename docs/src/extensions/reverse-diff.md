@@ -21,7 +21,7 @@ round.(ReverseDiff.gradient(loss, fill(1.1, 4)); digits = 3)
 ```
 
 The tracked values may be the gain, the kernel, the history or the added input.
-A call that returns several arrays, such as its state or its trace, takes plain AD on tracked values.
+A call that returns several arrays, such as its state or its trace, is one node too.
 A compiled tape runs the forward pass again on each gradient and keeps the cache of its reverse pass up to date.
 A value that a call finds by a search with no derivative, such as the root of a [`growth`](@ref ComposableRecurrences.growth) solve, is recomputed on each replay and adds nothing to the reverse pass.
 The derivative stays on the Newton step that follows the root.

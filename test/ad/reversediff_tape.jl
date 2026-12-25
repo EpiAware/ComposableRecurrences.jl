@@ -285,22 +285,6 @@ end
     end
 end
 
-@testitem "ReverseDiff tape: only calls that return several arrays skip the rule" tags = [:ad, :reversediff, :reversediff_compiled] begin
-    using ComposableRecurrences, ReverseDiff
-    CR = ComposableRecurrences
-    defined = [
-        getfield(CR, n) for n in names(CR; all = true) if isdefined(CR, n)
-    ]
-    operators = filter(
-        T -> T isa Type && T <: CR.AbstractOperator &&
-            T !== CR.AbstractOperator, defined
-    )
-    @test Recurrence in operators && CR._Pressure in operators
-    # A new operator takes its rule on a tape unless it is named here.
-    @test Set(filter(!CR._tape_op, operators)) ==
-        Set((CR._WithState, CR._WithTrace, CR._SplitRows))
-end
-
 @testitem "ReverseDiff tape: each operator is one node and replays" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, ForwardDiff, ReverseDiff
     using ComposableRecurrences: Primary, Survival, contributions,
@@ -309,9 +293,22 @@ end
     X = [1.5 + sin(k + t) for k in 1:2, t in 1:9]
     h = [1.0 + 0.1k * l for k in 1:2, l in 1:2]
     # The weights of the sum are constants, so it adds few nodes of its own.
-    total(y) = sum([cos(i) for i in eachindex(y)] .* vec(y))
+    total(y) = sum(cos.(eachindex(vec(y))) .* vec(y))
     pushed(r, y = X, h = h) = total(pressure(r, y; history = h))
     hazard(p) = TimeVarying(Survival(p[1:3] ./ 2), Primary())
+    # The doses empty the first pool at another step at each point below.
+    pool(p) = (
+        pool = CR.Depletion(
+            PerStratum(20 .* p[5:6]), CR.Hazard(; weights = (S = 1, V = 0.5)),
+            CR.Flow(:S => :V, 10 * p[7]; form = CR.Truncate());
+            pools = (:S, :V)
+        ),
+    )
+    infected(p; kw...) = Recurrence(p[1:2]; modifiers = pool(p))(
+        p[3] .* X; history = h, kw...
+    )
+    parts(out) = total(out.y) + total(out.trace.pool) +
+        total(out.pressure) + total(out.state.history)
     forms = (
         scan = p -> total(Recurrence([1.0])(0.9; add = p[1] .* X[1, :])),
         transposed = p -> total(Convolution(p[1:3])'(X)),
@@ -335,6 +332,20 @@ end
             Recurrence(TimeVarying([1 => p[1:2], 5 => p[3:4]]))
         ),
         outputs = p -> pushed(Recurrence(p[1:2]), p[3] .* X, p[4] .* h),
+        rows = p -> total(
+            CR.adjoint_call(CR._SplitRows{2}(), p[1] .* X)[2]
+        ),
+        state = p -> total(infected(p; record = CR.Resume()).state.states[1]),
+        history = p -> total(infected(p; record = CR.Resume()).state.history),
+        trace = p -> total(infected(p; record = CR.Trace()).trace.pool),
+        all_parts = p -> parts(
+            infected(p; record = (CR.Trace(), CR.Pressure(), CR.Resume()))
+        ),
+        resumed = p -> total(
+            Recurrence(p[1:2]; modifiers = pool(p))(
+                p[4] .* X; infected(p; record = CR.Resume()).state
+            )
+        ),
     )
     x = [0.4, 0.1, 0.3, 0.2, 0.05, 0.15, 0.25, 0.35]
     @testset "$name" for (name, f) in pairs(forms)

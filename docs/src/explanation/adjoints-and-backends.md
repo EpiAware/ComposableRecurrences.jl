@@ -107,7 +107,7 @@ The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose m
 | Backend | Rule | Plain AD |
 |---|---|---|
 | ForwardDiff | never | always, on dual numbers |
-| [ReverseDiff](@ref extension-reversediff) | when the call returns one array | otherwise, on tracked values |
+| [ReverseDiff](@ref extension-reversediff) | when the call takes the rule | otherwise, on tracked values |
 | Mooncake forward | never | always |
 | Enzyme forward | never | always |
 | Mooncake reverse | when the call takes the rule | otherwise |
