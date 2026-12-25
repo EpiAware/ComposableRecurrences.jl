@@ -71,7 +71,7 @@ Public symbols (85): `AbstractOperator`, `AbstractParameter`, `Allocate`, `Batch
 - [LogExpFunctions](extensions/log-exp-functions.md): Loading LogExpFunctions gives `logistic`, `log1pexp` and `logit` [closed-form derivatives](/developer/extending-parameters#extending-map-derivatives).
 - [Mooncake + ReverseDiff](extensions/mooncake-reverse-diff.md): The extension lets Mooncake differentiate the operators when ReverseDiff is loaded too.
 - [Reactant](extensions/reactant.md): Loading Reactant lets operator calls on traced arrays compile with `Reactant.@compile`, which makes Reactant one of the [backends](/explanation/adjoints-and-backends#adjoint-backends).
-- [ReverseDiff](extensions/reverse-diff.md): Loading ReverseDiff records a [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) or [`Convolution`](/lib/public#ComposableRecurrences.Convolution) call that has tracked values as one node on the tape.
+- [ReverseDiff](extensions/reverse-diff.md): Loading ReverseDiff records an operator's call that has tracked values as one node on the tape.
 - [References](reference/references.md): The works cited in these pages.
 
 ## Benchmarks

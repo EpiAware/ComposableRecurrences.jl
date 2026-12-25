@@ -42,7 +42,7 @@ masses = ComposableRecurrences.delay_masses(gi, 15)
 end
 ```
 
-![](ccxrusa.png){width=600px height=280px}
+![](sflaocd.png){width=600px height=280px}
 
 A `Recurrence` built from this delay takes the masses from lag 1 as its kernel, and the mass on lag 0 as the infections that lead to more [within the same step](/explanation/operators#explanation-same-step).
 
@@ -84,7 +84,7 @@ summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
 end
 ```
 
-![](qnnamch.png){width=600px height=280px}
+![](oaopxaj.png){width=600px height=280px}
 
 The two are close. The tuple is a little wider, from the rounding that each separately censored delay carries.
 
@@ -133,8 +133,8 @@ weekly = vec(sum(reshape(y, 7, :); dims = 1))
 ```ansi
 3-element Vector{Float64}:
  36.35870332310187
- 44.849396431093844
- 32.16728624247947
+ 44.84939643109384
+ 32.16728624247946
 ```
 
 ## Data coarser than the step, driving

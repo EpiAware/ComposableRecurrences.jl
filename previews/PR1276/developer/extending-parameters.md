@@ -111,7 +111,7 @@ gradient(a -> sum(simulate(a)), AutoMooncake(; config = nothing), a)
 3-element Vector{Float64}:
  7.83303824135217
  7.266095327384515
- 2.335763860848061
+ 2.3357638608480604
 ```
 
 The gradient has one entry for each knot value.

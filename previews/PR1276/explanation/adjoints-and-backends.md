@@ -63,17 +63,17 @@ where a bar marks a cotangent and a prime the step's output. It takes that produ
 
 ## Backends
 
-|                                                       Backend |                                             Rule |                      Plain AD |
-| -------------------------------------------------------------:| ------------------------------------------------:| -----------------------------:|
-|                                                   ForwardDiff |                                            never |       always, on dual numbers |
-| [ReverseDiff](/extensions/reverse-diff#extension-reversediff) | when the call is a `Recurrence` or `Convolution` |  otherwise, on tracked values |
-|                                              Mooncake forward |                                            never |                        always |
-|                                                Enzyme forward |                                            never |                        always |
-|                                              Mooncake reverse |                     when the call takes the rule |                     otherwise |
-|                                                Enzyme reverse |                     when the call takes the rule |                     otherwise |
-|           [Reactant](/extensions/reactant#extension-reactant) |                                            never | always, on the traced program |
+|                                                       Backend |                            Rule |                      Plain AD |
+| -------------------------------------------------------------:| -------------------------------:| -----------------------------:|
+|                                                   ForwardDiff |                           never |       always, on dual numbers |
+| [ReverseDiff](/extensions/reverse-diff#extension-reversediff) | when the call returns one array |  otherwise, on tracked values |
+|                                              Mooncake forward |                           never |                        always |
+|                                                Enzyme forward |                           never |                        always |
+|                                              Mooncake reverse |    when the call takes the rule |                     otherwise |
+|                                                Enzyme reverse |    when the call takes the rule |                     otherwise |
+|           [Reactant](/extensions/reactant#extension-reactant) |                           never | always, on the traced program |
 
-The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and [Reactant](/extensions/reactant#extension-reactant) with Enzyme on compiled calls. ReverseDiff records a `Recurrence` or `Convolution` call with tracked values as one node on its tape, whose reverse pass is the rule, and differentiates the plain code otherwise, as a tape or a compiled tape. Forward-mode backends run the same forward code with or without the rule, so a rule only changes the cost of reverse mode. Forward mode costs one pass per parameter and reverse mode one pass per output. So forward mode is the cheaper for a model with few parameters, and reverse mode for one with many, such as a latent process with an innovation a day. The [AD comparison](/benchmarks/ad-comparison#ad-backends) times every backend on the same scenarios.
+The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and [Reactant](/extensions/reactant#extension-reactant) with Enzyme on compiled calls. ReverseDiff records an operator's call with tracked values as one node on its tape, whose reverse pass is the rule, and differentiates the plain code otherwise, as a tape or a compiled tape. Forward-mode backends run the same forward code with or without the rule, so a rule only changes the cost of reverse mode. Forward mode costs one pass per parameter and reverse mode one pass per output. So forward mode is the cheaper for a model with few parameters, and reverse mode for one with many, such as a latent process with an innovation a day. The [AD comparison](/benchmarks/ad-comparison#ad-backends) times every backend on the same scenarios.
 
 >
 > Reactant traces a call into one compiled program and Enzyme differentiates that program, so the package's rules never run under it. Its [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) gives the result of every scenario of the AD tests, forward and reverse. Most scenarios that do not run build components from traced values, such as sparse couplings and delay distributions, or branch with `if` on traced values in a modifier. A model that does not run under Reactant runs unchanged on the other backends.

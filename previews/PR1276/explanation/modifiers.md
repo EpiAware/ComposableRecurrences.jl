@@ -152,7 +152,7 @@ state.states
 ```
 
 ```ansi
-([10.466045960048065],)
+([10.466045960048069],)
 ```
 
 A modifier's state is one entry per stratum unless its [`blocks`](/lib/public#ComposableRecurrences.blocks) gives another count, which [`nstate`](/lib/public#ComposableRecurrences.nstate) reads. A modifier that needs no state leaves it at zero.

@@ -548,8 +548,8 @@ The arguments with a lag axis, and those with `Primary()` indexing, make a
 `Derived` a kernel only: as a modifier parameter it is an error.
 
 A call with a kernel computes the weights it reads inside its own call, a
-block of cohorts at a time, and runs as with the dense kernel of those
-weights, on the calling task and on host arrays.
+cohort at a time, and runs as with the dense kernel of those weights, on the
+calling task and on host arrays.
 [`ComposableRecurrences.kernel_weights`](@ref) returns them as an array.
 
 The reverse pass, for the cotangent ``\bar u`` of a value read, is
@@ -745,7 +745,7 @@ epsilon; measured errors stay below about half of it.
 The check is on each output after the gain and add input, on each input
 cotangent with what it already holds, and on each kernel cotangent, summed
 over the strata when they share the kernel.
-A value whose estimate exceeds ``10^{-10}`` of it (``10^{-4}`` in `Float32`)
+A value whose estimate exceeds ``10^{-6}`` of it (``10^{-4}`` in `Float32`)
 has its sum taken directly instead, and once such sums would cost more than
 a quarter of the direct method, the whole pass takes the direct method.
 So the outputs and gradients match the direct method to that relative
@@ -1787,6 +1787,8 @@ include_history)`, it covers the absolute times `start:stop` and returns
   together hold all of a delay's masses.
   ``p_{t,i}`` then gains ``k_{i,0}(t)\, y_{t,i}``, and the step solves for
   its own output ([The same step](@ref explanation-same-step)).
+  The modifiers act inside that solve, so what one adds to the value leads
+  to more within the step: noise of a fixed size spreads the output wider.
 
 # Examples
 ```jldoctest
@@ -3078,6 +3080,8 @@ of the delay when it happens.
 A `max_delay` that leaves out more than `cutoff` of the delay is an error.
 With `max_delay` the length does not depend on the delay's parameters, so give
 it where the parameters are estimated and a compiled gradient is reused.
+A compiled gradient that is reused keeps the number of lags it was recorded
+with, and is an error where those leave out more than `cutoff` of the delay.
 
 The masses on those lags sum to the mass of the delay less at most `cutoff` of
 it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
@@ -3412,8 +3416,10 @@ With a coupling that does not mix strata, `I`, a multiple of it or a
 and `profile` is `true`.
 On ordinary arrays each of those strata is solved as a series, which is faster;
 the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
-Strata that mix must all reach each other, directly or through others, and it
-is an error when they do not: solve each group that does alone.
+Strata that mix but do not all reach each other, directly or through others,
+grow in the long run at the rate of the fastest group that does, which is
+`rate`; `profile` is that group's, and is zero in strata it does not reach.
+Groups that tie for the fastest rate share the profile evenly.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`, and so does a kernel with a negative weight
 larger than rounding.
