@@ -23,7 +23,34 @@ Composable and differentiable recurrences and convolutions in Julia.
 
 ## Getting started
 
-The example is a renewal model of an outbreak in three towns.
+Install the package from the Julia registry.
+
+```
+pkg> add ComposableRecurrences
+```
+
+This is an outbreak in one place.
+Each day's infections come from the infections of the last six days, weighted by the generation interval `gi` and multiplied by the reproduction number.
+The reproduction number falls from 1.8 to 0.8 between days 20 and 26, and 40% of infections are reported after a delay.
+
+```julia
+using ComposableRecurrences
+
+T = 75
+gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
+one_R = [1.8 - clamp((t - 20) / 6, 0, 1) for t in 1:T]
+one_seed = fill(10.0, 6)
+delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
+
+one_town = Recurrence(gi)(one_R; history = one_seed)
+one_report = delay(one_town; gain = 0.4, history = one_seed)
+```
+
+![Daily infections and reports in one place, rising to about day 22 and then falling](docs/src/assets/readme-one-place.png)
+
+### Three towns
+
+The same operators take three towns.
 Infections in each town arise from earlier infections in that town and, through travel, in the other two.
 Each town has a finite population.
 A share of infections is reported after a delay.
@@ -47,15 +74,13 @@ The gravity coupling $K_{ij}$ comes from the populations and the distances $d_{i
 The term $\delta_{ij}$ is 1 when $i = j$ and 0 otherwise.
 Town A has 10 infections on each of the six days before day 1, and the other towns none.
 The renewal and the delay both read these as their `history`, so the reports from day 1 include them.
+The generation interval and the delay are those above.
 In the code, `PerStratum(pop)` gives each town its own population, and the run covers $T = 75$ days.
 
 <!-- INDEX_REWRITES in docs/docs_config.jl matches the last line of this block to hide its output on the docs home page; keep the two in step. -->
 ```julia
-using ComposableRecurrences
 using ComposableRecurrences: Depletion
 
-gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
-T = 75
 towns = ["A", "B", "C"]
 pop = [60_000.0, 25_000.0, 10_000.0]
 dist = [0.0 20.0 45.0; 20.0 0.0 30.0; 45.0 30.0 0.0]
@@ -68,14 +93,13 @@ R = [1.8 - clamp((t - 50) / 6, 0, 1) for _ in towns, t in 1:T]
 renewal = Recurrence(
     gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),)
 )
-delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
 infections = renewal(R; history = seed)
 reports = delay(infections; gain = 0.4, history = seed)
 ```
 
 ![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](docs/src/assets/readme-example.png)
 
-[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns) builds this model one part at a time.
+[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns) builds this model one part at a time, starting from the one place above.
 
 ## Related packages
 

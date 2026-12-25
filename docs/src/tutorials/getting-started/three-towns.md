@@ -45,13 +45,14 @@ where ``I_t`` is the number of infections on day ``t``.
 ``R_t`` is the reproduction number, the gain of the [`Recurrence`](@ref).
 ``g_l`` is the weight of the generation interval on lag ``l``, the kernel, with ``L`` lags.
 The infections before day 1 are the history.
-Here ``R_t = 1.8``, ``L = 6`` and the history is 10 infections on each of the six days before day 1.
+Here ``R_t`` falls from 1.8 to 0.8 between days 20 and 26, ``L = 6`` and the history is 10 infections on each of the six days before day 1.
 
 ```@example overview
 gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
 T = 75
+one_R = [1.8 - clamp((t - 20) / 6, 0, 1) for t in 1:T]
 one_seed = fill(10.0, 6)
-one_town = Recurrence(gi)(fill(1.8, T); history = one_seed)
+one_town = Recurrence(gi)(one_R; history = one_seed)
 
 @chain DataFrame(day = 1:T, count = one_town) begin
     data(_) * mapping(:day, :count) * visual(Lines, linewidth = 2)
@@ -59,7 +60,7 @@ one_town = Recurrence(gi)(fill(1.8, T); history = one_seed)
 end
 ```
 
-Infections grow by about 20% a day.
+Infections grow by about 20% a day up to day 20, and fall once ``R_t`` is below 1.
 
 ### A reporting delay
 

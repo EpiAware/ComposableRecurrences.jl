@@ -958,10 +958,7 @@ function _check_conv(kernel, x, gain, add, history, start, stop)
             stop,
             (:x => _extent(x), :gain => _extent(gain), :add => _extent(add))
         ) : _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
-    start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
-    stop >= start - 1 || throw(
-        ArgumentError("stop ($stop) is before start ($start)")
-    )
+    _check_window(start, stop)
     _check_kernel_times(kernel, stop)
     _check_device(x, (kernel, history, gain, add))
     Tp = float(param_eltype((kernel, x, history, gain, add)))

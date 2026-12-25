@@ -312,5 +312,6 @@ plot_tangents(
 # ## Learning more
 #
 # - [Time-series processes](@ref explanation-time-series) lists each process with its operator.
+# - [ComposableTimeSeries.jl](https://github.com/EpiAware/ComposableTimeSeries.jl) builds autoregressions, moving averages, trends and seasonal patterns that can drive a model like this one.
 # - [The reproduction number from a run](@ref tutorial-reproduction-number) computes the reproduction number back from the infections.
 # - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

@@ -1605,10 +1605,7 @@ function _checked_call(r::Recurrence, gain, add, h, s0, τ0, stop)
     )
     s0 === nothing || _check_states(modifiers, s0, S, coupling)
     stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
-    τ0 >= 1 || throw(ArgumentError("start ($τ0) must be at least 1"))
-    stop >= τ0 - 1 || throw(
-        ArgumentError("stop ($stop) is before start ($τ0)")
-    )
+    _check_window(τ0, stop)
     _check_kernel_times(kernel, stop)
     # The constructor has rejected `Primary()` indexing in these.
     _check_times(:coupling, coupling, stop)

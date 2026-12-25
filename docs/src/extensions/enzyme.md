@@ -52,6 +52,9 @@ A call with an array in place of the number `imports` raises an error.
 With a single number the gradient is wrong with no error, and runtime activity does not help.
 A function of your own that takes data by keyword has the same fault for arrays and numbers.
 
+Enzyme forward mode can crash Julia when the loss itself makes a constant array and passes it on, as with `renewal(R, fill(5.0, 12), g)`.
+Make the array once, outside the loss, or use reverse mode.
+
 On Julia 1.13 Enzyme's reverse mode can crash Julia on a loss that calls a closure for each series of a tuple, as `sum(ntuple(k -> sum(w .* ys[k]), 3))` does.
 Sum over the series in a loop instead:
 

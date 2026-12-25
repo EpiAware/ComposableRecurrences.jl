@@ -211,7 +211,9 @@ function CR._check_device(::AnyGPUArray, parts)
         ArgumentError(
             "the inputs live on a device but a kernel, coupling, modifier " *
                 "parameter, gain, add input or state is a host array; move " *
-                "every array a call reads to the device of the inputs"
+                "every array a call reads to the device of the inputs; " *
+                "`adapt` moves those of a type of your own once it has an " *
+                "`Adapt.adapt_structure` method"
         )
     )
     return nothing
