@@ -76,15 +76,8 @@ draw(
 # Over the 80 days the totals are 1521 and 1480.
 # The 30 imports added after the depletion are not drawn from the pool, so the local infections have 30 more susceptible people to draw from.
 
-# ## Performance
-#
-# The timed model is a seeded renewal process with hazard depletion and imports both before and after it, over 200 days with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("imports")
-
 # ## Learning more
 #
 # - [Order](@ref explanation-modifier-order) states how the place of a modifier in the tuple changes the step.
 # - [The reproduction number from a run](@ref tutorial-reproduction-number) removes imports from the infections before taking the effective reproduction number.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

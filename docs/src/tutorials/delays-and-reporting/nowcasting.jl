@@ -96,9 +96,29 @@ cells = poisson_counts(expected, u)
 observed = contributions(cells; stop = τ)
 to_date = by_reference_day(observed)
 eventual = by_reference_day(cells)[1:τ]
-Int.(to_date[(τ - 4):τ]), Int.(eventual[(τ - 4):τ])
+days = (τ - 19):τ
 
-# The first five numbers are the counts reported by day 50 for reference days 46 to 50, and the last five their eventual counts.
+## Lines of each column of values `ys` over `days`, named by `labels`.
+function lines_by(days, ys, labels; ylabel, limits = (nothing, nothing))
+    df = DataFrame(
+        day = repeat(collect(days), length(ys)), value = reduce(vcat, ys),
+        series = repeat(collect(labels); inner = length(days))
+    )
+    plt = data(df) *
+        mapping(:day, :value, color = :series => sorter(labels...) => "") *
+        visual(ScatterLines, linewidth = 2)
+    return draw(
+        plt; axis = (; xlabel = "Reference day", ylabel, limits),
+        figure = (size = (640, 300),)
+    )
+end
+
+lines_by(
+    days, (to_date[days], eventual[days]),
+    ("Reported by day 50", "Eventual"); ylabel = "Reports"
+)
+
+# The counts of the most recent days are well below their eventual values.
 #
 # ## [Nowcast with a known delay](@id nowcasting-known-delay)
 #
@@ -121,9 +141,13 @@ nowcast(to_date, share) = to_date ./ share
 nothing #hide
 
 F = reported_share(delay, τ)
-round.(F[(τ - 4):τ]; digits = 3)
+draw(
+    data(DataFrame(day = days, share = F[days])) *
+        mapping(:day, :share) * visual(ScatterLines, linewidth = 2);
+    axis = (xlabel = "Reference day", ylabel = "Share reported by day 50"),
+    figure = (size = (640, 300),)
+)
 
-# These are the shares for reference days 46 to 50.
 # On day 50 almost none of day 50's reports have been made, since ``w_0`` is small.
 #
 # ## [Exact posterior of the eventual count](@id nowcasting-posterior)
@@ -170,7 +194,6 @@ end
 nothing #hide
 
 prior = Gamma(1, 100)
-days = (τ - 19):τ
 posterior_table = DataFrame(
     day = collect(days), eventual = eventual[days], to_date = to_date[days],
     nowcast = nowcast(to_date, F)[days],
@@ -208,15 +231,19 @@ function coverage(prior, delay, expected, τ, draws)
         upper = eventual_quantiles(prior, to_date, share, 0.975)
         lower .<= eventual .<= upper
     end
-    return mean(reduce(hcat, hits); dims = 2)
+    return vec(mean(reduce(hcat, hits); dims = 2))
 end
 
 rng = Xoshiro(2)
 draws = [rand(rng, D + 1, T) for _ in 1:1000]
-recent_coverage = coverage(prior, delay, expected, τ, draws)[(τ - 13):τ]
-round.(extrema(recent_coverage); digits = 3)
+recent = (τ - 13):τ
+covered = coverage(prior, delay, expected, τ, draws)[recent]
+lines_by(
+    recent, (covered, fill(0.95, length(recent))),
+    ("Coverage", "Level of the interval"); ylabel = "Share covered",
+    limits = (nothing, (0.9, 1))
+)
 
-# These are the lowest and highest coverage of the 95% intervals over the last 14 reference days.
 # The coverage is above 0.95 because ``\lambda_s`` is fixed by the run rather than drawn from the prior, which is wider.
 #
 # ## [A delay whose hazard depends on the reporting day](@id nowcasting-hazard)
@@ -274,10 +301,11 @@ to_date_weekly = by_reference_day(contributions(cells_weekly; stop = τ))
 eventual_weekly = by_reference_day(cells_weekly)[1:τ]
 F_weekly = reported_share(weekly, τ)
 no_effect = reported_share(hazard_delay(β, zero(η)), τ)
-two_digits(x) = round.(x[(τ - 6):τ]; digits = 2)
-two_digits(F_weekly), two_digits(no_effect)
+lines_by(
+    days, (F_weekly[days], no_effect[days]),
+    ("With the weekly effect", "Without it"); ylabel = "Share reported by day 50"
+)
 
-# These are the shares of reference days 44 to 50 with the weekly effect, then without it.
 # Days 48 and 49 are days 6 and 7 of the week, so fewer reports are made on them, and the shares of the days before them are lower.
 # A nowcast that ignores the weekly effect uses the shares without it.
 
@@ -307,28 +335,32 @@ draw(
 )
 
 # The error of one report set is noisy, so the comparison uses the 1000 report sets of the previous section.
-# The next result is the mean absolute error of the posterior median over the last 14 reference days, for the shares with and then without the weekly effect.
+# The next figure is the mean absolute error of the posterior median on each of the last 14 reference days, for the shares with and without the weekly effect.
 
-## The mean absolute error of the posterior median of the last `n`
-## reference days, over the report sets `draws` from `expected`.
-function median_error(prior, share, expected, τ, draws; n = 14)
+## The mean absolute error of the posterior median of each reference day,
+## over the report sets `draws` from `expected`.
+function median_error(prior, share, expected, τ, draws)
     errors = map(draws) do u
         cells = poisson_counts(expected, u)
         to_date = by_reference_day(contributions(cells; stop = τ))
         eventual = by_reference_day(cells)[1:τ]
         median = eventual_quantiles(prior, to_date, share, 0.5)
-        mean(abs.(median .- eventual)[(τ - n + 1):τ])
+        abs.(median .- eventual)
     end
     return mean(errors)
 end
 
 errors = map(
-    share -> median_error(prior, share, expected_weekly, τ, draws),
+    share -> median_error(prior, share, expected_weekly, τ, draws)[recent],
     (F_weekly, no_effect)
 )
-round.(errors; digits = 2)
+lines_by(
+    recent, errors, ("With the weekly effect", "Without it");
+    ylabel = "Mean absolute error"
+)
 
-# The shares with the weekly effect give the smaller error.
+# Ignoring the weekly effect gives a larger error on most days, and most of all on days 46 to 48.
+# On days 49 and 50 few reports have been made either way, and the two errors are close.
 
 # ## [The gradient with respect to the delay](@id nowcasting-gradient)
 #
@@ -363,9 +395,14 @@ nothing #hide
 observed_weekly = contributions(cells_weekly; stop = τ)
 ℓ(β) = delay_log_likelihood(β, η, λ, observed_weekly, τ)
 gradient = ForwardDiff.gradient(ℓ, β)
-round.(gradient[1:4]; digits = 2)
+draw(
+    data(DataFrame(delay = 0:D, gradient = gradient)) *
+        mapping(:delay, :gradient) * visual(BarPlot);
+    axis = (xlabel = "Delay d (days)", ylabel = "∂ℓ / ∂β_d"),
+    figure = (size = (640, 300),)
+)
 
-# These are the derivatives of ``\ell`` with respect to ``\beta_0, \dots, \beta_3`` at the simulating values.
+# These are the derivatives of ``\ell`` with respect to ``\beta_0, \dots, \beta_D`` at the simulating values.
 # They are the score of the delay model, which is zero in expectation at the simulating values and is what a gradient-based fit of ``\beta`` follows.
 #
 # ## Learning more

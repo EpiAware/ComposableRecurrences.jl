@@ -265,15 +265,8 @@ plot_series(
 # The daily hazard of confirmation rises from 0.05 to 0.30, with its midpoint on day 35.
 # On day 20, 12% of the patients in care are confirmed, and on day 60, 78%.
 
-# ## Performance
-#
-# The timed model is a delay of 15 lags indexed by infection day over 200 days.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("time-varying delays")
-
 # ## Learning more
 #
 # - [Wrappers](@ref explanation-wrappers) states the two indexings of a `TimeVarying` kernel.
 # - [Nowcasting](@ref nowcasting-hazard) builds a delay from a hazard with an effect of the reporting day.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

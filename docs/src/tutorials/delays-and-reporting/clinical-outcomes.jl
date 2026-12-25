@@ -117,15 +117,8 @@ draw(
 # The mean delay from onset to death is 3.1 days, the sum of 1.1 days to admission and 2.0 days from admission to death.
 # The one delay gives the same deaths as the two in sequence.
 
-# ## Performance
-#
-# The timed model is onsets, admissions and deaths as a chain of three delays of 20 lags over 200 days.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("clinical outcomes")
-
 # ## Learning more
 #
 # - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) changes a delay over time.
 # - [Occupancy and capacity](@ref tutorial-occupancy) computes bed occupancy from the admissions.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

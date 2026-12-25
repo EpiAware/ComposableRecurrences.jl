@@ -111,15 +111,8 @@ draw(
 # The same function steps a state one day at a time as new data arrive.
 # Without `stop`, `advance!` runs one step and returns `(; y, state)`, and the loop keeps the returned state for the next day.
 
-# ## Performance
-#
-# The timed model is a renewal process run to day 100 and continued from its state to day 200, with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("forecasting")
-
 # ## Learning more
 #
 # - [History and state](@ref explanation-history-state) lists what a `State` holds when the recurrence has modifiers.
 # - [Particle filtering of a renewal model](@ref tutorial-particle-filter) steps a state one day at a time with `advance!` inside a filter.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

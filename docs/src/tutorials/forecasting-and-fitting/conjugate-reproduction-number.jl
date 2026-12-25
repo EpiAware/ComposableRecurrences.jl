@@ -137,7 +137,7 @@ end
 nothing #hide
 
 # `Distributions.Gamma` takes a shape and a scale, so the second argument is ``1 / \beta_w``.
-# Two more functions tabulate and draw a set of posterior distributions.
+# Two more functions summarise and draw a set of posterior distributions.
 
 ## The mean and central 95% interval of each posterior, one for each day.
 function summarise(posterior, days; series = "Posterior")
@@ -146,12 +146,6 @@ function summarise(posterior, days; series = "Posterior")
         lower = quantile.(posterior, 0.025),
         upper = quantile.(posterior, 0.975), series = series
     )
-end
-
-## A table with its floating point columns rounded to two digits.
-function rounded(df)
-    cols = names(df, AbstractFloat)
-    return transform(df, cols .=> ByRow(x -> round(x; digits = 2)) .=> cols)
 end
 
 ## A line and a band by day for each series, with `truth` dashed in black.
@@ -231,12 +225,6 @@ prior = Gamma(1, 5)
 weeks = consecutive(7, 1:T)
 Λ = pressure(renewal, incidence; history = seed)
 posterior = gamma_posterior(prior, window_totals(incidence, Λ, weeks))
-weekly = summarise(posterior, weeks.stops)
-weekly.R = R[weeks.stops]
-rounded(weekly[:, [:day, :R, :mean, :lower, :upper]])
-
-# Each row is one week, labelled by its last day, with the posterior mean and the 2.5% and 97.5% posterior quantiles.
-
 week_of_day = repeat(1:length(posterior); inner = 7)
 plot_posterior(summarise(posterior[week_of_day], 1:T), truth)
 
@@ -245,18 +233,18 @@ plot_posterior(summarise(posterior[week_of_day], 1:T), truth)
 # ### Calibration
 #
 # Before using the estimate on data, you can check the whole set-up by simulation.
-# Draw ``R`` from the prior, simulate data from the model, and count how often the 95% interval contains the drawn ``R``,
+# Draw ``R`` from the prior, simulate data from the model, and count how often the central interval at each level contains the drawn ``R``,
 #
 # ```math
 # R^{(i)} \sim \operatorname{Gamma}(1, 0.2), \qquad
 # I^{(i)}_t \sim \operatorname{Poisson}\big(R^{(i)} \Lambda^{(i)}_t\big), \qquad i = 1, \dots, 2000.
 # ```
 #
-# If the posterior is exact, the share is 0.95.
+# If the posterior is exact, the share equals the level.
 # The replicates are the [strata](@ref explanation-step) of one recurrence, so one call simulates 2000 runs of 10 days and one call returns their pressures.
 
 ## Whether the central interval of each posterior contains `value`.
-function covers(posterior, value; level = 0.95)
+function covers(posterior, value, level)
     lower = quantile.(posterior, (1 - level) / 2)
     upper = quantile.(posterior, (1 + level) / 2)
     return lower .<= value .<= upper
@@ -271,11 +259,25 @@ runs = replicates(repeat(R_drawn, 1, 10); history = seeds)
 Λ_runs = pressure(replicates, runs; history = seeds)
 whole = (starts = [1], stops = [10])
 fits = vec(gamma_posterior(prior, window_totals(runs, Λ_runs, whole)))
-coverage = mean(covers(fits, R_drawn))
-standard_error = sqrt(coverage * (1 - coverage) / n)
-round.((coverage, standard_error); digits = 3)
+levels = 0.05:0.1:0.95
+calibration = DataFrame(
+    level = levels,
+    share = [mean(covers(fits, R_drawn, level)) for level in levels],
+    error = @. 2 * sqrt(levels * (1 - levels) / n)
+)
+draw(
+    data(calibration) * (
+        mapping(:level, :level) *
+            visual(Lines, color = :black, linestyle = :dash) +
+            mapping(:level, :share) * visual(Scatter) +
+            mapping(:level, :share, :error) * visual(Errorbars)
+    );
+    axis = (xlabel = "Level of the interval", ylabel = "Share covered"),
+    figure = (size = (400, 360),)
+)
 
-# The first number is the share of replicates whose interval contains the drawn ``R``, and the second its binomial standard error.
+# Each point is the share of replicates whose interval contains the drawn ``R``, with a bar of two binomial standard errors either side.
+# The points follow the dashed line, where the share equals the level.
 #
 # ## [Variations with a gamma posterior](@id conjugate-variations)
 #
@@ -299,15 +301,22 @@ end
 plot_posterior(reduce(vcat, by_width), truth; col = :series)
 
 # The 14-day windows lag behind each change in ``R_t``, and the 3-day windows are the noisiest.
-# The mean width of the 95% interval for each window width is
+# The next figure gives the mean width of the 95% interval, and the share of windows whose interval contains the simulating ``R_t`` of their last day.
 
 interval_width(df) = mean(df.upper .- df.lower)
-round.(interval_width.(by_width); digits = 2)
-
-# and the share of windows whose interval contains the simulating ``R_t`` of their last day is
-
 share_covered(df) = mean(df.lower .<= R[df.day] .<= df.upper)
-round.(share_covered.(by_width); digits = 2)
+panels = ["Mean interval width", "Share covered"]
+by_window = DataFrame(
+    days = repeat(collect(widths), 2), panel = repeat(panels; inner = 3),
+    value = [interval_width.(by_width)..., share_covered.(by_width)...]
+)
+draw(
+    data(by_window) *
+        mapping(:days, :value; col = :panel => sorter(panels)) *
+        visual(ScatterLines);
+    axis = (xlabel = "Window width (days)", ylabel = "", xticks = [3, 7, 14]),
+    facet = (; linkyaxes = :none), figure = (size = (640, 300),)
+)
 
 # Wider windows give narrower intervals and cover the simulating value less often, since more of them contain a change.
 #
@@ -374,15 +383,26 @@ strata_fits = [
 ]
 plot_posterior(reduce(vcat, strata_fits), truth; col = :series)
 
-# The interval narrows as the number of cases grows, and the pooled interval is the narrowest.
-# The mean width of the 95% interval in the three regions and pooled is
+# The next figure sets the mean width of the 95% interval against the number of infections it uses.
 
-round.(interval_width.(strata_fits); digits = 2)
+region_totals = vec(sum(by_region; dims = 2))
+narrowing = DataFrame(
+    infections = [region_totals; sum(region_totals)],
+    width = interval_width.(strata_fits), series = [region_names; "Pooled"]
+)
+draw(
+    data(narrowing) *
+        mapping(
+        :infections, :width;
+        color = :series => sorter([region_names; "Pooled"]) => ""
+    ) *
+        visual(Scatter, markersize = 14);
+    axis = (xlabel = "Infections", ylabel = "Mean interval width"),
+    figure = (size = (640, 300),)
+)
 
-# from these total numbers of infections in each region:
-
-Int.(vec(sum(by_region; dims = 2)))
-
+# The interval narrows as the number of infections grows, and the pooled interval is the narrowest.
+#
 # With a coupling, the same two calls apply, since `pressure` applies the coupling of the recurrence it is given.
 # In the next run region 1 receives 10% of its pressure from region 2, and region 3 receives 20% of its pressure from region 2.
 # The reproduction numbers are constant at 0.7, 1.3 and 1.0, and there is one window of 70 days.
@@ -407,8 +427,23 @@ coupling_table = vcat(
         Recurrence(gi), mixed; history = region_seeds, label = "Without K"
     )
 )
-rounded(coupling_table)
+simulated = DataFrame(region = region_names, R = R_regions)
+labels = sorter("With K", "Without K")
+draw(
+    data(coupling_table) *
+        mapping(color = :series => labels => "", dodge_x = :series => labels) *
+        (
+        mapping(:region, :mean) * visual(Scatter) +
+            mapping(:region, :lower, :upper) * visual(Rangebars)
+    ) +
+        data(simulated) * mapping(:region, :R) *
+        visual(Scatter, color = :black, marker = :xcross),
+    scales(DodgeX = (; width = 0.4));
+    axis = (xlabel = "", ylabel = "Reproduction number"),
+    figure = (size = (640, 300),)
+)
 
+# The points are the posterior means, the bars the 95% intervals and the crosses the simulating values.
 # With the coupling, the posterior means are close to the simulating values.
 # Without it, the infections that regions 1 and 3 receive from region 2 are attributed to their own transmission, and both estimates are near 1.3.
 #
@@ -450,12 +485,6 @@ end
 plot_posterior(reduce(vcat, gi_fits), truth; col = :series)
 
 # The fixed kernel is too long after day 28, which moves the estimate away from 1: down while incidence falls and up while it grows.
-# The posterior means for the weeks that end on days 49 and 70 are, for the two kernels,
-
-at_days(df, days) = round.(df.mean[indexin(days, df.day)]; digits = 2)
-at_days.(gi_fits, Ref([49, 70]))
-
-# against simulating values of 0.8 and 1.2.
 #
 # A cohort kernel needs a column for the day of every infector, including those in the history.
 # The history is therefore placed on days 1 to ``L`` of the kernel's calendar, and the run starts on day ``L + 1``.
@@ -471,9 +500,7 @@ by_cohort = cohorts(R_cohort; history = seed, start = L + 1)
 cohort_fit = gamma_posterior(
     prior, window_totals(by_cohort, Λ_cohort, weeks)
 )
-cohort_table = summarise(cohort_fit, weeks.stops)
-cohort_table.R = R[weeks.stops]
-rounded(cohort_table[:, [:day, :R, :mean, :lower, :upper]])
+plot_posterior(summarise(cohort_fit[week_of_day], 1:T), truth)
 
 # The window indices count from the first day of the run, so `weeks` applies unchanged.
 
@@ -511,12 +538,7 @@ import_fits = map(
 end
 plot_posterior(reduce(vcat, import_fits), truth; col = :series)
 
-# Over days 29 to 49 the mean of the three weekly posterior means is, for local cases and for all cases,
-
-mean_over(df, days) = round(mean(df.mean[days]); digits = 2)
-mean_over.(import_fits, Ref(29:49))
-
-# against a simulating value of 0.8.
+# Over days 29 to 49, the days with imports, the estimate from local cases is near the simulating value of 0.8.
 # Counting the imports as local attributes them to transmission and raises the estimate.
 #
 # ### A known multiplier of the pressure

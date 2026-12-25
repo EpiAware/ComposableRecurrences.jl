@@ -139,15 +139,8 @@ plot_infections("Leaky" => leaky, "Leaky, waning" => waning)
 
 # With waning the total is 1145 infections against 1058 without, 8% more, and the peak is 67 against 66.
 
-# ## Performance
-#
-# The timed model is leaky vaccination with waning protection over 200 days, with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("vaccination")
-
 # ## Learning more
 #
 # - [Depletion forms](@ref explanation-depletion-forms) gives the equation of each draw from a pool.
 # - [Depletion in practice](@ref explanation-depletion-examples) builds births, budgets and bed capacity from the same parts.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

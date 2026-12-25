@@ -11,7 +11,7 @@ It builds a renewal model of an outbreak in three towns one part at a time:
 - depletion of a finite population;
 - a fall in the reproduction number from day 50.
 
-It then takes the gradient of the reports with respect to the reproduction number, and compares the run time with hand-written loops.
+It then takes the gradient of the reports with respect to the reproduction number.
 
 You need the package installed and some familiarity with Julia arrays.
 The [API overview](@ref api-overview) defines the terms used.
@@ -312,14 +312,4 @@ end
 The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention.
 It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 
-## [Performance](@id overview-performance)
-
-The timed model is the three-town model over 200 days, with a generation interval of 20 lags.
-The figure gives its minimum time and that of three hand-written versions of the same model: a preallocated loop, a loop that copies its window at every step, and `accumulate` over a `NamedTuple` state.
-
-```@example overview
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) # hide
-performance_plot("naive vs package")
-```
-
-[Performance](@ref benchmarks-hand-written) compares the model of every tutorial with a hand-written loop in the same way.
+[Performance](@ref benchmarks-hand-written) compares this model, and that of every tutorial, with a hand-written loop.

@@ -258,16 +258,9 @@ plot_series(
 #
 # :::
 
-# ## Performance
-#
-# The timed model is the ward with two pools and rate, share and count flows over 200 days.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("occupancy")
-
 # ## Learning more
 #
 # - [Clinical outcomes](@ref tutorial-clinical-outcomes) computes the admissions that this page starts from.
 # - [A step on groups](@ref extending-blockwise) writes a new step that moves values between pools.
 # - [Public API](@ref public-api) lists every public name with its docstring.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

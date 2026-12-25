@@ -140,7 +140,7 @@ A call with `record = Pressure()` returns ``p_{t,i}`` beside the infections.
 
 ```@example forward
 instantaneous = run.y ./ run.pressure
-round.(instantaneous[:, [1, 36, 50, 75]]; digits = 2)
+nothing # hide
 ```
 
 The case reproduction number is the expected number of infections caused by one infection on day ``s`` [Wallinga2004, Fraser2007](@cite).
@@ -168,10 +168,7 @@ function case_reproduction_number(g, K, instantaneous)
 end
 
 case = case_reproduction_number(gi, K, instantaneous)
-round.(case[:, [1, 36, 50, 75]]; digits = 2)
-```
 
-```@example forward
 # A long table of `x` by town, labelled as the series `label`.
 by_town(x, label) = @transform(long(x, towns; name = :town), :series = label)
 
@@ -223,10 +220,7 @@ function expected_descendants(g, K, instantaneous)
 end
 
 descendants = expected_descendants(gi, K, instantaneous)
-round.(descendants[:, [1, 20, 40, 60, 75]]; digits = 1)
-```
 
-```@example forward
 lines_by(
     long(descendants, towns), :series;
     xlabel = "Infection day", ylabel = "Expected descendants by day 75",

@@ -283,16 +283,9 @@ lines_by_patch(reduce(vcat, by_route), :route; ylabel = "Pressure")
 # The funeral pressure peaks five days after the community pressure in each patch.
 # The mean lag of the funeral kernel is 7.7 days and that of the community kernel 2.9 days.
 
-# ## Performance
-#
-# The timed model is five strata with a dense route, a sparse route and floored depletion over 200 days, with kernels of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("spatial strata")
-
 # ## Learning more
 #
 # - [Where the coupling acts](@ref explanation-coupling) states which stratum each coefficient of a step belongs to.
 # - [Coupling or pairwise kernel](@ref explanation-pairwise) compares the two ways of mixing strata.
 # - [Branching processes](@ref tutorial-branching) uses strata as types of case.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.
