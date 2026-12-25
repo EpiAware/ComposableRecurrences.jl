@@ -247,6 +247,6 @@ Then commit `results.tsv` and `RESULTS.md`, and update `expected.jl` or the regi
 The environment resolves the current releases of Reactant, and `RESULTS.md` names the versions its results were recorded with.
 `REACTANT_BACKENDS` picks the backends that run, and `REACTANT_RESULTS` only names the results files.
 A run on another backend, such as a GPU, sets both: `REACTANT_BACKENDS=gpu` runs it, and `REACTANT_RESULTS=gpu` writes `results-gpu.tsv` and `RESULTS-gpu.md`, so it leaves the CPU results the weekly job compares against unchanged.
-The main tests check that the hand-written cases' rows agree with `expected.jl`, which lists CPU cells only; the Reactant workflow checks the registry rows against the registry.
+The main tests check that the hand-written cases' rows agree with `expected.jl`; the Reactant workflow checks the registry rows against the registry.
 
 :::

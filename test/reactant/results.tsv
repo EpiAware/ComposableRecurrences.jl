@@ -416,6 +416,10 @@ works	7.0e-10	43.6	31.1	4.4				Recurrence with a weight on lag 0 and a pool	forw
 works	5.2e-09	3.9	97.0	79.1				Recurrence with a weight on lag 0 and a pool	reverse	registry	cpu	12	0.0
 works	0.0e+00	26.9	79.0	5.4				Recurrence with a weight on lag 0, a coupling and a pool	forward	registry	cpu	12	0.0
 works	1.7e-15	8.6	304.9	275.6				Recurrence with a weight on lag 0, a coupling and a pool	reverse	registry	cpu	12	0.0
+works	4.6e-16	20.0	2.4	0.5				Recurrence noise on the solved value of a step	forward	registry	cpu	12	0.0
+works	1.6e-15	1.6	2.7	5.2				Recurrence noise on the solved value of a step	reverse	registry	cpu	12	0.0
+works	3.5e-16	17.7	64.4	5.5				Recurrence noise on a solved value between two pools	forward	registry	cpu	12	0.0
+works	4.5e-15	3.1	109.0	197.4				Recurrence noise on a solved value between two pools	reverse	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Recurrence delays of each pair with their lag 0	forward	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Recurrence delays of each pair with their lag 0	reverse	registry	cpu	12	0.0
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Recurrence delays of each route with their lag 0	forward	registry	cpu	12	0.0

@@ -8,6 +8,7 @@ Later rows run on 2026-12-15, Julia 1.12.7, Reactant 0.2.315, ReactantCore 0.1.2
 Later rows run on 2026-12-20, Julia 1.12.7, Reactant 0.2.318, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-22, Julia 1.13.5, Reactant 0.2.320, ReactantCore 0.1.28, Enzyme 0.13.220.
+Later rows run on 2026-12-25, Julia 1.12.7, Reactant 0.2.324, ReactantCore 0.1.28, Enzyme 0.13.233.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -56,6 +57,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence with a weight on lag 0 by stratum and time | works (5.9 s / 24.5 µs) | works (1.8 s / 47.9 µs) |
 | Recurrence with a weight on lag 0 and a pool | works (43.6 s / 31.1 µs) | works (3.9 s / 97.0 µs) |
 | Recurrence with a weight on lag 0, a coupling and a pool | works (26.9 s / 79.0 µs) | works (8.6 s / 304.9 µs) |
+| Recurrence noise on the solved value of a step | works (20.0 s / 2.4 µs) | works (1.6 s / 2.7 µs) |
+| Recurrence noise on a solved value between two pools | works (17.7 s / 64.4 µs) | works (3.1 s / 109.0 µs) |
 | Recurrence delays of each pair with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence delays of each route with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
@@ -644,6 +647,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence with a weight on lag 0 and a pool | reverse | cpu | 12 | works | 5.2e-09 | 3.9 | 97.0 | 79.1 |  |  |
 | registry | Recurrence with a weight on lag 0, a coupling and a pool | forward | cpu | 12 | works | 0.0e+00 | 26.9 | 79.0 | 5.4 |  |  |
 | registry | Recurrence with a weight on lag 0, a coupling and a pool | reverse | cpu | 12 | works | 1.7e-15 | 8.6 | 304.9 | 275.6 |  |  |
+| registry | Recurrence noise on the solved value of a step | forward | cpu | 12 | works | 4.6e-16 | 20.0 | 2.4 | 0.5 |  |  |
+| registry | Recurrence noise on the solved value of a step | reverse | cpu | 12 | works | 1.6e-15 | 1.6 | 2.7 | 5.2 |  |  |
+| registry | Recurrence noise on a solved value between two pools | forward | cpu | 12 | works | 3.5e-16 | 17.7 | 64.4 | 5.5 |  |  |
+| registry | Recurrence noise on a solved value between two pools | reverse | cpu | 12 | works | 4.5e-15 | 3.1 | 109.0 | 197.4 |  |  |
 | registry | Recurrence delays of each pair with their lag 0 | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each pair with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
