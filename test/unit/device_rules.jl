@@ -1470,3 +1470,27 @@ end
         @test y isa JLArray && Array(y) ≈ op(R; add = a)
     end
 end
+
+@testitem "Checks that read device values carry no derivative" begin
+    # JLArrays lets an AD backend trace a copy to the host, and a GPU does
+    # not, so this checks that the backends skip the checks.
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using Enzyme: EnzymeRules
+    using JLArrays, KernelAbstractions
+    using Mooncake: Mooncake
+    lags = JLArray([1, 3])
+    kernel = CR.Lags(lags, JLArray([0.2, 0.3]))
+    skipped(sig) = Mooncake.is_primitive(
+        Mooncake.DefaultCtx, Mooncake.ReverseMode, sig,
+        Base.get_world_counter()
+    )
+    @test skipped(Tuple{typeof(CR._check_lags), typeof(lags)})
+    @test skipped(Tuple{typeof(CR._conv_depth), typeof(lags)})
+    @test skipped(Tuple{typeof(CR._check_from_lag_one), typeof(kernel)})
+    @testset "$f" for f in (
+            CR._check_population, CR._check_nonnegative, CR._check_unit,
+            CR._check_lags, CR._check_from_lag_one, CR._conv_depth,
+        )
+        @test hasmethod(EnzymeRules.inactive, Tuple{typeof(f), Any})
+    end
+end
