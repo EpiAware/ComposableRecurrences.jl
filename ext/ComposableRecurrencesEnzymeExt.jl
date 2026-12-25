@@ -11,7 +11,8 @@ using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _recomputed, _check_parts, _check_secondary,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
-    _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
+    _adapt_field, _keep_inputs, _leaf_paths, _like, _near_overflow,
+    _note_stopped, _offset, _overflows, _plain_hook,
     _primal, _rebuild_leaves, _Rows, _rows_cotangent, _shadowed,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
@@ -214,6 +215,17 @@ EnzymeRules.inactive(::typeof(_checked_call), args...) = nothing
 # Nor is a value found by a search, such as the root of `growth`, its vectors
 # or the log scale of its sums: the steps after it carry the derivative.
 EnzymeRules.inactive(::typeof(_recomputed), args...) = nothing
+# Nor are the tests of a rate for overflow, which choose a branch.
+EnzymeRules.inactive(::typeof(_overflows), args...) = nothing
+EnzymeRules.inactive(::typeof(_near_overflow), args...) = nothing
+# Nor are integers copied to a device, such as the lags of a history. Enzyme
+# cannot reverse a CUDA copy from the host.
+EnzymeRules.inactive(::typeof(_like), v, x::Array{<:Integer}) = nothing
+function EnzymeRules.inactive(
+        ::typeof(_adapt_field), to, x::Array{<:Integer}
+    )
+    return nothing
+end
 # Nor is the number of lags of a delay, an integer.
 EnzymeRules.inactive(::typeof(_count_lags), args...) = nothing
 # Nor is its check that only the kernel takes `Primary()` indexing.

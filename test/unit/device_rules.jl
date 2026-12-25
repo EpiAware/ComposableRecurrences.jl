@@ -1470,3 +1470,35 @@ end
         @test y isa JLArray && Array(y) ≈ op(R; add = a)
     end
 end
+
+@testitem "Enzyme skips the device reads and lag copies of growth" begin
+    # Enzyme cannot reverse these on a GPU. It takes no kernel on JLArrays, so
+    # `test/cuda/ad.jl` runs the gradient.
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using Enzyme: EnzymeRules
+    using JLArrays, KernelAbstractions
+    v = JLArray([0.1, 0.2])
+    skipped(f, xs...) = hasmethod(EnzymeRules.inactive, typeof((f, xs...)))
+    @test skipped(CR._overflows, v, 4)
+    @test skipped(CR._near_overflow, v, 4)
+    @test skipped(CR._like, v, [3, 2, 1])
+    @test !skipped(CR._like, v, [0.3, 0.2])
+end
+
+@testitem "Enzyme skips the move of an operator's integers" begin
+    # Enzyme cannot reverse a CUDA copy of a host array of integers.
+    using Adapt: adapt
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using Enzyme: EnzymeRules
+    using JLArrays, KernelAbstractions
+    skipped(x) = hasmethod(
+        EnzymeRules.inactive,
+        Tuple{typeof(CR._adapt_field), Type{JLArray}, typeof(x)}
+    )
+    @test skipped([1])
+    @test !skipped([1.0])
+    r = adapt(JLArray, Recurrence([1]))
+    @test r.kernel isa JLArray{Int}
+    @test Array(r(JLArray([1.0, 2.0]); history = JLArray([1.0]))) ==
+        Recurrence([1])([1.0, 2.0]; history = [1.0])
+end
