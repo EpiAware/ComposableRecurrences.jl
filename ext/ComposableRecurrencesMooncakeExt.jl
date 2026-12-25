@@ -8,7 +8,7 @@ using ADTypes: AutoMooncake
 using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_flow_parts, _check_form, _check_from_lag_one, _check_given,
     _check_lags, _check_nonnegative, _conv_depth,
-    _checked_call, _count_lags, _recomputed,
+    _checked_call, _count_lags, _recomputed, _Rows, _rows_cotangent,
     _tape_apply, _check_parts, _check_pieces, _check_population,
     _check_secondary, _check_unit, _convolve_masses, _convolve_masses_back!,
     _current,
@@ -46,6 +46,10 @@ _mc(x::Transpose, dx::Mooncake.FData) = _wrap(
 )
 _mc(x::Adjoint, dx::Mooncake.FData) = _wrap(
     adjoint, _mc(parent(x), dx.data.parent)
+)
+# A state's rows of a buffer mirror as the same rows of the buffer's.
+_mc(x::_Rows, dx::Mooncake.FData) = _rows_cotangent(
+    x, _mc(x.buffer, dx.data.buffer)
 )
 _mc(x::Union{Tuple, NamedTuple}, dx::Union{Tuple, NamedTuple}) = map(_mc, x, dx)
 # A kernel's columns: each column's mirror from its own tangent. The fdata
