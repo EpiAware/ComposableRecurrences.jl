@@ -303,7 +303,8 @@ F_weekly = reported_share(weekly, τ)
 no_effect = reported_share(hazard_delay(β, zero(η)), τ)
 lines_by(
     days, (F_weekly[days], no_effect[days]),
-    ("With the weekly effect", "Without it"); ylabel = "Share reported by day 50"
+    ("With the weekly effect", "Without it");
+    ylabel = "Share reported by day 50"
 )
 
 # Days 48 and 49 are days 6 and 7 of the week, so fewer reports are made on them, and the shares of the days before them are lower.

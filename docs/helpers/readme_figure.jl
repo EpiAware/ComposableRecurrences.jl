@@ -1,4 +1,4 @@
-# Renders docs/src/assets/readme-one-place.png and readme-example.png from the
+# Renders docs/src/assets/readme-one-town.png and readme-example.png from the
 # README's Getting started examples, its ```julia blocks run as one script. Run with
 # `task -t docs/Taskfile.yml readme-figure`.
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
@@ -40,14 +40,14 @@ fig = draw(
 )
 save(joinpath(assets, "readme-example.png"), fig; px_per_unit = 2)
 
-one_place = DataFrame(
+one_town_table = DataFrame(
     day = repeat(1:T, 2), value = [one_town; one_report],
     series = repeat(["Infections", "Reports"]; inner = T)
 )
 fig = draw(
-    data(one_place) *
+    data(one_town_table) *
         mapping(:day => "Day", :value => "Daily count", color = :series => "") *
         visual(Lines, linewidth = 2.5);
     figure = (; size = (700, 300))
 )
-save(joinpath(assets, "readme-one-place.png"), fig; px_per_unit = 2)
+save(joinpath(assets, "readme-one-town.png"), fig; px_per_unit = 2)

@@ -29,9 +29,16 @@ Install the package from the Julia registry.
 pkg> add ComposableRecurrences
 ```
 
-This is an outbreak in one place.
-Each day's infections come from the infections of the last six days, weighted by the generation interval `gi` and multiplied by the reproduction number.
-The reproduction number falls from 1.8 to 0.8 between days 20 and 26, and 40% of infections are reported after a delay.
+The first example is an outbreak in a single town.
+The infections $I_t$ on day $t$ come from the infections of the last six days, and 40% of infections are reported after a delay:
+
+```math
+I_t = R_t \sum_{l=1}^{6} g_l \, I_{t-l}, \qquad
+C_t = 0.4 \sum_{l=0}^{6} w_l \, I_{t-l}.
+```
+
+The generation interval has weight $g_l$ on lag $l$, the delay has weight $w_l$, and $C_t$ is the number of reports.
+The reproduction number $R_t$ falls from 1.8 to 0.8 between days 20 and 26.
 
 ```julia
 using ComposableRecurrences
@@ -46,7 +53,7 @@ one_town = Recurrence(gi)(one_R; history = one_seed)
 one_report = delay(one_town; gain = 0.4, history = one_seed)
 ```
 
-![Daily infections and reports in one place, rising to about day 22 and then falling](docs/src/assets/readme-one-place.png)
+![Daily infections and reports in a single town, rising to about day 22 and then falling](docs/src/assets/readme-one-town.png)
 
 ### Three towns
 
@@ -99,7 +106,7 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 ![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](docs/src/assets/readme-example.png)
 
-[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns) builds this model one part at a time, starting from the one place above.
+[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns) builds this model one part at a time, starting from the single town above.
 
 ## Related packages
 
