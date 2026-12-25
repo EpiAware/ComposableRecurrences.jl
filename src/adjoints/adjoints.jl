@@ -76,18 +76,17 @@ end
 
 # `route` is the operator itself or its `NoAdjoint`; an operator with a
 # keyword call adds an `_invoke` method that builds the positional arguments.
-function _invoke(
+@inline function _invoke(
         op::AbstractOperator, route, args::Vararg{Any, N}
     ) where {N}
     return adjoint_call(route, args...)
 end
-# Inlined so that a backend that differentiates the call builds no shadow of
-# the keywords.
-@inline function (op::AbstractOperator)(args...; kwargs...)
-    return _invoke(op, op, args...; kwargs...)
-end
-@inline function (n::NoAdjoint)(args...; kwargs...)
-    return _invoke(n.op, n, args...; kwargs...)
+# Inlined, with the keywords passed on whole rather than as `kwargs...`, so
+# that a backend that differentiates the call builds no shadow of them.
+const _Callable = Union{AbstractOperator, NoAdjoint}
+@inline (c::_Callable)(args...) = _invoke(_route_op(c), c, args...)
+@inline function Core.kwcall(kw::NamedTuple, c::_Callable, args...)
+    return Core.kwcall(kw, _invoke, _route_op(c), c, args...)
 end
 function forward(
         n::NoAdjoint, ::Run, args::Vararg{Any, N}; kwargs...
@@ -95,6 +94,9 @@ function forward(
     return forward(n.op, Run(), args...; kwargs...)
 end
 
+# The operator of a route, itself or in `NoAdjoint`.
+_route_op(op) = op
+_route_op(n::NoAdjoint) = n.op
 # `op` with the routing of `route`: wrapped in `NoAdjoint` if `route` is.
 _reroute(route, op) = op
 _reroute(::NoAdjoint, op) = NoAdjoint(op)

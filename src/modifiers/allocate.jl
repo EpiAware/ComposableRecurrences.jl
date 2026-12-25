@@ -80,7 +80,7 @@ struct Allocate{T, I}
     total::T
     "The import fraction, pattern and spill, or `nothing`."
     imports::I
-    function Allocate(
+    @inline function Allocate(
             groups::AbstractVector, total;
             imports = nothing, spill = nothing
         )

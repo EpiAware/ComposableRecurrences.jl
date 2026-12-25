@@ -95,6 +95,42 @@ end
     end
 end
 
+@testitem "ReverseDiff tape: noise on a solved value is drawn again on each replay" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra, ReverseDiff
+    CR = ComposableRecurrences
+    struct SolvedNoise{E}
+        e::E
+    end
+    CR.isstateless(::SolvedNoise) = true
+    CR.aftersolve(::SolvedNoise) = true
+    CR.step(::SolvedNoise, θ, v, s) = (v + sqrt(v) * θ.e, nothing)
+    g, h, K = [0.3, 0.2], ones(2, 2), [0.7 0.3; 0.2 0.8]
+    noise(θ) = SolvedNoise(TimeVarying(θ[4:7]))
+    pool(θ) = CR.Depletion(PerStratum([20.0, 30.0] .* θ[3]))
+    run(θ, K, ms; kw...) = Recurrence(
+        g; same_day = θ[2], coupling = K, modifiers = ms
+    )(θ[1]; history = h, stop = 4, kw...)
+    fs = (
+        θ -> sum(abs2, run(θ, I, (noise(θ),))),
+        θ -> sum(abs2, run(θ, K, (noise(θ), pool(θ)))),
+        θ -> sum(abs2, run(θ, K, (pool(θ), noise(θ)))),
+        θ -> sum(
+            abs2,
+            run(θ, K, (pool(θ), noise(θ)); record = CR.Pressure()).pressure
+        ),
+    )
+    a = [1.1, 0.2, 1.0, 0.1, -0.2, 0.3, 0.1]
+    b = [1.6, 0.5, 0.4, -0.3, 0.2, 0.1, 0.2]
+    for f in fs, (recorded, x) in ((a, b), (b, a))
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        out = ReverseDiff.DiffResults.GradientResult(x)
+        ReverseDiff.gradient!(out, tape, x)
+        @test ReverseDiff.DiffResults.value(out) ≈ f(x)
+        @test ReverseDiff.DiffResults.gradient(out) ≈
+            ForwardDiff.gradient(f, x)
+    end
+end
+
 @testitem "ReverseDiff tape: arguments on two tapes are an error" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, ReverseDiff
     CR = ComposableRecurrences
