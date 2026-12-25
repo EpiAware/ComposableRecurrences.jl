@@ -168,7 +168,11 @@ With a coupling $K$ or modifiers $M$ the output is the fixed point of the whole 
 
 $$y_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot y_t) + a_t\big).$$
 
-A pool that runs low then limits the cases of the same step too, and the output stays finite whatever $\gamma_t w_0$ is. The output is solved for at each step to a relative error of about `1e-8`. For one series or up to four strata that mix, a run takes about twice as long as one without $w_0$. Five to eight take about 2 to 4 times as long, and more take about 4 to 10 times. A generation time that starts at lag 1 has no $w_0$ and avoids the cost.
+A pool that runs low then limits the cases of the same step too, and the output stays finite whatever $\gamma_t w_0$ is.
+
+An amount $\epsilon$ that a modifier adds leads to more within the step too, so without a coupling it moves the output by $\epsilon / (1 - \gamma_t w_0)$. Noise is spread wider in the same way. Declare [`aftersolve`](/lib/public#ComposableRecurrences.aftersolve) for a noise modifier's type to add the noise once to the solved value instead. Every modifier after it then acts on the noisy value too, so a pool placed there loses what the noise made of the cases.
+
+The output is solved for at each step to a relative error of about `1e-8`. For one series or up to four strata that mix, a run takes about twice as long as one without $w_0$. Five to eight take about 2 to 4 times as long, and more take about 4 to 10 times. A generation time that starts at lag 1 has no $w_0$ and avoids the cost.
 
 ### Where the first cases go
 
@@ -239,7 +243,7 @@ forecast = r(fill(1.6, 20); state)
 end
 ```
 
-![](gaudgrd.png){width=600px height=280px}
+![](lehwxrn.png){width=600px height=280px}
 
 The pool in the `State` carries the depletion over, so the forecast starts from the pool the fit left. A modifier parameter read from past outputs, [`Recent`](/lib/public#ComposableRecurrences.Recent), deepens the window past $L$, and the `State` keeps the deeper window.
 
@@ -365,7 +369,7 @@ reports = delay(infections; history = seed)
 end
 ```
 
-![](pkmtszr.png){width=600px height=280px}
+![](guhixsa.png){width=600px height=280px}
 
 When the reports should cover the seed times too, pass the delay the run with its seed in front.
 

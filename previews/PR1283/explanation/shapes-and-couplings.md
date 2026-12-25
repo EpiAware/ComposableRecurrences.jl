@@ -102,7 +102,7 @@ two_years = seasonal(; history = last_year, stop = 104)
 end
 ```
 
-![](oparqsh.png){width=600px height=280px}
+![](cmqyqhy.png){width=600px height=280px}
 
 Each week follows the week before it and the same week of the year before.
 

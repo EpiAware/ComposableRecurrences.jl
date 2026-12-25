@@ -548,8 +548,8 @@ The arguments with a lag axis, and those with `Primary()` indexing, make a
 `Derived` a kernel only: as a modifier parameter it is an error.
 
 A call with a kernel computes the weights it reads inside its own call, a
-block of cohorts at a time, and runs as with the dense kernel of those
-weights, on the calling task and on host arrays.
+cohort at a time, and runs as with the dense kernel of those weights, on the
+calling task and on host arrays.
 [`ComposableRecurrences.kernel_weights`](@ref) returns them as an array.
 
 The reverse pass, for the cotangent ``\bar u`` of a value read, is
@@ -1787,6 +1787,10 @@ include_history)`, it covers the absolute times `start:stop` and returns
   together hold all of a delay's masses.
   ``p_{t,i}`` then gains ``k_{i,0}(t)\, y_{t,i}``, and the step solves for
   its own output ([The same step](@ref explanation-same-step)).
+  The modifiers act inside that solve, so what one adds to the value leads
+  to more within the step, up to the first that declares
+  [`ComposableRecurrences.aftersolve`](@ref); it and those after it act once
+  on the solved value.
 
 # Examples
 ```jldoctest
@@ -2727,6 +2731,48 @@ rest.y ≈ r(R; history = ones(2))[4:6]
 true
 ```
 
+## `aftersolve`
+
+Return whether modifier `m` acts on the solved value of a step with
+`same_day`.
+
+Such a step solves for its own output ``x``, with the modifiers before `m`,
+``M``, inside the solve.
+`m` and every modifier after it, ``M'``, then act once on the value it finds,
+
+```math
+x_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot x_t) + a_t\big), \qquad
+y_t = M'(x_t),
+```
+
+and later steps read ``y_t``.
+The default is `false`, where a modifier acts inside the solve.
+Noise around a day's expected cases declares it for its type, so that the
+noise is not spread wider by the cases it leads to on the same day.
+Without `same_day` it changes nothing.
+
+# Arguments
+- `m`: the modifier.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Noise{E}
+    e::E
+end
+CR.isstateless(::Noise) = true
+CR.step(::Noise, θ, v, s) = (v + θ.e, nothing)
+CR.aftersolve(::Noise) = true
+r = Recurrence([0.5]; same_day = 0.5, modifiers = (Noise(0.1),))
+r(1.0; history = [1.0], stop = 1)     # 0.5 / (1 - 0.5) + 0.1
+
+# output
+
+1-element Vector{Float64}:
+ 1.1
+```
+
 ## `blocks`
 
 Return the group shape of modifier `m`: `(nv, ns)`, its values and state
@@ -3414,8 +3460,10 @@ With a coupling that does not mix strata, `I`, a multiple of it or a
 and `profile` is `true`.
 On ordinary arrays each of those strata is solved as a series, which is faster;
 the idea follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
-Strata that mix must all reach each other, directly or through others, and it
-is an error when they do not: solve each group that does alone.
+Strata that mix but do not all reach each other, directly or through others,
+grow in the long run at the rate of the fastest group that does, which is
+`rate`; `profile` is that group's, and is zero in strata it does not reach.
+Groups that tie for the fastest rate share the profile evenly.
 The modifiers of `r` are not applied.
 An input with no rate gives `NaN`, and so does a kernel with a negative weight
 larger than rounding.

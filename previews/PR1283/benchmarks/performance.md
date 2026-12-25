@@ -16,22 +16,22 @@ An example is the model of one tutorial or one kernel of a patch model ported fr
 Each method is timed on the forward run and on the gradient by ForwardDiff, Mooncake reverse and Enzyme reverse. The statistic is the minimum time, and each figure gives the time of the package over the time of the other method, so a ratio below 1 means the package is faster.
 
 ## Against hand-written loops
-![](jfgcngy.png){width=760px height=984px}
+![](qwewfyc.png){width=760px height=984px}
 
 The forward run and ForwardDiff call no rule, so their ratios compare the loop of the operator with the hand-written loop. On Mooncake reverse and Enzyme reverse the package runs its rules, and the hand-written loop is differentiated by the backend.
 
 ## Against plain AD
 
 The rules are reverse passes, so only the two reverse backends have a time without them.
-![](ruqpqfl.png){width=760px height=547px}
+![](cwffjbo.png){width=760px height=547px}
 
 ## Against hand-written rules
-![](npuchew.png){width=760px height=528px}
+![](qskobfx.png){width=760px height=528px}
 
 ## Gradient cost on the tracked suite
 
 The benchmark history workflow times a fixed set of cases on every commit to `main`: the forward run of each, and its gradient on each backend. The figure gives each gradient time over the time of the forward run of the same case.
-![](ldukkzp.png){width=760px height=376px}
+![](nqilsow.png){width=760px height=376px}
 
 ForwardDiff takes one pass per parameter, and each of these cases has at least one parameter per step.
 
