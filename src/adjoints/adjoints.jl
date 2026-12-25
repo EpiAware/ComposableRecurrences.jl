@@ -468,26 +468,23 @@ end
 # == Tape backends ==
 
 # A backend that records a call as one node on a tape of its own, as
-# `ReverseDiff` does, adds methods for the three hooks below. A leaf of type
-# `L` is tracked when `_tracked_leaf(L)`, an operator of type `O` may be
-# recorded when `_tape_op(O)`, and `_tape_apply(X, leaves...)` records the call
-# on the leaves of a value of type `X`, as `_ad` does for the rules.
+# `ReverseDiff` does, adds methods for the two hooks below. A leaf of type `L`
+# is tracked when `_tracked_leaf(L)`, and `_tape_apply(X, leaves...)` records
+# the call on the leaves of a value of type `X`, as `_ad` does for the rules.
 _tracked_leaf(::Type) = false
-_tape_op(::Type) = false
 function _tape_apply end
 # The code that asks hook `f` of each of the types.
 _any_type(f, types) = Expr(:||, (:($f($T)) for T in types)..., false)
-# Whether a call is recorded: the operator allows it, a leaf is tracked and
-# every other leaf is one the rules take. The hooks are called from the
-# generated code, not by the generator, which does not see methods that an
-# extension adds after it. Each is a call on one known type, so the branch
-# folds whatever compiler a backend brings.
+# Whether a call is recorded: a leaf is tracked and every other leaf is one the
+# rules take. The hook is called from the generated code, not by the generator,
+# which does not see methods that an extension adds after it. Each is a call on
+# one known type, so the branch folds whatever compiler a backend brings.
 @generated function _tape_gate(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     leaves = map(p -> _path_type(X, p), _leaf_paths(X))
     others = filter(!_ok, collect(Any, leaves))
     return :(
-        _tape_op($op) && $(_any_type(:_tracked_leaf, leaves)) &&
+        $(_any_type(:_tracked_leaf, leaves)) &&
             $(Expr(:&&, true, (:(_tracked_leaf($T)) for T in others)...))
     )
 end
