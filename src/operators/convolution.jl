@@ -1209,8 +1209,10 @@ function _convolve!(
         c::Union{_TVColumns, _TVPerStratum}, X, m, start
     )
     S = size(Y, 2)
-    if S == 1
-        _convolve_body!(1, Y, c, X, m, start)
+    if _by_stratum(1:S, c)
+        for k in 1:S
+            _convolve_body!(k, Y, c, X, m, start)
+        end
         return Y
     end
     work = _work(_ConvLoop(), Y, length(Y) * _nlags(c))
@@ -1218,6 +1220,9 @@ function _convolve!(
     _each!(_convolve_block!, ex, Y, n, work, n, Y, c, X, m, start)
     return Y
 end
+# One stratum, or a few with a short kernel, run faster one at a time: with an
+# index in place of a range, the loop over strata compiles away.
+_by_stratum(ks, c) = length(ks) == 1 || length(ks) * _nlags(c) <= 6
 function _convolve_block!(b, n, Y, c, X, m, start)
     _strata_forward!(_chunk(b, size(Y, 2), n), Y, c, X, m, start)
     return nothing
@@ -1372,9 +1377,10 @@ function _convolve_back!(ex, X̄, c̄, c, X, Ȳ, m, start)
     return nothing
 end
 function _convolve_back_body!(ks, acc, X̄, c, X, Ȳ, m, start)
-    # A lone stratum goes in as its index, so the loop over strata compiles away.
-    if length(ks) == 1
-        _strata_back!(first(ks), X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+    if _by_stratum(ks, c)
+        for k in ks
+            _strata_back!(k, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+        end
     else
         _strata_back!(ks, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
     end
