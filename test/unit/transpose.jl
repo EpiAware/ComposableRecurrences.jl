@@ -29,7 +29,9 @@
             ),
             per_stratum_primary = (
                 TimeVarying(PerStratum(G3), P),
-                TimeVarying(PerStratum(cat(G3, zeros(S, L, N - n); dims = 3)), P),
+                TimeVarying(
+                    PerStratum(cat(G3, zeros(S, L, N - n); dims = 3)), P
+                ),
             ),
             ragged_primary = (
                 TimeVarying(cols, P), TimeVarying(vcat(cols, pad), P),
@@ -87,7 +89,9 @@ end
     @test transpose(transpose(c)) === c
     @test (c')' === c
     @test CR.NoAdjoint(c')(x; tail = [8.0]) ≈ c'(x; tail = [8.0])
-    @test first(CR.forward(c', CR.Run(), x; tail = [8.0])) == c'(x; tail = [8.0])
+    @test first(CR.forward(c', CR.Run(), x; tail = [8.0])) == c'(
+        x; tail = [8.0]
+    )
     @test c'(x; tail = [8.0]) ≈ [0.5 + 1.0, 0.4 + 3.2, 0.4 + 7.2]
     # An empty call, and one past the series that reads the tail alone.
     @test c'(x; start = 2, stop = 1) == Float64[]
@@ -111,7 +115,9 @@ end
     # A Secondary() kernel covers the last time it reads.
     s = Convolution(TimeVarying(ones(2, 3)))
     @test_throws DimensionMismatch s'(x; tail = [1.0])
-    @test_throws DimensionMismatch Convolution(PerStratum(ones(2, 2)))'(ones(3, 4))
+    @test_throws DimensionMismatch Convolution(PerStratum(ones(2, 2)))'(
+        ones(3, 4)
+    )
 end
 
 @testitem "Transpose: pullback against ForwardDiff" tags = [:threads] setup = [
@@ -136,7 +142,9 @@ end
         for k in (rand(rng, L), TimeVarying(rand(rng, L, n), CR.Primary()))
             splits = CR._SPLIT_BLOCKS[]
             X, tail = rand(rng, S, n), rand(rng, S, m)
-            @test pullback_matches(transpose(Convolution(k)), X, tail, 1, nothing)
+            @test pullback_matches(
+                transpose(Convolution(k)), X, tail, 1, nothing
+            )
             @test CR._SPLIT_BLOCKS[] > splits
         end
     end
@@ -206,7 +214,9 @@ end
         t = transpose(Convolution(TimeVarying(rand(rng, L, n + m), ix)))
         # The convolution of such a kernel gathers on dual numbers, but its
         # transpose reverses only a fixed kernel, so reads the buffer.
-        @test CR._conv_path(ForwardDiff.Dual{Nothing, Float64, 1}, t.c.kernel, x) isa
+        @test CR._conv_path(
+            ForwardDiff.Dual{Nothing, Float64, 1}, t.c.kernel, x
+        ) isa
             CR._Gathered
         y = t(ForwardDiff.Dual.(x, 1.0); tail)
         @test ForwardDiff.value.(y) ≈ t(x; tail)
@@ -215,4 +225,30 @@ end
         cols = [dot(w, t(Float64.(1:n .== i); tail = zero(tail))) for i in 1:n]
         @test ForwardDiff.gradient(u -> dot(w, t(u; tail)), x) ≈ cols
     end
+end
+
+@testitem "transpose: a constant series takes the cumulative sum of the kernel" begin
+    using ComposableRecurrences, FillArrays, ForwardDiff
+    CR = ComposableRecurrences
+    k = [0.5, 0.3, 0.2]
+    K = [0.5 0.3 0.2; 0.1 0.6 0.3]
+    n = 8
+    for (c, S) in ((Convolution(k), 1), (Convolution(PerStratum(K)), 2))
+        x = S == 1 ? Fill(1.7, n) : Fill(1.7, S, n)
+        # The same as the series as an array, over windows and with a stop
+        # past the end.
+        for (start, stop) in ((1, n), (3, 6), (n - 1, n + 2))
+            @test c'(x; start, stop) ≈ c'(collect(x); start, stop)
+        end
+        @test c'(Ones(size(x)...)) ≈ c'(ones(size(x)...))
+        # A tail takes the series as an array.
+        tail = zeros(size(x)[1:(end - 1)]..., 2)
+        @test c'(x; tail) ≈ c'(collect(x); tail)
+    end
+    # The kernel's derivative is the array's.
+    f(g, x) = sum(abs2, Convolution(g)'(x))
+    @test ForwardDiff.gradient(g -> f(g, Fill(1.7, n)), k) ≈
+        ForwardDiff.gradient(g -> f(g, fill(1.7, n)), k)
+    # The value is the cumulative sum of the kernel.
+    @test Convolution(k)'(Fill(2.0, 4)) ≈ 2 .* [1.0, 1.0, 0.8, 0.5]
 end

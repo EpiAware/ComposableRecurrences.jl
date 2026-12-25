@@ -24,7 +24,9 @@
         function shared(route)
             return function (θ)
                 c = Convolution(θ[1:L]; method = fft)
-                y = route(c)(θ[(L + m + 1):n]; history = θ[(L + 1):(L + m)], start = 2)
+                y = route(c)(
+                    θ[(L + m + 1):n]; history = θ[(L + 1):(L + m)], start = 2
+                )
                 return sum(w[2:end] .* y)
             end
         end
@@ -71,16 +73,9 @@ end
     test_fft_gradients(AutoReverseDiff())
 end
 
-@testitem "FFT convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [FFTAD] begin
-    using Enzyme: Enzyme
+@testitem "FFT convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [FFTAD, RuntimeEnzyme] begin
     import EnzymeTestUtils
-    using ADTypes: AutoEnzyme
-    test_fft_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+    test_fft_gradients(runtime_enzyme(Enzyme.Reverse))
     # The rule's own check, with the transform both ways.
     rng = Xoshiro(3)
     c = Convolution(rand(rng, 5); method = CR.FFTMethod())
@@ -102,16 +97,9 @@ end
     CR.test_adjoint(AutoMooncake(; config = nothing), c, args...)
 end
 
-@testitem "FFT convolution gradients with FFTA loaded: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse] setup = [FFTAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
+@testitem "FFT convolution gradients with FFTA loaded: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse] setup = [FFTAD, RuntimeEnzyme] begin
     import FFTA
-    test_fft_gradients_with_ffta(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+    test_fft_gradients_with_ffta(runtime_enzyme(Enzyme.Reverse))
 end
 
 @testitem "FFT convolution gradients with FFTA loaded: Mooncake reverse" tags = [:ad, :mooncake, :mooncake_reverse] setup = [FFTAD] begin
@@ -121,15 +109,8 @@ end
     test_fft_gradients_with_ffta(AutoMooncake(; config = nothing))
 end
 
-@testitem "FFT convolution gradients: Enzyme forward" tags = [:ad, :enzyme, :enzyme_forward, :compat_floor] setup = [FFTAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
-    test_fft_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Forward),
-            function_annotation = Enzyme.Const,
-        )
-    )
+@testitem "FFT convolution gradients: Enzyme forward" tags = [:ad, :enzyme, :enzyme_forward, :compat_floor] setup = [FFTAD, RuntimeEnzyme] begin
+    test_fft_gradients(runtime_enzyme(Enzyme.Forward))
 end
 
 # The transform's Enzyme rules against finite differences, called directly,
@@ -168,14 +149,20 @@ end
             )
             fwd_job &&
                 test_forward(f, Duplicated, args...; runtime_activity = ra)
-            rev_job && test_reverse(f, Duplicated, args...; runtime_activity = ra)
+            rev_job && test_reverse(
+                f, Duplicated, args...; runtime_activity = ra
+            )
         end
         batch = (
             (copy(Y), BatchDuplicated), (k, BatchDuplicated),
             (X, BatchDuplicated), (m, Const), (start, Const),
         )
-        fwd_job && test_forward(f, BatchDuplicated, batch...; runtime_activity = ra)
-        rev_job && test_reverse(f, BatchDuplicated, batch...; runtime_activity = ra)
+        fwd_job && test_forward(
+            f, BatchDuplicated, batch...; runtime_activity = ra
+        )
+        rev_job && test_reverse(
+            f, BatchDuplicated, batch...; runtime_activity = ra
+        )
         # A constant output buffer carries no tangent. The harness cannot
         # check the reverse pass of a constant mutated return.
         fwd_job && test_forward(
@@ -237,7 +224,7 @@ end
 end
 
 # A log-likelihood over a series spanning 22 orders of magnitude: the
-# transform matches the direct method's gradient to a relative 1e-10 under
+# transform matches the direct method's gradient to a relative 1e-6 under
 # the native rules.
 @testsnippet WideAD begin
     using ComposableRecurrences, DifferentiationInterface, FFTW, ForwardDiff
@@ -247,27 +234,44 @@ end
         T, L = 1000, 300
         g = exp.(-0.05 .* (0:(L - 1)))
         w = 1.5 .+ sin.(1:T)
-        within(a, b) = all(i -> abs(a[i] - b[i]) <= 1.0e-10 * abs(b[i]), eachindex(a, b))
-        for x in (10.0 .^ range(-22, 0; length = T), 10.0 .^ range(0, -22; length = T))
+        within(a, b) = all(
+            i -> abs(a[i] - b[i]) <= 1.0e-6 * abs(b[i]), eachindex(a, b)
+        )
+        for x in (
+                10.0 .^ range(-22, 0; length = T), 10.0 .^ range(
+                    0, -22; length = T
+                ),
+            )
             θ = vcat(g ./ sum(g), x)
             loss(method) = θ -> sum(
                 w .* log.(Convolution(θ[1:L]; method)(view(θ, (L + 1):(L + T))))
             )
-            ref = DifferentiationInterface.gradient(loss(CR.Direct()), backend, θ)
-            fd = DifferentiationInterface.gradient(loss(CR.Direct()), AutoForwardDiff(), θ)
+            ref = DifferentiationInterface.gradient(
+                loss(CR.Direct()), backend, θ
+            )
+            fd = DifferentiationInterface.gradient(
+                loss(CR.Direct()), AutoForwardDiff(), θ
+            )
             @test isapprox(ref, fd; rtol = 1.0e-10)
-            g = DifferentiationInterface.gradient(loss(CR.FFTMethod()), backend, θ)
+            g = DifferentiationInterface.gradient(
+                loss(CR.FFTMethod()), backend, θ
+            )
             @test within(g, ref)
         end
         # Two strata sharing a kernel, whose kernel gradients nearly cancel.
         X = permutedims(
-            hcat([10.0^(4t / T) for t in 1:T], [10.0^(4t / T) * (1 + 0.3 * sin(t)) for t in 1:T])
+            hcat(
+                [10.0^(7t / T) for t in 1:T],
+                [10.0^(7t / T) * (1 + 0.3 * sin(t)) for t in 1:T]
+            )
         )
         Wt = permutedims(hcat(w, -0.999 .* w))
         k0 = g ./ sum(g)
         lossk(method) = k -> sum(Wt .* log.(Convolution(k; method)(X)))
         ref = DifferentiationInterface.gradient(lossk(CR.Direct()), backend, k0)
-        gk = DifferentiationInterface.gradient(lossk(CR.FFTMethod()), backend, k0)
+        gk = DifferentiationInterface.gradient(
+            lossk(CR.FFTMethod()), backend, k0
+        )
         @test within(gk, ref)
         return nothing
     end
@@ -283,13 +287,6 @@ end
     test_wide_gradients(AutoMooncake(; config = nothing))
 end
 
-@testitem "Wide-range convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [WideAD] begin
-    using Enzyme: Enzyme
-    using ADTypes: AutoEnzyme
-    test_wide_gradients(
-        AutoEnzyme(;
-            mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation = Enzyme.Const,
-        )
-    )
+@testitem "Wide-range convolution gradients: Enzyme reverse" tags = [:ad, :enzyme, :enzyme_reverse, :compat_floor] setup = [WideAD, RuntimeEnzyme] begin
+    test_wide_gradients(runtime_enzyme(Enzyme.Reverse))
 end

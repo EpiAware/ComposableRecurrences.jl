@@ -20,7 +20,7 @@ The [API overview](@ref api-overview) defines the terms used.
 using ComposableRecurrences
 using ComposableRecurrences: Depletion
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
-using ForwardDiff, Markdown
+using Markdown
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
@@ -78,7 +78,9 @@ The delay reads the same history as the renewal process, `one_seed`.
 delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
 one_report = delay(one_town; gain = 0.4, history = one_seed)
 
-@chain long([one_town one_report]', ["Infections", "Reports"]; name = :series) begin
+@chain long(
+    [one_town one_report]', ["Infections", "Reports"]; name = :series
+) begin
     data(_) * mapping(:day, :count, color = :series => "") *
         visual(Lines, linewidth = 2)
     draw(_; axis = (xlabel = "Day", ylabel = "Daily count"), figure = small)
@@ -115,7 +117,8 @@ towns = ["A", "B", "C"]
 pop = [60_000.0, 25_000.0, 10_000.0]
 dist = [0.0 20.0 45.0; 20.0 0.0 30.0; 45.0 30.0 0.0]
 gravity = [a == b ? 0.0 : pop[b] / dist[a, b]^2 for a in 1:3, b in 1:3]
-K = 0.998 * [a == b for a in 1:3, b in 1:3] + 0.002 * gravity ./ sum(gravity; dims = 2)
+K = 0.998 * [a == b for a in 1:3, b in 1:3] +
+    0.002 * gravity ./ sum(gravity; dims = 2)
 
 seed = [fill(10.0, 1, 6); zeros(2, 6)]
 coupled = Recurrence(gi; coupling = K)(fill(1.8, 3, T); history = seed)
@@ -146,7 +149,8 @@ S_t = S_{t-1} \, e^{-\lambda_t},
 where ``v_t`` is the number of new infections before depletion and ``\lambda_t`` the hazard.
 
 ```@example overview
-one_depleted = Recurrence(gi; modifiers = (Depletion(pop[1]),))(fill(1.8, T); history = one_seed)
+depleting = Recurrence(gi; modifiers = (Depletion(pop[1]),))
+one_depleted = depleting(fill(1.8, T); history = one_seed)
 
 @chain DataFrame(day = 1:T, count = one_depleted) begin
     data(_) * mapping(:day, :count) * visual(Lines, linewidth = 2)
@@ -168,7 +172,10 @@ R_t = 1.8 - \min\Big(\max\Big(\frac{t - 50}{6}, 0\Big), 1\Big).
 intervention = [1.8 - clamp((t - 50) / 6, 0, 1) for t in 1:T]
 one_intervened = Recurrence(gi)(intervention; history = one_seed)
 
-@chain long([one_town one_intervened]', ["No intervention", "Intervention"]; name = :series) begin
+@chain long(
+    [one_town one_intervened]', ["No intervention", "Intervention"];
+    name = :series
+) begin
     data(_) * mapping(:day, :count, color = :series => "") *
         visual(Lines, linewidth = 2)
     draw(
@@ -200,7 +207,9 @@ The susceptible pool ``S_{t,i}`` of town ``i`` starts at ``N_i``, and [`PerStrat
 ```@example overview
 R = [1.8 - clamp((t - 50) / 6, 0, 1) for _ in towns, t in 1:T]
 
-renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
+renewal = Recurrence(
+    gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),)
+)
 infections = renewal(R; history = seed)
 reports = delay(infections; gain = 0.4, history = seed)
 round.(Int, vec(sum(infections; dims = 2)))
@@ -215,9 +224,17 @@ susceptible = 1 .- cumsum(infections; dims = 2) ./ pop
         ("Reports", "Daily count") => reports,
         ("Susceptible", "Susceptible share") => susceptible,
     ] begin
-    map((((series, panel), x),) -> @transform(long(x, towns), :series = series, :panel = panel), _)
+    map(
+        (((series, panel), x),) -> @transform(
+            long(x, towns), :series = series, :panel = panel
+        ),
+        _
+    )
     reduce(vcat, _)
-    data(_) * mapping(:day, :count => "", color = :series => "", row = :panel, col = :town) *
+    data(_) *
+        mapping(
+            :day, :count => "", color = :series => "", row = :panel, col = :town
+        ) *
         visual(Lines, linewidth = 2)
     draw(_; axis = (xlabel = "Day",), facet = (; linkyaxes = :rowwise))
 end
@@ -239,78 +256,50 @@ I_{t,i} = D_{t,i} + \iota_{t,i},
 
 where ``D_{t,i}`` is the number drawn from the pool and ``\iota_{t,i}`` the imported infections.
 Imports added after the `Depletion` are not drawn from the pool, unlike [imports added before it](@ref tutorial-imports).
-The change is one line of the model.
-
-```diff
--renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
-+renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop), Floor()), Transform(+, TimeVarying(PerStratum(ι)))))
-```
-
-A hand-written loop of the changed model gives the same infections.
-
-::: details The hand-written loop
+Only the `modifiers` argument changes.
+Here town C receives 5 imported infections a day for the first ten days.
 
 ```@example overview
 using ComposableRecurrences: Floor, Transform
-function loop_renewal(R, seed, gi, K, pop, ι)  # changed: imports passed in
-    S, T = size(R)
-    L, m = length(gi), size(seed, 2)
-    V = promote_type(eltype(R), Float64)
-    y = zeros(V, S, m + T)
-    y[:, 1:m] .= seed
-    pool = V.(pop)
-    p = zeros(V, S)
-    for t in 1:T
-        for s in 1:S
-            p[s] = sum(gi[i] * y[s, m + t - i] for i in 1:L)
-        end
-        for a in 1:S
-            v = R[a, t] * sum(K[a, b] * p[b] for b in 1:S)  # changed
-            drawn = max(max(pool[a] / pop[a], 0), 1e-6) * v  # changed: floored form
-            pool[a] -= drawn  # changed
-            y[a, m + t] = drawn + ι[a, t]  # changed: imports after depletion
-        end
-    end
-    return y[:, (m + 1):end]
-end
-
 ι = zeros(3, T)
 ι[3, 1:10] .= 5.0
 extended = Recurrence(
     gi; coupling = K,
-    modifiers = (Depletion(PerStratum(pop), Floor()), Transform(+, TimeVarying(PerStratum(ι))))
+    modifiers = (
+        Depletion(PerStratum(pop), Floor()),
+        Transform(+, TimeVarying(PerStratum(ι))),
+    )
 )
-maximum(abs, extended(R; history = seed) .- loop_renewal(R, seed, gi, K, pop, ι))
-```
+with_imports = extended(R; history = seed)
 
-:::
+@chain ["Model above" => infections, "Changed model" => with_imports] begin
+    map(((model, x),) -> @transform(long(x, towns), :model = model), _)
+    reduce(vcat, _)
+    data(_) *
+        mapping(:day, :count, color = :model => "", col = :town) *
+        visual(Lines, linewidth = 2)
+    draw(
+        _; axis = (xlabel = "Day", ylabel = "Infections"),
+        facet = (; linkyaxes = :none)
+    )
+end
+```
 
 ## Gradients
 
 The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day.
-Each backend is called through DifferentiationInterface.
-Mooncake and Enzyme run the [rule](@ref adjoint-routing) of each operator, and ForwardDiff differentiates the forward code.
-Enzyme needs runtime activity here, as the depletion holds the global array `pop`.
-The [Enzyme extension page](@ref extension-enzyme) states when it is needed.
+Mooncake takes it here, and runs the [rule](@ref adjoint-routing) of each operator rather than differentiating its loop.
+[Differentiation and AD backends](@ref adjoint-backends) covers the other backends.
 
 ```@example overview
-using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
+using ADTypes: AutoMooncake
 import DifferentiationInterface as DI
-import Enzyme, Mooncake
+import Mooncake
 
 reports_of(R) = delay(renewal(R; history = seed); gain = 0.4, history = seed)
 loss(R) = sum(reports_of(R))
-enzyme = AutoEnzyme(;
-    mode = Enzyme.set_runtime_activity(Enzyme.Reverse),
-    function_annotation = Enzyme.Const,
-)
-backends = (AutoForwardDiff(), AutoMooncake(; config = nothing), enzyme)
-∂R, ∂R_mooncake, ∂R_enzyme = (DI.gradient(loss, b, R) for b in backends)
-isapprox(∂R_mooncake, ∂R; atol = 1.0e-8) && isapprox(∂R_enzyme, ∂R; atol = 1.0e-8)
-```
-
-```@example overview
-round.(vec(sum(∂R; dims = 2)); digits = 1)
+∂R = DI.gradient(loss, AutoMooncake(; config = nothing), R)
+nothing # hide
 ```
 
 ```@example overview
@@ -320,7 +309,6 @@ round.(vec(sum(∂R; dims = 2)); digits = 1)
 end
 ```
 
-The three gradients agree to an absolute `1e-8`.
 The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention.
 It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 

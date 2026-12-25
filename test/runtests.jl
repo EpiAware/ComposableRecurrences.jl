@@ -123,7 +123,9 @@ function run_worker(args, i, n, out)
         return ts
     end
     try
-        TestItemRunner.run_tests(PKG_DIR; filter = ti -> ti.name in mine, testset)
+        TestItemRunner.run_tests(
+            PKG_DIR; filter = ti -> ti.name in mine, testset
+        )
     finally
         records = Dict{String, Tuple{Float64, Int}}()
         root[] === nothing || item_records!(records, root[], mine)
@@ -187,9 +189,16 @@ function run_parallel(args, n)
     tasks = map(1:n) do i
         Threads.@spawn map(i:n:m) do j
             out = joinpath(dir, "part$j.tsv")
-            worker = `$cmd --project=$project --threads=$threads --heap-size-hint=$heap $(@__FILE__) $args worker=$j/$m out=$out`
+            flags = `--project=$project --threads=$threads`
+            hint = `--heap-size-hint=$heap`
+            tail = `worker=$j/$m out=$out`
+            worker = `$cmd $flags $hint $(@__FILE__) $args $tail`
             pipe = Pipe()
-            p = run(pipeline(ignorestatus(worker); stdout = pipe, stderr = pipe); wait = false)
+            p = run(
+                pipeline(
+                    ignorestatus(worker); stdout = pipe, stderr = pipe
+                ); wait = false
+            )
             close(pipe.in)
             for line in eachline(pipe)
                 @lock printing println("[w$i] ", line)
@@ -197,7 +206,10 @@ function run_parallel(args, n)
             wait(p)
             t = round((time() - start) / 60; digits = 1)
             part = per == 1 ? "" : " (part $(cld(j, n)) of $per)"
-            @lock printing println("──── worker $i of $n$part: $(success(p) ? "passed" : "FAILED") after $t min ────")
+            @lock printing println(
+                "──── worker $i of $n$part: " *
+                    "$(success(p) ? "passed" : "FAILED") after $t min ────"
+            )
             (success(p), out)
         end
     end
@@ -236,17 +248,23 @@ function run_parallel(args, n)
             )
             for (k, t) in sort!(collect(times); by = first)
                 # No count is an empty field, so a zero is a measured zero.
-                println(io, round(t; digits = 1), '\t', get(counts, k, ""), '\t', k)
+                println(
+                    io, round(t; digits = 1), '\t', get(counts, k, ""), '\t', k
+                )
             end
         end
     end
-    wall > budget && @warn "The test run took $(round(wall; digits = 1)) min, " *
+    wall > budget && @warn (
+        "The test run took $(round(wall; digits = 1)) min, "
+    ) *
         "over the $budget min budget."
     passed || error("a test worker failed; see its output above")
     return nothing
 end
 
-let args = filter(a -> !startswith(a, "worker=") && !startswith(a, "out="), ARGS)
+let args = filter(
+        a -> !startswith(a, "worker=") && !startswith(a, "out="), ARGS
+    )
     worker = findfirst(startswith("worker="), ARGS)
     if worker !== nothing
         i, n = parse.(Int, split(ARGS[worker][8:end], '/'))

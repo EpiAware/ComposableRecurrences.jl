@@ -38,7 +38,9 @@
         gt = 0.3 .* rand(rng, L, T)
         ragged = [0.3 .* rand(rng, 1 + mod(t, L)) for t in 1:T]
         kernels = (
-            rand(rng, L), PerStratum(rand(rng, S, L)), Pairwise(0.2 .* rand(rng, S, S, L)),
+            rand(rng, L), PerStratum(rand(rng, S, L)), Pairwise(
+                0.2 .* rand(rng, S, S, L)
+            ),
             TimeVarying(gt), TimeVarying(ragged), TimeVarying(gt, CR.Primary()),
         )
         for (i, kernel) in enumerate(kernels)
@@ -51,13 +53,17 @@
                 r = Recurrence(kernel; modifiers = (Deep(D),))
                 @test pullback_matches(r, recargs(R, nothing, long)...)
                 kernel isa Vector &&
-                    @test pullback_matches(CR._WithState(r), recargs(R, nothing, long)...)
+                    @test pullback_matches(
+                    CR._WithState(r), recargs(R, nothing, long)...
+                )
             end
             r = Recurrence(kernel; coupling = C, modifiers = (DeepVector(D),))
             @test pullback_matches(r, recargs(R, nothing, short)...)
             # A history between the kernel and the buffer.
             kernel isa Vector &&
-                @test pullback_matches(r, recargs(R, nothing, h[:, 1:(L + 1)])...)
+                @test pullback_matches(
+                r, recargs(R, nothing, h[:, 1:(L + 1)])...
+            )
         end
         return nothing
     end
@@ -94,16 +100,19 @@ end
     for kernel in kernels, C in (I, Diagonal(rand(rng, S)), K)
         kernel isa Pairwise && C !== I && continue
         # A Primary() kernel reads columns from time 1, so runs unseeded.
-        hk = kernel isa TimeVarying{CR.Primary} ? nothing : h
-        base = Recurrence(kernel; coupling = C)(R; history = hk)
+        start = kernel isa TimeVarying{CR.Primary} ? (; add = 1.0) :
+            (; history = h)
+        base = Recurrence(kernel; coupling = C)(R; start...)
         for m in (Deep(2L + 1), DeepVector(2L + 1), Deep(1))
             deep = Recurrence(kernel; coupling = C, modifiers = (m,))
-            @test deep(R; history = hk) ≈ base
+            @test deep(R; start...) ≈ base
         end
     end
     # A single series, with the history shorter than the buffer.
     y = Recurrence(g)(R[1, :]; history = h[1, 1:2])
-    @test Recurrence(g; modifiers = (Deep(8),))(R[1, :]; history = h[1, 1:2]) ≈ y
+    @test Recurrence(
+        g; modifiers = (Deep(8),)
+    )(R[1, :]; history = h[1, 1:2]) ≈ y
 end
 
 @testitem "depth: the state holds the deeper buffer and resumes" setup = [DeepBuffer] begin
@@ -154,7 +163,11 @@ end
     K = rand(rng, S, S) ./ S
     h = rand(rng, S, D + 1)
     R = 0.5 .+ rand(rng, S, T)
-    kernels = (rand(rng, L), PerStratum(rand(rng, S, L)), Pairwise(0.2 .* rand(rng, S, S, L)))
+    kernels = (
+        rand(rng, L),
+        PerStratum(rand(rng, S, L)),
+        Pairwise(0.2 .* rand(rng, S, S, L)),
+    )
     # Pointwise modifiers with `I` take the independent path; a dense
     # coupling or a vector step takes the per-step one.
     with(CR.EXECUTOR => CR.Threaded(; min_work = 0, ntasks = 2)) do
@@ -185,7 +198,9 @@ end
     K = [0.9 0.1; 0.2 0.8]
     R = fill(1.1, 2, 8)
     h = ones(2, 7)
-    y, st = Recurrence([0.5, 0.3]; coupling = DeepCoupling(K))(R; history = h, record = CR.Resume())
+    y, st = Recurrence([0.5, 0.3]; coupling = DeepCoupling(K))(
+        R; history = h, record = CR.Resume()
+    )
     @test size(st.history) == (2, 6)
     @test y ≈ Recurrence([0.5, 0.3]; coupling = K)(R; history = h)
 end
@@ -211,6 +226,8 @@ end
 @testitem "depth: a deep call infers" setup = [DeepBuffer] begin
     using ComposableRecurrences
     r = Recurrence([0.5, 0.3]; modifiers = (Deep(6),))
-    @test @inferred(r(fill(1.1, 2, 8); history = ones(2, 7))) isa Matrix{Float64}
+    @test @inferred(r(fill(1.1, 2, 8); history = ones(2, 7))) isa Matrix{
+        Float64,
+    }
     @test @inferred(CR._buffer_depth(r, 2)) == 6
 end

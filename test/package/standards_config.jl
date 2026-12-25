@@ -9,6 +9,8 @@ const MATHS_ALLOW = (
     # Roles are singleton tags; each operator or modifier docstring states
     # what it computes in that role.
     :Run, :Step, :Init, :Pressure,
+    # A Bool trait with nothing to compute.
+    :tuple_blocks,
 )
 
 # Public names still missing a ```math block or a runnable example, marked
@@ -28,22 +30,12 @@ const MAX_CODE_CHARS = 80
 # Sources still holding a longer sentence or code line, marked broken, in
 # the form of `PENDING_WORDING`.
 const PENDING_SENTENCE_LENGTH = ()
-const PENDING_CODE_LENGTH = (
-    "README.md",
-    "docs/src/developer/testing.md",
-    "docs/src/tutorials/getting-started/three-towns.md",
-    "docs/src/tutorials/getting-started/time-units.md",
-    "docs/src/tutorials/backend-case-study.jl",
-    "docstring Direct",
-    "docstring FFTMethod",
-)
+const PENDING_CODE_LENGTH = ()
 
 # Words that read as filler in docs, docstrings and comments: the shared
-# `BANNED_README_WORDS` from EpiAwarePackageTools, minus the entries this
-# package uses as plain terms, plus local additions. Each entry is matched
-# by stem, case-insensitively, at a word boundary. The word "piece" is
-# checked separately, so that "piecewise" passes.
-const BANNED_SHARED_SKIP = ()
+# `BANNED_README_WORDS` from EpiAwarePackageTools, plus local additions. Each
+# entry is matched by stem, case-insensitively, at a word boundary. The word
+# "piece" is checked separately, so that "piecewise" passes.
 const BANNED_EXTRA = (
     "seamless", "stock", "variant", "analytic adjoint",
     "hand-written adjoint", "exogenous",
@@ -78,13 +70,16 @@ const MATHS_FIRST_PAGES = (
     "docs/src/developer/extending-forms.md",
     "docs/src/developer/extending-parameters.md",
     "docs/src/developer/extending-performance.md",
+    "docs/src/developer/trimming.md",
     "docs/src/developer/extending-steps.md",
     "docs/src/developer/extending-traces.md",
     "docs/src/tutorials/backend-case-study.jl",
     "docs/src/tutorials/delays-and-reporting/clinical-outcomes.jl",
-    "docs/src/tutorials/forecasting-and-fitting/conjugate-reproduction-number.jl",
+    "docs/src/tutorials/forecasting-and-fitting/" *
+        "conjugate-reproduction-number.jl",
     "docs/src/tutorials/forecasting-and-fitting/forecasting.jl",
-    "docs/src/tutorials/forecasting-and-fitting/overdispersed-reproduction-number.jl",
+    "docs/src/tutorials/forecasting-and-fitting/" *
+        "overdispersed-reproduction-number.jl",
     "docs/src/tutorials/transmission/imported-cases.jl",
     "docs/src/tutorials/transmission/latent-processes.jl",
     "docs/src/tutorials/delays-and-reporting/nowcasting.jl",

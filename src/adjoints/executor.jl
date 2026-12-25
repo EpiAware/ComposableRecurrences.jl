@@ -134,10 +134,10 @@ that one `min_work` sets where each of them breaks even:
   a vector step: one loop per step, counted in full;
 - independent strata, each over the whole series: one loop per call,
   counted as an eighth, so it splits from eight times `min_work`;
-- a convolution with a fixed kernel and its lag contributions: one loop per
-  call of vector multiply-adds, counted as a sixteenth; a convolution that
-  forms each output as one dot, such as one with a time-varying kernel,
-  counts as independent strata do.
+- a convolution with a fixed kernel, over its times: one loop per call,
+  counted as an eighth too.
+  Its lag contributions, and a convolution with a time-varying kernel, run
+  over the strata and count as a sixteenth.
 
 In the loops split once per call, a multiply-add counts once per 64-bit
 word of the element type, so a dual number with 8 partials counts 9.
@@ -146,8 +146,7 @@ word, as do the floats of an AD backend that carries
 its tangents or shadows beside the arrays rather than in them.
 Loops split every step count each multiply-add once whatever the type.
 
-The default `min_work` of 500 000 comes from whole-loss timings
-(`benchmark/threshold.jl`).
+The default `min_work` of 500 000 comes from timings of whole losses.
 Strata that mix split only with a pairwise kernel over a few hundred strata
 or a coupling over tens of thousands.
 Results are identical to [`Serial`](@ref) because each index writes only
@@ -209,7 +208,9 @@ end
 # Behind its own function: an inline closure over `args` is copied field by
 # field, and on Julia 1.12 a struct with a float ahead of its arrays is copied
 # as raw bytes that an AD backend cannot type.
-@noinline function _each_split!(body::F, n, m, args::Vararg{Any, N}) where {F, N}
+@noinline function _each_split!(body::F, n, m, args::Vararg{Any, N}) where {
+        F, N,
+    }
     run = function (ks)
         for k in ks
             @inline body(k, args...)
@@ -222,14 +223,18 @@ end
 
 # The number of chunks `Threaded` splits a loop of `n` indices into, and
 # whether it splits one of cost `work`.
-_nchunks(ex::Threaded, n) = min(ex.ntasks > 0 ? ex.ntasks : Threads.nthreads(), n)
+_nchunks(ex::Threaded, n) = min(
+    ex.ntasks > 0 ? ex.ntasks : Threads.nthreads(), n
+)
 _splits(ex::Threaded, n, work) = _nchunks(ex, n) > 1 && work >= ex.min_work
 
 # Chunk `c` of `m` contiguous chunks of `1:n`.
 _chunk(c, n, m) = ((c - 1) * n ÷ m + 1):(c * n ÷ m)
 
 # Run `run(ks)` on `m` contiguous chunks of `1:n`.
-_spawn_chunks(run::R, n, m) where {R} = _run_chunks(c -> run(_chunk(c, n, m)), m)
+_spawn_chunks(run::R, n, m) where {R} = _run_chunks(
+    c -> run(_chunk(c, n, m)), m
+)
 
 # Every task is waited for, so a failing chunk cannot leave others writing
 # after the loop returns; failures are rethrown together.
@@ -388,7 +393,7 @@ Kernel launches on one device run in order, so a loop reads the writes of
 the loop before it; reading the result on the host waits for them.
 A loop whose `work` is below `min_work` runs in order on the calling task,
 as [`Serial`](@ref) does.
-Set it only for a backend whose arrays live in host memory, such as the
+Set `min_work` only for a backend with arrays in host memory, such as the
 KernelAbstractions CPU backend: on a GPU that loop would read the device
 arrays one entry at a time from the host.
 The default `0` launches every loop.
@@ -560,7 +565,9 @@ end
     return nothing
 end
 
-function _blocks_on!(body::F, ex::Threaded, n, work, args...) where {F}
+function _blocks_on!(
+        body::F, ex::Threaded, n, work, args::Vararg{Any, N}
+    ) where {F, N}
     if _splits(ex, n, work)
         _spawn_chunks(ks -> body(ks, args...), n, _nchunks(ex, n))
     else
@@ -568,7 +575,9 @@ function _blocks_on!(body::F, ex::Threaded, n, work, args...) where {F}
     end
     return nothing
 end
-function _blocks_on!(body::F, ex::Executor, n, work, args...) where {F}
+function _blocks_on!(
+        body::F, ex::Executor, n, work, args::Vararg{Any, N}
+    ) where {F, N}
     each!(_Single(body), ex, n, work, args...)
     return nothing
 end
@@ -617,7 +626,9 @@ end
 # Counts the loops `_reduce_blocks!` splits, so tests can prove one did.
 const _SPLIT_BLOCKS = Threads.Atomic{Int}(0)
 
-@noinline function _spawn_blocks(body::F, acc, copies, n, args...) where {F}
+@noinline function _spawn_blocks(
+        body::F, acc, copies, n, args::Vararg{Any, N}
+    ) where {F, N}
     Threads.atomic_add!(_SPLIT_BLOCKS, 1)
     m = length(copies) + 1
     _run_chunks(m) do b
@@ -631,7 +642,9 @@ const _SPLIT_BLOCKS = Threads.Atomic{Int}(0)
     end
     return nothing
 end
-function _copy_block!(body::F, ks, acc, copies, i, args...) where {F}
+function _copy_block!(
+        body::F, ks, acc, copies, i, args::Vararg{Any, N}
+    ) where {F, N}
     a = copies[i]
     if a === nothing
         a = _private(acc)
@@ -705,12 +718,24 @@ struct _Stacked{E, C}
     m::Int
     copies::C
 end
+# A block runs its indices in order on one kernel thread, so each index has a
+# block of its own while the copies stay under `_STACKED_NUMBERS` numbers, and
+# a mirror too large for that keeps `_KERNEL_BLOCKS`.
 const _KERNEL_BLOCKS = 256
+const _STACKED_NUMBERS = 2^20
 
 function _stacked_accumulators(ex::Parallel, x, n, acc)
-    m = max(min(n, _KERNEL_BLOCKS), 1)
+    most = max(_KERNEL_BLOCKS, _STACKED_NUMBERS ÷ max(1, _stack_length(acc)))
+    m = clamp(n, 1, most)
     return acc, _Stacked(ex, m, _stack(acc, m, x))
 end
+# The numbers one copy of the mirrors `_stack` copies holds.
+_stack_length(::Union{Nothing, _Owned}) = 0
+_stack_length(s::_ParamSlots) = _stack_length(s.slots)
+_stack_length(a::AbstractArray) = length(a)
+_stack_length(::Base.RefValue) = 1
+_stack_length(a::Union{Tuple, NamedTuple}) = sum(_stack_length, a; init = 0)
+_stack_length(a) = 0
 
 struct _ArrayStack{A}
     a::A

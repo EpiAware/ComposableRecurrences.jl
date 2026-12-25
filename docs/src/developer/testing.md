@@ -18,7 +18,9 @@ loss(op) = R -> sum(op(R; history = fill(5.0, 3)))
 R = fill(1.4, 60)
 (
     operator = @b(ForwardDiff.gradient($(loss(r)), $R), seconds = 0.2).time,
-    no_adjoint = @b(ForwardDiff.gradient($(loss(NoAdjoint(r))), $R), seconds = 0.2).time,
+    no_adjoint = @b(
+        ForwardDiff.gradient($(loss(NoAdjoint(r))), $R), seconds = 0.2
+    ).time,
 )
 ```
 
@@ -79,7 +81,6 @@ The table gives the fastest of two or three alternating runs with the local deri
 | `Truncate` | `capacity_beds`, 20 strata | 1.17 | 1.22 | keep the `step_pullback` |
 
 Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
-The form `Hazard` keeps its `step_pullback` for the empty pool.
 
 ::: details Why `Hazard` keeps its `step_pullback`
 
@@ -180,6 +181,7 @@ A scenario is a name, a scalar loss of a flat parameter vector and its starting 
 
 `ADFixtures.scenarios()` gives each scenario's function as written, which is what the benchmarks time.
 `ADFixtures.scenarios(; dynamic = true)` gives it behind one dynamic call, which the gradient tests use so that Enzyme compiles a scenario once for every call a test makes.
+Enzyme forward takes the direct calls, as it can give a wrong gradient without an error where the return type is not inferred.
 A backend pays a run-time lookup at that call, of a microsecond or more, so no benchmark takes it: `ADFixtures.direct_call` stops a timing run that does.
 
 :::

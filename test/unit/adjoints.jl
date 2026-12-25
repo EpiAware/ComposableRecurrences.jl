@@ -19,12 +19,16 @@
         y, cache = CR._run_forward(xs...)
         ȳ = randlike(rng, y)
         full = zero_mirror(xs)
-        CR._run_pullback!((; piece = first(full), y = ȳ, args = Base.tail(full)), op, cache)
+        CR._run_pullback!(
+            (; piece = first(full), y = ȳ, args = Base.tail(full)), op, cache
+        )
         part = zero_mirror(xs)
         piece = constant(first(part))
         _, cache = CR._run_forward(xs...)
         CR._run_pullback!((; piece, y = ȳ, args = Base.tail(part)), op, cache)
-        return mirror_vec(Base.tail(part), args) ≈ mirror_vec(Base.tail(full), args)
+        return mirror_vec(Base.tail(part), args) ≈ mirror_vec(
+            Base.tail(full), args
+        )
     end
     # The positional arguments of `r(gain; history, add, start, stop)`.
     function recargs(gain, add, h; start = 1, states = nothing, stop = nothing)
@@ -123,7 +127,9 @@ end
         K::M
         β::V
     end
-    CR.forward!(C::Mix, ::CR.Pressure, q, p, t) = (q .= C.β .* (C.K * p); nothing)
+    CR.forward!(C::Mix, ::CR.Pressure, q, p, t) = (
+        q .= C.β .* (C.K * p); nothing
+    )
     function CR.pullback!(grads, C::Mix, ::CR.Pressure, q, p, t)
         w = C.β .* grads.q
         K̄, β̄ = CR.cotangent(grads.piece, :K), CR.cotangent(grads.piece, :β)
@@ -173,7 +179,9 @@ end
     # later starts.
     kernels = (
         rand(rng, L) ./ 2,
-        TimeVarying([1 => rand(rng, L) ./ 2, 4 => rand(rng, L) ./ 2, 7 => rand(rng, 2)]),
+        TimeVarying(
+            [1 => rand(rng, L) ./ 2, 4 => rand(rng, L) ./ 2, 7 => rand(rng, 2)]
+        ),
         Float64[],
     )
     modifiers = (
@@ -203,9 +211,15 @@ end
     r = Recurrence([1.0])
     @test pullback_matches(r, recargs(1.0, randn(rng, T), [0.2])...)
     @test pullback_matches(r, recargs(true, randn(rng, T), [0.2])...)
-    @test pullback_matches(r, recargs(0.8 .+ 0.1 .* rand(rng, T), randn(rng, T), [0.3])...)
-    @test pullback_matches(Recurrence([0.7]), recargs(1.0, randn(rng, T), [0.3])...)
-    @test pullback_matches(r, recargs(1.0, randn(rng, S, T), rand(rng, S, 1))...)
+    @test pullback_matches(
+        r, recargs(0.8 .+ 0.1 .* rand(rng, T), randn(rng, T), [0.3])...
+    )
+    @test pullback_matches(
+        Recurrence([0.7]), recargs(1.0, randn(rng, T), [0.3])...
+    )
+    @test pullback_matches(
+        r, recargs(1.0, randn(rng, S, T), rand(rng, S, 1))...
+    )
     @test pullback_matches(
         Recurrence(PerStratum(rand(rng, S, 1))),
         recargs(0.5 .+ rand(rng, S, T), randn(rng, S, T), rand(rng, S, 1))...
@@ -221,7 +235,9 @@ end
     R = 0.5 .+ rand(rng, S, T)
     ϵ = randn(rng, S, T)
     for C in (
-            I, 0.7I, rand(rng, S, S), sparse([0.5 0.0 0.2; 0.1 0.6 0.0; 0.0 0.3 0.9]),
+            I, 0.7I, rand(rng, S, S), sparse(
+                [0.5 0.0 0.2; 0.1 0.6 0.0; 0.0 0.3 0.9]
+            ),
             Diagonal(rand(rng, S)),
         )
         @test pullback_matches(Recurrence(g; coupling = C), recargs(R, ϵ, h)...)
@@ -230,9 +246,13 @@ end
         Recurrence(PerStratum(rand(rng, S, L)); coupling = rand(rng, S, S)),
         recargs(R, nothing, h)...
     )
-    @test pullback_matches(Recurrence(Pairwise(rand(rng, S, S, L) ./ 3)), recargs(R, ϵ, h)...)
     @test pullback_matches(
-        Recurrence(TimeVarying(Pairwise(rand(rng, S, S, L, T) ./ 3))), recargs(R, ϵ, h)...
+        Recurrence(Pairwise(rand(rng, S, S, L) ./ 3)), recargs(R, ϵ, h)...
+    )
+    @test pullback_matches(
+        Recurrence(TimeVarying(Pairwise(rand(rng, S, S, L, T) ./ 3))), recargs(
+            R, ϵ, h
+        )...
     )
     # A fixed pairwise kernel with a short history and a later start, and
     # held constant.
@@ -246,7 +266,9 @@ end
     @test pullback_matches(
         Recurrence(g; coupling = D, modifiers = (move,)), recargs(R, ϵ, h)...
     )
-    @test constant_kernel_matches(Recurrence(g; coupling = D), recargs(R, ϵ, h)...)
+    @test constant_kernel_matches(
+        Recurrence(g; coupling = D), recargs(R, ϵ, h)...
+    )
 end
 
 @testitem "Adjoint: Recurrence time-varying slots at absolute time" setup = [AdjointCheck] begin
@@ -293,7 +315,11 @@ end
                 CR.Transform(+, PerStratum([0.1, 0.2, 0.3])),
             ),
             (CR.Transform(clamp, 0.0, 3.0),),
-            (CR.Allocate([[1, 3], [2]], TimeVarying(PerStratum(4 .+ rand(rng, 2, T)))),),
+            (
+                CR.Allocate(
+                    [[1, 3], [2]], TimeVarying(PerStratum(4 .+ rand(rng, 2, T)))
+                ),
+            ),
             (CR.Allocate([1:3], 5.0), CR.Transform(+, 0.2)),
             (CR.Allocate([[1, 3], [2]], 4.0; imports = (0.3, P), spill),),
             (
@@ -308,13 +334,17 @@ end
                 ),
             ),
             (
-                CR.Allocate([[1, 3], [2]], 4.0; imports = (0.3, TimeVarying(PT))),
+                CR.Allocate(
+                    [[1, 3], [2]], 4.0; imports = (0.3, TimeVarying(PT))
+                ),
                 CR.Transform(+, 0.2),
             ),
             (
                 CR.Depletion(
                     1.5, CR.Flow(:O => 0, 0.3; form = CR.Share()),
-                    CR.Truncate(0.1; into = :O, overflow = CR.ToQueue()); pools = (:O,)
+                    CR.Truncate(
+                        0.1; into = :O, overflow = CR.ToQueue()
+                    ); pools = (:O,)
                 ),
             ),
             (
@@ -332,7 +362,9 @@ end
                 CR.Depletion(30.0, CR.Truncate()),
                 CR.Depletion(
                     CR.Flow(
-                        0 => :B, TimeVarying(repeat([1.2, 0.0], T)); form = CR.Truncate()
+                        0 => :B, TimeVarying(
+                            repeat([1.2, 0.0], T)
+                        ); form = CR.Truncate()
                     ),
                     CR.Truncate(); pools = (:B,)
                 ),
@@ -346,15 +378,21 @@ end
     r = Recurrence(g; coupling = K, modifiers = (PoolDepletion(pool),))
     @test pullback_matches(r, recargs(R, nothing, h)...)
     # Resumed from given states.
-    r = Recurrence(g; coupling = K, modifiers = (PoolDepletion([30.0, 40.0, 50.0]),))
-    @test pullback_matches(r, recargs(R, nothing, h; states = ([20.0, 25.0, 30.0],))...)
+    r = Recurrence(
+        g; coupling = K, modifiers = (PoolDepletion([30.0, 40.0, 50.0]),)
+    )
+    @test pullback_matches(
+        r, recargs(R, nothing, h; states = ([20.0, 25.0, 30.0],))...
+    )
     # Beds with the overflow in a second stratum, resumed.
     beds = CR.Depletion(
         2.0, CR.Flow(:O => 0, 0.2; form = CR.Share()),
         CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
     )
     r = Recurrence(g; coupling = K[1:2, 1:2], modifiers = (beds,))
-    @test pullback_matches(r, recargs(R[1:2, :], nothing, h[1:2, :]; states = ([1.0],))...)
+    @test pullback_matches(
+        r, recargs(R[1:2, :], nothing, h[1:2, :]; states = ([1.0],))...
+    )
 end
 
 @testitem "Adjoint: Allocate imports read the record and batch the same" tags = [:threads] setup = [
@@ -369,7 +407,9 @@ end
     K = rand(rng, S, S) ./ 2 + 0.2I
     M = CR.Redistribute(K, fill(0.2, S)).M
     imports = (PerStratum([0.3, 0.5]), P)
-    m = CR.Allocate(groups, PerStratum([6.0, 4.0]); imports, spill = CR.Redistribute(M))
+    m = CR.Allocate(
+        groups, PerStratum([6.0, 4.0]); imports, spill = CR.Redistribute(M)
+    )
     # One step: the pullback given the state after the step, and given a
     # per-pass buffer finished by `_finish_pass!`, matches the one that
     # computes everything again.
@@ -396,7 +436,9 @@ end
     @test batched ≈ plain rtol = 1.0e-12
     # A pattern mirror of the wrong size throws.
     m̄ = zero_mirror(m)
-    bad = merge(m̄, (; imports = merge(m̄.imports, (; pattern = zeros(S, S + 1)))))
+    bad = merge(
+        m̄, (; imports = merge(m̄.imports, (; pattern = zeros(S, S + 1))))
+    )
     @test_throws DimensionMismatch CR._pass_buffer(v, Float64, m, bad, S, 1)
     # Over a whole pass, threaded blocks give the same cotangents as serial.
     g = rand(rng, L) ./ 2
@@ -405,18 +447,26 @@ end
     for spill in (CR.Redistribute(M), nothing)
         r = Recurrence(
             g; coupling = rand(rng, S, S) ./ 4,
-            modifiers = (CR.Allocate(groups, 6.0; imports, spill), CR.Transform(+, 0.1))
+            modifiers = (
+                CR.Allocate(groups, 6.0; imports, spill), CR.Transform(+, 0.1),
+            )
         )
         xs = (r, recargs(R, nothing, h)...)
         function cotangents()
             y, cache = CR._run_forward(xs...)
             ms = zero_mirror(xs)
             ȳ = randlike(Xoshiro(3), y)
-            CR._run_pullback!((; piece = first(ms), y = ȳ, args = Base.tail(ms)), r, cache)
+            CR._run_pullback!(
+                (; piece = first(ms), y = ȳ, args = Base.tail(ms)), r, cache
+            )
             return mirror_vec(ms, xs)
         end
         serial = with(cotangents, CR.EXECUTOR => CR.Serial())
-        for ex in (CR.Threaded(; min_work = 0, ntasks = 2), CR.Threaded(; min_work = 0))
+        for ex in (
+                CR.Threaded(; min_work = 0, ntasks = 2), CR.Threaded(
+                    ; min_work = 0
+                ),
+            )
             @test with(cotangents, CR.EXECUTOR => ex) == serial
         end
         @test pullback_matches(r, recargs(R, nothing, h)...)
@@ -425,61 +475,81 @@ end
 
 @testitem "Adjoint: Recurrence reverse pass in threaded blocks" tags = [:threads] setup = [AdjointCheck, AdjointModifiers] begin
     using ComposableRecurrences
+    using ComposableRecurrences: Derived, Gather, Recent
     using Base.ScopedValues: with
     rng = Xoshiro(16)
-    S, L, T = 5, 3, 9
-    g = rand(rng, L) ./ 2
-    K = rand(rng, S, S) ./ 4
-    h = 1 .+ rand(rng, S, L)
-    R = 0.5 .+ rand(rng, S, T)
-    ϵ = randn(rng, S, T)
-    mods = (CR.Depletion(PerStratum(fill(60.0, S)), CR.Floor()), CR.Transform(+, 0.2))
-    ops = (
-        Recurrence(g; modifiers = mods),
-        Recurrence(g; coupling = 0.8I, modifiers = (CR.Transform(clamp, 0.0, 4.0),)),
-        Recurrence(PerStratum(rand(rng, S, L)); coupling = Diagonal(rand(rng, S))),
-        Recurrence(TimeVarying(rand(rng, L, T)); modifiers = (PoolDepletion(fill(40.0, S)),)),
-        Recurrence(g; coupling = K, modifiers = mods),
-        Recurrence(Pairwise(rand(rng, S, S, L) ./ S); modifiers = mods),
-        Recurrence(g; modifiers = (CR.Allocate([1:2, 3:5], 6.0), CR.Transform(+, 0.1))),
-    )
-    for ex in (CR.Threaded(; min_work = 0, ntasks = 2), CR.Threaded(; min_work = 0))
-        with(CR.EXECUTOR => ex) do
-            for r in ops
-                @test pullback_matches(r, recargs(R, ϵ, h)...)
-                @test pullback_matches(r, recargs(R[1, :], nothing, h)...)
-            end
-        end
-    end
-end
-
-@testitem "Adjoint: threaded reverse pass with outputs read and routes" tags = [:threads] setup = [AdjointCheck] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: Derived, Recent
-    using Base.ScopedValues: with
-    rng = Xoshiro(18)
-    S, L, T, W = 4, 3, 9, 5
+    S, L, T, W = 5, 3, 9, 5
     g = rand(rng, L) ./ 2
     K = rand(rng, S, S) ./ 4
     h = 1 .+ rand(rng, S, W)
     R = 0.5 .+ rand(rng, S, T)
+    ϵ = randn(rng, S, T)
     w = rand(rng, W)
+    pools = CR.Allocate([1:2, 3:5], 6.0)
+    mods = (
+        CR.Depletion(PerStratum(fill(60.0, S)), CR.Floor()),
+        CR.Transform(+, 0.2),
+    )
+    two = CR.Threaded(; min_work = 0, ntasks = 2)
+    all = CR.Threaded(; min_work = 0)
+    ops = (
+        Recurrence(g; modifiers = mods),
+        Recurrence(
+            g; coupling = 0.8I, modifiers = (CR.Transform(clamp, 0.0, 4.0),)
+        ),
+        Recurrence(
+            PerStratum(rand(rng, S, L)); coupling = Diagonal(rand(rng, S))
+        ),
+        Recurrence(
+            TimeVarying(rand(rng, L, T));
+            modifiers = (PoolDepletion(fill(40.0, S)),)
+        ),
+        Recurrence(g; coupling = K, modifiers = mods),
+        Recurrence(Pairwise(rand(rng, S, S, L) ./ S); modifiers = mods),
+        Recurrence(g; modifiers = (pools, CR.Transform(+, 0.1))),
+    )
+    for r in ops, ex in (two, all)
+        with(CR.EXECUTOR => ex) do
+            @test pullback_matches(r, recargs(R, ϵ, h[:, 1:L])...)
+            @test pullback_matches(r, recargs(R[1, :], nothing, h[:, 1:L])...)
+        end
+    end
     # Each stratum reads its own outputs, so the strata split; a coupled
     # read mixes the strata, so its reverse pass runs serially.
-    own = (CR.Transform(+, -0.01 * Recent(w)), CR.Transform(clamp, 0.0, 10.0 - Recent(3)))
-    across = (CR.Transform(*, Derived(exp, -0.05 * Recent(w; coupling = K))),)
-    ops = (
-        (Recurrence(g; modifiers = own), true),
-        (Recurrence(g; coupling = K, modifiers = own), true),
-        (Recurrence(g; modifiers = across), false),
-        (Recurrence(Pairwise(K => g, 0.5I => rand(rng, 2))), true),
+    own = (
+        CR.Transform(+, -0.01 * Recent(w)),
+        CR.Transform(clamp, 0.0, 10.0 - Recent(3)),
     )
-    ex = CR.Threaded(; min_work = 0, ntasks = 2)
-    with(CR.EXECUTOR => ex) do
-        for (r, splits) in ops
-            n = CR._SPLIT_BLOCKS[]
-            @test pullback_matches(r, recargs(R, nothing, h)...)
-            @test (CR._SPLIT_BLOCKS[] > n) == splits
+    across = (CR.Transform(*, Derived(exp, -0.05 * Recent(w; coupling = K))),)
+    for (r, splits) in (
+            (Recurrence(g; modifiers = own), true),
+            (Recurrence(g; coupling = K, modifiers = own), true),
+            (Recurrence(g; modifiers = across), false),
+            (Recurrence(Pairwise(K => g, 0.5I => rand(rng, 2))), true),
+        )
+        n = CR._SPLIT_BLOCKS[]
+        @test with(CR.EXECUTOR => two) do
+            pullback_matches(r, recargs(R, nothing, h)...)
+        end
+        @test (CR._SPLIT_BLOCKS[] > n) == splits
+    end
+    # Strata that share an entry of a parameter add into it: a row gathered
+    # by several, and a gain every stratum reads at one time. Threaded blocks
+    # add into copies.
+    varying(x) = TimeVarying(PerStratum(x))
+    δ = varying([0.1 * sin(k + t) for k in 1:S, t in 1:T])
+    G = Gather(varying(1 .+ rand(rng, 2, T)), [1, 1, 2, 2, 2])
+    shared, add = TimeVarying(1 .+ rand(rng, T)), Derived(exp, δ)
+    plain, pooled = Recurrence(g), Recurrence(g; modifiers = (pools,))
+    gathered = Recurrence(g; modifiers = (CR.Transform(+, G),))
+    for (r, gain, a) in (
+                (plain, G, Derived(*, δ, G)), (gathered, G, Derived(*, δ, G)),
+                (pooled, G, Derived(*, δ, G)), (plain, Derived(exp, δ), add),
+                (pooled, Derived(exp, δ), add), (plain, shared, add),
+                (pooled, shared, add),
+            ), ex in (CR.Serial(), two, all)
+        with(CR.EXECUTOR => ex) do
+            @test pullback_matches(r, recargs(gain, a, h; stop = T)...)
         end
     end
 end
@@ -493,11 +563,15 @@ end
     ex = CR.Threaded(; min_work = 0, ntasks = 2)
     with(CR.EXECUTOR => ex) do
         for c in (
-                Convolution(rand(rng, D)), Convolution(PerStratum(rand(rng, S, D))),
+                Convolution(rand(rng, D)), Convolution(
+                    PerStratum(rand(rng, S, D))
+                ),
                 Convolution(TimeVarying(rand(rng, D, T))),
             )
             splits = CR._SPLIT_BLOCKS[]
-            @test pullback_matches(c, X, true, nothing, rand(rng, S, 2), 1, nothing)
+            @test pullback_matches(
+                c, X, true, nothing, rand(rng, S, 2), 1, nothing
+            )
             @test CR._SPLIT_BLOCKS[] > splits
         end
     end
@@ -555,7 +629,9 @@ end
     S, L, T = 3, 2, 5
     h = ones(S, L)
     R = fill(1.2, S, T)
-    mods = (CR.Transform(+, 0.1), CR.Depletion(50.0), CR.Transform(clamp, 0.0, 9.0))
+    mods = (
+        CR.Transform(+, 0.1), CR.Depletion(50.0), CR.Transform(clamp, 0.0, 9.0),
+    )
     for C in (I, rand(S, S))
         r = Recurrence([0.4, 0.3]; coupling = C, modifiers = mods)
         _, c = CR._run_forward(r, recargs(R, nothing, h)...)
@@ -574,13 +650,19 @@ end
     end
     @test all(
         CR.isstateless,
-        (CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 1.0), CR.Allocate([1:3], 1.0)),
+        (
+            CR.Transform(+, 0.1),
+            CR.Transform(clamp, 0.0, 1.0),
+            CR.Allocate([1:3], 1.0),
+        ),
     )
     @test CR.isstateless(CR.Transform(exp))
     @test !CR.isstateless(CR.Depletion(50.0))
     # A resumed stateless modifier reads the state it was given.
     r = Recurrence([0.4, 0.3]; modifiers = (CR.Transform(+, 0.1),))
-    @test pullback_matches(r, recargs(R, nothing, h; states = ([0.5, 1.0, 2.0],))...)
+    @test pullback_matches(
+        r, recargs(R, nothing, h; states = ([0.5, 1.0, 2.0],))...
+    )
     # A caller overwriting the history after the call does not change the
     # gradient: the history is copied for the modifiers' `Init` pullbacks,
     # which read it, and otherwise only its shape is read.
@@ -592,11 +674,19 @@ end
         _, c = CR._run_forward(xs...)
         overwrite && (hc .= -7.0)
         ms = zero_mirror(xs)
-        CR._run_pullback!((; piece = first(ms), y = ȳ, args = Base.tail(ms)), op, c)
+        CR._run_pullback!(
+            (; piece = first(ms), y = ȳ, args = Base.tail(ms)), op, c
+        )
         return mirror_vec(ms, xs)
     end
-    for (op, states) in ((Recurrence([0.4, 0.3]), nothing), (rm, nothing), (r, ([0.5, 1.0, 2.0],)))
-        @test history_gradient(op, states, true) == history_gradient(op, states, false)
+    for (op, states) in (
+            (Recurrence([0.4, 0.3]), nothing),
+            (rm, nothing),
+            (r, ([0.5, 1.0, 2.0],)),
+        )
+        @test history_gradient(op, states, true) == history_gradient(
+            op, states, false
+        )
     end
     # Nor does overwriting the kernel, which a single series reads through
     # a view of it.
@@ -607,7 +697,9 @@ end
         overwrite && (g .= -7.0)
         ms = zero_mirror(xs)
         CR._run_pullback!(
-            (; piece = first(ms), y = ȳ[1, :], args = Base.tail(ms)), first(xs), c
+            (
+                ; piece = first(ms), y = ȳ[1, :], args = Base.tail(ms),
+            ), first(xs), c
         )
         return mirror_vec(ms, xs)
     end
@@ -705,7 +797,9 @@ end
     using ComposableRecurrences
     # Integer parts with a float input take the float type and the full
     # pullback.
-    @test pullback_matches(Recurrence([1, 1]), recargs(1, randn(Xoshiro(4), 5), [1, 0])...)
+    @test pullback_matches(
+        Recurrence([1, 1]), recargs(1, randn(Xoshiro(4), 5), [1, 0])...
+    )
     # A backend gives an integer output no cotangent, and no part of an
     # integer call has one.
     r = Recurrence([1, 1])
@@ -715,7 +809,9 @@ end
             (r, nothing), (CR._WithState(r), (nothing, nothing)),
         )
         _, cache = CR._run_forward(op, args...)
-        @test CR._run_pullback!((; piece = nothing, y = ȳ, args = none), op, cache) ===
+        @test CR._run_pullback!(
+            (; piece = nothing, y = ȳ, args = none), op, cache
+        ) ===
             nothing
     end
 end
@@ -817,9 +913,13 @@ end
                 TimeVarying(PerStratum(N)), CR.Hazard(),
                 CR.Flow(:S => 0, births; form = CR.Truncate())
             ),
-            CR.Depletion(Derived(+, PerStratum([30.0, 40.0]), TimeVarying(N[1, :]))),
             CR.Depletion(
-                TimeVarying(PerStratum(N)), CR.Hazard(; weights = (S = 1, V = 0.3)),
+                Derived(+, PerStratum([30.0, 40.0]), TimeVarying(N[1, :]))
+            ),
+            CR.Depletion(
+                TimeVarying(PerStratum(N)), CR.Hazard(
+                    ; weights = (S = 1, V = 0.3)
+                ),
                 CR.Flow(1 => 2, births; form = CR.Truncate());
                 pools = (S = nothing, V = 5.0)
             ),
@@ -842,7 +942,11 @@ end
         Derived(exp, D), PerStratum([1.1, 0.9, 1.0]),
         TimeVarying(collect(range(1.0, 1.5; length = T))), D,
     )
-    adds = (nothing, Derived(times, D, TimeVarying(PerStratum(f))), PerStratum(f[:, 1]))
+    adds = (
+        nothing,
+        Derived(times, D, TimeVarying(PerStratum(f))),
+        PerStratum(f[:, 1]),
+    )
     ops = (
         Recurrence([0.5, 0.3]),
         Recurrence([0.5, 0.3]; modifiers = (CR.Depletion(50.0),)),
@@ -854,58 +958,6 @@ end
     for (i, r) in enumerate(ops), (j, gain) in enumerate(gains)
         add = adds[mod1(i + j, length(adds))]
         @test pullback_matches(r, recargs(gain, add, h; stop = T)...)
-    end
-end
-
-@testitem "Adjoint: a Gather parameter adds into the rows it read" tags = [:threads] setup = [AdjointCheck] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: Derived, Gather
-    using Base.ScopedValues: with
-    S, T = 5, 6
-    rows = [1, 1, 2, 2, 2]
-    P = [1.0 + p + 0.1 * t for p in 1:2, t in 1:T]
-    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
-    h = ones(S, 2)
-    G = Gather(TimeVarying(PerStratum(P)), rows)
-    add = Derived(*, TimeVarying(PerStratum(δ)), G)
-    ops = (
-        Recurrence([0.5, 0.3]),
-        Recurrence([0.5, 0.3]; modifiers = (CR.Transform(+, G),)),
-        Recurrence([0.5, 0.3]; modifiers = (CR.Allocate([1:2, 3:5], 6.0),)),
-    )
-    # Strata that share a row add into it; threaded blocks add into copies.
-    for ex in (CR.Serial(), CR.Threaded(; min_work = 0, ntasks = 2))
-        with(CR.EXECUTOR => ex) do
-            for r in ops
-                @test pullback_matches(r, recargs(G, add, h; stop = T)...)
-            end
-        end
-    end
-end
-
-@testitem "Adjoint: gain and add parameters in threaded blocks" tags = [:threads] setup = [AdjointCheck] begin
-    using ComposableRecurrences
-    using ComposableRecurrences: Derived
-    using Base.ScopedValues: with
-    S, T = 5, 7
-    δ = [0.1 * sin(k + t) for k in 1:S, t in 1:T]
-    h = ones(S, 2)
-    # A gain every stratum reads at one time adds into shared entries.
-    gains = (
-        Derived(exp, TimeVarying(PerStratum(δ))),
-        TimeVarying(collect(range(1.0, 1.4; length = T))),
-    )
-    add = Derived(exp, TimeVarying(PerStratum(δ)))
-    ops = (
-        Recurrence([0.5, 0.3]),
-        Recurrence([0.5, 0.3]; modifiers = (CR.Allocate([1:2, 3:5], 6.0),)),
-    )
-    for ex in (CR.Threaded(; min_work = 0, ntasks = 2), CR.Threaded(; min_work = 0))
-        with(CR.EXECUTOR => ex) do
-            for r in ops, gain in gains
-                @test pullback_matches(r, recargs(gain, add, h; stop = T)...)
-            end
-        end
     end
 end
 
@@ -928,7 +980,10 @@ end
     using ComposableRecurrences
     rng = Xoshiro(7)
     S, L = 2, 3
-    r = Recurrence(rand(rng, L) ./ 2; coupling = rand(rng, S, S), modifiers = (Hazard(50.0),))
+    r = Recurrence(
+        rand(rng, L) ./ 2; coupling = rand(rng, S, S),
+        modifiers = (Hazard(50.0),)
+    )
     for (T, m) in ((6, 3), (2, 3), (6, 5), (2, 1))
         args = recargs(0.5 .+ rand(rng, S, T), nothing, 1 .+ rand(rng, S, m))
         @test pullback_matches(CR._WithState(r), args...)
@@ -953,31 +1008,67 @@ end
     g = rand(rng, D)
     x = rand(rng, T)
     X = rand(rng, S, T)
-    @test pullback_matches(Convolution(g), x, true, nothing, nothing, 1, nothing)
-    @test pullback_matches(Convolution(g), x, true, nothing, rand(rng, 2), 1, nothing)
-    @test pullback_matches(Convolution(g), X, true, nothing, rand(rng, S, 5), 3, nothing)
+    @test pullback_matches(
+        Convolution(g), x, true, nothing, nothing, 1, nothing
+    )
+    @test pullback_matches(
+        Convolution(g), x, true, nothing, rand(rng, 2), 1, nothing
+    )
+    @test pullback_matches(
+        Convolution(g), X, true, nothing, rand(rng, S, 5), 3, nothing
+    )
     @test pullback_matches(Convolution(g), X, true, nothing, nothing, 2, 5)
-    @test pullback_matches(Convolution(PerStratum(rand(rng, S, D))), X, true, nothing, nothing, 1, nothing)
+    @test pullback_matches(
+        Convolution(PerStratum(rand(rng, S, D))),
+        X,
+        true,
+        nothing,
+        nothing,
+        1,
+        nothing
+    )
     # A series that ends before the call's last time, in the layout of the
     # input and through the buffer.
     xs, Xs = rand(rng, 4), rand(rng, S, 4)
     @test pullback_matches(Convolution(g), xs, true, nothing, nothing, 1, T)
     @test pullback_matches(Convolution(g), Xs, true, nothing, nothing, 1, T)
-    @test pullback_matches(Convolution(g), Xs, rand(rng, S, T), rand(rng, T), nothing, 1, T)
-    @test pullback_matches(Convolution(g), Xs, true, nothing, rand(rng, S, 2), 3, T)
-    @test pullback_matches(Convolution(TimeVarying(rand(rng, D, T))), Xs, true, nothing, nothing, 2, T)
+    @test pullback_matches(
+        Convolution(g), Xs, rand(rng, S, T), rand(rng, T), nothing, 1, T
+    )
+    @test pullback_matches(
+        Convolution(g), Xs, true, nothing, rand(rng, S, 2), 3, T
+    )
+    @test pullback_matches(
+        Convolution(TimeVarying(rand(rng, D, T))),
+        Xs,
+        true,
+        nothing,
+        nothing,
+        2,
+        T
+    )
     for start in (1, 4)
         c = Convolution(TimeVarying(PerStratum(rand(rng, S, D, T))))
-        @test pullback_matches(c, X, true, nothing, rand(rng, S, 3), start, nothing)
+        @test pullback_matches(
+            c, X, true, nothing, rand(rng, S, 3), start, nothing
+        )
         c = Convolution(TimeVarying(rand(rng, D, T), CR.Primary()))
         @test pullback_matches(c, x, true, nothing, nothing, start, nothing)
         c = Convolution(TimeVarying(rand(rng, D, T)))
-        @test pullback_matches(c, X, true, nothing, rand(rng, S, 2), start, nothing)
-        @test constant_kernel_matches(c, X, true, nothing, rand(rng, S, 2), start, nothing)
-        c = Convolution(TimeVarying(PerStratum(rand(rng, S, D, T)), CR.Primary()))
+        @test pullback_matches(
+            c, X, true, nothing, rand(rng, S, 2), start, nothing
+        )
+        @test constant_kernel_matches(
+            c, X, true, nothing, rand(rng, S, 2), start, nothing
+        )
+        c = Convolution(
+            TimeVarying(PerStratum(rand(rng, S, D, T)), CR.Primary())
+        )
         @test pullback_matches(c, X, true, nothing, nothing, start, nothing)
         c = Convolution(TimeVarying(rand(rng, D, T), CR.Primary()))
-        @test constant_kernel_matches(c, X, true, nothing, nothing, start, nothing)
+        @test constant_kernel_matches(
+            c, X, true, nothing, nothing, start, nothing
+        )
     end
 end
 
@@ -994,7 +1085,9 @@ end
     @test pullback_matches(c, X, true, rand(rng, T), nothing, 1, 5)
     @test constant_kernel_matches(c, X, rand(rng, S, T), 0.5, h, 2, nothing)
     c = Convolution(TimeVarying(rand(rng, D, T), CR.Primary()))
-    @test pullback_matches(c, X, rand(rng, S, T), rand(rng, T), nothing, 3, nothing)
+    @test pullback_matches(
+        c, X, rand(rng, S, T), rand(rng, T), nothing, 3, nothing
+    )
 end
 
 @testitem "Adjoint: contributions" setup = [AdjointCheck] begin
@@ -1009,14 +1102,21 @@ end
     )
     for k in kernels, start in (1, 3)
         op = CR._Contributions(Convolution(k), CR.Secondary())
-        @test pullback_matches(op, X, rand(rng, S, T), rand(rng, S, 2), start, nothing)
+        @test pullback_matches(
+            op, X, rand(rng, S, T), rand(rng, S, 2), start, nothing
+        )
         @test constant_kernel_matches(
-            op, X, 0.5, nothing, start, nothing; constant = p -> (; c = (; kernel = nothing))
+            op, X, 0.5, nothing, start, nothing; constant = p -> (
+                ; c = (; kernel = nothing),
+            )
         )
         k isa PerStratum || k isa TimeVarying && k.x isa PerStratum ||
             @test pullback_matches(op, x, rand(rng, T), nothing, start, 6)
     end
-    for k in (TimeVarying(rand(rng, D, T), CR.Primary()), TimeVarying(ks, CR.Primary()))
+    for k in (
+            TimeVarying(rand(rng, D, T), CR.Primary()),
+            TimeVarying(ks, CR.Primary()),
+        )
         op = CR._Contributions(Convolution(k), CR.Secondary())
         @test pullback_matches(op, X, rand(rng, T), nothing, 2, nothing)
         @test pullback_matches(op, x, 0.7, nothing, 1, nothing)
@@ -1034,11 +1134,17 @@ end
     h = rand(rng, S, 4)
     for start in (1, 4)
         c = Convolution(TimeVarying(ks))
-        @test pullback_matches(c, X, true, nothing, rand(rng, S, 2), start, nothing)
-        @test constant_kernel_matches(c, X, true, nothing, rand(rng, S, 2), start, nothing)
+        @test pullback_matches(
+            c, X, true, nothing, rand(rng, S, 2), start, nothing
+        )
+        @test constant_kernel_matches(
+            c, X, true, nothing, rand(rng, S, 2), start, nothing
+        )
         c = Convolution(TimeVarying(ks, CR.Primary()))
         @test pullback_matches(c, X, true, nothing, nothing, start, 7)
-        @test constant_kernel_matches(c, X, true, nothing, nothing, start, nothing)
+        @test constant_kernel_matches(
+            c, X, true, nothing, nothing, start, nothing
+        )
     end
     r = Recurrence(TimeVarying(ks); coupling = rand(rng, S, S))
     @test pullback_matches(r, recargs(R, nothing, h; start = 2)...)
@@ -1060,9 +1166,18 @@ end
             (Recurrence(g; modifiers = (CR.Depletion(50.0),)), :rule),
             (Recurrence(g; modifiers = (Slope(0.3),)), :rule),
             (Recurrence(g; modifiers = (PoolDepletion([30.0, 40.0]),)), :rule),
-            (Recurrence(g; modifiers = (Slope(0.3), CR.Transform(clamp, 0.0, 9.0))), :rule),
             (
-                Recurrence(g; modifiers = (CR.Allocate([1:1, 2:2], PerStratum([1.0, 2.0])),)),
+                Recurrence(
+                    g; modifiers = (Slope(0.3), CR.Transform(clamp, 0.0, 9.0))
+                ),
+                :rule,
+            ),
+            (
+                Recurrence(
+                    g; modifiers = (
+                        CR.Allocate([1:1, 2:2], PerStratum([1.0, 2.0])),
+                    )
+                ),
                 :rule,
             ),
         )
@@ -1097,30 +1212,38 @@ end
         @test CR.uses_adjoint(op, CR.Run())
         @test pullback_matches(op, recargs(ones(2, 4), nothing, ones(2, 2))...)
     end
-    # The constructor notes, once per message, the part that sends the
-    # operator there.
+    # The constructor records at debug level the part that sends the operator
+    # there.
     note(; kwargs...) = (empty!(CR._PLAIN_NOTED); Recurrence(g; kwargs...))
-    @test_logs (:info, r"Mapped has no pullback!") note(modifiers = (Mapped(halved),))
-    @test_logs Recurrence(g; modifiers = (Mapped(halved),))
-    # The note is once per message, so other number types log nothing more.
-    dual_halved = let c = ForwardDiff.Dual(0.5, 1.0)
-        x -> c * x
-    end
-    @test_logs Recurrence(g; modifiers = (Mapped(dual_halved),))
-    @test_logs (:info, r"PlainMix has no pullback!") note(coupling = PlainMix(K))
-    @test_logs (:info, r"PlainScale has no pullback!") note(
+    @test_logs (
+        :debug, r"Mapped has no pullback!",
+    ) min_level = Base.CoreLogging.Debug note(modifiers = (Mapped(halved),))
+    @test_logs (
+        :debug, r"PlainMix has no pullback!",
+    ) min_level = Base.CoreLogging.Debug note(coupling = PlainMix(K))
+    @test_logs (
+        :debug, r"PlainScale has no pullback!",
+    ) min_level = Base.CoreLogging.Debug note(
         modifiers = (CR.Transform(clamp, 0.0, 9.0), PlainScale(0.9))
     )
-    @test_logs note(modifiers = (CR.Transform(clamp, 0.0, 9.0),))
-    @test_logs note(modifiers = (PoolDepletion([30.0, 40.0]),))
+    @test_logs min_level = Base.CoreLogging.Debug note(
+        modifiers = (CR.Transform(clamp, 0.0, 9.0),)
+    )
+    @test_logs min_level = Base.CoreLogging.Debug note(
+        modifiers = (PoolDepletion([30.0, 40.0]),)
+    )
     # A `Derived` map that holds floats is named as the cause.
     scaled = let c = 2.0
         x -> c * x
     end
-    @test_logs (:info, r"Transform has a Derived map that holds floats") note(
+    @test_logs (
+        :debug, r"Transform has a Derived map that holds floats",
+    ) min_level = Base.CoreLogging.Debug note(
         modifiers = (CR.Transform(+, Derived(scaled, 0.5)),)
     )
-    @test_logs (:info, r"Depletion has a Derived map that holds floats") note(
+    @test_logs (
+        :debug, r"Depletion has a Derived map that holds floats",
+    ) min_level = Base.CoreLogging.Debug note(
         modifiers = (CR.Depletion(Derived(scaled, 25.0)),)
     )
     # A depletion is named by its form when the form has no adjoint.
@@ -1143,7 +1266,9 @@ end
     CR.forward!(m::Scaled, ::CR.Step, v, s, t) = (v .*= m.a; nothing)
     rs = Recurrence(g; modifiers = (Scaled(0.5),))
     @test CR._modifier_adjoint(Scaled(0.5)) === :none
-    CR.pullback!(grads, m::Scaled, ::CR.Step, v, s, t) = (grads.v .*= m.a; nothing)
+    CR.pullback!(grads, m::Scaled, ::CR.Step, v, s, t) = (
+        grads.v .*= m.a; nothing
+    )
     @test CR.uses_adjoint(Scaled(0.5), CR.Step())
     # Only the roles an operator's rule calls are derived.
     @test !CR._has_pullback(Scaled(0.5), CR.Init())
@@ -1159,7 +1284,9 @@ end
         a::A
     end
     CR.forward!(m::TypedVec, ::CR.Step, v, s, t) = (v .*= m.a; nothing)
-    function CR.pullback!(grads, m::TypedVec, ::CR.Step, v::AbstractVector, s, t)
+    function CR.pullback!(
+            grads, m::TypedVec, ::CR.Step, v::AbstractVector, s, t
+        )
         CR.add_cotangent!(CR.cotangent(grads.piece, :a), sum(grads.v .* v))
         grads.v .*= m.a
         return nothing
@@ -1185,7 +1312,9 @@ end
     count_up(n::Int) = x -> x + n
     for (f, rule) in (
             (sqrt, true), (Halve(), true), (count_up(2), true),
-            (shift(0.5), false), (shift([0.5]), false), (Base.Fix1(*, 2.0), false),
+            (shift(0.5), false), (shift([0.5]), false), (
+                Base.Fix1(*, 2.0), false,
+            ),
         )
         op = Recurrence(g; modifiers = (MapBy(f, 0.9),))
         @test CR._step_rule(MapBy(f, 0.9)) == rule
@@ -1212,7 +1341,11 @@ end
         end
         return nothing
     end
-    for idx in (1:2, 1:2:3, Base.OneTo(2), [1, 2], [1:1, 2:2], [[1], [2]], (1:1, 2:2))
+    for idx in (
+            1:2, 1:2:3, Base.OneTo(2), [1, 2], [1:1, 2:2], [[1], [2]], (
+                1:1, 2:2,
+            ),
+        )
         op = Recurrence(g; modifiers = (Pick(idx, 0.5),))
         @test CR._ok(typeof(idx))
         @test val(op) == [Val{:rule}]
@@ -1237,14 +1370,18 @@ end
         @eval CR.init(::$M, θ, history) = 0
     end
     for m in (ScaleKw(; a = 0.5), Doubled(0.5))
-        op = @test_logs Recurrence(g; modifiers = (m,))
+        op = @test_logs min_level = Base.CoreLogging.Debug Recurrence(
+            g; modifiers = (m,)
+        )
         @test CR._modifier_adjoint(m) === :pullback
         @test CR.uses_adjoint(op, CR.Run())
         @test val(op) == [Val{:rule}]
         @inferred Recurrence(g, I, (m,))
     end
     m̄ = (; a = Ref(0.0))
-    CR._step_pullback((; piece = m̄, v = 1.0, s = 0.0), Doubled(0.5), 2.0, 0.0, 1, 1)
+    CR._step_pullback(
+        (; piece = m̄, v = 1.0, s = 0.0), Doubled(0.5), 2.0, 0.0, 1, 1
+    )
     @test m̄.a[] ≈ 2.0
     # A rebuild through `constructorof` keeps the parts.
     op = Recurrence(g; modifiers = (Doubled(0.5),))
@@ -1295,7 +1432,9 @@ end
     # A form whose floats sit in a field that is not a parameter sends the
     # operator to plain AD.
     empty!(CR._PLAIN_NOTED)
-    op = @test_logs (:info, r"VecForm holds floats") Recurrence(
+    op = @test_logs (
+        :debug, r"VecForm holds floats",
+    ) min_level = Base.CoreLogging.Debug Recurrence(
         g; modifiers = (CR.Depletion(50.0, VecForm([0.7])),)
     )
     @test !CR.uses_adjoint(op, CR.Run())
@@ -1303,7 +1442,9 @@ end
     # Dual numbers and BigFloat take the plain path.
     r = Recurrence(g)
     @test CR._gate(r, ones(4), nothing, ones(2), nothing, 1, nothing)
-    @test !CR._gate(r, ForwardDiff.Dual(1.0, 1.0), nothing, ones(2), nothing, 1, nothing)
+    @test !CR._gate(
+        r, ForwardDiff.Dual(1.0, 1.0), nothing, ones(2), nothing, 1, nothing
+    )
     @test !CR._gate(r, big.(ones(4)), nothing, ones(2), nothing, 1, nothing)
 end
 
@@ -1312,13 +1453,17 @@ end
     struct Twice <: CR.AbstractOperator end
     CR.forward(::Twice, ::CR.Run, x) = (2 .* x, nothing)
     @test !CR.uses_adjoint(Twice(), CR.Run())
-    @test Base.return_types(CR._route_val, (Twice, Vector{Float64})) == [Val{:plain}]
+    @test Base.return_types(CR._route_val, (Twice, Vector{Float64})) == [
+        Val{:plain},
+    ]
     function CR.pullback!(grads, ::Twice, ::CR.Run, cache)
         only(grads.args) .+= 2 .* grads.y
         return nothing
     end
     @test CR.uses_adjoint(Twice(), CR.Run())
-    @test Base.return_types(CR._route_val, (Twice, Vector{Float64})) == [Val{:rule}]
+    @test Base.return_types(CR._route_val, (Twice, Vector{Float64})) == [
+        Val{:rule},
+    ]
     @test Twice()(ones(2)) == [2.0, 2.0]
 end
 
@@ -1334,7 +1479,9 @@ end
     CR.uses_adjoint(::Halved, ::CR.Step) = true
     args = recargs(ones(2, 4), nothing, ones(2, 2))
     r = Recurrence([0.3, 0.2]; modifiers = (Halved(),))
-    @test Base.return_types(CR._route_val, typeof.((r, args...))) == [Val{:rule}]
+    @test Base.return_types(CR._route_val, typeof.((r, args...))) == [
+        Val{:rule},
+    ]
     @test_throws MethodError pullback_matches(r, args...)
     struct Thrice <: CR.AbstractOperator end
     CR.forward(::Thrice, ::CR.Run, x) = (3 .* x, nothing)
@@ -1343,18 +1490,20 @@ end
     @test_throws MethodError CR._run_pullback!(grads, Thrice(), nothing)
 end
 
-@testitem "Adjoint: the plain-AD note logs at construction only" setup = [AdjointModifiers] begin
+@testitem "Adjoint: the plain-AD reason is a debug record at construction only" setup = [AdjointModifiers] begin
     using ComposableRecurrences
-    # A modifier without an adjoint: the constructor notes the plain path
-    # once per type, and calls log nothing.
+    # A modifier without an adjoint: the constructor records the plain path
+    # at debug level, and calls log nothing.
     empty!(CR._PLAIN_NOTED)
-    r = @test_logs (:info, r"Mapped") Recurrence([0.2, 0.3]; modifiers = (Mapped(halved),))
-    quartered = let c = 0.25
-        x -> c * x
-    end
-    @test_logs Recurrence([0.2, 0.3]; modifiers = (Mapped(quartered),))
-    @test_logs r(ones(4); history = ones(2))
-    @test_logs r(ones(4); history = ones(2), record = CR.Resume())
+    r = @test_logs (
+        :debug, r"Mapped",
+    ) min_level = Base.CoreLogging.Debug Recurrence(
+        [0.2, 0.3]; modifiers = (Mapped(halved),)
+    )
+    @test_logs min_level = Base.CoreLogging.Debug r(ones(4); history = ones(2))
+    @test_logs min_level = Base.CoreLogging.Debug r(
+        ones(4); history = ones(2), record = CR.Resume()
+    )
 end
 
 @testitem "Adjoint: cotangent helpers" setup = [AdjointCheck] begin
@@ -1389,7 +1538,9 @@ end
     CR = ComposableRecurrences
     r = Recurrence([0.2, 0.3])
     n0 = CR._PULLBACK_CALLS[]
-    @test NoAdjoint(r)(ones(4); history = ones(2)) == r(ones(4); history = ones(2))
+    @test NoAdjoint(r)(ones(4); history = ones(2)) == r(
+        ones(4); history = ones(2)
+    )
     y, st = NoAdjoint(r)(ones(4); history = ones(2), record = CR.Resume())
     y2, st2 = r(ones(4); history = ones(2), record = CR.Resume())
     @test y == y2 && st.history == st2.history && st.t == st2.t
@@ -1408,13 +1559,18 @@ end
     Base.size(w::Wrapped) = size(w.a)
     Base.getindex(w::Wrapped, i::Int...) = w.a[i...]
     Base.setindex!(w::Wrapped, v, i::Int...) = (w.a[i...] = v)
-    Base.similar(w::Wrapped, ::Type{T}, dims::Dims) where {T} = Wrapped(similar(w.a, T, dims))
+    Base.similar(w::Wrapped, ::Type{T}, dims::Dims) where {T} = Wrapped(
+        similar(w.a, T, dims)
+    )
     unwrap(x::Wrapped) = x.a
     unwrap(x) = x
 
     rng = Xoshiro(2)
     S, L, T = 2, 3, 5
-    r = Recurrence(rand(rng, L); coupling = rand(rng, S, S), modifiers = (CR.Depletion(40.0),))
+    r = Recurrence(
+        rand(rng, L); coupling = rand(rng, S, S),
+        modifiers = (CR.Depletion(40.0),)
+    )
     R, h = 0.5 .+ rand(rng, S, T), 1 .+ rand(rng, S, L)
     y, c = CR._run_forward(r, R, nothing, Wrapped(h), nothing, 1, nothing)
     @test c.H isa Wrapped && c.pr.P isa Wrapped && c.pr.X isa Wrapped
@@ -1430,9 +1586,13 @@ end
 
     c = Convolution(rand(rng, 3))
     x = rand(rng, S, T)
-    y, cache = CR._run_forward(c, Wrapped(x), true, nothing, nothing, 1, nothing)
+    y, cache = CR._run_forward(
+        c, Wrapped(x), true, nothing, nothing, 1, nothing
+    )
     @test cache.X isa Wrapped
-    @test unwrap(y) ≈ first(CR._run_forward(c, x, true, nothing, nothing, 1, nothing))
+    @test unwrap(y) ≈ first(
+        CR._run_forward(c, x, true, nothing, nothing, 1, nothing)
+    )
 end
 
 @testitem "Adjoint: the default Init pullback skips a zero state cotangent" setup = [AdjointCheck] begin
@@ -1463,112 +1623,59 @@ end
     @test pullback_matches(r, recargs(ones(3, 5), nothing, h)...)
 end
 
-@testitem "Adjoint: coupling pullbacks called directly" setup = [ReferenceAD, AdjointCheck] begin
+@testitem "Adjoint: coupling pullbacks called directly" setup = [AdjointCheck] begin
     # `I` and `Diagonal` couplings have fused paths inside the recurrence
-    # rule; their `Pressure` pullbacks are public and checked here.
+    # rule. A dense coupling takes its fast loop for an array mirror, a
+    # wrapped one or none, and the generic loop for any other mirror or a
+    # view. All send back `Kᵀ q̄` and `q̄ pᵀ` for the matrix `K` read at `t`.
     rng = Xoshiro(3)
-    p, q̄ = randn(rng, 3), randn(rng, 3)
-    for (C, m̄, θ) in (
-            (2.5I, (; λ = Ref(0.0)), [2.5]),
-            (Diagonal([0.5, 1.5, 2.0]), (; diag = zeros(3)), [0.5, 1.5, 2.0]),
-        )
-        rebuild(θ) = C isa UniformScaling ? θ[1] * I : Diagonal(θ)
-        function pressure(θ, p)
-            q = zeros(promote_type(eltype(θ), eltype(p)), 3)
-            CR.forward!(rebuild(θ), CR.Pressure(), q, p, 1)
-            return sum(q̄ .* q)
-        end
-        p̄ = zeros(3)
-        CR.pullback!((; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, 1)
-        @test p̄ ≈ ReferenceAD.gradient(x -> pressure(θ, x), p)
-        @test mirror_vec(m̄, C isa UniformScaling ? (; λ = 2.5) : C) ≈
-            ReferenceAD.gradient(x -> pressure(x, p), θ)
-    end
-end
-
-@testitem "Adjoint: dense coupling pullback with every mirror" setup = [AdjointCheck] begin
-    # A dense matrix takes its fast loop for a matrix mirror, a wrapped one
-    # or none, and the generic loop for any other mirror; all agree.
-    rng = Xoshiro(4)
-    C, p, q̄ = randn(rng, 3, 3), randn(rng, 3), randn(rng, 3)
-    p̄ref = transpose(C) * q̄
-    C̄ref = q̄ * transpose(p)
-    for (m̄, read) in (
-            (zeros(3, 3), identity), ((; x = zeros(3, 3)), m -> m.x),
-            (view(zeros(3, 3), :, :), identity), (nothing, nothing),
-        )
-        p̄ = zeros(3)
-        CR.pullback!((; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, 1)
-        @test p̄ ≈ p̄ref
-        read === nothing || @test read(m̄) ≈ C̄ref
-    end
-    # Mismatched sizes are an error, not a read past the end.
-    @test_throws DimensionMismatch CR.pullback!(
-        (; piece = zeros(2, 2), q = q̄, p = zeros(3)), C, CR.Pressure(), nothing, p, 1
-    )
-    @test_throws DimensionMismatch CR.pullback!(
-        (; piece = nothing, q = q̄, p = zeros(2)), C, CR.Pressure(), nothing, p, 1
-    )
-    @test_throws "their cotangent 2" CR.pullback!(
-        (; piece = nothing, q = q̄, p = zeros(2)), C, CR.Pressure(), nothing, p, 1
-    )
-    @test_throws "pressures are 3 and 2" CR.forward!(
-        C, CR.Pressure(), zeros(3), zeros(2), 1
-    )
-end
-
-@testitem "Adjoint: time-varying dense coupling pullback with every mirror" setup = [AdjointCheck] begin
-    # A dense 3-array read at time `t` takes its fast loop for a 3-array
-    # mirror, a wrapped one or none, and the generic loop for any other
-    # mirror; all agree with the slice's transposed product.
-    rng = Xoshiro(5)
-    X, p, q̄ = randn(rng, 3, 3, 4), randn(rng, 3), randn(rng, 3)
-    C, t = TimeVarying(X), 2
-    p̄ref = transpose(X[:, :, t]) * q̄
-    X̄ref = q̄ * transpose(p)
-    for (m̄, read) in (
-            ((; x = zeros(3, 3, 4)), m -> m.x),
-            ((; x = (; x = zeros(3, 3, 4))), m -> m.x.x),
-            ((; x = view(zeros(3, 3, 4), :, :, :)), m -> m.x),
-            ((; x = nothing), nothing), (nothing, nothing),
-        )
-        p̄ = zeros(3)
-        CR.pullback!((; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, t)
-        @test p̄ ≈ p̄ref
-        read === nothing || @test read(m̄)[:, :, t] ≈ X̄ref
-        read === nothing || @test iszero(read(m̄)[:, :, 1])
-    end
-    # Mismatched sizes are an error, not a read past the end.
-    @test_throws DimensionMismatch CR.pullback!(
-        (; piece = (; x = zeros(2, 2, 4)), q = q̄, p = zeros(3)), C, CR.Pressure(),
-        nothing, p, t
-    )
-    @test_throws DimensionMismatch CR.pullback!(
-        (; piece = nothing, q = q̄, p = zeros(2)), C, CR.Pressure(), nothing, p, t
-    )
-    @test_throws "their cotangent 2" CR.pullback!(
-        (; piece = nothing, q = q̄, p = zeros(2)), C, CR.Pressure(), nothing, p, t
-    )
-    @test_throws BoundsError CR.pullback!(
-        (; piece = nothing, q = q̄, p = zeros(3)), C, CR.Pressure(), nothing, p, 5
-    )
-end
-
-@testitem "Adjoint: coupling pullback on a matrix view and a time-varying view" setup = [AdjointCheck] begin
-    # A coupling that is not a dense `Array` takes the generic loop; its
-    # cotangents match the transposed products.
-    rng = Xoshiro(6)
-    A, X = randn(rng, 3, 3), randn(rng, 3, 3, 4)
     p, q̄, t = randn(rng, 3), randn(rng, 3), 2
-    for (C, M, m̄, read) in (
-            (view(A, :, :), A, zeros(3, 3), identity),
-            (TimeVarying(view(X, :, :, :)), X[:, :, t], (; x = zeros(3, 3, 4)), m -> m.x[:, :, t]),
+    A, X = randn(rng, 3, 3), randn(rng, 3, 3, 4)
+    d, At, K̄ = [0.5, 1.5, 2.0], X[:, :, t], q̄ * transpose(p)
+    m2, m3 = () -> zeros(3, 3), () -> zeros(3, 3, 4)
+    At_only(x) = (@test iszero(x[:, :, 1]); x[:, :, t])
+    function back(C, m̄; q = q̄, p̄ = zeros(3), t = t)
+        CR.pullback!(
+            (; piece = m̄, q, p = p̄), C, CR.Pressure(), nothing, p, t
         )
-        p̄ = zeros(3)
-        CR.pullback!((; piece = m̄, q = q̄, p = p̄), C, CR.Pressure(), nothing, p, t)
-        @test p̄ ≈ transpose(M) * q̄
-        @test read(m̄) ≈ q̄ * transpose(p)
+        return p̄
     end
+    fixed, varying = A, CR.TimeVarying(X)
+    for (C, K, m̄, read, ref) in (
+            (2.5I, 2.5I, (; λ = Ref(0.0)), m -> m.λ[], tr(K̄)),
+            (
+                Diagonal(d), Diagonal(d), (; diag = zeros(3)), m -> m.diag,
+                diag(K̄),
+            ),
+            (fixed, A, m2(), identity, K̄),
+            (fixed, A, (; x = m2()), m -> m.x, K̄),
+            (fixed, A, view(m2(), :, :), identity, K̄),
+            (fixed, A, nothing, nothing, nothing),
+            (view(A, :, :), A, m2(), identity, K̄),
+            (varying, At, (; x = m3()), m -> At_only(m.x), K̄),
+            (varying, At, (; x = (; x = m3())), m -> At_only(m.x.x), K̄),
+            (varying, At, (; x = view(m3(), :, :, :)), m -> At_only(m.x), K̄),
+            (varying, At, (; x = nothing), nothing, nothing),
+            (varying, At, nothing, nothing, nothing),
+            (
+                CR.TimeVarying(view(X, :, :, :)), At, (; x = m3()),
+                m -> At_only(m.x), K̄,
+            ),
+        )
+        @test back(C, m̄) ≈ transpose(K) * q̄
+        read === nothing || @test read(m̄) ≈ ref
+    end
+    # Mismatched sizes are an error, not a read past the end.
+    short = zeros(2)
+    for (C, small) in ((fixed, zeros(2, 2)), (varying, (; x = zeros(2, 2, 4))))
+        @test_throws DimensionMismatch back(C, small)
+        @test_throws DimensionMismatch back(C, nothing; p̄ = short)
+        @test_throws "their cotangent 2" back(C, nothing; p̄ = short)
+    end
+    @test_throws BoundsError back(varying, nothing; t = 5)
+    @test_throws "pressures are 3 and 2" CR.forward!(
+        fixed, CR.Pressure(), zeros(3), short, 1
+    )
 end
 
 @testitem "Adjoint: the local step's dual numbers compare by value" begin
@@ -1658,7 +1765,9 @@ end
             collect(CR.step(m, (; a = x[3]), x[1], x[2]))
         end
         m̄ = zero_mirror(m)
-        got = CR._step_pullback((; piece = m̄, v = 0.3, s = 0.7), m, 0.0, 0.0, 3, 2)
+        got = CR._step_pullback(
+            (; piece = m̄, v = 0.3, s = 0.7), m, 0.0, 0.0, 3, 2
+        )
         @test all(isfinite, got)
         @test collect(got) ≈ transpose(J)[1:2, :] * [0.3, 0.7] atol = 1.0e-8
     end
@@ -1680,7 +1789,9 @@ end
     v̄ = (0.3, -0.2, 0.5)
     ref = transpose(J) * collect(v̄)
     m̄ = zero_mirror(m)
-    got, _ = CR._block_back((; piece = m̄, v = v̄, s = ()), m, (0.0, 0.0, 0.0), (), 1, 1)
+    got, _ = CR._block_back(
+        (; piece = m̄, v = v̄, s = ()), m, (0.0, 0.0, 0.0), (), 1, 1
+    )
     @test all(isfinite, got)
     @test collect(got) ≈ ref[1:3] atol = 1.0e-8
     @test m̄.b[] ≈ ref[4] atol = 1.0e-8
@@ -1730,15 +1841,23 @@ end
         v̄0, s̄0 = (v̄1 * θ.a + s̄1, v̄2 + s̄2), (v̄2 + s̄1, s̄2)
         return v̄0, s̄0, (; a = v̄1 * v[1])
     end
-    g, R, h = [0.5, 0.3], [1.0 + 0.1 * sin(k + t) for k in 1:4, t in 1:6], ones(4, 2)
+    g, R, h = [
+            0.5, 0.3,
+        ], [1.0 + 0.1 * sin(k + t) for k in 1:4, t in 1:6], ones(4, 2)
     K = [0.0 0.2 0.1 0.0; 0.1 0.0 0.0 0.2; 0.2 0.1 0.0 0.1; 0.0 0.1 0.2 0.0]
     leaky = CR.Depletion(
-        PerStratum([80.0, 120.0, 90.0, 100.0]), CR.Hazard(; weights = (S = 1, V = 0.3)),
+        PerStratum([80.0, 120.0, 90.0, 100.0]), CR.Hazard(
+            ; weights = (S = 1, V = 0.3)
+        ),
         CR.Flow(:S => :V, 2.0; form = CR.Truncate()), CR.Flow(:V => :S, 0.1);
         pools = (:S, :V)
     )
     cases = (
-        Recurrence(g; modifiers = (Decay(0.6), CR.Transform(+, 0.1), CR.Depletion(80.0))),
+        Recurrence(
+            g; modifiers = (
+                Decay(0.6), CR.Transform(+, 0.1), CR.Depletion(80.0),
+            )
+        ),
         Recurrence(g; modifiers = (Keep(0.8), leaky)),
         Recurrence(
             g; modifiers = (
@@ -1757,10 +1876,16 @@ end
     y, cache = CR._run_forward(r, args...)
     ȳ = randn(Xoshiro(3), size(y))
     plain = zero_mirror((r, args...))
-    CR._run_pullback!((; piece = first(plain), y = ȳ, args = Base.tail(plain)), r, cache)
+    CR._run_pullback!(
+        (; piece = first(plain), y = ȳ, args = Base.tail(plain)), r, cache
+    )
     w = CR._WithTrace(r)
     (_, tr), _ = CR._run_forward(w, args...)
-    for tr̄ in (nothing, (; modifiers = (nothing, nothing, zero(last(tr.modifiers)))))
+    for tr̄ in (
+            nothing, (
+                ; modifiers = (nothing, nothing, zero(last(tr.modifiers))),
+            ),
+        )
         ms = zero_mirror((w, args...))
         _, cache = CR._run_forward(w, args...)
         grads = (; piece = first(ms), y = (ȳ, tr̄), args = Base.tail(ms))
@@ -1850,10 +1975,14 @@ end
             (span, V), (typeof(LinRange(0.1, 0.3, 3)), V),
             (typeof(reshape(range(0.0, 1.0; length = 4), 2, 2)), M),
             (typeof(PermutedDimsArray(ones(2, 3), (2, 1))), M),
-            (typeof(Symmetric(ones(2, 2))), M), (typeof(Hermitian(ones(2, 2))), M),
+            (typeof(Symmetric(ones(2, 2))), M), (
+                typeof(Hermitian(ones(2, 2))), M,
+            ),
             (typeof(view(range(0.0, 1.0; length = 4), 2:3)), V),
             (Diagonal{Float64, span}, Diagonal{Float64, V}),
-            (PerStratum{span}, PerStratum{V}), (Tuple{span, Int}, Tuple{V, Int}),
+            (PerStratum{span}, PerStratum{V}), (
+                Tuple{span, Int}, Tuple{V, Int},
+            ),
         )
         @test CR._dense_type(T) === D
     end
@@ -1861,7 +1990,9 @@ end
     # type.
     D1 = ForwardDiff.Dual{Nothing, Float64, 1}
     for T in (
-            V, typeof(view(ones(4), 2:3)), typeof(Symmetric(sparse(ones(2, 2)))),
+            V, typeof(view(ones(4), 2:3)), typeof(
+                Symmetric(sparse(ones(2, 2)))
+            ),
             BitVector, AbstractVector,
         )
         @test CR._dense_type(T) === T
@@ -1873,7 +2004,9 @@ end
     @test CR._dense_type(FixedSpan) === FixedSpan
     g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
     depletion(N) = CR.Depletion(PerStratum(N))
-    dense = Recurrence(g; coupling = [0.9 0.1; 0.1 0.9], modifiers = (depletion([80.0, 90.0]),))
+    dense = Recurrence(
+        g; coupling = [0.9 0.1; 0.1 0.9], modifiers = (depletion([80.0, 90.0]),)
+    )
     lazy = Recurrence(
         range(0.5, 0.2; length = 3);
         coupling = Symmetric([0.9 0.1; 0.3 0.9]),
@@ -1881,7 +2014,9 @@ end
     )
     args = recargs(PermutedDimsArray(permutedims(R), (2, 1)), nothing, h)
     @test (@inferred CR._route_val(lazy, args...)) === Val(:dense)
-    @test (@inferred CR._route_val(dense, recargs(R, nothing, h)...)) === Val(:rule)
+    @test (@inferred CR._route_val(dense, recargs(R, nothing, h)...)) === Val(
+        :rule
+    )
     op, rest... = @inferred CR._dense(lazy, args...)
     @test op.kernel isa V && op.coupling isa M && first(rest) isa M
     @test only(op.modifiers) isa typeof(only(dense.modifiers))
@@ -1902,6 +2037,8 @@ end
     Base.getindex(v::Wrapped, i::Int) = v.x[i]
     g, R, h = [0.5, 0.3, 0.2], fill(1.1, 2, 6), ones(2, 3)
     args = recargs(R, nothing, h)
+    # Building it says nothing at the default level.
+    @test_logs min_level = Base.CoreLogging.Info Recurrence(Wrapped(g))
     r = Recurrence(Wrapped(g))
     @test CR._route_val(r, args...) === Val(:plain)
     @test CR._hooked(r, args...)
@@ -1911,16 +2048,28 @@ end
     # Once per signature, and once per message.
     empty!(CR._PLAIN_NOTED)
     empty!(CR._PLAIN_SEEN)
-    @test_logs (:info, r"plain AD of the whole operator: Recurrence.kernel") CR._note_stopped(r, args...)
+    @test_logs (
+        :info, r"plain AD of the whole operator: Recurrence.kernel",
+    ) CR._note_stopped(r, args...)
     @test_logs CR._note_stopped(r, args...)
     @test_logs CR._note_stopped(CR.NoAdjoint(r), args...)
     # An argument is named by its position, a nested field by its path.
     lazy = recargs(Wrapped(fill(1.1, 6)), nothing, ones(3))
-    @test occursin("argument 1 is a", only(CR._stopped_whys(Recurrence(g), lazy...)))
+    @test occursin(
+        "argument 1 is a", only(CR._stopped_whys(Recurrence(g), lazy...))
+    )
     sparse_c = Recurrence(g; coupling = Symmetric(sparse([0.9 0.1; 0.1 0.9])))
-    @test occursin(r"Recurrence\.coupling is a .*Symmetric", only(CR._stopped_whys(sparse_c, args...)))
-    nested = Recurrence(g; modifiers = (CR.Depletion(PerStratum(Wrapped([80.0, 90.0]))),))
-    @test occursin(r"Recurrence\.modifiers\.1\..*is a ", only(CR._stopped_whys(nested, args...)))
+    @test occursin(
+        r"Recurrence\.coupling is a .*Symmetric",
+        only(CR._stopped_whys(sparse_c, args...))
+    )
+    nested = Recurrence(
+        g; modifiers = (CR.Depletion(PerStratum(Wrapped([80.0, 90.0]))),)
+    )
+    @test occursin(
+        r"Recurrence\.modifiers\.1\..*is a ",
+        only(CR._stopped_whys(nested, args...))
+    )
     # A range beside it, which the rule would copy, is not named.
     both = Recurrence(range(0.5, 0.2; length = 3); coupling = sparse_c.coupling)
     @test CR._route_val(both, args...) === Val(:plain)
@@ -1930,7 +2079,9 @@ end
         x::AbstractVector{Float64}
     end
     out = CR._stopped!(String[], Loose, "Loose")
-    @test only(out) == "Loose.x is of type AbstractVector{Float64}, which is not concrete"
+    @test only(
+        out
+    ) == "Loose.x is of type AbstractVector{Float64}, which is not concrete"
     # A recurrence without a rule gives its construction-time reasons, and
     # nothing is logged for a number type no rule runs.
     struct Scaled

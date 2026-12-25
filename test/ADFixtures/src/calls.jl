@@ -34,7 +34,7 @@ const RECORDS_CALLS = all(
     end
 end
 
-"""
+@doc raw"""
     plain(x)
 
 `x` with each view copied to an array of its own.
@@ -57,20 +57,36 @@ end
 # The scenarios whose loss never reaches a recording route: they wrap the
 # operator in a function that takes only an operator or its `NoAdjoint`
 # (`reverse`), call a method that takes no operator (a table's
-# contributions), or run no routed call (the growth rate, and a scan seeded
-# by a number).
+# contributions), or run no routed call (the growth rate, second moment, and
+# a scan seeded by a number).
 const UNREACHED = Set(
     [
         "Recurrence one-lag scan with a number as its history",
         "Recurrence reversed in time, with a coupling over time and depletion",
         "Recurrence reversed in time, then a transposed convolution",
         "Convolution lag contributions of a table cut at a report day",
+        "Convolution transpose of a constant series",
+        "Incidence variance from an offspring variance",
         "Growth rate from a reproduction number",
+        "Growth rate from a kernel built an entry at a time",
+        "Growth rate of one stratum",
+        "Growth rate of strata with a factor each",
+        "Growth rate of strata with a kernel each and one gain",
         "Growth rate and profile of strata that mix",
+        "Growth rate at a very small reproduction number",
+        "Growth rate of strata that mix at a very small reproduction number",
+        "Growth rate of strata that mix with a kernel each at a very small " *
+            "reproduction number",
+        "Growth rate of strata that mix with a kernel over time at a very " *
+            "small reproduction number",
+        "Growth rate of each stratum at a very small reproduction number",
+        "Growth rate of each stratum with a kernel over time at a very " *
+            "small reproduction number",
+        GROWTH_FORMS...,
     ]
 )
 
-"""
+@doc raw"""
     calls(; names = nothing, slice = nothing)
 
 The registry's scenarios as calls: a vector of `(; name, op, args, single)`,
@@ -84,7 +100,9 @@ The scenarios in `UNREACHED` have no entry.
 `names` keeps the scenarios named, and `slice` one slice of the scenarios
 (see `take_slice`).
 """
-function calls(; names = nothing, slice::Union{Nothing, Tuple{Int, Int}} = nothing)
+function calls(
+        ; names = nothing, slice::Union{Nothing, Tuple{Int, Int}} = nothing
+    )
     entries = filter(_SCENARIOS) do entry
         supports(_requires(entry[1])...) && !(entry[1] in UNREACHED) &&
             (names === nothing || entry[1] in names)
@@ -113,7 +131,11 @@ end
 # containers and functions. A structured array, such as a sparse matrix,
 # names a coupling.
 function _piece_names(
-        ::Type{<:Union{Number, Array, Nothing, Symbol, Tuple, NamedTuple, Function}},
+        ::Type{
+            <:Union{
+                Number, Array, Nothing, Symbol, Tuple, NamedTuple, Function,
+            },
+        },
         out
     )
     return out
@@ -122,7 +144,7 @@ function _piece_names(::Type{T}, out) where {T}
     return push!(out, lstrip(string(nameof(T)), '_'))
 end
 
-"""
+@doc raw"""
     pieces(op)
 
 The names of the package and user types `op` is built from (its operator,
@@ -149,12 +171,19 @@ const COVER = [
     "Recurrence grouped totals with imports and a spill (Allocate)",
     "Recurrence Redistribute of a movement read from recent outputs",
     "Recurrence per-stratum kernel, Diagonal coupling",
+    "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
+    "Recurrence time-varying pairwise kernel on a few lags (Lags)",
     "Recurrence pairwise kernel",
     "Recurrence returning its state",
     "Convolution ragged kernel of views into the parameters",
     "Convolution lag contributions",
     "Convolution lag contributions by input time",
     "Convolution transpose of normalised increments of a table",
+    "Convolution on a few lags (Lags)",
+    "Recurrence with a weight on lag 0 and a pool",
+    "Recurrence with a weight on lag 0, a coupling and a pool",
+    "Recurrence delays of each route with their lag 0",
+    "Recurrence noise on a solved value between two pools",
     "Recurrence capacity, beds with overflow",
     "Recurrence capacity, weekly budget with a queue",
     "Recurrence trace of pointwise modifiers",
@@ -178,7 +207,7 @@ const COVER = [
     "Recurrence user copy of the hazard depletion",
 ]
 
-"""
+@doc raw"""
     uncovered_pieces()
 
 The kinds of piece (see `pieces`) that some call of the registry holds and

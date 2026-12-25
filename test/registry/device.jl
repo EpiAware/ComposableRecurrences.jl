@@ -19,7 +19,11 @@ ToDevice(array) = ToDevice(array, nothing)
 Adapt.adapt_storage(to::ToDevice, x::AbstractArray) = adapt(to.array, x)
 function Adapt.adapt_storage(to::ToDevice, x::SparseMatrixCSC)
     to.sparse === nothing &&
-        throw(ArgumentError("no device sparse matrix type to move a sparse matrix to"))
+        throw(
+        ArgumentError(
+            "no device sparse matrix type to move a sparse matrix to"
+        )
+    )
     return to.sparse(x)
 end
 
@@ -90,7 +94,9 @@ end
 
 # Whether every array of the output `y` is one of the device's.
 on_device(to, y::AbstractArray) = y isa to.array
-on_device(to, y::Union{Tuple, NamedTuple}) = all(z -> on_device(to, z), values(y))
+on_device(to, y::Union{Tuple, NamedTuple}) = all(
+    z -> on_device(to, z), values(y)
+)
 on_device(to, y::CR.State) = on_device(to, y.history) && on_device(to, y.states)
 on_device(to, y) = true
 

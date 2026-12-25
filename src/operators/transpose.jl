@@ -39,6 +39,11 @@ A `Primary()` kernel covers times up to `stop`, and any other
 
 It takes the direct method whatever the method of `c`.
 
+With FillArrays loaded, a constant series (`Fill`, `Ones`) of a fixed kernel
+takes the cumulative sum of the kernel at the lags it still covers, in a time
+that follows the kernel and the series once and not their product; the
+constant series follows Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
+
 # Examples
 ```jldoctest
 using ComposableRecurrences
@@ -59,10 +64,13 @@ Base.adjoint(c::Convolution) = transpose(c)
 Base.transpose(t::_TransposedConvolution) = t.c
 Base.adjoint(t::_TransposedConvolution) = t.c
 
-function _invoke(
+@inline function _invoke(
         t::_TransposedConvolution, route, x; tail = nothing, start = 1,
         stop = nothing
     )
+    return _transposed(t, route, x, tail, start, stop)
+end
+@inline function _transposed(t, route, x, tail, start, stop)
     return adjoint_call(route, x, tail, start, stop)
 end
 
@@ -102,9 +110,16 @@ function _run_forward(t::_TransposedConvolution, x, tail, start, stop)
     o = 1 - clamp(start - _nlags(kernel) + 1, 1, last + 1)
     rows = o + _transposed_rows(kernel, last, stop)
     Z = _zeros(x, Tp, rows, S)
-    _with_executor(_convolve_back!, Z, nothing, kernel, Z, A, o, start)
+    _transpose_convolve!(Tp, Z, kernel, A, o, start, stop)
     out = _public(Z, (o + start):(o + stop), x)
     return out, (; A, n, o, start, stop, last, rows)
+end
+
+function _transpose_convolve!(
+        ::Type{Tp}, Z, kernel, A, o, start, stop
+    ) where {Tp}
+    _with_executor(_convolve_back!, Z, nothing, kernel, Z, A, o, start)
+    return Z
 end
 
 # The convolution's forward body takes the output cotangent back to the
@@ -146,7 +161,7 @@ Return the series and tail joined, with zeros after them up to time `N`.
 """
 function _padded(x, tail, N)
     E = promote_type(eltype(x), tail === nothing ? Bool : eltype(tail))
-    X = x isa AbstractVector ? zeros(E, N) : zeros(E, size(x, 1), N)
+    X = x isa AbstractVector ? _zeros(x, E, N) : _zeros(x, E, size(x, 1), N)
     n = _extent(x)
     m = tail === nothing ? 0 : min(_extent(tail), N - n)
     selectdim(X, ndims(X), 1:min(n, N)) .= selectdim(x, ndims(x), 1:min(n, N))
@@ -202,8 +217,10 @@ _transposed_rows(kernel, last, stop) = max(last, stop)
 Check that the kernel has a column for every time a transposed call reads.
 """
 function _check_transposed_times(kernel, stop, last)
-    return _check_kernel_times(kernel, kernel isa TimeVarying{Primary} ? stop : last)
+    return _check_kernel_times(kernel, _is_primary(kernel) ? stop : last)
 end
+
+_is_primary(kernel) = kernel isa TimeVarying{Primary}
 
 # Its forward pass and pullback run the convolution's bodies, so it takes
 # the rule on a device when the convolution does.

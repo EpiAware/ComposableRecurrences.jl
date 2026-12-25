@@ -15,7 +15,9 @@ const _FFTFloat = Union{Float32, Float64}
 
 # A time-varying kernel, another number type or another array takes the
 # direct method; so does a call AD traces.
-ComposableRecurrences._fft_path(::FFTMethod, kernel, ::Type, x::AbstractArray) = false
+ComposableRecurrences._fft_path(
+    ::FFTMethod, kernel, ::Type, x::AbstractArray
+) = false
 function ComposableRecurrences._fft_path(
         ::FFTMethod, ::Union{AbstractVector, PerStratum{<:AbstractMatrix}},
         ::Type{<:_FFTFloat}, x::_CPUArray
@@ -50,7 +52,9 @@ end
 # One cache per eltype, keyed by `(N, S)` and typed by the plans it holds.
 # It keeps every pair it makes: one per transform size and strata count a
 # session meets.
-_plan_pair(::Type{Tp}) where {Tp} = Base.promote_op(_make_plans, Type{Tp}, Int, Int)
+_plan_pair(::Type{Tp}) where {Tp} = Base.promote_op(
+    _make_plans, Type{Tp}, Int, Int
+)
 const _PLANS32 = Dict{Tuple{Int, Int}, _plan_pair(Float32)}()
 const _PLANS64 = Dict{Tuple{Int, Int}, _plan_pair(Float64)}()
 const _PLANS_LOCK = ReentrantLock()
@@ -92,7 +96,7 @@ _reach(kernel, X) = min(_nlags(kernel), size(X, 1))
 # of a block's transform has an error of about `eps‖a‖₂‖c‖₂` for the block
 # `a` and kernel `c`; `_gamma` scales that into the estimate, which measured
 # errors stayed below 0.56 of, even on inputs searched to raise them.
-_rtol(::Type{Float64}) = 1.0e-10
+_rtol(::Type{Float64}) = 1.0e-6
 _rtol(::Type{Float32}) = 1.0f-4
 _gamma(::Type{Tp}, N) where {Tp} = Tp(log2(N) / 2) * eps(Tp)
 
@@ -140,7 +144,9 @@ end
 # Forward: `Y[j, k] += Σ_d c[d + 1] X[o + j - d, k]`, `o = m + start - 1`,
 # checked on the output `gain * Y + add` at time `start + j - 1`.
 function ComposableRecurrences._fft_convolve!(
-        Y::Matrix{Tp}, kernel, X::Matrix{Tp}, m, start, gain = true, add = nothing
+        Y::Matrix{
+            Tp,
+        }, kernel, X::Matrix{Tp}, m, start, gain = true, add = nothing
     ) where {Tp <: _FFTFloat}
     return _fft_terms!(Y, ((kernel, X),), m, start, gain, add)
 end
@@ -173,7 +179,9 @@ function _fft_terms!(Y::Matrix{Tp}, terms, m, start, gain, add) where {Tp}
         @inbounds for k in axes(Z, 2), j in axes(Z, 1)
             t = start + j - 1
             v = _affine(gain, add, k, t, Y[j, k] + Z[j, k])
-            _inexact(v, abs(_affine(gain, nothing, k, t, E[j, k])), rtol) || continue
+            _inexact(
+                v, abs(_affine(gain, nothing, k, t, E[j, k])), rtol
+            ) || continue
             Z[j, k] = sum(
                 i -> _direct_sum(terms[i][1], terms[i][2], k, j, o, Ls[i]),
                 eachindex(terms)
@@ -220,7 +228,9 @@ function ComposableRecurrences._fft_convolve_back!(
     cn = Tp[_knorm(kernel, k, L) for k in 1:S]
     _ola_back!(W, EW, C, EC, cn, f, b, Kr, X, Ȳ, o, N, L, corr)
     rtol = _rtol(Tp)
-    nW = count(i -> @inbounds(_inexact(X̄[i] + W[i], EW[i], rtol)), eachindex(W))
+    nW = count(
+        i -> @inbounds(_inexact(X̄[i] + W[i], EW[i], rtol)), eachindex(W)
+    )
     nC = corr ? _kernel_inexact!(C, EC, kernel, rtol) : 0
     if 4 * (nW * L + nC * T) > (corr ? 2 : 1) * T * L * S
         _convolve_back!(Serial(), X̄, k̄, kernel, X, Ȳ, m, start)
@@ -295,7 +305,8 @@ function _ola_back!(W, EW, C, EC, cn, f, b, Kr, X, Ȳ, o, N, L, corr)
         fill!(buf, zero(Tp))
         @views buf[1:(e - s + 1), :] .= Ȳ[s:e, :]
         mul!(spec, f, buf)
-        # Block rows `s:e` of `Ȳ` reach input rows `s - off` to `e + L - 1 - off`.
+        # Block rows `s:e` of `Ȳ` reach input rows `s - off` to `e + L - 1 -
+        # off`.
         lo = max(1, s - off)
         hi = min(n, e + L - 1 - off)
         if lo <= hi

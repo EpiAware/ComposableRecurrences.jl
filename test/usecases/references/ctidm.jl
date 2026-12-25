@@ -87,7 +87,9 @@ ma1(θ, ϵ_t) = vcat(ϵ_t[1], ϵ_t[2:end] .+ θ .* ϵ_t[1:(end - 1)])
 # src/latent_models/combinations/arma.jl and arima.jl: an AR whose
 # innovations are an MA, differenced `d` times (DiffLatentModel.jl L61-L66).
 function arima(damp, ar_init, θ, ϵ_t, diff_init)
-    return _combine_diff(diff_init, ar(damp, ar_init, ma(θ, ϵ_t)), length(diff_init))
+    return _combine_diff(
+        diff_init, ar(damp, ar_init, ma(θ, ϵ_t)), length(diff_init)
+    )
 end
 
 # src/infection_models/ExpGrowthRate.jl L85, with the identity transformation

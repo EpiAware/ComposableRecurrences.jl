@@ -96,7 +96,7 @@ Each term has one meaning.
 - pressure: the coupled weighted sum, not `force`.
 - value before the modifiers (``v_t``): "new infections before depletion" in infection models, not `renewal value`.
 - pool: what a `Depletion` carries, not `compartment` or `stock`.
-- depletion form: `Hazard`, `Floor`, `Truncate` or `Share`, not `variant`.
+- depletion form: `Hazard`, `Floor` or `Truncate`, not `variant`.
 - part: a draw or flow of a `Depletion` only.
 - component: a coupling, modifier or form.
 - rule: the package's reverse pass.

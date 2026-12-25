@@ -152,3 +152,60 @@ end
         @test Array(x̄1) ≈ x̄0
     end
 end
+
+@testitem "window_sums: non-finite values outside a window do not taint finite windows" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    x = [1.0, Inf, 2.0, -Inf, 3.0, NaN, 4.0]
+    @test isequal(
+        CR.window_sums(x, [1, 3, 5, 7], [1, 3, 5, 7]),
+        [1.0, 2.0, 3.0, 4.0]
+    )
+    @test isequal(
+        CR.window_sums(x, [1, 2, 3, 4], [1, 2, 3, 4]),
+        [1.0, Inf, 2.0, -Inf]
+    )
+    X = [1.0 Inf 2.0 3.0; 4.0 5.0 NaN 6.0]
+    @test isequal(CR.window_sums(X, [1, 3], [1, 4]), [1.0 5.0; 4.0 NaN])
+    @test isequal(
+        CR.window_sums(permutedims(X), [1, 3], [1, 4]; dims = 1),
+        permutedims([1.0 5.0; 4.0 NaN])
+    )
+    # Non-finite cotangents in one window do not taint other times' cotangents.
+    op = CR._WindowSums([1, 3], 4, 1, [1, 3])
+    x̄ = zeros(4)
+    CR._window_sums_back!(x̄, op, CR._windows(op), [Inf, 2.0])
+    @test isequal(x̄, [Inf, 0.0, 2.0, 0.0])
+    X̄ = zeros(2, 4)
+    op2 = CR._WindowSums([1, 3], 4, 2, [1, 3])
+    CR._window_sums_back!(X̄, op2, CR._windows(op2), [Inf 2.0; 3.0 NaN])
+    @test isequal(X̄, [Inf 0.0 2.0 0.0; 3.0 0.0 NaN 0.0])
+end
+
+@testitem "window_sums: a small window after a large value keeps its digits" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: window_sums
+    CR = ComposableRecurrences
+    for T in (Float32, Float64), big in (T(1) / eps(T), T(1.0e30))
+        # Windows that follow one another, and windows that overlap.
+        x = T[big, 1, 2, 3, 4, 5]
+        starts = repeat([2, 3, 2]; inner = 2)
+        stops = repeat([6, 5, 4]; inner = 2)
+        for (y, ends) in (
+                (window_sums(x, [1, 4, 6]), T[big, 6, 9]),
+                (window_sums(x, starts, stops), repeat(T[15, 9, 6]; inner = 2)),
+            )
+            @test y == ends
+        end
+        X = permutedims(hcat(x, reverse(x)))
+        @test window_sums(X, starts, stops)[1, :] ==
+            window_sums(x, starts, stops)
+        @test window_sums(permutedims(X), starts, stops; dims = 1) ==
+            permutedims(window_sums(X, starts, stops))
+        # The cotangent of a large window leaves none behind it.
+        op = CR._WindowSums([2, 4, 6, 6, 6], 6, 1, [1, 3, 3, 4, 5])
+        x̄ = zeros(T, 6)
+        CR._window_sums_back!(x̄, op, CR._windows(op), T[big, 1, 2, 3, 4])
+        @test x̄ == T[big, big, 3, 6, 9, 9]
+    end
+end

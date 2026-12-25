@@ -57,6 +57,7 @@ function _check_coupling(C::Batched, S)
     )
     return nothing
 end
+_batch_size(C::Batched) = size(C.K, 1)
 _device_coupling(C::Batched) = _on_gpu(C.K)
 _describe(C::Batched) = string("Batched(", _describe(C.K), ")")
 
@@ -94,7 +95,10 @@ end
 # batch axis are laid out alike. Time is last, so each is a reshape.
 const _BatchArray = AbstractArray{<:Any, 3}
 _flat_batches(x) = x
-_flat_batches(x::_BatchArray) = reshape(x, size(x, 1) * size(x, 2), size(x, 3))
+@inline function _flat_batches(x::_BatchArray)
+    S, B, T = size(x)
+    return reshape(_shadowed_leaf(x), S * B, T)
+end
 # The strata per batch of the first input with a batch axis, if any.
 _batch_strata() = nothing
 _batch_strata(x::_BatchArray, rest...) = size(x, 1)

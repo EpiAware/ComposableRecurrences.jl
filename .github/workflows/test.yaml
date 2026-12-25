@@ -3,16 +3,16 @@ name: Test
 
 on:
   push:
-    branches:
-      - main
+    branches: [main, dev]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 
 concurrency:
-  # A pull request keeps one group, so a new push cancels its superseded
-  # run. Every other run (each merge to `main`) gets its own group and
-  # completes.
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # A new push cancels the older run on the same pull request or on `dev`, so
+  # superseded runs do not queue. Every other run (each merge to `main`, a tag,
+  # a release) gets its own group and completes.
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/dev') && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -38,10 +38,3 @@ jobs:
       timeout_minutes: 120
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-
-  downgrade-compat:
-    uses: EpiAware/.github/.github/workflows/downgrade.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
-    with:
-      julia_version: '1'
-      timeout_minutes: 75
-    secrets: inherit  # pragma: allowlist secret

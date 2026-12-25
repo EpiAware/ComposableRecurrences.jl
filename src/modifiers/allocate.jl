@@ -80,7 +80,7 @@ struct Allocate{T, I}
     total::T
     "The import fraction, pattern and spill, or `nothing`."
     imports::I
-    function Allocate(
+    @inline function Allocate(
             groups::AbstractVector, total;
             imports = nothing, spill = nothing
         )
@@ -358,7 +358,7 @@ function pullback!(
     return nothing
 end
 
-function _check_modifier_strata(m::Allocate, S)
+function _check_modifier_strata(m::Allocate, S, coupling = nothing)
     _check_imports(m.imports, _check_partition(m, S))
     return nothing
 end
@@ -532,7 +532,9 @@ function _host_imports_back!(T̄, φ̄, m, v̄, h̄, u, h, t, ε)
     (; total, imports) = m
     for p in 1:_ngroups(m)
         zs = _group(m, p)
-        _import_back!(T̄, φ̄, total, imports.fraction, v̄, h̄, u, h, zs, p, t, ε)
+        _import_back!(
+            T̄, φ̄, total, imports.fraction, v̄, h̄, u, h, zs, p, t, ε
+        )
     end
     return nothing
 end

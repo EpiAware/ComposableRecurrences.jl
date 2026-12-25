@@ -16,7 +16,9 @@
     const h = [1.0 + 0.1 * (k + l) for k in 1:S, l in 1:5]
 
     # The gain recovered from a run without modifiers.
-    recovered(r, R, h; kw...) = (y = r(R; history = h, kw...); y ./ pressure(r, y; history = h, kw...))
+    recovered(r, R, h; kw...) = (
+        y = r(R; history = h, kw...); y ./ pressure(r, y; history = h, kw...)
+    )
     const pressure = ComposableRecurrences.pressure
 end
 
@@ -38,7 +40,9 @@ end
         Recurrence(TimeVarying([1 => g, 7 => reverse(g)]); coupling = K),
         Recurrence(Pairwise(A)),
         Recurrence(TimeVarying(Pairwise(tv(A)))),
-        Recurrence(Pairwise(K => g, Diagonal(ones(S)) => [0.0, 0.0, 0.0, 0.5, 0.5])),
+        Recurrence(
+            Pairwise(K => g, Diagonal(ones(S)) => [0.0, 0.0, 0.0, 0.5, 0.5])
+        ),
         Recurrence(NegativeBinomial(4, 0.6); lags = 5, coupling = K),
         Recurrence(NegativeBinomial(4, 0.6); lags = 5, width = 2),
     ]
@@ -47,9 +51,13 @@ end
     end
     # A Primary() kernel, with the seed at times 1 to 5.
     r = Recurrence(TimeVarying(repeat(g, 1, T + 5), Primary()); coupling = K)
-    @test recovered(r, hcat(ones(S, 5), R), h; start = 6) ≈ R atol = 1.0e-12 rtol = 1.0e-12
+    @test recovered(
+        r, hcat(ones(S, 5), R), h; start = 6
+    ) ≈ R atol = 1.0e-12 rtol = 1.0e-12
     # One series.
-    @test recovered(Recurrence(g), R[1, :], h[1, :]) ≈ R[1, :] atol = 1.0e-12 rtol = 1.0e-12
+    @test recovered(
+        Recurrence(g), R[1, :], h[1, :]
+    ) ≈ R[1, :] atol = 1.0e-12 rtol = 1.0e-12
 end
 
 @testitem "pressure: the history, start and a resumed state" setup = [PressureCases] begin
@@ -64,9 +72,13 @@ end
     @test all(R̂[:, 1:L] .!= R[:, 1:L])
     @test R̂[:, (L + 1):end] ≈ R[:, (L + 1):end] atol = 1.0e-12 rtol = 1.0e-12
     # A resumed call: its state's history and time.
-    y1, st = r(R; history = h, stop = 6, record = ComposableRecurrences.Resume())
+    y1, st = r(
+        R; history = h, stop = 6, record = ComposableRecurrences.Resume()
+    )
     y2 = r(R; state = st)
-    @test y2 ./ pressure(r, y2; history = st.history, start = st.t) ≈ R[:, 7:end]
+    @test y2 ./ pressure(r, y2; history = st.history, start = st.t) ≈ R[
+        :, 7:end,
+    ]
 end
 
 @testitem "pressure: a zero pressure gives no value" setup = [PressureCases] begin
@@ -90,7 +102,9 @@ end
     rK = Recurrence([0.5, 0.5]; coupling = K)
     y = rK(R; history = seed)
     @test pressure(rK, y; history = seed)[2, 1] > 0
-    @test isinf((y ./ pressure(Recurrence([0.5, 0.5]), y; history = seed))[2, 1])
+    @test isinf(
+        (y ./ pressure(Recurrence([0.5, 0.5]), y; history = seed))[2, 1]
+    )
 end
 
 @testitem "pressure: the effective value under depletion" setup = [PressureCases] begin
@@ -118,7 +132,9 @@ end
     # values after the pools in the trace.
     ι = [t <= 5 ? 1.0 : 0.0 for _ in 1:S, t in 1:T]
     imports = Transform(+, TimeVarying(PerStratum(ι)))
-    ra = Recurrence(g; coupling = K, modifiers = (Depletion(PerStratum(pop)), imports))
+    ra = Recurrence(
+        g; coupling = K, modifiers = (Depletion(PerStratum(pop)), imports)
+    )
     ya, tra = ra(R; history = seed, record = ComposableRecurrences.Trace())
     M = only(tra)
     drawn = M[(S + 1):(2S), :]
@@ -135,12 +151,18 @@ end
     r = Recurrence(g; coupling = K)
     y = r(R; history = h)
     @test @inferred(pressure(r, y; history = h)) isa Matrix{Float64}
-    @test @inferred(pressure(Recurrence(g), y[1, :]; history = h[1, :])) isa Vector{Float64}
-    @test @inferred(pressure(r, Float32.(y); history = Float32.(h))) isa Matrix{Float64}
+    @test @inferred(
+        pressure(Recurrence(g), y[1, :]; history = h[1, :])
+    ) isa Vector{Float64}
+    @test @inferred(
+        pressure(r, Float32.(y); history = Float32.(h))
+    ) isa Matrix{Float64}
     @test_throws DimensionMismatch pressure(r, y; history = h[1:2, :])
     @test_throws DimensionMismatch pressure(r, y; history = h[1, :])
     @test_throws ArgumentError pressure(r, y; history = h, start = 0)
-    @test_throws DimensionMismatch pressure(Recurrence(g; coupling = ones(2, 2)), y; history = h)
+    @test_throws DimensionMismatch pressure(
+        Recurrence(g; coupling = ones(2, 2)), y; history = h
+    )
     # A Primary() kernel needs its seed at times from 1, and a time-varying
     # kernel must cover the last time.
     rp = Recurrence(TimeVarying(repeat(g, 1, T + 5), Primary()))
@@ -156,7 +178,7 @@ end
     using ComposableRecurrences, LinearAlgebra
     CR = ComposableRecurrences
     (; rule_vjp, reference_vjp) = PullbackChecks
-    (; S, T, g, G, K, R, h) = PressureCases
+    (; S, T, g, G, K, A, R, h) = PressureCases
     function check(r, y, hy, Q̄)
         op, args = CR._Pressure(r), (y, hy, 1)
         @test CR.uses_adjoint(op, CR.Run())
@@ -166,12 +188,14 @@ end
     y = R .+ 0.5
     Q̄ = [sin(k + 2t) for k in 1:S, t in 1:T]
     # The kernels and couplings the rule takes: a fixed, per-stratum and
-    # time-varying kernel; no coupling, a matrix and a scalar. (The
-    # reference rebuilds a `Diagonal` as a dense matrix, so it is left out.)
+    # time-varying kernel and one for each pair of strata; no coupling, a matrix
+    # and a scalar. (The reference rebuilds a `Diagonal` as a dense matrix, so
+    # it is left out.)
     for r in (
             Recurrence(g), Recurrence(g; coupling = K),
             Recurrence(PerStratum(G); coupling = 0.7 * I),
             Recurrence(TimeVarying(repeat(g, 1, T)); coupling = K),
+            Recurrence(Pairwise(A)),
             # Modifiers do not enter the pressure.
             Recurrence(
                 g; coupling = K,
@@ -182,6 +206,15 @@ end
     end
     # One series, with a history shorter than the kernel.
     check(Recurrence(g), y[1, :], h[1, 1:2], reshape(Q̄[1, :], 1, T))
+    check(Recurrence(Pairwise(A)), y, h[:, 1:2], Q̄)
+    check(
+        Recurrence(Pairwise(A[1:1, 1:1, :])), y[1, :], h[1, :],
+        reshape(Q̄[1, :], 1, T)
+    )
+    # A pair kernel's coupling must be one, so the reference cannot vary it.
+    unit = CR._Pressure(Recurrence(Pairwise(A); coupling = 1.0 * I))
+    λ̄ = rule_vjp(unit, (y, h, 1), Q̄)[length(A) + 1]
+    @test λ̄ ≈ sum(Q̄ .* CR.pressure(unit.r, y; history = h))
     # A computed kernel takes plain AD.
     hz = fill(0.1, T + length(g))
     surv = CR.Survival(TimeVarying(hz); from = 1)
@@ -192,7 +225,9 @@ end
     rk = Recurrence(g; coupling = K)
     @test CR.pressure(CR.NoAdjoint(rk), y; history = h, start = 2) ≈
         CR.pressure(rk, y; history = h, start = 2)
-    @test !CR.uses_adjoint(CR._reroute(CR.NoAdjoint(rk), CR._Pressure(rk)), CR.Run())
+    @test !CR.uses_adjoint(
+        CR._reroute(CR.NoAdjoint(rk), CR._Pressure(rk)), CR.Run()
+    )
 end
 
 @testitem "pressure: a computed kernel reads its filled weights" setup = [PressureCases] begin
@@ -202,7 +237,9 @@ end
     L = length(g)
     start, hh = 5, [1.0, 1.2, 0.9, 1.1]
     stop = start + T - 1
-    computed(hz) = TimeVarying(g * (1 - CR.Survival(TimeVarying(hz); from = 1)), CR.Primary())
+    computed(hz) = TimeVarying(
+        g * (1 - CR.Survival(TimeVarying(hz); from = 1)), CR.Primary()
+    )
     hz = [0.05 + 0.02 * sin(t) for t in 1:(stop + L)]
     r = Recurrence(computed(hz))
     R = [1.0 + 0.2 * sin(t) for t in 1:T]

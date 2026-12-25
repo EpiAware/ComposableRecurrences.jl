@@ -3,10 +3,10 @@
 # joined before the output, a check run at the call while traced, a
 # parameter held as host constants in a traced call, a kernel computed from
 # a `Derived` alone (the registry has one only inside a `Survival`), a
-# user's pure step, change points and a sparse coupling written as a traced
-# call takes them, and how compile and run time grow with the number of
-# steps and of strata. The registry's scenarios cover the operators,
-# kernels, couplings and modifiers.
+# user's pure step, the pressure of a series alone, change points and a
+# sparse coupling written as a traced call takes them, and how compile and run
+# time grow with the number of steps and of strata. The registry's scenarios
+# cover the operators, kernels, couplings and modifiers.
 #
 # Each case maps a parameter vector `θ` to the operator's output through the
 # public API. Only `θ` is traced: sizes, histories and loss weights are
@@ -54,7 +54,9 @@ const PSW = fill(1.0e3, SW)
 const W1 = collect(range(0.5, 2.0; length = T))
 const WS = reshape(collect(range(0.5, 2.0; length = S * T)), S, T)
 # A joined output holds the history before the steps.
-weights_after(m) = reshape(collect(range(0.5, 2.0; length = S * (m + T))), S, m + T)
+weights_after(m) = reshape(
+    collect(range(0.5, 2.0; length = S * (m + T))), S, m + T
+)
 
 # A pointwise modifier: a floor on each stratum's value.
 struct Lower
@@ -79,6 +81,11 @@ loss(c::Case, y) = sum(c.weights .* y)
 control(θ) = 2 .* θ
 
 rec_single(θ) = Recurrence(θ[1:L])(θ[(L + 1):end]; history = H1)
+
+# A series alone, as Reactant crashes on a loop that joins one stratum.
+pressure_single(θ) = ComposableRecurrences.pressure(
+    Recurrence(θ[1:L]), θ[(L + 1):end]; history = H1
+)
 
 function rec_strata_I(θ)
     R = reshape(θ[(L + 1):end], S, T)
@@ -125,7 +132,10 @@ conv_fixed(θ) = Convolution(θ[1:L])(θ[(L + 1):end]; history = HX)
 # A per-stratum parameter given by change points, held as host constants
 # while only the series is traced: the registry traces every parameter.
 const BCP = TimeVarying(
-    [1 => PerStratum([0.1, 0.2, 0.3]), max(2, T ÷ 2) => PerStratum([0.4, 0.2, 0.1])]
+    [
+        1 => PerStratum([0.1, 0.2, 0.3]),
+        max(2, T ÷ 2) => PerStratum([0.4, 0.2, 0.1]),
+    ]
 )
 function rec_cp_strata_const(θ)
     r = Recurrence(g0; modifiers = (ComposableRecurrences.Transform(+, BCP),))
@@ -136,7 +146,9 @@ end
 # traced `TimeVarying` rate, filled densely in the traced call.
 function conv_derived_kernel(θ)
     k = TimeVarying(
-        ComposableRecurrences.Derived((a, b) -> a * exp(-b), θ[1:L], TimeVarying(θ[(L + 1):end])),
+        ComposableRecurrences.Derived(
+            (a, b) -> a * exp(-b), θ[1:L], TimeVarying(θ[(L + 1):end])
+        ),
         Primary()
     )
     return Convolution(k)(x0)
@@ -224,6 +236,10 @@ const CASES = [
         "rec_checked_at_call",
         "Recurrence, custom pointwise modifier checked at the call",
         rec_checked_at_call, vcat(g0, RM0), W1
+    ),
+    Case(
+        "pressure_single", "pressure of a single series, fixed kernel",
+        pressure_single, vcat(g0, x0), W1
     ),
     Case(
         "conv_fixed", "Convolution, fixed kernel", conv_fixed,

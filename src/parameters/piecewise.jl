@@ -32,12 +32,6 @@ Base.@propagate_inbounds function _add_weight!(
     return _add_weight!(_values_mirror(ḡ), _values(g), v, a, b, i, j)
 end
 
-# A coefficient given by change points reads its segments on the host, so a
-# device call refuses it, as adapting it for a kernel does.
-const _PIECEWISE_DEVICE = "a TimeVarying given by change points runs on the " *
-    "host; on a device, pass the dense TimeVarying array that repeats each " *
-    "value over its segment"
-
 # == Modifier parameters ==
 
 # One number, or one per stratum, per segment.
@@ -54,9 +48,9 @@ function _check_param(
     )
     return x
 end
-function _float_param(x::_TVPiecewise{I}) where {I}
+@inline function _float_param(x::_TVPiecewise{I}) where {I}
     p = x.x
-    v = p.x isa PerStratum ? _float_param(p.x) : float(p.x)
+    v = p.x isa PerStratum ? _float_param(p.x) : _float_array(p.x)
     return TimeVarying{I}(_Piecewise(_Flat(), v, p.starts))
 end
 function _check_values(name, x::_Piecewise, ok, what)
@@ -98,13 +92,19 @@ struct _OldestFirstPiecewise{I, K <: AbstractVector, P <: AbstractVector{Int}}
     starts::P
     cols::P
 end
+function ConstructionBase.constructorof(
+        ::Type{<:_OldestFirstPiecewise{I}}
+    ) where {I}
+    return _OldestFirstPiecewise{I}
+end
 function _OldestFirstPiecewise{I}(ks::K, starts::P) where {I, K, P}
-    cols = similar(starts, last(starts))
-    for j in eachindex(starts)
-        a, b = _span(starts, j, 1, last(starts))
+    s = _host_ints(starts)
+    cols = similar(s, last(s))
+    for j in eachindex(s)
+        a, b = _span(s, j, 1, last(s))
         cols[a:b] .= j
     end
-    return _OldestFirstPiecewise{I, K, P}(ks, starts, cols)
+    return _OldestFirstPiecewise{I, K, Vector{Int}}(ks, s, cols)
 end
 const _VectorSegments = _OldestFirstPiecewise{
     <:Any, <:AbstractVector{<:AbstractVector},
@@ -120,13 +120,22 @@ function _oldest_first(
         g::TimeVarying{I, <:_Piecewise{<:AbstractMatrix}}
     ) where {I}
     G = g.x.x
+    _on_gpu(G) && return g
     ks = [_oldest_first(view(G, :, j)) for j in axes(G, 2)]
     return _OldestFirstPiecewise{I}(ks, g.x.starts)
 end
 function _oldest_first(g::TimeVarying{I, <:_Piecewise{<:PerStratum}}) where {I}
     G = g.x.x.x
+    _on_gpu(G) && return g
     ks = [_oldest_first(PerStratum(view(G, :, :, j))) for j in axes(G, 3)]
     return _OldestFirstPiecewise{I}(ks, g.x.starts)
+end
+function _kdot(g::_TVPiecewise, H, t, τ, L, a)
+    acc = zero(eltype(H))
+    @inbounds for i in _lags(g, τ, L)
+        acc += _weight(g, a, a, i, _column(g, τ, i)) * H[t + L - i, a]
+    end
+    return acc
 end
 
 # One fixed kernel's buffer per segment, added into the values' cotangent
@@ -274,7 +283,8 @@ function _convolve_body!(k, Y, c::_TVPiecewise{Secondary}, X, m, start)
     for j in _segment(p, start):_segment(p, stop)
         a, b = _span(p.starts, j, start, stop)
         y = view(Y, (a - start + 1):(b - start + 1), k)
-        _convolve_series!(y, _conv_weights(c, k, j), X, k, m, a)
+        w = _conv_weights(c, k, j)
+        _convolve_shifted!(y, w, view(X, :, k), 1, m + a - 1)
     end
     return nothing
 end
@@ -303,10 +313,10 @@ function _convolve_body!(k, Y, c::_TVPiecewise{Primary}, X, m, start)
     for j in 1:_nsegments(p)
         a, b = _span(p.starts, j, lo, stop)
         b < max(a, start) && continue
-        Xj = view(X, (m + a):(m + b), k:k)
+        Xj = view(X, (m + a):(m + b), k)
         y = view(Y, (max(a, start) - start + 1):(b - start + 1), k)
         w = _conv_weights(c, k, j)
-        _convolve_series!(y, w, Xj, 1, 0, max(a, start) - a + 1)
+        _convolve_shifted!(y, w, Xj, 1, max(a, start) - a)
     end
     for j in 1:(_nsegments(p) - 1)
         a, b = _span(p.starts, j, lo, stop)
@@ -375,9 +385,11 @@ const _PiecewiseCoupling = TimeVarying{
 _check_coupling_shape(::_PiecewiseCoupling) = nothing
 _check_coupling(C::_TVPiecewise, S) = _check_coupling(_values(C), S)
 function forward!(C::_PiecewiseCoupling, ::Pressure, q, p, t)
-    return forward!(_values(C), Pressure(), q, p, _segment(C.x, t))
+    seg = _segment_of(_host_ints(C.x.starts), t)
+    return forward!(_values(C), Pressure(), q, p, seg)
 end
 function pullback!(grads, C::_PiecewiseCoupling, ::Pressure, q, p, t)
     g = (; piece = _values_mirror(grads.piece), q = grads.q, p = grads.p)
-    return pullback!(g, _values(C), Pressure(), q, p, _segment(C.x, t))
+    seg = _segment_of(_host_ints(C.x.starts), t)
+    return pullback!(g, _values(C), Pressure(), q, p, seg)
 end

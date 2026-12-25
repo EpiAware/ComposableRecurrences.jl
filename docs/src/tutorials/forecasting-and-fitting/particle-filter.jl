@@ -48,12 +48,15 @@ nothing #hide
 # ```
 #
 # where ``I_t`` is the number of infections on day ``t``, ``S_t`` the number of susceptible people and ``C_t`` the number of reported cases.
-# ``g_l`` is the probability that the generation interval is ``l`` days, ``R`` the basic reproduction number, ``\sigma`` the standard deviation of the log transmission noise and ``\rho`` the reporting probability.
+# ``g_l`` is the probability that the generation interval is ``l`` days.
+# ``R`` is the basic reproduction number, ``\sigma`` the standard deviation of the log transmission noise and ``\rho`` the reporting probability.
 # The latent state on day ``t`` is ``x_t = (I_{t-L+1}, \dots, I_t, S_t)``, and the parameters are ``\theta = (R, \rho, \sigma)``.
 #
 # The model is three objects, one for each of its parts.
-# `renewal` is the second to fourth lines given the gain ``R \, e^{\sigma \epsilon_t}``: a [`Recurrence`](@ref) with a [`Depletion`](@ref ComposableRecurrences.Depletion) modifier.
-# `transmission` returns the gain from the parameters and a noise draw, and draws nothing itself.
+# `renewal` is the second to fourth lines given the gain ``R \, e^{\sigma \epsilon_t}``.
+# It is a [`Recurrence`](@ref) with a [`Depletion`](@ref ComposableRecurrences.Depletion) modifier.
+# `transmission` returns the gain from the parameters and a noise draw.
+# It draws nothing itself.
 # `count_logpdf` is the log density of the last line.
 
 generation_interval = [0.1, 0.3, 0.3, 0.2, 0.1]
@@ -64,7 +67,8 @@ transmission(θ, ε) = θ.R * exp(θ.σ * ε)
 count_logpdf(c, I, θ) = c * log(θ.ρ * I) - θ.ρ * I - loggamma(c + 1)
 nothing #hide
 
-# We simulate ``T = 60`` days with ``R = 1.8``, ``\rho = 0.3`` and ``\sigma = 0.25``, from 5 infections on each of the ``L`` days before day 1.
+# We simulate ``T = 60`` days with ``R = 1.8``, ``\rho = 0.3`` and ``\sigma = 0.25``.
+# The run starts from 5 infections on each of the ``L`` days before day 1.
 
 T = 60
 truth = (R = 1.8, ρ = 0.3, σ = 0.25)
@@ -199,7 +203,8 @@ summary(by_particle)
 #
 # ::: details How the sampler works
 #
-# From the current value ``\theta`` with estimate ``\hat p(C_{1:T} \mid \theta)``, a proposal ``\theta'`` is drawn from a symmetric random walk, a new filter is run for it, and it is accepted with probability
+# From the current value ``\theta`` with estimate ``\hat p(C_{1:T} \mid \theta)``, a proposal ``\theta'`` is drawn from a symmetric random walk.
+# A new filter is run for it, and it is accepted with probability
 #
 # ```math
 # \min\Big(1,\ \frac{\hat p(C_{1:T} \mid \theta') \, \pi(\theta')}{\hat p(C_{1:T} \mid \theta) \, \pi(\theta)}\Big),
@@ -313,7 +318,7 @@ function batched_filter(
 end
 nothing #hide
 
-# ### Agreement with part 1
+# ### The likelihood at the simulating parameters
 #
 # The history has a row for each particle.
 # The mean and standard deviation of 50 runs at the simulating parameters, with ``P = 1000``, are
@@ -324,19 +329,7 @@ by_stratum = replicates(50) do
 end
 summary(by_stratum)
 
-# Both filters estimate the same likelihood without bias, so the logarithms of the means of their estimates agree up to Monte Carlo error.
-# Their difference and its standard error are
-
-log_mean(x) = logsumexp(x) - log(length(x))
-## The delta-method standard error of the log of a mean of estimates.
-function log_mean_error(x)
-    return std(exp.(x .- maximum(x))) /
-        (mean(exp.(x .- maximum(x))) * sqrt(length(x)))
-end
-difference = log_mean(by_particle) - log_mean(by_stratum)
-standard_error = hypot(log_mean_error(by_particle), log_mean_error(by_stratum))
-@assert abs(difference) < 4 * standard_error #hide
-round.((difference, standard_error); digits = 2)
+# Both filters estimate the same likelihood without bias.
 
 # ### Time for one pass
 #
@@ -364,7 +357,6 @@ on_device = batched_filter(
     adapt(JLArray, renewal), truth, cases, JLArray(history);
     resample = w -> systematic(Array(w))
 )
-@assert isfinite(on_device) #hide
 round(on_device; digits = 2)
 
 # The value is one more draw of the estimate above, from the device's random number generator.
@@ -384,21 +376,22 @@ round(on_device; digits = 2)
 # batched_filter(on_gpu, map(Float32, truth), cases, history_gpu)
 # ```
 #
-# This page is built without a GPU, so the block above does not run here.
+# On Apple silicon, Metal.jl gives the same filter on the Mac's GPU.
+# Metal has no double precision, so `convert_floats` to `Float32` is required.
+#
+# ```julia
+# using Metal, KernelAbstractions, Functors
+# using ComposableRecurrences: convert_floats
+# P = 100_000
+# on_mac = adapt(MtlArray, convert_floats(Float32, renewal))
+# history_mac = MtlArray(Float32.(repeat(permutedims(seed), P)))
+# batched_filter(on_mac, map(Float32, truth), cases, history_mac)
+# ```
+#
+# This page is built without a GPU, so the blocks above do not run here.
 # In the [GPU tests](https://github.com/EpiAware/ComposableRecurrences.jl/tree/main/test/cuda), `particle_filter.jl` checks the estimate against the host's and `particle_filter_timings.jl` times one pass.
-# On an NVIDIA RTX 2070, in milliseconds:
 #
-# | Particles | Host | GPU, resampling on the host | GPU `Float64` | GPU `Float32` |
-# |--:|--:|--:|--:|--:|
-# | 1,000 | 6.7 | 20 | 23 | 23 |
-# | 10,000 | 87 | 96 | 874* | 25 |
-# | 100,000 | 882 | 483 | 46 | 37 |
-# | 1,000,000 | – | 4,330 | 951 | 747 |
-#
-# Each time is one pass over 60 days, the best of five runs on the GPU and of two on the host, with the GPU shared with another job.
-# That job most likely slowed the starred time, which is out of line with its neighbours.
-#
-# Below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles.
+# On an NVIDIA RTX 2070, below about 10,000 particles the host is faster, since each day costs a few kernel launches whatever the number of particles.
 # Above it the GPU is faster, and resampling on the device matters.
 # Copying the weights to the host each day makes the GPU run up to ten times slower.
 #

@@ -129,7 +129,9 @@ end
     @test all((@inferred CR.step(m, θ, 1.0, 2.0)) .≈ (1.3, 1.3))
     @test all((@inferred CR._step(m, 1.0, 2.0, 1, 1)) .≈ (1.3, 1.3))
     g1 = (; piece = (; a = Ref(0.0)), v = 1.0, s = 0.5)
-    @test (@inferred CR._step_pullback(g1, m, 1.0, 2.0, 1, 1)) isa NTuple{2, Float64}
+    @test (@inferred CR._step_pullback(g1, m, 1.0, 2.0, 1, 1)) isa NTuple{
+        2, Float64,
+    }
     # `CR` is a non-constant global here, so call through the module.
     function allocations(g, m)
         back(g, m) = ComposableRecurrences._step_pullback(g, m, 1.0, 2.0, 1, 1)
@@ -151,7 +153,9 @@ end
     A = [0.2 + 0.05 * k + 0.01 * t for k in 1:S, t in 1:T]
     params = (
         0.3, PerStratum(A[:, 1]), TimeVarying(A[1, :]),
-        TimeVarying(PerStratum(A)), 2 * CR.Derived(sqrt, PerStratum(A[:, 2] .^ 2)),
+        TimeVarying(PerStratum(A)), 2 * CR.Derived(
+            sqrt, PerStratum(A[:, 2] .^ 2)
+        ),
     )
     # Independent strata take the series loop, coupled ones the step loop.
     # Each parameter with each modifier, each parameter with each loop and
@@ -214,7 +218,9 @@ end
     @test step_ok(Saturate(5.0), ([2.0, 3.0], [0.0, 0.0], 1))
     @test step_ok(Shift(0.2), ([2.0, 3.0, 1.0, 4.0], [0.1, 0.2], 1))
     @test CR._pullback_ok(Smooth(a), CR.Step(), ([2.0, 3.0], [1.0, 0.5], 1))
-    @test CR._pullback_ok(Shift(0.2), CR.Step(), ([2.0, 3.0, 1.0, 4.0], [0.1, 0.2], 1))
+    @test CR._pullback_ok(
+        Shift(0.2), CR.Step(), ([2.0, 3.0, 1.0, 4.0], [0.1, 0.2], 1)
+    )
     # A `step_pullback` that is wrong, and one that leaves out a parameter
     # the step depends on, fail.
     struct WrongBack{A}
@@ -222,7 +228,9 @@ end
     end
     CR.step(::WrongBack, θ, v, s) = (θ.a * v, s)
     CR.init(::WrongBack, θ, history) = 0
-    CR.step_pullback(::WrongBack, θ, v, s, v̄′, s̄′) = (v̄′, s̄′, (; a = v * v̄′))
+    CR.step_pullback(::WrongBack, θ, v, s, v̄′, s̄′) = (
+        v̄′, s̄′, (; a = v * v̄′),
+    )
     @test !step_ok(WrongBack(0.3), ([2.0], [1.0], 1))
     struct NoParamBack{A}
         a::A
@@ -439,7 +447,9 @@ end
     v = ntuple(i -> 1.0 + 0.1 * i, 30)
     v̄′ = ntuple(i -> cos(0.3 * i), 30)
     @test length(v) > CR._DUAL_CHUNK
-    v̄, _ = CR._block_back((; piece = nothing, v = v̄′, s = ()), Mean30(), v, (), 1, 1)
+    v̄, _ = CR._block_back(
+        (; piece = nothing, v = v̄′, s = ()), Mean30(), v, (), 1, 1
+    )
     f = x -> sum(v̄′ .* first(CR.step(Mean30(), (;), Tuple(x), nothing)))
     @test collect(v̄) ≈ ForwardDiff.gradient(f, collect(v))
 end
@@ -455,7 +465,9 @@ end
     CR.isstateless(::Table) = true
     CR.step(m::Table, θ, v, s) = (v * θ.a[1], nothing)
     empty!(CR._PLAIN_NOTED)
-    op = @test_logs (:info, r"Table holds floats in a field that is not a parameter") Recurrence(
+    op = @test_logs (
+        :debug, r"Table holds floats in a field that is not a parameter",
+    ) min_level = Base.CoreLogging.Debug Recurrence(
         [0.5]; modifiers = (Table([0.5, 0.2]),)
     )
     @test !CR.uses_adjoint(op, CR.Run())
@@ -501,7 +513,11 @@ end
     @test !CR.uses_adjoint(StartsAt(0.1), CR.Step())
     empty!(CR._PLAIN_NOTED)
     why = r"StartsAt has a forward! for Init\(\) and no pullback! for it"
-    op = @test_logs (:info, why) Recurrence([0.5]; modifiers = (StartsAt(0.1),))
+    op = @test_logs (
+        :debug, why,
+    ) min_level = Base.CoreLogging.Debug Recurrence(
+        [0.5]; modifiers = (StartsAt(0.1),)
+    )
     @test !CR.uses_adjoint(op, CR.Run())
     @test op(1.0; history = [1.0], stop = 2) ≈ [0.6, 0.4]
 end
@@ -774,8 +790,12 @@ end
         dev && @test CR._route_val(op, args...) === Val(:rule)
         y, cache = CR._run_forward(op, args...)
         piece = CR._zero_mirror(op)
-        rest = map(a -> a isa AbstractArray ? zero(a) : nothing, Base.tail(args))
-        grads = (; piece, y = dev ? JLArray(W) : W, args = (zero(args[1]), rest...))
+        rest = map(
+            a -> a isa AbstractArray ? zero(a) : nothing, Base.tail(args)
+        )
+        grads = (
+            ; piece, y = dev ? JLArray(W) : W, args = (zero(args[1]), rest...),
+        )
         CR._run_pullback!(grads, op, cache)
         host(a) = a isa AbstractArray ? Array(a) : a
         return Array(y), map(host, grads.args), piece

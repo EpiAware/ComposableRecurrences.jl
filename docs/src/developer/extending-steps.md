@@ -16,7 +16,7 @@ const CR = ComposableRecurrences
 
 | `blocks(m)` | scope | written as |
 |---|---|---|
-| `(1, 1)`, the default with a `step` method | one stratum | `step(m, θ, v, s)` on scalars |
+| `(1, 1)`, the default with a `step` method | one stratum | `step(m, θ, v, s)` on scalars (or 1-tuples when `tuple_blocks(m) = true`) |
 | `(nv, ns)` | one group of `nv` values and `ns` state entries | `step(m, θ, v, s)` on tuples |
 | `nothing`, the default without one | every stratum at once | [the roles](@ref extending-roles), the advanced route |
 
@@ -26,7 +26,8 @@ The number of state entries, [`nstate`](@ref ComposableRecurrences.nstate), foll
 ## [A step on groups](@id extending-blockwise)
 
 A blockwise step acts on one group at a time.
-With `blocks` `(nv, ns)` and ``G`` groups, value ``(i - 1) G + g`` is value ``i`` of group ``g``, and state entry ``(j - 1) G + g`` is state entry ``j`` of group ``g``.
+With `blocks` `(nv, ns)` and ``G`` groups, value ``(i - 1) G + g`` is value ``i`` of group ``g``.
+State entry ``(j - 1) G + g`` is state entry ``j`` of group ``g``.
 The step takes the group's values and state entries as tuples and returns the new tuples.
 A parameter is read at the group, so a [`PerStratum`](@ref) holds one entry per group.
 

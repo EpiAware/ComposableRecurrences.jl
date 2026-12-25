@@ -11,7 +11,7 @@ Wren rub against each other.
 - Julia 1.13.4, 4 cores, 1 Julia thread and 1 BLAS thread for timings.
 - Wren.jl at rev `78821e9a` (WrenCore 0.2.5, WrenDists 0.1.4), pinned in
   `Project.toml`.
-- CR at `ba05903` (branch `claude/amazing-shannon-6nrow8`), as a path
+- CR at `ba05903`, as a path
   source.
 - Enzyme 0.13.220, Mooncake 0.5.74, Reactant on the CPU device.
 

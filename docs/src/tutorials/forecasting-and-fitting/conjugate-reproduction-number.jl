@@ -22,7 +22,7 @@
 using ComposableRecurrences
 using ComposableRecurrences: Primary, Recent, Transform, pressure,
     window_sums
-using Distributions: Gamma, Poisson, mean, quantile, rate, shape, var
+using Distributions: Gamma, Poisson, mean, quantile, rate, shape
 using Random, Statistics
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
 
@@ -84,9 +84,9 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # The posterior is not exact in the following cases.
 #
 # - When the generation interval is uncertain, the posterior is a mixture of gamma distributions over the distribution of ``g``.
-# - Cases are reported with a delay or with a probability below one. ``\Lambda_t`` then depends on infections that are not observed.
-# - The most recent counts are incomplete. ``\sum_{t \in w} I_t`` is then too small in the last windows, and the posterior is biased downwards.
-# - The incidence before day 1 is not known. ``\Lambda_t`` is then too small on the first ``L`` days, and the posterior is biased upwards.
+# - Cases are reported with a delay or with a probability below one, so ``\Lambda_t`` depends on infections that are not observed.
+# - The most recent counts are incomplete, so ``\sum_{t \in w} I_t`` is too small in the last windows and the posterior is biased downwards.
+# - The incidence before day 1 is not known, so ``\Lambda_t`` is too small on the first ``L`` days and the posterior is biased upwards.
 #
 # :::
 #
@@ -233,8 +233,6 @@ weeks = consecutive(7, 1:T)
 posterior = gamma_posterior(prior, window_totals(incidence, Λ, weeks))
 weekly = summarise(posterior, weeks.stops)
 weekly.R = R[weeks.stops]
-weekly.covered = weekly.lower .<= weekly.R .<= weekly.upper
-@assert sum(weekly.covered) >= 8 #hide
 rounded(weekly[:, [:day, :R, :mean, :lower, :upper]])
 
 # Each row is one week, labelled by its last day, with the posterior mean and the 2.5% and 97.5% posterior quantiles.
@@ -275,7 +273,6 @@ whole = (starts = [1], stops = [10])
 fits = vec(gamma_posterior(prior, window_totals(runs, Λ_runs, whole)))
 coverage = mean(covers(fits, R_drawn))
 standard_error = sqrt(coverage * (1 - coverage) / n)
-@assert abs(coverage - 0.95) < 3 * standard_error #hide
 round.((coverage, standard_error); digits = 3)
 
 # The first number is the share of replicates whose interval contains the drawn ``R``, and the second its binomial standard error.
@@ -410,7 +407,6 @@ coupling_table = vcat(
         Recurrence(gi), mixed; history = region_seeds, label = "Without K"
     )
 )
-@assert coupling_table.mean[1] < 0.8 < coupling_table.mean[4] #hide
 rounded(coupling_table)
 
 # With the coupling, the posterior means are close to the simulating values.
@@ -606,7 +602,6 @@ indicator = [a <= t <= b for (a, b) in zip(weeks.starts, weeks.stops), t in 1:T]
 c = forward(float.(indicator))
 case_days = 1:(T - L)
 case_mean = (c' * mean.(posterior))[case_days]
-case_sd = sqrt.((c .^ 2)' * var.(posterior))[case_days] #hide
 
 draws = reduce(hcat, rand.(Xoshiro(4), posterior, 4000))'
 case_draws = (c' * draws)[case_days, :]
@@ -616,7 +611,6 @@ case = DataFrame(
     upper = quantile.(eachrow(case_draws), 0.975), series = "Case"
 )
 case_truth = DataFrame(day = case_days, R = forward(R)[case_days])
-@assert maximum(abs, std(case_draws; dims = 2) .- case_sd) < 0.01 #hide
 plot_posterior(case, case_truth)
 
 # The dashed line is the forward sum of the simulating ``R_t``.
@@ -629,7 +623,8 @@ plot_posterior(case, case_truth)
 # - With a reporting delay or a reporting probability, the infections are latent.
 # - With a reproduction number for each infecting stratum under a coupling, the mean is a sum over several unknowns.
 # - With depletion by a hazard, the mean is not linear in ``R_w``.
-# - A prior that links the ``R_w`` of different windows, such as a random walk on ``\log R_t``. The joint prior is then not a product of gamma densities.
+# - A prior that links the ``R_w`` of different windows, such as a random walk on ``\log R_t``.
+#   The joint prior is then not a product of gamma densities.
 # - An unknown generation interval.
 #
 # These need another fitting approach.

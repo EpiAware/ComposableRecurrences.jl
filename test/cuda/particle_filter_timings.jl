@@ -2,7 +2,8 @@
 # an NVIDIA GPU, after the checks in `particle_filter.jl`. From the
 # repository root:
 #
-#   julia --project=test/cuda --startup-file=no test/cuda/particle_filter_timings.jl
+# julia --project=test/cuda --startup-file=no
+# test/cuda/particle_filter_timings.jl
 include(joinpath(@__DIR__, "particle_filter.jl"))
 
 # The baseline for the timings: the weights go to the host each day and the

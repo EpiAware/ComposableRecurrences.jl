@@ -20,7 +20,9 @@
     function CR.couple_pullback(::ToFirstBack, θ, p, t, q̄)
         BACKS[] += 1
         a = θ.share
-        return (1 - a) .* q̄ .+ a * q̄[1], (; share = q̄[1] * sum(p) - sum(q̄ .* p))
+        return (1 - a) .* q̄ .+ a * q̄[1], (
+                ; share = q̄[1] * sum(p) - sum(q̄ .* p),
+            )
     end
     # The same in place.
     struct ToFirstInPlace{A}
@@ -61,7 +63,15 @@
         Scaled(0.1, PerStratum([1.0, 2.0, 0.5]), K3),
         Scaled(
             TimeVarying([0.1, 0.4, 0.2, 0.3, 0.1, 0.2]),
-            TimeVarying(PerStratum([1.0 2.0 1.5 1.0 0.5 1.0; 0.3 0.5 0.1 0.2 0.3 0.4; 2.0 1.0 1.0 1.0 1.0 1.0])),
+            TimeVarying(
+                PerStratum(
+                    [
+                        1.0 2.0 1.5 1.0 0.5 1.0;
+                        0.3 0.5 0.1 0.2 0.3 0.4;
+                        2.0 1.0 1.0 1.0 1.0 1.0
+                    ]
+                )
+            ),
             K3
         ),
     )
@@ -111,11 +121,15 @@ end
     # A written `couple_pullback` is the one the rule calls.
     CoupleCases.BACKS[] = 0
     @test CR._pullback_matches(
-        CoupleCases.ToFirstBack(0.2), CR.Pressure(), (zeros(3), [1.0, 2.0, 3.0], 1)
+        CoupleCases.ToFirstBack(0.2), CR.Pressure(), (
+            zeros(3), [1.0, 2.0, 3.0], 1,
+        )
     )
     @test CoupleCases.BACKS[] == 1
     # A float array the rule cannot see takes plain AD.
-    @test !CR.uses_adjoint(CoupleCases.Hidden([0.5 0.5; 0.5 0.5]), CR.Pressure())
+    @test !CR.uses_adjoint(
+        CoupleCases.Hidden([0.5 0.5; 0.5 0.5]), CR.Pressure()
+    )
 end
 
 @testitem "couple: parameters in tuples and derived forms" begin
@@ -174,7 +188,9 @@ end
         x -> CoupleCases.Scaled(x[1], PerStratum(x[2:4]), CoupleCases.K3),
     )
     for make in makers
-        loss(x) = sum(abs2, Recurrence([0.6, 0.4]; coupling = make(x))(R; history = h))
+        loss(x) = sum(
+            abs2, Recurrence([0.6, 0.4]; coupling = make(x))(R; history = h)
+        )
         x = [0.2, 1.0, 2.0, 0.5]
         @test gradient(loss, backend, x) ≈ ForwardDiff.gradient(loss, x)
     end
@@ -189,7 +205,9 @@ end
     @test CR._primary_adjoint(CoupleCases.Mix(K)) === :linear
     @test CR._primary_adjoint(CoupleCases.MixBack(K)) === :pullback
     @test CR._coupling_matrix(CoupleCases.Mix(K), 2) == K
-    run(C) = Recurrence([0.5, 0.5]; coupling = C)(1.0; history = ones(2, 2), stop = 4)
+    run(C) = Recurrence([0.5, 0.5]; coupling = C)(
+        1.0; history = ones(2, 2), stop = 4
+    )
     @test run(CoupleCases.Mix(K)) ≈ run(float(K))
 end
 
@@ -199,7 +217,9 @@ end
     struct Typed end
     CR.couple(::Typed, θ::NamedTuple, p::Vector, t) = p
     struct Nope end
-    run(C) = Recurrence([0.5]; coupling = C)(1.0; history = ones(1, 1), stop = 2)
+    run(C) = Recurrence([0.5]; coupling = C)(
+        1.0; history = ones(1, 1), stop = 2
+    )
     @test_throws "types its arguments after the coupling" run(Typed())
     @test_throws "Nope() is not a coupling" run(Nope())
     # A parameter read from the coupling, not from θ, is an error.

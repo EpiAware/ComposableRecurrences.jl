@@ -7,7 +7,7 @@ struct _Routes{C <: Tuple, G <: Tuple}
     couplings::C
     "Each route's kernel, lag 1 first."
     kernels::G
-    function _Routes(
+    @inline function _Routes(
             ::_Checked, couplings::C, kernels::G
         ) where {C <: Tuple, G <: Tuple}
         length(couplings) == length(kernels) || throw(
@@ -22,7 +22,7 @@ struct _Routes{C <: Tuple, G <: Tuple}
         # Only a kernel takes `Primary()` indexing.
         _check_times(:coupling, couplings, nothing)
         foreach(_check_route_kernel, kernels)
-        stored = map(_route_coupling, couplings)
+        stored = map(_route_coupling, map(_given, couplings))
         return new{typeof(stored), G}(stored, kernels)
     end
 end
@@ -33,9 +33,9 @@ end
 Return route coupling `C` in the form it is stored, which is `C` itself unless a
 method for its type says otherwise.
 """
-_route_coupling(C) = C
+@inline _route_coupling(C) = C
 
-function Pairwise(route::Pair, routes::Pair...)
+@inline function Pairwise(route::Pair, routes::Pair...)
     rs = (route, routes...)
     return _Routes(_Checked(), map(first, rs), map(last, rs))
 end
@@ -73,7 +73,9 @@ Check a route's kernel `g`, which may hold delays until the operator is built
 with `lags`, and reject routes given as a kernel.
 """
 function _check_route_kernel(g)
-    return _has_delays(typeof(g)) ? nothing : _check_kernel_shape(g)
+    _has_delays(typeof(g)) && return nothing
+    _check_kernel_shape(g)
+    return _check_from_lag_one(g)
 end
 function _check_route_kernel(::_Routes)
     throw(ArgumentError("a route's kernel cannot itself be routes"))
@@ -100,7 +102,7 @@ end
 # One route is its kernel with its coupling, unless that kernel is pairwise;
 # routes on `λ * I` with vector kernels sum into one kernel. Decided from the
 # types.
-function _fold(R::_Routes, J::UniformScaling{Bool})
+@inline function _fold(R::_Routes, J::UniformScaling{Bool})
     _check_pairwise_coupling(R, J)
     return _fold_routes(R.couplings, R.kernels, R, J)
 end
@@ -272,30 +274,21 @@ no cotangent is carried.
 _route_mirrors(::Nothing, xs) = map(_ -> nothing, xs)
 _route_mirrors(x̄s, xs) = x̄s
 
-# Each route's kernel buffer and coupling buffers, made once per reverse
-# pass so a step allocates nothing.
-struct _RouteBuffers{K <: Tuple, P <: Tuple}
-    kernels::K
-    pressures::P
-end
+# Each route's kernel buffer, made once per reverse pass so a step allocates
+# nothing.
 function _kernel_buffer(ḡ, k::_RouteKernels, H, S, L)
     ḡs = _route_mirrors(cotangent(ḡ, :kernels), k.kernels)
-    C̄s = _route_mirrors(cotangent(ḡ, :couplings), k.couplings)
-    kbufs = map(ḡs, k.kernels, k.lags) do ḡr, g, Lr
+    return map(ḡs, k.kernels, k.lags) do ḡr, g, Lr
         _kernel_buffer(ḡr, g, H, S, Lr)
     end
-    pbufs = map(C̄s, k.couplings) do C̄, C
-        _pressure_buffers(C̄, C, eltype(H))
-    end
-    return _RouteBuffers(kbufs, pbufs)
 end
 
 function _kernel_back!(kbuf, ḡ, k::_RouteKernels, p̄, H, H̄, t, τ, L)
     C̄s = _route_mirrors(cotangent(ḡ, :couplings), k.couplings)
     ḡs = _route_mirrors(cotangent(ḡ, :kernels), k.kernels)
     _routes_back!(
-        kbuf.kernels, kbuf.pressures, ḡs, C̄s, k.couplings, k.kernels, k.lags,
-        k.z, k.w, p̄, H, H̄, t, τ, L
+        kbuf, ḡs, C̄s, k.couplings, k.kernels, k.lags, k.z, k.w, p̄, H, H̄, t,
+        τ, L
     )
     return nothing
 end
@@ -310,28 +303,28 @@ For each route, recompute its convolution `z`, send `p̄` back through its
 coupling into `z̄`, then through its kernel into its buffer in `kbuf`.
 """
 function _routes_back!(
-        ::Tuple{}, pbufs, ḡs, C̄s, Cs, gs, Ls, z, z̄, p̄, H, H̄, t, τ, L
+        ::Tuple{}, ḡs, C̄s, Cs, gs, Ls, z, z̄, p̄, H, H̄, t, τ, L
     )
     return nothing
 end
 function _routes_back!(
-        kbuf::Tuple, pbufs, ḡs, C̄s, Cs, gs, Ls, z, z̄, p̄, H, H̄, t, τ, L
+        kbuf::Tuple, ḡs, C̄s, Cs, gs, Ls, z, z̄, p̄, H, H̄, t, τ, L
     )
     Lr, g = first(Ls), first(gs)
     tr = t + L - Lr
     _kernel_pressure!(Serial(), z, g, H, tr, τ, Lr)
     fill!(z̄, zero(eltype(z̄)))
-    _pressure_back!(z̄, first(C̄s), first(Cs), p̄, z, τ, first(pbufs))
+    _pressure_back!(z̄, first(C̄s), first(Cs), p̄, z, τ)
     _kernel_back!(first(kbuf), first(ḡs), g, z̄, H, H̄, tr, τ, Lr)
     return _routes_back!(
-        Base.tail(kbuf), Base.tail(pbufs), Base.tail(ḡs), Base.tail(C̄s),
-        Base.tail(Cs), Base.tail(gs), Base.tail(Ls), z, z̄, p̄, H, H̄, t, τ, L
+        Base.tail(kbuf), Base.tail(ḡs), Base.tail(C̄s), Base.tail(Cs),
+        Base.tail(gs), Base.tail(Ls), z, z̄, p̄, H, H̄, t, τ, L
     )
 end
 
-function _kernel_finish!(ḡ, kbuf::_RouteBuffers)
-    kbufs = kbuf.kernels
+# Each route's buffer adds into its kernel's cotangent as that kernel reads it.
+function _kernel_finish!(ḡ, kbufs::Tuple, k)
     ḡs = _route_mirrors(cotangent(ḡ, :kernels), kbufs)
-    foreach(_kernel_finish!, ḡs, kbufs)
+    foreach(_kernel_finish!, ḡs, kbufs, k.kernels)
     return nothing
 end

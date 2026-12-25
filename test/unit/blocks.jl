@@ -43,7 +43,9 @@
         Y = zeros(Tp, S, L + T)
         Y[:, 1:L] .= h
         for t in 1:T
-            v = [R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S]
+            v = [
+                R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S
+            ]
             for j in 1:G
                 x = a(j, t) * v[j]
                 v[j] -= x
@@ -64,7 +66,9 @@ end
     h = [1.0 + 0.2 * k * l for k in 1:6, l in 1:3]
     W = reshape(range(0.2, 1.4; length = 48), 6, 8)
     for M in (Move, MovePlain)
-        run(θ, R) = Recurrence(g; modifiers = (M(PerStratum(θ)),))(R; history = h)
+        run(θ, R) = Recurrence(g; modifiers = (M(PerStratum(θ)),))(
+            R; history = h
+        )
         ref(θ, R) = naive(g, R, h, (j, t) -> θ[j])
         θ = [0.1, 0.3, 0.5]
         @test run(θ, R) ≈ ref(θ, R)
@@ -76,13 +80,17 @@ end
         @test !CR.ispointwise(M(0.1))
     end
     @test CR.uses_adjoint(Recurrence(g; modifiers = (Move(0.1),)), CR.Run())
-    @test CR.uses_adjoint(Recurrence(g; modifiers = (MovePlain(0.1),)), CR.Run())
+    @test CR.uses_adjoint(
+        Recurrence(g; modifiers = (MovePlain(0.1),)), CR.Run()
+    )
     # The state keeps what moved at the last step.
     moved = Recurrence([1.0]; modifiers = (Move(0.25),))
     _, st = moved(; history = [4.0, 0.0][:, :], stop = 1, record = CR.Resume())
     @test only(st.states) == [1.0]
     r = Recurrence(g; modifiers = (Move(0.1),))
-    @test_throws "needs a multiple of 2 strata, got 3" r(ones(3, 4); history = ones(3, 3))
+    @test_throws "needs a multiple of 2 strata, got 3" r(
+        ones(3, 4); history = ones(3, 3)
+    )
 end
 
 @testitem "Blocks: group pullbacks against a local Jacobian" setup = [BlockChecks, ModifierChecks] begin
@@ -93,7 +101,9 @@ end
     mirror(m) = (; a = (; x = zero(m.a.x)))
     flat(m̄) = m̄.a.x
     c = check_pullback(
-        θ -> Move(PerStratum(θ)), [0.1, 0.3, 0.5], [2.0, 1.0, 3.0, 0.5, 0.2, 0.1],
+        θ -> Move(PerStratum(θ)), [0.1, 0.3, 0.5], [
+            2.0, 1.0, 3.0, 0.5, 0.2, 0.1,
+        ],
         [0.3, 0.2, 0.1], 1; mirror_of = mirror, flatten = flat
     )
     @test c.v
@@ -156,7 +166,9 @@ end
         @test flat(CR._block_back(g0, MovePlain(a), args...)) ≈
             flat(CR._block_back(gh, Move(a), args...))
     end
-    @test CR._modifier_adjoint(MovePlain(PerStratum([0.1, 0.3, 0.5]))) === :pullback
+    @test CR._modifier_adjoint(
+        MovePlain(PerStratum([0.1, 0.3, 0.5]))
+    ) === :pullback
     g = [0.5, 0.3, 0.2]
     R = [1.0 + 0.1 * sin(k + t) for k in 1:6, t in 1:8]
     h = [1.0 + 0.2 * k * l for k in 1:6, l in 1:3]
@@ -175,7 +187,7 @@ end
     CR.init(::MoveIndexed, θ, history) = 0
     empty!(CR._PLAIN_NOTED)
     why = r"MoveIndexed holds floats in a field that is not a parameter"
-    op = @test_logs (:info, why) Recurrence(
+    op = @test_logs (:debug, why) min_level = Base.CoreLogging.Debug Recurrence(
         g; modifiers = (MoveIndexed([0.1, 0.3, 0.5]),)
     )
     @test !CR.uses_adjoint(op, CR.Run())
@@ -217,7 +229,9 @@ end
     @test CR.nstate(d, 3) == 6
     @test !CR.ispointwise(d)
     obj = Interfaces.Arguments(;
-        piece = d, role = CR.Step(), args = ([2.0, 3.0], [80.0, 60.0, 10.0, 5.0], 2)
+        piece = d, role = CR.Step(), args = (
+            [2.0, 3.0], [80.0, 60.0, 10.0, 5.0], 2,
+        )
     )
     init = Interfaces.Arguments(;
         piece = d, role = CR.Init(), args = (zeros(4), ones(2, 3))
@@ -226,7 +240,9 @@ end
     @test Interfaces.test(blockwise, typeof(d), (obj, init); show = false)
     # A depletion is pointwise unless its pools make it blockwise.
     @test CR.ispointwise(
-        CR.Depletion(100.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate()))
+        CR.Depletion(
+            100.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate())
+        )
     )
 end
 
@@ -249,7 +265,9 @@ end
         # own, but not several, nor when the run writes the pools' trace. On
         # a device buffer any number does, as one kernel for the run.
         @test CR._independent(I, g, r.modifiers, nothing, H) == (S == 1)
-        sinks = CR._sinks(Val(:trace), H, Float64, r.modifiers, (zeros(2S),), S, 5)
+        sinks = CR._sinks(
+            Val(:trace), H, Float64, r.modifiers, (zeros(2S),), S, 5
+        )
         @test !CR._independent(I, g, r.modifiers, sinks, H)
         @test CR._series_ok(d, nothing, JLArray(H))
         # The records a rule's forward run keeps take the series step too.
@@ -273,7 +291,9 @@ end
     # One series, as a vector.
     r = Recurrence(g; modifiers = (pools(500.0),))
     R = [1.3 + 0.1 * sin(t) for t in 1:30]
-    @test r(R; history = ones(3)) ≈ vec(r(reshape(R, 1, :); history = ones(1, 3)))
+    @test r(R; history = ones(3)) ≈ vec(
+        r(reshape(R, 1, :); history = ones(1, 3))
+    )
     @test pullback_matches(r, recargs(R, nothing, ones(3))...)
 end
 
@@ -327,8 +347,12 @@ end
         # A plain call of one group fills a strata × time buffer that becomes
         # the output; the rule's forward run keeps a time × strata one. The
         # two agree exactly.
-        @test r(R; history = h) == first(CR._run_forward(r, recargs(R, nothing, h)...))
-        @test CR._strata_major(Float64, CR.Serial(), r, R, nothing, h, nothing, 3, S) ==
+        @test r(R; history = h) == first(
+            CR._run_forward(r, recargs(R, nothing, h)...)
+        )
+        @test CR._strata_major(
+            Float64, CR.Serial(), r, R, nothing, h, nothing, 3, S
+        ) ==
             (G == 1)
         @test pullback_matches(r, recargs(R, nothing, h)...)
         @test pullback_matches(r, recargs(R, 0.2, h; start = 3)...)
@@ -404,10 +428,14 @@ end
         CR.Redistribute(K, 0.5),
     )
     @test CR.uses_adjoint(
-        Recurrence(g; modifiers = (Move(0.1), Keep(0.5), CR.Transform(clamp, 0.0, 1.0))),
+        Recurrence(
+            g; modifiers = (Move(0.1), Keep(0.5), CR.Transform(clamp, 0.0, 1.0))
+        ),
         CR.Run()
     )
-    @test pullback_matches(Recurrence(g; modifiers = ms), recargs(R, nothing, h)...)
+    @test pullback_matches(
+        Recurrence(g; modifiers = ms), recargs(R, nothing, h)...
+    )
     # A malformed shape is named.
     struct Odd end
     CR.blocks(::Odd) = (0, 1)
@@ -415,7 +443,9 @@ end
     # A shape that is not a tuple, such as a `Val`, is named too.
     struct ValShape end
     CR.blocks(::ValShape) = Val((2, 1))
-    @test_throws "blocks(m) is nothing or a tuple (nv, ns), got Val{(2, 1)}()" CR.nstate(
+    @test_throws (
+        "blocks(m) is nothing or a tuple (nv, ns), got Val{(2, 1)}()"
+    ) CR.nstate(
         ValShape(), 2
     )
     @test !CR.ispointwise(ValShape())
@@ -426,5 +456,120 @@ end
     r = Recurrence([1.0]; modifiers = (GroupOnly(),))
     @test_throws "has blocks (1, 1) and no step(m, θ, v, s)" r(
         1.0; history = [1.0], stop = 1
+    )
+end
+
+@testitem "Blocks: tuple_blocks(m) = true routes (1, 1) through 1-tuple ABI" setup = [ReferenceAD] begin
+    using ComposableRecurrences, Interfaces
+    const CR = ComposableRecurrences
+
+    struct TupleSmooth{A}
+        a::A
+    end
+    CR.blocks(::TupleSmooth) = (1, 1)
+    CR.tuple_blocks(::TupleSmooth) = true
+    function CR.init(::TupleSmooth, θ, history)
+        history isa Tuple{Any} ||
+            error("expected 1-tuple history, got $(typeof(history))")
+        return (last(only(history)),)
+    end
+    function CR.step(::TupleSmooth, θ, v, s)
+        v isa Tuple{Any} || error("expected 1-tuple v, got $(typeof(v))")
+        s isa Tuple{Any} || error("expected 1-tuple s, got $(typeof(s))")
+        s′ = θ.a * only(s) + (1 - θ.a) * only(v)
+        return (s′,), (s′,)
+    end
+    CR.ntrace(::TupleSmooth, S) = 2S
+    function CR.trace(::TupleSmooth, θ, v, s, v′, s′)
+        v isa Tuple{Any} && s isa Tuple{Any} && v′ isa Tuple{Any} &&
+            s′ isa Tuple{Any} || error("expected 1-tuples in trace")
+        return (only(s′), only(v) - only(s′))
+    end
+
+    m = TupleSmooth(0.4)
+    @test CR.blocks(m) === (1, 1)
+    @test CR.tuple_blocks(m) === true
+    @test CR._blocks(m) === Val((1, 1))
+    @test !CR._strata_loop(m)
+    @test CR.ispointwise(m)
+    @test CR.nstate(m, 3) == 3
+
+    step_obj = Interfaces.Arguments(;
+        piece = m, role = CR.Step(), args = ([1.0, 2.0], [0.5, 0.6], 1)
+    )
+    init_obj = Interfaces.Arguments(;
+        piece = m, role = CR.Init(), args = ([0.0, 0.0], [1.0 2.0; 3.0 4.0])
+    )
+    @test Interfaces.test(
+        CR.PieceInterface, typeof(m), (step_obj, init_obj); show = false
+    )
+
+    function naive_smooth(g, R, h, a)
+        S, T = size(R)
+        L = length(g)
+        Tp = promote_type(eltype(R), eltype(h), eltype(a))
+        Y = zeros(Tp, S, L + T)
+        Y[:, 1:L] .= h
+        s = Tp.(h[:, end])
+        tr = zeros(Tp, 2S, T)
+        for t in 1:T
+            for k in 1:S
+                v = R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L)
+                ak = a isa AbstractVector ? a[k] : a
+                s′ = ak * s[k] + (1 - ak) * v
+                Y[k, L + t] = s′
+                tr[k, t] = s′
+                tr[S + k, t] = v - s′
+                s[k] = s′
+            end
+        end
+        return Y[:, (L + 1):end], tr
+    end
+
+    g = [0.6, 0.4]
+    R = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:6]
+    h = [1.0 + 0.2 * k * l for k in 1:3, l in 1:2]
+    a = [0.2, 0.5, 0.8]
+    W = reshape(range(0.1, 1.0; length = 18), 3, 6)
+
+    function rec(θ)
+        return Recurrence(g; modifiers = (TupleSmooth(PerStratum(θ)),))(
+            R; history = h
+        )
+    end
+    ref(θ) = first(naive_smooth(g, R, h, θ))
+    @test rec(a) ≈ ref(a)
+    @test ReferenceAD.gradient(θ -> sum(W .* rec(θ)), a) ≈
+        ReferenceAD.gradient(θ -> sum(W .* ref(θ)), a)
+
+    run_tr = Recurrence(g; modifiers = (TupleSmooth(PerStratum(a)),))(
+        R; history = h, record = CR.Trace()
+    )
+    ref_y, ref_tr = naive_smooth(g, R, h, a)
+    @test run_tr.y ≈ ref_y
+    @test only(run_tr.trace) ≈ ref_tr
+    Wt = reshape(range(0.2, 1.2; length = 36), 6, 6)
+    tr_loss(θ) = sum(
+        Wt .* only(
+            Recurrence(g; modifiers = (TupleSmooth(PerStratum(θ)),))(
+                R; history = h, record = CR.Trace()
+            ).trace
+        )
+    )
+    ref_tr_loss(θ) = sum(Wt .* last(naive_smooth(g, R, h, θ)))
+    @test ReferenceAD.gradient(tr_loss, a) ≈
+        ReferenceAD.gradient(ref_tr_loss, a)
+
+    # Single series (1D)
+    y1 = Recurrence(g; modifiers = (TupleSmooth(0.3),))(
+        vec(R[1, :]); history = vec(h[1, :])
+    )
+    @test y1 ≈ vec(first(naive_smooth(g, R[1:1, :], h[1:1, :], 0.3)))
+
+    struct BadTupleFlag end
+    CR.blocks(::BadTupleFlag) = (1, 1)
+    CR.tuple_blocks(::BadTupleFlag) = :yes
+    @test_throws "tuple_blocks(m) must be a Bool, got :yes" CR.nstate(
+        BadTupleFlag(), 2
     )
 end

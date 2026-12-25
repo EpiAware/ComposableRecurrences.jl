@@ -42,7 +42,9 @@ end
     p = zeros(S)
     function allocs(p, g, H, S, L)
         CR.each!(window_dot!, CR.Serial(), S, S * L, p, g, H, 3, L)
-        return @allocated CR.each!(window_dot!, CR.Serial(), S, S * L, p, g, H, 3, L)
+        return @allocated CR.each!(
+            window_dot!, CR.Serial(), S, S * L, p, g, H, 3, L
+        )
     end
     allocs(p, g, H, S, L)
     # Coverage instrumentation allocates, so the count is checked only
@@ -78,7 +80,9 @@ end
     using ComposableRecurrences, JLArrays, KernelAbstractions
     const CR = ComposableRecurrences
     x = JLArray(rand(3))
-    @test CR._resolve(CR.Serial(), x) == CR.Parallel(KernelAbstractions.get_backend(x))
+    @test CR._resolve(CR.Serial(), x) == CR.Parallel(
+        KernelAbstractions.get_backend(x)
+    )
     @test CR._resolve(CR.Serial(), rand(3)) === CR.Serial()
     ex = CR.Threaded()
     @test CR._resolve(ex, x) == CR.Parallel(KernelAbstractions.get_backend(x))
@@ -168,7 +172,9 @@ end
     end
     n = 10
     for ex in (CR.Serial(), CR.Threaded(; min_work = 0, ntasks = 3))
-        acc = (; r = Ref(0.0), v = zeros(2), o = CR._Owned(zeros(n)), z = nothing)
+        acc = (
+            ; r = Ref(0.0), v = zeros(2), o = CR._Owned(zeros(n)), z = nothing,
+        )
         c = ex isa CR.Serial ? ex : CR._Current(ex)
         accs = CR._accumulators(c, nothing, n, n, acc)
         @test length(accs[2]) == (ex isa CR.Serial ? 0 : 2)
@@ -186,7 +192,9 @@ end
     # A view's copy is an array of its own.
     v = view(zeros(4), 2:3)
     acc, copies = CR._accumulators(
-        CR._Current(CR.Threaded(; min_work = 0, ntasks = 2)), nothing, 2, 2, (; v)
+        CR._Current(CR.Threaded(; min_work = 0, ntasks = 2)), nothing, 2, 2, (
+            ; v,
+        )
     )
     CR._reduce_blocks!((ks, a) -> (a.v[ks] .+= 1.0; nothing), (acc, copies), 2)
     @test copies[1].v isa Vector
@@ -201,9 +209,13 @@ end
         @test !CR._copyable((; r = Ref(0.0), leaf))
         @test isempty(CR._accumulators(cur, nothing, 4, 4, (; leaf))[2])
     end
-    @test CR._copyable((; r = Ref(0.0), v = zeros(2), o = CR._Owned(1), z = nothing))
+    @test CR._copyable(
+        (; r = Ref(0.0), v = zeros(2), o = CR._Owned(1), z = nothing)
+    )
     # A loop too small to split runs as one block on the shared mirrors.
-    small = CR._accumulators(CR._Current(CR.Threaded()), nothing, 4, 4, (; r = Ref(0.0)))
+    small = CR._accumulators(
+        CR._Current(CR.Threaded()), nothing, 4, 4, (; r = Ref(0.0))
+    )
     @test isempty(small[2])
 end
 
@@ -211,7 +223,9 @@ end
     using ComposableRecurrences
     const CR = ComposableRecurrences
     @test_throws "ntasks must be at least 0, got -1" CR.Threaded(; ntasks = -1)
-    @test_throws "min_work must be at least 0, got -5" CR.Threaded(; min_work = -5)
+    @test_throws "min_work must be at least 0, got -5" CR.Threaded(
+        ; min_work = -5
+    )
     @test CR.Threaded(0, 0) === CR.Threaded(; min_work = 0)
     # Loops below the default threshold run in order, whatever the threads.
     @test CR.Threaded() === CR.Threaded(500_000, 0)
@@ -283,14 +297,18 @@ end
             g; modifiers = (
                 CR.Depletion(
                     1.0e3, CR.Hazard(; weights = (S = 1, V = 0.3)),
-                    CR.Flow(1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate());
+                    CR.Flow(
+                        1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate()
+                    );
                     pools = (:S, :V)
                 ),
             )
         ),
         Recurrence(
             g; modifiers = (
-                CR.Allocate([1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))),
+                CR.Allocate(
+                    [1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))
+                ),
             )
         ),
         # An empty group between the groups.
@@ -306,13 +324,19 @@ end
             g; modifiers = (
                 CR.Depletion(
                     1.0e3, CR.Hazard(; weights = (S = 1, V = 0.3)),
-                    CR.Flow(1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate());
+                    CR.Flow(
+                        1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate()
+                    );
                     pools = (:S, :V)
                 ),
-                CR.Allocate([1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))),
+                CR.Allocate(
+                    [1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))
+                ),
             )
         ),
-        Recurrence(g; modifiers = (CR.Transform((v, c) -> c * v / (c + v), 20.0),)),
+        Recurrence(
+            g; modifiers = (CR.Transform((v, c) -> c * v / (c + v), 20.0),)
+        ),
     )
     convolutions = (
         Convolution(g),
@@ -335,7 +359,9 @@ end
             end
             @test yt == yr == y
             @test cachet.pr == cache.pr
-            @test map(x -> (x.V, x.S), cachet.rec) == map(x -> (x.V, x.S), cache.rec)
+            @test map(x -> (x.V, x.S), cachet.rec) == map(
+                x -> (x.V, x.S), cache.rec
+            )
             @test cachet.states == cache.states
         end
         for c in convolutions
@@ -381,9 +407,15 @@ end
             (Recurrence(g), Recurrence(gd)),
             (Recurrence(PerStratum(G)), Recurrence(PerStratum(Gd))),
             (
-                Recurrence(g; modifiers = (CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0))),
                 Recurrence(
-                    gd; modifiers = (CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0))
+                    g; modifiers = (
+                        CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0),
+                    )
+                ),
+                Recurrence(
+                    gd; modifiers = (
+                        CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0),
+                    )
                 ),
             ),
         )
@@ -489,7 +521,9 @@ end
             met[k] = arrived[] == m
             return nothing
         end
-        CR.each!(wait_all!, CR.Threaded(; min_work = 0), m, m, arrived, ids, met, m)
+        CR.each!(
+            wait_all!, CR.Threaded(; min_work = 0), m, m, arrived, ids, met, m
+        )
         @test all(met)
         @test length(unique(ids)) == m
     else

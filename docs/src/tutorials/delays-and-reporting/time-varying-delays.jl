@@ -177,7 +177,8 @@ plot_series(
 #
 # ::: details How the two kernels are laid out
 #
-# With `Primary()` column ``\tau`` is cohort ``\tau``'s interval, read at lag ``l`` on day ``\tau + l``, and with the default indexing column ``t`` is the interval used on day ``t``.
+# With `Primary()` column ``\tau`` is cohort ``\tau``'s interval, read at lag ``l`` on day ``\tau + l``.
+# With the default indexing column ``t`` is the interval used on day ``t``.
 # The run starts at `start = 7` after six seed values, as a `Primary()` kernel has a column only for days from 1.
 #
 # :::

@@ -103,7 +103,10 @@ function loop_model(R, ε, N, inputs)
     )[:, (m + 1):end]
     reports = reduce(
         vcat,
-        [BVDHandRule.convolve_delay(collect(x), delay)' for x in eachrow(infections)]
+        [
+            BVDHandRule.convolve_delay(collect(x), delay)'
+                for x in eachrow(infections)
+        ]
     )
     return (; infections, reports)
 end
@@ -156,10 +159,21 @@ backends = [
 grads = Dict(name => DI.gradient(loss, b, θ0) for (name, b) in backends)
 grads["Mooncake, hand rules"] = DI.gradient(loop_loss, last(backends[2]), θ0)
 relerr(a, b) = maximum(abs, a .- b) / maximum(abs, b)
-@chain DataFrame(gradient = ["Mooncake", "Enzyme", "Mooncake, hand rules"]) begin
-    @transform(:relative_error = relerr.(getindex.(Ref(grads), :gradient), Ref(grads["ForwardDiff"])))
-    data(_) * mapping(:gradient => "", :relative_error) * visual(Scatter, markersize = 14)
-    draw(_; axis = (ylabel = "Relative error against ForwardDiff", yscale = log10, limits = (nothing, (1.0e-16, 1.0e-10))))
+compared = ["Mooncake", "Enzyme", "Mooncake, hand rules"]
+@chain DataFrame(gradient = compared) begin
+    @transform(
+        :relative_error =
+            relerr.(getindex.(Ref(grads), :gradient), Ref(grads["ForwardDiff"]))
+    )
+    data(_) * mapping(:gradient => "", :relative_error) *
+        visual(Scatter, markersize = 14)
+    draw(
+        _;
+        axis = (
+            ylabel = "Relative error against ForwardDiff", yscale = log10,
+            limits = (nothing, (1.0e-16, 1.0e-10)),
+        )
+    )
 end
 
 # Each reverse-mode gradient matches the ForwardDiff reference to rounding, with relative errors below ``10^{-12}``.
@@ -178,22 +192,31 @@ end
 # Each case names the kernel and its size, as the days `T`, the kernel length `L` and the patches `S`.
 # The hand rules are Mooncake rules, so Enzyme has no time for them.
 
-results = joinpath(pkgdir(ComposableRecurrences), "benchmark", "results", "docs.csv")
+results = joinpath(
+    pkgdir(ComposableRecurrences), "benchmark", "results", "docs.csv"
+)
 timings = if isfile(results)
     lines = readlines(results)
     header = Symbol.(split(first(lines), ','))
     rows = split.(lines[2:end], ',')
-    @chain DataFrame([h => String.(getindex.(rows, i)) for (i, h) in enumerate(header)]) begin
+    columns = [h => String.(getindex.(rows, i)) for (i, h) in enumerate(header)]
+    @chain DataFrame(columns) begin
         @subset(
             startswith.(:block, "backend "), :status .== "ok",
             in.(:target, Ref(["Mooncake reverse", "Enzyme reverse"]))
         )
-        @transform(:case = chopprefix.(:block, "backend ") .* ", " .* :size, :min_us = parse.(Float64, :min_us))
+        @transform(
+            :case = chopprefix.(:block, "backend ") .* ", " .* :size,
+            :min_us = parse.(Float64, :min_us)
+        )
         data(_) * mapping(
             :case => "", :min_us => "Minimum time (μs)",
             color = :method => "", dodge = :method, row = :target
         ) * visual(BarPlot, fillto = 1)
-        draw(_; axis = (yscale = log10, xticklabelrotation = π / 4), figure = (size = (800, 700),))
+        draw(
+            _; axis = (yscale = log10, xticklabelrotation = π / 4),
+            figure = (size = (800, 700),)
+        )
     end
 end
 

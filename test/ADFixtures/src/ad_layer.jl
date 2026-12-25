@@ -13,7 +13,7 @@ function _reference(f, θ, name)
     return copy(ref)
 end
 
-"""
+@doc raw"""
     scenarios(;
         with_reference = false, category = :marginal, precision = :all,
         backend = nothing, slice = nothing, dynamic = false
@@ -47,12 +47,14 @@ function scenarios(;
     )
     category in _CATEGORIES || throw(
         ArgumentError(
-            "unknown category $(repr(category)); choose one of $(join(_CATEGORIES, ", "))"
+            "unknown category $(repr(category)); choose one of " *
+                "$(join(_CATEGORIES, ", "))"
         )
     )
     precision in _PRECISIONS || throw(
         ArgumentError(
-            "unknown precision $(repr(precision)); choose one of $(join(_PRECISIONS, ", "))"
+            "unknown precision $(repr(precision)); choose one of " *
+                "$(join(_PRECISIONS, ", "))"
         )
     )
     plain = isnothing(backend) ? Set{String}() :
@@ -72,7 +74,7 @@ function scenarios(;
     end
 end
 
-"""
+@doc raw"""
     backends()
 
 The AD backends to test, as `(; name, backend)` named tuples.
@@ -92,8 +94,14 @@ jobs and the benchmark suite do not load Reactant and so never see it.
 function backends()
     list = [
         (name = "ForwardDiff", backend = AutoForwardDiff()),
-        (name = "ReverseDiff (tape)", backend = AutoReverseDiff(compile = false)),
-        (name = "ReverseDiff (compiled)", backend = AutoReverseDiff(compile = true)),
+        (
+            name = "ReverseDiff (tape)",
+            backend = AutoReverseDiff(compile = false),
+        ),
+        (
+            name = "ReverseDiff (compiled)",
+            backend = AutoReverseDiff(compile = true),
+        ),
         (name = "Enzyme forward", backend = _enzyme(Enzyme.Forward)),
         (name = "Enzyme reverse", backend = _enzyme(Enzyme.Reverse)),
         (name = "Mooncake reverse", backend = AutoMooncake(config = nothing)),
@@ -103,7 +111,9 @@ function backends()
         push!(
             list, (
                 name = "Reactant",
-                backend = AutoReactant(; mode = AutoEnzyme(; mode = Enzyme.Reverse)),
+                backend = AutoReactant(;
+                    mode = AutoEnzyme(; mode = Enzyme.Reverse)
+                ),
             )
         )
     end
@@ -116,7 +126,7 @@ function reactant_loaded()
     return Base.get_extension(ComposableRecurrences, ext) !== nothing
 end
 
-"""
+@doc raw"""
     backend_names()
 
 The names of every backend `backends` can list, Reactant included whether
@@ -130,12 +140,7 @@ function backend_names()
     )
 end
 
-function _enzyme(mode)
-    return AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(mode),
-        function_annotation = Enzyme.Const
-    )
-end
+_enzyme(mode) = AutoEnzyme(; mode, function_annotation = Enzyme.Const)
 
 @doc raw"""
     benchmarked_backends()

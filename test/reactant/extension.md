@@ -1,7 +1,7 @@
 ## The Reactant extension
 
 `ext/ComposableRecurrencesReactantExt.jl` loads with Reactant.
-Each method below was found by tracing the cases in this folder one failure at a time, first as a shim here and now in the extension.
+Each method below is needed to trace the cases in this folder.
 
 1. `param_eltype` for traced arrays.
    A traced array's eltype is `TracedRNumber{T}`, which is not a `Real`, so the generic array method runs `mapreduce(param_eltype, promote_type, x; init = Bool)`.
@@ -57,5 +57,5 @@ The soft minimum of `Truncate(κ)` (`_soft_min`) keeps its early returns in the 
 
 Things to keep in mind when reading the tables.
 The control row's compile time is Reactant's fixed first-compile cost; the rest of a cell's compile time does not grow with `T`.
-Custom adjoints through the `pullback!` seam are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
+The `pullback!` methods are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
 A `Recent` read without a coupling, with a window longer than the kernel, runs about ten times slower than plain Julia per step on CPU.

@@ -15,7 +15,9 @@
     ref = C.random_walk(z0, ϵ)
     w = range(0.5, 2.0; length = length(ref))
     θ0 = vcat(z0, ϵ)
-    ∇ref = ReferenceAD.gradient(θ -> sum(w .* C.random_walk(θ[1], θ[2:end])), θ0)
+    ∇ref = ReferenceAD.gradient(
+        θ -> sum(w .* C.random_walk(θ[1], θ[2:end])), θ0
+    )
 
     # z_t = z_{t-1} + ϵ_t: a unit lag-1 kernel, unit gain, innovations added.
     # CTIDM returns the initial value first.
@@ -72,7 +74,9 @@ end
     end
     @test tvar_gain(ρ, z1, ϵ) ≈ ref
     @test tvar_kernel(ρ, z1, ϵ) ≈ ref
-    @test ReferenceAD.gradient(θ -> sum(w .* tvar_gain(unpack(θ)...)), θ0) ≈ ∇ref
+    @test ReferenceAD.gradient(
+        θ -> sum(w .* tvar_gain(unpack(θ)...)), θ0
+    ) ≈ ∇ref
     @test ReferenceAD.gradient(θ -> sum(w .* tvar_kernel(unpack(θ)...)), θ0) ≈
         ∇ref
 end
@@ -196,10 +200,14 @@ end
     # A unit lag-1 recurrence seeded at the initial level, the growth rate
     # added each step. The history sets the strata.
     growth(I₀, r) = Recurrence([1.0])(1.0; history = [I₀], add = r)
-    growthS(I₀, R) = Recurrence([1.0])(1.0; history = reshape(I₀, :, 1), add = R)
+    growthS(I₀, R) = Recurrence([1.0])(
+        1.0; history = reshape(I₀, :, 1), add = R
+    )
     @test growth(I₀, r) ≈ C.exp_growth(I₀, r)
     @test growthS(I₀s, R) ≈ C.exp_growth(I₀s, R)
-    @test ReferenceAD.gradient(x -> sum(w .* growth(x[1], x[2:end])), vcat(I₀, r)) ≈
+    @test ReferenceAD.gradient(
+        x -> sum(w .* growth(x[1], x[2:end])), vcat(I₀, r)
+    ) ≈
         ∇ref
     @test ReferenceAD.gradient(
         x -> sum(W .* growthS(unpackS(x)...)), vcat(I₀s, vec(R))

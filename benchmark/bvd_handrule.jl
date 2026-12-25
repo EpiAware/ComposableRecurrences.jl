@@ -135,7 +135,9 @@ y_{p,t} = (1 - ε_{p,t} o_p) G_{p,t} + \sum_{q \ne p} ε_{q,t} K_{pq} G_{q,t},
 and `y / N` is the hazard that depletes the patch's pool. `Rt` and `ε` are
 patches × days and cover the seed days too. Returns the infections only.
 """
-patch_loop(Rt, g, seeds, K, ε, N) = _patch_state(Rt, g, seeds, K, ε, N).infections
+patch_loop(
+    Rt, g, seeds, K, ε, N
+) = _patch_state(Rt, g, seeds, K, ε, N).infections
 
 # `patch_loop` keeping the force, the hazard and the pool after each day.
 function _patch_state(Rt, g, seeds, K, ε, N)
@@ -566,7 +568,9 @@ const _Vec = Vector{Float64}
 const _Mat = Matrix{Float64}
 
 Mooncake.@is_primitive(
-    Mooncake.DefaultCtx, Tuple{typeof(renewal_infections), _Vec, _Vec, _Vec, Float64}
+    Mooncake.DefaultCtx, Tuple{
+        typeof(renewal_infections), _Vec, _Vec, _Vec, Float64,
+    }
 )
 function Mooncake.rrule!!(
         ::CoDual{typeof(renewal_infections)}, Rt::CoDual{_Vec},
@@ -632,7 +636,9 @@ function Mooncake.rrule!!(
     st = _patch_state(args...)
     Ī = zero(st.infections)
     function patch_infections_pb(::NoRData)
-        _patch_back!(map(tangent, (Rt, g, seeds, K, ε, N)), copy(Ī), st, args...)
+        _patch_back!(
+            map(tangent, (Rt, g, seeds, K, ε, N)), copy(Ī), st, args...
+        )
         return ntuple(_ -> NoRData(), 7)
     end
     return CoDual(st.infections, Ī), patch_infections_pb

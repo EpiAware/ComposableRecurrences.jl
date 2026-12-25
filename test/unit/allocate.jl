@@ -14,7 +14,9 @@
         Y = zeros(Tp, S, L + T)
         Y[:, 1:L] .= h
         for t in 1:T
-            v = [R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S]
+            v = [
+                R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S
+            ]
             for (p, zs) in enumerate(groups)
                 sp = max(sum(v[zs]), eps(Tp))
                 v[zs] .= total(p, t) .* v[zs] ./ sp
@@ -48,11 +50,23 @@
         Y[:, 1:L] .= h
         floor_ = eps(Tp)
         for t in 1:T
-            v = [R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S]
-            out = [sum(K[r, q] for r in 1:S if r != q; init = zero(Tp)) for q in 1:S]
+            v = [
+                R[k, t] * sum(g[i] * Y[k, L + t - i] for i in 1:L) for k in 1:S
+            ]
+            out = [
+                sum(
+                    K[r, q] for r in 1:S if r != q; init = zero(Tp)
+                ) for q in 1:S
+            ]
             u = [
                 (1 - ε(k, t) * out[k]) * v[k] +
-                    sum(ε(j, t) * K[k, j] * v[j] for j in 1:S if j != k; init = zero(Tp))
+                    sum(
+                    ε(
+                        j, t
+                    ) * K[k, j] * v[j] for j in 1:S if j != k; init = zero(
+                        Tp
+                    )
+                )
                     for k in 1:S
             ]
             hh = pattern(t) * v
@@ -61,7 +75,9 @@
                 sh = sum(hh[zs])
                 mh = max(sh, floor_)
                 Tt, φ = total(p, t), fraction(p, t)
-                v[zs] .= Tt .* ((1 - φ * sh / mh) .* u[zs] ./ su .+ φ .* hh[zs] ./ mh)
+                v[zs] .= Tt .* (
+                    (1 - φ * sh / mh) .* u[zs] ./ su .+ φ .* hh[zs] ./ mh
+                )
             end
             Y[:, L + t] .= v
         end
@@ -202,7 +218,11 @@ end
     # The step and its pullback infer.
     m̄ = (;
         total = Ref(0.0),
-        imports = (; fraction = Ref(0.0), pattern = zero(P), spill = (; K = zero(K), ε = Ref(0.0))),
+        imports = (
+            ; fraction = Ref(0.0),
+            pattern = zero(P),
+            spill = (; K = zero(K), ε = Ref(0.0)),
+        ),
     )
     @inferred CR.forward!(spilled, CR.Step(), copy(v), zeros(6), 1)
     grads = (; piece = m̄, v = ones(3), s = ones(6))
@@ -318,7 +338,11 @@ end
     function fixed_mirror(m)
         m̄ = ModifierChecks.mirror(m)
         return merge(
-            m̄, (; imports = merge(m̄.imports, (; pattern = nothing, spill = nothing)))
+            m̄, (
+                ; imports = merge(
+                    m̄.imports, (; pattern = nothing, spill = nothing)
+                ),
+            )
         )
     end
     for (bt, _, θt) in values(totals), (bf, _, θf) in values(fractions),
@@ -349,7 +373,9 @@ end
                 groups, PerStratum(tot); imports = (PerStratum(fr), Px)
             )
         end
-        c = ModifierChecks.check_pullback(build, vcat(θ0, vec(P)), v, zeros(5), 1)
+        c = ModifierChecks.check_pullback(
+            build, vcat(θ0, vec(P)), v, zeros(5), 1
+        )
         @test c.v
         @test c.s
         @test c.θ
@@ -374,7 +400,11 @@ end
     out = map((dense, sparse_)) do m
         vv, ss = copy(v), zeros(10)
         CR.forward!(m, CR.Step(), vv, ss, 3)
-        grads = (; piece = nothing, v = collect(range(0.3, 1.7; length = 5)), s = copy(s̄))
+        grads = (
+            ; piece = nothing,
+            v = collect(range(0.3, 1.7; length = 5)),
+            s = copy(s̄),
+        )
         CR.pullback!(grads, m, CR.Step(), v, zeros(10), 3)
         return vv, ss, grads.v, grads.s
     end
@@ -410,11 +440,14 @@ end
     @test_throws ArgumentError CR.Allocate(
         gs, 1.0; imports = (0.1, TimeVarying(ones(3)))
     )
-    # The pattern and the spill's movement, fixed or over time, against the strata.
+    # The pattern and the spill's movement, fixed or over time, against the
+    # strata.
     for split in (
             CR.Allocate(gs, 1.0; imports = (0.1, ones(2, 2))),
             CR.Allocate(
-                gs, 1.0; imports = (0.1, P), spill = CR.Redistribute(fill(0.5, 2, 2))
+                gs, 1.0; imports = (0.1, P), spill = CR.Redistribute(
+                    fill(0.5, 2, 2)
+                )
             ),
             CR.Allocate(
                 gs, 1.0; imports = (0.1, P),
@@ -451,7 +484,9 @@ end
     @test_throws "cover 3 strata with indices up to 4" r(
         ones(3, 2); history = ones(3, 1)
     )
-    r = Recurrence([0.5]; modifiers = (CR.Allocate([1:2], TimeVarying([1.0, 2.0])),))
+    r = Recurrence(
+        [0.5]; modifiers = (CR.Allocate([1:2], TimeVarying([1.0, 2.0])),)
+    )
     @test_throws DimensionMismatch r(ones(2, 3); history = ones(2, 1))
     # Empty groups still have to leave the others to partition the strata.
     for (gs, msg) in (

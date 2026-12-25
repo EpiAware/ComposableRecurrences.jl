@@ -69,11 +69,15 @@
         scalar = (θ -> θ[1], (θ, k, t) -> θ[1], [0.2]),
         per_group = (θ -> PerStratum(θ), (θ, k, t) -> θ[k], [0.1, 0.3]),
         over_time = (
-            θ -> TimeVarying(θ), (θ, k, t) -> θ[t], [0.0, 0.1, 0.2, 0.4, 0.3, 1.0e-9],
+            θ -> TimeVarying(θ), (θ, k, t) -> θ[t], [
+                0.0, 0.1, 0.2, 0.4, 0.3, 1.0e-9,
+            ],
         ),
         groups_time = (
             θ -> TimeVarying(PerStratum(reshape(θ, 2, 6))),
-            (θ, k, t) -> reshape(θ, 2, 6)[k, t], collect(range(0.0, 0.5; length = 12)),
+            (θ, k, t) -> reshape(θ, 2, 6)[k, t], collect(
+                range(0.0, 0.5; length = 12)
+            ),
         ),
         derived = (
             θ -> θ[1] * Derived(exp, PerStratum(θ[2:3])),
@@ -93,9 +97,13 @@ end
         function run(θ, adm)
             flows = CR.Depletion(
                 CR.Flow(1 => 2, build(θ[1:n])),
-                CR.Flow(1 => 0, TimeVarying(θ[(n + 1):(n + 6)]); form = CR.Share()),
+                CR.Flow(
+                    1 => 0, TimeVarying(θ[(n + 1):(n + 6)]); form = CR.Share()
+                ),
                 CR.Flow(2 => 0, θ[n + 7]),
-                CR.Flow(2 => 0, PerStratum(θ[(n + 8):(n + 9)]); form = CR.Truncate());
+                CR.Flow(
+                    2 => 0, PerStratum(θ[(n + 8):(n + 9)]); form = CR.Truncate()
+                );
                 pools = (:A, :B)
             )
             r = Recurrence([1.0]; modifiers = (flows,))
@@ -210,7 +218,9 @@ end
     coverage = Base.JLOptions().code_coverage != 0
     @test check_allocs(mods) == 0 skip = coverage
     adm = [fill(10.0, 2, 6); zeros(2, 6)]
-    call(m) = Recurrence([1.0]; modifiers = m)(; history = zeros(4, 1), add = adm)
+    call(m) = Recurrence([1.0]; modifiers = m)(
+        ; history = zeros(4, 1), add = adm
+    )
     call_allocs(m) = (call(m); @allocated call(m))
     before = call_allocs(mods)
     # The reverse pass, against ForwardDiff.
@@ -250,7 +260,9 @@ end
     # series and both arms of the exponential.
     abc(θ) = CR.Depletion(
         CR.Flow(:A => :B, θ[1]), CR.Flow(:A => 0, θ[2]; form = CR.Share()),
-        CR.Flow(:B => :C, θ[3]), CR.Flow(:B => :A, θ[4]), CR.Flow(:C => 0, θ[5]);
+        CR.Flow(:B => :C, θ[3]), CR.Flow(:B => :A, θ[4]), CR.Flow(
+            :C => 0, θ[5]
+        );
         pools = (:A, :B, :C)
     )
     for r in (0.0, 1.0e-12, 0.5, 40.0), t in (1, 2)
@@ -261,7 +273,10 @@ end
     # followed by a count out of it whose cap binds.
     chained(θ) = CR.Depletion(
         CR.Flow(1 => 2, Derived(exp, PerStratum(θ[1:2]))),
-        CR.Flow(2 => 0, TimeVarying(PerStratum(reshape(θ[3:6], 2, 2))); form = CR.Share()),
+        CR.Flow(
+            2 => 0,
+            TimeVarying(PerStratum(reshape(θ[3:6], 2, 2))); form = CR.Share()
+        ),
         CR.Flow(1 => 2, θ[7]; form = CR.Truncate()),
         CR.Flow(2 => 0, θ[8]; form = CR.Truncate()); pools = (:A, :B)
     )
@@ -288,7 +303,9 @@ end
         CR.Flow(1 => 2, PerStratum(θ[1:2]); form = CR.Truncate(θ[3])),
         CR.Flow(2 => 0, θ[4]; form = CR.Truncate(θ[5])); pools = (:A, :B)
     )
-    for θ in ([1.5, 0.3, 0.1, 9.0, 0.2], [3.0, 0.5, 0.4, -1.0, 0.1]), t in (1, 2)
+    for θ in ([1.5, 0.3, 0.1, 9.0, 0.2], [3.0, 0.5, 0.4, -1.0, 0.1]), t in (
+                1, 2,
+            )
         c = check_pullback(soft, θ, [4.0, 0.0, 1.0, 0.5], zeros(4), t)
         @test c.v && c.s && c.θ
     end
@@ -310,7 +327,20 @@ end
     CR = ComposableRecurrences
     g(H) = H == 0 ? big(1.0) : -expm1(-H) / H
     g′(H) = H == 0 ? big(-0.5) : (exp(-H) - g(H)) / H
-    Hs = (0.0, 1.0e-12, 1.0e-6, 1.0e-3, 5.0e-3, 0.02, 0.03, 0.1, 0.5, 1.0, 20.0, -1.0e-4)
+    Hs = (
+        0.0,
+        1.0e-12,
+        1.0e-6,
+        1.0e-3,
+        5.0e-3,
+        0.02,
+        0.03,
+        0.1,
+        0.5,
+        1.0,
+        20.0,
+        -1.0e-4,
+    )
     for T in (Float32, Float64), H in Hs
         x = T(H)
         E, gx = CR._leave(x)
@@ -336,7 +366,9 @@ end
         @test ForwardDiff.partials(E) == -exp(-H) * ForwardDiff.partials(x)
         @test ForwardDiff.value(gx) == last(CR._leave(H))
         @test ForwardDiff.partials(gx, 1) ≈ Float64(g′(big(H))) rtol = 1.0e-7
-        @test ForwardDiff.partials(gx, 2) ≈ -2 * Float64(g′(big(H))) rtol = 1.0e-7
+        @test ForwardDiff.partials(
+            gx, 2
+        ) ≈ -2 * Float64(g′(big(H))) rtol = 1.0e-7
     end
 end
 
@@ -367,7 +399,9 @@ end
         ).pieces
     )
     for i in 1:2
-        @test CR._step_leaves(shares, i, 1, 1, 0.0) === CR._leaves(shares, i, 1, 1, 0.0)
+        @test CR._step_leaves(shares, i, 1, 1, 0.0) === CR._leaves(
+            shares, i, 1, 1, 0.0
+        )
     end
 end
 
@@ -390,7 +424,9 @@ end
     @test CR._group_leaves_each(fs, 1, 1, 0.0, Val(3)) ===
         ntuple(i -> CR._group_leaves(fs, i, 1, 1, 0.0), 3)
     for i in 2:3
-        @test CR._group_leaves(fs, i, 1, 1, 0.0) === CR._step_leaves(fs, i, 1, 1, 0.0)
+        @test CR._group_leaves(fs, i, 1, 1, 0.0) === CR._step_leaves(
+            fs, i, 1, 1, 0.0
+        )
     end
     setprecision(BigFloat, 256) do
         for H in (0.0, 1.0e-12, 1.0e-6, 0.03, 0.49, 0.5, 2.0, 40.0)
@@ -457,12 +493,16 @@ end
     CR = ComposableRecurrences
     @test_throws "two different pools, got 1 => 1" CR.Flow(1 => 1, 0.1)
     @test_throws "two different pools, got :S => :S" CR.Flow(:S => :S, 0.1)
-    @test_throws "a flow from outside the Depletion is a count" CR.Flow(0 => 1, 0.1)
+    @test_throws "a flow from outside the Depletion is a count" CR.Flow(
+        0 => 1, 0.1
+    )
     @test_throws "got to = -1" CR.Flow(1 => -1, 0.1)
     @test_throws "given as from => to, got (1, 2)" CR.Flow((1, 2), 0.1)
     @test_throws "pool names or positions, got 1.5" CR.Flow(1.5 => 2, 0.1)
     @test_throws ArgumentError CR.Flow(1 => 2, [0.1, 0.2])
-    @test_throws ArgumentError CR.Flow(1 => 2, TimeVarying([0.1, 0.2], CR.Primary()))
+    @test_throws ArgumentError CR.Flow(
+        1 => 2, TimeVarying([0.1, 0.2], CR.Primary())
+    )
     @test_throws ArgumentError CR.Flow(1 => 2, [0.1, 0.2]; form = CR.Share())
     @test_throws "demand is between 0 and 1, got 1.5" CR.Flow(
         1 => 2, 1.5; form = CR.Share()
@@ -476,7 +516,9 @@ end
     )
     moving(names, f::CR.Flow) = moving(names, (f,))
     moving(names, flows::Tuple) = CR.Depletion(flows...; pools = names)
-    @test_throws "0.3 is not a draw or a Flow" moving((:A, :B), (CR.Flow(1 => 2, 0.1), 0.3))
+    @test_throws "0.3 is not a draw or a Flow" moving(
+        (:A, :B), (CR.Flow(1 => 2, 0.1), 0.3)
+    )
     @test_throws "Flow(1 => 2) names pool 2, but the pools are (:A,)" moving(
         (:A,), CR.Flow(1 => 2, 0.1)
     )
@@ -487,7 +529,9 @@ end
     @test_throws "pools is a named tuple of starting values" moving(
         2.5, CR.Flow(1 => 2, 0.1)
     )
-    @test_throws "pools is a named tuple of starting values" moving((:S, :S), ())
+    @test_throws "pools is a named tuple of starting values" moving(
+        (:S, :S), ()
+    )
     @test_throws "the history gives their start" CR.Depletion(
         CR.Flow(:A => :B, 0.1); pools = (A = 1.0, B = nothing)
     )
@@ -501,8 +545,13 @@ end
     CR._stage!(flows, v, zeros(6), 1)
     @test v ≈ [0.5, 0.5, 0.5, 0.5, 7.0, 7.0]
     r = Recurrence([1.0]; modifiers = (moving((:A, :B), CR.Flow(1 => 2, 0.1)),))
-    @test_throws "multiple of 2 strata, got 3" r(; history = zeros(3, 1), stop = 2)
-    flows = moving((:A, :B), CR.Flow(1 => 2, PerStratum([0.1, 0.2, 0.3]); form = CR.Share()))
+    @test_throws "multiple of 2 strata, got 3" r(
+        ; history = zeros(3, 1), stop = 2
+    )
+    flows = moving(
+        (:A, :B),
+        CR.Flow(1 => 2, PerStratum([0.1, 0.2, 0.3]); form = CR.Share())
+    )
     r = Recurrence([1.0]; modifiers = (flows,))
     @test_throws "demand of Flow(1 => 2) has 3 strata, expected 2" r(
         ; history = zeros(4, 1), stop = 2

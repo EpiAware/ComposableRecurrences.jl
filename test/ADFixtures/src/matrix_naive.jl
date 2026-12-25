@@ -223,8 +223,42 @@ BASELINES["delay_fixed"] = [
     "loop" => _delay_baseline(loop_conv),
     "accumulate" => _delay_baseline(accumulate_conv),
 ]
+BASELINES["delay_row"] = ["loop" => _delay_baseline(loop_conv)]
 
-# ---- delay convolutions -------------------------------------------------------
+# ---- growth of each stratum --------------------------------------------------
+
+# Newton on `log(R Σ g_l exp(-ρ l))`, with one step more than the rate needs,
+# which the derivative of the rate takes.
+function loop_growth(g, R)
+    ρ, last = zero(float(promote_type(eltype(g), typeof(R)))), false
+    for _ in 1:50
+        m = d = zero(ρ)
+        for l in eachindex(g)
+            w = g[l] * exp(-ρ * l)
+            m += w
+            d += l * w
+        end
+        Δ = log(R * m) * m / d
+        ρ += Δ
+        last && break
+        last = abs(Δ) < 1.0e-10
+    end
+    return ρ
+end
+
+BASELINES["growth_shared"] = [
+    "loop" => function (z::Size)
+        (; L, S) = z
+        f = function (θ)
+            g, R = _unpack(θ, (L,), (S,))
+            return sum(r -> loop_growth(g, r), R)
+        end
+        return f, last(growth_shared(identity, z))
+    end,
+]
+
+# ---- delay convolutions
+# -------------------------------------------------------
 
 function loop_conv_fixed(pmf, x, start = 1)
     T, L = length(x), length(pmf)
@@ -274,7 +308,9 @@ end
 
 BASELINES["conv_fixed"] = [
     "loop" => _conv_baseline(
-        conv_fixed, (θ, T, L, w) -> θ -> sum(w .* loop_conv_fixed(θ[1:L], θ[(L + 1):end]))
+        conv_fixed, (θ, T, L, w) -> θ -> sum(
+            w .* loop_conv_fixed(θ[1:L], θ[(L + 1):end])
+        )
     ),
 ]
 BASELINES["conv_masked"] = [
@@ -289,7 +325,9 @@ BASELINES["conv_primary"] = [
     "loop" => _conv_baseline(
         conv_primary,
         (θ, T, L, w) -> θ -> sum(
-            w .* loop_conv_primary(reshape(θ[1:(L * T)], L, T), θ[(L * T + 1):end])
+            w .* loop_conv_primary(
+                reshape(θ[1:(L * T)], L, T), θ[(L * T + 1):end]
+            )
         )
     ),
 ]
@@ -322,7 +360,9 @@ function _ragged_baseline(run)
 end
 
 BASELINES["conv_primary_ragged"] = [
-    "loop" => _ragged_baseline((ks, x, L, w) -> sum(w .* loop_conv_primary(ks, x))),
+    "loop" => _ragged_baseline(
+        (ks, x, L, w) -> sum(w .* loop_conv_primary(ks, x))
+    ),
     "padded" => _ragged_baseline(
         (ks, x, L, w) -> sum(
             w .* Convolution(TimeVarying(_pad_columns(ks, L), CR.Primary()))(x)
@@ -333,12 +373,15 @@ BASELINES["conv_secondary"] = [
     "loop" => _conv_baseline(
         conv_secondary,
         (θ, T, L, w) -> θ -> sum(
-            w .* loop_conv_secondary(reshape(θ[1:(L * T)], L, T), θ[(L * T + 1):end])
+            w .* loop_conv_secondary(
+                reshape(θ[1:(L * T)], L, T), θ[(L * T + 1):end]
+            )
         )
     ),
 ]
 
-# ---- unit lag-1 processes ------------------------------------------------------
+# ---- unit lag-1 processes
+# ------------------------------------------------------
 
 # The case's loss with the walk built by `run(z0, ϵ)`.
 function _random_walk_baseline(run)
@@ -392,7 +435,8 @@ BASELINES["ar1"] = [
     ),
 ]
 
-# ---- the tutorials' models -----------------------------------------------------
+# ---- the tutorials' models
+# -----------------------------------------------------
 
 # Hand loops for the tutorials' models, as a user would write each one
 # without the package: one preallocated buffer holding the seed and the
@@ -507,7 +551,9 @@ function loop_imports(g, seed, R, before, after, N)
     y = _seeded(V, reshape(seed, 1, m), T)
     pool = V(N)
     for t in 1:T
-        drawn = -pool * expm1(-(R[t] * _renewal_sum(g, y, 1, m, t) + before[t]) / N)
+        drawn = -pool * expm1(
+            -(R[t] * _renewal_sum(g, y, 1, m, t) + before[t]) / N
+        )
         pool -= drawn
         y[1, m + t] = drawn + after[t]
     end
@@ -523,7 +569,9 @@ BASELINES["renewal_imports"] = [
                 g, logh, logR, before, after = _unpack(
                     θ, (L,), (L,), (T,), (T,), (T,)
                 )
-                y = loop_imports(g, exp.(logh), exp.(logR), before, after, 1.0e5)
+                y = loop_imports(
+                    g, exp.(logh), exp.(logR), before, after, 1.0e5
+                )
                 return sum(W .* log.(y))
             end
         end
@@ -699,7 +747,9 @@ BASELINES["strata_routes"] = [
                     θ, (S, S), (L1,), (n2,), (L,), (S, L), (S, T)
                 )
                 y = loop_routes(
-                    K1, g1, K2.colptr, K2.rowval, v, g2, exp.(logh), exp.(logR), pop
+                    K1, g1, K2.colptr, K2.rowval, v, g2, exp.(
+                        logh
+                    ), exp.(logR), pop
                 )
                 return sum(W .* log.(y))
             end

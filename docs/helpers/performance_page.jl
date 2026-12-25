@@ -5,6 +5,8 @@ module PerformancePage
 
     using CairoMakie: with_theme, Figure, save
     using ComposableRecurrences: ComposableRecurrences
+    using EpiAwarePackageTools.DocsBuild: published_benchmark_results,
+        published_benchmark_revision
     using Markdown: Markdown
 
     export hand_loops, plain_ad, hand_rules, tracked, provenance_note
@@ -67,20 +69,6 @@ module PerformancePage
         return Markdown.parse(provenance(read_csv(DOCS)))
     end
 
-    # The text of `path` on the `benchmarks` branch, or `nothing`.
-    function published(path)
-        git(args...) = pipeline(`git -C $ROOT $args`; stderr = devnull)
-        fetch = "+refs/heads/benchmarks:refs/remotes/origin/benchmarks"
-        success(git("fetch", "--quiet", "origin", fetch))
-        for ref in ("origin/benchmarks", "benchmarks")
-            try
-                return read(git("show", "$ref:$path"), String)
-            catch
-            end
-        end
-        return nothing
-    end
-
     # The range over the cases of each backend's gradient time over the
     # forward run's time, one list item a backend.
     function cost_lines(file)
@@ -105,27 +93,17 @@ module PerformancePage
 
     # The figure of the tracked suite and the sentences that give its
     # revision and the range of each backend.
-    # The history workflow names the revision it ran for in
-    # `history/README.md` and publishes that revision's results as
-    # `history/results/results_<package>@<revision>.json`, which only it
-    # writes. `latest.json` beside it is read only when the revision's own
-    # file is missing.
     function tracked()
-        readme = something(published("history/README.md"), "")
-        m = match(r"Revisions:.*?([0-9a-f]{40})\s*$"m, readme)
-        own = m === nothing ? "latest" : "results_ComposableRecurrences@$(m[1])"
-        text = published("history/results/$own.json")
-        text === nothing && (text = published("history/results/latest.json"))
-        text === nothing && return unavailable(), unavailable()
-        file = joinpath(mktempdir(), "latest.json")
-        write(file, text)
+        file = published_benchmark_results(ROOT)
+        file === nothing && return unavailable(), unavailable()
         times = tracked_times(file)
         primal = Set(r.case for r in times if r.target == "primal")
         any(r -> r.target != "primal" && r.case in primal, times) ||
             return unavailable(), unavailable()
         fig = with_theme(() -> tracked_figure(times), theme())
-        revision = m === nothing ? "the latest commit on `main`" :
-            "revision `$(first(m[1], 8))`"
+        rev = published_benchmark_revision(ROOT)
+        revision = rev === nothing ? "the latest commit on `main`" :
+            "revision `$(first(rev, 8))`"
         note = "Timed at $revision by the benchmark history workflow, on a " *
             "GitHub-hosted `ubuntu-latest` runner."
         return fig, Markdown.parse(join([note; ""; cost_lines(file)], "\n"))

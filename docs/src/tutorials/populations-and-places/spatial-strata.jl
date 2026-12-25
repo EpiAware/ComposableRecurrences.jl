@@ -91,7 +91,8 @@ end
 # \end{aligned}
 # ```
 #
-# where ``I_{t,j}`` is the number of infections in patch ``j`` on day ``t``, ``g_l`` the generation interval's weight on lag ``l`` and ``S_{t,i}`` patch ``i``'s susceptible pool.
+# where ``I_{t,j}`` is the number of infections in patch ``j`` on day ``t``.
+# The generation interval's weight on lag ``l`` is ``g_l`` and ``S_{t,i}`` is patch ``i``'s susceptible pool.
 # Each pool starts at its patch's population ``N_i``.
 # The pairwise kernel ``A_{ij,l}`` is ``K_{ij} g_l`` within a patch and ``K_{ij} g^{\text{between}}_l`` between patches, with ``g^{\text{between}}_l`` a longer interval, `gi_between` below.
 # The coupling ``K_{t,ij}`` is ``K_{ij}`` with its off-diagonal entries cut by 80% from day 30, and the gain is ``\gamma = 1.6``.
@@ -149,7 +150,8 @@ lines_by_patch(reduce(vcat, runs), :model; ylabel = "Infections")
 # \end{aligned}
 # ```
 #
-# where ``v_{t,i}`` is patch ``i``'s value before the move, ``v'_{t,i}`` its value after it and ``M_{t,ij}`` the share of patch ``j``'s infections realised in patch ``i``.
+# where ``v_{t,i}`` is patch ``i``'s value before the move and ``v'_{t,i}`` its value after it.
+# The share of patch ``j``'s infections realised in patch ``i`` is ``M_{t,ij}``.
 # The share patch ``j`` sends to the others, in proportion to ``K``, is ``\varepsilon_{t,j}``.
 # Each column of ``M_t`` sums to one, so no infections are lost.
 # Here ``\varepsilon_{t,j}`` is 0.05 for A, 0.03 for B and 0.02 for C, and halves from day 40.
@@ -211,9 +213,6 @@ lines_by_patch(table, :district; ylabel = "Infections")
 # B1 and B2 have the same reproduction number, and B1 has twice the infections of B2 on every day, as in the seed.
 # A3, with the highest reproduction number of its patch and a sixth of the seed of A1, has more infections than A1 from day 26.
 # The districts of each patch sum to the total of the patch.
-
-patch_sums = [sum(by_district[zs, :]; dims = 1) for zs in districts]
-reduce(vcat, patch_sums) ≈ totals
 
 # ## Community and funeral transmission routes
 #

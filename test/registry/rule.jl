@@ -37,7 +37,9 @@ mirror_vec(x̄, x::SparseMatrixCSC) = Array(x̄.nzval)
 mirror_vec(x̄, x::Diagonal) = mirror_vec(x̄.diag, x.diag)
 mirror_vec(::Nothing, x::Diagonal) = zeros(CR._nparams(x))
 function mirror_vec(x̄, x::Union{Tuple, NamedTuple})
-    return reduce(vcat, map(mirror_vec, values(x̄), values(x)); init = Float64[])
+    return reduce(
+        vcat, map(mirror_vec, values(x̄), values(x)); init = Float64[]
+    )
 end
 function mirror_vec(x̄, x)
     n = fieldnames(typeof(x))
@@ -52,12 +54,18 @@ end
 randlike(rng, y::AbstractArray{<:AbstractFloat}) = randn(rng, size(y))
 randlike(rng, y::Union{Tuple, NamedTuple}) = map(z -> randlike(rng, z), y)
 function randlike(rng, y::CR.State)
-    return (; history = randlike(rng, y.history), states = randlike(rng, y.states))
+    return (
+        ; history = randlike(rng, y.history), states = randlike(rng, y.states),
+    )
 end
 randlike(rng, y) = y
 dotall(a::AbstractArray{<:Real}, b::AbstractArray) = sum(a .* b)
-dotall(a::NamedTuple, b::CR.State) = dotall(a.history, b.history) + dotall(a.states, b.states)
-dotall(a::Union{Tuple, NamedTuple}, b) = sum(map(dotall, values(a), values(b)); init = 0.0)
+dotall(a::NamedTuple, b::CR.State) = dotall(a.history, b.history) + dotall(
+    a.states, b.states
+)
+dotall(a::Union{Tuple, NamedTuple}, b) = sum(
+    map(dotall, values(a), values(b)); init = 0.0
+)
 dotall(a, b) = 0.0
 
 # One tag and a fixed chunk for every reference gradient, so the dual code

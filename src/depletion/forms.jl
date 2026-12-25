@@ -3,6 +3,23 @@
 @doc raw"""
 The supertype of the depletion forms with a heterogeneity exponent ``\alpha``:
 `Hazard` and `Floor`.
+Each form maps the value asked for, ``v``, and the pool, ``s``, to the value
+drawn and the pool left,
+
+```math
+(v, s) \mapsto (v', s').
+```
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+CR.Hazard() isa CR.ExponentForm
+
+# output
+
+true
+```
 """
 abstract type ExponentForm end
 
@@ -68,7 +85,7 @@ struct Hazard{A, W, I, O} <: ExponentForm
 end
 
 @inline function step(::Hazard, θ, v, s)
-    x = _hazard(v, s, θ.N, _alpha_value(θ.α))
+    x = _hazard(v, s, _some_people(θ.N), _alpha_value(θ.α))
     e, em = _exp_neg(x)
     return -s * em, s * e
 end
@@ -77,10 +94,10 @@ end
 # above one a dual pass multiplies the zero pool by the infinite slope of
 # its power, where this product form stays finite.
 @inline function step_pullback(::Hazard, θ, v, s, ȳ, s̄′)
-    α, N = _alpha_value(θ.α), θ.N
+    α, N = _alpha_value(θ.α), _some_people(θ.N)
     r = s / N
-    h = _power_m1(r, α)
-    x = v / N * h
+    h = _share_power(r, α)
+    x = _hazard(v, s, N, α)
     e, em = _exp_neg(x)
     x̄ = s * e * (ȳ - s̄′)
     s̄ = -ȳ * em + s̄′ * e
@@ -110,6 +127,7 @@ where ``v`` is the value asked for, ``s`` the pool before the step, ``N`` the
 population, ``\alpha`` the heterogeneity exponent, ``f`` the scaling, ``v'``
 the value drawn and ``s'`` the pool after the step.
 The pool can go negative, and then the floor applies.
+A population of zero draws nothing.
 
 # Arguments
 - `α`: the heterogeneity exponent, as for
@@ -148,9 +166,10 @@ end
 const _DEPLETION_FLOOR = 1.0e-6
 
 @inline function step(::Floor, θ, v, s)
-    r = s / θ.N
+    r = s / _some_people(θ.N)
     p = _floor_power(max(r, zero(r)), _alpha_value(θ.α))
-    y = max(p, oftype(r, _DEPLETION_FLOOR)) * v
+    f = max(p, oftype(p, _DEPLETION_FLOOR))
+    y = ifelse(_primal_value(θ.N) <= 0, zero(f), f) * v
     return y, s - y
 end
 
@@ -258,7 +277,7 @@ _overflow_value(o) = o
 
 # `true` is the default exponent of one.
 for F in (:Hazard, :Floor)
-    @eval function $F(
+    @eval @inline function $F(
             α = nothing; weights = nothing, into = nothing, overflow = nothing
         )
         return $F(_unit_exponent(α), weights, into, _overflow(overflow))
@@ -284,7 +303,12 @@ end
 _draw_args(form) = (nothing, nothing, _Drop())
 _draw_args(form::ExponentForm) = (form.weights, form.into, form.overflow)
 _bare(form) = form
-_bare(form::ExponentForm) = typeof(form).name.wrapper(form.α)
+_bare(form::ExponentForm) = _with_exponent(form, form.α)
+# The four-argument constructor keeps a `Bool` exponent as it is, where the
+# keyword one picks a type from its value.
+function _with_exponent(form::ExponentForm, α)
+    return typeof(form).name.wrapper(α, nothing, nothing, _Drop())
+end
 
 # Printed as written.
 function Base.show(io::IO, form::ExponentForm)
@@ -307,7 +331,7 @@ function _show_draw_args(io, form)
 end
 
 # The population: any parameter, read at each step's stratum and time.
-_population(N) = _float_param(_check_param(:N, _as_param(N)))
+@inline _population(N) = _float_param(_check_param(:N, _as_param(N)))
 
 # A form is a pure step whose parameters hold the population as `θ.N`
 # beside its own fields.
@@ -334,8 +358,8 @@ _check_constant(name, x::TimeVarying) = _not_constant_error(name, x)
 # Float32 population stays Float32; a dual population gives its primal type,
 # avoiding `log(0) * 0 = NaN`. `nothing` and `false` stay fixed.
 _exponent_form(form, N) = form
-function _exponent_form(form::F, N) where {F <: ExponentForm}
-    return typeof(form).name.wrapper(_exponent(form.α, N))
+function _exponent_form(form::ExponentForm, N)
+    return _with_exponent(form, _exponent(form.α, N))
 end
 _exponent(α::Integer, N) = convert(float(_primal_type(param_eltype(N))), α)
 _exponent(α::Bool, N) = α
@@ -349,17 +373,23 @@ _alpha_value(α) = α
 
 # A `Bool` exponent is fixed, so each power is a branch on it with no log term.
 _share_power(r, α) = _pool_power(r, α - 1)
-_share_power(r, α::Bool) = _power_m1(r, α)
-_power_m1(r, α) = r^(α - 1)
-_power_m1(r, α::Bool) = α ? one(r) : inv(r)
-_floor_power(r, α) = r^α
+_share_power(r, α::Bool) = α ? one(r) : _pool_power(r, -1)
+_floor_power(r, α) = _pool_power(r, α)
 _floor_power(r, α::Bool) = α ? r : one(r)
 _times_log(α, r, c) = c * log(r)
 _times_log(::Bool, r, c) = zero(c)
-# The hazard's rate, `v / N` scaled by the share power. A `Bool` exponent
-# of `true` scales by one, which dual numbers would still multiply out.
-@inline _hazard(v, s, N, α) = v / N * _share_power(s / N, α)
-@inline _hazard(v, s, N, α::Bool) = α ? v / N : v / N * inv(s / N)
+
+# The pool of a population of zero is empty, so any other divisor gives the
+# share left, zero, where `0 / 0` is NaN.
+_some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
+# The hazard's rate, `v / N` scaled by the share power. An exponent of `true`
+# scales by one, which dual numbers would still multiply out. The rate is held
+# where `exp(-x)` is already zero, so a large one has finite derivatives.
+@inline function _hazard(v, s, N, α)
+    α === true && return v / N
+    x = v / N * _share_power(s / N, α)
+    return min(x, oftype(x, -2 * log(floatmin(_primal_float(x)))))
+end
 
 # `expm1` below `1/2` keeps digits `1 - e^{-x}` would lose. A traced number
 # would fix the branch when its trace is recorded, or reject it, so takes both.
@@ -374,10 +404,17 @@ function _exp_neg_branch(x)
     return e, e - 1
 end
 
-# At an empty pool the exponent's tangent is `log(0) * ė`; the pullback zeroes
-# its cotangent there, and so does the power. With `e = 0` an empty share is
-# swapped for one, which leaves the value unchanged; a NaN share is kept.
-_pool_power(r, e) = ifelse(r <= 0, ifelse(iszero(e), one(r), r), r)^e
+# `r^e` for the share `r` of the pool left. An empty pool takes the limit of
+# the power with no derivative, as those of `0^e` are not finite, and an
+# infinite limit is held at the largest float, so a value of zero draws
+# nothing, where `0 * Inf` is NaN.
+@inline function _pool_power(r, e)
+    F, a = _primal_float(r), _primal_value(e)
+    empty = _primal_value(r) < floatmin(F)
+    p = ifelse(empty, one(r), r)^e
+    limit = ifelse(a < 0, floatmax(F), ifelse(a > 0, zero(F), one(F) + a))
+    return ifelse(empty, oftype(p, limit), p)
+end
 
 # == Truncate: the exact and the smooth minimum ==
 
@@ -506,8 +543,8 @@ end
 end
 
 # What the pool holds, `max(s, 0)`, on the arm of the primal value, as in
-# `_removal`.
-_pool_left(s) = ifelse(_primal_value(s) > 0, s, zero(s))
+# `_removal`; a NaN pool stays NaN.
+_pool_left(s) = ifelse(_primal_value(s) <= 0, zero(s), s)
 
 # The cotangents of `v` and `s`; neither form reads `N`, and the softness
 # takes its own.
@@ -565,7 +602,9 @@ function _soft_min_back(κ, a, b, ȳ)
     q = rp / (1 + rp)
     l̄o = ȳ * g * (1 - q)
     h̄i = ȳ * g * q * r
-    κ̄ = ȳ * lo * g * (q * log(r) / κ - log1p(rp))
+    # At `r = 0` the slope's `q log(r)` tends to zero.
+    qlogr = r > 0 ? q * log(r) : zero(r)
+    κ̄ = ȳ * lo * g * (qlogr / κ - log1p(rp))
     return first ? (l̄o, h̄i, κ̄) : (h̄i, l̄o, κ̄)
 end
 

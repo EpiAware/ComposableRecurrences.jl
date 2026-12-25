@@ -34,7 +34,9 @@
         @test x ≈ naive(εv)
         # What moves is conserved; the state is the arrivals in each stratum.
         @test sum(x) ≈ sum(v)
-        @test s ≈ [sum(εv[q] * Ktrue[p, q] * v[q] for q in 1:3 if q != p) for p in 1:3]
+        @test s ≈ [
+            sum(εv[q] * Ktrue[p, q] * v[q] for q in 1:3 if q != p) for p in 1:3
+        ]
     end
     # The step is the product with the matrix.
     M = [0.7 0.2 0.0; 0.2 0.5 0.4; 0.1 0.3 0.6]
@@ -135,8 +137,12 @@ end
     # PerStratum vector and strata × time matrix read as what they hold, and
     # any other parameter at each origin and time.
     entries(X) = [X.x[p, q, t] for p in 1:3, q in 1:3, t in 1:2]
-    @test CR.Redistribute(K, PerStratum(E[:, 1])).M == CR.Redistribute(K, E[:, 1]).M
-    @test entries(CR.Redistribute(K, TimeVarying(PerStratum(E))).M) == entries(M)
+    @test CR.Redistribute(K, PerStratum(E[:, 1])).M == CR.Redistribute(
+        K, E[:, 1]
+    ).M
+    @test entries(CR.Redistribute(K, TimeVarying(PerStratum(E))).M) == entries(
+        M
+    )
     D = CR.Redistribute(K, Derived(exp, TimeVarying(PerStratum(log.(E))))).M
     @test entries(D) ≈ entries(M)
     @test entries(CR.Redistribute(K, TimeVarying([0.1, 0.2])).M) ≈
@@ -170,7 +176,9 @@ end
     @test_throws DimensionMismatch CR.Redistribute(ones(2, 3))
     @test_throws DimensionMismatch CR.Redistribute(TimeVarying(ones(2, 3, 4)))
     @test_throws "M is an S × S matrix" CR.Redistribute([0.5, 0.5])
-    @test_throws "a TimeVarying coupling" CR.Redistribute(TimeVarying(ones(2, 2)))
+    @test_throws "a TimeVarying coupling" CR.Redistribute(
+        TimeVarying(ones(2, 2))
+    )
     @test_throws DimensionMismatch CR.Redistribute(M, ones(2, 2))
     @test_throws "S × S kernel matrix" CR.Redistribute([0.1, 0.2], 0.1)
     @test_throws "leak is true or false" CR.Redistribute{1}(M)
@@ -185,10 +193,14 @@ end
     for ε in (
             0.1, [0.1, 0.2, 0.05], E, PerStratum([0.1, 0.2, 0.05]),
             TimeVarying(PerStratum(E)), TimeVarying([0.1, 0.2]),
-            CR.Derived(exp, TimeVarying(PerStratum(log.(E)))), 0.1 * CR.Recent(3),
+            CR.Derived(exp, TimeVarying(PerStratum(log.(E)))), 0.1 * CR.Recent(
+                3
+            ),
         )
         @test @inferred(CR.Redistribute(K, ε)) isa CR.Redistribute{false}
-        leaky_movement(K, ε) = ComposableRecurrences.Redistribute(K, ε; leak = true)
+        leaky_movement(K, ε) = ComposableRecurrences.Redistribute(
+            K, ε; leak = true
+        )
         @test @inferred(leaky_movement(K, ε)) isa CR.Redistribute{true}
     end
     # A leak flag from a variable goes in as the type parameter.
@@ -202,17 +214,29 @@ end
     # The matrix is checked against the strata and its columns once per
     # call, in Init, and on a resumed state.
     r = Recurrence([0.5, 0.5]; modifiers = (CR.Redistribute(M),))
-    @test_throws "coupling is (3, 3), expected (2, 2)" r(ones(2, 4); history = ones(2, 2))
-    r2 = Recurrence([0.5, 0.5]; modifiers = (CR.Redistribute(M[1:2, 1:2] ./ [1.0 0.9]),))
-    _, state = r2(ones(2, 4); history = ones(2, 2), stop = 2, record = CR.Resume())
+    @test_throws "coupling is (3, 3), expected (2, 2)" r(
+        ones(2, 4); history = ones(2, 2)
+    )
+    r2 = Recurrence(
+        [0.5, 0.5]; modifiers = (CR.Redistribute(M[1:2, 1:2] ./ [1.0 0.9]),)
+    )
+    _, state = r2(
+        ones(2, 4); history = ones(2, 2), stop = 2, record = CR.Resume()
+    )
     @test_throws DimensionMismatch r(ones(2, 4); state)
     # Columns that do not sum to one are an error unless they may leak, and
     # a leaky column may still not sum to more than one.
     lost = [0.8 0.2 0.0; 0.1 0.7 0.3; 0.0 0.1 0.6]
     for (m, msg) in (
             (CR.Redistribute(lost), "must sum to one"),
-            (CR.Redistribute(TimeVarying(cat(M, lost; dims = 3))), "must sum to one"),
-            (CR.Redistribute(lost .+ 0.2; leak = true), "must sum to at most one"),
+            (
+                CR.Redistribute(TimeVarying(cat(M, lost; dims = 3))),
+                "must sum to one",
+            ),
+            (
+                CR.Redistribute(lost .+ 0.2; leak = true),
+                "must sum to at most one",
+            ),
         )
         r = Recurrence([0.5]; modifiers = (m,))
         @test_throws msg r(ones(3, 2); history = ones(3, 1))
@@ -243,10 +267,28 @@ end
         @test all(iszero, c.θ̄[(9 * (2 - t) + 1):(9 * (3 - t))])
     end
     # A kernel's movement, read through its intensity at `t`.
-    KE = [0.0, 0.3, 0.1, 0.2, 0.0, 0.4, 0.1, 0.2, 0.0, 0.3, 0.2, 0.6, 0.5, 0.4, 0.1]
+    KE = [
+        0.0,
+        0.3,
+        0.1,
+        0.2,
+        0.0,
+        0.4,
+        0.1,
+        0.2,
+        0.0,
+        0.3,
+        0.2,
+        0.6,
+        0.5,
+        0.4,
+        0.1,
+    ]
     for t in (1, 2)
         c = ModifierChecks.check_pullback(
-            θ -> CR.Redistribute(reshape(θ[1:9], 3, 3), reshape(θ[10:15], 3, 2)),
+            θ -> CR.Redistribute(
+                reshape(θ[1:9], 3, 3), reshape(θ[10:15], 3, 2)
+            ),
             KE, v, s, t
         )
         @test c.v && c.s && c.θ

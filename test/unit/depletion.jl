@@ -36,7 +36,10 @@
     # The output cotangents the pool steps' pullback checks seed, passed to
     # `ModifierChecks.check_pullback`.
     function seeds(v, s)
-        return (; v̄ = [0.3 + 0.4k for k in eachindex(v)], s̄ = [-0.4 + 0.3k for k in eachindex(s)])
+        return (
+            ; v̄ = [0.3 + 0.4k for k in eachindex(v)],
+            s̄ = [-0.4 + 0.3k for k in eachindex(s)],
+        )
     end
 
     # Whether the step's pullback on the whole vectors matches the
@@ -85,25 +88,33 @@ end
     function run(R, N, σ, r)
         d = CR.Depletion(
             N, CR.Hazard(; weights = (S = 1, V = σ)),
-            CR.Flow(:S => :V, TimeVarying(r); form = CR.Truncate()); pools = (:S, :V)
+            CR.Flow(:S => :V, TimeVarying(r); form = CR.Truncate()); pools = (
+                :S, :V,
+            )
         )
         return Recurrence(g; modifiers = (d,))(R; history = h)
     end
     @test run(R, 100.0, 0.3, r) ≈ DepletionChecks.naive(g, R, h, 100.0, 0.3, r)
     f(θ) = sum(W .* run(θ[1:10], θ[11], θ[12], θ[13:22]))
-    fref(θ) = sum(W .* DepletionChecks.naive(g, θ[1:10], h, θ[11], θ[12], θ[13:22]))
+    fref(θ) = sum(
+        W .* DepletionChecks.naive(g, θ[1:10], h, θ[11], θ[12], θ[13:22])
+    )
     θ = vcat(R, 100.0, 0.3, r)
     @test ReferenceAD.gradient(f, θ) ≈ ReferenceAD.gradient(fref, θ)
     # Removals alone leave the pool: all-or-nothing with no protected pool.
     function only(R, r)
         d = CR.Depletion(
-            100.0, CR.Hazard(), CR.Flow(:S => 0, TimeVarying(r); form = CR.Truncate())
+            100.0, CR.Hazard(), CR.Flow(
+                :S => 0, TimeVarying(r); form = CR.Truncate()
+            )
         )
         return Recurrence(g; modifiers = (d,))(R; history = h)
     end
     @test only(R, r) ≈ DepletionChecks.naive(g, R, h, 100.0, 0.0, r)
     @test ReferenceAD.gradient(r -> sum(W .* only(R, r)), r) ≈
-        ReferenceAD.gradient(r -> sum(W .* DepletionChecks.naive(g, R, h, 100.0, 0.0, r)), r)
+        ReferenceAD.gradient(
+        r -> sum(W .* DepletionChecks.naive(g, R, h, 100.0, 0.0, r)), r
+    )
 end
 
 @testitem "Depletion: full susceptibility undoes the protection" begin
@@ -151,7 +162,9 @@ end
     )
     leaky = CR.Depletion(
         N, CR.Hazard(; weights = (S = 1, V = 1 - e)),
-        CR.Flow(:S => :V, TimeVarying(doses); form = CR.Truncate()); pools = (:S, :V)
+        CR.Flow(:S => :V, TimeVarying(doses); form = CR.Truncate()); pools = (
+            :S, :V,
+        )
     )
     none = CR.Depletion(N)
     size_of(d) = sum(Recurrence(g; modifiers = (d,))(R; history = h))
@@ -164,7 +177,9 @@ end
     v = [2.0, 3.0, 1.5]
     # The draw's form with the exponent `α` and the draw's keywords; the
     # truncated forms read no exponent.
-    drawn(form, α; kw...) = form === CR.Truncate ? form(; kw...) : form(α; kw...)
+    drawn(form, α; kw...) = form === CR.Truncate ? form(; kw...) : form(
+            α; kw...
+        )
     # The mirror's leaves in the order of `θ`, with a zero for the exponent
     # of a form without one.
     flatten(m̄) = ModifierChecks.flat_pool(m̄; pad = true)
@@ -210,7 +225,9 @@ end
     )
     c = ModifierChecks.check_pullback(
         build, [100.0, 1.0, 0.0, 0.4], [2.0], [70.0, 20.0], 1;
-        flatten = ModifierChecks.flat_pool, DepletionChecks.seeds([2.0], [70.0, 20.0])...
+        flatten = ModifierChecks.flat_pool, DepletionChecks.seeds(
+            [2.0], [70.0, 20.0]
+        )...
     )
     @test c.v && c.s && c.θ
 end
@@ -221,7 +238,9 @@ end
     # A dual with value zero and non-zero partials compares above zero, so
     # the step must pick its arm on the value and not divide by zero.
     P = ForwardDiff.Dual(0.0, 1.0, 0.4)
-    m = CR.Depletion(100.0, CR.Hazard(; weights = (S = 1, V = 0.3)); pools = (:S, :V))
+    m = CR.Depletion(
+        100.0, CR.Hazard(; weights = (S = 1, V = 0.3)); pools = (:S, :V)
+    )
     y, (S′, V′) = CR._draw_pools(m.pieces[1], 2.0, (P, zero(P)), 1, 1)
     @test all(isfinite, ForwardDiff.partials(S′))
     @test ForwardDiff.value(S′) == 0
@@ -232,13 +251,17 @@ end
     W = collect(range(0.5, 1.5; length = 6))
     function f(θ)
         d = CR.Depletion(
-            100.0, CR.Hazard(; weights = (S = 1, V = θ[2])); pools = (S = θ[1], V = θ[3])
+            100.0, CR.Hazard(; weights = (S = 1, V = θ[2])); pools = (
+                S = θ[1], V = θ[3],
+            )
         )
         return sum(W .* Recurrence(g; modifiers = (d,))(R; history = h))
     end
     ∇ = ReferenceAD.gradient(f, [0.0, 0.3, 0.0])
     @test all(isfinite, ∇)
-    @test ∇[1] ≈ (f([1.0e-7, 0.3, 0.0]) - f([0.0, 0.3, 0.0])) / 1.0e-7 rtol = 1.0e-5
+    @test ∇[
+        1,
+    ] ≈ (f([1.0e-7, 0.3, 0.0]) - f([0.0, 0.3, 0.0])) / 1.0e-7 rtol = 1.0e-5
     # A seeded pool emptied by removals, with all-or-nothing protection.
     function fr(θ)
         d = CR.Depletion(
@@ -256,7 +279,9 @@ end
     )
     c = ModifierChecks.check_pullback(
         build, [100.0, 1.0, 0.0, 0.4], [2.0], [0.0, 0.0], 1;
-        flatten = ModifierChecks.flat_pool, DepletionChecks.seeds([2.0], [0.0, 0.0])...
+        flatten = ModifierChecks.flat_pool, DepletionChecks.seeds(
+            [2.0], [0.0, 0.0]
+        )...
     )
     @test c.v && c.s && c.θ
 end
@@ -277,9 +302,18 @@ end
         pieces = (
             (;
                 form = nothing, N = (; x = zeros(2)),
-                weights = (S = nothing, V = Ref(0.0)), first = nothing, overflow = nothing,
+                weights = (
+                    S = nothing, V = Ref(0.0),
+                ), first = nothing, overflow = nothing,
             ),
-            ((; from = nothing, to = nothing, demand = Ref(0.0), form = nothing),),
+            (
+                (
+                    ; from = nothing,
+                    to = nothing,
+                    demand = Ref(0.0),
+                    form = nothing,
+                ),
+            ),
         ),
     )
     grads = (; piece = m̄, s = [1.0, 2.0, 3.0, 4.0], history = zeros(2, 2))
@@ -295,7 +329,9 @@ end
         pools = nothing,
         pieces = (
             (;
-                form = nothing, N = (; x = zeros(2)), weights = nothing, first = nothing,
+                form = nothing, N = (
+                    ; x = zeros(2),
+                ), weights = nothing, first = nothing,
                 overflow = nothing,
             ),
         ),
@@ -319,7 +355,9 @@ end
     g, R, h = Float32[0.2, 0.5, 0.3], fill(1.5f0, 1, 20), ones(Float32, 1, 3)
     pool(σ, V0) = CR.Depletion(
         100.0f0, CR.Hazard(; weights = (S = 1, V = σ)),
-        CR.Flow(:S => :V, 1.0f0; form = CR.Truncate()); pools = (S = nothing, V = V0)
+        CR.Flow(:S => :V, 1.0f0; form = CR.Truncate()); pools = (
+            S = nothing, V = V0,
+        )
     )
     run(p) = Recurrence(g; modifiers = (p,))
     # The default starting pool is empty and takes the state's type.
@@ -348,16 +386,22 @@ end
     # stop inferring.
     function pool(::Val{n}) where {n}
         ring = (:A, :B, :C, :D)
-        fs = ntuple(i -> Flow(ring[mod1(i, 4)] => ring[mod1(i + 1, 4)], 0.001i), Val(n))
+        fs = ntuple(
+            i -> Flow(ring[mod1(i, 4)] => ring[mod1(i + 1, 4)], 0.001i), Val(n)
+        )
         return Depletion(
-            1000.0, Hazard(), fs...; pools = NamedTuple{ring}((900.0, 50.0, 30.0, 20.0))
+            1000.0, Hazard(), fs...; pools = NamedTuple{ring}(
+                (900.0, 50.0, 30.0, 20.0)
+            )
         )
     end
     for n in (32, 33, 64)
         p = @inferred pool(Val(n))
         @test length(p.pieces[2]) == n
         r = Recurrence([0.3, 0.2, 0.1]; modifiers = (p,))
-        @test eltype(@inferred r(fill(2.0, 20); history = [1.0, 1.0, 1.0])) == Float64
+        @test eltype(
+            @inferred r(fill(2.0, 20); history = [1.0, 1.0, 1.0])
+        ) == Float64
     end
 end
 
@@ -366,8 +410,12 @@ end
     CR = ComposableRecurrences
     # A count out of the first pool, as removals were spelt.
     removals(r) = CR.Flow(:S => 0, r; form = CR.Truncate())
-    @test_throws ArgumentError CR.Depletion(100.0, CR.Hazard(), removals([1.0, 2.0]))
-    two(w) = CR.Depletion(100.0, CR.Hazard(; weights = (S = 1, V = w)); pools = (:S, :V))
+    @test_throws ArgumentError CR.Depletion(
+        100.0, CR.Hazard(), removals([1.0, 2.0])
+    )
+    two(w) = CR.Depletion(
+        100.0, CR.Hazard(; weights = (S = 1, V = w)); pools = (:S, :V)
+    )
     @test_throws "it does not vary over time" two(TimeVarying([0.1, 0.2]))
     @test_throws ArgumentError two([0.1, 0.2])
     d = CR.Depletion(100.0, CR.Hazard(), removals(TimeVarying([1.0, 2.0])))
@@ -379,10 +427,14 @@ end
         fill(1.1, 2, 3); history = ones(2, 1)
     )
     for dp in (
-            CR.Depletion(100.0, CR.Hazard(), removals(PerStratum([1.0, 2.0, 3.0]))),
+            CR.Depletion(
+                100.0, CR.Hazard(), removals(PerStratum([1.0, 2.0, 3.0]))
+            ),
             CR.Depletion(
                 100.0, CR.Hazard(; weights = (S = 1, V = 0.5)),
-                CR.Flow(:S => :V, PerStratum([1.0, 2.0, 3.0]); form = CR.Truncate());
+                CR.Flow(
+                    :S => :V, PerStratum([1.0, 2.0, 3.0]); form = CR.Truncate()
+                );
                 pools = (:S, :V)
             ),
         )
@@ -403,10 +455,14 @@ end
     @test_throws "pools is a named tuple of starting values" CR.Depletion(
         100.0; pools = (;)
     )
-    @test_throws "weights is a named tuple of weights of the pools (:S,)" CR.Depletion(
+    @test_throws (
+        "weights is a named tuple of weights of the pools (:S,)"
+    ) CR.Depletion(
         100.0, CR.Hazard(; weights = (X = 1,))
     )
-    @test_throws "weights is a named tuple of weights of the pools (:S, :V)" CR.Depletion(
+    @test_throws (
+        "weights is a named tuple of weights of the pools (:S, :V)"
+    ) CR.Depletion(
         100.0, CR.Hazard(; weights = (X = 1,)); pools = (:S, :V)
     )
     @test_throws "weights is a named tuple" CR.Depletion(
@@ -418,7 +474,9 @@ end
     @test_throws "the draw names pool :X, but the pools are (:O,)" CR.Depletion(
         10.0, CR.Truncate(; into = :X); pools = (:O,)
     )
-    @test_throws "the draw names pool \"O\", but the pools are (:O,)" CR.Depletion(
+    @test_throws (
+        "the draw names pool \"O\", but the pools are (:O,)"
+    ) CR.Depletion(
         10.0, CR.Truncate(; into = "O"); pools = (:O,)
     )
     @test_throws "the draw names pool 2, but the pools are (:O,)" CR.Depletion(
@@ -432,16 +490,26 @@ end
     )
     # A draw fills a pool or takes from weighted ones, and the weights name
     # only pools there are.
-    @test_throws "a draw fills a pool or takes from weighted pools, not both" CR.Depletion(
+    @test_throws (
+        "a draw fills a pool or takes from weighted pools, not both"
+    ) CR.Depletion(
         10.0, CR.Truncate(; into = :O, weights = (O = 1,)); pools = (:O, :P)
     )
-    @test_throws "a draw fills a pool or takes from weighted pools, not both" CR.Depletion(
-        10.0, CR.Truncate(; into = :S, weights = (S = 1, V = 0.3)); pools = (:S, :V)
+    @test_throws (
+        "a draw fills a pool or takes from weighted pools, not both"
+    ) CR.Depletion(
+        10.0, CR.Truncate(; into = :S, weights = (S = 1, V = 0.3)); pools = (
+            :S, :V,
+        )
     )
     @test_throws "one draw at most has overflow = ToQueue()" CR.Depletion(
-        100.0, CR.Hazard(; overflow = CR.ToQueue()), CR.Truncate(; overflow = CR.ToQueue())
+        100.0, CR.Hazard(; overflow = CR.ToQueue()), CR.Truncate(
+            ; overflow = CR.ToQueue()
+        )
     )
-    @test_throws "weights is a named tuple of weights of the pools (:S,)" CR.Depletion(
+    @test_throws (
+        "weights is a named tuple of weights of the pools (:S,)"
+    ) CR.Depletion(
         100.0, CR.Hazard(; weights = (S = 1, V = 0.3)); pools = (S = 90.0,)
     )
     # A piece is a draw or a flow, and without a draw the history starts the
@@ -454,7 +522,9 @@ end
     @test_throws "the history gives their start, not pools" CR.Depletion(
         CR.Flow(:S => 0, 0.1); pools = (S = 1.0,)
     )
-    @test_throws "overflow is nothing, ToStratum() or ToQueue(), got :x" CR.Depletion(
+    @test_throws (
+        "overflow is nothing, ToStratum() or ToQueue(), got :x"
+    ) CR.Depletion(
         100.0, CR.Hazard(; overflow = :x)
     )
     @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Depletion(
@@ -464,7 +534,9 @@ end
     @test_throws "pools is non-negative, got -1.0" CR.Depletion(
         100.0; pools = (S = -1.0,)
     )
-    @test_throws "a Hazard() draw reads the population, so give N" CR.Depletion()
+    @test_throws (
+        "a Hazard() draw reads the population, so give N"
+    ) CR.Depletion()
     @test_throws "a draw into a pool fills it up to N, so give N" CR.Depletion(
         CR.Truncate(; into = :S)
     )
@@ -486,7 +558,9 @@ end
         )
     )
     @test_throws "the draw names pool 2 of 1" CR._Depletion(
-        (S = nothing,), (CR._DrawFrom(CR.Hazard(), 100.0, (S = 1,), 2, CR._Drop()),)
+        (S = nothing,), (
+            CR._DrawFrom(CR.Hazard(), 100.0, (S = 1,), 2, CR._Drop()),
+        )
     )
     @test_throws "the draw names pool 0 of 1" CR._Depletion(
         (S = nothing,), (CR._DrawInto(CR.Truncate(), 100.0, 0, CR._Drop()),)
@@ -509,7 +583,9 @@ end
     @test CR.ispointwise(d)
     # The weights cover every pool, zero where unnamed, and the draw takes
     # first from the first pool they name.
-    d = CR.Depletion(100.0, CR.Hazard(; weights = (V = 0.5, S = 1)); pools = (:S, :V, :R))
+    d = CR.Depletion(
+        100.0, CR.Hazard(; weights = (V = 0.5, S = 1)); pools = (:S, :V, :R)
+    )
     @test d.pieces[1].weights === (S = 1, V = 0.5, R = 0)
     @test d.pieces[1].first == 2
     @test CR.blocks(d) === (1, 3)
@@ -530,12 +606,18 @@ end
     @test d.pieces[1] isa Tuple
     @test d.pieces[2].overflow === CR.ToStratum()
     @test CR.blocks(d) === (2, 1)
-    @test CR.blocks(CR.Depletion(10.0, CR.Hazard(; overflow = CR.ToQueue()))) === (1, 2)
-    @test CR.Depletion(10.0, CR.Hazard(; overflow = CR.ToQueue())).pieces[1].overflow ===
+    @test CR.blocks(
+        CR.Depletion(10.0, CR.Hazard(; overflow = CR.ToQueue()))
+    ) === (1, 2)
+    @test CR.Depletion(
+        10.0, CR.Hazard(; overflow = CR.ToQueue())
+    ).pieces[1].overflow ===
         CR.ToQueue()
     # Without a draw.
     d = CR.Depletion(CR.Flow(:A => :B, 0.3); pools = (:A, :B))
-    @test !CR._draws(d) && d.pieces isa Tuple{Tuple} && CR._forms(d.pieces) === ()
+    @test !CR._draws(
+        d
+    ) && d.pieces isa Tuple{Tuple} && CR._forms(d.pieces) === ()
     @test CR.blocks(d) === (2, 2)
 end
 
@@ -545,24 +627,32 @@ end
     using ComposableRecurrences: Depletion, Flow, Hazard, Truncate, ToStratum,
         blocks, _DrawInto
     function leaky(N, σ)
-        return Depletion(N, Hazard(; weights = (S = 1, V = σ)); pools = (S = N, V = 0.0))
+        return Depletion(
+            N, Hazard(; weights = (S = 1, V = σ)); pools = (S = N, V = 0.0)
+        )
     end
     d = @inferred leaky(1000.0, 0.3)
     @test d.pools === (S = 1000.0, V = 0.0)
     @test d.pieces[1].weights === (S = 1, V = 0.3)
     function protected(N, σ, r...)
         doses = map(x -> Flow(:S => :V, x; form = Truncate()), r)
-        return Depletion(N, Hazard(; weights = (S = 1, V = σ)), doses...; pools = (:S, :V))
+        return Depletion(
+            N, Hazard(; weights = (S = 1, V = σ)), doses...; pools = (:S, :V)
+        )
     end
     d = @inferred protected(1000.0, 0.3, 5.0)
     @test d.pieces[1].weights === (S = 1, V = 0.3)
     @test @inferred(blocks(d)) === (1, 2)
-    beds(C) = Depletion(C, Truncate(; into = :O, overflow = ToStratum()); pools = (:O,))
+    beds(C) = Depletion(
+        C, Truncate(; into = :O, overflow = ToStratum()); pools = (:O,)
+    )
     @test (@inferred beds(10.0)).pieces[1] isa _DrawInto
     ward() = Depletion(Flow(:U => :C, 0.3); pools = (:U, :C))
     @test (@inferred ward()).pieces[1][1].to == 2
     # The two-pool form gives the same values as the protected one.
-    r(d) = Recurrence([0.3, 0.5, 0.2]; modifiers = (d,))(fill(2.0, 8); history = [5.0])
+    r(d) = Recurrence([0.3, 0.5, 0.2]; modifiers = (d,))(
+        fill(2.0, 8); history = [5.0]
+    )
     @test r(leaky(1000.0, 0.3)) == r(protected(1000.0, 0.3))
 end
 
@@ -571,15 +661,23 @@ end
     CR = ComposableRecurrences
     doses = TimeVarying([1.0, 2.0])
     for d in (
-            CR.Depletion(100.0, CR.Hazard(), CR.Flow(:S => 0, doses; form = CR.Truncate())),
-            CR.Depletion(100.0, CR.Floor(; weights = (S = 1, V = 0.3)); pools = (:S, :V)),
+            CR.Depletion(
+                100.0,
+                CR.Hazard(),
+                CR.Flow(:S => 0, doses; form = CR.Truncate())
+            ),
+            CR.Depletion(
+                100.0, CR.Floor(; weights = (S = 1, V = 0.3)); pools = (:S, :V)
+            ),
             CR.Depletion(
                 100.0, CR.Hazard(; weights = (S = 1, V = 0.3)),
                 CR.Flow(:S => :V, doses; form = CR.Truncate()); pools = (:S, :V)
             ),
         )
         @test CR.uses_adjoint(d, CR.Step())
-        @test CR.uses_adjoint(Recurrence([0.5, 0.5]; modifiers = (d,)), CR.Run())
+        @test CR.uses_adjoint(
+            Recurrence([0.5, 0.5]; modifiers = (d,)), CR.Run()
+        )
     end
     # Without a draw there is no form.
     ward = CR.Depletion(CR.Flow(1 => 2, 0.3); pools = (:A, :B))
@@ -592,7 +690,9 @@ end
         # One pool: a draw, then a count out.
         (
             CR.Depletion(
-                100.0, CR.Hazard(1.3), CR.Flow(:S => 0, 2.0; form = CR.Truncate())
+                100.0, CR.Hazard(1.3), CR.Flow(
+                    :S => 0, 2.0; form = CR.Truncate()
+                )
             ),
             [3.0], [80.0],
         ),
@@ -600,7 +700,9 @@ end
         (
             CR.Depletion(
                 100.0, CR.Floor(; weights = (S = 1, V = 0.3)),
-                CR.Flow(:S => :V, 4.0; form = CR.Truncate()), CR.Flow(:V => :S, 0.1);
+                CR.Flow(:S => :V, 4.0; form = CR.Truncate()), CR.Flow(
+                    :V => :S, 0.1
+                );
                 pools = (:S, :V)
             ),
             [3.0], [60.0, 20.0],
@@ -610,7 +712,9 @@ end
         (
             CR.Depletion(
                 10.0, CR.Flow(:O => 0, 0.1; form = CR.Share()),
-                CR.Truncate(0.1; into = :O, overflow = CR.ToStratum()); pools = (:O,)
+                CR.Truncate(
+                    0.1; into = :O, overflow = CR.ToStratum()
+                ); pools = (:O,)
             ),
             [4.0, 1.0], [7.0],
         ),
@@ -635,8 +739,12 @@ end
         # A flow between two draws, the second from the second pool.
         (
             CR.Depletion(
-                100.0, CR.Hazard(; weights = (S = 1, V = 0.5)), CR.Flow(:S => :V, 0.2),
-                CR.Truncate(; weights = (V = 1,), overflow = CR.ToStratum()); pools = (:S, :V)
+                100.0, CR.Hazard(; weights = (S = 1, V = 0.5)), CR.Flow(
+                    :S => :V, 0.2
+                ),
+                CR.Truncate(
+                    ; weights = (V = 1,), overflow = CR.ToStratum()
+                ); pools = (:S, :V)
             ),
             [4.0, 0.5], [60.0, 10.0],
         ),
@@ -688,7 +796,9 @@ end
         CR.Depletion(
             PerStratum([60.0, 80.0]),
             CR.Hazard(; weights = (S = 1, V = PerStratum([0.3, 0.5]))),
-            CR.Flow(:S => :V, doses; form = CR.Truncate()); pools = (S = nothing, V = 2.0)
+            CR.Flow(:S => :V, doses; form = CR.Truncate()); pools = (
+                S = nothing, V = 2.0,
+            )
         ),
         CR.Depletion(
             70.0, CR.Floor(1.3; weights = (S = 1, V = 0.2)),
@@ -696,11 +806,15 @@ end
             pools = (S = 65.0, V = nothing)
         ),
         CR.Depletion(
-            70.0, CR.Hazard(; weights = (S = 1, V = 0.4)); pools = (S = nothing, V = 10.0)
+            70.0, CR.Hazard(; weights = (S = 1, V = 0.4)); pools = (
+                S = nothing, V = 10.0,
+            )
         ),
         # Both pools start empty.
         CR.Depletion(
-            70.0, CR.Floor(; weights = (S = 1, V = 0.4)); pools = (S = 0.0, V = nothing)
+            70.0, CR.Floor(; weights = (S = 1, V = 0.4)); pools = (
+                S = 0.0, V = nothing,
+            )
         ),
         # Without a population: a truncated draw reads none.
         CR.Depletion(CR.Truncate(0.5); pools = (S = PerStratum([30.0, 40.0]),)),
@@ -740,7 +854,9 @@ end
         CR.Flow(:S => 0, TimeVarying(fill(NaN, 6)); form = CR.Truncate());
         pools = (S = 3.0,)
     )
-    y = Recurrence([0.3, 0.5, 0.2]; modifiers = (d,))(fill(2.0, 6); history = [5.0])
+    y = Recurrence([0.3, 0.5, 0.2]; modifiers = (d,))(
+        fill(2.0, 6); history = [5.0]
+    )
     @test any(isnan, y)
 end
 
@@ -752,7 +868,9 @@ end
     doses = TimeVarying(fill(4.0, 6))
     for d in (
             CR.Depletion(
-                100.0, CR.Hazard(), CR.Flow(:S => 0, doses; form = CR.Truncate());
+                100.0, CR.Hazard(), CR.Flow(
+                    :S => 0, doses; form = CR.Truncate()
+                );
                 pools = (S = 3.0,)
             ),
             CR.Depletion(
@@ -774,7 +892,9 @@ end
     # A Depletion's step on one value and one pool per stratum is its group
     # step on each stratum, and its pullback matches forward mode, for each
     # kind of part after a draw.
-    d = CR.Depletion(100.0, CR.Hazard(1.2), CR.Floor(), CR.Truncate(; into = :S))
+    d = CR.Depletion(
+        100.0, CR.Hazard(1.2), CR.Floor(), CR.Truncate(; into = :S)
+    )
     models = (
         CR.Depletion(100.0, CR.Hazard(1.2), CR.Flow(1 => 0, 0.2)),
         CR.Depletion(
@@ -817,12 +937,20 @@ end
     @test_throws "pools is a named tuple" CR.Depletion(100.0; pools = (:S, :S))
     @test_throws "pools is a named tuple" CR.Depletion(100.0; pools = [:S])
     @test_throws "the heterogeneity exponent is a number" CR.Hazard("2")
-    @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(; overflow = :spill)
-    @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(; overflow = 1)
-    @test_throws "a draw fills a pool or takes from weighted pools" CR.Depletion(
+    @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(
+        ; overflow = :spill
+    )
+    @test_throws "overflow is nothing, ToStratum() or ToQueue()" CR.Truncate(
+        ; overflow = 1
+    )
+    @test_throws (
+        "a draw fills a pool or takes from weighted pools"
+    ) CR.Depletion(
         10.0, CR.Truncate(; into = :S, weights = (S = 1,))
     )
-    @test_throws "the draw names pool :X" CR.Depletion(10.0, CR.Truncate(; into = :X))
+    @test_throws "the draw names pool :X" CR.Depletion(
+        10.0, CR.Truncate(; into = :X)
+    )
     @test_throws "splat a collection" CR.Depletion(10.0, (f1, f2))
     @test_throws "splat a collection" CR.Depletion(10.0, [f1, f2])
     # `pools` is its one keyword, with a population or without.
@@ -840,9 +968,11 @@ end
     @test repr(CR.Truncate()) == "ComposableRecurrences.Truncate()"
     @test repr(CR.Truncate(0.1)) == "ComposableRecurrences.Truncate(0.1)"
     @test repr(CR.Truncate(; into = :B, overflow = CR.ToQueue())) ==
-        "ComposableRecurrences.Truncate(; into = :B, overflow = ComposableRecurrences.ToQueue())"
+        "ComposableRecurrences.Truncate(; into = :B, overflow = " *
+        "ComposableRecurrences.ToQueue())"
     @test repr(CR.Hazard(2.0; weights = (S = 1, V = 0.3))) ==
         "ComposableRecurrences.Hazard(2.0; weights = (S = 1, V = 0.3))"
     @test repr(CR.Truncate(0.1; overflow = CR.ToStratum())) ==
-        "ComposableRecurrences.Truncate(0.1; overflow = ComposableRecurrences.ToStratum())"
+        "ComposableRecurrences.Truncate(0.1; overflow = " *
+        "ComposableRecurrences.ToStratum())"
 end

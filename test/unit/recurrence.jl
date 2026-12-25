@@ -12,7 +12,9 @@
     y = Recurrence(g)(R; history = h)
     @test y isa Vector{Float64}
     @test length(y) == T
-    @test y ≈ vec(naive_recurrence(w, reshape(h, 1, L), T; gain = (a, t) -> R[t]))
+    @test y ≈ vec(
+        naive_recurrence(w, reshape(h, 1, L), T; gain = (a, t) -> R[t])
+    )
 
     ϵ = randn(rng, T)
     y = Recurrence(g)(0.7; history = h, add = ϵ)
@@ -66,16 +68,26 @@ end
         TimeVarying([1 => rand(rng, 3) ./ 2, 5 => rand(rng, 2) ./ 2]),
     )
     modifiers = (
-        (one = (CR.Transform(clamp, 0.0, 2.0),), two = (CR.Transform(clamp, 0.0, 2.0),)),
-        (one = (CR.Depletion(50.0),), two = (CR.Depletion(PerStratum(fill(50.0, 2))),)),
+        (
+            one = (CR.Transform(clamp, 0.0, 2.0),),
+            two = (CR.Transform(clamp, 0.0, 2.0),),
+        ),
+        (
+            one = (CR.Depletion(50.0),),
+            two = (CR.Depletion(PerStratum(fill(50.0, 2))),),
+        ),
     )
-    for g in kernels, ms in modifiers, start in (1, 6), with_add in (false, true)
+    for g in kernels, ms in modifiers, start in (1, 6), with_add in (
+                false, true,
+            )
         h = 1 .+ rand(rng, 3)
         R = 0.8 .+ rand(rng, T)
         ϵ = rand(rng, T)
         add, add2 = with_add ? (ϵ, vcat(ϵ', ϵ')) : (nothing, nothing)
         y = Recurrence(g; modifiers = ms.one)(R; history = h, add, start)
-        Y = Recurrence(g; modifiers = ms.two)(R; history = vcat(h', h'), add = add2, start)
+        Y = Recurrence(g; modifiers = ms.two)(
+            R; history = vcat(h', h'), add = add2, start
+        )
         @test y ≈ Y[1, :]
         @test signbit.(y) == signbit.(Y[1, :])
     end
@@ -124,7 +136,9 @@ end
     # `I` is stored with an integer scale, on a rebuild too.
     @test Recurrence(g).coupling === UniformScaling(1)
     @test Recurrence(g; coupling = I).coupling === UniformScaling(1)
-    r = ConstructionBase.setproperties(Recurrence(g; coupling = 0.5I); coupling = I)
+    r = ConstructionBase.setproperties(
+        Recurrence(g; coupling = 0.5I); coupling = I
+    )
     @test r.coupling === UniformScaling(1)
     @test Recurrence(g; coupling = 2I).coupling === 2I
 end
@@ -177,7 +191,9 @@ end
         (t, a, b, i) -> G[i, t], h[1:1, :], T
     )
     @test y ≈ vec(ref)
-    @test_throws ArgumentError Recurrence(TimeVarying(G))(1.0; history = h[1, :])
+    @test_throws ArgumentError Recurrence(TimeVarying(G))(
+        1.0; history = h[1, :]
+    )
 end
 
 @testitem "Recurrence: sparse coupling" setup = [Reference] begin
@@ -232,7 +248,9 @@ end
     @test Recurrence(TimeVarying(Pairwise(P4)))(R; history = h) ≈ ref
     @test Recurrence(Pairwise(TimeVarying(P4)))(R; history = h) ≈ ref
     # With a modifier, as any kernel.
-    y = Recurrence(Pairwise(P); modifiers = (ComposableRecurrences.Transform(+, 0.5),))(
+    y = Recurrence(
+        Pairwise(P); modifiers = (ComposableRecurrences.Transform(+, 0.5),)
+    )(
         R; history = h
     )
     @test y ≈ naive_recurrence(
@@ -254,7 +272,9 @@ end
     scale_then_shift = Recurrence(g; modifiers = (Scale(2.0), shift))
     shift_then_scale = Recurrence(g; modifiers = (shift, Scale(2.0)))
     ref1 = naive_recurrence(
-        w, h, T; gain = (a, t) -> R[a, t], post! = (v, t) -> (v .= 2 .* v .+ b[t])
+        w, h, T; gain = (a, t) -> R[a, t], post! = (v, t) -> (
+            v .= 2 .* v .+ b[t]
+        )
     )
     ref2 = naive_recurrence(
         w, h, T; gain = (a, t) -> R[a, t],
@@ -307,11 +327,17 @@ end
     g = [0.2, 0.3, 0.5]
     # Pairwise is a kernel, and it already mixes strata.
     @test_throws ArgumentError Recurrence(g; coupling = Pairwise(ones(2, 2, 3)))
-    @test_throws ArgumentError Recurrence(Pairwise(ones(2, 2, 3)); coupling = ones(2, 2))
-    @test_throws ArgumentError Recurrence(Pairwise(ones(2, 2, 3)); coupling = 0.5I)
+    @test_throws ArgumentError Recurrence(
+        Pairwise(ones(2, 2, 3)); coupling = ones(2, 2)
+    )
+    @test_throws ArgumentError Recurrence(
+        Pairwise(ones(2, 2, 3)); coupling = 0.5I
+    )
     @test_throws ArgumentError Recurrence(nothing)
     @test_throws "got nothing" Recurrence(nothing)
-    @test_throws ["coupling must be I, got", "UniformScaling{Float64}(0.5)"] Recurrence(
+    @test_throws [
+        "coupling must be I, got", "UniformScaling{Float64}(0.5)",
+    ] Recurrence(
         Pairwise(ones(2, 2, 3)); coupling = 0.5I
     )
     @test_throws "not coupling = Pairwise(2×2×3 Array{Float64, 3})" Recurrence(
@@ -320,10 +346,14 @@ end
     # No time-indexed input: stop is required.
     @test_throws ArgumentError Recurrence(g)(1.0; history = ones(3))
     # Inputs of different lengths need stop, and must cover it.
-    @test_throws DimensionMismatch Recurrence(g)(ones(5); history = ones(3), add = ones(4))
+    @test_throws DimensionMismatch Recurrence(g)(
+        ones(5); history = ones(3), add = ones(4)
+    )
     @test Recurrence(g)(ones(5); history = ones(3), add = ones(4), stop = 4) ≈
         Recurrence(g)(ones(4); history = ones(3), add = ones(4))
-    @test_throws DimensionMismatch Recurrence(g)(ones(5); history = ones(3), stop = 6)
+    @test_throws DimensionMismatch Recurrence(g)(
+        ones(5); history = ones(3), stop = 6
+    )
     @test_throws DimensionMismatch Recurrence(TimeVarying(ones(3, 4)))(
         ones(5); history = ones(3)
     )
@@ -341,7 +371,9 @@ end
         TimeVarying(ones(3, 4), ComposableRecurrences.Primary())
     )(ones(4); history = ones(3))
     @test_throws ArgumentError Recurrence(
-        g; coupling = TimeVarying(ones(2, 2, 4), ComposableRecurrences.Primary())
+        g; coupling = TimeVarying(
+            ones(2, 2, 4), ComposableRecurrences.Primary()
+        )
     )
     @test_throws ArgumentError Recurrence(g; coupling = TimeVarying(ones(2, 4)))
     @test_throws "got TimeVarying(2×4 Matrix{Float64}, Secondary())" Recurrence(
@@ -352,10 +384,14 @@ end
         b::B
     end
     primary = TimeVarying(ones(4), ComposableRecurrences.Primary())
-    @test_throws "modifiers: Primary() indexing is only meaningful for a kernel" Recurrence(
+    @test_throws (
+        "modifiers: Primary() indexing is only meaningful for a kernel"
+    ) Recurrence(
         g; modifiers = (Shifted((; b = primary)),)
     )
-    @test Recurrence(g; modifiers = (Shifted(TimeVarying(ones(4))),)) isa Recurrence
+    @test Recurrence(
+        g; modifiers = (Shifted(TimeVarying(ones(4))),)
+    ) isa Recurrence
     # A call input is data or a parameter; a wrapper that is neither, such
     # as a kernel's matrix over time, is rejected.
     @test Recurrence(g)(TimeVarying(ones(5)); history = ones(3), stop = 5) ≈
@@ -365,21 +401,33 @@ end
     )
     # A seed or a state, and a resumed call starts where it left off.
     y, state = Recurrence(g)(
-        ones(5); history = ones(3), stop = 2, record = ComposableRecurrences.Resume()
+        ones(
+            5
+        ); history = ones(3), stop = 2, record = ComposableRecurrences.Resume()
     )
     @test_throws ArgumentError Recurrence(g)(ones(5); history = ones(3), state)
     @test_throws "not both; got history = 3-element" Recurrence(g)(
         ones(5); history = ones(3), state
     )
-    @test_throws "state.t = 3, not start = 4" Recurrence(g)(ones(5); state, start = 4)
-    @test Recurrence(g)(ones(5); state, start = 3) == Recurrence(g)(ones(5); state)
-    @test_throws ArgumentError Recurrence(g)(ones(5); history = ones(3), start = 0)
+    @test_throws "state.t = 3, not start = 4" Recurrence(g)(
+        ones(5); state, start = 4
+    )
+    @test Recurrence(g)(ones(5); state, start = 3) == Recurrence(g)(
+        ones(5); state
+    )
+    @test_throws ArgumentError Recurrence(g)(
+        ones(5); history = ones(3), start = 0
+    )
     @test_throws DimensionMismatch Recurrence(g; coupling = ones(3, 3))(
         ones(2, 5); history = ones(2, 3)
     )
-    @test_throws DimensionMismatch Recurrence(g)(ones(3, 5); history = ones(2, 3))
+    @test_throws DimensionMismatch Recurrence(g)(
+        ones(3, 5); history = ones(2, 3)
+    )
     # A 2-D time-varying coupling is refused even when T equals S.
-    @test_throws ArgumentError Recurrence(g; coupling = TimeVarying(ones(2, 2)))(
+    @test_throws ArgumentError Recurrence(
+        g; coupling = TimeVarying(ones(2, 2))
+    )(
         ones(2, 2); history = ones(2, 3)
     )
 end
@@ -506,7 +554,9 @@ end
         # Each parameter is read at the stratum and absolute time.
         add = Derived(times, D, TimeVarying(PerStratum(f)))
         @test r(Derived(exp, D); history = h, add, stop = T) ≈ y
-        @test r(TimeVarying(PerStratum(exp.(δ))); history = h, add = exp.(δ) .* f) ≈ y
+        @test r(
+            TimeVarying(PerStratum(exp.(δ))); history = h, add = exp.(δ) .* f
+        ) ≈ y
         # An array add sets the length.
         @test r(Derived(exp, D); history = h, add = exp.(δ) .* f) ≈ y
         @test r(PerStratum([1.1, 0.9, 1.0]); history = h, stop = T) ≈
@@ -518,7 +568,9 @@ end
     r = Recurrence([0.5, 0.3])
     # A parameter has no length, so a call without an array needs stop.
     @test_throws "stop is required" r(Derived(exp, D); history = h)
-    @test_throws DimensionMismatch r(PerStratum([1.0, 2.0]); history = h, stop = T)
+    @test_throws DimensionMismatch r(
+        PerStratum([1.0, 2.0]); history = h, stop = T
+    )
     @test_throws DimensionMismatch r(
         TimeVarying(PerStratum(δ)); history = h, stop = T + 1
     )
@@ -542,7 +594,9 @@ end
     @test full ≈ vec(ref)
 
     # A resumed call continues at the state's next time.
-    y1, state = r(R; history = h, stop = 5, record = ComposableRecurrences.Resume())
+    y1, state = r(
+        R; history = h, stop = 5, record = ComposableRecurrences.Resume()
+    )
     @test state.t == 6
     @test r(R; state) ≈ full[6:end]
 
@@ -554,7 +608,9 @@ end
     # The output covers start:stop.
     y = Recurrence(TimeVarying(G))(; history = h, start = 9, stop = T)
     @test length(y) == T - 8
-    @test isempty(Recurrence(TimeVarying(G))(; history = h, start = 9, stop = 8))
+    @test isempty(
+        Recurrence(TimeVarying(G))(; history = h, start = 9, stop = 8)
+    )
 
     # Without a history the run starts from zeros, with the strata of the
     # input.
@@ -593,6 +649,28 @@ end
         Recurrence(g)(1.0; history = h, add = ϵ)
 end
 
+@testitem "Recurrence: a start from nothing is an error" begin
+    using ComposableRecurrences
+    using LinearAlgebra: Diagonal
+    using ComposableRecurrences: NoAdjoint, Resume, Transform
+    g, R = [0.6, 0.4], fill(1.2, 4)
+    r = Recurrence(g)
+    @test_throws "without history or add" r(R)
+    @test_throws "without history or add" r(1.2; stop = 4)
+    @test_throws "without history or add" NoAdjoint(r)(R)
+    @test_throws "without history or add" Recurrence([0.9])(R)
+    for coupling in ([0.9 0.1; 0.2 0.8], Diagonal([0.5, 0.6]))
+        @test_throws ArgumentError Recurrence(g; coupling)(ones(2, 4))
+    end
+    # A history of zeros, an add input, a state and a modifier are each a
+    # start.
+    @test iszero(r(R; history = zeros(2)))
+    @test r(R; add = ones(4))[1] == 1
+    @test Recurrence(g; modifiers = Transform(+, 1.0))(R)[1] == 1
+    (; state) = r(R; history = ones(2), stop = 2, record = Resume())
+    @test r(R; state) ≈ r(R; history = ones(2))[3:4]
+end
+
 @testitem "Recurrence: history shorter than the kernel is zero-padded" setup = [Reference] begin
     using ComposableRecurrences, Random
     rng = Xoshiro(15)
@@ -617,13 +695,15 @@ end
         )
         H = reshape(collect(1.0:((D + T) * S)), D + T, S)
         want = permutedims(H[(D + 1):end, :])
-        # Plain floats and narrow duals are copied out; the buffer is kept.
+        # Plain floats and narrow duals are copied out and the buffer is
+        # kept, except for one series, whose buffer is already the output's
+        # layout, so the output takes it over.
         for Hn in (copy(H), ForwardDiff.Dual.(H, 2 .* H))
             Hc = copy(Hn)
             y = CR._output(Hn, D, T, zeros(S, 1))
             @test y isa Matrix{eltype(Hn)}
             @test ForwardDiff.value.(y) == want
-            @test Hn == Hc
+            S > 1 && @test Hn == Hc
         end
         # Dual numbers with twelve partials are transposed in place.
         Hw = map(x -> ForwardDiff.Dual(x, ntuple(k -> k * x, 12)...), H)
@@ -678,7 +758,11 @@ end
     for call in (
             () -> r(ones(6); history = ones(2), start = nothing),
             () -> r(ones(6); state = st, start = nothing),
-            () -> r(ones(6); history = ones(2), start = nothing, record = CR.Resume()),
+            () -> r(
+                ones(6); history = ones(2),
+                start = nothing,
+                record = CR.Resume()
+            ),
             () -> CR.forward(r, CR.Run(), ones(6); start = nothing),
         )
         @test_throws ArgumentError call()
@@ -696,16 +780,22 @@ end
     H = CR.exponential_history(I0, r, 4)
     @test size(H) == (2, 4)
     @test H[2, :] ≈ CR.exponential_history(4.0, -0.2, 4)
-    @test CR.exponential_history(I0, 0.1, 4)[1, :] ≈ CR.exponential_history(1.0, 0.1, 4)
+    @test CR.exponential_history(I0, 0.1, 4)[1, :] ≈ CR.exponential_history(
+        1.0, 0.1, 4
+    )
     @test_throws "not L = 0" CR.exponential_history(1.0, 0.1, 0)
     # A constant gain `R` that solves `1 = R * sum(g[l] * exp(-rate * l))`,
     # computed here by hand, keeps the run on the seed's growth path.
     g = [0.2, 0.5, 0.3]
     rate = 0.15
     R = 1 / sum(g[l] * exp(-rate * l) for l in 1:3)
-    y = Recurrence(g)(fill(R, 6); history = CR.exponential_history(5.0, rate, 3))
+    y = Recurrence(g)(
+        fill(R, 6); history = CR.exponential_history(5.0, rate, 3)
+    )
     @test y ≈ 5.0 .* exp.(rate .* (1:6))
-    @test ReferenceAD.derivative(r -> sum(CR.exponential_history(5.0, r, 3)), 0.1) ≈
+    @test ReferenceAD.derivative(
+        r -> sum(CR.exponential_history(5.0, r, 3)), 0.1
+    ) ≈
         sum(5.0 .* [-2, -1, 0] .* exp.(0.1 .* [-2, -1, 0]))
     @inferred CR.exponential_history(5.0, 0.1, 3)
     @inferred CR.exponential_history(I0, r, 3)
@@ -724,7 +814,9 @@ end
             # `Array` buffers load by loop; a view takes the broadcast fallback.
             alt = view(zeros(size(buf)), :, :)
             @test !(alt isa Array)
-            @test CR._load_history!(alt, src, L) == CR._load_history!(buf, src, L)
+            @test CR._load_history!(alt, src, L) == CR._load_history!(
+                buf, src, L
+            )
         end
     end
 end
@@ -743,7 +835,9 @@ end
         "TimeVarying($(summary(ones(2, 4))), Secondary())"
     @test CR._describe(TimeVarying(ones(2, 4), CR.Primary())) ==
         "TimeVarying($(summary(ones(2, 4))), Primary())"
-    @test_throws "only meaningful for a kernel; got TimeVarying(" CR._check_times(
+    @test_throws (
+        "only meaningful for a kernel; got TimeVarying("
+    ) CR._check_times(
         :x, TimeVarying(ones(2, 4), CR.Primary()), 4
     )
 end
@@ -754,15 +848,23 @@ end
     q, p = zeros(2), [1.0, 2.0]
     CR.forward!([1.0 2.0; 3.0 4.0], CR.Pressure(), q, p, 1)
     @test q == [5.0, 11.0]
-    @test_throws DimensionMismatch CR.forward!(ones(2, 3), CR.Pressure(), q, p, 1)
-    @test_throws DimensionMismatch CR.forward!(ones(3, 2), CR.Pressure(), q, p, 1)
-    C = TimeVarying(cat([1.0 0.0; 0.0 1.0], [0.0 1.0; 1.0 0.0]; dims = 3), CR.Secondary())
+    @test_throws DimensionMismatch CR.forward!(
+        ones(2, 3), CR.Pressure(), q, p, 1
+    )
+    @test_throws DimensionMismatch CR.forward!(
+        ones(3, 2), CR.Pressure(), q, p, 1
+    )
+    C = TimeVarying(
+        cat([1.0 0.0; 0.0 1.0], [0.0 1.0; 1.0 0.0]; dims = 3), CR.Secondary()
+    )
     CR.forward!(C, CR.Pressure(), q, p, 2)
     @test q == [2.0, 1.0]
     @test_throws BoundsError CR.forward!(C, CR.Pressure(), q, p, 3)
     @test_throws DimensionMismatch CR.forward!(C, CR.Pressure(), zeros(3), p, 1)
     # Pressures held in views that index by Cartesian index.
-    qv, pv = view(zeros(3, 3), [1, 2], 1), view([1.0 0.0; 2.0 0.0; 9.0 0.0], [1, 2], 1)
+    qv, pv = view(zeros(3, 3), [1, 2], 1), view(
+            [1.0 0.0; 2.0 0.0; 9.0 0.0], [1, 2], 1
+        )
     CR.forward!([1.0 2.0; 3.0 4.0], CR.Pressure(), qv, pv, 1)
     @test qv == [5.0, 11.0]
 end
@@ -782,7 +884,9 @@ end
         CR.forward!(C, CR.Pressure(), qd, pd, 1)
         @test ForwardDiff.value.(qd) ≈ C * p
         for i in 1:3
-            @test ForwardDiff.partials.(qd, i) ≈ C * ForwardDiff.partials.(pd, i)
+            @test ForwardDiff.partials.(qd, i) ≈ C * ForwardDiff.partials.(
+                pd, i
+            )
         end
         Ci, pi_ = rand(rng, 0:3, m, n), rand(rng, 0:3, n)
         qi = zeros(Int, m)
@@ -819,18 +923,26 @@ end
 @testitem "Recurrence: forward(r, Run(), R) and record infer" begin
     using ComposableRecurrences, Test
     CR = ComposableRecurrences
-    # The two entry points beside `r(R)`, with and without a history, for
+    # The two entry points beside `r(R)`, from an add input or a history, for
     # one series, coupled strata and a modifier with state.
     cases = (
         (Recurrence([0.5, 0.5]), fill(1.1, 6), ones(2)),
-        (Recurrence([0.4, 0.6]; coupling = [0.9 0.1; 0.2 0.8]), fill(1.1, 2, 6), ones(2, 2)),
-        (Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(100.0),)), fill(1.1, 6), ones(2)),
+        (
+            Recurrence([0.4, 0.6]; coupling = [0.9 0.1; 0.2 0.8]),
+            fill(1.1, 2, 6),
+            ones(2, 2),
+        ),
+        (
+            Recurrence([0.4, 0.6]; modifiers = (CR.Depletion(100.0),)),
+            fill(1.1, 6),
+            ones(2),
+        ),
     )
     stated(r, R; kw...) = r(R; kw..., record = ComposableRecurrences.Resume())
     for (r, R, h) in cases
-        @test (@inferred CR.forward(r, CR.Run(), R)) isa Tuple
+        @test (@inferred CR.forward(r, CR.Run(), R; add = 1.0)) isa Tuple
         @test (@inferred CR.forward(r, CR.Run(), R; history = h)) isa Tuple
-        @test (@inferred stated(r, R)) isa NamedTuple{(:y, :state)}
+        @test (@inferred stated(r, R; add = 1.0)) isa NamedTuple{(:y, :state)}
         @test (@inferred stated(r, R; history = h)) isa NamedTuple{(:y, :state)}
         @test r(R; history = h, record = ()) == (; y = r(R; history = h))
     end
@@ -848,7 +960,9 @@ end
     R, h = fill(1.2, 6), [1.0, 2.0]
     y = r(R; history = h)
     for (record, names) in (
-            () => (:y,), CR.Resume() => (:y, :state), CR.Trace() => (:y, :trace),
+            () => (:y,), CR.Resume() => (:y, :state), CR.Trace() => (
+                :y, :trace,
+            ),
             (CR.Resume(), CR.Trace()) => (:y, :state, :trace),
             (CR.Trace(), CR.Resume()) => (:y, :state, :trace),
             (CR.Trace(), CR.Pressure()) => (:y, :pressure, :trace),
@@ -973,7 +1087,10 @@ end
         (Recurrence(g), (;)),
         (Recurrence(g; coupling = K), (;)),
         (Recurrence(Pairwise(P)), (;)),
-        (Recurrence(TimeVarying(PerStratum(G), CR.Primary()); coupling = K), (; start = 8)),
+        (
+            Recurrence(TimeVarying(PerStratum(G), CR.Primary()); coupling = K),
+            (; start = 8),
+        ),
         (Recurrence(g; coupling = K, modifiers = (pool,)), (;)),
         (Recurrence(g; coupling = K, modifiers = (removals,)), (;)),
         (Recurrence(g; modifiers = (feedback,)), (;)),
@@ -988,7 +1105,9 @@ end
     unset(x) = x isa AbstractArray && any(isnan, x)
     for (r, kw) in (cases..., (Recurrence(g; modifiers = (move, pool)), (;)))
         start = get(kw, :start, 1)
-        _, c = CR._run_forward(r, R, nothing, Poison(h), nothing, start, nothing)
+        _, c = CR._run_forward(
+            r, R, nothing, Poison(h), nothing, start, nothing
+        )
         @test !any(unset, values(c.pr))
         @test !any(R -> any(unset, values(R)), c.rec)
     end
@@ -1008,8 +1127,12 @@ end
     # through a modifier alike.
     r = Recurrence([1.0])
     @test !any(signbit, r(1.0; history = [-0.0], add = [-0.0, -0.0]))
-    @test !any(signbit, r(1.0; history = fill(-0.0, 2, 1), add = fill(-0.0, 2, 2)))
-    m = Recurrence([1.0]; modifiers = (ComposableRecurrences.Transform(*, 1.0),))
+    @test !any(
+        signbit, r(1.0; history = fill(-0.0, 2, 1), add = fill(-0.0, 2, 2))
+    )
+    m = Recurrence(
+        [1.0]; modifiers = (ComposableRecurrences.Transform(*, 1.0),)
+    )
     @test !any(signbit, m(1.0; history = [-0.0], add = [-0.0, -0.0]))
 end
 
@@ -1021,15 +1144,21 @@ end
     D12 = ForwardDiff.Dual{Nothing, Float64, 12}
     @test CR._buffer(ones(3, 2), D12, 2, 5, 3) isa Transpose{D12, Matrix{D12}}
     @test CR._buffer(ones(2), D12, 2, 5, 1) isa Matrix{D12}
-    D2, F12 = ForwardDiff.Dual{Nothing, Float64, 2}, ForwardDiff.Dual{Nothing, Float32, 12}
+    D2, F12 = ForwardDiff.Dual{Nothing, Float64, 2}, ForwardDiff.Dual{
+            Nothing, Float32, 12,
+        }
     N12 = ForwardDiff.Dual{Int, D12, 1}
     for Tn in (D2, F12, N12)
         @test CR._buffer(ones(3, 2), Tn, 2, 5, 3) isa Matrix{Tn}
     end
     # A run on twelve partials against one run per partial.
     seeds(x, j) = map(v -> ForwardDiff.Dual{Nothing}(v, j / (1 + v)), x)
-    wide(x) = map(v -> ForwardDiff.Dual{Nothing}(v, ntuple(j -> j / (1 + v), 12)...), x)
-    R, h = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:8], [1.0 + 0.2 * k * t for k in 1:3, t in 1:2]
+    wide(x) = map(
+        v -> ForwardDiff.Dual{Nothing}(v, ntuple(j -> j / (1 + v), 12)...), x
+    )
+    R, h = [1.0 + 0.1 * sin(k + t) for k in 1:3, t in 1:8], [
+            1.0 + 0.2 * k * t for k in 1:3, t in 1:2
+        ]
     MIX3 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
     runs = (
         Recurrence([0.4, 0.6]; coupling = MIX3),
@@ -1045,15 +1174,21 @@ end
                 @test ForwardDiff.value.(y) ≈ r(R; history = hk)
                 for j in (1, 12)
                     one = r(seeds(R, j); history = seeds(hk, j))
-                    @test ForwardDiff.partials.(y, j) ≈ ForwardDiff.partials.(one, 1)
+                    @test ForwardDiff.partials.(y, j) ≈ ForwardDiff.partials.(
+                        one, 1
+                    )
                 end
             end
             out = r(wide(R); history = wide(h), record = CR.Resume())
             @test size(out.y) == size(R)
             @test ForwardDiff.value.(out.y) ≈ r(R; history = h)
             for j in 1:12
-                one = r(seeds(R, j); history = seeds(h, j), record = CR.Resume())
-                @test ForwardDiff.partials.(out.y, j) ≈ ForwardDiff.partials.(one.y, 1)
+                one = r(
+                    seeds(R, j); history = seeds(h, j), record = CR.Resume()
+                )
+                @test ForwardDiff.partials.(out.y, j) ≈ ForwardDiff.partials.(
+                    one.y, 1
+                )
                 @test ForwardDiff.partials.(out.state.history, j) ≈
                     ForwardDiff.partials.(one.state.history, 1)
             end
@@ -1094,7 +1229,9 @@ end
 @testitem "Recurrence: wide strata outputs from either wide path match the copy" begin
     using ComposableRecurrences, ForwardDiff, LinearAlgebra
     CR = ComposableRecurrences
-    r = Recurrence([0.6, 0.3]; coupling = [0.9 0.1 0.0; 0.1 0.8 0.1; 0.0 0.2 0.8])
+    r = Recurrence(
+        [0.6, 0.3]; coupling = [0.9 0.1 0.0; 0.1 0.8 0.1; 0.0 0.2 0.8]
+    )
     h = [1.0 2.0; 3.0 4.0; 5.0 6.0]
     f(θ) = sum(abs2, r(reshape(θ, 3, 6); history = h))
     θ = collect(range(0.5, 1.5; length = 18))
@@ -1118,7 +1255,7 @@ end
 @testitem "Recurrence: a plain call of independent strata runs strata-major and equals the general run" begin
     using ComposableRecurrences, ForwardDiff, JLArrays, LinearAlgebra
     CR = ComposableRecurrences
-    general(r, args...) = first(CR._recur(r, args..., Val(false)))
+    general(r, args...) = first(CR._recur(r, args..., Val(:none)))
     v(Tp, n, s) = Tp[0.2 + 0.5 * abs(sin(3.1 * i + s)) for i in 1:n]
     m(Tp, a, b, s) = reshape(v(Tp, a * b, s), a, b)
     # Arrays as given, or as reshaped views of a flat vector, as a caller
@@ -1420,7 +1557,7 @@ end
     @test r(R; history = h, start = 3, include_history = true) ==
         vcat(h, r(R; history = h, start = 3))
     for q in (r, Recurrence([0.9]))
-        @test q(R; include_history = true) == q(R)
+        @test q(R; add = 1.0, include_history = true) == q(R; add = 1.0)
     end
     # A resumed call has no seed to join.
     @test_throws ArgumentError r(R; state = out.state, include_history = true)
@@ -1450,4 +1587,18 @@ end
     @test w == H[3, :]
     @test_throws DimensionMismatch CR._copy_row!(zeros(2), H, 1)
     @test_throws BoundsError CR._copy_row!(zeros(3), H, 5)
+end
+
+@testitem "Recurrence: a one-lag kernel, a gain and a convolution give one series" begin
+    using ComposableRecurrences
+    x = abs.(sin.(1:30))
+    keep = 0.85
+    kept = Recurrence([keep])(; history = [0.0], add = x)
+    @test kept ≈ Convolution(keep .^ (0:29))(x)
+    # A weight that varies over time, as the kernel or as the gain.
+    φ = collect(range(0.95, 0.5; length = 30))
+    by_kernel = Recurrence(TimeVarying(reshape(φ, 1, :)))(;
+        history = [0.0], add = x
+    )
+    @test by_kernel ≈ Recurrence([1.0])(φ; history = [0.0], add = x)
 end

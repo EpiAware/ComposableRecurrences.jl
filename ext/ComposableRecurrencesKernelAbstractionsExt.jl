@@ -1,15 +1,19 @@
 module ComposableRecurrencesKernelAbstractionsExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
-    Convolution, Depletion, Derived, Flow, Gather, Increments, Normalised,
+    Convolution, Depletion, Derived, Flow, Gather, Increments, Lags,
+    Normalised,
     Pairwise, Parallel, PerStratum,
-    Recent, Recurrence, Redistribute, TimeVarying, Transform,
-    _AllocateImports, _BoundRecent, _Columns, _DrawFrom, _DrawInto, _Flat,
-    _InKernel, _RowAt, _Movement, _OldestFirstPairwise, _PIECEWISE_DEVICE,
-    _Piecewise, _Ragged, _RouteBuffers, _RouteKernels, _Routes,
-    _TransposedConvolution, Serial, _kernel_args, _Owned, _ArrayStack,
-    _ScalarStack, Survival, _KernelWeights, _LocalRoute, _WalkScratch,
-    _Pressure, _ParamSlots
+    Recent, Recurrence, Redistribute, State, TimeVarying, Transform,
+    _AllocateImports, _BoundRecent, _Columns, _Contributions,
+    _DrawFrom, _DrawInto, _Flat, _InKernel, _RowAt, _Movement,
+    _OldestFirstPairwise,
+    _Piecewise, _Ragged, _RouteKernels, _Routes, _SplitRows, _StackRows,
+    _TransposedConvolution, Serial, _WindowSums, _WithState, _WithTrace,
+    _kernel_args, _Owned, _ArrayStack, _ScalarStack, Survival, _KernelWeights,
+    _LocalRoute, _WalkScratch, _Pressure, _ParamSlots, _RowsHistory,
+    NoAdjoint, _Reversed, _Scan, _SameDay, _DayRoutes, _SolvedStep,
+    _SolvedStratum
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
 using KernelAbstractions: @index, @kernel
@@ -48,13 +52,17 @@ end
 const _Adapted = Union{
     PerStratum, Pairwise, TimeVarying, _OldestFirstPairwise, Depletion,
     Redistribute, Transform, Recurrence, _AllocateImports,
-    _Movement, Convolution, Flow, _DrawFrom, _DrawInto, _Routes,
-    _RouteKernels, _RouteBuffers, _TransposedConvolution, Recent, Survival,
-    _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather, Increments,
-    Normalised, Batched,
+    _Movement, Convolution, _Contributions, Flow, _DrawFrom, _DrawInto,
+    _Routes, _RouteKernels, _TransposedConvolution, Recent,
+    Survival, _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather,
+    Increments, Normalised, Batched, _WithState, _WithTrace, _WindowSums,
+    _StackRows, _SplitRows, Lags, NoAdjoint, _Reversed, _Scan, _SameDay,
+    _DayRoutes, _SolvedStep, _SolvedStratum,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
-    return constructorof(typeof(x))(map(f -> adapt(to, f), Tuple(getfields(x)))...)
+    return constructorof(typeof(x))(
+        map(f -> adapt(to, f), Tuple(getfields(x)))...
+    )
 end
 # A `Derived` was checked when it was built, and its checks would read
 # device arrays on the host (a `Gather`'s rows), so it is rebuilt unchecked.
@@ -93,13 +101,25 @@ function Adapt.adapt_structure(to, g::_Ragged)
 end
 # Columns held as given are stacked first: a device loop reads one array.
 Adapt.adapt_structure(to, g::_Columns) = adapt(to, _Ragged(g.columns))
-Adapt.adapt_structure(to, ::_Piecewise) = throw(ArgumentError(_PIECEWISE_DEVICE))
+function Adapt.adapt_structure(to, p::_Piecewise)
+    return _Piecewise(_Flat(), adapt(to, p.x), adapt(to, p.starts))
+end
 
 # `Allocate` keeps its groups, host index arrays that each step copies where
 # it needs them, and adapts its totals and imports.
 function Adapt.adapt_structure(to, m::Allocate)
     return constructorof(typeof(m))(
         m.strata, m.offsets, adapt(to, m.total), adapt(to, m.imports)
+    )
+end
+
+# A checkpointed state moves its history and modifier states; `owned` holds
+# only while `history` still views a host buffer.
+function Adapt.adapt_structure(to, s::State)
+    history = adapt(to, s.history)
+    return State(
+        history, adapt(to, s.states), adapt(to, s.t), s.widths,
+        s.owned && history isa _RowsHistory
     )
 end
 

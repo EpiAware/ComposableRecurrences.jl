@@ -1,12 +1,19 @@
 # seconds	assertions	item, written by `test/runtests.jl record_times`
+4.2	31	A PerStratum history seeds one lag of each stratum
 1.6	7	A blockwise step's state trace reverses with one state entry
+3.5	3	A bootstrap filter with particles as strata matches one written by hand, on the host and on a device
 0.5	6	A delay type of its own: a width
 2.5	4	A delay type of its own: gradients reach the parameter
 1.2	9	A delay type of its own: in each wrapper
 0.5	10	A delay type of its own: one delay
 2.9	5	A kernel-free recurrence is a cumulative sum
 2.0	23	A number history runs as its length-one history does
+0.8	7	A rule's forward pass on a buffer held strata × time returns the plain run's state
+2.7	70	A state is one vector, each stratum's outputs then each modifier's state
+0.3	3	A state with no outputs keeps its strata through its vector
 0.2	8	A zero mirror has a concrete type and takes its cotangents
+3.1	9	AbstractParameter: a user's parameter reads as its dense form
+12.8	2	AbstractParameter: a user's parameter takes its gradient
 0.6	3	Adapting a flow does not read its demand on the host
 11.3	10	Adjoint: Allocate imports read the record and batch the same
 13.7	22	Adjoint: Convolution
@@ -28,10 +35,12 @@
 15.7	6	Adjoint: Recurrence, unit lag-1
 8.1	18	Adjoint: a Depletion's group step and draw against ForwardDiff
 9.9	6	Adjoint: a Gather parameter adds into the rows it read
+1.4	15	Adjoint: a call the gate stops names what stopped it
 32.8	10	Adjoint: a call with its trace against ForwardDiff
 2.3	3	Adjoint: a declared adjoint without a pullback! throws
 23.4	29	Adjoint: a single series carries its value across change points
 2.1	7	Adjoint: a single series' output shadow is rows of the buffer's
+1.2	18	Adjoint: a strata output's shadow is columns of a strata × time array
 8.6	1	Adjoint: a trace by flow name reads the plain trace's cotangent
 6.2	10	Adjoint: a user modifier declared stateless
 9.7	12	Adjoint: an integer gain and coefficient record no convolutions
@@ -45,13 +54,14 @@
 0.8	11	Adjoint: dense coupling pullback with every mirror
 22.2	12	Adjoint: gain and add as parameters
 9.7	8	Adjoint: gain and add parameters in threaded blocks
+1.9	24	Adjoint: lazy host arrays reach the rule as arrays
 1.8	15	Adjoint: local derivatives take the step's branch at a tie
 8.1	11	Adjoint: ragged time-varying kernels
 46.2	114	Adjoint: routing by uses_adjoint
 1.1	9	Adjoint: the buffer's cotangent starts as the output's
 3.9	5	Adjoint: the default Init pullback skips a zero state cotangent
 0.2	27	Adjoint: the local step's dual numbers compare by value
-0.9	4	Adjoint: the plain-AD note logs at construction only
+0.7	3	Adjoint: the plain-AD reason is a debug record at construction only
 0.0	2	Adjoint: the starting state sees an Init method defined later
 19.5	8	Adjoint: threaded reverse pass with outputs read and routes
 0.9	15	Adjoint: time-varying dense coupling pullback with every mirror
@@ -69,6 +79,9 @@
 3.3	25	Allocate: pullback against a local Jacobian
 1.7	2	Allocate: sparse imports match dense ones
 13.8	16	Allocate: values and gradients against a naive loop
+7.8	8	Batched: blockwise modifiers index groups within each batch
+5.3	21	Batched: each batch runs as the model alone
+4.5	3	Batched: the pullback matches ForwardDiff
 5.6	12	Benchmarks: a verdict is given only outside the A/A band
 0.9	16	Benchmarks: the extension results hold every route the docs read
 0.2	4	Benchmarks: the parity results agree on every row
@@ -80,9 +93,20 @@
 1.4	21	Blocks: group pullbacks against a local Jacobian
 56.6	123	Blocks: one group of several strata runs in the series step
 8.2	12	Blocks: shapes, resume and mixed modifiers
+4.5	14	Blocks: tuple_blocks(m) = true routes (1, 1) through 1-tuple ABI
 0.0	5	Built-in modifiers implement the piece interface
 4.1	2	Built-in modifiers: ForwardDiff through a recurrence
 6.0	7	Built-in modifiers: a Recurrence infers its return type
+0.0	5	Cache flags: only the reverse cache and a traced run keep
+8.6	5	Carried: a group after a pointwise modifier, and without a kernel
+3.8	7	Carried: a restored forward run agrees with a recorded one
+17.0	50	Carried: one group against a naive loop, by lags
+19.5	16	Carried: one stratum, with its values taken again or recorded
+1.6	17	Carried: which layout and records a run takes
+1.1	13	Censored delays: a PrimaryCensored delay is rejected, not censored twice
+0.6	10	Censored delays: a regular IntervalCensored gives its masses
+0.3	6	Censored delays: an IntervalCensored of another width is rejected
+0.1	2	Censored delays: gradients reach an IntervalCensored delay
 1.1	11	Chained delays: as kernels
 1.2	8	Chained delays: the Jacobian is the convolution transposed
 10.2	105	Change points: Convolution equals the dense kernel
@@ -112,6 +136,7 @@
 1.1	9	Continuous delays: double interval censored with the defaults
 0.4	2	Continuous delays: gradients reach the parameters
 0.5	2	Continuous delays: gradients reach the parameters on a width
+0.1	3	Continuous delays: the masses sum to the censored CDF
 4.2	4	Convolution FFT: Float32 is kept
 2.0	6	Convolution FFT: a shared kernel's cotangent is checked over the strata
 1.2	1	Convolution FFT: an Inf input makes its block NaN
@@ -152,6 +177,7 @@
 6.6	23	Convolution: other number types take the gather body
 0.9	1	Convolution: per-stratum kernel
 5.6	723	Convolution: the in-layout rule's reverse pass matches the buffer's
+0.1	3	Convolution: the transform runs only on request
 1.3	10	Convolution: time-varying kernel indexed by input
 1.9	7	Convolution: time-varying kernel indexed by output
 4.7	27	Convolution: weights on a range of lags
@@ -229,7 +255,6 @@
 1.9	69	Derived: arithmetic lowers to Derived
 2.9	16	Derived: construction and checks
 4.4	4	Derived: values against a naive loop
-0.1	4	Parallel: arrays on a device select it
 1.3	14	Discrete delays: a width sums whole lags
 1.0	2	Discrete delays: gradients reach the parameters on a width
 1.2	2	Dual ties: a recurrence's gradient follows the plain branch
@@ -247,8 +272,12 @@
 158.3	372	Every GPU case in Float32 returns Float32 on the host and on JLArrays, there with plain kernel arguments
 0.3	1	Executor: a loop under an executor of another kind raises
 30.2	17	Full benchmarks: the per-backend runs merge into one loadable group
+1.6	2	Gather(PerStratum, rows) does not materialise dense kernel matrix
+0.1	2	Gather: a kernel launch moves a Derived over it without reading its rows
+10.1	22	Gather: a kernel shared by strata
 0.8	6	Gather: checks
 5.1	7	Gather: values against the gathered array
+0.1	4	Growth: the array behind a pairwise or gathered kernel gives the buffers' layout
 0.3	102	Hazard: one exponential gives exp(-x) and expm1(-x)
 5.0	9	Interfaces: a declared linear type is its matrix
 0.6	27	Interfaces: a group's entries of the strata vectors
@@ -263,6 +292,7 @@
 0.1	7	Interfaces: the generic steps on a user type's pure step
 0.5	3	Interfaces: the stateless component checks the declaration
 2.0	4	Interfaces: user pieces
+6.1	6	JLArrays: PerStratum growth and growth_gain stay on the device
 8.0	7	JLArrays: Redistribute by a Diagonal, wrapped or sparse matrix
 7.1	36	JLArrays: Threaded runs device arrays on their own backend
 3.7	10	JLArrays: a buffer deeper than the kernel runs and resumes on the device
@@ -271,18 +301,25 @@
 2.5	6	JLArrays: a device convolution launches one index per output
 2.0	8	JLArrays: a device sparse coupling runs as CSR, and a CSC one is converted where it can be
 0.1	6	JLArrays: a device sparse coupling with no conversion to CSR is an error
+3.5	14	JLArrays: adapting a State moves history and modifier states between host and device
 5.1	11	JLArrays: adapting an operator moves its parameters to the device
 5.7	40	JLArrays: calls whose reverse pass runs on a device take the rule
-1.9	7	JLArrays: coefficients from change points refuse a device
+10.2	17	JLArrays: coefficients from change points run and adapt on a device
 21.8	18	JLArrays: dual numbers carry tangents through the device forward pass
 4.3	11	JLArrays: host parameters and ragged kernels on device inputs are errors
 45.0	126	JLArrays: pressure and its rule passes match the CPU
+0.2	3	JLArrays: the change-point fold of a cotangent runs on the device
+0.6	4	JLArrays: the cotangent of a shared kernel is summed on the device
+0.1	3	JLArrays: the lag contributions of a convolution take the device rule
 0.3	5	JLArrays: the reverse pass stacks shared cotangents with an inferred choice
+5.3	7	JLArrays: the rule passes of a Batched coupling match the CPU
 10.8	60	JLArrays: the rule passes of a CSR coupling match the CPU
 7.0	18	JLArrays: the rule passes of a convolution with gain and add match the CPU
 11.1	40	JLArrays: the rule passes of a convolution's transpose match the CPU
 9.8	24	JLArrays: the rule passes of a coupling over time match the CPU
 29.1	80	JLArrays: the rule passes of a fixed convolution and of a recurrence match the CPU
+26.7	14	JLArrays: the rule passes of a kernel on a few lags match the CPU
+6.1	14	JLArrays: the rule passes of a kernel shared by strata match the CPU
 123.8	225	JLArrays: the rule passes of built-in modifiers match the CPU
 21.7	55	JLArrays: the rule passes of computed kernels match the CPU
 38.4	36	JLArrays: the rule passes of pairwise kernels match the CPU
@@ -296,6 +333,9 @@
 2.8	14	JLArrays: views and reshapes of device arrays run on the device
 4.4	56	JLArrays: wrappers and built-in modifiers adapt every array they hold
 1.9	1	KernelAbstractions alone adapts wrappers and modifiers
+13.3	21	Lags: checks, depth and float conversion
+62.6	18	Lags: runs and grows as the dense kernel with zeros between the lags
+114.0	16	Lags: the rule's reverse pass matches ForwardDiff
 1.9	8	Linear parts: a declared coupling runs as its matrix
 1.9	7	Linear parts: a declared modifier runs as its matrix
 28.2	1	Loading: recurrences run without precompiled modules
@@ -316,11 +356,13 @@
 4.3	4	Pairwise routes: modifiers, add, resume and Float32
 2.6	8	Pairwise routes: the rule needs each route coupling's adjoint
 2.7	6	Pairwise: a delay distribution per pair
+0.1	4	Parallel: arrays on a device select it
 0.7	13	Parallel: its fields and loops below min_work
 4.1	18	Parity: a user copy of the hazard depletion runs as the built-in
 3.0	8	Parity: the rule gives the user copy the built-in's cotangents
 9.3	4	Parity: the user copy runs on a device array as the built-in
 2.8	10	PerStratum: a delay distribution per stratum
+0.0	2	Piecewise: a kernel read oldest first is rebuilt from its parts
 6.4	5	Precision: convert_floats converts every float a model holds
 1.8	1	Precision: convert_floats keeps device arrays on the device
 0.8	6	Precision: convert_floats keeps integers, numbers that are not floats and structure
@@ -331,8 +373,11 @@
 3.6	3	Primary Recurrence: a resumed call equals one long call
 1.0	7	Primary Recurrence: a seed sits at times from 1
 17.8	12	Primary Recurrence: equals the reindexed Secondary kernel
+0.0	10	Public API: the extension-point supertypes are public
 0.2	9	Pure step: a constant init has no derivative
 5.3	6	Pure step: a depletion form
+6.0	30	Pure step: a float read from the modifier is an error
+0.1	3	Pure step: a non-finite cotangent reaches every input
 5.3	19	Pure step: a pointwise modifier matches a hand loop
 4.3	8	Pure step: a state needs an init the call can see
 2.9	5	Pure step: a trace needs a trace the call can see
@@ -347,12 +392,19 @@
 7.7	11	Quality: Aqua
 9.3	4	Quality: ExplicitImports
 2.4	15	Quality: README sections
+3.1	11	Quality: README wording
+1.1	1	Quality: docs pages in sync
+1.8	183	Quality: docs prose
 2.3	107	Quality: docstring format
 211.6	51	Quality: doctest
 5.1	8	Quality: extension ambiguities
 6.6	1	Quality: formatting
 1.5	1	Quality: import centralisation
 0.2	1	Quality: linting (JET)
+0.1	1	Quality: no development history in comments
+0.2	1	Quality: no release-notes file
+0.1	1	Quality: source paths
+1.1	1	Quality: source style
 3.2	15	Ragged PerStratum rows: equal the padded kernel, values and gradients
 3.8	20	Ragged kernel: Convolution equals a hand loop and the padded kernel
 9.7	12	Ragged kernel: Recurrence equals a hand loop and the padded kernel
@@ -393,12 +445,14 @@
 2.6	4	Recurrence: a resumed call checks its modifiers' parameters against the strata, as a fresh call does
 3.4	9	Recurrence: a resumed state has nstate entries per modifier
 0.1	4	Recurrence: a reverse row copies by index or by view alike
+2.4	30	Recurrence: a run on wide dual numbers resumes from its buffer's columns
 1.6	9	Recurrence: a single series matches the same series among strata
 0.7	11	Recurrence: a single series reads a host kernel oldest first without copying it
 7.2	48	Recurrence: a single series through modifiers matches it among strata
 10.0	71	Recurrence: a strata output of wide numbers is the buffer transposed in place
 1.9	3	Recurrence: a zero sum is +0.0 for every run form
 3.6	9	Recurrence: absolute time and start
+0.0	2	Recurrence: an empty history takes the layout of the input and a fixed number of strata
 3.2	33	Recurrence: argument validation
 1.8	5	Recurrence: fixed kernel, single series
 4.8	15	Recurrence: forward(r, Run(), R) and record infer
@@ -422,7 +476,7 @@
 1.4	3	Recurrence: strata with dense coupling
 1.1	9	Recurrence: the one-lag scan's errors match the buffer run's
 5.1	27	Recurrence: the one-lag scan's pullback against a Jacobian
-0.1	4	Recurrence: the run buffer zeroes only its history rows
+0.1	9	Recurrence: the run buffer zeroes only the history rows its history does not load
 0.5	1	Recurrence: time-varying coupling
 1.9	4	Recurrence: time-varying kernels
 7.2	197	Recurrence: wide dual numbers over strata run strata-major
@@ -441,6 +495,7 @@
 2.4	2	Reverse: a modifier of your own is rebuilt from its fields
 2.2	12	Reverse: spellings and checks
 7.1	11	Reverse: the forward run on a reversed time axis
+0.0	2	Row stacking and splitting take the device rule
 1.2	9	Shapes with one reading need no wrapper; shapes with two name both
 2.5	7	Shapes with one reading: Depletion, Flow and Allocate take bare matrices
 1.6	16	Show: each summary is inferred as a String
@@ -467,6 +522,7 @@
 0.7	4	Standards: the nav lists every page the docs build
 2.0	1	Standards: wording
 0.2	2	Test tags: items that use threads carry the threads tag
+0.2	16	The page's systematic resampler matches a direct search
 1.1	3	The step check fails a typed whole-step Init or Trace
 1.1	29	Threaded: a failing chunk fails the loop after every chunk ends
 0.0	2	Threaded: chunks run in parallel on several threads
@@ -502,6 +558,7 @@
 3.4	11	Transform(+, b): scalar, per stratum and time-varying
 1.5	4	Transform(clamp) pullback matches the Jacobian
 1.6	5	Transform(clamp, lo, hi): bounds, scalar and per stratum
+3.5	6	Transform(max/min/clamp) preserves NaN and ForwardDiff gradients
 1.4	5	Transform: Float32 and no allocation in the pullback
 2.3	1	Transform: ForwardDiff through a recurrence
 15.5	16	Transform: a local rule reads the step's output rather than recomputing it
@@ -527,6 +584,8 @@
 0.3	14	Truncate: the shared minimum matches each form
 0.1	27	Truncate: the smooth minimum
 5.2	19	Truncate: values and gradients against a naive loop
+0.1	2	Typed errors: fields that are not among the state's
+0.0	2	Typed errors: no device pressure method for host arrays
 5.3	2	Use case: AR → exp → renewal → delay
 1.4	2	Use case: AR(p)
 3.0	4	Use case: ARIMA (differenced ARMA)
@@ -588,7 +647,22 @@
 0.2	13	Variants: one path per step
 1.1	7	Variants: the form slot takes a form struct
 5.7	15	Weights: the terms of a computed kernel stop with its coefficients
+0.1	2	Weights: walk scratch infers for Derived survival hazards
 4.5	14	Wrapper nesting is normalised
+4.6	7	advance! is inferred, and steps one series and dual numbers
+11.5	30	advance! runs on a device as on the host
+9.2	97	advance! runs the steps of the single run, a step or a chunk at a time
+3.1	17	advance! writes in the state's own buffer, and beside no array of the caller's
+1.4	4	at: a convolution at chosen times equals the whole call there
+0.7	4	at: a recurrence at chosen times
+1.1	9	at: a vector of times for each stratum
+1.1	6	at: bad times and keywords
+0.4	4	couple: a declared linear coupling runs as its matrix
+1.6	7	couple: a pure coupling runs as its in-place form
+0.7	3	couple: errors name the fix
+41.8	3	couple: gradients through the rule
+2.6	9	couple: parameters in tuples and derived forms
+1.6	13	couple: the pullback matches the Jacobian
 0.6	19	delay_masses: a chain of mass vectors is their full convolution
 0.5	6	delay_masses: a continuous distribution names the censoring package
 0.8	10	delay_masses: a discrete distribution, lag 0 first
@@ -614,11 +688,15 @@
 10.3	1	gradient_routes: a wrong step_pullback reports no time
 90.0	53	gradient_routes: device rows run the rule's passes
 0.5	11	growth: a solve stops when done or at its limit
+2.2	4	growth: its derivative at a very small reproduction number
 0.8	4	growth: its derivative is the implicit one
 0.9	580	growth: roots of the Euler–Lotka equation
 4.8	10	growth: strata that do not mix have a rate each
 7.9	23	growth: strata that mix have one rate and a profile
+12.8	18	growth: strata that mix, and other kernels, at a very small reproduction number
 6.4	1	growth: the derivative of the rate and the profile
+3.0	8	growth: the scale of the sums is type stable, and Lags is scaled
+0.8	23	growth: very small reproduction numbers with a long kernel
 0.7	34	ismodifier follows from the type
 0.1	4	param_eltype infers through nested structs
 0.1	6	param_eltype recurses through fields
@@ -629,7 +707,18 @@
 4.7	5	pressure: the effective value under depletion
 1.2	3	pressure: the history, start and a resumed state
 5.2	15	pressure: the rule's pullback against a Jacobian
+1.8	4	second_moment: Poisson offspring match a simulation of the renewal
+0.2	3	second_moment: one lag follows the variance recurrence
+0.6	8	second_moment: the result type follows the inputs
+0.3	3	second_moment: what it takes
+0.3	12	select: a parameter is read at the selected rows, without a copy
+6.2	40	select: a selected state resumes as the selected strata
+10.1	20	select: a state on a device, with its index on either side
+0.8	7	select: a state per stratum and slot, and what it refuses
+4.2	17	select: blocks of strata, and states joined along the strata
+0.9	7	select: groups that share a state stay whole
 0.3	8	start = nothing names the default to use
+0.1	6	window_sums: non-finite values outside a window do not taint finite windows
 0.8	6	window_sums: the rule's pullback against a Jacobian
 0.9	6	window_sums: the rule's pullback over overlapping windows against a Jacobian
 0.6	18	window_sums: values against a direct sum

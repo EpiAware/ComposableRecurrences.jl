@@ -153,8 +153,12 @@
     agree(::Nothing, ::Nothing) = true
     # The device's output and cotangents equal the host's.
     function matches_host(op0, args0, op1, args1, S; shorter = false)
-        y0, x̄0, p̄0 = rule_cotangents(op0, args0, CR._zero_mirror(op0), S, false; shorter)
-        y1, x̄1, p̄1 = rule_cotangents(op1, args1, CR._zero_mirror(op1), S, true; shorter)
+        y0, x̄0, p̄0 = rule_cotangents(
+            op0, args0, CR._zero_mirror(op0), S, false; shorter
+        )
+        y1, x̄1, p̄1 = rule_cotangents(
+            op1, args1, CR._zero_mirror(op1), S, true; shorter
+        )
         @test y1 ≈ y0
         @test x̄1 ≈ x̄0
         @test agree(p̄1, p̄0)
@@ -222,7 +226,10 @@ end
             # no `q̄`.
             "recurrence, dense coupling held fixed" => (
                 dev -> recurrence_case(dense(S), S, dev),
-                dev -> (; kernel = dev ? JLArray(zeros(L)) : zeros(L), coupling = nothing),
+                dev -> (
+                    ; kernel = dev ? JLArray(zeros(L)) : zeros(L),
+                    coupling = nothing,
+                ),
             ),
             "recurrence, scalar coupling" => (
                 dev -> recurrence_case(0.8I, S, dev),
@@ -262,8 +269,12 @@ end
                 Pairwise(dense(S) => short, sp => pmf),
             ),
             "a per-stratum route kernel" => (
-                Pairwise(dense(S) => PerStratum(repeat(short', S)), near(S) => pmf),
-                Pairwise(dense(S) => PerStratum(repeat(short', S)), near(S) => pmf),
+                Pairwise(
+                    dense(S) => PerStratum(repeat(short', S)), near(S) => pmf
+                ),
+                Pairwise(
+                    dense(S) => PerStratum(repeat(short', S)), near(S) => pmf
+                ),
             ),
         ]
         @testset "$name, $S strata" for (name, (host, device)) in cases
@@ -394,7 +405,9 @@ end
                 ragged(by_input_lengths(); by_output = true), S, dev
             ),
             # Columns by output time may be empty.
-            ("convolution by output, empty columns", false) => dev -> convolution_case(
+            (
+                "convolution by output, empty columns", false,
+            ) => dev -> convolution_case(
                 ragged(by_output_lengths(); by_output = true), S, dev
             ),
             # Read by output time, it starts after its history, so its
@@ -423,7 +436,11 @@ end
     # A kernel per pair of strata, fixed or over time, read by input or by
     # output time. More strata than blocks covers the sender loop at size.
     function fixed(S)
-        P = [pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S, b in 1:S, i in 1:L]
+        P = [
+            pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S,
+                b in 1:S,
+                i in 1:L
+        ]
         return Pairwise(P)
     end
     function over_time(S; by_output = false)
@@ -436,11 +453,15 @@ end
     end
     for S in (4, CR._KERNEL_BLOCKS + 1)
         cases = [
-            ("fixed", false) => dev -> recurrence_case(I, S, dev; kernel = fixed(S)),
+            ("fixed", false) => dev -> recurrence_case(
+                I, S, dev; kernel = fixed(S)
+            ),
             ("over time", false) =>
                 dev -> recurrence_case(I, S, dev; kernel = over_time(S)),
             ("over time, by output", true) => dev -> recurrence_case(
-                I, S, dev; start = L + 1, kernel = over_time(S; by_output = true)
+                I, S, dev; start = L + 1, kernel = over_time(
+                    S; by_output = true
+                )
             ),
         ]
         @testset "$name, $S strata" for ((name, shorter), case) in cases
@@ -465,7 +486,9 @@ end
         cases = [
             "a fixed kernel" => dev -> recurrence_case(over_time(S), S, dev),
             "a kernel over time" =>
-                dev -> recurrence_case(over_time(S), S, dev; kernel = tv_kernel()),
+                dev -> recurrence_case(
+                over_time(S), S, dev; kernel = tv_kernel()
+            ),
         ]
         @testset "$name, $S strata" for (name, case) in cases
             (op0, args0), (op1, args1) = case(false), case(true)
@@ -508,7 +531,9 @@ end
             "a kernel over time" =>
                 dev -> transposed_case(tv_kernel(), S, dev; tail = false),
             "a kernel over time by output" =>
-                dev -> transposed_case(by_output(tv_kernel()), S, dev; start = 2),
+                dev -> transposed_case(
+                by_output(tv_kernel()), S, dev; start = 2
+            ),
         ]
         @testset "$name, $S strata" for (name, case) in cases
             (op0, args0), (op1, args1) = case(false), case(true)
@@ -691,7 +716,9 @@ end
     P, H = zeros(S, T), zeros(L + T, S)
     @test CR._coupling_steps(zeros(S, S), C, pmf, H, (; P)) === nothing
     f = CR._coupling_steps(
-        JLArray(zeros(S, S)), JLArray(C), JLArray(pmf), JLArray(H), (; P = JLArray(P))
+        JLArray(zeros(S, S)), JLArray(C), JLArray(pmf), JLArray(H), (
+            ; P = JLArray(P),
+        )
     )
     @test Array(f.Cᵀ) == permutedims(C)
     @test size(f.Q̄) == (S, T)
@@ -843,7 +870,9 @@ end
         y, cache = CR._run_forward(op, args...)
         W = cos.(0.1 .* reshape(1:length(y), size(y)))
         Ȳ = y isa JLArray ? JLArray(W) : W
-        rest = map(a -> a isa AbstractArray ? zero(a) : nothing, Base.tail(args))
+        rest = map(
+            a -> a isa AbstractArray ? zero(a) : nothing, Base.tail(args)
+        )
         piece = CR._zero_mirror(op)
         grads = (; piece, y = Ȳ, args = (zero(args[1]), rest...))
         CR._run_pullback!(grads, op, cache)
@@ -1038,11 +1067,21 @@ end
         "pairwise kernel" => S -> Recurrence(Pairwise(pairs(S))),
         "pairwise kernel over time" =>
             S -> Recurrence(TimeVarying(Pairwise(pairs_over_time(S)))),
+        "a few lags" => S -> Recurrence(CR.Lags([2, L], [0.3, 0.6])),
+        "a few lags per stratum" =>
+            S -> Recurrence(CR.Lags([2, L], PerStratum(repeat([0.3 0.6], S)))),
+        "gathered kernel" => S -> Recurrence(
+            CR.Gather(PerStratum([pmf'; 0.5 .* pmf']), mod1.(1:S, 2))
+        ),
         "routes" => S -> Recurrence(
-            Pairwise(dense(S) => pmf[1:(L - 1)], Matrix(0.3I, S, S) .+ 0.1 / S => pmf)
+            Pairwise(
+                dense(S) => pmf[1:(L - 1)], Matrix(0.3I, S, S) .+ 0.1 / S => pmf
+            )
         ),
     )
-    pairs(S) = [pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S, b in 1:S, i in 1:L]
+    pairs(S) = [
+        pmf[i] * (1 + 0.1 * sin(a + 2b)) / S for a in 1:S, b in 1:S, i in 1:L
+    ]
     pairs_over_time(S) = [
         pmf[i] * (1 + 0.1 * sin(a + 2b + t)) / S
             for a in 1:S, b in 1:S, i in 1:L, t in 1:T
@@ -1146,7 +1185,7 @@ end
     # The gate's defaults, called directly: inference folds them into the
     # routes above, so those calls never run them.
     @test !CR._on_gpu(zeros(2))
-    @test !CR._any_on_gpu()
+    @test !CR._has_device_leaf(())
     @test !CR._device_ready(sum)
     @test CR._device_ready(first(convolution_case(pmf, S, false)))
     @test CR._device_ready(first(recurrence_case(I, S, false)))
@@ -1174,18 +1213,19 @@ end
     m = last(pools(S))
     @test CR._strata_loop(m)
     @test CR._device_modifier(m)
-    # So do time-varying kernels, but not one given by change points.
+    # So do time-varying kernels, including one given by change points.
     op, args = recurrence_case(I, S, true; kernel = tv_kernel())
     @test (@inferred route(op, args)) === Val(:rule)
     op, args = convolution_case(tv_per_stratum(S), S, true)
     @test (@inferred route(op, args)) === Val(:rule)
-    steps = TimeVarying([1 => pmf, 15 => reverse(pmf)])
-    @test !CR._device_ready(Convolution(steps))
+    steps = adapt(JLArray, TimeVarying([1 => pmf, 15 => reverse(pmf)]))
+    @test CR._device_ready(Convolution(steps))
     # A device call runs the direct method, so an `FFTMethod()` convolution
-    # there keeps plain AD and is named by its method, once; a change-point
-    # kernel is named by its kernel.
+    # there keeps plain AD and is named by its method, once; a computed
+    # kernel has no device rule and is named by its kernel.
     fft = Convolution(JLArray(pmf); method = CR.FFTMethod())
     fargs = (JLArray(inputs(S)), true, nothing, nothing, 1, nothing)
+    @test (@inferred route(Convolution(steps), fargs)) === Val(:rule)
     @test (@inferred route(fft, fargs)) === Val(:plain)
     @test CR._stopped_whys(fft, fargs...) == [
         "the method, FFTMethod(), has no rule on device arrays: " *
@@ -1195,7 +1235,9 @@ end
         CR._note_stopped(fft, fargs...)
     )
     @test_logs CR._note_stopped(fft, fargs...)
-    @test CR._stopped_whys(Convolution(steps), fargs...) ==
+    cols = Convolution(TimeVarying([pmf, reverse(pmf)]))
+    @test !CR._device_ready(cols)
+    @test CR._stopped_whys(cols, fargs...) ==
         ["the kernel, a TimeVarying, has no rule on device arrays"]
     # Numbers other than IEEE floats keep plain AD.
     xq, cq = JLArray(fill(1 // 2, S, T)), Convolution(JLArray(fill(1 // 5, L)))
@@ -1263,6 +1305,51 @@ end
     v = zeros(3)
     CR._add_slot!(CR._Slot(v, 2), 1.5, 1, 1)
     @test v == [0.0, 1.5, 0.0]
+    # Each index has a block, so a thread, of its own, until the copies of
+    # the shared cotangents would take too much memory.
+    blocks(n, acc) = last(CR._accumulators(CR.Serial(), x, n, n, acc)).m
+    n = 10 * CR._KERNEL_BLOCKS
+    @test blocks(n, (; ḡ = CR._Owned(x), λ = nothing)) == n
+    @test blocks(n, acc) == n
+    wide = JLArray(zeros(CR._STACKED_NUMBERS ÷ 300))
+    @test blocks(n, (; ḡ = wide)) == 300
+    @test blocks(n, (; ḡ = JLArray(zeros(CR._STACKED_NUMBERS)))) ==
+        CR._KERNEL_BLOCKS
+    # Blocks of several indices each add into their own copy.
+    add!(ks, acc, v) = foreach(k -> acc.ḡ[1] += v[k], ks)
+    v = JLArray(collect(1.0:n))
+    ḡ = JLArray(zeros(CR._STACKED_NUMBERS ÷ 300))
+    accs = CR._accumulators(CR.Serial(), x, n, n, (; ḡ))
+    CR._reduce_blocks!(add!, accs, n, v)
+    CR._reduce!(accs)
+    @test Array(ḡ)[1] == sum(1:n)
+    # A pool for each stratum is not copied for each block, whether strata mix
+    # or not, and one shared pool is.
+    H = JLArray(zeros(3, n))
+    function copied(N)
+        r = Recurrence(
+            JLArray([0.5, 0.3]); modifiers = (CR.Depletion(N, CR.Hazard()),)
+        )
+        m̄s = CR._mirrors(CR._zero_mirror(r).modifiers, r.modifiers)
+        return CR._stack_length(CR._step_slots(m̄s, r.modifiers, H))
+    end
+    @test copied(PerStratum(JLArray(fill(1.0e4, n)))) == 0
+    @test copied(1.0e4) == 1
+    function pool_gradient(A)
+        r = Recurrence(
+            A([0.5, 0.3]);
+            modifiers = (CR.Depletion(PerStratum(A(fill(50.0, n)))),)
+        )
+        R, h = A([1 + 0.1sin(k + t) for k in 1:n, t in 1:4]), A(ones(n, 2))
+        args = (CR._run_args(r, R, h, nothing, nothing, 1)..., nothing)
+        y, cache = CR._run_forward(r, args...)
+        piece, R̄ = CR._zero_mirror(r), zero(R)
+        rest = map(_ -> nothing, Base.tail(args))
+        CR._run_pullback!((; piece, y = 2 .* y, args = (R̄, rest...)), r, cache)
+        N̄ = piece.modifiers[1].pieces[1].N.x
+        return Array(R̄), Array(piece.kernel), Array(N̄)
+    end
+    @test all(map(≈, pool_gradient(JLArray), pool_gradient(Array)))
     # A cotangent that cannot be stacked is an error, not a wrong result.
     @test_throws ArgumentError CR._stack(:x, 2, x)
 end
@@ -1295,7 +1382,9 @@ end
     using SparseArrays: SparseArrays, sparse
     using GPUArrays: csr_type
     S = 4
-    C = sparse([0.0 0.1 0.0 0.2; 0.3 0.0 0.0 0.0; 0.0 0.2 0.0 0.1; 0.1 0.0 0.4 0.0])
+    C = sparse(
+        [0.0 0.1 0.0 0.2; 0.3 0.0 0.0 0.0; 0.0 0.2 0.0 0.1; 0.1 0.0 0.4 0.0]
+    )
     x, h = inputs(S), fill(1.0, S, L)
     y0 = Recurrence(pmf; coupling = C)(x; history = h)
     for (name, Cd) in (
@@ -1321,7 +1410,9 @@ end
     # covers the products at size, and a stratum with no entries covers an
     # empty row and column.
     mixes(a, b) = a == b || (a + b) % 3 == 0
-    patterns = ("", mixes), (", stratum 2 unmixed", (a, b) -> mixes(a, b) && 2 ∉ (a, b))
+    patterns = ("", mixes), (
+            ", stratum 2 unmixed", (a, b) -> mixes(a, b) && 2 ∉ (a, b),
+        )
     function csr_case(S, kernel, mixes)
         C = sparse([mixes(a, b) ? 0.5 / S : 0.0 for a in 1:S, b in 1:S])
         Cd = JLSparseMatrixCSR(C)
@@ -1329,12 +1420,16 @@ end
         return C, Recurrence(kernel; coupling = C), dev
     end
     kernels = ("a fixed kernel" => pmf, "a kernel over time" => tv_kernel())
-    for S in (4, CR._KERNEL_BLOCKS + 1), (name, k) in kernels, (tag, f) in patterns
+    for S in (
+                4, CR._KERNEL_BLOCKS + 1,
+            ), (name, k) in kernels, (tag, f) in patterns
         C, op0, op1 = csr_case(S, k, f)
         x, h = inputs(S), fill(1.0, S, L)
         args0 = (CR._run_args(op0, x, h, nothing, nothing, 1)..., nothing)
         args1 = (
-            CR._run_args(op1, JLArray(x), JLArray(h), nothing, nothing, 1)..., nothing,
+            CR._run_args(
+                op1, JLArray(x), JLArray(h), nothing, nothing, 1
+            )..., nothing,
         )
         @testset "$name, $S strata$tag" begin
             @test inferred_route(op1, args1...) === Val(:rule)
@@ -1346,10 +1441,77 @@ end
             @test agree(m1.kernel, m0.kernel)
             C̄0 = SparseMatrixCSC(S, S, C.colptr, C.rowval, m0.coupling.nzval)
             c = op1.coupling
-            C̄1 = JLSparseMatrixCSR(c.rowPtr, c.colVal, m1.coupling.nzVal, c.dims)
+            C̄1 = JLSparseMatrixCSR(
+                c.rowPtr, c.colVal, m1.coupling.nzVal, c.dims
+            )
             @test Matrix(SparseMatrixCSC(C̄1)) ≈ Matrix(C̄0)
             # The pattern does leave stratum 2's row and column empty.
             isempty(tag) || @test nnz(C[2, :]) == nnz(C[:, 2]) == 0
         end
+    end
+end
+
+@testitem "Row stacking and splitting take the device rule" setup = [DeviceRules] begin
+    @test CR._device_ready(CR._StackRows())
+    @test CR._device_ready(CR._SplitRows{3}())
+end
+
+@testitem "JLArrays: the change-point fold of a cotangent runs on the device" setup = [DeviceRules] begin
+    # A piecewise kernel's weight cotangent, summed over the columns of each
+    # segment, without scalar indexing.
+    tv = TimeVarying([1 => pmf, 12 => reverse(pmf)])
+    M = JLArray(ones(2, 30))
+    W = JLArray(zeros(2, 2))
+    @test CR._fold_values!((; x = W), (; x = M), tv.x) === nothing
+    @test Array(W) == [11.0 19.0; 11.0 19.0]
+    # With no cotangent for the weights, the fold does nothing.
+    @test CR._fold_values!((;), (; x = M), tv.x) === nothing
+end
+
+@testitem "JLArrays: the lag contributions of a convolution take the device rule" setup = [DeviceRules] begin
+    direct = CR._Contributions(adapt(JLArray, Convolution(pmf)), CR.Primary())
+    @test CR._device_ready(direct)
+    @test CR._device_whys(direct) isa Vector{String}
+    @test !CR._has_device_leaf(())
+end
+
+# A type that `adapt` does not know keeps its arrays on the host, and a call on
+# device inputs then refuses it. The types to move are the operators, the
+# parameters and every type that says how it is rebuilt from its fields.
+@testitem "adapt knows every type that holds a call's arrays" begin
+    using ComposableRecurrences
+    using Adapt, ConstructionBase, GPUArrays, InteractiveUtils, JLArrays
+    using KernelAbstractions
+    import ComposableRecurrences as CR
+    wrapper(T) = Base.unwrap_unionall(T).name.wrapper
+    # The type `T` of a method `constructorof(::Type{<:T})`.
+    function rebuilt(m)
+        T = Base.unwrap_unionall(m.sig).parameters[2]
+        P = Base.unwrap_unionall(T).parameters[1]
+        return wrapper(P isa TypeVar ? P.ub : P)
+    end
+    ms = filter(collect(methods(ConstructionBase.constructorof))) do m
+        parentmodule(m) === CR
+    end
+    held = union(
+        map(rebuilt, ms), subtypes(CR.AbstractOperator),
+        subtypes(CR.AbstractParameter),
+        [CR.NoAdjoint, CR._Reversed]
+    )
+    # Other tests in this process may define operators of their own.
+    filter!(T -> parentmodule(T) === CR, held)
+    unknown = which(Adapt.adapt_structure, Tuple{Any, Any})
+    host = filter(held) do T
+        which(Adapt.adapt_structure, Tuple{Any, T}) === unknown
+    end
+    # A call lays this one out from a kernel that has already moved.
+    @test host == [CR._OldestFirstPiecewise]
+    @test length(ms) > 10
+
+    r = Recurrence([0.5, 0.2]; coupling = [0.9 0.1; 0.1 0.9])
+    R, a = [1.1 1.2 0.9; 0.8 1.0 1.1], fill(0.5, 2, 3)
+    for op in (CR.NoAdjoint(r), reverse(r))
+        y = adapt(JLArray, op)(jl(R); add = jl(a))
+        @test y isa JLArray && Array(y) ≈ op(R; add = a)
     end
 end

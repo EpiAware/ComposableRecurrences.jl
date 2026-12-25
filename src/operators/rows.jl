@@ -6,13 +6,16 @@
 # == The call ==
 
 # A tuple of series, one per stratum, returns a tuple of outputs.
-function _invoke(
-        c::Convolution, route, x::Tuple{AbstractVector, Vararg{AbstractVector}};
-        gain = true, add = nothing, history = nothing, start = 1, stop = nothing
+function _convolved(
+        c, route, x::Tuple{AbstractVector, Vararg{AbstractVector}}, gain, add,
+        history, start, stop
     )
     X = _row_route(route, _StackRows())(x)
     Y = adjoint_call(route, X, gain, add, history, start, stop)
     return _row_route(route, _SplitRows{length(x)}())(Y)
+end
+function _invoke_at(c, route, x::Tuple, gain, add, history, at)
+    throw(ArgumentError("a Convolution of a tuple of series takes no at"))
 end
 # Under `NoAdjoint` the backend differentiates the copies too.
 @doc raw"""
@@ -27,6 +30,7 @@ _row_route(::NoAdjoint, op) = NoAdjoint(op)
 # one argument, so a backend that differentiates the call specialises on it.
 struct _StackRows <: AbstractOperator end
 uses_adjoint(::_StackRows, ::Run) = true
+_device_ready(::_StackRows) = true
 _run_forward(op::_StackRows, xs::Tuple) = _stack_rows(xs), nothing
 _primal(op::_StackRows, xs::Tuple) = _stack_rows(xs)
 @doc raw"""
@@ -63,6 +67,7 @@ end
 # Row `k` of an `S × T` matrix as series `k`, for `S` known from the type.
 struct _SplitRows{S} <: AbstractOperator end
 uses_adjoint(::_SplitRows, ::Run) = true
+_device_ready(::_SplitRows) = true
 _run_forward(op::_SplitRows, Y::AbstractMatrix) = _split_rows(op, Y), nothing
 _primal(op::_SplitRows, Y::AbstractMatrix) = _split_rows(op, Y)
 @doc raw"""

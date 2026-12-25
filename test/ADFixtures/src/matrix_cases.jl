@@ -17,8 +17,19 @@ using ComposableRecurrences: ComposableRecurrences as CR, NoAdjoint
 using LinearAlgebra: I, dot, mul!
 import Mooncake
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
-using ..ADFixtures: supports, _TWIN_REQUIRES, IN_PLACE, PURE_STEP, @in_place, @pointwise, depletion,
-    added, clamped, returning_state, returning_trace, returning_pressure, resumed
+using ..ADFixtures: supports,
+    _TWIN_REQUIRES,
+    IN_PLACE,
+    PURE_STEP,
+    @in_place,
+    @pointwise,
+    depletion,
+    added,
+    clamped,
+    returning_state,
+    returning_trace,
+    returning_pressure,
+    resumed
 using ..ADFixtures: AddMean, AddMeanHand, Pool, Renorm
 
 export Size, Case, CASES, TIERS, case, sizes, build, arms, pending_cases,
@@ -33,7 +44,7 @@ end
 Size(; T, L, S = 1) = Size(T, L, S)
 Base.show(io::IO, z::Size) = print(io, "T", z.T, "_L", z.L, "_S", z.S)
 
-"""
+@doc raw"""
 A matrix case: `loss(wrap, z)` returns `(f, θ)` where `f(θ)` is the scalar
 loss with the operator wrapped by `wrap` (`identity` or `NoAdjoint`) and `θ`
 is the flat parameter vector at size `z`. `strata` lists the strata counts
@@ -72,7 +83,9 @@ function renewal(wrap, z::Size)
         y = wrap(Recurrence(g))(exp.(logR); history = exp.(logh))
         return sum(W .* log.(y))
     end
-    return f, _flat(_gi(L), fill(log(10.0), L), [0.05 * _noise(t, 2) for t in 1:T])
+    return f, _flat(
+            _gi(L), fill(log(10.0), L), [0.05 * _noise(t, 2) for t in 1:T]
+        )
 end
 
 # Seeded renewal with hazard depletion: the pool starts at the population
@@ -88,7 +101,11 @@ function renewal_depletion(wrap, z::Size)
         y = wrap(Recurrence(g; modifiers = (d,)))(exp.(logR); history = seed)
         return sum(W .* log.(y))
     end
-    return f, _flat(_gi(L), fill(log(10.0), L), [0.05 + 0.05 * _noise(t, 3) for t in 1:T])
+    return f, _flat(
+            _gi(L), fill(log(10.0), L), [
+                0.05 + 0.05 * _noise(t, 3) for t in 1:T
+            ]
+        )
 end
 
 # A run a step at a time, as a filter or an online forecast makes it:
@@ -157,11 +174,17 @@ function strata_mixing(wrap, z::Size)
     pop = CR.PerStratum(fill(1.0e5, S))
     f = function (θ)
         g, K, logh, logR = _unpack(θ, (L,), (S, S), (S, L), (S, T))
-        r = Recurrence(g; coupling = K, modifiers = (depletion(pop; form = CR.Floor()),))
+        r = Recurrence(
+            g; coupling = K, modifiers = (depletion(pop; form = CR.Floor()),)
+        )
         return sum(W .* log.(wrap(r)(exp.(logR); history = exp.(logh))))
     end
     K0 = 0.8I(S) .+ 0.2 / S .* ones(S, S)
-    return f, _flat(_gi(L), Matrix(K0), fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T))
+    return f, _flat(
+            _gi(L), Matrix(K0), fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(
+                S, T
+            )
+        )
 end
 
 # Independent strata (identity coupling) with floored depletion: the
@@ -186,7 +209,9 @@ function strata_pairwise(wrap, z::Size)
     pop = CR.PerStratum(fill(1.0e5, S))
     f = function (θ)
         A, logh, logR = _unpack(θ, (S, S, L), (S, L), (S, T))
-        r = Recurrence(Pairwise(A); modifiers = (depletion(pop; form = CR.Floor()),))
+        r = Recurrence(
+            Pairwise(A); modifiers = (depletion(pop; form = CR.Floor()),)
+        )
         return sum(W .* log.(wrap(r)(exp.(logR); history = exp.(logh))))
     end
     K0 = 0.8I(S) .+ 0.2 / S .* ones(S, S)
@@ -219,7 +244,9 @@ function strata_routes(wrap, z::Size)
     K0 = 0.6I(S) .+ 0.2 / S .* ones(S, S)
     g20 = [l > L ÷ 2 ? 1.0 : 0.0 for l in 1:L]
     return f, _flat(
-            Matrix(K0), _gi(L1), 0.2 .* nonzeros(K2), g20 ./ sum(g20), fill(log(5.0), S, L),
+            Matrix(K0), _gi(L1), 0.2 .* nonzeros(K2), g20 ./ sum(g20), fill(
+                log(5.0), S, L
+            ),
             0.1 .+ 0.05 .* _weights(S, T),
         )
 end
@@ -242,12 +269,21 @@ function zones_sparse(wrap, z::Size)
     K0 = _ring(S)
     pop = CR.PerStratum(fill(1.0e5, S))
     f = function (θ)
-        g, v, logh, logR = _unpack(θ, (L,), (length(nonzeros(K0)),), (S, L), (S, T))
+        g, v, logh, logR = _unpack(
+            θ, (L,), (length(nonzeros(K0)),), (S, L), (S, T)
+        )
         K = SparseMatrixCSC(S, S, K0.colptr, K0.rowval, collect(v))
-        r = Recurrence(g; coupling = K, modifiers = (depletion(pop; form = CR.Floor()),))
+        r = Recurrence(
+            g; coupling = K, modifiers = (depletion(pop; form = CR.Floor()),)
+        )
         return sum(W .* log.(wrap(r)(exp.(logR); history = exp.(logh))))
     end
-    return f, _flat(_gi(L), nonzeros(K0), fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T))
+    return f, _flat(
+            _gi(L),
+            nonzeros(K0),
+            fill(log(5.0), S, L),
+            0.1 .+ 0.05 .* _weights(S, T)
+        )
 end
 
 # The BVD patch model: importation by redistribution, then seeded hazard
@@ -268,7 +304,11 @@ function bvd_patch(wrap, z::Size)
         return sum(W .* log.(y))
     end
     K0 = 0.05 .* (ones(S, S) .- I(S))
-    return f, _flat(_gi(L), K0, fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T), [0.5])
+    return f, _flat(
+            _gi(L), K0, fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T), [
+                0.5,
+            ]
+        )
 end
 
 # The BVD renewal and patch models as the backend calls them: the series
@@ -291,7 +331,9 @@ function bvd_renewal_call(run)
             return sum(W .* log.(run(wrap, g, exp.(logh), exp.(logR), N)))
         end
         θ = _flat(
-            _gi(L), fill(log(10.0), L), [0.2 + 0.1 * _noise(t, 10) for t in 1:(L + T)]
+            _gi(L), fill(log(10.0), L), [
+                0.2 + 0.1 * _noise(t, 10) for t in 1:(L + T)
+            ]
         )
         return f, θ
     end
@@ -333,7 +375,9 @@ end
 function _leaky(N, doses, σ, flows...)
     return CR.Depletion(
         N, CR.Hazard(; weights = (S = 1, V = σ)),
-        CR.Flow(:S => :V, doses; form = CR.Truncate()), flows...; pools = (:S, :V)
+        CR.Flow(:S => :V, doses; form = CR.Truncate()), flows...; pools = (
+            :S, :V,
+        )
     )
 end
 
@@ -350,7 +394,13 @@ function strata_vaccination(wrap, z::Size)
         return sum(W .* log.(wrap(r)(exp.(logR); history = exp.(logh))))
     end
     doses = [100.0 * (1 + _noise(t, k + 9)) for k in 1:S, t in 1:T]
-    return f, _flat(_gi(L), fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T), doses, [0.3])
+    return f, _flat(
+            _gi(L),
+            fill(log(5.0), S, L),
+            0.1 .+ 0.05 .* _weights(S, T),
+            doses,
+            [0.3]
+        )
 end
 
 # Leaky vaccination whose protection wanes back to the susceptible pool at
@@ -438,12 +488,18 @@ function capacity_beds(wrap, z::Size)
         logh, logR, logC = _unpack(θ, (S, L), (S, T), (P,))
         beds = CR.Depletion(
             PerStratum(exp.(logC)), CR.Flow(:O => 0, 0.1; form = CR.Share()),
-            CR.Truncate(0.1; into = :O, overflow = CR.ToStratum()); pools = (:O,)
+            CR.Truncate(0.1; into = :O, overflow = CR.ToStratum()); pools = (
+                :O,
+            )
         )
         r = Recurrence(G; modifiers = (beds,))
         return sum(W .* log.(wrap(r)(exp.(logR); history = exp.(logh))))
     end
-    return f, _flat(fill(log(5.0), S, L), 0.4 .+ 0.1 .* _weights(S, T), fill(log(20.0), P))
+    return f, _flat(
+            fill(log(5.0), S, L), 0.4 .+ 0.1 .* _weights(S, T), fill(
+                log(20.0), P
+            )
+        )
 end
 
 # A renewal whose kernel belongs to each infector's own infection time
@@ -467,9 +523,36 @@ function delay_fixed(wrap, z::Size)
     W = _weights(T)
     f = function (θ)
         g, h, x = _unpack(θ, (L,), (L,), (T,))
-        return sum(W .* wrap(Convolution(vcat(zero(eltype(θ)), g)))(x; history = h))
+        return sum(
+            W .* wrap(Convolution(vcat(zero(eltype(θ)), g)))(x; history = h)
+        )
     end
     return f, _flat(_gi(L), ones(L), [1.0 + 0.5 * _noise(t, 4) for t in 1:T])
+end
+
+# The same delay with its input as a matrix of one stratum.
+function delay_row(wrap, z::Size)
+    (; T, L) = z
+    W = reshape(_weights(T), 1, T)
+    f = function (θ)
+        g, h, x = _unpack(θ, (L,), (1, L), (1, T))
+        return sum(
+            W .* wrap(Convolution(vcat(zero(eltype(θ)), g)))(x; history = h)
+        )
+    end
+    return f, last(delay_fixed(wrap, z))
+end
+
+# The growth rate of each stratum, with a generation interval they share.
+# `growth` is not an operator, so there is nothing to wrap.
+function growth_shared(wrap, z::Size)
+    (; L, S) = z
+    f = function (θ)
+        g, R = _unpack(θ, (L,), (S,))
+        r = Recurrence(collect(g))
+        return sum(CR.growth(r, PerStratum(collect(R))).rate)
+    end
+    return f, _flat(_gi(L), [1.0 + 0.4 * _noise(k, 3) for k in 1:S])
 end
 
 # A time-varying per-stratum delay, indexed by output (secondary) or input
@@ -639,7 +722,9 @@ _cp_values(L, k) = [g * (1 + 0.1 * _noise(j, 11)) for g in _gi(L), j in 1:k]
 # `cols[t]` is the segment of time `t`, found once outside the loss.
 _cp_cols(starts, T) = [count(<=(t), starts) for t in 1:T]
 function _cp_kernel(K, starts, cols, indexing)
-    return TimeVarying([starts[j] => K[:, j] for j in eachindex(starts)], indexing)
+    return TimeVarying(
+        [starts[j] => K[:, j] for j in eachindex(starts)], indexing
+    )
 end
 _dense_kernel(K, starts, cols, indexing) = TimeVarying(K[:, cols], indexing)
 function _conv_cp(wrap, z::Size, indexing, k, kernel)
@@ -669,11 +754,15 @@ function _renewal_cp(wrap, z::Size, indexing, k, kernel)
         y = r(exp.(logR); history = exp.(logh), start = t0)
         return sum(W[t0:end] .* log.(y))
     end
-    θ = _flat(_cp_values(L, k), fill(log(10.0), L), [0.05 * _noise(t, 2) for t in 1:T])
+    θ = _flat(
+        _cp_values(L, k), fill(log(10.0), L), [0.05 * _noise(t, 2) for t in 1:T]
+    )
     return f, θ
 end
 for (name, op) in (("", _conv_cp), ("renewal_", _renewal_cp)),
-        (ix, indexing) in (("secondary", CR.Secondary()), ("primary", CR.Primary()))
+        (ix, indexing) in (
+            ("secondary", CR.Secondary()), ("primary", CR.Primary()),
+        )
     for k in (2, 5)
         @eval $(Symbol("tv_piecewise_", name, ix, "_k", k))(wrap, z::Size) =
             $op(wrap, z, $indexing, $k, _cp_kernel)
@@ -706,7 +795,9 @@ function triangle(wrap, z::Size)
     f = function (θ)
         K = TimeVarying(reshape(θ[1:(L * T)], L, T), CR.Primary())
         u = θ[(L * T + 1):(L * T + T)]
-        return sum(W .* CR.contributions(wrap(Convolution(K)), u; gain = θ[end]))
+        return sum(
+            W .* CR.contributions(wrap(Convolution(K)), u; gain = θ[end])
+        )
     end
     return f, vcat(vec(P), x, 0.4)
 end
@@ -740,7 +831,9 @@ end
 function transform(wrap, z::Size)
     (; T, L, S) = z
     W = _weights(S, T)
-    K = S == 1 ? ones(1, 1) : fill(0.2 / (S - 1), S, S) + (0.8 - 0.2 / (S - 1)) * I
+    K = S == 1 ? ones(
+            1, 1
+        ) : fill(0.2 / (S - 1), S, S) + (0.8 - 0.2 / (S - 1)) * I
     f = function (θ)
         g, r, p = _unpack(θ, (L,), (S,), (S,))
         m = _nb_pgf_transform((; r = PerStratum(r), p = PerStratum(p)))
@@ -765,7 +858,9 @@ function recent_coupled(wrap, z::Size)
         return sum(W .* log.(wrap(r)(exp.(logR); history = exp.(logh))))
     end
     C0 = fill(1.0 / S, S, S)
-    return f, _flat(_gi(L), C0, fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T))
+    return f, _flat(
+            _gi(L), C0, fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T)
+        )
 end
 
 # A seeded renewal with hazard depletion and imports both before the draw,
@@ -792,7 +887,9 @@ function renewal_clamp(wrap, z::Size)
     R = [1.1 + 0.3 * sin(t / 9 + k) for k in 1:S, t in 1:T]
     f = function (θ)
         g, lo, hi = _unpack(θ, (L,), (S,), (S,))
-        r = Recurrence(g; modifiers = (clamped(CR.PerStratum(lo), CR.PerStratum(hi)),))
+        r = Recurrence(
+            g; modifiers = (clamped(CR.PerStratum(lo), CR.PerStratum(hi)),)
+        )
         return sum(W .* wrap(r)(R; history = ones(S, L)))
     end
     return f, _flat(_gi(L), fill(0.5, S), fill(4.0, S))
@@ -828,7 +925,9 @@ function renewal_forecast(wrap, z::Size)
         forecast = resumed(r, R; state = st)
         return sum(W .* log.(vcat(fitted, forecast)))
     end
-    return f, _flat(_gi(L), fill(log(10.0), L), [0.05 * _noise(t, 2) for t in 1:T])
+    return f, _flat(
+            _gi(L), fill(log(10.0), L), [0.05 * _noise(t, 2) for t in 1:T]
+        )
 end
 
 # The effective reproduction number of the towns' depleted run: each day's
@@ -842,13 +941,17 @@ function reproduction(wrap, z::Size)
     W = _weights(S, T)
     f = function (θ)
         g, logR = _unpack(θ, (L,), (S, T))
-        r = Recurrence(g; coupling = K, modifiers = (CR.Depletion(PerStratum(pop)),))
+        r = Recurrence(
+            g; coupling = K, modifiers = (CR.Depletion(PerStratum(pop)),)
+        )
         if TRACE_PRESSURE
             y, tr = returning_pressure(wrap(r), exp.(logR); history = seed)
             return sum(W .* y ./ tr.pressure)
         end
         y = wrap(r)(exp.(logR); history = seed)
-        sums = K * wrap(Convolution(vcat(zero(eltype(θ)), g)))(y; history = seed)
+        sums = K * wrap(Convolution(vcat(zero(eltype(θ)), g)))(
+            y; history = seed
+        )
         return sum(W .* y ./ sums)
     end
     return f, _flat(overview_gi(L), log.(overview_R(S, T)))
@@ -906,7 +1009,8 @@ const CASES = [
         bvd_patch, [5, 50], false,
     ),
     Case(
-        "bvd_renewal_call", "BVD renewal as called: seeded, joined, hazard depletion",
+        "bvd_renewal_call",
+        "BVD renewal as called: seeded, joined, hazard depletion",
         bvd_renewal_call(bvd_renewal_call_rule), [1], false,
     ),
     Case(
@@ -934,6 +1038,14 @@ const CASES = [
         renewal_primary, [1], false,
     ),
     Case("delay_fixed", "fixed delay with history", delay_fixed, [1], false),
+    Case(
+        "delay_row", "fixed delay of a matrix of one stratum", delay_row, [1],
+        false,
+    ),
+    Case(
+        "growth_shared", "growth rate of each stratum, one kernel",
+        growth_shared, [1, 3, 50], false,
+    ),
     Case(
         "delay_secondary", "time-varying delay by output time",
         delay_secondary, [5, 50], false,
@@ -1017,7 +1129,8 @@ const CASES = [
         tv_piecewise_renewal_primary_k5, [1], false,
     ),
     Case(
-        "tv_dense_renewal_secondary", "renewal, kernel per time, 5 segments as L × T",
+        "tv_dense_renewal_secondary",
+        "renewal, kernel per time, 5 segments as L × T",
         tv_dense_renewal_secondary, [1], false,
     ),
     Case(
@@ -1030,11 +1143,13 @@ const CASES = [
         transform, [5, 50], false,
     ),
     Case(
-        "capacity_beds", "isolation beds with overflow, a pool filled up to capacity",
+        "capacity_beds",
+        "isolation beds with overflow, a pool filled up to capacity",
         capacity_beds, [20, 50], false,
     ),
     Case(
-        "recent_coupled", "feedback from recent incidence through a contact matrix",
+        "recent_coupled",
+        "feedback from recent incidence through a contact matrix",
         recent_coupled, [20, 50], false,
     ),
     Case(
@@ -1043,7 +1158,8 @@ const CASES = [
         renewal_imports, [1], false,
     ),
     Case(
-        "renewal_clamp", "renewal over strata, each value clamped to its bounds",
+        "renewal_clamp",
+        "renewal over strata, each value clamped to its bounds",
         renewal_clamp, [1, 5, 20], false,
     ),
     Case(
@@ -1051,11 +1167,13 @@ const CASES = [
         outcome_chain, [1], false,
     ),
     Case(
-        "renewal_forecast", "renewal run to half way, then continued from its state",
+        "renewal_forecast",
+        "renewal run to half way, then continued from its state",
         renewal_forecast, [1], false,
     ),
     Case(
-        "reproduction", "effective reproduction number of the towns' depleted run",
+        "reproduction",
+        "effective reproduction number of the towns' depleted run",
         reproduction, [3], false,
     ),
     Case(
@@ -1065,7 +1183,8 @@ const CASES = [
     ),
 ]
 
-"Sparse cases whose `loop` arm reads the coupling's arrays itself, with no sparse `mul!`."
+"Sparse cases whose `loop` arm reads the coupling's arrays itself, with no " *
+    "sparse `mul!`."
 const DIRECT_SPARSE_LOOPS = Set(["strata_routes"])
 
 "Cases not yet on `main`, listed so the report shows them as pending."
@@ -1085,6 +1204,7 @@ const REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "ward_flows" => (:depletion_pools,),
     "strata_waning" => (:depletion_pools,),
     "transform" => (:Transform,),
+    "growth_shared" => (:growth,),
     "capacity_beds" => (:pool_fill,),
     # The coupling on `Recent` came after `Recent`.
     "recent_coupled" => (:Recent, :_reads_across),
@@ -1103,7 +1223,9 @@ const PIECEWISE_CASES = [
         ix in ("secondary", "primary") for k in (2, 5)
 ]
 const DENSE_CASES = [
-    "tv_dense_$(op)$(ix)" for op in ("", "renewal_") for ix in ("secondary", "primary")
+    "tv_dense_$(op)$(ix)" for op in ("", "renewal_") for ix in (
+            "secondary", "primary",
+        )
 ]
 foreach(n -> REQUIRES[n] = (:_Piecewise,), PIECEWISE_CASES)
 # A renewal whose kernel varies by infection time needs a `Primary()`
@@ -1113,7 +1235,7 @@ const PIECEWISE_SIZES = [
     (T = 200, L = 20), (T = 400, L = 20), (T = 200, L = 60), (T = 400, L = 60),
 ]
 
-"""
+@doc raw"""
     available(c::Case, arm = "rule")
 
 Whether the loaded ComposableRecurrences can run case `c` in arm `arm`.
@@ -1134,15 +1256,20 @@ case(name) = CASES[findfirst(c -> c.name == name, CASES)]
 # strata.
 const TUTORIAL_CASES = [
     name => [(T = 200, L = 20, S = S)] for (name, S) in (
-            "renewal_depletion" => 1, "strata_waning" => 1, "renewal_imports" => 1,
+            "renewal_depletion" => 1,
+            "strata_waning" => 1,
+            "renewal_imports" => 1,
             "outcome_chain" => 1, "renewal_forecast" => 1, "reproduction" => 3,
-            "strata_routes" => 5, "ward_flows" => 1, "ar" => 1, "transform" => 5,
+            "strata_routes" => 5,
+            "ward_flows" => 1,
+            "ar" => 1,
+            "transform" => 5,
         )
 ]
 # The tutorial's 15-day delay, so ForwardDiff takes all its parameters.
 push!(TUTORIAL_CASES, "delay_primary" => [(T = 200, L = 15, S = 1)])
 
-"""
+@doc raw"""
 The size tiers. `smoke` checks every case at a tiny size; `docs` is the
 getting-started model at the page's size and at T 200, L 20, the
 tutorials' models at T 200 with their own lags and strata, and the backend
@@ -1159,10 +1286,17 @@ const TIERS = Dict(
     ),
     "ci" => (
         cases = [
-            "overview", "renewal", "strata_mixing", "bvd_patch", "bvd_renewal_call",
-            "bvd_patches_call", "delay_fixed",
-            "conv_fixed", "tv_piecewise_secondary_k5", "tv_piecewise_primary_k5",
-            "tv_piecewise_renewal_secondary_k5", "tv_piecewise_renewal_primary_k5",
+            "overview",
+            "renewal",
+            "strata_mixing",
+            "bvd_patch",
+            "bvd_renewal_call",
+            "bvd_patches_call", "delay_fixed", "delay_row", "growth_shared",
+            "conv_fixed",
+            "tv_piecewise_secondary_k5",
+            "tv_piecewise_primary_k5",
+            "tv_piecewise_renewal_secondary_k5",
+            "tv_piecewise_renewal_primary_k5",
             "random_walk",
         ],
         sizes = [(T = 200, L = 20)],
@@ -1200,7 +1334,9 @@ const TIERS = Dict(
     ),
     "realistic" => (
         cases = filter(
-            n -> !startswith(n, "conv_") && !startswith(n, "tv_"), [c.name for c in CASES]
+            n -> !startswith(n, "conv_") && !startswith(n, "tv_"), [
+                c.name for c in CASES
+            ]
         ),
         sizes = [(T = 200, L = 20), (T = 400, L = 60)],
         strata = [1, 3, 5, 20, 50],
@@ -1212,7 +1348,11 @@ const TIERS = Dict(
     ),
     "lag1" => (
         cases = ["random_walk", "ar1"],
-        sizes = [(T = 8, L = 1), (T = 30, L = 1), (T = 100, L = 1), (T = 1000, L = 1)],
+        sizes = [
+            (T = 8, L = 1), (T = 30, L = 1), (T = 100, L = 1), (
+                T = 1000, L = 1,
+            ),
+        ],
         strata = [1],
     ),
 )
@@ -1222,7 +1362,9 @@ function sizes(c::Case, tier)
     spec = TIERS[tier]
     c.name in spec.cases || return Size[]
     strata = intersect(c.strata, spec.strata)
-    szs = haskey(spec, :bycase) ? get(spec.bycase, c.name, spec.sizes) : spec.sizes
+    szs = haskey(
+            spec, :bycase
+        ) ? get(spec.bycase, c.name, spec.sizes) : spec.sizes
     # A size that gives its strata keeps them.
     return [
         Size(sz.T, sz.L, S) for sz in szs
@@ -1247,7 +1389,7 @@ TIERS["stepwise"] = (
 )
 BASELINES["resumed_steps"] = ["loop" => resumed_steps_hand]
 
-"""
+@doc raw"""
 A pointwise modifier with its hand-written `pullback!` hidden, so the rule
 differentiates its step locally with `ForwardDiff` in its place.
 """
@@ -1263,8 +1405,12 @@ if !PURE_STEP && supports(_TWIN_REQUIRES...)
     @pointwise LocalStep
     # Releases that read the adjoint off `pullback!` methods differentiate
     # a step without one locally; earlier ones needed it declared.
-    supports(:_local_pullback) || (CR.uses_adjoint(::LocalStep, ::CR.Step) = true)
-    @in_place CR.forward!(w::LocalStep, ::CR.Init, s, h) = CR.forward!(w.m, CR.Init(), s, h)
+    supports(:_local_pullback) || (
+        CR.uses_adjoint(::LocalStep, ::CR.Step) = true
+    )
+    @in_place CR.forward!(w::LocalStep, ::CR.Init, s, h) = CR.forward!(
+        w.m, CR.Init(), s, h
+    )
     function CR.pullback!(grads, w::LocalStep, ::CR.Init, s, h)
         return CR.pullback!(_inner(grads), w.m, CR.Init(), s, h)
     end
@@ -1284,7 +1430,7 @@ if !PURE_STEP && supports(_TWIN_REQUIRES...)
     end
 end
 
-"""
+@doc raw"""
 A user coupling with its hand-written `pullback!` hidden, so the rule
 differentiates its `Pressure()` step locally with `ForwardDiff`.
 """
@@ -1306,7 +1452,9 @@ end
 _hide_coupling(C) = C
 function _local(r::Recurrence)
     LOCAL_ROUTE && return CR._local_route(r)
-    return Recurrence(r.kernel, _hide_coupling(r.coupling), map(_hide, r.modifiers))
+    return Recurrence(
+        r.kernel, _hide_coupling(r.coupling), map(_hide, r.modifiers)
+    )
 end
 _local(op) = op
 
@@ -1319,7 +1467,7 @@ const LOCAL_CASES = Set(
     ]
 )
 
-"""
+@doc raw"""
 The arms of case `c`: `rule`, `NoAdjoint`, `local` where the case has a
 pointwise modifier or user coupling with a hand-written `pullback!`, and
 its baselines.
@@ -1331,7 +1479,7 @@ function arms(c::Case)
     )
 end
 
-"""
+@doc """
 `(f, θ)` for case `c` at size `z` in arm `arm`: `\"rule\"`, `\"NoAdjoint\"`,
 `\"local\"` or one of its baselines.
 """
@@ -1449,7 +1597,9 @@ if isfile(BVD_HANDRULE)
                 return sum(W .* log.(run(wrap, g, exp.(logh), exp.(logR), N)))
             end
             θ = _flat(
-                _gi(L), fill(log(10.0), L), [0.2 + 0.1 * _noise(t, 10) for t in 1:T]
+                _gi(L), fill(log(10.0), L), [
+                    0.2 + 0.1 * _noise(t, 10) for t in 1:T
+                ]
             )
             return f, θ
         end
@@ -1564,7 +1714,9 @@ if isfile(BVD_HANDRULE)
         force_pre = [10.0 * exp(-0.1 * t) for p in 1:P, t in 1:T]
         # The pre-grid force of each zone's patch, zones × days.
         zone_pre = force_pre[patch_of, :]
-        return (; I_bar, g = _gi(L), zone_pre, within, between, groups, patch_of)
+        return (
+            ; I_bar, g = _gi(L), zone_pre, within, between, groups, patch_of,
+        )
     end
     function _bvd_zones(run)
         return function (wrap, z::Size)
@@ -1593,7 +1745,9 @@ if isfile(BVD_HANDRULE)
         S = size(gain, 1)
         split = CR.Allocate(
             d.groups, TimeVarying(PerStratum(d.I_bar));
-            imports = (TimeVarying(PerStratum(φ)), d.between .* permutedims(ow)),
+            imports = (
+                TimeVarying(PerStratum(φ)), d.between .* permutedims(ow),
+            ),
             spill = CR.Redistribute(d.within, ε)
         )
         r = Recurrence(d.g; modifiers = (split,))
@@ -1731,7 +1885,9 @@ if isfile(BVD_HANDRULE)
         hazard = CR.Derived(_logistic_sum, z0, TimeVarying(γ))
         cdf = TimeVarying(1 - CR.Survival(hazard), CR.Primary())
         table = TimeVarying(wrap(CR._KernelWeights(cdf))(nu), CR.Primary())
-        conv = Convolution(TimeVarying(CR.Normalised(CR.Increments(table)), CR.Primary()))
+        conv = Convolution(
+            TimeVarying(CR.Normalised(CR.Increments(table)), CR.Primary())
+        )
         return wrap(conv')(a[1:nu]; tail = a[(nu + 1):end], stop = nu)
     end
     function _bvd_onset_anchor_hand((table, anchor))
@@ -1905,12 +2061,14 @@ if isfile(BVD_HANDRULE)
 
     for (name, description, loss, rule, hand, kernels, strata) in (
             (
-                "bvd_renewal", "BVD renewal_infections: seeded hazard depletion",
+                "bvd_renewal",
+                "BVD renewal_infections: seeded hazard depletion",
                 _bvd_renewal, _bvd_renewal_rule, _bvd_renewal_hand,
                 (BVD.renewal_loop, BVD.renewal_infections), [1],
             ),
             (
-                "bvd_patches", "BVD patch_infections: redistribution, depletion",
+                "bvd_patches",
+                "BVD patch_infections: redistribution, depletion",
                 _bvd_patches, _bvd_patches_rule, _bvd_patches_hand,
                 (BVD.patch_loop, BVD.patch_infections), [1, 11],
             ),
@@ -1920,7 +2078,8 @@ if isfile(BVD_HANDRULE)
                 (BVD.delay_loop, BVD.convolve_delay), [1],
             ),
             (
-                "bvd_zones", "BVD zone_share_renewal: split with imports and a spill",
+                "bvd_zones",
+                "BVD zone_share_renewal: split with imports and a spill",
                 _bvd_zones, _bvd_zones_rule, _bvd_zones_hand,
                 (BVD.zone_loop, BVD.zone_infections), [5, 64],
             ),
@@ -1945,7 +2104,9 @@ if isfile(BVD_HANDRULE)
             (
                 "bvd_onset_anchor",
                 "BVD onset_report_anchor_series: a normalised mass, transposed",
-                _bvd_onset_anchor, _bvd_onset_anchor_rule, _bvd_onset_anchor_hand,
+                _bvd_onset_anchor,
+                _bvd_onset_anchor_rule,
+                _bvd_onset_anchor_hand,
                 (
                     (BVD.onset_table_loop, BVD.onset_anchor_loop),
                     (BVD.onset_report_cdf_table, BVD.onset_anchor_series),
@@ -2056,7 +2217,9 @@ if isfile(BVD_HANDRULE)
         end
     end
     function _bvd_knots_rule(wrap, lvl, F, Z, φ)
-        drift = wrap(Recurrence([φ]))(; history = reshape(lvl, :, 1), add = F * Z)
+        drift = wrap(Recurrence([φ]))(
+            ; history = reshape(lvl, :, 1), add = F * Z
+        )
         return hcat(lvl, drift)
     end
     _bvd_knots_hand(wrap, lvl, F, Z, φ) =
@@ -2068,7 +2231,9 @@ if isfile(BVD_HANDRULE)
             _bvd_knots(_bvd_knots_rule), [3, 5], false
         )
     )
-    BASELINES["bvd_knots"] = ["loop" => z -> _bvd_knots(_bvd_knots_hand)(identity, z)]
+    BASELINES["bvd_knots"] = [
+        "loop" => z -> _bvd_knots(_bvd_knots_hand)(identity, z),
+    ]
     # Regions by knots: the backend's production size of 11 regions over 32
     # knots, and two other sizes.
     push!(TIERS["docs"].cases, "bvd_knots")
@@ -2078,7 +2243,9 @@ if isfile(BVD_HANDRULE)
     ]
     # The backend's call shape against the same loops, which read the series
     # over the seed's days too and return those days first.
-    _renewal_call_hand(kernel) = (wrap, g, seed, R, N) -> kernel(R, collect(g), seed, N)
+    _renewal_call_hand(kernel) = (wrap, g, seed, R, N) -> kernel(
+        R, collect(g), seed, N
+    )
     function _patches_call_hand(kernel)
         return function (wrap, g, K, seeds, R, ε, N)
             return kernel(R, collect(g), seeds, collect(K), collect(ε), N)
@@ -2118,7 +2285,9 @@ if isfile(BVD_HANDRULE)
     end
     push!(
         BASELINES["bvd_patches"],
-        "materialised" => z -> _bvd_patches(_bvd_patches_materialised)(identity, z),
+        "materialised" => z -> _bvd_patches(_bvd_patches_materialised)(
+            identity, z
+        ),
     )
     push!(TIERS["realistic"].strata, 11, 64)
     push!(TIERS["docs"].strata, 11)
@@ -2146,7 +2315,9 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
     # stay `Derived(identity, κ)`, so a rate above one is not checked, and the
     # outputs come from the port's own loop and rule. The pools are named in
     # place, so the compiler sees the names as constants.
-    function _bvd_occupancy_rule(wrap, A_bvd, A_bg, deaths, recover, ruleout, κ, h)
+    function _bvd_occupancy_rule(
+            wrap, A_bvd, A_bg, deaths, recover, ruleout, κ, h
+        )
         n = length(A_bvd)
         T = promote_type(
             eltype(A_bvd), eltype(A_bg), eltype(deaths), eltype(recover),
@@ -2278,7 +2449,9 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
                     θ, (T,), (T,), (T,), (T,), (T,), (1,), (T,)
                 )
                 y = run(wrap, A_bvd, A_bg, deaths, recover, ruleout, κ[1], h)
-                return dot(W1, y.demand) + dot(W2, y.O_bvd) + dot(W3, y.O_conf) +
+                return dot(
+                    W1, y.demand
+                ) + dot(W2, y.O_bvd) + dot(W3, y.O_conf) +
                     dot(W4, y.O_susp) + dot(W5, y.abscond)
             end
             return f, _occ_theta(T)
@@ -2309,7 +2482,9 @@ if isfile(joinpath(BVD_REFERENCES, "bvd_rules.jl"))
         ),
     )
     BASELINES["bvd_occupancy"] = [
-        "loop" => z -> _bvd_occupancy(_bvd_occupancy_hand(_occ_loop))(identity, z),
+        "loop" => z -> _bvd_occupancy(_bvd_occupancy_hand(_occ_loop))(
+            identity, z
+        ),
         "handrule" => z -> _bvd_occupancy(
             _bvd_occupancy_hand(BVDRef.accumulate_occupancy)
         )(identity, z),
@@ -2893,7 +3068,9 @@ if supports(:_local_pressure!)
                 κ = CR.param(m.κ, k, t)
                 d = inv(κ + v[k])^2
                 v̄ = grads.v[k]
-                CR.add_param!(CR.cotangent(grads.piece, :κ), m.κ, v̄ * v[k]^2 * d, k, t)
+                CR.add_param!(
+                    CR.cotangent(grads.piece, :κ), m.κ, v̄ * v[k]^2 * d, k, t
+                )
                 grads.v[k] = v̄ * κ^2 * d
             end
             return nothing
@@ -2906,7 +3083,9 @@ if supports(:_local_pressure!)
         function CR.pullback!(grads, m::StrataSaturation, ::CR.Step, v, s, t, k)
             κ = CR.param(m.κ, k, t)
             d = inv(κ + v)^2
-            CR.add_param!(CR.cotangent(grads.piece, :κ), m.κ, grads.v * v^2 * d, k, t)
+            CR.add_param!(
+                CR.cotangent(grads.piece, :κ), m.κ, grads.v * v^2 * d, k, t
+            )
             return grads.v * κ^2 * d, grads.s
         end
     end
@@ -2932,7 +3111,9 @@ if supports(:_local_pressure!)
         W = _weights(S, T)
         f = function (θ)
             g, logh, logR, logκ = _unpack(θ, (L,), (S, L), (S, T), (S,))
-            r = Recurrence(g; modifiers = (StrataSaturation(PerStratum(exp.(logκ))),))
+            r = Recurrence(
+                g; modifiers = (StrataSaturation(PerStratum(exp.(logκ))),)
+            )
             y = wrap(r)(exp.(logR); history = exp.(logh))
             return sum(W .* log.(y))
         end
@@ -2998,7 +3179,11 @@ if supports(:_local_pressure!)
     for tier in ("smoke", "realistic")
         append!(
             TIERS[tier].cases,
-            ["custom_coupling", "custom_coupling_dense", "custom_modifier_strata"]
+            [
+                "custom_coupling",
+                "custom_coupling_dense",
+                "custom_modifier_strata",
+            ]
         )
     end
 end
@@ -3006,7 +3191,7 @@ end
 # A pointwise modifier that indexes a vector field by time and a coupling
 # that holds a matrix, neither with a `pullback!`: the local derivative
 # seeds the entries a step reads, or every entry of the coupling's arrays.
-"""
+@doc raw"""
 A seasonal scale `a[t]` on the new value: a `TimeVarying` parameter with
 the pure step, a vector indexed by the step otherwise.
 """
@@ -3088,7 +3273,10 @@ if supports(:_read_pullback)
     REQUIRES["custom_modifier_vector"] = (:_read_pullback,)
     REQUIRES["custom_coupling_matrix"] = (:_read_pullback,)
     for tier in ("smoke", "realistic")
-        append!(TIERS[tier].cases, ["custom_modifier_vector", "custom_coupling_matrix"])
+        append!(
+            TIERS[tier].cases,
+            ["custom_modifier_vector", "custom_coupling_matrix"]
+        )
     end
 end
 
@@ -3119,12 +3307,14 @@ if supports(:_block_local_back)
         CASES,
         Case(
             "custom_modifier_blocks",
-            "renewal across strata with a user blockwise modifier, forward only",
+            "renewal across strata with a user blockwise modifier, forward " *
+                "only",
             _custom_modifier_blocks(AddMean), [1, 5, 20, 50], false,
         ),
         Case(
             "custom_modifier_blocks_pullback",
-            "renewal across strata with a user blockwise modifier and its pullback!",
+            "renewal across strata with a user blockwise modifier and its " *
+                "pullback!",
             _custom_modifier_blocks(AddMeanHand), [1, 5, 20, 50], false,
         ),
     )
@@ -3160,12 +3350,15 @@ if supports(:_reads_fewer)
         end
     end
     _renorm_user(tot, S, T) = Renorm(tot)
-    _renorm_builtin(tot, S, T) = CR.Allocate([1:S], TimeVarying(PerStratum(reshape(tot, 1, T))))
+    _renorm_builtin(tot, S, T) = CR.Allocate(
+        [1:S], TimeVarying(PerStratum(reshape(tot, 1, T)))
+    )
     push!(
         CASES,
         Case(
             "custom_modifier_renorm",
-            "renewal across strata with a user whole-step modifier reading a total by time",
+            "renewal across strata with a user whole-step modifier reading a " *
+                "total by time",
             _renorm_case(_renorm_user), [5], false,
         ),
         Case(
@@ -3210,7 +3403,8 @@ if supports(:_init_strata_back!)
         CASES,
         Case(
             "custom_modifier_pool",
-            "renewal across strata with a user pointwise modifier whose Init starts a pool",
+            "renewal across strata with a user pointwise modifier whose Init " *
+                "starts a pool",
             _pool_case(Pool), [50], false,
         ),
         Case(
@@ -3230,7 +3424,8 @@ end
 # A whole-step modifier without a `pullback!`, as a mixed zone split with an
 # occupancy total: the local derivative seeds the values, the state and
 # the scalars, one pass while they fit in 24.
-"A share `b` of the values mixed evenly over the strata, and the mixed values' decaying total, at rate `a`, kept as the state."
+"A share `b` of the values mixed evenly over the strata, and the mixed " *
+    "values' decaying total, at rate `a`, kept as the state."
 struct ZoneShare{B, A}
     b::B
     a::A

@@ -49,7 +49,9 @@
         pools = (S = pool0, V = nothing)
     )
     function model(R, d)
-        y = Recurrence(g; modifiers = (d,))(R; history = seed, start = length(seed) + 1)
+        y = Recurrence(g; modifiers = (d,))(
+            R; history = seed, start = length(seed) + 1
+        )
         return vcat(seed, y)
     end
 

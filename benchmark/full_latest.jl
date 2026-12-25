@@ -81,7 +81,9 @@ function report(io, counts, jobs)
 end
 
 function main(
-        args; jobs = ["primal"; [e.name for e in ADFixtures.benchmarked_backends()]]
+        args; jobs = [
+            "primal"; [e.name for e in ADFixtures.benchmarked_backends()]
+        ]
     )
     length(args) >= 2 || error("usage: full_latest.jl OUT RESULTS...")
     out, files = args[1], args[2:end]
@@ -93,7 +95,9 @@ function main(
     end
     mkpath(dirname(abspath(out)))
     BenchmarkTools.save(out, merged)
-    println("Wrote ", out, " with groups ", join(sort!(collect(keys(merged))), ", "))
+    println(
+        "Wrote ", out, " with groups ", join(sort!(collect(keys(merged))), ", ")
+    )
     return nothing
 end
 

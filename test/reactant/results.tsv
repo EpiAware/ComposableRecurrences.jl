@@ -6,6 +6,8 @@ works	2.7e-16	3.5	8.7	1.0				Recurrence renewal with its gain as a parameter	for
 works	1.7e-14	1.7	12.7	7.0				Recurrence renewal with its gain as a parameter	reverse	registry	cpu	12	0.0
 works	4.4e-16	2.8	8.3	0.4				Recurrence one-lag scan with its gain as a parameter	forward	registry	cpu	12	0.0
 works	7.8e-15	1.5	13.0	3.5				Recurrence one-lag scan with its gain as a parameter	reverse	registry	cpu	12	0.0
+works	2.8e-16	36.6	5.7	0.1				Recurrence AR(1) with a scalar gain, a history and innovations	forward	registry	cpu	12	0.0
+works	2.8e-16	2.9	9.1	1.7				Recurrence AR(1) with a scalar gain, a history and innovations	reverse	registry	cpu	12	0.0
 works	2.2e-16	2.4	9.7	0.5				Recurrence one-lag scan with a number as its history	forward	registry	cpu	12	0.0
 works	7.8e-15	1.4	9.3	4.2				Recurrence one-lag scan with a number as its history	reverse	registry	cpu	12	0.0
 works	0.0e+00	9.1	8.6	0.6				Convolution with a number as its history	forward	registry	cpu	12	0.0
@@ -68,8 +70,8 @@ works	1.3e-16	14.2	43.1	7.0				Recurrence dense coupling, Redistribute and impor
 works	2.0e-04	4.4	195.3	172.0				Recurrence dense coupling, Redistribute and imports as Matrix	reverse	registry	cpu	12	0.0
 works	4.5e-16	7.8	17.8	2.2				Recurrence grouped totals with time-varying imports (Allocate)	forward	registry	cpu	12	0.0
 works	1.9e-05	2.3	40.5	111.7				Recurrence grouped totals with time-varying imports (Allocate)	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence sparse coupling	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence sparse coupling	reverse	registry	cpu	12	0.0
+works	5.9e-16	34.8	8.9	1.3				Recurrence sparse coupling	forward	registry	cpu	12	0.0
+works	3.5e-15	2.8	12.5	18.8				Recurrence sparse coupling	reverse	registry	cpu	12	0.0
 works	0.0e+00	5.5	11.7	1.1				Recurrence per-stratum kernel, Diagonal coupling	forward	registry	cpu	12	0.0
 works	9.1e-14	1.7	12.1	31.3				Recurrence per-stratum kernel, Diagonal coupling	reverse	registry	cpu	12	0.0
 works	5.7e-16	4.6	37.1	1.9				Recurrence pairwise kernel	forward	registry	cpu	12	0.0
@@ -114,7 +116,9 @@ works	1.9e-16	8.0	11.6	1.2				Recurrence reversed in time, then a transposed con
 works	2.8e-15	2.0	10.5	10.2				Recurrence reversed in time, then a transposed convolution	reverse	registry	cpu	12	0.0
 works	7.8e-16	3.9	7.8	1.1				Convolution transpose of a Primary kernel with a tail	forward	registry	cpu	12	0.0
 works	7.0e-15	1.7	64.0	46.9				Convolution transpose of a Primary kernel with a tail	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	CompilationError	-	CompilationError: MLIR pass pipeline "post_op_transpose_reshape" failed error: 'stablehlo.multiply' op requires compatible types for all operands and results   note: see current operation: %119 = "stablehlo.multiply"(%117, %118) : (tensor<11x3xf64>, tensor<9x3xf64>) -> tensor<11x3xf64> /root/.julia/	Convolution transpose of normalised increments of a table	forward	registry	cpu	12	0.0
+works	3.3e-16	33.8	8.9	1.5				Convolution transpose of a constant series	forward	registry	cpu	12	0.0
+works	2.5e-14	4.3	21.7	11.4				Convolution transpose of a constant series	reverse	registry	cpu	12	0.0
+works	9.4e-16	56.2	19.1	1.3				Convolution transpose of normalised increments of a table	forward	registry	cpu	12	0.0
 works	4.4e-04	2.5	188.9	68.1				Convolution transpose of normalised increments of a table	reverse	registry	cpu	12	0.0
 works	3.9e-15	4.0	78.7	1.0				Convolution increments of a table per stratum	forward	registry	cpu	12	0.0
 works	3.7e-15	3.4	132.4	92.5				Convolution increments of a table per stratum	reverse	registry	cpu	12	0.0
@@ -138,8 +142,8 @@ works	1.9e-16	5.3	10.1	1.9				Recurrence capacity, weekly budget with a queue	fo
 works	1.4e-14	2.6	67.1	116.3				Recurrence capacity, weekly budget with a queue	reverse	registry	cpu	12	0.0
 works	6.8e-16	7.6	11.9	3.9				Recurrence trace of the importation (Redistribute)	forward	registry	cpu	12	0.0
 works	1.0e-14	2.1	40.1	71.7				Recurrence trace of the importation (Redistribute)	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence trace through a sparse coupling	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence trace through a sparse coupling	reverse	registry	cpu	12	0.0
+works	4.2e-16	11.5	10.1	3.3				Recurrence trace through a sparse coupling	forward	registry	cpu	12	0.0
+works	4.2e-15	2.0	130.2	70.8				Recurrence trace through a sparse coupling	reverse	registry	cpu	12	0.0
 works	2.1e-16	3.7	11.4	4.9				Recurrence trace of a protected pool	forward	registry	cpu	12	0.0
 works	3.8e-15	2.7	87.6	190.3				Recurrence trace of a protected pool	reverse	registry	cpu	12	0.0
 works	1.1e-16	5.3	21.4	3.4				Recurrence trace of pointwise modifiers	forward	registry	cpu	12	0.0
@@ -172,10 +176,10 @@ works	1.9e-07	4.4	10.3	1.9				Recurrence in Float32	forward	registry	cpu	12	0.0
 works	1.9e-06	1.5	13.2	30.5				Recurrence in Float32	reverse	registry	cpu	12	0.0
 works	1.3e-15	4.5	9.1	1.9				Recurrence routes folded on scaled identities	forward	registry	cpu	12	0.0
 works	1.4e-14	1.7	20.4	33.0				Recurrence routes folded on scaled identities	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence routes, dense and sparse	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence routes, dense and sparse	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence routes in a buffer deeper than the kernels	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence routes in a buffer deeper than the kernels	reverse	registry	cpu	12	0.0
+works	1.2e-15	8.7	48.4	2.6				Recurrence routes, dense and sparse	forward	registry	cpu	12	0.0
+works	3.7e-15	1.5	69.5	39.5				Recurrence routes, dense and sparse	reverse	registry	cpu	12	0.0
+works	2.6e-16	2.3	50.5	1.9				Recurrence routes in a buffer deeper than the kernels	forward	registry	cpu	12	0.0
+works	7.6e-15	1.6	62.9	46.2				Recurrence routes in a buffer deeper than the kernels	reverse	registry	cpu	12	0.0
 works	5.2e-16	2.7	10.5	2.6				Recurrence with a buffer deeper than the kernel	forward	registry	cpu	12	0.0
 works	3.2e-15	1.6	52.2	60.8				Recurrence with a buffer deeper than the kernel	reverse	registry	cpu	12	0.0
 works	9.0e-16	5.1	11.8	2.6				Recurrence feedback from recent outputs	forward	registry	cpu	12	0.0
@@ -216,10 +220,10 @@ error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distribution
 error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.NegativeBinomial(::Reactant.TracedRNumber{Float64}, ::Reactant.TracedRNumber{Float64}) The type `Distributions.NegativeBinomial` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are: 	Recurrence negative binomial generation interval per pair of strata	reverse	registry	cpu	12	0.0
 works	4.4e-16	6.3	8.5	2.5				Convolution of one series per stratum as a tuple	forward	registry	cpu	12	0.0
 works	1.8e-14	1.5	13.4	52.6				Convolution of one series per stratum as a tuple	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Type{Pair}, Tuple{Vector{Int64}, Reactant.TracedRArray{Float64, 1}}}, ::Type{Pair{Int64, Reactant.TracedRNumber{Float64}}}, ::Tuple{Base.OneTo{	Convolution kernel from a held hazard given by change points	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Type{Pair}, Tuple{Vector{Int64}, Reactant.TracedRArray{Float64, 1}}}, ::Type{Pair{Int64, Reactant.TracedRNumber{Float64}}}, ::Tuple{Base.OneTo{	Convolution kernel from a held hazard given by change points	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Type{Pair}, Tuple{Vector{Int64}, Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Nothing, typeof(ADFix	Recurrence kernel shortened by a survival on change points	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching similar(::Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Tuple{Base.OneTo{Int64}}, Type{Pair}, Tuple{Vector{Int64}, Base.Broadcast.Broadcasted{Reactant.TracedRArrayOverrides.AbstractReactantArrayStyle{1}, Nothing, typeof(ADFix	Recurrence kernel shortened by a survival on change points	reverse	registry	cpu	12	0.0
+works	8.8e-16	11.1	7.2	2.0				Convolution kernel from a held hazard given by change points	forward	registry	cpu	12	0.0
+works	3.1e-15	1.5	8.3	31.2				Convolution kernel from a held hazard given by change points	reverse	registry	cpu	12	0.0
+works	1.9e-15	4.8	6.4	1.9				Recurrence kernel shortened by a survival on change points	forward	registry	cpu	12	0.0
+works	1.7e-14	1.7	33.7	30.8				Recurrence kernel shortened by a survival on change points	reverse	registry	cpu	12	0.0
 works	1.4e-16	3.3	9.4	1.6				Convolution kernel from a hazard and a survival	forward	registry	cpu	12	0.0
 works	1.4e-14	1.9	39.0	39.4				Convolution kernel from a hazard and a survival	reverse	registry	cpu	12	0.0
 works	2.5e-15	2.4	10.1	1.5				Kernel weights of a survival against a delay and calendar hazard	forward	registry	cpu	12	0.0
@@ -230,8 +234,18 @@ works	6.3e-16	3.8	9.6	2.8				Recurrence kernel shortened by a survival	forward	r
 works	2.0e-14	2.3	100.4	58.3				Recurrence kernel shortened by a survival	reverse	registry	cpu	12	0.0
 works	2.1e-16	3.5	12.4	0.7				Window sums of each series, either way round	forward	registry	cpu	12	0.0
 works	2.9e-16	1.4	10.1	19.3				Window sums of each series, either way round	reverse	registry	cpu	12	0.0
+works	0.0e+00	22.7	7.7	0.1				Window sums of a constant series times a parameter	forward	registry	cpu	12	0.0
+works	0.0e+00	3.0	3.6	1.4				Window sums of a constant series times a parameter	reverse	registry	cpu	12	0.0
 works	6.8e-16	6.9	10.2	0.4				Growth rate from a reproduction number	forward	registry	cpu	12	0.0
 works	5.9e-16	2.0	10.0	4.7				Growth rate from a reproduction number	reverse	registry	cpu	12	0.0
+works	1.6e-16	9.0	12.4	0.3				Growth rate from a kernel built an entry at a time	forward	registry	cpu	12	0.0
+works	2.0e-16	3.8	11.8	1.9				Growth rate from a kernel built an entry at a time	reverse	registry	cpu	12	0.0
+works	1.2e-15	52.7	8.5	0.5				Growth rate of one stratum	forward	registry	cpu	12	0.0
+works	7.9e-16	4.1	12.3	3.1				Growth rate of one stratum	reverse	registry	cpu	12	0.0
+works	1.6e-16	52.6	22.7	1.3				Growth rate of strata with a factor each	forward	registry	cpu	12	0.0
+works	2.3e-15	6.1	56.9	10.5				Growth rate of strata with a factor each	reverse	registry	cpu	12	0.0
+works	1.9e-16	52.5	16.0	3.0				Growth rate of strata with a kernel each and one gain	forward	registry	cpu	12	0.0
+works	6.2e-16	4.8	55.1	9.7				Growth rate of strata with a kernel each and one gain	reverse	registry	cpu	12	0.0
 works	1.9e-16	41.1	211.2	12.5				Growth rate and profile of strata that mix	forward	registry	cpu	12	0.0
 works	2.3e-15	7.5	218.6	66.3				Growth rate and profile of strata that mix	reverse	registry	cpu	12	0.0
 works	2.0e-16	1.3	14.6	1.4				Window sums over gapped and overlapping windows	forward	registry	cpu	12	0.0
@@ -270,10 +284,22 @@ works	8.4e-16	2.5	10.6	2.8				Recurrence user coupling declared linear	forward	r
 works	8.0e-15	1.6	51.6	36.7				Recurrence user coupling declared linear	reverse	registry	cpu	12	0.0
 works	1.1e-15	2.6	11.7	2.5				Recurrence rank-one user coupling declared linear	forward	registry	cpu	12	0.0
 works	5.2e-14	1.8	54.5	35.3				Recurrence rank-one user coupling declared linear	reverse	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence sparse user coupling declared linear	forward	registry	cpu	12	0.0
-error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching SparseArrays.SparseMatrixCSC(::Int64, ::Int64, ::Vector{Int64}, ::Vector{Int64}, ::Reactant.TracedRArray{Float64, 1}) The type `SparseArrays.SparseMatrixCSC` exists, but no method is defined for this combination of argument types when trying to construct it. Closest c	Recurrence sparse user coupling declared linear	reverse	registry	cpu	12	0.0
+works	4.0e-16	4.3	8.8	2.0				Recurrence sparse user coupling declared linear	forward	registry	cpu	12	0.0
+works	1.2e-14	1.3	13.1	21.7				Recurrence sparse user coupling declared linear	reverse	registry	cpu	12	0.0
 works	1.9e-15	3.0	10.3	4.0				Recurrence whole-step modifier declared linear	forward	registry	cpu	12	0.0
 works	6.7e-15	1.7	50.4	37.1				Recurrence whole-step modifier declared linear	reverse	registry	cpu	12	0.0
+works	0.0e+00	42.3	10.1	3.1				Convolution at a few times of a long series	forward	registry	cpu	12	0.0
+works	5.0e-16	3.4	52.2	226.9				Convolution at a few times of a long series	reverse	registry	cpu	12	0.0
+works	0.0e+00	10.1	4.3	1.9				Convolution at shared times of each series	forward	registry	cpu	12	0.0
+works	2.1e-16	2.1	13.9	18.6				Convolution at shared times of each series	reverse	registry	cpu	12	0.0
+works	1.5e-16	6.0	8.9	1.0				Convolution at times of each stratum	forward	registry	cpu	12	0.0
+works	2.2e-16	1.3	14.9	11.3				Convolution at times of each stratum	reverse	registry	cpu	12	0.0
+works	0.0e+00	1.2	7.3	2.0				Convolution at a few times of each stratum of long series	forward	registry	cpu	12	0.0
+works	2.1e-16	1.3	55.1	1329.3				Convolution at a few times of each stratum of long series	reverse	registry	cpu	12	0.0
+works	1.8e-16	9.4	9.2	0.4				Recurrence at chosen times	forward	registry	cpu	12	0.0
+works	5.2e-16	1.3	7.5	7.9				Recurrence at chosen times	reverse	registry	cpu	12	0.0
+works	1.7e-16	30.0	14.7	1.3				Incidence variance from an offspring variance	forward	registry	cpu	12	0.0
+works	3.7e-16	2.9	10.7	3.6				Incidence variance from an offspring variance	reverse	registry	cpu	12	0.0
 works	0.0e+00	10.3	4.3	0.1				control	forward	cases	cpu	20	0.0
 works	0.0e+00	5.2	4.6	0.6				control	reverse	cases	cpu	20	0.0
 works	2.0e-16	21.1	6.8	0.4				rec_single	forward	cases	cpu	20	0.0
@@ -330,3 +356,67 @@ works	1.1e-16	17.3	114.5	10.1				rec_cp_traced	forward	cases	cpu	400	0.0
 works	1.2e-15	13.5	1281.8	83.6				rec_cp_traced	reverse	cases	cpu	400	0.0
 works	3.7e-16	2.7	13.2	15.2				rec_sparse	forward	cases	cpu	400	0.0
 works	1.0e-15	1.5	350.8	10959.0				rec_sparse	reverse	cases	cpu	400	0.0
+works	0.0e+00	4.7	7.3	0.5				Recurrence kernel on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	8.1e-16	1.2	6.5	3.4				Recurrence kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	3.3e-16	3.5	7.2	1.3				Convolution on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	4.4e-15	1.4	40.0	51.0				Convolution on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	2.1e-16	4.4	9.9	0.7				Recurrence with no lags, an add input and a depletion (Lags)	forward	registry	cpu	12	0.0
+works	5.5e-15	1.3	9.1	4.0				Recurrence with no lags, an add input and a depletion (Lags)	reverse	registry	cpu	12	0.0
+works	4.3e-16	2.6	9.5	1.3				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0
+works	6.6e-15	1.6	29.5	16.0				Recurrence per-stratum kernel on a few lags with a coupling (Lags)	reverse	registry	cpu	12	0.0
+works	6.2e-16	2.4	6.9	1.7				Recurrence time-varying kernel on a few lags with a coupling (Lags)	forward	registry	cpu	12	0.0
+works	1.1e-15	1.5	8.7	28.0				Recurrence time-varying kernel on a few lags with a coupling (Lags)	reverse	registry	cpu	12	0.0
+works	1.7e-15	4.1	6.7	1.7				Recurrence Primary kernel on a few lags per stratum (Lags)	forward	registry	cpu	12	0.0
+works	3.8e-15	1.6	9.1	40.2				Recurrence Primary kernel on a few lags per stratum (Lags)	reverse	registry	cpu	12	0.0
+works	3.1e-16	3.0	7.2	1.3				Recurrence time-varying pairwise kernel on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	3.2e-15	1.6	34.2	95.6				Recurrence time-varying pairwise kernel on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	0.0e+00	4.2	6.5	1.8				Recurrence routes on a few lags (Lags)	forward	registry	cpu	12	0.0
+works	1.2e-14	2.1	30.7	27.9				Recurrence routes on a few lags (Lags)	reverse	registry	cpu	12	0.0
+works	2.8e-16	39.5	5.8	1.0				Convolution kernel on a few lags and its transpose (Lags)	forward	registry	cpu	12	0.0
+works	5.1e-16	2.9	35.8	56.2				Convolution kernel on a few lags and its transpose (Lags)	reverse	registry	cpu	12	0.0
+works	0.0e+00	87.9	257.3	93.4				Growth rate at a very small reproduction number	forward	registry	cpu	12	0.0
+works	3.4e-16	8.2	254.3	88.2				Growth rate at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	0.0e+00	117.6	97.8	503.8				Growth rate of strata that mix at a very small reproduction number	forward	registry	cpu	12	0.0
+works	6.0e-16	17.6	224.6	1299.1				Growth rate of strata that mix at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	0.0e+00	221.3	809.2	252.2				Growth rate of strata that mix with a kernel each at a very small reproduction number	forward	registry	cpu	12	0.0
+works	6.0e-16	216.6	2282.6	1773.8				Growth rate of strata that mix with a kernel each at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	0.0e+00	327.5	1412.9	804.8				Growth rate of strata that mix with a kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
+works	5.2e-16	432.2	1385.8	3096.3				Growth rate of strata that mix with a kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	4.6e-16	196.7	101.1	2259.4				Growth rate of a computed kernel at a very small reproduction number	forward	registry	cpu	12	0.0
+works	1.9e-16	53.0	85.2	14421.6				Growth rate of a computed kernel at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	4.6e-16	9.5	542.7	81.7				Growth rate of a kernel given by change points at a very small reproduction number	forward	registry	cpu	12	0.0
+works	2.9e-16	8.2	317.3	234.7				Growth rate of a kernel given by change points at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	4.6e-16	34.4	182.5	100.9				Growth rate of one series with a kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
+works	1.9e-16	32.7	397.4	215.7				Growth rate of one series with a kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	4.6e-16	37.8	716.9	66.5				Growth rate of one series with kernel columns at a very small reproduction number	forward	registry	cpu	12	0.0
+works	1.9e-16	36.1	273.5	148.0				Growth rate of one series with kernel columns at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	0.0e+00	1997.6	1315.0	428.5				Growth rate of strata that mix with a pairwise kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
+works	1.2e-12	2132.9	2266.6	2726.8				Growth rate of strata that mix with a pairwise kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	6.5e-16	52.1	330.5	82.2				Growth rate of a kernel by cohort given by change points at a very small reproduction number	forward	registry	cpu	12	0.0
+works	2.0e-16	42.5	257.3	293.9				Growth rate of a kernel by cohort given by change points at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	4.6e-16	52.6	506.1	116.6				Growth rate of a kernel by cohort given by columns at a very small reproduction number	forward	registry	cpu	12	0.0
+works	1.9e-16	65.3	351.1	152.0				Growth rate of a kernel by cohort given by columns at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	0.0e+00	22.1	169.5	142.9				Growth rate of each stratum at a very small reproduction number	forward	registry	cpu	12	0.0
+works	4.2e-16	6.0	199.4	340.7				Growth rate of each stratum at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	0.0e+00	43.9	254.6	195.7				Growth rate of each stratum with a kernel over time at a very small reproduction number	forward	registry	cpu	12	0.0
+works	3.3e-16	46.3	177.7	792.1				Growth rate of each stratum with a kernel over time at a very small reproduction number	reverse	registry	cpu	12	0.0
+works	1.2e-16	32.5	7.1	0.3				Recurrence with a weight on lag 0 and constant imports	forward	registry	cpu	12	0.0
+works	5.4e-16	2.4	9.2	5.6				Recurrence with a weight on lag 0 and constant imports	reverse	registry	cpu	12	0.0
+works	0.0e+00	6.2	7.7	1.4				Recurrence with a weight on lag 0 for each stratum and constant imports	forward	registry	cpu	12	0.0
+works	3.8e-16	1.3	26.8	28.4				Recurrence with a weight on lag 0 for each stratum and constant imports	reverse	registry	cpu	12	0.0
+works	2.6e-16	1.1	4.6	0.6				Recurrence with a weight on lag 0	forward	registry	cpu	12	0.0
+works	4.3e-15	1.2	6.2	7.9				Recurrence with a weight on lag 0	reverse	registry	cpu	12	0.0
+works	3.8e-16	5.9	24.5	1.7				Recurrence with a weight on lag 0 by stratum and time	forward	registry	cpu	12	0.0
+works	5.7e-16	1.8	47.9	48.4				Recurrence with a weight on lag 0 by stratum and time	reverse	registry	cpu	12	0.0
+works	1.6e-16	19.8	4.8	0.5				pressure_single	forward	cases	cpu	20	0.0
+works	2.7e-16	4.4	6.4	6.5				pressure_single	reverse	cases	cpu	20	0.0
+works	1.5e-16	19.5	7.0	4.0				pressure_single	forward	cases	cpu	400	0.0
+works	8.3e-16	3.4	39.4	1437.6				pressure_single	reverse	cases	cpu	400	0.0
+works	7.0e-10	43.6	31.1	4.4				Recurrence with a weight on lag 0 and a pool	forward	registry	cpu	12	0.0
+works	5.2e-09	3.9	97.0	79.1				Recurrence with a weight on lag 0 and a pool	reverse	registry	cpu	12	0.0
+works	0.0e+00	26.9	79.0	5.4				Recurrence with a weight on lag 0, a coupling and a pool	forward	registry	cpu	12	0.0
+works	1.7e-15	8.6	304.9	275.6				Recurrence with a weight on lag 0, a coupling and a pool	reverse	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Recurrence delays of each pair with their lag 0	forward	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Recurrence delays of each pair with their lag 0	reverse	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Recurrence delays of each route with their lag 0	forward	registry	cpu	12	0.0
+error	NaN	NaN	NaN	NaN	MethodError	-	MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for this combination of argument types when trying to construct it. Closest candidates are:   Distributions.Poisson()    @ Distributions ~/.julia	Recurrence delays of each route with their lag 0	reverse	registry	cpu	12	0.0

@@ -402,7 +402,8 @@ end
 
 ## The survival recurrence of each onset date's delay column, the one walk
 ## `onset_report_cdf_table`, `onset_report_expected_total` and the table's
-## Mooncake rule share. Column `k` is onset date `u_lo + k - 1`: `S[j + 1, k]` is the
+# # Mooncake rule share. Column `k` is onset date `u_lo + k - 1`: `S[j + 1, k]`
+# is the
 ## survival product up to and including delay `j`, and, unless `H` is
 ## `nothing`, `H[j + 1, k]` is that delay's hazard.
 function _onset_columns!(
@@ -473,7 +474,9 @@ function deviation_knots(
     scaled = zeros(Tp, nu)
     @inbounds for (i, us) in enumerate(groups)
         isempty(us) && continue
-        _correlate!(scaled, z_level, us, i <= length(factors) ? factors[i] : nothing)
+        _correlate!(
+            scaled, z_level, us, i <= length(factors) ? factors[i] : nothing
+        )
         m = zero(Tp)
         for u in us
             scaled[u] *= σ_level

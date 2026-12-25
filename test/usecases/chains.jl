@@ -47,7 +47,9 @@ end
     N = 500.0
     delay = [0.1, 0.4, 0.3, 0.2]
     Rt = [0.0, 0.0, 0.0, 2.5, 2.4, 2.2, 2.0, 1.8, 1.5, 1.2, 1.0, 0.9]
-    ref_chain(Rt) = B.convolve_delay(B.renewal_infections(Rt, g, seed, N), delay)
+    ref_chain(Rt) = B.convolve_delay(
+        B.renewal_infections(Rt, g, seed, N), delay
+    )
     ref = ref_chain(Rt)
     w = range(0.5, 2.0; length = length(ref))
     ∇ref = ReferenceAD.gradient(θ -> sum(w .* ref_chain(θ)), Rt)

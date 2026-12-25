@@ -28,7 +28,8 @@
 #   convolution  fixed pmf over S series, one loop per call, S T L
 #
 # The rows record the round, the minimum and median time of each executor
-# and the load average when the cell ran. Times are of the whole loss, so they include
+# and the load average when the cell ran. Times are of the whole loss, so they
+# include
 # serial work outside the split loops.
 
 using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
@@ -46,7 +47,9 @@ using ADFixtures.MatrixCases: Size
 
 const CR = MatrixCases.ComposableRecurrences
 
-const WORKS = [10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000]
+const WORKS = [
+    10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000,
+]
 
 # A convolution of `S` series by one pmf, with a weighted sum as the loss.
 function convolution(wrap, z::Size)
@@ -85,7 +88,9 @@ const MODELS = [
     ),
 ]
 
-const EXECUTORS = ["Serial" => CR.Serial(), "Threaded" => CR.Threaded(; min_work = 0)]
+const EXECUTORS = [
+    "Serial" => CR.Serial(), "Threaded" => CR.Threaded(; min_work = 0),
+]
 
 function parse_args(args)
     opts = Dict(
@@ -129,7 +134,9 @@ const NTANGENTS = 8
 function timer(f, θ, target, seconds)
     if target == "primal"
         f(θ)
-        return () -> @benchmark $f($θ) samples = 1000 evals = 1 seconds = seconds
+        return () -> @benchmark $f(
+            $θ
+        ) samples = 1000 evals = 1 seconds = seconds
     elseif target == "forwarddiff"
         backend = AutoForwardDiff()
         tx = ntuple(i -> (j -> sin(i * j)).(eachindex(θ)), NTANGENTS)
@@ -153,7 +160,9 @@ end
 function main(opts)
     target = opts["target"]
     seconds = parse(Float64, opts["seconds"])
-    models = isempty(opts["models"]) ? first.(MODELS) : split(opts["models"], ',')
+    models = isempty(opts["models"]) ? first.(MODELS) : split(
+            opts["models"], ','
+        )
     for m in models
         m in first.(MODELS) ||
             error("unknown model $m; choose from ", join(first.(MODELS), ", "))
@@ -164,13 +173,24 @@ function main(opts)
     nt = Threads.nthreads()
     out = isempty(opts["out"]) ? "threshold-$target-t$nt.tsv" : opts["out"]
     open(out, "w") do io
-        println(io, "# julia=", VERSION, " threads=", nt, " host=", gethostname())
-        println(io, "# cpu=", Sys.cpu_info()[1].model, " cores=", Sys.CPU_THREADS)
+        println(
+            io, "# julia=", VERSION, " threads=", nt, " host=", gethostname()
+        )
+        println(
+            io, "# cpu=", Sys.cpu_info()[1].model, " cores=", Sys.CPU_THREADS
+        )
         println(io, "# load_start=", loadavg())
         println(
             io, join(
                 [
-                    "round", "model", "work", "S", "T", "L", "executor", "min_ns",
+                    "round",
+                    "model",
+                    "work",
+                    "S",
+                    "T",
+                    "L",
+                    "executor",
+                    "min_ns",
                     "median_ns", "load",
                 ],
                 '\t'

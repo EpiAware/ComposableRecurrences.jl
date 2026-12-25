@@ -47,8 +47,8 @@ The arguments with a lag axis, and those with `Primary()` indexing, make a
 `Derived` a kernel only: as a modifier parameter it is an error.
 
 A call with a kernel computes the weights it reads inside its own call, a
-block of cohorts at a time, and runs as with the dense kernel of those
-weights, on the calling task and on host arrays.
+cohort at a time, and runs as with the dense kernel of those weights, on the
+calling task and on host arrays.
 [`ComposableRecurrences.kernel_weights`](@ref) returns them as an array.
 
 The reverse pass, for the cotangent ``\bar u`` of a value read, is
@@ -120,6 +120,9 @@ struct Derived{F, A <: Tuple} <: AbstractParameter
     function Derived(f::F, args::A, ::_Checked) where {F, A <: Tuple}
         return new{F, A}(f, args)
     end
+end
+function ConstructionBase.constructorof(::Type{<:Derived})
+    return (f, args) -> Derived(f, args, _Checked())
 end
 
 Derived(f, args...) = Derived(f, args)

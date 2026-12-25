@@ -22,7 +22,7 @@ export scenarios, backends, broken_scenario_names,
     direct_compile_failures, benchmark_crashes,
     benchmarked_backends, exclusion_reason,
     FlooredDepletion,
-    supports, unsupported_scenarios
+    supports, unsupported_scenarios, twinless_scenarios
 
 # The scenarios, their calls and the lists, which need none of the AD
 # packages above.

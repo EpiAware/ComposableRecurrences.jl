@@ -17,6 +17,8 @@ For one series with kernel ``k`` and no coupling,
 ``q_t = \sum_{l=1}^{L} k_l\, y_{t-l}``, the convolution of ``y`` with
 ``k`` lagged by one step.
 
+A recurrence with a weight on lag 0 (`same_day`) starts the sum at ``l = 0``.
+
 For the outputs of `r(gain; history)` without modifiers or an add input,
 ``y_t = \gamma_t \odot q_t``, so `y ./ pressure(r, y; history)` returns the
 gain.
@@ -55,17 +57,22 @@ y ./ CR.pressure(r, y; history = h) ≈ R
 true
 ```
 """
-pressure(r::Recurrence, y; kwargs...) = _pressure(r, r, y; kwargs...)
-function pressure(n::NoAdjoint{<:Recurrence}, y; kwargs...)
-    return _pressure(n.op, n, y; kwargs...)
+@inline function pressure(
+        r::Union{Recurrence, NoAdjoint{<:Recurrence}}, y;
+        history = nothing, start::Integer = 1
+    )
+    return _pressure(_route_op(r), r, y; history, start)
 end
+# These are inlined, as a call is, so that no call returns an operator built
+# from constant arrays.
 @doc raw"""
 Check the arguments of `pressure` and compute it with `_Pressure`, taking
 the rule as `route` does.
 """
-function _pressure(
-        r::Recurrence, route, y; history = nothing, start::Integer = 1
+@inline function _pressure(
+        whole::Recurrence, route, y; history = nothing, start::Integer = 1
     )
+    r = _earlier_lags(whole)
     h = history === nothing ? _empty_history(y) : _seed_history(history, y)
     S = _nstrata(h)
     _nstrata(y) == S && ndims(y) == ndims(h) || throw(
@@ -83,14 +90,18 @@ function _pressure(
     _check_primary_seed(kernel, history, start)
     _check_kernel_times(kernel, stop)
     _check_times(:coupling, coupling, stop)
-    op = _Pressure(_pressure_kernel(r, stop))
+    _check_device(y, (kernel, coupling, h))
+    op = _Pressure(_pressure_kernel(r, route, stop))
     q = adjoint_call(_reroute(route, op), y, h, Int(start))
-    return y isa AbstractVector ? vec(q) : q
+    return _add_same_day(
+        whole, route, y isa AbstractVector ? vec(q) : q, y, Int(start)
+    )
 end
 @doc raw"""
 Return the recurrence whose kernel the pressure reads up to time `stop`.
 """
-_pressure_kernel(r::Recurrence, stop) = r
+@inline _pressure_kernel(r::Recurrence, route, stop) = _pressure_kernel(r, stop)
+@inline _pressure_kernel(r::Recurrence, stop) = r
 
 # == _Pressure ==
 
@@ -138,6 +149,9 @@ convolutions `P` for the reverse pass when `keep` is `Val(true)`.
 function _pressure_run(
         ::Type{Tp}, r, y, h, τ0, L, D, S, T, keep::Val
     ) where {Tp}
+    _on_gpu(y) && return _device_pressure_run(Tp, r, y, h, τ0, L, D, S, T, keep)
+    r.kernel isa Pairwise &&
+        return _pairwise_pressure(Tp, r, y, h, D, S, T, keep)
     coupling = r.coupling
     kernel = _kept_kernel(keep, _run_kernel(Tp, r.kernel, h, S))
     H = _load_history!(_buffer(h, Tp, D, T, S), h, D)
@@ -155,6 +169,9 @@ function _pressure_run(
     keep isa Val{true} || return out, nothing
     return out, (; H, P, kernel, h, τ0, L, D, S, T)
 end
+function _device_pressure_run(::Type, r, y, h, τ0, L, D, S, T, keep)
+    throw(ArgumentError("no device pressure method for $(typeof(y))"))
+end
 
 # Each step's coupling pullback then its kernel's, as `_steps_back!` runs
 # them; no step reads another's output, so they need no order.
@@ -170,7 +187,6 @@ function pullback!(grads, op::_Pressure, ::Run, c)
     Tp = eltype(H)
     H̄ = _zeros(H, Tp, size(H)...)
     kbuf = _kernel_buffer(ḡ, kernel, H, S, L)
-    pbufs = _pressure_buffers(C̄, coupling, Tp)
     pr = (; P)
     p̄ = _zeros(H, Tp, S)
     q̄ = _zeros(H, Tp, S)
@@ -181,11 +197,83 @@ function pullback!(grads, op::_Pressure, ::Run, c)
             for k in 1:S
                 @inbounds q̄[k] = Q̄[k, t]
             end
-            _coupling_back!(p̄, C̄, coupling, q̄, pr, t, τ, pbufs)
+            _coupling_back!(p̄, C̄, coupling, q̄, pr, t, τ)
             _kernel_back!(kb, ḡ, g, p̄, H, H̄, t + D - L, τ, L)
         end
     end
-    _kernel_finish!(ḡ, kbuf)
+    _kernel_finish!(ḡ, kbuf, kernel)
+    _gather_outputs!(ȳ, H̄, D)
+    _scatter_history!(h̄, H̄, h, D)
+    return nothing
+end
+
+# The outputs are known, so a fixed `Pairwise` kernel takes one matrix product
+# per lag over all the steps at once. Each stratum is a column, which BLAS
+# reads fastest when there are few of them.
+struct _PairwiseCache{M <: AbstractMatrix, H}
+    H::M
+    P::M
+    h::H
+    D::Int
+end
+@doc raw"""
+Return the pressure through a fixed `Pairwise` kernel at every step, with what
+the reverse pass needs when `keep` is `Val(true)`.
+"""
+function _pairwise_pressure(::Type{Tp}, r, y, h, D, S, T, keep::Val) where {Tp}
+    A = r.kernel.x
+    # In the outputs' own number type: plain where only the kernel is dual.
+    Th = float(param_eltype((y, h)))
+    H = _load_history!(_buffer(h, Th, D, T, S), h, D)
+    _load_outputs!(H, y, D)
+    P = zeros(Tp, T, S)
+    for l in axes(A, 3)
+        _add_lag!(P, _lagged(H, D, T, l), view(A, :, :, l))
+    end
+    out = permutedims(P)
+    keep isa Val{true} || return out, nothing
+    return out, _PairwiseCache(H, P, h, D)
+end
+# `X * A'` added to `P`: by BLAS on one kind of float, and otherwise, as on dual
+# numbers, by a loop that is faster than the generic product.
+function _add_lag!(
+        P::Matrix{T}, X::StridedMatrix{T}, A::StridedMatrix{T}
+    ) where {T <: Union{Float32, Float64}}
+    return mul!(P, X, transpose(A), true, true)
+end
+function _add_lag!(P, X, A)
+    for a in axes(X, 2), b in axes(P, 2)
+        w = A[b, a]
+        @inbounds @simd ivdep for t in axes(P, 1)
+            P[t, b] = muladd(w, X[t, a], P[t, b])
+        end
+    end
+    return P
+end
+# The rows of the buffer that lag `l` reads at the `T` steps.
+_lagged(H, D, T, l) = view(H, (D + 1 - l):(D + T - l), :)
+
+function pullback!(grads, op::_Pressure, ::Run, c::_PairwiseCache)
+    _count_pullback()
+    (; H, P, h, D) = c
+    T = size(P, 1)
+    A = op.r.kernel.x
+    r̄ = cotangent(grads.piece, :r)
+    Ā = cotangent(cotangent(r̄, :kernel), :x)
+    λ̄ = cotangent(cotangent(r̄, :coupling), :λ)
+    P̄ = permutedims(grads.y)
+    λ̄ === nothing || add_cotangent!(λ̄, dot(P̄, P))
+    ȳ, h̄ = grads.args[1], grads.args[2]
+    H̄ = ȳ === nothing && h̄ === nothing ? nothing : zero(H)
+    for l in axes(A, 3)
+        Ā === nothing || mul!(
+            view(Ā, :, :, l), transpose(P̄), _lagged(H, D, T, l), true, true
+        )
+        H̄ === nothing || mul!(
+            _lagged(H̄, D, T, l), P̄, view(A, :, :, l), true, true
+        )
+    end
+    H̄ === nothing && return nothing
     _gather_outputs!(ȳ, H̄, D)
     _scatter_history!(h̄, H̄, h, D)
     return nothing

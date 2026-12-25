@@ -15,7 +15,9 @@ function _time_reactant!(row, f, θ, seconds, gradient)
     # A loss may index its parameters as scalars; the package's own loops
     # allow it already.
     traced(θ) = Reactant.@allowscalar f(θ)
-    call = gradient ? (θ -> Enzyme.gradient(Enzyme.Reverse, traced, θ)[1]) : traced
+    call = gradient ? (
+            θ -> Enzyme.gradient(Enzyme.Reverse, traced, θ)[1]
+        ) : traced
     t0 = time()
     c = Reactant.@compile call(θr)
     y = c(θr)

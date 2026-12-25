@@ -56,9 +56,15 @@ _count(n, one, many = one * "s") = string(n, " ", n == 1 ? one : many)
 
 _summary_string(name, parts) = string(name, "(", join(parts, ", "), ")")
 
+_push_kernel!(parts, k) = push!(parts, "kernel " * _brief(k))
+_push_kernel!(parts, k::AbstractVector) = parts
+function _push_kernel!(parts, k::_SameDay)
+    _push_kernel!(parts, k.kernel)
+    return push!(parts, "same_day " * _brief(k.weight))
+end
 function _summary(r::Recurrence)
     parts = String[_count(_nlags(r.kernel), "lag")]
-    r.kernel isa AbstractVector || push!(parts, "kernel " * _brief(r.kernel))
+    _push_kernel!(parts, r.kernel)
     _is_identity(r.coupling) || push!(parts, "coupling " * _brief(r.coupling))
     isempty(r.modifiers) || push!(
         parts, "modifiers (" *
@@ -127,12 +133,14 @@ function _piece_summary(d::_Drawing, names)
     return "draw " * form * N
 end
 function _piece_summary(fs::_Flows, names)
-    pair(f) = string(_pool_names(names, f.from), " => ", f.to == 0 ? "0" : names[f.to])
+    pair(f) = string(
+        _pool_names(names, f.from), " => ", _pool_names(names, f.to)
+    )
     return "flows (" * join(map(pair, fs), ", ") * ")"
 end
 
-# A flow's sources by name: one, or a split's tuple of them.
-_pool_names(names, i::Int) = string(names[i])
+# A flow's ends by name: one, `0` for outside the model, or a split's tuple.
+_pool_names(names, i::Int) = i == 0 ? "0" : string(names[i])
 _pool_names(names, I::Tuple) = "(" * join(map(i -> names[i], I), ", ") * ")"
 
 function _summary(d::Depletion)

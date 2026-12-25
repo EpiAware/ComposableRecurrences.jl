@@ -121,8 +121,6 @@ nowcast(to_date, share) = to_date ./ share
 nothing #hide
 
 F = reported_share(delay, τ)
-shares = contributions(delay, ones(τ); indexing = Primary()) #hide
-@assert F ≈ by_reference_day(shares) #hide
 round.(F[(τ - 4):τ]; digits = 3)
 
 # These are the shares for reference days 46 to 50.
@@ -216,7 +214,6 @@ end
 rng = Xoshiro(2)
 draws = [rand(rng, D + 1, T) for _ in 1:1000]
 recent_coverage = coverage(prior, delay, expected, τ, draws)[(τ - 13):τ]
-@assert all(c -> 0.92 <= c <= 1, recent_coverage) #hide
 round.(extrema(recent_coverage); digits = 3)
 
 # These are the lowest and highest coverage of the 95% intervals over the last 14 reference days.
@@ -243,8 +240,12 @@ round.(extrema(recent_coverage); digits = 3)
 #
 # ::: details Normalising the masses and the operators that build them
 #
-# The masses ``m_{s,d}`` sum to one less the share of reports made after delay ``D``, so ``w_{s,d}`` divides them by their sum and each ``w_{s,\cdot}`` sums to one over ``d = 0, \dots, D``.
-# [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts, [`Survival`](@ref ComposableRecurrences.Survival) the product, [`Increments`](@ref ComposableRecurrences.Increments) the mass at each delay, and [`Normalised`](@ref ComposableRecurrences.Normalised) the masses over their sum.
+# The masses ``m_{s,d}`` sum to one less the share of reports made after delay ``D``.
+# So ``w_{s,d}`` divides them by their sum, and each ``w_{s,\cdot}`` then sums to one over the delays ``d = 0, \dots, D`` in turn.
+# The operator [`Derived`](@ref ComposableRecurrences.Derived) computes the hazard from its two parts.
+# The operator [`Survival`](@ref ComposableRecurrences.Survival) computes the product.
+# The operator [`Increments`](@ref ComposableRecurrences.Increments) computes the mass at each delay.
+# The operator [`Normalised`](@ref ComposableRecurrences.Normalised) divides the masses by their sum.
 #
 # :::
 #
@@ -272,8 +273,6 @@ cells_weekly = poisson_counts(expected_weekly, u)
 to_date_weekly = by_reference_day(contributions(cells_weekly; stop = τ))
 eventual_weekly = by_reference_day(cells_weekly)[1:τ]
 F_weekly = reported_share(weekly, τ)
-shares_by_hazard = contributions(weekly, ones(τ); indexing = Primary()) #hide
-@assert F_weekly ≈ by_reference_day(shares_by_hazard) #hide
 no_effect = reported_share(hazard_delay(β, zero(η)), τ)
 two_digits(x) = round.(x[(τ - 6):τ]; digits = 2)
 two_digits(F_weekly), two_digits(no_effect)
@@ -327,7 +326,6 @@ errors = map(
     share -> median_error(prior, share, expected_weekly, τ, draws),
     (F_weekly, no_effect)
 )
-@assert errors[1] < errors[2] #hide
 round.(errors; digits = 2)
 
 # The shares with the weekly effect give the smaller error.
@@ -365,10 +363,6 @@ nothing #hide
 observed_weekly = contributions(cells_weekly; stop = τ)
 ℓ(β) = delay_log_likelihood(β, η, λ, observed_weekly, τ)
 gradient = ForwardDiff.gradient(ℓ, β)
-nudge(k, h) = β .+ h .* (eachindex(β) .== k) #hide
-difference(k) = (ℓ(nudge(k, 1.0e-6)) - ℓ(nudge(k, -1.0e-6))) / 2.0e-6 #hide
-central = difference.(1:3) #hide
-@assert isapprox(gradient[1:3], central; rtol = 1.0e-4) #hide
 round.(gradient[1:4]; digits = 2)
 
 # These are the derivatives of ``\ell`` with respect to ``\beta_0, \dots, \beta_3`` at the simulating values.

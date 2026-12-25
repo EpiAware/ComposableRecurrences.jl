@@ -10,6 +10,7 @@ using ComposableRecurrences: Derived, Recent, FFTMethod
 using ComposableRecurrences: ComposableRecurrences, NoAdjoint
 using Distributions: NegativeBinomial, Poisson
 using LinearAlgebra: Diagonal, I, mul!
+using FillArrays: Fill
 using SparseArrays: SparseMatrixCSC, sparse
 
 # The benchmark history loads these fixtures with the last few tagged
@@ -30,8 +31,12 @@ const PURE_TRACE = isdefined(ComposableRecurrences, :trace)
 # draw, and as a positional form with `pool0` before.
 const PIECE_DEPLETION =
     :α in fieldnames(Base.unwrap_unionall(ComposableRecurrences.Hazard))
-function depletion(N; form = ComposableRecurrences.Hazard(), pool0 = nothing, kw...)
-    PIECE_DEPLETION || return ComposableRecurrences.Depletion(N, form; pool0, kw...)
+function depletion(
+        N; form = ComposableRecurrences.Hazard(), pool0 = nothing, kw...
+    )
+    PIECE_DEPLETION || return ComposableRecurrences.Depletion(
+        N, form; pool0, kw...
+    )
     return _piece_depletion(N, form, pool0; kw...)
 end
 function _piece_depletion(
@@ -44,7 +49,9 @@ function _piece_depletion(
 end
 _with_exponent(form, α) = _exponent_of(form, α)
 _with_exponent(form, ::Nothing) = form
-_exponent_of(::ComposableRecurrences.Hazard, α) = ComposableRecurrences.Hazard(α)
+_exponent_of(::ComposableRecurrences.Hazard, α) = ComposableRecurrences.Hazard(
+    α
+)
 _exponent_of(::ComposableRecurrences.Floor, α) = ComposableRecurrences.Floor(α)
 _removals(::Nothing) = ()
 function _removals(r)
@@ -71,7 +78,9 @@ const POINTWISE_BLOCKS = isdefined(ComposableRecurrences, :blocks) && begin
     Base.invokelatest(ComposableRecurrences.ispointwise, _BlocksProbe())
 end
 macro pointwise(T)
-    POINTWISE_BLOCKS && return :($ComposableRecurrences.blocks(::$(esc(T))) = (1, 1))
+    POINTWISE_BLOCKS && return :(
+        $ComposableRecurrences.blocks(::$(esc(T))) = (1, 1)
+    )
     return :($ComposableRecurrences.ispointwise(::$(esc(T))) = true)
 end
 
@@ -94,7 +103,8 @@ end
 # `record` before them, `state = true` or `trace = true` before that, and
 # `with_state` before that. The trace comes back as `(y, tr)` with the
 # modifiers' traces in `tr.modifiers` and the pressure in `tr.pressure`,
-# on every release.
+# on every release. They are inlined, as a call that takes an operator with
+# constant arrays beside fitted ones needs runtime activity from Enzyme.
 const MARKER_RECORD = isdefined(ComposableRecurrences, :Resume)
 const RECORD_KEYWORD = isdefined(ComposableRecurrences, :_recorded)
 const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
@@ -102,7 +112,7 @@ const STATE_KEYWORD = !isdefined(ComposableRecurrences, :with_state)
 const _STATE_NAMES = (:state,)
 const _TRACE_NAMES = (:trace,)
 const _PRESSURE_NAMES = (:pressure,)
-function returning_state(op, args...; kwargs...)
+@inline function returning_state(op, args...; kwargs...)
     if MARKER_RECORD
         return op(args...; kwargs..., record = ComposableRecurrences.Resume())
     end
@@ -110,7 +120,7 @@ function returning_state(op, args...; kwargs...)
     STATE_KEYWORD && return op(args...; kwargs..., state = true)
     return ComposableRecurrences.with_state(op, args...; kwargs...)
 end
-function returning_trace(op, args...; kwargs...)
+@inline function returning_trace(op, args...; kwargs...)
     if MARKER_RECORD
         rec = (ComposableRecurrences.Pressure(), ComposableRecurrences.Trace())
         out = op(args...; kwargs..., record = rec)
@@ -121,7 +131,7 @@ function returning_trace(op, args...; kwargs...)
 end
 # Pressure-only call; older releases return the whole trace.
 const NAMED_RECORDS = isdefined(ComposableRecurrences, :_RECORD_PARTS)
-function returning_pressure(op, args...; kwargs...)
+@inline function returning_pressure(op, args...; kwargs...)
     if MARKER_RECORD
         rec = ComposableRecurrences.Pressure()
         out = op(args...; kwargs..., record = rec)
@@ -137,7 +147,7 @@ function resumed(op, args...; kwargs...)
     return out isa Tuple ? first(out) : out
 end
 
-"""
+@doc raw"""
 CTIDM's floored susceptible depletion as a pointwise modifier: the value is
 scaled by `max(s / pop, 1e-6)` and removed from the pool `s`, which starts at
 `pop`. With the pure step `pop` is a parameter, such as `PerStratum(pops)`;
@@ -181,7 +191,7 @@ else
     end
 end
 
-"""
+@doc raw"""
 Floored depletion from one scalar pool size `N` shared by every stratum, so
 the scalar field is differentiated.
 """
@@ -242,6 +252,10 @@ _flat(xs...) = reduce(vcat, map(vec, xs))
 const S, L, T = 3, 4, 12
 const W1 = [sin(t) for t in 1:T]
 const WS = [cos(a * t) for a in 1:S, t in 1:T]
+# The weights of traces with several rows per stratum. They are stacked here, as
+# on Julia 1.12 Enzyme's default mode refuses a `vcat` of a constant global
+# inside a loss.
+const WS_X2, WS_X3, WS_X4 = [WS; WS], [WS; WS; WS], [WS; WS; WS; WS]
 const G0 = exp.(-0.4 .* (1:L)) ./ sum(exp.(-0.4 .* (1:L)))
 const K0 = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.0 0.3 0.7]
 const KS = sparse([0.8 0.2 0.0; 0.0 0.7 0.3; 0.1 0.0 0.9])
@@ -269,6 +283,121 @@ function _scan_param_gain(w, θ)
     gain = Derived(exp, TimeVarying(logR))
     y = w(Recurrence([0.9]))(gain; history = exp.(logh), stop = T)
     return sum(W1 .* log.(y))
+end
+
+# A kernel with a weight on lag 0: of one series with imports, and of strata
+# with a weight that varies by stratum and time.
+function _same_day(w, θ)
+    g, w0, logh, logR, loga = _unpack(θ, (L,), (1,), (L,), (T,), (T,))
+    y = w(Recurrence(g; same_day = only(w0)))(
+        exp.(logR); history = exp.(logh), add = exp.(loga)
+    )
+    return sum(W1 .* log.(y))
+end
+function _same_day_strata(w, θ)
+    G, W, logh, logR = _unpack(θ, (S, L), (S, T), (S, L), (S, T))
+    r = Recurrence(
+        PerStratum(G); same_day = TimeVarying(PerStratum(W)), coupling = 0.9I
+    )
+    (; y, pressure) = w(r)(
+        exp.(logR); history = exp.(logh),
+        record = ComposableRecurrences.Pressure()
+    )
+    return sum(WS .* log.(y)) + sum(abs2, pressure)
+end
+# The same with imports that are not differentiated.
+function _same_day_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (1,), (L,), (T,))
+    y = w(Recurrence(g; same_day = only(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS[1, :]
+    )
+    return sum(W1 .* log.(y))
+end
+function _same_day_strata_imports(w, θ)
+    g, w0, logh, logR = _unpack(θ, (L,), (S,), (S, L), (S, T))
+    y = w(Recurrence(g; same_day = PerStratum(w0)))(
+        exp.(logR); history = exp.(logh), add = IMPORTS
+    )
+    return sum(log.(y))
+end
+const IMPORTS = [0.5 + 0.1 * k + 0.05 * t for k in 1:S, t in 1:T]
+
+# A weight on lag 0 with a pool for each stratum, with and without a coupling,
+# and from the delay of each pair and of each route.
+function _same_day_pool(w, θ)
+    g, w0, logR, logN = _unpack(θ, (L,), (S,), (S, T), (S,))
+    pool = ComposableRecurrences.Depletion(PerStratum(exp.(logN)))
+    r = Recurrence(g; same_day = PerStratum(w0), modifiers = (pool,))
+    y = w(r)(exp.(logR); history = ones(S, L))
+    return sum(WS .* log.(y))
+end
+function _same_day_mixed(w, θ)
+    g, w0, logR, logN, K = _unpack(θ, (L,), (S,), (S, T), (S,), (S, S))
+    pool = ComposableRecurrences.Depletion(PerStratum(exp.(logN)))
+    r = Recurrence(
+        g; same_day = PerStratum(w0), coupling = K, modifiers = (; pool)
+    )
+    out = w(r)(
+        exp.(logR); history = ones(S, L), record = (
+            ComposableRecurrences.Pressure(), ComposableRecurrences.Trace(),
+        )
+    )
+    return sum(WS .* log.(out.y)) + sum(out.trace.pool) / 100 +
+        sum(abs2, out.pressure)
+end
+# Noise on the solved value of each step: of one series, and of strata that mix
+# between a pool the step solves with and one that takes the noisy value.
+struct SolvedNoise{E}
+    e::E
+end
+if isdefined(ComposableRecurrences, :aftersolve)
+    ComposableRecurrences.isstateless(::SolvedNoise) = true
+    ComposableRecurrences.aftersolve(::SolvedNoise) = true
+    function ComposableRecurrences.step(::SolvedNoise, θ, v, s)
+        return v + sqrt(v) * θ.e / 10, nothing
+    end
+end
+function _solved_noise(w, θ)
+    g, w0, logR, e = _unpack(θ, (L,), (1,), (T,), (T,))
+    r = Recurrence(
+        g; same_day = only(w0), modifiers = (SolvedNoise(TimeVarying(e)),)
+    )
+    out = w(r)(
+        exp.(logR); history = ones(L), record = ComposableRecurrences.Pressure()
+    )
+    return sum(W1 .* out.y) + sum(abs2, out.pressure)
+end
+function _solved_noise_pools(w, θ)
+    g, w0, logR, e, logN, K = _unpack(
+        θ, (L,), (S,), (S, T), (S, T), (S,), (S, S)
+    )
+    N = exp.(logN)
+    pool(N) = ComposableRecurrences.Depletion(PerStratum(N))
+    noise = SolvedNoise(TimeVarying(PerStratum(e)))
+    r = Recurrence(
+        g; same_day = PerStratum(w0), coupling = K,
+        modifiers = (; before = pool(N), noise, after = pool(2 .* N))
+    )
+    out = w(r)(
+        exp.(logR); history = ones(S, L), record = (
+            ComposableRecurrences.Pressure(), ComposableRecurrences.Trace(),
+        )
+    )
+    return sum(WS .* out.y) + sum(abs2, out.pressure) +
+        sum(out.trace.before) / 100 + sum(out.trace.after) / 100
+end
+function _same_day_pairs(w, θ)
+    logμ, logR = _unpack(θ, (S, S), (S, T))
+    r = Recurrence(Pairwise(Poisson.(exp.(logμ))); lags = L + 1)
+    y = w(r)(exp.(logR); history = ones(S, L))
+    return sum(WS .* log.(y))
+end
+function _same_day_routes(w, θ)
+    logμ, logR, K = _unpack(θ, (2,), (S, T), (S, S))
+    d, e = Poisson(exp(logμ[1])), Poisson(exp(logμ[2]))
+    r = Recurrence(Pairwise(K => d, 0.1I => e); lags = L + 1)
+    y = w(r)(exp.(logR); history = ones(S, L))
+    return sum(WS .* log.(y))
 end
 
 # The one-lag scan, and a delay, each seeded by a number.
@@ -329,23 +458,31 @@ function _heterogeneity(w, θ, form)
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
-_heterogeneity_hazard(w, θ) = _heterogeneity(w, θ, ComposableRecurrences.Hazard())
+_heterogeneity_hazard(w, θ) = _heterogeneity(
+    w, θ, ComposableRecurrences.Hazard()
+)
 _heterogeneity_floor(w, θ) = _heterogeneity(w, θ, ComposableRecurrences.Floor())
 
-# A modifier whose type is chosen at run time: the branch reads a value the
-# compiler cannot fold, so the modifier enters `modifiers = (dep,)` as a
-# `Union` of two depletion types. The `Union` is what is under test: the run
-# takes the `Hazard` branch, and the `Floor` branch's gradients are those of
-# the floored depletion scenario. The branch stays in the function that makes
-# the call, as a function barrier on such a modifier crashes Enzyme reverse's
-# compiler, which would end its job rather than fail the scenario.
+# An operator whose modifier type is chosen at run time: the branch reads a
+# value the compiler cannot fold, so the operator is a `Union` of two
+# recurrences, one with a `Hazard` depletion and one with a `Floor` one. The
+# `Union` is what is under test: the run takes the `Hazard` branch, and the
+# `Floor` branch's gradients are those of the floored depletion scenario.
+# Each branch builds its own operator: a `Union`-typed modifier put in a
+# tuple for the constructor, or passed to a function, fails Enzyme reverse's
+# compiler.
 const FLOOR_CHOSEN = Ref(false)
 function _chosen_at_run_time(w, θ)
     logh, logR = _unpack(θ, (S, L), (S, T))
     N = sum(POP)
-    dep = FLOOR_CHOSEN[] ? depletion(N; form = ComposableRecurrences.Floor()) :
-        depletion(N)
-    r = Recurrence(G0; coupling = K0, modifiers = (dep,))
+    r = if FLOOR_CHOSEN[]
+        Recurrence(
+            G0; coupling = K0,
+            modifiers = (depletion(N; form = ComposableRecurrences.Floor()),)
+        )
+    else
+        Recurrence(G0; coupling = K0, modifiers = (depletion(N),))
+    end
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
@@ -359,7 +496,7 @@ function _scalar_field_mixed(w, θ)
     return sum(WS .* log.(y))
 end
 
-"""
+@doc raw"""
 Smoothing of the value, with a saturation a flag switches on and an integer
 scale: fields that are not floats beside fields that are.
 """
@@ -445,7 +582,7 @@ end
 # with `leak = true`. Enzyme's rule tester perturbs the operator's matrix
 # itself by finite differences, which a matrix whose columns must sum to
 # one would refuse at `Init`; columns below one leave it room.
-_leaky(M) = ComposableRecurrences.Redistribute(0.9 .* M; leak = true)
+@inline _leaky(M) = ComposableRecurrences.Redistribute(0.9 .* M; leak = true)
 
 # The grouped totals with imports: a share of each group's total lands in
 # the pattern the other group sends, read before the first group's strata
@@ -561,6 +698,78 @@ function _diagonal(w, θ)
     return sum(WS .* w(r)(R; history = exp.(logh)))
 end
 
+# A kernel with weights on a few lags, shared and per stratum: each step
+# reads only the lags given.
+function _sparse_lags(w, θ)
+    g, logh, logR = _unpack(θ, (2,), (L,), (T,))
+    r = Recurrence(ComposableRecurrences.Lags([1, L], g))
+    y = w(r)(exp.(logR); history = exp.(logh))
+    return sum(W1 .* log.(y))
+end
+# No lags: an identity kernel of depth 0, so the add input runs through the
+# depletion of a pool whose population is a parameter.
+function _no_lags(w, θ)
+    loga, logN = _unpack(θ, (T,), (1,))
+    kernel = ComposableRecurrences.Lags(Int[], Float64[])
+    pool = ComposableRecurrences.Depletion(exp(only(logN)))
+    r = Recurrence(kernel; modifiers = (pool,))
+    y = w(r)(1.0; add = exp.(loga))
+    return sum(W1 .* log.(y))
+end
+# A convolution with weights on a few lags, shared with a history and per
+# stratum without one: each output reads only the lags given.
+function _conv_lags(w, θ)
+    g, G, X, logh = _unpack(θ, (3,), (S, 3), (S, T), (S, L))
+    shared = Convolution(ComposableRecurrences.Lags([0, 2, 5], g))
+    each = Convolution(ComposableRecurrences.Lags([1, 3, 6], PerStratum(G)))
+    a = w(shared)(X; history = exp.(logh))
+    return sum(WS .* a) + sum(WS .* w(each)(X))
+end
+function _sparse_lags_strata(w, θ)
+    G, logh, R = _unpack(θ, (S, 2), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([2, L], PerStratum(G))
+    r = Recurrence(kernel; coupling = K0)
+    return sum(WS .* w(r)(R; history = exp.(logh)))
+end
+
+# Weights on a few lags in each other form: per time with a coupling,
+# per time read at the value's own time, pairwise per time, as routes, and
+# in a convolution from lag 0 with its transpose.
+function _sparse_lags_time(w, θ)
+    G, logh, logR = _unpack(θ, (2, T), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([1, L], TimeVarying(G))
+    r = Recurrence(kernel; coupling = K0)
+    return sum(WS .* log.(w(r)(exp.(logR); history = exp.(logh))))
+end
+function _sparse_lags_primary(w, θ)
+    G, logh, logR = _unpack(θ, (S, 2, T), (S, L), (S, T))
+    G = TimeVarying(PerStratum(G), ComposableRecurrences.Primary())
+    kernel = ComposableRecurrences.Lags([1, L], G)
+    y = w(Recurrence(kernel))(
+        exp.(logR); history = exp.(logh), start = L + 1
+    )
+    return sum(WS[:, (L + 1):end] .* log.(y))
+end
+function _sparse_lags_pairwise(w, θ)
+    P, logh, R = _unpack(θ, (S, S, 2, T), (S, L), (S, T))
+    kernel = ComposableRecurrences.Lags([2, L], TimeVarying(Pairwise(P)))
+    return sum(WS .* w(Recurrence(kernel))(R; history = exp.(logh)))
+end
+const K1 = [0.6 0.0 0.0; 0.0 0.6 0.0; 0.0 0.0 0.6]
+function _sparse_lags_routes(w, θ)
+    g, G, logh, R = _unpack(θ, (2,), (S, 1), (S, L), (S, T))
+    Lags = ComposableRecurrences.Lags
+    kernel = Pairwise(K0 => Lags([1, L], g), K1 => Lags([2], PerStratum(G)))
+    return sum(WS .* w(Recurrence(kernel))(R; history = exp.(logh)))
+end
+function _sparse_lags_conv(w, θ)
+    g, X, H = _unpack(θ, (3,), (S, T), (S, L))
+    c = Convolution(ComposableRecurrences.Lags([0, 2, L], g))
+    y = w(c)(X; history = H)
+    z = w(transpose(c))(X; tail = repeat(X[:, end], 1, L))
+    return sum(WS .* y) + sum(WS .* z)
+end
+
 function _pairwise(w, θ)
     P, logh, R = _unpack(θ, (S, S, L), (S, L), (S, T))
     r = Recurrence(Pairwise(P))
@@ -599,7 +808,9 @@ const WSL = [cos(a * t) for a in 1:S, t in 1:(L + T)]
 function _growth_seed(w, θ)
     logI0, r, logR = _unpack(θ, (S,), (1,), (S, T))
     h = ComposableRecurrences.exponential_history(exp.(logI0), only(r), L)
-    y = cat(h, w(Recurrence(G0; coupling = K0))(exp.(logR); history = h); dims = 2)
+    y = cat(
+        h, w(Recurrence(G0; coupling = K0))(exp.(logR); history = h); dims = 2
+    )
     return sum(WSL .* log.(y))
 end
 
@@ -612,7 +823,9 @@ end
 function _joined_view(w, θ)
     z0, H, ϵ, E = _unpack(θ, (1,), (S, 2), (T,), (S, T))
     y = cat(z0, w(Recurrence([1.0]))(1.0; history = z0, add = ϵ); dims = 1)
-    Y = cat(H, w(Recurrence([0.5, 0.2]))(ones(S, T); history = H, add = E); dims = 2)
+    Y = cat(
+        H, w(Recurrence([0.5, 0.2]))(ones(S, T); history = H, add = E); dims = 2
+    )
     return sum(abs2, y) + sum(W1 .* y[2:end]) + sum(WS .* Y[:, 3:end])
 end
 
@@ -640,7 +853,11 @@ end
 
 function _delay_varying_secondary(w, θ)
     G, X, H = _unpack(θ, (L, T), (S, T), (S, 2))
-    return sum(WS[:, 4:end] .* w(Convolution(TimeVarying(G)))(X; history = H, start = 4))
+    return sum(
+        WS[:, 4:end] .* w(Convolution(TimeVarying(G)))(
+            X; history = H, start = 4
+        )
+    )
 end
 
 # A reported delay: a fraction of each stratum's delayed inputs on a
@@ -674,7 +891,9 @@ const WT = [cos(a + d * t) for a in 1:S, d in 1:L, t in 1:T]
 function _triangle(w, θ)
     G, X, ρ = _unpack(θ, (L, T), (S, T), (1,))
     kernel = TimeVarying(G, ComposableRecurrences.Primary())
-    Y = ComposableRecurrences.contributions(w(Convolution(kernel)), X; gain = ρ[1])
+    Y = ComposableRecurrences.contributions(
+        w(Convolution(kernel)), X; gain = ρ[1]
+    )
     return sum(WT .* Y)
 end
 
@@ -736,6 +955,19 @@ function _forward_sum(w, θ)
     return sum(WS[:, 2:end] .* y)
 end
 
+# The transpose of a fixed-kernel convolution applied to a constant series,
+# over a window, for a kernel per stratum and a shared one. A constant series
+# takes the cumulative sum of the kernel; the level is a parameter.
+function _transpose_constant(w, θ)
+    G, g, v = _unpack(θ, (S, L), (L,), (1,))
+    each = w(transpose(Convolution(PerStratum(exp.(G)))))
+    shared = w(transpose(Convolution(exp.(g))))
+    x = Fill(only(v), S, T)
+    y = each(x; start = 2, stop = T - 1)
+    z = shared(x)
+    return sum(WS[:, 2:(end - 1)] .* y) + sum(WS .* z)
+end
+
 # The delay mass from a table of its cumulative distribution, its
 # increments over their total, read forward from each onset with the series
 # held at its last value, and the same per stratum without the total.
@@ -770,7 +1002,9 @@ end
 const NS_HORIZON = [min(L + 1, T - τ + 1) for τ in 1:T]
 function _delay_ragged(w, θ)
     v, X = _unpack(θ, (sum(NS_HORIZON),), (S, T))
-    kernel = TimeVarying(_columns(v, NS_HORIZON), ComposableRecurrences.Primary())
+    kernel = TimeVarying(
+        _columns(v, NS_HORIZON), ComposableRecurrences.Primary()
+    )
     return sum(WS .* w(Convolution(kernel))(X))
 end
 
@@ -789,17 +1023,22 @@ const NS_CYCLE = [mod(τ, L + 1) for τ in 1:T]
 function _primary_ragged(w, θ)
     v, logh, logR = _unpack(θ, (sum(NS_CYCLE),), (S, L), (S, T))
     kernel = TimeVarying(_columns(v, NS_CYCLE), ComposableRecurrences.Primary())
-    y = w(Recurrence(kernel; coupling = K0))(exp.(logR); history = exp.(logh), start = L + 1)
+    y = w(Recurrence(kernel; coupling = K0))(
+        exp.(logR); history = exp.(logh), start = L + 1
+    )
     return sum(WS[:, (L + 1):end] .* y)
 end
 
 # A pool of susceptibles `S` and protected `V`, drawn from at weight `σ` on
-# `V`, with the doses moving `S` into `V` and any further `flows`.
-function _leaky(N, doses, σ, flows...)
+# `V`, with the doses moving `S` into `V` and any further `flows`. Inlined,
+# as Enzyme's default mode refuses a call that returns it.
+@inline function _leaky(N, doses, σ, flows...)
     CR = ComposableRecurrences
     return CR.Depletion(
         N, CR.Hazard(; weights = (S = 1, V = σ)),
-        CR.Flow(:S => :V, doses; form = CR.Truncate()), flows...; pools = (:S, :V)
+        CR.Flow(:S => :V, doses; form = CR.Truncate()), flows...; pools = (
+            :S, :V,
+        )
     )
 end
 
@@ -817,7 +1056,9 @@ end
 # Herd turnover: the population varies over time and births enter the pool
 # as negative removals. The default pool is the population at time 1.
 function _turnover(w, θ)
-    logh, logR, logN, births = _unpack(θ, (S, L), (S, T), (S, L + T), (S, L + T))
+    logh, logR, logN, births = _unpack(
+        θ, (S, L), (S, T), (S, L + T), (S, L + T)
+    )
     CR = ComposableRecurrences
     d = CR.Depletion(
         TimeVarying(PerStratum(exp.(logN))), CR.Hazard(),
@@ -877,7 +1118,9 @@ function _two_draws(w, θ)
     logh, logR = _unpack(view(x, 3:length(x)), (L,), (T,))
     CR = ComposableRecurrences
     d = CR.Depletion(
-        60.0, CR.Hazard(x[1]), CR.Flow(:S => 0, x[2]; form = CR.Share()), CR.Floor();
+        60.0, CR.Hazard(
+            x[1]
+        ), CR.Flow(:S => 0, x[2]; form = CR.Share()), CR.Floor();
         pools = (S = 50.0,)
     )
     y = w(Recurrence(G0; modifiers = (d,)))(exp.(logR); history = exp.(logh))
@@ -901,7 +1144,7 @@ function _ward(w, θ)
     ward = _ward(confirm, ruleout, only(discharge), transfer)
     r = Recurrence([1.0]; modifiers = (ward,))
     y = w(r)(; history = zeros(2S, 1), add = adm, stop = T)
-    return sum([WS; WS] .* y)
+    return sum(WS_X2 .* y)
 end
 
 # The same ward from its parameters as given, so they are zero, where every
@@ -928,7 +1171,9 @@ function _split_discharges(w, θ)
         CR.Flow((:u, :c) => 0, TimeVarying(dis); form = CR.Split());
         pools = (:u, :c)
     )
-    y = w(Recurrence([true]; modifiers = (d,)))(; history = [5.0; 2.0;;], stop = T)
+    y = w(Recurrence([true]; modifiers = (d,)))(
+        ; history = [5.0; 2.0;;], stop = T
+    )
     return sum(W1' .* y)
 end
 
@@ -962,10 +1207,14 @@ end
 # branches of the scenario point.
 function _empty_pool(w, θ)
     d = depletion(
-        100.0; heterogeneity = 1 + θ[1], pool0 = 50 + θ[2], removals = 1000 + θ[3]
+        100.0; heterogeneity = 1 + θ[
+            1,
+        ], pool0 = 50 + θ[2], removals = 1000 + θ[3]
     )
     mods = (d, added(1.0))
-    y = w(Recurrence(G0; modifiers = mods))(fill(2.0, T); history = fill(5.0, L))
+    y = w(Recurrence(G0; modifiers = mods))(
+        fill(2.0, T); history = fill(5.0, L)
+    )
     return sum(W1 .* y)
 end
 
@@ -974,12 +1223,16 @@ end
 function _derived(w, θ)
     logh, logR, logι, κ, a = _unpack(θ, (S, L), (S, T), (T,), (1,), (S, T))
     imports = only(κ) * Derived(exp, TimeVarying(logι))
-    scale = Derived((x, c) -> c / (1 + x^2), TimeVarying(PerStratum(a)), only(κ))
+    scale = Derived(
+        (x, c) -> c / (1 + x^2), TimeVarying(PerStratum(a)), only(κ)
+    )
     mods = (
         added(imports),
         ComposableRecurrences.Transform(*, scale),
     )
-    y = w(Recurrence(G0; coupling = K0, modifiers = mods))(exp.(logR); history = exp.(logh))
+    y = w(Recurrence(G0; coupling = K0, modifiers = mods))(
+        exp.(logR); history = exp.(logh)
+    )
     return sum(WS .* log.(y))
 end
 
@@ -1004,7 +1257,9 @@ function _clamp_redistribute_add(w, θ)
         added(TimeVarying(PerStratum(B))),
         clamped(0.0, PerStratum(hi)),
     )
-    y = w(Recurrence(G0; coupling = K0, modifiers = mods))(exp.(logR); history = exp.(logh))
+    y = w(Recurrence(G0; coupling = K0, modifiers = mods))(
+        exp.(logR); history = exp.(logh)
+    )
     return sum(WS .* log.(y))
 end
 
@@ -1017,7 +1272,9 @@ const GCAP = [0.5, 1.0, 1.0] .* G0'
 # A bed cap on stratum 1 with its overflow in stratum 2, smoothed so finite
 # differences see no kink; admitted cases transmit less. A share of the beds
 # empties before each step's admissions fill them.
-const CAPS0 = _flat(fill(log(5.0), 2, L), 0.5 .+ LOGR[1:2, :], [log(12.0)], [0.2], [0.1])
+const CAPS0 = _flat(
+    fill(log(5.0), 2, L), 0.5 .+ LOGR[1:2, :], [log(12.0)], [0.2], [0.1]
+)
 function _capacity_beds(w, θ)
     x = CAPS0 .+ θ
     logh, logR = _unpack(x, (2, L), (2, T))
@@ -1035,7 +1292,9 @@ end
 # gamma stay of shape 2; the cap binds on some steps and not on others.
 const BEDCAP0 = [log(40.0), log(3.0)]
 const DEMAND = [30 * exp(-((t - 5) / 2.5)^2) for t in 1:T]
-_stay(scale) = [(1 + (k + 1) / scale) * exp(-(k + 1) / scale) for k in 0:(T - 1)]
+_stay(scale) = [
+    (1 + (k + 1) / scale) * exp(-(k + 1) / scale) for k in 0:(T - 1)
+]
 function _bed_cap_any_stay(w, θ)
     x = BEDCAP0 .+ θ
     beds, S = exp(x[1]), _stay(exp(x[2]))
@@ -1074,12 +1333,18 @@ const CAPB0 = _flat(
 # A grant at each week's start, and a small one at every other step: a
 # grant of exactly zero is the kink of a count from outside, where finite
 # differences disagree with any derivative.
-const WEEKS = [t > L && rem(t - L - 1, 4) == 0 ? 1.0 : 0.01 for p in 1:S, t in 1:(L + T)]
+const WEEKS = [
+    t > L && rem(t - L - 1, 4) == 0 ? 1.0 : 0.01 for p in 1:S, t in 1:(L + T)
+]
 function _capacity_budget(w, θ)
-    logh, logR, logb, init = _unpack(CAPB0 .+ θ, (S, L), (S, T), (S, L + T), (S,))
+    logh, logR, logb, init = _unpack(
+        CAPB0 .+ θ, (S, L), (S, T), (S, L + T), (S,)
+    )
     CR = ComposableRecurrences
     grants = WEEKS .* exp.(logb)
-    r = Recurrence(PerStratum(GCAP); modifiers = (_budget(collect(init), grants),))
+    r = Recurrence(
+        PerStratum(GCAP); modifiers = (_budget(collect(init), grants),)
+    )
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* y)
 end
@@ -1098,7 +1363,9 @@ function _capacity_drop(w, θ)
     CR = ComposableRecurrences
     pool = depletion(exp(x[n - 4]); form = CR.Truncate(x[n - 3]))
     beds = CR.Depletion(
-        PerStratum(exp.(x[(n - 2):n])), CR.Flow(:O => 0, 0.3; form = CR.Share()),
+        PerStratum(exp.(x[(n - 2):n])), CR.Flow(
+            :O => 0, 0.3; form = CR.Share()
+        ),
         CR.Truncate(0.2; into = :O); pools = (:O,)
     )
     r = Recurrence(PerStratum(GCAP); modifiers = (pool, beds))
@@ -1111,12 +1378,18 @@ end
 # parameters are offsets from `TRUNC0`, so the scenarios start at zero:
 # compiled ReverseDiff tapes keep the branches taken where they are
 # recorded, which the harness does at zero parameters.
-const TRUNC0 = _flat(fill(log(5.0), S, L), 0.5 .+ LOGR, log.([40.0, 60.0, 300.0]), [0.1])
+const TRUNC0 = _flat(
+    fill(log(5.0), S, L), 0.5 .+ LOGR, log.([40.0, 60.0, 300.0]), [0.1]
+)
 function _truncate(w, θ)
     x = TRUNC0[1:length(θ)] .+ θ
     logh, logR, logpool = _unpack(x, (S, L), (S, T), (S,))
-    d = depletion(PerStratum(exp.(logpool)); form = ComposableRecurrences.Truncate())
-    y = w(Recurrence(G0; coupling = K0, modifiers = (d,)))(exp.(logR); history = exp.(logh))
+    d = depletion(
+        PerStratum(exp.(logpool)); form = ComposableRecurrences.Truncate()
+    )
+    y = w(Recurrence(G0; coupling = K0, modifiers = (d,)))(
+        exp.(logR); history = exp.(logh)
+    )
     return sum(WS .* y)
 end
 function _soft_truncate(w, θ)
@@ -1124,7 +1397,9 @@ function _soft_truncate(w, θ)
     logh, logR, logpool = _unpack(x, (S, L), (S, T), (S,))
     form = ComposableRecurrences.Truncate(x[length(x)])
     d = depletion(PerStratum(exp.(logpool)); form = form)
-    y = w(Recurrence(G0; coupling = K0, modifiers = (d,)))(exp.(logR); history = exp.(logh))
+    y = w(Recurrence(G0; coupling = K0, modifiers = (d,)))(
+        exp.(logR); history = exp.(logh)
+    )
     return sum(WS .* y)
 end
 
@@ -1167,7 +1442,9 @@ end
 function _piecewise_primary(w, θ)
     G1, G2, logh, logR = _unpack(θ, (S, L), (S, L), (S, L), (S, T))
     kernel = TimeVarying(
-        [1 => PerStratum(G1), 7 => PerStratum(G2)], ComposableRecurrences.Primary()
+        [
+            1 => PerStratum(G1), 7 => PerStratum(G2),
+        ], ComposableRecurrences.Primary()
     )
     r = w(Recurrence(kernel; coupling = K0))
     y = r(exp.(logR); history = exp.(logh), start = L + 1)
@@ -1178,13 +1455,17 @@ end
 function _piecewise_delay(w, θ)
     g1, g2, X, H = _unpack(θ, (L,), (L + 1,), (S, T), (S, 2))
     kernel = TimeVarying([1 => g1, 5 => g2])
-    return sum(WS[:, 3:end] .* w(Convolution(kernel))(X; history = H, start = 3))
+    return sum(
+        WS[:, 3:end] .* w(Convolution(kernel))(X; history = H, start = 3)
+    )
 end
 
 # A delay per input time that changes on days 4 and 9.
 function _piecewise_delay_primary(w, θ)
     g1, g2, g3, X = _unpack(θ, (L,), (L,), (L,), (S, T))
-    kernel = TimeVarying([1 => g1, 4 => g2, 9 => g3], ComposableRecurrences.Primary())
+    kernel = TimeVarying(
+        [1 => g1, 4 => g2, 9 => g3], ComposableRecurrences.Primary()
+    )
     return sum(WS .* w(Convolution(kernel))(X))
 end
 
@@ -1296,7 +1577,9 @@ end
 function _recent_feedback(w, θ)
     g, κ, wts, logh, logR = _unpack(θ, (L,), (1,), (L + 2,), (S, L + 2), (S, T))
     β = Derived(exp, -κ[1] * ComposableRecurrences.Recent(wts))
-    r = Recurrence(g; coupling = K0, modifiers = (ComposableRecurrences.Transform(*, β),))
+    r = Recurrence(
+        g; coupling = K0, modifiers = (ComposableRecurrences.Transform(*, β),)
+    )
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log.(y))
 end
@@ -1304,12 +1587,14 @@ end
 # Ring vaccination: removals from the susceptible pool scale with the sum of
 # the last week's cases. The scale is read from `θ` directly: Enzyme reverse
 # finds no shadow for a scalar read from a reshaped view of `θ` and passed
-# through the `Depletion` constructor.
+# through the `Depletion` constructor. The population is a constant of its
+# own, as Enzyme's default mode refuses a broadcast over a constant global.
+const POP_REMOVALS = 10 .* POP
 function _recent_removals(w, θ)
     logh, logR = _unpack(view(θ, 2:length(θ)), (S, 7), (S, T))
     CR = ComposableRecurrences
     dep = CR.Depletion(
-        PerStratum(10 .* POP), CR.Hazard(),
+        PerStratum(POP_REMOVALS), CR.Hazard(),
         CR.Flow(:S => 0, θ[1] * CR.Recent(7); form = CR.Truncate())
     )
     r = Recurrence(G0; coupling = K0, modifiers = (dep,))
@@ -1384,7 +1669,8 @@ end
 # Pointwise traces: a depletion's pool, drawn value and overflow, and a
 # user modifier's own trace: a pure `trace`, or written in place with its
 # own pullback.
-"A pointwise smoothing at rate `a`, whose trace is its smoothed value and what it leaves of the value."
+"A pointwise smoothing at rate `a`, whose trace is its smoothed value and " *
+    "what it leaves of the value."
 struct TracedSmooth{A}
     a::A
 end
@@ -1442,11 +1728,13 @@ elseif MODIFIER_TRACES
 end
 function _trace_pointwise(w, θ)
     logh, logR, a = _unpack(θ, (S, L), (S, T), (1,))
-    mods = (TracedSmooth(only(a)), ComposableRecurrences.Depletion(PerStratum(POP)))
+    mods = (
+        TracedSmooth(only(a)), ComposableRecurrences.Depletion(PerStratum(POP)),
+    )
     r = Recurrence(G0; coupling = K0, modifiers = mods)
     y, tr = returning_trace(w(r), exp.(logR); history = exp.(logh))
     T1, T2 = tr.modifiers
-    return sum(WS .* log.(y)) + sum([WS; WS] .* T1) + sum([WS; WS; WS] .* T2)
+    return sum(WS .* log.(y)) + sum(WS_X2 .* T1) + sum(WS_X3 .* T2)
 end
 
 # User modifiers' traces on every kind of step. The groups pair the
@@ -1454,6 +1742,7 @@ end
 const CR = ComposableRecurrences
 const S4 = 4
 const WS4 = [cos(0.7 * a * t) for a in 1:S4, t in 1:T]
+const WS4_X3 = [WS4; WS4; WS4]
 const LOGR4 = [0.1 * sin(a + t) for a in 1:S4, t in 1:T]
 const POP4 = [60.0, 90.0, 70.0, 80.0]
 const USER_TRACES = MODIFIER_TRACES &&
@@ -1590,7 +1879,7 @@ end
 # A blockwise user modifier with a per-stratum parameter, without and with
 # a hand-written `pullback!`: the registry checks the one without against
 # ForwardDiff, and the benchmark matrix times the two.
-"""
+@doc raw"""
 The value plus `a` times the mean of the values so far, one value and two
 state entries (their sum and count) per group, with `forward!` only.
 """
@@ -1634,7 +1923,9 @@ elseif IN_PLACE && isdefined(ComposableRecurrences, :blocks)
     end
     # With `total = s₁ + v` and `n = s₂ + 1` before the step, it gives
     # `v′ = v + a total / n`, `s₁′ = total` and `s₂′ = n`.
-    function CR.pullback!(grads, m::AddMeanHand, ::CR.Step, v::Tuple, s::Tuple, t, g)
+    function CR.pullback!(
+            grads, m::AddMeanHand, ::CR.Step, v::Tuple, s::Tuple, t, g
+        )
         a = CR.param(m.a, g, t)
         total, n = s[1][] + v[1][], s[2][] + 1
         v̄′, s̄₁′, s̄₂′ = grads.v[1][], grads.s[1][], grads.s[2][]
@@ -1682,7 +1973,7 @@ function _hazard_copy(w, θ)
     m = HazardCopy(PerStratum(N), PerStratum(pool))
     r = Recurrence(G0; modifiers = (m,))
     y, tr = returning_trace(w(r), exp.(logR); history = seed)
-    return sum(WS4 .* log.(y)) + sum([WS4; WS4; WS4] .* only(tr.modifiers))
+    return sum(WS4 .* log.(y)) + sum(WS4_X3 .* only(tr.modifiers))
 end
 
 # The state traces of a pointwise and a grouped user modifier, before a
@@ -1696,7 +1987,7 @@ function _trace_user_default(w, θ)
     y, tr = returning_trace(w(r), exp.(logR); history = exp.(logh))
     T1, T2, T3 = tr.modifiers
     return sum(WS4 .* log.(y)) + sum(WS4 .* log.(T1)) + sum(WS4 .* T2) +
-        sum([WS4; WS4; WS4] .* T3)
+        sum(WS4_X3 .* T3)
 end
 
 # Traces a grouped and a whole-step user modifier write themselves.
@@ -1716,7 +2007,7 @@ function _trace_ward(w, θ)
     ward = _ward(confirm, ruleout, only(discharge), transfer)
     r = Recurrence([1.0]; modifiers = (ward,))
     y, tr = returning_trace(w(r); history = zeros(2S, 1), add = adm, stop = T)
-    return sum([WS; WS] .* y) + sum([WS; WS; WS; WS] .* only(tr.modifiers))
+    return sum(WS_X2 .* y) + sum(WS_X4 .* only(tr.modifiers))
 end
 
 # The ward, built behind a call as the capacity pools are.
@@ -1727,7 +2018,9 @@ function _ward(confirm, ruleout, discharge, transfer)
         CR.Flow(:suspected => 0, TimeVarying(ruleout); form = CR.Share()),
         CR.Flow(:confirmed => 0, discharge),
         CR.Flow(
-            :confirmed => 0, TimeVarying(PerStratum(transfer)); form = CR.Truncate()
+            :confirmed => 0, TimeVarying(
+                PerStratum(transfer)
+            ); form = CR.Truncate()
         ); pools = (:suspected, :confirmed)
     )
 end
@@ -1735,16 +2028,20 @@ end
 # A weekly budget with a queue: the allowance, the doses given and what
 # joins the queue.
 function _trace_budget(w, θ)
-    logh, logR, logb, init = _unpack(CAPB0 .+ θ, (S, L), (S, T), (S, L + T), (S,))
+    logh, logR, logb, init = _unpack(
+        CAPB0 .+ θ, (S, L), (S, T), (S, L + T), (S,)
+    )
     CR = ComposableRecurrences
     grants = WEEKS .* exp.(logb)
     doses = CR.Depletion(
         CR.Flow(0 => :B, TimeVarying(PerStratum(grants)); form = CR.Truncate()),
-        CR.Truncate(; overflow = CR.ToQueue()); pools = (B = PerStratum(collect(init)),)
+        CR.Truncate(; overflow = CR.ToQueue()); pools = (
+            B = PerStratum(collect(init)),
+        )
     )
     r = Recurrence(PerStratum(GCAP); modifiers = (doses,))
     y, tr = returning_trace(w(r), exp.(logR); history = exp.(logh))
-    return sum(WS .* y) + sum([WS; WS; WS] .* only(tr.modifiers))
+    return sum(WS .* y) + sum(WS_X3 .* only(tr.modifiers))
 end
 
 # The effective reproduction number of a depleted run: its outputs over
@@ -1769,8 +2066,9 @@ function _effective_reproduction_trace(w, θ)
 end
 
 # The pressures the trace records under a scalar and a diagonal coupling,
-# for one series, and for a run with no input and an integer coefficient,
-# which records no convolutions for the reverse pass but its pressures.
+# for one series with and without a modifier, and for a run with no input and
+# an integer coefficient, which records no convolutions for the reverse pass
+# but its pressures.
 function _pressure_trace_shapes(w, θ)
     g, logh, logR, κ, ϵ = _unpack(θ, (L,), (S, L), (S, T), (1,), (S, T))
     h, x = exp.(logh), exp.(logR)
@@ -1785,10 +2083,13 @@ function _pressure_trace_shapes(w, θ)
     y3, tr3 = returning_trace(w(series), x[1, :]; history = h[1, :])
     integer = Recurrence(g; coupling = Diagonal([1, 2, 1]))
     y4, tr4 = returning_trace(w(integer); history = h, add = ϵ)
+    plain = Recurrence(g)
+    y5, tr5 = returning_trace(w(plain), x[1, :]; history = h[1, :])
     return sum(WS .* log.(tr1.pressure)) + sum(WS .* log.(y1)) +
         sum(WS .* log.(tr2.pressure)) + sum(WS .* log.(y2)) +
         sum(W1 .* log.(tr3.pressure)) + sum(W1 .* log.(y3)) +
-        sum(WS .* tr4.pressure) + sum(WS .* y4)
+        sum(WS .* tr4.pressure) + sum(WS .* y4) +
+        sum(W1 .* log.(tr5.pressure)) + sum(W1 .* log.(y5))
 end
 
 # The pressure and a named modifier's trace, read by name from one call
@@ -1804,7 +2105,7 @@ function _named_record(w, θ)
     rec = (CR.Pressure(), CR.Trace())
     run = w(r)(exp.(logR); history = exp.(logh), record = rec)
     return sum(WS .* log.(run.pressure)) + sum(WS .* log.(run.y)) +
-        sum([WS; WS; WS] .* run.trace.pool) + sum(WS .* run.trace.spread)
+        sum(WS_X3 .* run.trace.pool) + sum(WS .* run.trace.spread)
 end
 
 # The relative tolerance of the rule testers in `test_adjoint`. They compare
@@ -1823,13 +2124,13 @@ const _F32 = (; single = true)
 const GRADIENT_RTOL = 1.0e-8
 const FLOAT32_GRADIENT_RTOL = 1.0e-4
 
-"""
+@doc raw"""
 Whether `entry` has single-precision values, in which the rule testers take
 their differences: its optional fourth element.
 """
 single_precision(entry) = length(entry) > 3 && entry[4].single
 
-"""
+@doc raw"""
     rule_rtol(entry)
 
 The tolerance `test_adjoint` gives the rule testers on the operator of
@@ -1838,7 +2139,7 @@ The tolerance `test_adjoint` gives the rule testers on the operator of
 """
 rule_rtol(entry) = single_precision(entry) ? FLOAT32_RTOL : RULE_RTOL
 
-"""
+@doc raw"""
     gradient_rtol(precision)
 
 The tolerance of the gradient checks on the scenarios of `precision`
@@ -1859,7 +2160,8 @@ const _SCENARIOS = [
         () -> _flat(G0, zeros(L), LOGR[1, :]),
     ),
     (
-        "Recurrence one-lag scan with its gain as a parameter", _scan_param_gain,
+        "Recurrence one-lag scan with its gain as a parameter",
+        _scan_param_gain,
         () -> _flat([0.0], LOGR[1, :]),
     ),
     (
@@ -1935,7 +2237,8 @@ const _SCENARIOS = [
         () -> zeros(length(TWOD0)),
     ),
     (
-        "Recurrence ward with competing flows (Depletion without a draw)", _ward,
+        "Recurrence ward with competing flows (Depletion without a draw)",
+        _ward,
         () -> zero(WARD0),
     ),
     (
@@ -1948,13 +2251,17 @@ const _SCENARIOS = [
     ),
     (
         "Recurrence protected pool in Float32", _protected_float32,
-        () -> Float32.(_flat(zeros(S, L), 0.3 .+ LOGR, 1 .+ 0.5 .* abs.(LOGR), [0.3])),
+        () -> Float32.(
+            _flat(zeros(S, L), 0.3 .+ LOGR, 1 .+ 0.5 .* abs.(LOGR), [0.3])
+        ),
         _F32,
     ),
     (
         "Recurrence grouped totals (Allocate)", _allocate,
         () -> _flat(
-            G0, fill(log(5.0), S, L), LOGR, [log(8.0 + p + t) for p in 1:2, t in 1:T]
+            G0, fill(log(5.0), S, L), LOGR, [
+                log(8.0 + p + t) for p in 1:2, t in 1:T
+            ]
         ),
     ),
     (
@@ -1991,6 +2298,58 @@ const _SCENARIOS = [
             G0, fill(log(5.0), S, L), LOGR,
             [log(8.0 + p + t) for p in 1:4, t in 1:T],
         ),
+    ),
+    (
+        "Recurrence with a weight on lag 0", _same_day,
+        () -> _flat(G0, [0.1], zeros(L), LOGR[1, :], W1),
+    ),
+    (
+        "Recurrence with a weight on lag 0 and constant imports",
+        _same_day_imports,
+        () -> _flat(G0, [0.1], zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence with a weight on lag 0 for each stratum and constant " *
+            "imports",
+        _same_day_strata_imports,
+        () -> _flat(G0, [0.1, 0.2, 0.05], zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence with a weight on lag 0 by stratum and time",
+        _same_day_strata,
+        () -> _flat(
+            repeat(G0', S), [0.1 + 0.01 * (k + t) for k in 1:S, t in 1:T],
+            zeros(S, L), LOGR
+        ),
+    ),
+    (
+        "Recurrence with a weight on lag 0 and a pool", _same_day_pool,
+        () -> _flat(G0, [0.05, 0.1, 0.2], LOGR, log.(POP)),
+    ),
+    (
+        "Recurrence with a weight on lag 0, a coupling and a pool",
+        _same_day_mixed,
+        () -> _flat(G0, [0.05, 0.1, 0.2], LOGR, log.(POP), K0),
+    ),
+    (
+        "Recurrence noise on the solved value of a step", _solved_noise,
+        () -> _flat(G0, [0.1], LOGR[1, :], sin.(1:T)),
+    ),
+    (
+        "Recurrence noise on a solved value between two pools",
+        _solved_noise_pools,
+        () -> _flat(
+            G0, [0.05, 0.1, 0.2], LOGR, [sin(i + 2t) for i in 1:S, t in 1:T],
+            log.(POP), K0
+        ),
+    ),
+    (
+        "Recurrence delays of each pair with their lag 0", _same_day_pairs,
+        () -> _flat([0.8 + 0.05 * (i - j) for i in 1:S, j in 1:S], LOGR .- 1.2),
+    ),
+    (
+        "Recurrence delays of each route with their lag 0", _same_day_routes,
+        () -> _flat([0.8, 1.0], LOGR, K0),
     ),
     (
         "Recurrence grouped totals with empty groups and imports (Allocate)",
@@ -2056,6 +2415,50 @@ const _SCENARIOS = [
         () -> _flat([0.9, 1.0, 1.1], repeat(G0', S), zeros(S, L), 1 .+ LOGR),
     ),
     (
+        "Recurrence with no lags, an add input and a depletion (Lags)",
+        _no_lags,
+        () -> _flat(zeros(T), [log(50.0)]),
+    ),
+    (
+        "Convolution on a few lags (Lags)", _conv_lags,
+        () -> _flat(
+            [0.5, 0.3, 0.2], fill(0.3, S, 3), 1 .+ LOGR, zeros(S, L)
+        ),
+    ),
+    (
+        "Recurrence kernel on a few lags (Lags)", _sparse_lags,
+        () -> _flat([0.6, 0.3], zeros(L), LOGR[1, :]),
+    ),
+    (
+        "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
+        _sparse_lags_strata,
+        () -> _flat([0.5 0.3; 0.4 0.4; 0.6 0.2], zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Recurrence time-varying kernel on a few lags with a coupling (Lags)",
+        _sparse_lags_time,
+        () -> _flat(fill(0.4, 2, T), zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence Primary kernel on a few lags per stratum (Lags)",
+        _sparse_lags_primary,
+        () -> _flat(fill(0.3, S, 2, T), zeros(S, L), LOGR),
+    ),
+    (
+        "Recurrence time-varying pairwise kernel on a few lags (Lags)",
+        _sparse_lags_pairwise,
+        () -> _flat(fill(0.1, S, S, 2, T), zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Recurrence routes on a few lags (Lags)", _sparse_lags_routes,
+        () -> _flat([0.4, 0.2], fill(0.3, S, 1), zeros(S, L), 1 .+ LOGR),
+    ),
+    (
+        "Convolution kernel on a few lags and its transpose (Lags)",
+        _sparse_lags_conv,
+        () -> _flat([0.5, 0.3, 0.2], 1 .+ LOGR, ones(S, L)),
+    ),
+    (
         "Recurrence pairwise kernel", _pairwise,
         () -> _flat(fill(0.1, S, S, L), zeros(S, L), 1 .+ LOGR),
     ),
@@ -2079,7 +2482,8 @@ const _SCENARIOS = [
         () -> _flat(log.([5.0, 2.0, 1.0]), [0.1], LOGR),
     ),
     (
-        "Recurrence random walk and strata prepending a view history", _joined_view,
+        "Recurrence random walk and strata prepending a view history",
+        _joined_view,
         () -> _flat([0.2], fill(0.2, S, 2), 0.1 .* LOGR[1, :], 0.1 .* LOGR),
     ),
     (
@@ -2095,19 +2499,25 @@ const _SCENARIOS = [
         () -> _flat(fill(0.25, S, L, T), 1 .+ LOGR),
     ),
     (
-        "Convolution time-varying kernel indexed by output", _delay_varying_secondary,
+        "Convolution time-varying kernel indexed by output",
+        _delay_varying_secondary,
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR, ones(S, 2)),
     ),
     (
         "Convolution ragged kernel truncated at the horizon", _delay_ragged,
         () -> _flat(
-            [0.2 + 0.1 * sin(τ + i) for τ in 1:T for i in 1:NS_HORIZON[τ]], 1 .+ LOGR
+            [
+                0.2 + 0.1 * sin(τ + i) for τ in 1:T for i in 1:NS_HORIZON[τ]
+            ], 1 .+ LOGR
         ),
     ),
     (
-        "Convolution ragged kernel of views into the parameters", _delay_ragged_views,
+        "Convolution ragged kernel of views into the parameters",
+        _delay_ragged_views,
         () -> _flat(
-            [0.2 + 0.1 * sin(τ + i) for τ in 1:T for i in 1:NS_HORIZON[τ]], 1 .+ LOGR,
+            [
+                0.2 + 0.1 * sin(τ + i) for τ in 1:T for i in 1:NS_HORIZON[τ]
+            ], 1 .+ LOGR,
             ones(S, 2),
         ),
     ),
@@ -2152,6 +2562,10 @@ const _SCENARIOS = [
         () -> _flat(fill(0.25, L, T), 1 .+ LOGR),
     ),
     (
+        "Convolution transpose of a constant series", _transpose_constant,
+        () -> _flat(fill(log(0.3), S, L), fill(log(0.3), L), [1.3]),
+    ),
+    (
         "Convolution transpose of normalised increments of a table",
         _anchor_table, () -> _flat(CDF0, 1 .+ LOGR),
     ),
@@ -2179,7 +2593,8 @@ const _SCENARIOS = [
         ),
     ),
     (
-        "Recurrence empty pool with a differentiated heterogeneity", _empty_pool,
+        "Recurrence empty pool with a differentiated heterogeneity",
+        _empty_pool,
         () -> zeros(3),
     ),
     (
@@ -2204,12 +2619,15 @@ const _SCENARIOS = [
         () -> zero(CAPB0),
     ),
     (
-        "Recurrence trace of the importation (Redistribute)", _trace_importation,
+        "Recurrence trace of the importation (Redistribute)",
+        _trace_importation,
         () -> _flat(fill(log(5.0), S, L), 0.3 .+ LOGR, [0.1, 0.2, 0.05]),
     ),
     (
         "Recurrence trace through a sparse coupling", _trace_sparse,
-        () -> _flat(KS.nzval, fill(log(5.0), S, L), 0.3 .+ LOGR, [0.1, 0.2, 0.05]),
+        () -> _flat(
+            KS.nzval, fill(log(5.0), S, L), 0.3 .+ LOGR, [0.1, 0.2, 0.05]
+        ),
     ),
     (
         "Recurrence trace of a protected pool", _trace_pool,
@@ -2229,7 +2647,9 @@ const _SCENARIOS = [
     ),
     (
         "Recurrence user traces on groups and over the whole step",
-        _trace_user_written, () -> _flat(zeros(S4, L), 0.3 .+ LOGR4, [0.8, 0.3]),
+        _trace_user_written, () -> _flat(
+            zeros(S4, L), 0.3 .+ LOGR4, [0.8, 0.3]
+        ),
     ),
     (
         "Recurrence trace of a ward's flows", _trace_ward,
@@ -2294,26 +2714,36 @@ const _SCENARIOS = [
     ),
     (
         "Recurrence feedback from recent outputs", _recent_feedback,
-        () -> _flat(G0, [0.05], exp.(-0.3 .* (1:(L + 2))), fill(log(5.0), S, L + 2), LOGR),
+        () -> _flat(
+            G0,
+            [0.05],
+            exp.(-0.3 .* (1:(L + 2))),
+            fill(log(5.0), S, L + 2),
+            LOGR
+        ),
     ),
     (
         "Recurrence removals from recent outputs", _recent_removals,
         () -> _flat([0.1], fill(log(5.0), S, 7), LOGR),
     ),
     (
-        "Recurrence feedback from recent outputs across strata", _recent_coupled,
+        "Recurrence feedback from recent outputs across strata",
+        _recent_coupled,
         () -> _flat(K0, fill(log(5.0), S, 6), LOGR),
     ),
     (
         "Convolution per-stratum kernel with history", _conv_per_stratum,
-        () -> _flat(repeat([0.0; G0]', S) .* [0.9, 1.0, 1.1], 1 .+ LOGR, ones(S, L)),
+        () -> _flat(
+            repeat([0.0; G0]', S) .* [0.9, 1.0, 1.1], 1 .+ LOGR, ones(S, L)
+        ),
     ),
     (
         "Recurrence kernel from change points", _piecewise_kernel,
         () -> _flat(G0, 0.8 .* G0, G0[1:(L - 1)], fill(log(5.0), S, L), LOGR),
     ),
     (
-        "Recurrence Primary per-stratum kernel from change points", _piecewise_primary,
+        "Recurrence Primary per-stratum kernel from change points",
+        _piecewise_primary,
         () -> _flat(
             repeat(G0', S), 0.7 .* repeat(G0', S) .* [0.9, 1.0, 1.1],
             fill(log(5.0), S, L), LOGR,
@@ -2324,7 +2754,8 @@ const _SCENARIOS = [
         () -> _flat(G0, [0.0; G0], 1 .+ LOGR, ones(S, 2)),
     ),
     (
-        "Convolution Primary kernel from change points", _piecewise_delay_primary,
+        "Convolution Primary kernel from change points",
+        _piecewise_delay_primary,
         () -> _flat(G0, 0.5 .* G0, reverse(G0), 1 .+ LOGR),
     ),
     (
@@ -2333,12 +2764,16 @@ const _SCENARIOS = [
     ),
     (
         "Recurrence parameters from change points", _piecewise_parameter,
-        () -> _flat([0.3, 0.1], [0.1, 0.2, 0.3], [0.4, 0.2, 0.1], zeros(S, L), LOGR),
+        () -> _flat(
+            [0.3, 0.1], [0.1, 0.2, 0.3], [0.4, 0.2, 0.1], zeros(S, L), LOGR
+        ),
     ),
     (
         "Convolution long kernel by the transform", _conv_fft,
         () -> _flat(
-            [exp(-0.05 * l) / 20 for l in 1:LA], [1.0 + 0.5 * sin(t) for t in 1:TA],
+            [exp(-0.05 * l) / 20 for l in 1:LA], [
+                1.0 + 0.5 * sin(t) for t in 1:TA
+            ],
             ones(5),
         ),
     ),
@@ -2414,7 +2849,8 @@ push!(
         () -> _flat([0.5, 0.3, 0.2], G0, 1 .+ LOGR[1, :]),
     ),
     (
-        "Recurrence negative binomial generation interval per stratum", _generation_distribution,
+        "Recurrence negative binomial generation interval per stratum",
+        _generation_distribution,
         () -> _flat([log(3.0)], [0.2], fill(log(5.0), S, L), LOGR),
     ),
     (
@@ -2429,8 +2865,10 @@ push!(
 function _series_per_stratum(w, θ)
     g, X = _unpack(θ, (S, L), (S, T))
     ys = w(Convolution(PerStratum(g)))(ntuple(k -> X[k, :], Val(S)))
-    # Each stratum's index is a constant, which Reactant can index by.
-    return sum(ntuple(k -> sum(view(WS, k, :) .* ys[k]), Val(S)))
+    # The terms are written out: each index is a constant, which Reactant can
+    # index by, and Enzyme's compiler crashes on a closure called for each.
+    return sum(view(WS, 1, :) .* ys[1]) + sum(view(WS, 2, :) .* ys[2]) +
+        sum(view(WS, 3, :) .* ys[3])
 end
 push!(
     _SCENARIOS,
@@ -2446,7 +2884,9 @@ push!(
 # scenario for each operator's rule; the unit tests check each pullback.
 const CR_P = ComposableRecurrences.Primary()
 # Read when called, so the fixtures load on releases without it.
-_Survival(args...; kwargs...) = ComposableRecurrences.Survival(args...; kwargs...)
+_Survival(args...; kwargs...) = ComposableRecurrences.Survival(
+    args...; kwargs...
+)
 # The operator behind `kernel_weights`, so a scenario can wrap it.
 _KernelWeights(kernel) = ComposableRecurrences._KernelWeights(kernel)
 _logistic(x) = inv(1 + exp(-x))
@@ -2564,41 +3004,437 @@ push!(
     ),
 )
 
+# The outputs of a convolution and of a recurrence at chosen times. The
+# series is long and the times few, so the convolution takes one call for each
+# time; the shorter series take one call to the last time, and the strata each
+# their own times.
+const T_AT = 200
+const AT_SPARSE = [199, 7, 100, 7]
+const AT_DENSE = [5, 1, 12, 5]
+const AT_STRATA = [[2, 9], [1, 5, 12], [7]]
+const AT_SPARSE_STRATA = [[190, 3], [199, 100, 100]]
+const W_AT = [cos(0.7 * j) for j in 1:4]
+const WS_AT = [cos(0.4 * s + 0.9 * j) for s in 1:S, j in 1:4]
+function _conv_at_sparse(w, θ)
+    g, logρ, logx, h = _unpack(θ, (L,), (1,), (T_AT,), (2,))
+    y = w(Convolution(g))(
+        exp.(logx); gain = exp(only(logρ)), history = h, at = AT_SPARSE
+    )
+    return sum(W_AT .* y)
+end
+function _conv_at_dense(w, θ)
+    g, logX, H = _unpack(θ, (L,), (S, T), (S, 2))
+    y = w(Convolution(g))(exp.(logX); history = H, at = AT_DENSE)
+    return sum(WS_AT .* y)
+end
+function _conv_at_strata(w, θ)
+    g, logX = _unpack(θ, (L,), (S, T))
+    ys = w(Convolution(g))(exp.(logX); at = AT_STRATA)
+    return sum(sum(W_AT[1:length(y)] .* y) for y in ys)
+end
+function _conv_at_sparse_strata(w, θ)
+    g, logX = _unpack(θ, (L,), (2, T_AT))
+    ys = w(Convolution(g))(exp.(logX); at = AT_SPARSE_STRATA)
+    return sum(sum(W_AT[1:length(y)] .* y) for y in ys)
+end
+function _recurrence_at(w, θ)
+    g, logh, logR = _unpack(θ, (L,), (L,), (T,))
+    y = w(Recurrence(g))(exp.(logR); history = exp.(logh), at = AT_DENSE)
+    return sum(W_AT .* y)
+end
+
+for (name, f, x0) in (
+        (
+            "Convolution at a few times of a long series", _conv_at_sparse,
+            () -> _flat(G0, [0.1], 0.1 .* sin.(1:T_AT), [0.2, 0.3]),
+        ),
+        (
+            "Convolution at shared times of each series", _conv_at_dense,
+            () -> _flat(G0, LOGR, [0.1 0.2 0.3; 0.0 0.1 0.2]'),
+        ),
+        (
+            "Convolution at times of each stratum", _conv_at_strata,
+            () -> _flat(G0, LOGR),
+        ),
+        (
+            "Convolution at a few times of each stratum of long series",
+            _conv_at_sparse_strata,
+            () -> _flat(G0, 0.1 .* sin.((1:2) .+ (1:T_AT)')),
+        ),
+        (
+            "Recurrence at chosen times", _recurrence_at,
+            () -> _flat(G0, log.(fill(5.0, L)), LOGR[1, :]),
+        ),
+    )
+    push!(_SCENARIOS, (name, f, x0))
+end
+
+# The windows of a constant series, which only a factor that is a parameter
+# multiplies: forward mode must treat the sums as constant.
+const WINDOW_SERIES = collect(1.0:T)
+function _window_sums_constant(w, θ)
+    y = w(_WindowSums(WINDOW_ENDS, T, 1))(WINDOW_SERIES)
+    return sum(y .* exp.(θ) .^ 2)
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Window sums of a constant series times a parameter",
+        _window_sums_constant, () -> 0.1 .* collect(1.0:length(WINDOW_ENDS)),
+    ),
+)
+
+# A scenario that takes no operator to wrap: it builds its recurrence inside
+# and calls a method that runs it with no routing choice, such as `growth`.
+# Its function takes the parameters alone, and it has no `NoAdjoint` twin, as
+# the twin would run the same call.
+struct OperatorFree{F} <: Function
+    f::F
+end
+(o::OperatorFree)(w, θ) = o.f(θ)
+
+# The variance of incidence from the renewal's mean and an offspring variance
+# `exp(logv)`, with the kernel and the reproduction numbers as parameters.
+# It is plain code: every backend differentiates the loop of the covariance
+# recurrence, so the operator has no rule to wrap.
+function _incidence_variance(θ)
+    logg, logR, logv = _unpack(θ, (2,), (5,), (1,))
+    r = Recurrence(0.4 .* exp.(logg) ./ (1 + sum(exp.(logg))))
+    moments = ComposableRecurrences.second_moment(r, exp(only(logv)))
+    m = moments(exp.(logR); history = [1.0, 0.5])
+    return sum(m.variance) + sum(m.mean)
+end
+
+push!(
+    _SCENARIOS,
+    (
+        "Incidence variance from an offspring variance",
+        OperatorFree(_incidence_variance),
+        () -> _flat([0.0, -0.4], [0.1, -0.1, 0.2, 0.0, 0.1], [0.3]),
+    ),
+)
+
 # The growth rate of a renewal from its reproduction number and generation
 # interval. It is a solve with no rule: every backend takes plain AD through
 # one Newton step from the root, which carries the implicit derivative. The
 # interval is `exp` of its slice of `θ`, so it keeps a positive sum at any
 # input, the zeros a backend is prepared at included.
-function _growth_rate(w, θ)
+function _growth_rate(θ)
     logR, logg = _unpack(θ, (1,), (L,))
     r = Recurrence(exp.(logg))
     return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
 end
+# One stratum with the coupling `I`, with a kernel of its own and with one
+# that strata share: `growth` solves it as a series and returns the rate in a
+# vector of one.
+function _growth_one_stratum(θ)
+    logR, logg = _unpack(θ, (1,), (L,))
+    r = Recurrence(PerStratum(reshape(exp.(logg), 1, L)))
+    R = PerStratum(exp.(logR))
+    own = only(ComposableRecurrences.growth(r, R).rate)
+    shared = only(ComposableRecurrences.growth(Recurrence(exp.(logg)), R).rate)
+    return own^2 + sin(shared)
+end
+const WG = [0.7, -0.4, 1.1]
+# The rate of each of the strata that do not mix, with a factor each on the
+# weights they share and on weights of their own.
+function _growth_factors(θ)
+    logR, logg, logG, logd = _unpack(θ, (S,), (L,), (S, L), (S,))
+    D, R = Diagonal(exp.(logd)), PerStratum(exp.(logR))
+    shared = Recurrence(exp.(logg); coupling = D)
+    own = Recurrence(PerStratum(exp.(logG)); coupling = D)
+    growth = ComposableRecurrences.growth
+    return sum(WG .* growth(shared, R).rate) + sum(growth(own, R).rate .^ 2)
+end
+
+# The rate of strata with weights of their own under a gain that is a number,
+# and the gain that gives them a rate.
+function _growth_one_gain(θ)
+    logR, logG, ρ = _unpack(θ, (1,), (S, L), (1,))
+    r = Recurrence(PerStratum(exp.(logG)))
+    out = ComposableRecurrences.growth(r, exp(only(logR)))
+    return sum(WG .* out.rate) +
+        sum(ComposableRecurrences.growth_gain(r, only(ρ)) .^ 2)
+end
+
 # The same for strata that mix: the rate and the profile over strata, from
 # a Newton step on both. The coupling is `K0` scaled entry by entry by the
 # exponential of its parameters, so that it mixes the strata at the zero
 # vector too.
-const WG = [0.7, -0.4, 1.1]
-function _growth_strata(w, θ)
+function _growth_strata(θ)
     logR, logG, logK = _unpack(θ, (S,), (S, L), (S, S))
     r = Recurrence(PerStratum(exp.(logG)); coupling = K0 .* exp.(logK))
     out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
     return out.rate^2 + sum(WG .* out.profile)
 end
 
+# The same at a very small reproduction number with a kernel of two weights
+# and a long tail of zeros. The root is near -7 and `exp(7 l)` overflows
+# from lag 102, so the sums are scaled by their largest term.
+const TAIL = 197
+function _growth_small(θ)
+    logR, logg = _unpack(θ, (1,), (2,))
+    r = Recurrence(vcat(exp.(logg), zeros(TAIL)))
+    return ComposableRecurrences.growth(r, exp(only(logR))).rate^2
+end
+
+# The same for strata that mix, with the kernel of each stratum a long tail
+# of zeros after two weights: through the entries of the matrix when the
+# kernel is an array, and through a step of the recurrence when it is not.
+# The reproduction number of each stratum is about `1.0e-6`.
+const _SMALL_R = log(1.0e-6)
+# A matrix of two weights a stratum padded by a tail of zeros, as a product so
+# that every backend takes it, and the same kernel over two times.
+const _PAD = [1.0 0.0 zeros(1, TAIL); 0.0 1.0 zeros(1, TAIL)]
+_padded(G) = G * _PAD
+function _over_time(G)
+    return reshape(vcat(vec(G), 0.9 .* vec(G)), size(G, 1), size(G, 2), 2)
+end
+function _small_coupling(logK)
+    return K0 .* exp.(logK)
+end
+function _growth_small_mixed(θ)
+    logR, logg, logK = _unpack(θ, (S,), (2,), (S, S))
+    r = Recurrence(
+        vcat(exp.(logg), zeros(TAIL)); coupling = _small_coupling(logK)
+    )
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+function _growth_small_mixed_strata(θ)
+    logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
+    r = Recurrence(
+        PerStratum(_padded(exp.(logG)));
+        coupling = _small_coupling(logK)
+    )
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+function _growth_small_mixed_varying(θ)
+    logR, logG, logK = _unpack(θ, (S,), (S, 2), (S, S))
+    G = _padded(exp.(logG))
+    r = Recurrence(
+        TimeVarying(PerStratum(_over_time(G)));
+        coupling = _small_coupling(logK)
+    )
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+
+# Strata that do not mix, each with a rate of its own.
+function _growth_small_each(θ)
+    logR, logG = _unpack(θ, (S,), (S, 2))
+    r = Recurrence(PerStratum(_padded(exp.(logG))))
+    rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
+    return sum(WG .* rate .^ 2)
+end
+function _growth_small_each_varying(θ)
+    logR, logG = _unpack(θ, (S,), (S, 2))
+    G = _padded(exp.(logG))
+    r = Recurrence(TimeVarying(PerStratum(_over_time(G))))
+    rate = ComposableRecurrences.growth(r, PerStratum(exp.(logR))).rate
+    return sum(WG .* rate .^ 2)
+end
+
+# The same for each other form of kernel, with a weight at the last lag so
+# small that its term is the largest only once `exp(-ρ l)` overflows: the
+# sums are then scaled by the weights the step reads, or the rate is lost.
+# The rate is near -3.5, and the growth gain is taken at -3.5 as well.
+_tailed(logg, logt) = vcat(exp.(logg), zeros(TAIL - 1), exp.(logt))
+const _TAILED = TAIL + 2
+const _SMALL_RATE = -3.5
+function _growth_of(r, R, at)
+    CR = ComposableRecurrences
+    return CR.growth(r, R; at).rate^2 + log(CR.growth_gain(r, _SMALL_RATE; at))
+end
+function _growth_small_computed(θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    primary = ComposableRecurrences.Primary()
+    k = TimeVarying(Derived(identity, _tailed(logg, logt)), primary)
+    return _growth_of(Recurrence(k), exp(only(logR)), _TAILED + 1)
+end
+function _growth_small_change_points(θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    r = Recurrence(TimeVarying([1 => 2 .* k, 3 => k]))
+    return _growth_of(r, exp(only(logR)), 3)
+end
+function _growth_small_over_time(θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    # Joined as columns: a traced vector times a host matrix is joined entry
+    # by entry under Reactant.
+    r = Recurrence(TimeVarying(hcat(2 .* k, k)))
+    return _growth_of(r, exp(only(logR)), 2)
+end
+# Read by cohort, from the change point or column of each lag's cohort.
+function _growth_small_cohort_change_points(θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    r = Recurrence(
+        TimeVarying(
+            [1 => 2 .* k, 3 => k], ComposableRecurrences.Primary()
+        )
+    )
+    return _growth_of(r, exp(only(logR)), _TAILED + 1)
+end
+# The first cohort has every lag, and the rest the first two, so lag `l`
+# is read from a column of its own length.
+function _growth_small_cohort_columns(θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    cols = vcat([k], [k[1:2] for _ in 1:_TAILED])
+    r = Recurrence(TimeVarying(cols, ComposableRecurrences.Primary()))
+    return _growth_of(r, exp(only(logR)), _TAILED + 1)
+end
+function _growth_small_columns(θ)
+    logR, logg, logt = _unpack(θ, (1,), (2,), (1,))
+    k = _tailed(logg, logt)
+    r = Recurrence(TimeVarying([2 .* k, k]))
+    return _growth_of(r, exp(only(logR)), 2)
+end
+function _growth_small_pairwise(θ)
+    logR, logg, logt, logK = _unpack(θ, (S,), (2,), (1,), (S, S))
+    k = _tailed(logg, logt)
+    W = vec(_small_coupling(logK)) * transpose(vcat(k, 0.9 .* k))
+    r = Recurrence(TimeVarying(Pairwise(reshape(W, S, S, _TAILED, 2))))
+    out = ComposableRecurrences.growth(r, PerStratum(exp.(logR)))
+    return out.rate^2 + sum(WG .* out.profile)
+end
+
+# A kernel built an entry at a time, whose array holds an AD backend's numbers.
+function _growth_entries(θ)
+    g = [0.3 * exp(θ[1]), 0.5 * exp(θ[2]), 0.2 * exp(θ[3])]
+    return ComposableRecurrences.growth(Recurrence(g), exp(θ[4])).rate
+end
+
 push!(
     _SCENARIOS,
     (
-        "Growth rate from a reproduction number", _growth_rate,
+        "Growth rate from a kernel built an entry at a time",
+        OperatorFree(_growth_entries), () -> [0.1, 0.0, -0.1, 0.3],
+    ),
+    (
+        "Growth rate from a reproduction number",
+        OperatorFree(_growth_rate),
         () -> _flat([log(1.6)], log.(G0)),
     ),
     (
-        "Growth rate and profile of strata that mix", _growth_strata,
+        "Growth rate of one stratum", OperatorFree(_growth_one_stratum),
+        () -> _flat([log(1.6)], log.(G0)),
+    ),
+    (
+        "Growth rate of strata with a kernel each and one gain",
+        OperatorFree(_growth_one_gain),
+        () -> _flat([log(1.6)], repeat(log.(G0)', S), [0.1]),
+    ),
+    (
+        "Growth rate of strata with a factor each",
+        OperatorFree(_growth_factors),
+        () -> _flat(
+            [log(1.6), log(0.9), log(1.2)], log.(G0), repeat(log.(G0)', S),
+            [0.2, 0.0, -0.3]
+        ),
+    ),
+    (
+        "Growth rate and profile of strata that mix",
+        OperatorFree(_growth_strata),
         () -> _flat(
             [log(1.6), log(0.9), log(1.2)], repeat(log.(G0)', S), zeros(S, S)
         ),
     ),
+    (
+        "Growth rate at a very small reproduction number",
+        OperatorFree(_growth_small),
+        () -> _flat([log(1.0e-6)], [log(0.5), log(0.5)]),
+    ),
+    (
+        "Growth rate of strata that mix at a very small reproduction number",
+        OperatorFree(_growth_small_mixed),
+        () -> _flat(fill(_SMALL_R, S), [log(0.5), log(0.5)], zeros(S, S)),
+    ),
+    (
+        "Growth rate of strata that mix with a kernel each at a very small " *
+            "reproduction number",
+        OperatorFree(_growth_small_mixed_strata),
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
+    ),
+    (
+        "Growth rate of strata that mix with a kernel over time at a very " *
+            "small reproduction number",
+        OperatorFree(_growth_small_mixed_varying),
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2), zeros(S, S)),
+    ),
+    (
+        "Growth rate of each stratum at a very small reproduction number",
+        OperatorFree(_growth_small_each),
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2)),
+    ),
+    (
+        "Growth rate of each stratum with a kernel over time at a very " *
+            "small reproduction number",
+        OperatorFree(_growth_small_each_varying),
+        () -> _flat(fill(_SMALL_R, S), fill(log(0.5), S, 2)),
+    ),
+    (
+        "Growth rate of a computed kernel at a very small reproduction " *
+            "number",
+        OperatorFree(_growth_small_computed), () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of a kernel given by change points at a very small " *
+            "reproduction number",
+        OperatorFree(_growth_small_change_points), () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of one series with a kernel over time at a very small " *
+            "reproduction number",
+        OperatorFree(_growth_small_over_time), () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of one series with kernel columns at a very small " *
+            "reproduction number",
+        OperatorFree(_growth_small_columns), () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of a kernel by cohort given by change points at a very " *
+            "small reproduction number",
+        OperatorFree(_growth_small_cohort_change_points), () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of a kernel by cohort given by columns at a very small " *
+            "reproduction number",
+        OperatorFree(_growth_small_cohort_columns), () -> _small_tailed(),
+    ),
+    (
+        "Growth rate of strata that mix with a pairwise kernel over time at " *
+            "a very small reproduction number",
+        OperatorFree(_growth_small_pairwise),
+        () -> _flat(
+            fill(_SMALL_R, S), [log(0.5), log(0.5)], [log(1.0e-300)],
+            zeros(S, S)
+        ),
+    ),
 )
+_small_tailed() = _flat([_SMALL_R], [log(0.5), log(0.5)], [log(1.0e-300)])
+
+# The scenarios of the growth rate of each other form of kernel.
+const GROWTH_FORMS = [
+    "Growth rate of a computed kernel at a very small reproduction number",
+    "Growth rate of a kernel given by change points at a very small " *
+        "reproduction number",
+    "Growth rate of one series with a kernel over time at a very small " *
+        "reproduction number",
+    "Growth rate of one series with kernel columns at a very small " *
+        "reproduction number",
+    "Growth rate of strata that mix with a pairwise kernel over time at " *
+        "a very small reproduction number",
+    "Growth rate of a kernel by cohort given by change points at a very " *
+        "small reproduction number",
+    "Growth rate of a kernel by cohort given by columns at a very small " *
+        "reproduction number",
+]
 
 # The same over windows given by their first and last times: a gap, two
 # that overlap, one that starts before the series, an empty one and one
@@ -2608,7 +3444,9 @@ const SPAN_STOPS = [2, 7, 9, 3, 8, T + 2]
 const WWS = [sin(a + 0.3 * v) for a in 1:S, v in eachindex(SPAN_STARTS)]
 function _window_spans(w, θ)
     X = exp.(reshape(θ, S, T))
-    op(dims) = ComposableRecurrences._WindowSums(SPAN_STOPS, T, dims, SPAN_STARTS)
+    op(dims) = ComposableRecurrences._WindowSums(
+        SPAN_STOPS, T, dims, SPAN_STARTS
+    )
     rows = w(op(2))(X)
     down = w(op(1))(permutedims(X))
     return sum(WWS .* rows) + sum(permutedims(WWS) .* down .^ 2)
@@ -2622,7 +3460,7 @@ push!(
     ),
 )
 
-"""
+@doc raw"""
     supports(features...)
 
 Whether the loaded ComposableRecurrences has every feature in `features`: a
@@ -2665,8 +3503,16 @@ const _PROBES = Dict{Symbol, Function}(
     :window_spans => () -> _accepts(
         () -> ComposableRecurrences.window_sums([1.0, 2.0], [1], [2])
     ),
+    # A `Recurrence` kernel with a weight on lag 0.
+    :same_day => () -> _accepts(() -> Recurrence([0.5]; same_day = 0.1)),
+    # The same with a coupling and modifiers.
+    :same_day_parts => () -> _accepts(
+        () -> Recurrence([0.5]; same_day = 0.1, coupling = ones(2, 2))
+    ),
     :primary_recurrence => () -> _accepts(
-        () -> Recurrence(TimeVarying(ones(1, 2), ComposableRecurrences.Primary()))
+        () -> Recurrence(
+            TimeVarying(ones(1, 2), ComposableRecurrences.Primary())
+        )
     ),
     :removals => () -> _accepts(
         () -> ComposableRecurrences.Depletion(
@@ -2705,6 +3551,14 @@ const _PROBES = Dict{Symbol, Function}(
     # A chain of delays as one delay.
     :chained_delays => () -> _accepts(
         () -> Convolution(([1.0], [1.0]); lags = 1)
+    ),
+    # A `Convolution` of a `Lags` kernel.
+    :conv_lags => () -> _accepts(
+        () -> Convolution(ComposableRecurrences.Lags([0, 1], [1.0, 1.0]))
+    ),
+    # A `Lags` kernel with no lags.
+    :empty_lags => () -> _accepts(
+        () -> ComposableRecurrences.Lags(Int[], Float64[])
     ),
     # Local derivatives whose dual numbers compare by value.
     :local_ties => function ()
@@ -2761,8 +3615,26 @@ const _PROBES = Dict{Symbol, Function}(
 # that uses a new feature, named by a public or internal name that came
 # with it, e.g. `"..." => (:Transform,)`.
 const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
+    "Incidence variance from an offspring variance" => (:second_moment,),
     "Growth rate from a reproduction number" => (:growth,),
+    "Growth rate from a kernel built an entry at a time" => (:growth,),
+    "Growth rate of one stratum" => (:growth,),
+    "Growth rate of strata with a factor each" => (:_series_coupling,),
+    "Growth rate of strata with a kernel each and one gain" =>
+        (:_series_coupling,),
     "Growth rate and profile of strata that mix" => (:growth,),
+    "Growth rate at a very small reproduction number" => (:_overflows,),
+    "Growth rate of strata that mix at a very small reproduction number" =>
+        (:_scaled_sums,),
+    "Growth rate of strata that mix with a kernel each at a very small " *
+        "reproduction number" => (:_scaled_sums,),
+    "Growth rate of strata that mix with a kernel over time at a very " *
+        "small reproduction number" => (:_scaled_sums,),
+    "Growth rate of each stratum at a very small reproduction number" =>
+        (:_scaled_sums,),
+    "Growth rate of each stratum with a kernel over time at a very small " *
+        "reproduction number" => (:_scaled_sums,),
+    (name => (:_scale_step,) for name in GROWTH_FORMS)...,
     "Convolution lag contributions by input time" => (:_term_column,),
     "Recurrence reversed in time, with a coupling over time and depletion" =>
         (:_Reversed,),
@@ -2780,6 +3652,31 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:table_lag_map,),
     "Convolution increments of a table per stratum" => (:table_lag_map,),
     "Recurrence gain per stratum and add read per group (Gather)" => (:Gather,),
+    "Recurrence with a weight on lag 0" => (:same_day,),
+    "Recurrence with a weight on lag 0 and constant imports" => (:same_day,),
+    "Recurrence with a weight on lag 0 for each stratum and constant imports" =>
+        (:same_day,),
+    "Recurrence with a weight on lag 0 by stratum and time" => (:same_day,),
+    "Recurrence with a weight on lag 0 and a pool" => (:same_day_parts,),
+    "Recurrence with a weight on lag 0, a coupling and a pool" =>
+        (:same_day_parts,),
+    "Recurrence noise on the solved value of a step" => (:aftersolve,),
+    "Recurrence noise on a solved value between two pools" => (:aftersolve,),
+    "Recurrence delays of each pair with their lag 0" => (:same_day_parts,),
+    "Recurrence delays of each route with their lag 0" => (:same_day_parts,),
+    "Recurrence kernel on a few lags (Lags)" => (:Lags,),
+    "Convolution on a few lags (Lags)" => (:Lags, :conv_lags),
+    "Recurrence with no lags, an add input and a depletion (Lags)" =>
+        (:Lags, :empty_lags),
+    "Recurrence per-stratum kernel on a few lags with a coupling (Lags)" =>
+        (:Lags,),
+    "Recurrence time-varying kernel on a few lags with a coupling (Lags)" =>
+        (:Lags,),
+    "Recurrence Primary kernel on a few lags per stratum (Lags)" => (:Lags,),
+    "Recurrence time-varying pairwise kernel on a few lags (Lags)" =>
+        (:Lags,),
+    "Recurrence routes on a few lags (Lags)" => (:Lags,),
+    "Convolution kernel on a few lags and its transpose (Lags)" => (:Lags,),
     "Recurrence with a value for each stratum as its history" =>
         (:strata_history,),
     "Convolution with a value for each stratum as its history" =>
@@ -2794,9 +3691,13 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
         (:_AllocateImports, :allocate_empty_group),
     "Recurrence dense coupling, Redistribute and imports as Matrix" =>
         (:_AllocateImports,),
-    "Recurrence Redistribute of a time-varying movement" => (:_kernel_movement,),
+    "Recurrence Redistribute of a time-varying movement" => (
+        :_kernel_movement,
+    ),
     "Recurrence Redistribute with a leak" => (:_kernel_movement,),
-    "Recurrence Redistribute, Transform(+) and Transform(clamp)" => (:_kernel_movement,),
+    "Recurrence Redistribute, Transform(+) and Transform(clamp)" => (
+        :_kernel_movement,
+    ),
     # A movement read from a parameter at each step came with `_intensity`.
     "Recurrence Redistribute of a movement read from recent outputs" =>
         (:_kernel_movement, :_intensity, :Recent),
@@ -2817,18 +3718,24 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence user copy of the hazard depletion" => (:pure_trace,),
     "Recurrence trace of a ward's flows" => (:Trace, :depletion_pools),
     "Recurrence trace of a weekly budget with a queue" => (:Trace, :pool_fill),
-    "Recurrence capacity, dropped overflow after a truncated draw" => (:pool_fill,),
+    "Recurrence capacity, dropped overflow after a truncated draw" => (
+        :pool_fill,
+    ),
     "Recurrence depletion with truncated draws" => (:Truncate,),
     "Recurrence depletion with smoothly truncated draws" => (:_SoftTruncate,),
     "Recurrence vaccination into a protected pool" => (:depletion_pools,),
-    "Recurrence ward with competing flows (Depletion without a draw)" => (:depletion_pools,),
+    "Recurrence ward with competing flows (Depletion without a draw)" => (
+        :depletion_pools,
+    ),
     "Recurrence ward with competing flows, from the parameters as given" =>
         (:depletion_pools,),
     "Recurrence waning protection (Depletion flows)" => (:depletion_pools,),
     "Recurrence discharges split between two pools (Split flow)" => (:Split,),
     "Recurrence protected pool in Float32" => (:depletion_pools,),
     "Recurrence pool with twelve flows (over 32 leaves)" => (:depletion_pools,),
-    "Recurrence two draws on one pool with a flow between" => (:depletion_pieces,),
+    "Recurrence two draws on one pool with a flow between" => (
+        :depletion_pieces,
+    ),
     "Recurrence empty pool with a differentiated heterogeneity" => (:removals,),
     "Recurrence Transform with per-stratum parameters" => (:Transform,),
     "Recurrence Derived modifier parameters" => (:Derived,),
@@ -2836,11 +3743,17 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence routes folded on scaled identities" => (:_Routes,),
     "Recurrence with a buffer deeper than the kernel" => (:depth,),
     "Recurrence feedback from recent outputs" => (:Recent,),
-    "Recurrence bed cap with a stay that is not geometric" => (:Recent, :Transform),
+    "Recurrence bed cap with a stay that is not geometric" => (
+        :Recent, :Transform,
+    ),
     "Recurrence removals from recent outputs" => (:Recent,),
-    "Recurrence routes in a buffer deeper than the kernels" => (:_Routes, :depth),
+    "Recurrence routes in a buffer deeper than the kernels" => (
+        :_Routes, :depth,
+    ),
     # The coupling on `Recent` came after `Recent`.
-    "Recurrence feedback from recent outputs across strata" => (:Recent, :_reads_across),
+    "Recurrence feedback from recent outputs across strata" => (
+        :Recent, :_reads_across,
+    ),
     # A population that varies over time came with `_population`.
     "Recurrence population varying over time with births" => (:_population,),
     "Recurrence Primary time-varying kernel" => (:primary_recurrence,),
@@ -2856,7 +3769,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution lag contributions of a table cut at a report day" =>
         (:table_terms, :_table_contributions),
     # A series shorter than the call came with `_summed_inputs`.
-    "Convolution of a series that ends before the outputs" => (:_summed_inputs,),
+    "Convolution of a series that ends before the outputs" => (
+        :_summed_inputs,
+    ),
     "Convolution of a short series with gain, add and history" =>
         (:_summed_inputs,),
     "Convolution long kernel by the transform" => (:FFTMethod,),
@@ -2865,7 +3780,9 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence seeded on a growth path" => (:exponential_history,),
     # Coefficients from change points came with `_Piecewise`.
     "Recurrence kernel from change points" => (:_Piecewise,),
-    "Recurrence Primary per-stratum kernel from change points" => (:_Piecewise,),
+    "Recurrence Primary per-stratum kernel from change points" => (
+        :_Piecewise,
+    ),
     "Convolution kernel from change points with history" => (:_Piecewise,),
     "Convolution Primary kernel from change points" => (:_Piecewise,),
     "Recurrence coupling from change points" => (:_Piecewise,),
@@ -2883,7 +3800,13 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         (:Survival, :computed_terms),
     "Recurrence kernel shortened by a survival" => (:Survival,),
+    "Convolution at a few times of a long series" => (:_SPARSE,),
+    "Convolution at shared times of each series" => (:_SPARSE,),
+    "Convolution at times of each stratum" => (:_SPARSE,),
+    "Convolution at a few times of each stratum of long series" => (:_SPARSE,),
+    "Recurrence at chosen times" => (:_at_run,),
     "Window sums of each series, either way round" => (:window_sums,),
+    "Window sums of a constant series times a parameter" => (:window_sums,),
     "Window sums over gapped and overlapping windows" => (:window_spans,),
 )
 
@@ -2909,7 +3832,7 @@ end
     return nothing
 end
 
-"""
+@doc raw"""
 A pool per stratum that starts at `N` and caps each value at what is left
 of it, without a `pullback!` for its `Init` or its step.
 """
@@ -2960,7 +3883,9 @@ elseif IN_PLACE
         )
         for k in eachindex(v, s)
             κ = ComposableRecurrences.param(m.κ, k, t)
-            v[k] = ComposableRecurrences.param(m.β, k, t) * v[k] * κ / (κ + v[k])
+            v[k] = ComposableRecurrences.param(m.β, k, t) * v[k] * κ / (
+                κ + v[k]
+            )
         end
         return nothing
     end
@@ -2993,7 +3918,9 @@ end
 # gives zeros, so the loss takes `log1p`.
 function _pool_init(w, θ)
     logh, logR, logN = _unpack(θ, (S, L), (S, T), (S,))
-    r = Recurrence(G0; coupling = K0, modifiers = (Pool(PerStratum(exp.(logN))),))
+    r = Recurrence(
+        G0; coupling = K0, modifiers = (Pool(PerStratum(exp.(logN))),)
+    )
     y = w(r)(exp.(logR); history = exp.(logh))
     return sum(WS .* log1p.(y))
 end
@@ -3022,7 +3949,7 @@ end
 # A modifier that indexes a vector field by time and a coupling that holds
 # a matrix, neither with a `pullback!`: the local derivative seeds the
 # entries a step reads, or every entry of the coupling's arrays.
-"""
+@doc raw"""
 A scale `a[t]` on the new value, read by time: a `TimeVarying` parameter
 with the pure step, a vector indexed by the step otherwise.
 """
@@ -3078,7 +4005,10 @@ function _unchecked_parts(w, θ)
     m = StrataCap(PerStratum(exp.(logκ)), TimeVarying(β))
     r0 = Recurrence(G0; coupling = ShareFirst(only(a)), modifiers = (m,))
     r = PURE_STEP ? r0 : Recurrence(
-            ComposableRecurrences._Checked(), r0.kernel, r0.coupling, r0.modifiers,
+            ComposableRecurrences._Checked(),
+            r0.kernel,
+            r0.coupling,
+            r0.modifiers,
             nothing
         )
     y = w(r)(exp.(logR); history = exp.(logh))
@@ -3087,7 +4017,8 @@ end
 
 # Whole-step modifiers without a pullback: the local derivative seeds the
 # step's values, its state and its parameters.
-"A share `b` of the values mixed evenly over the strata, and the mixed values' decaying total, at rate `a`, kept as the state."
+"A share `b` of the values mixed evenly over the strata, and the mixed " *
+    "values' decaying total, at rate `a`, kept as the state."
 struct ZoneMix{B, A}
     b::B
     a::A
@@ -3113,7 +4044,7 @@ end
     return nothing
 end
 
-"""
+@doc raw"""
 The values rescaled so that they sum to `total[t]`, with `total` held as a
 vector over time and indexed by the step.
 """
@@ -3262,10 +4193,13 @@ push!(
     ),
     (
         "Recurrence per-stratum modifier without a pullback", _strata_modifier,
-        () -> _flat(zeros(S, L), LOGR, [log(2.0), log(3.0), log(4.0)], 1 .+ 0.2 .* W1),
+        () -> _flat(
+            zeros(S, L), LOGR, [log(2.0), log(3.0), log(4.0)], 1 .+ 0.2 .* W1
+        ),
     ),
     (
-        "Recurrence pointwise modifier with an Init without a pullback", _pool_init,
+        "Recurrence pointwise modifier with an Init without a pullback",
+        _pool_init,
         () -> _flat(zeros(S, L), LOGR, [log(4.0), log(6.0), log(9.0)]),
     ),
     (
@@ -3274,15 +4208,20 @@ push!(
     ),
     (
         "Recurrence user coupling across 30 strata", _user_coupling_wide,
-        () -> _flat(zeros(SW, L), [0.1 * sin(a + t) for a in 1:SW, t in 1:T], [0.3]),
+        () -> _flat(
+            zeros(SW, L), [0.1 * sin(a + t) for a in 1:SW, t in 1:T], [0.3]
+        ),
     ),
     (
         "Recurrence modifier without a pullback, parameter from change points",
         _strata_modifier_piecewise,
-        () -> _flat(zeros(S, L), LOGR, [log(2.0), log(3.0), log(4.0)], [1.2, 0.8]),
+        () -> _flat(
+            zeros(S, L), LOGR, [log(2.0), log(3.0), log(4.0)], [1.2, 0.8]
+        ),
     ),
     (
-        "Recurrence modifier with a vector field read by time", _modifier_by_time,
+        "Recurrence modifier with a vector field read by time",
+        _modifier_by_time,
         () -> _flat(zeros(S, L), LOGR, 1 .+ 0.2 .* W1),
     ),
     (
@@ -3295,7 +4234,8 @@ push!(
         () -> _flat(zeros(S, L), LOGR, K0, [0.9, 1.0, 1.1]),
     ),
     (
-        "Recurrence whole-step modifier without a pullback", _whole_step_scalars,
+        "Recurrence whole-step modifier without a pullback",
+        _whole_step_scalars,
         () -> _flat(zeros(S, L), LOGR, [0.3, 0.5]),
     ),
     (
@@ -3303,19 +4243,27 @@ push!(
         () -> _flat(zeros(S, L), LOGR, [0.9, 1.0, 1.1]),
     ),
     (
-        "Recurrence whole-step modifier reading a vector by time", _whole_step_reads,
+        "Recurrence whole-step modifier reading a vector by time",
+        _whole_step_reads,
         () -> _flat(zeros(S, L), LOGR, [log(3.0) + 0.1 * sin(t) for t in 1:T]),
     ),
     (
         "Recurrence checked at the call", _unchecked_parts,
-        () -> _flat(zeros(S, L), LOGR, [0.3], [log(2.0), log(3.0), log(4.0)], 1 .+ 0.2 .* W1),
+        () -> _flat(
+            zeros(S, L),
+            LOGR,
+            [0.3],
+            [log(2.0), log(3.0), log(4.0)],
+            1 .+ 0.2 .* W1
+        ),
     ),
     (
         "Recurrence whole-step modifier branching at a tie (occupancy)",
         _occupancy, () -> zero(OCC0),
     ),
     (
-        "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
+        "Recurrence whole-step modifier branching at a tie over five steps " *
+            "(occupancy)",
         _occupancy_short, () -> zero(OCC0_SHORT),
     ),
 )
@@ -3448,17 +4396,25 @@ _REQUIRES["Recurrence modifier with Bool and Int fields beside floats"] =
     (:step_pullback,)
 _REQUIRES["Recurrence pointwise modifier with an Init without a pullback"] =
     (:_init_strata_back!,)
-_REQUIRES["Recurrence per-stratum modifier without a pullback"] = (:_EntryParam,)
-_REQUIRES["Recurrence blockwise modifier without a pullback"] = (:_block_local_back,)
+_REQUIRES["Recurrence per-stratum modifier without a pullback"] = (
+    :_EntryParam,
+)
+_REQUIRES["Recurrence blockwise modifier without a pullback"] = (
+    :_block_local_back,
+)
 # Routes whose couplings have no pullback take the rule wherever routes exist.
 _REQUIRES["Recurrence routes with a user coupling without a pullback"] =
     (:_Routes,)
-let name = "Recurrence modifier without a pullback, parameter from change points"
+let name = (
+        "Recurrence modifier without a pullback, parameter from change points"
+    )
     _REQUIRES[name] = (:_Piecewise,)
 end
 # The local derivatives of a modifier's float-array reads and of a
 # coupling's arrays came together.
-_REQUIRES["Recurrence modifier with a vector field read by time"] = (:_read_pullback,)
+_REQUIRES["Recurrence modifier with a vector field read by time"] = (
+    :_read_pullback,
+)
 _REQUIRES["Recurrence user coupling holding a matrix"] = (:_read_pullback,)
 # An operator built before the local step's check could run came with
 # `ForwardDiff` as an extension.
@@ -3466,22 +4422,33 @@ _REQUIRES["Recurrence checked at the call"] = (:_check_now,)
 # The local derivative of a whole-step modifier.
 _REQUIRES["Recurrence whole-step modifier without a pullback"] = (:_StepDuals,)
 _REQUIRES["Recurrence whole-step modifier holding a vector"] = (:_StepDuals,)
-_REQUIRES["Recurrence whole-step modifier reading a vector by time"] = (:_reads_fewer,)
+_REQUIRES["Recurrence whole-step modifier reading a vector by time"] = (
+    :_reads_fewer,
+)
 # The local derivatives took the step's branch at a tie later.
 _REQUIRES["Recurrence whole-step modifier branching at a tie (occupancy)"] =
     (:_StepDuals, :local_ties)
-_REQUIRES["Recurrence whole-step modifier branching at a tie over five steps (occupancy)"] =
+_REQUIRES[
+    "Recurrence whole-step modifier branching at a tie over five steps " *
+        "(occupancy)",
+] =
     (:_StepDuals, :local_ties)
 _REQUIRES["Convolution Poisson delay distribution"] = (:delay_masses,)
 # The pressure recomputed from given outputs.
 # Its twin needs `pressure` to take a `NoAdjoint`, which came with `_Pressure`.
-_REQUIRES["Recurrence effective reproduction number from its pressure"] = (:pressure, :_Pressure)
-_REQUIRES["Recurrence effective reproduction number from its trace"] = (:_TracedPressure,)
+_REQUIRES["Recurrence effective reproduction number from its pressure"] = (
+    :pressure, :_Pressure,
+)
+_REQUIRES["Recurrence effective reproduction number from its trace"] = (
+    :_TracedPressure,
+)
 _REQUIRES["Recurrence pressure from its trace, by coupling and with no input"] =
     (:_TracedPressure,)
 _REQUIRES["Recurrence pressure and a named trace read from one record"] =
     (:Resume,)
-_REQUIRES["Recurrence negative binomial generation interval per stratum"] = (:delay_masses,)
+_REQUIRES["Recurrence negative binomial generation interval per stratum"] = (
+    :delay_masses,
+)
 _REQUIRES[
     "Recurrence negative binomial generation interval per pair of strata",
 ] = (:delay_masses,)
@@ -3491,10 +4458,12 @@ _REQUIRES["Convolution Poisson delay distribution on a step of two units"] =
 
 _REQUIRES["Convolution transpose of a Primary kernel with a tail"] =
     (:_TransposedConvolution,)
+_REQUIRES["Convolution transpose of a constant series"] =
+    (:_TransposedConvolution,)
 
 _requires(name) = get(_REQUIRES, name, ())
 
-"""
+@doc raw"""
     unsupported_scenarios()
 
 The scenario names left out because the loaded ComposableRecurrences lacks a
@@ -3560,8 +4529,17 @@ const _TWINS = Tuple{String, Any, Any, Bool}[
             ("", identity, ()), ("NoAdjoint ", NoAdjoint, _TWIN_REQUIRES),
         )
         for entry in _SCENARIOS
-        if supports(_requires(entry[1])..., extra...)
+        if supports(_requires(entry[1])..., extra...) &&
+        !(prefix == "NoAdjoint " && entry[2] isa OperatorFree)
 ]
+
+@doc raw"""
+    twinless_scenarios()
+
+The names of the scenarios that have no `NoAdjoint` twin, because their
+function takes only the parameters and so has no operator to wrap.
+"""
+twinless_scenarios() = Set(e[1] for e in _SCENARIOS if e[2] isa OperatorFree)
 
 # Each scenario runs once through its call, and a twin once more through
 # `NoAdjoint`. Only a reverse-mode backend with its own rule tells the two
@@ -3572,7 +4550,7 @@ const _CATEGORIES = (:marginal, :rules)
 
 const _PRECISIONS = (:all, :double, :single)
 
-"""
+@doc raw"""
     take_slice(xs, slice)
 
 Every `n`th entry of `xs` from the `k`th, for `slice = (k, n)`; all of `xs`
@@ -3587,7 +4565,7 @@ function take_slice(xs, slice::Tuple{Int, Int})
     return xs[k:n:end]
 end
 
-"""
+@doc raw"""
     ad_shard(env = ENV)
 
 The part `(k, n)` of a backend's job that this process runs, from the
@@ -3610,7 +4588,7 @@ end
 const REVERSE_SLICES = 4
 const ADJOINT_SLICES = 2
 
-"""
+@doc raw"""
     slice_items(file, call)
 
 The slices each backend's items in the test file `file` (in `test/ad`) run,
@@ -3628,47 +4606,43 @@ function slice_items(file, call)
 end
 
 "Scenario names broken on every backend."
-broken_scenario_names() = String[]
+broken_scenario_names() = Dict{String, String}()
 
-"""
-Per-backend broken scenario names (`Dict{String, Set{String}}`): the
-scenarios expected to fail on a backend, by backend name.
+@doc raw"""
+Per-backend broken scenarios (`Dict{String, Dict{String, String}}`): the
+scenarios expected to fail on a backend, by backend name, each with its cause.
 
 `Reactant` lists the scenarios that do not run under Reactant, forward or
 reverse, `Reactant forward` those whose traced call does not compile while
 its gradient does, and `Reactant reverse` those whose traced call is right
-while its gradient is not; `test/reactant/` reads all three. `Enzyme reverse` lists
-the scenario whose modifier is chosen at run time, and its twin, which fail
-there with an upstream bug, and, when Julia 1.13 runs with code coverage, the
-twin of the two draws with a share flow between them, which fails with
-another.
+while its gradient is not; `test/reactant/` reads all three. `Enzyme reverse` lists,
+when Julia 1.13 runs with code coverage, the twin of the two draws with a
+share flow between them, which fails with an upstream bug.
 """
 function backend_broken_scenarios()
-    # Enzyme boxes a `Union`-typed active struct in a `RefValue` when it is
-    # put in a tuple passed to another call, an upstream bug.
-    enzyme = [
-        "Recurrence modifier chosen at run time",
-        "NoAdjoint Recurrence modifier chosen at run time",
-    ]
+    enzyme = Dict{String, String}()
     # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
     # out of a constant, and Enzyme's type analysis rejects the one-byte
     # read of the share's flag beside the constant's floats, an upstream
     # bug. Plain AD of the operator compiles that copy; the rule's path
     # does not.
     twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
-    _coverage() && VERSION >= v"1.13" && push!(enzyme, twin)
-    # The growth of strata that mix solves for its root by a Newton loop
-    # and a power iteration that run until they settle: value-dependent
-    # iteration, which a compiled tape does not replay. A tape recorded at
-    # the zero vector runs 6 power steps, where the scenario's parameters
-    # need 40.
-    mixed = "Growth rate and profile of strata that mix"
+    _coverage() && VERSION >= v"1.13" && (
+        enzyme[twin] = "Enzyme's type analysis rejects a one-byte read " *
+            "beside floats in the copy of a constant Depletion that " *
+            "Julia 1.13 makes under code coverage"
+    )
     return Dict(
-        "ReverseDiff (compiled)" => Set([mixed, "NoAdjoint " * mixed]),
-        "Reactant" => Set(reduce(vcat, values(REACTANT_BROKEN))),
-        "Reactant forward" => Set(reduce(vcat, values(REACTANT_BROKEN_FORWARD))),
-        "Reactant reverse" => Set(reduce(vcat, values(REACTANT_BROKEN_REVERSE))),
-        "Enzyme reverse" => Set(enzyme),
+        "Reactant" => _by_name(REACTANT_BROKEN),
+        "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
+        "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
+        "Enzyme reverse" => enzyme,
+    )
+end
+# The scenarios of a table from cause to names, each with its cause.
+function _by_name(causes)
+    return Dict{String, String}(
+        name => cause for (cause, names) in causes for name in names
     )
 end
 # Whether this process runs with code coverage, read at each call: a
@@ -3677,30 +4651,16 @@ _coverage() = Base.JLOptions().code_coverage != 0
 
 # The scenarios that do not compile under Reactant, forward and reverse, by
 # cause (see test/reactant/RESULTS.md). Each fails before any code of the
-# package runs, or in the scenario's own code. `test/reactant/` runs the
-# scenarios without their twins, so only the scenario names are listed.
+# package runs, in the scenario's own code, or with the package's own error.
+# `test/reactant/` runs the scenarios without their twins, so only the
+# scenario names are listed.
 const REACTANT_BROKEN = Dict(
     # The modifier is a user's, written with `if` on its values, which a
     # traced comparison cannot drive; written with `ifelse` it traces.
     "a user modifier branches with `if` on a traced value" => [
         "Recurrence whole-step modifier branching at a tie (occupancy)",
-        "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
-    ],
-    # `SparseMatrixCSC` holds its nonzeros as a `Vector`, which `collect` of
-    # a traced array is not. With the nonzeros as a vector of traced numbers
-    # the coupling traces (the case `rec_sparse` of test/reactant/cases.jl).
-    "SparseMatrixCSC from a traced array of nonzeros" => [
-        "Recurrence sparse coupling",
-        "Recurrence routes, dense and sparse",
-        "Recurrence routes in a buffer deeper than the kernels",
-        "Recurrence trace through a sparse coupling",
-        "Recurrence sparse user coupling declared linear",
-    ],
-    # A traced array cannot be broadcast into a `Pair`. Change points written
-    # one by one trace (the case `rec_cp_traced`).
-    "`Pair.(starts, values)` over a traced array" => [
-        "Convolution kernel from a held hazard given by change points",
-        "Recurrence kernel shortened by a survival on change points",
+        "Recurrence whole-step modifier branching at a tie over five steps " *
+            "(occupancy)",
     ],
     # A distribution's constructor takes only real parameters.
     "Distributions from traced parameters" => [
@@ -3708,23 +4668,19 @@ const REACTANT_BROKEN = Dict(
         "Convolution Poisson delay distribution on a step of two units",
         "Recurrence negative binomial generation interval per stratum",
         "Recurrence negative binomial generation interval per pair of strata",
+        "Recurrence delays of each pair with their lag 0",
+        "Recurrence delays of each route with their lag 0",
     ],
 )
 
 # The scenarios whose traced call does not compile under Reactant while its
 # gradient compiles and is right, by cause.
-const REACTANT_BROKEN_FORWARD = Dict(
-    # Reactant's optimisation passes turn the program into one that does not
-    # verify: a product of an 11 × 3 and a 9 × 3 array.
-    "an optimisation pass of Reactant gives an invalid program" => [
-        "Convolution transpose of normalised increments of a table",
-    ],
-)
+const REACTANT_BROKEN_FORWARD = Dict{String, Vector{String}}()
 
 # The scenarios whose traced call compiles and is right under Reactant while
 # its gradient does not compile, by cause. The capacity scenarios, a kernel
 # per stratum with a depletion, take the right gradient by running their
-# strata loops as kernels under Reactant's AD (#983).
+# strata loops as kernels under Reactant's AD.
 const REACTANT_BROKEN_REVERSE = Dict(
     # Reactant's optimisation passes turn the gradient's program into one
     # that does not verify: a product of arrays of two shapes.
@@ -3733,7 +4689,7 @@ const REACTANT_BROKEN_REVERSE = Dict(
     ],
 )
 
-"""
+@doc raw"""
 Per-backend skipped scenario names (`Dict{String, Set{String}}`): the
 scenarios too unstable to run at all on a backend, by backend name.
 """
@@ -3746,8 +4702,8 @@ Why the benchmark suite leaves scenario `name` out on the backend named
 `backend`, or `nothing` when it times the pair.
 """
 function exclusion_reason(name, backend)
-    name in broken_scenario_names() && return "broken in the registry"
-    name in get(backend_broken_scenarios(), backend, Set{String}()) &&
+    haskey(broken_scenario_names(), name) && return "broken in the registry"
+    haskey(get(backend_broken_scenarios(), backend, Dict()), name) &&
         return "broken on this backend in the registry"
     name in get(backend_skip_scenarios(), backend, Set{String}()) &&
         return "skipped on this backend in the registry"
@@ -3802,7 +4758,7 @@ function benchmark_crashes()
     return Dict("Enzyme forward" => Set([names; "NoAdjoint " .* names]))
 end
 
-"""
+@doc raw"""
 Per-backend scenario names whose call takes plain AD by design, so the
 analytic reverse pass does not run: a coupling's local derivative in two
 passes of dual numbers is a rule on Mooncake only, and one in more than two
@@ -3815,14 +4771,28 @@ parameters, more than two passes; over five steps it seeds 39, within two.
 """
 function backend_plain_scenarios()
     coupling = "Recurrence user coupling across 30 strata"
-    growth = "Growth rate from a reproduction number"
+    # Neither runs an operator's reverse pass: a growth rate from the sums over
+    # its kernel, and a constant series' transpose from sums of the kernel.
+    direct = [
+        "Growth rate from a reproduction number",
+        "Growth rate from a kernel built an entry at a time",
+        "Growth rate of one stratum",
+        "Growth rate of strata with a factor each",
+        "Convolution transpose of a constant series",
+        "Growth rate at a very small reproduction number",
+        "Growth rate of strata that mix at a very small reproduction number",
+        "Growth rate of strata that mix with a kernel each at a very small " *
+            "reproduction number",
+        "Growth rate of each stratum at a very small reproduction number",
+    ]
     mixed = "Growth rate and profile of strata that mix"
+    variance = "Incidence variance from an offspring variance"
     # With the pure step, a coupling or a modifier written with `forward!`
     # and no `pullback!` takes plain AD on every backend.
     if PURE_STEP
         plain = Set(
             [
-                growth, mixed, coupling,
+                direct..., mixed, variance, coupling,
                 "Recurrence user coupling without a pullback",
                 "Recurrence checked at the call",
                 "Recurrence routes with a user coupling without a pullback",
@@ -3831,20 +4801,30 @@ function backend_plain_scenarios()
                 "Recurrence whole-step modifier holding a vector",
                 "Recurrence whole-step modifier reading a vector by time",
                 "Recurrence whole-step modifier branching at a tie (occupancy)",
-                "Recurrence whole-step modifier branching at a tie over five steps (occupancy)",
+                "Recurrence whole-step modifier branching at a tie over five " *
+                    "steps (occupancy)",
             ]
         )
-        return Dict("Enzyme reverse" => plain, "Mooncake reverse" => copy(plain))
+        return Dict(
+            "Enzyme reverse" => plain, "Mooncake reverse" => copy(plain)
+        )
     end
     supports(:_reads_fewer) && return Dict(
-        "Enzyme reverse" => Set([coupling, growth, mixed]),
-        "Mooncake reverse" => Set([growth, mixed]),
+        "Enzyme reverse" => Set([coupling, direct..., mixed, variance]),
+        "Mooncake reverse" => Set([direct..., mixed, variance]),
     )
     occupancy = "Recurrence whole-step modifier branching at a tie (occupancy)"
-    short = "Recurrence whole-step modifier branching at a tie over five steps (occupancy)"
+    short = (
+        "Recurrence whole-step modifier branching at a tie over five steps " *
+            "(occupancy)"
+    )
     return Dict(
-        "Enzyme reverse" => Set([coupling, occupancy, short, growth, mixed]),
-        "Mooncake reverse" => Set([occupancy, growth, mixed]),
+        "Enzyme reverse" =>
+            Set(
+            [coupling, occupancy, short, direct..., mixed, variance]
+        ),
+        "Mooncake reverse" =>
+            Set([occupancy, direct..., mixed, variance]),
     )
 end
 

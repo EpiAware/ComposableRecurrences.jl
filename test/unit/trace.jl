@@ -14,7 +14,9 @@
         cols = map(_ -> Vector{Vector{Float64}}(), r.modifiers)
         st = nothing
         for t in 1:T
-            _, st = st === nothing ? r(R; history, stop = t, record = CR.Resume()) :
+            _, st = st === nothing ? r(
+                    R; history, stop = t, record = CR.Resume()
+                ) :
                 r(R; state = st, stop = t, record = CR.Resume())
             foreach((c, s) -> push!(c, copy(s)), cols, st.states)
         end
@@ -29,7 +31,9 @@
         L = length(g)
         z = vcat(zeros(max(L - length(h), 0)), h, y)
         H = length(z) - length(y)
-        return [R[t] * sum(g[l] * z[H + t - l] for l in 1:L) for t in eachindex(R)]
+        return [
+            R[t] * sum(g[l] * z[H + t - l] for l in 1:L) for t in eachindex(R)
+        ]
     end
 end
 
@@ -91,7 +95,9 @@ end
             g; modifiers = (CR.Redistribute(K, ε), CR.Depletion(N))
         ),
         Recurrence(g; modifiers = (leaky,)),
-        Recurrence(g; modifiers = (CR.Transform(clamp, 0.0, 9.0), CR.Depletion(N))),
+        Recurrence(
+            g; modifiers = (CR.Transform(clamp, 0.0, 9.0), CR.Depletion(N))
+        ),
         Recurrence(g; modifiers = (beds,)),
     )
     dual(x) = ForwardDiff.Dual{Nothing}.(x, 0.5 .* x)
@@ -100,8 +106,13 @@ end
     # already do: the compiler sums their lags in a different order.
     same(a, b) = a == b
     function same(a::AbstractArray{<:ForwardDiff.Dual}, b)
-        return isapprox(ForwardDiff.value.(a), ForwardDiff.value.(b); rtol = 1.0e-13) &&
-            isapprox(ForwardDiff.partials.(a, 1), ForwardDiff.partials.(b, 1); rtol = 1.0e-13)
+        return isapprox(
+            ForwardDiff.value.(a), ForwardDiff.value.(b); rtol = 1.0e-13
+        ) &&
+            isapprox(
+            ForwardDiff.partials.(a, 1),
+            ForwardDiff.partials.(b, 1); rtol = 1.0e-13
+        )
     end
     same(a::Tuple, b::Tuple) = all(map(same, a, b))
 end
@@ -185,7 +196,9 @@ end
         @test ys == y
         @test trs == tr
         @test st.states ==
-            r(Rx; history = hx, start = L + 1, record = CR.Resume()).state.states
+            r(
+            Rx; history = hx, start = L + 1, record = CR.Resume()
+        ).state.states
     end
 end
 
@@ -229,7 +242,9 @@ end
     g, R, h = [0.3, 0.5, 0.2], collect(range(1.5, 3.0; length = 10)), [5.0]
     r = Recurrence(
         g; modifiers = (
-            CR.Depletion(60.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate())),
+            CR.Depletion(
+                60.0, CR.Hazard(), CR.Flow(:S => 0, 1.0; form = CR.Truncate())
+            ),
         )
     )
     y, tr = r(R; history = h, record = CR.Trace())
@@ -272,11 +287,15 @@ end
     adm = [4.0, 6.0, 2.0, 0.0, 3.0, 1.0]
     ward = CR.Depletion(
         CR.Flow(1 => 2, c), CR.Flow(1 => 0, p; form = CR.Share()),
-        CR.Flow(2 => 0, d), CR.Flow(2 => 0, TimeVarying(a); form = CR.Truncate());
+        CR.Flow(2 => 0, d), CR.Flow(
+            2 => 0, TimeVarying(a); form = CR.Truncate()
+        );
         pools = (:A, :B)
     )
     r = Recurrence([1.0]; modifiers = (ward,))
-    y, tr = r(; history = zeros(2, 1), add = [adm'; zero(adm')], record = CR.Trace())
+    y, tr = r(
+        ; history = zeros(2, 1), add = [adm'; zero(adm')], record = CR.Trace()
+    )
     M = only(tr)
     @test size(M) == (4, 6)
     x = zeros(2)
@@ -342,7 +361,9 @@ end
     r̄ = [0.7, -0.4, 1.1][1:n]
     ref = ReferenceAD.gradient(x -> sum(r̄ .* trace(x)), z)
     piece = (;
-        pieces = (map(_ -> (; demand = Ref(0.0), form = nothing), only(m.pieces)),),
+        pieces = (
+            map(_ -> (; demand = Ref(0.0), form = nothing), only(m.pieces)),
+        ),
     )
     x̄ = CR._unit_trace_back(piece, m, Tuple(r̄), parts(z)..., 1, 1)
     d̄ = [f̄.demand[] for f̄ in only(piece.pieces)]
@@ -371,7 +392,11 @@ end
     @test CR.ntrace(CR.Redistribute(K, 0.2), 3) == 3
     # A modifier whose state never changes records nothing, so the call
     # leaves it out of the trace.
-    for m in (CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 5.0), CR.Allocate([1:3], 5.0))
+    for m in (
+            CR.Transform(+, 0.1),
+            CR.Transform(clamp, 0.0, 5.0),
+            CR.Allocate([1:3], 5.0),
+        )
         @test CR.ntrace(m, 3) == 0
         s = Recurrence([0.4, 0.6]; modifiers = (m, CR.Depletion(60.0)))
         _, tm = s(R; history = h, record = CR.Trace())
@@ -438,13 +463,19 @@ end
     # The trace rows against the step run by hand.
     # The trace rows: the smoothed value is the output, and the two rows
     # sum to the value the step received.
-    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(R; history = h, record = CR.Trace())
+    y, tr = Recurrence(g; modifiers = (Smoothing(0.6),))(
+        R; history = h, record = CR.Trace()
+    )
     M = only(tr)
     @test size(M) == (8, 6)
     @test M[1:4, :] ≈ y
-    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(R; history = h, record = CR.Trace())
+    _, trm = Recurrence(g; modifiers = (Mean(0.3),))(
+        R; history = h, record = CR.Trace()
+    )
     @test size(only(trm)) == (1, 6)
-    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(R; history = h, record = CR.Trace())
+    _, trp = Recurrence(g; modifiers = (Pairs(0.8),))(
+        R; history = h, record = CR.Trace()
+    )
     @test size(only(trp)) == (2, 6)
     # The pullback through each trace against ForwardDiff, over every float
     # leaf of the call.
@@ -487,7 +518,9 @@ end
     @test q ≈ CR.pressure(r, y; history = h[1, :], start = L + 1)
     # Without modifiers or an add input the gain is the output over the
     # pressure.
-    y, q = Recurrence(g; coupling = K + I)(R; history = h, record = CR.Pressure())
+    y, q = Recurrence(g; coupling = K + I)(
+        R; history = h, record = CR.Pressure()
+    )
     @test y ./ q ≈ R
 end
 
@@ -508,7 +541,9 @@ end
         Recurrence(PerStratum(reshape(g, 1, :))),
         Recurrence(g; modifiers = (CR.Transform(*, 0.8),)),
     )
-    for r in runs, (Rx, hx) in ((R, seed), (reshape(R, 1, :), reshape(seed, 1, :)))
+    for r in runs, (Rx, hx) in (
+                (R, seed), (reshape(R, 1, :), reshape(seed, 1, :)),
+            )
         r isa Recurrence{<:PerStratum} && Rx isa Vector && continue
         y, q = r(Rx; history = hx, record = CR.Pressure())
         @test q ≈ CR.pressure(r, y; history = hx)
@@ -535,10 +570,16 @@ end
     end
     function recurrence(θ, coupling)
         mods = (CR.Depletion(PerStratum(θ[5:6])),)
-        coupling === :series && return Recurrence(θ[1:3]; modifiers = (CR.Depletion(θ[5]),))
-        return Recurrence(θ[1:3]; coupling = coupling_of(θ, coupling), modifiers = mods)
+        coupling === :series && return Recurrence(
+            θ[1:3]; modifiers = (CR.Depletion(θ[5]),)
+        )
+        return Recurrence(
+            θ[1:3]; coupling = coupling_of(θ, coupling), modifiers = mods
+        )
     end
-    inputs(θ, coupling) = coupling === :series ? (R[1, :] .* θ[7], h[1, :]) : (R .* θ[7], h)
+    inputs(θ, coupling) = coupling === :series ? (R[1, :] .* θ[7], h[1, :]) : (
+            R .* θ[7], h,
+        )
     function run(θ, coupling)
         x, hx = inputs(θ, coupling)
         y, q = recurrence(θ, coupling)(x; history = hx, record = CR.Pressure())
@@ -612,7 +653,9 @@ end
     named = Recurrence(
         [0.6, 0.3]; coupling = K, modifiers = (; pool, imports, leak)
     )
-    plain = Recurrence([0.6, 0.3]; coupling = K, modifiers = (pool, imports, leak))
+    plain = Recurrence(
+        [0.6, 0.3]; coupling = K, modifiers = (pool, imports, leak)
+    )
     full = named(R; history = h, record = CR.Trace())
     ref = plain(R; history = h, record = CR.Trace())
     # A tuple of modifiers keeps a tuple of traces and names key them; a
@@ -666,4 +709,27 @@ end
         @test keys(out.trace) == (:pool,)
         @test out.trace.pool == ref.trace[1]
     end
+    m_scale = CR.Transform(*, 0.95)
+    five_named = Recurrence(
+        [0.6, 0.4];
+        modifiers = (
+            a = CR.Depletion(200.0), b = m_scale, c = CR.Depletion(300.0),
+            d = CR.Depletion(400.0), e = m_scale,
+        )
+    )
+    five_plain = Recurrence(
+        [0.6, 0.4];
+        modifiers = (
+            CR.Depletion(200.0), m_scale, CR.Depletion(300.0),
+            CR.Depletion(400.0), m_scale,
+        )
+    )
+    out5 = @inferred five_named(
+        fill(1.2, 6); history = [1.0, 2.0], record = CR.Trace()
+    )
+    ref5 = @inferred five_plain(
+        fill(1.2, 6); history = [1.0, 2.0], record = CR.Trace()
+    )
+    @test keys(out5.trace) == (:a, :c, :d)
+    @test length(ref5.trace) == 3
 end

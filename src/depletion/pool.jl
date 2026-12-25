@@ -259,7 +259,7 @@ end
     # Grouped before they are placed, so each run is placed as one tuple of
     # flows: regrouped after, a run of 32 or more flows defeated the type
     # analysis of reverse-mode AD.
-    runs = _tuple_map(r -> _place_run(r, N, starts), _runs(given))
+    runs = _tuple_map(@inline(r -> _place_run(r, N, starts)), _runs(given))
     _check_each_nonnegative(:pools, values(starts))
     _ndraws(runs) == 0 && any(!isnothing, values(starts)) && throw(
         ArgumentError(
@@ -294,11 +294,13 @@ _pool_starts(pools) = _bad_pools(pools)
 end
 
 # The draw holds the form without its arguments.
-function _place_run(fs::_Flows, N, ::NamedTuple{names}) where {names}
+# Inlined down to the draw, as each step returns a part that holds the
+# population, which can be a constant global array.
+@inline function _place_run(fs::_Flows, N, ::NamedTuple{names}) where {names}
     return _tuple_map(f -> _placed(f, Val(names)), fs)
 end
-_place_run(form, N, starts) = _place_piece(form, N, starts)
-function _place_piece(form, N, starts)
+@inline _place_run(form, N, starts) = _place_piece(form, N, starts)
+@inline function _place_piece(form, N, starts)
     _check_piece(form)
     w, into, overflow = _draw_args(form)
     return _place_draw(_bare(form), w, into, overflow, N, starts)
@@ -317,14 +319,14 @@ end
 
 # A draw from the weighted pools, first from the first pool the weights
 # name, or into the pool `into` names.
-function _place_draw(form, w, ::Nothing, overflow, N, starts)
+@inline function _place_draw(form, w, ::Nothing, overflow, N, starts)
     _check_drawn_population(form, N, nothing)
     drawn = _drawn_weights(w, starts)
     ws = _aligned_weights(drawn, starts)
     i = _drawn_place(first(keys(drawn)), keys(starts))
     return _DrawFrom(_exponent_form(form, N), N, ws, i, overflow)
 end
-function _place_draw(form, w, into, overflow, N, starts)
+@inline function _place_draw(form, w, into, overflow, N, starts)
     w === nothing || throw(
         ArgumentError(
             "a draw fills a pool or takes from weighted pools, not both"
@@ -346,6 +348,8 @@ function _check_drawn_population(form, N, into)
                 "a draw into a pool fills it up to N, so give N"
         )
     )
+    # The other forms do not scale by the share `s / N` left.
+    form isa ExponentForm && _check_population(N)
     return nothing
 end
 
@@ -370,14 +374,15 @@ _aligned_weights(w, starts) = _bad_weights(w, keys(starts))
     throw(
         ArgumentError(
             "weights is a named tuple of weights of the pools " *
-                "$(repr(names)), such as (S = 1, V = σ), got " * _describe(w)
+                "$(_show_pool(names)), such as (S = 1, V = σ), got " *
+                _describe(w)
         )
     )
 end
 
 # An integer weight is fixed; any other is a constant parameter.
 _weight(w::Integer) = Int(w)
-_weight(w) = _float_param(_check_constant(:weight, w))
+@inline _weight(w) = _float_param(_check_constant(:weight, _given(w)))
 
 # The position of a pool the draw names.
 function _drawn_place(x, names)
@@ -387,7 +392,8 @@ end
 @noinline function _unknown_drawn(x, names)
     throw(
         ArgumentError(
-            "the draw names pool $(repr(x)), but the pools are $(repr(names))"
+            "the draw names pool $(_show_pool(x)), but the pools are " *
+                _show_pool(names)
         )
     )
 end
@@ -421,7 +427,7 @@ function _check_each_nonnegative(name, xs::Tuple)
 end
 
 _initial_param(::Nothing) = nothing
-_initial_param(x) = _float_param(_check_constant(:pools, x))
+@inline _initial_param(x) = _float_param(_check_constant(:pools, _given(x)))
 
 # The placed parts with each run of flows given one after another as one
 # tuple, as they act together. Generated from the parts' types, so a run
@@ -596,7 +602,9 @@ _pool_groups(m::Depletion, S) = _pool_groups(_blocks(m), S)
 _pool_groups(::Nothing, S) = S
 _pool_groups(b::Val, S) = _ngroups(b, S)
 
-function _check_modifier_strata(m::Depletion, S)
+function _check_modifier_strata(m::Depletion, S, coupling = nothing)
+    B = _blocks(m)
+    B isa Val && _group_layout(B, S, coupling)
     G = _pool_groups(m, S)
     _check_each_strata(:pools, values(m.pools), G)
     foreach(p -> _check_piece_groups(p, G), m.pieces)
@@ -674,6 +682,7 @@ _nentries(m::Depletion) = _npools(m) + (_queue_of(m) isa ToQueue)
 
 # The pools start at their values and the queue empty; without a draw the
 # pools are the values, and the state holds nothing before the first step.
+_init!(m::Depletion, s, history, t0, coupling) = _init!(m, s, history, t0)
 function _init!(m::Depletion, s, history, t0)
     G = length(s) ÷ _nentries(m)
     _each!(_initial_body!, Serial(), s, G, length(s), s, m, G, t0)
@@ -690,7 +699,7 @@ end
 # The groups run as the forward pass's do: in order on the host, and as one
 # kernel on device arrays, where groups that share a pool's value add into
 # stacked copies of its cotangent.
-function _init_back!(grads, m::Depletion, s, history, t0)
+function _init_back!(grads, m::Depletion, s, history, t0, coupling = nothing)
     G = length(s) ÷ _nentries(m)
     accs = _accumulators(Serial(), s, G, length(s), grads.piece)
     _reduce_blocks!(_initials_back!, accs, G, m, grads.s, G, t0)
@@ -703,7 +712,7 @@ function _initials_back!(ks, m̄, m, s̄, G, t0)
     end
     return nothing
 end
-_init_back!(grads, m::_Drawless, s, history, t0) = nothing
+_init_back!(grads, m::_Drawless, s, history, t0, coupling = nothing) = nothing
 # Its flows act on the values alone, so the reverse pass needs no record of
 # its state.
 _reads_state(::_Drawless) = false

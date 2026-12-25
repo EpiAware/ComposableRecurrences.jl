@@ -7,6 +7,10 @@ It assumes you have worked through [Three towns, step by step](@ref tutorial-thr
 ```@example time-units
 using ComposableRecurrences, Distributions, CensoredDistributions
 using ComposableRecurrences: Transform
+using CairoMakie, AlgebraOfGraphics, DataFramesMeta
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+small = (size = (600, 280),)
 gi = Gamma(2.0, 2.5)   # a generation interval in days, mean 5 days
 ```
 
@@ -33,10 +37,15 @@ where ``D`` is the delay in its own unit and ``\Delta`` is the lag width in that
 It is 1 by default, so a delay in days gives masses on days.
 
 ```@example time-units
-Recurrence(gi; lags = 15).kernel ≈ ComposableRecurrences.delay_masses(gi, 15)[2:end]
+masses = ComposableRecurrences.delay_masses(gi, 15)
+
+@chain DataFrame(lag = 0:14, mass = masses) begin
+    data(_) * mapping(:lag, :mass) * visual(BarPlot)
+    draw(_; axis = (xlabel = "Lag (days)", ylabel = "Mass"), figure = small)
+end
 ```
 
-The kernel of a renewal process is these masses from lag 1.
+A `Recurrence` built from this delay takes the masses from lag 1 as its kernel, and the mass on lag 0 as the infections that lead to more [within the same step](@ref explanation-same-step).
 
 ::: details Discrete and continuous delays
 
@@ -76,10 +85,19 @@ Two gamma delays with the same scale sum to a gamma delay, so the two forms can 
 ```@example time-units
 chained = Convolution((Gamma(5.0, 1.0), Gamma(2.0, 1.0)); lags = 20).kernel
 summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
-round(maximum(abs, chained .- summed); digits = 3)
+
+@chain DataFrame(
+    lag = repeat(0:19, 2), mass = vcat(chained, summed),
+    form = repeat(["tuple", "one delay"], inner = 20)
+) begin
+    data(_) * mapping(:lag, :mass, color = :form => "") *
+        visual(ScatterLines, linewidth = 2)
+    draw(_; axis = (xlabel = "Lag (days)", ylabel = "Mass"), figure = small)
+end
 ```
 
-The difference is the rounding that each separately censored delay carries.
+The two are close.
+The tuple is a little wider, from the rounding that each separately censored delay carries.
 
 ## [Parameters coarser than the step](@id time-units-parameters)
 
@@ -135,7 +153,7 @@ There are three choices.
 1. Spread it uniformly, ``x_t = w_j / 7``.
    This costs nothing, but puts jumps at the week boundaries that the data do not show.
 2. Infer the daily series as a latent process, with the weekly sums as its likelihood.
-   This is the most faithful choice, and costs a latent series to fit.
+   This keeps the daily timing, and costs a latent series to fit.
 3. Step at the data's cadence, with the delays censored on weeks through `width`.
    This needs no daily series, but loses the timing within a week.
 
@@ -151,13 +169,12 @@ The third steps by week, with the delays censored on weeks.
 
 ```@example time-units
 weekly_renewal = Recurrence(gi; lags = 4, width = 7)
-k = weekly_renewal.kernel
-round.(k; digits = 3), round(sum(k); digits = 2)
+round.(ComposableRecurrences.delay_masses(gi, 4; width = 7); digits = 3)
 ```
 
-A `Recurrence` kernel starts at lag 1, so the mass within one step, ``p_0``, is left out.
-With a generation interval shorter than the step much of the mass lies there.
-Here the kernel sums to about 0.6, so the weekly model drops the 40% of transmission that happens within the week of infection.
+With a generation interval shorter than the step much of its mass lies within one step.
+Here about 40% is on lag 0, the infections that lead to more within their own week, and the renewal [keeps them](@ref explanation-same-step).
+A reproduction number above about 2.5 would then give infections without end within the week, so a growing epidemic needs a shorter step.
 
 ## [Steps finer than the data's unit](@id time-units-finer)
 

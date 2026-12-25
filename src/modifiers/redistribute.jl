@@ -161,9 +161,9 @@ _origin_at(E::Real, q) = E
 _origin_at(E::AbstractMatrix, q) = E[1, _origin_column(E, q)]
 _origin_column(E, q) = size(E, 2) == 1 ? 1 : q
 
-# Columns sum to one by construction. A struct, not an array, so the rules
-# read its cotangent field by field; its loops beat building the `S × S × T`
-# array on the primal and every AD backend (benchmark `materialised` arm).
+# The columns of a kernel movement sum to one. It is a struct so that the rules
+# read its cotangent field by field, and its loops are faster than building the
+# `S × S × T` array.
 struct _Movement{KT <: AbstractMatrix, ET}
     K::KT
     E::ET
@@ -192,7 +192,7 @@ _intensity(E::AbstractMatrix, q, t) = E[q, t]
 _intensity(E, q, t) = param(E, q, t)
 _add_intensity!(Ē, E::AbstractMatrix, x, q, t) = add_cotangent!(Ē, x, q, t)
 _add_intensity!(Ē, E, x, q, t) = add_param!(Ē, E, x, q, t)
-_check_time(E::AbstractMatrix, t) = checkbounds(E, :, t)
+_check_time(E::AbstractMatrix, t) = checkbounds(E, axes(E, 1), t)
 _check_time(E, t) = nothing
 _ntimes(E::AbstractMatrix) = size(E, 2)
 _ntimes(E) = 1
@@ -383,7 +383,9 @@ end
 
 # The matrix is checked against the strata, and its columns, once per call,
 # not on every step.
-function _check_modifier_strata(m::Redistribute{L}, S) where {L}
+function _check_modifier_strata(
+        m::Redistribute{L}, S, coupling = nothing
+    ) where {L}
     _check_coupling(m.M, S)
     _check_columns(_movement_array(m.M), L)
     _check_intensity_strata(m.M, S)

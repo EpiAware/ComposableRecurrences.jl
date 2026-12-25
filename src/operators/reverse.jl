@@ -77,7 +77,9 @@ end
     _check_window(start, stop)
     _check_reversed_tail(_route_op(v.r).kernel, tail)
     w = start:stop
-    out = _flip(v.r, w)(
+    flipped = _flip(v.r, w)
+    _check_started(_route_op(v.r), :tail, tail, add)
+    out = flipped(
         _flip_input(gain, w); history = _flip_tail(tail),
         add = _flip_input(add, w), stop = length(w), record
     )
@@ -96,12 +98,6 @@ _check_reversed_record(::Val{false}) = nothing
         )
     )
 end
-
-@doc raw"""
-Return the recurrence a `NoAdjoint` wraps, or the recurrence itself.
-"""
-_route_op(r::Recurrence) = r
-_route_op(n::NoAdjoint) = n.op
 
 # A `Primary()` kernel reads the column of each value's own time, and has
 # none for the times of a tail.

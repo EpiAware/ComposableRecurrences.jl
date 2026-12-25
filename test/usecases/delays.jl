@@ -118,7 +118,10 @@ end
     ∇ref = ReferenceAD.gradient(y -> sum(wa .* C.aggregate(aggregation, y)), Y)
 
     # A box kernel from lag 0 whose width is the window reported at `t`.
-    box = [d < aggregation[t] ? 1.0 : 0.0 for d in 0:(maximum(aggregation) - 1), t in 1:n]
+    box = [
+        d < aggregation[t] ? 1.0 : 0.0 for d in 0:(maximum(aggregation) - 1),
+            t in 1:n
+    ]
     aggregate(Y) = Convolution(TimeVarying(box))(Y)[idx]
     @test aggregate(Y) ≈ ref
     @test ReferenceAD.gradient(y -> sum(wa .* aggregate(y)), Y) ≈ ∇ref

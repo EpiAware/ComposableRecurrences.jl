@@ -40,18 +40,19 @@ _form_adjoint(form) = _step_rule(form)
     _add_theta!(grads.piece, form, θ̄, 1, 1)
     return v̄, s̄, _population_cotangent(θ̄, v̄)
 end
-@inline _population_cotangent(θ̄::NamedTuple, v̄) = _number(get(θ̄, :N, false), v̄)
+@inline _population_cotangent(θ̄::NamedTuple, v̄) = _number(
+    get(θ̄, :N, false), v̄
+)
 @inline _number(x::Bool, v̄) = zero(v̄)
 @inline _number(x, v̄) = x
 
 # == Coupling pullback ==
 
 # A coupling in the rule has its own `pullback!` or a `couple`.
-function _pressure_back!(p̄, C̄, C, q̄, p, t, bufs = nothing)
+function _pressure_back!(p̄, C̄, C, q̄, p, t)
     _coupling_back!((; piece = C̄, q = q̄, p = p̄), C, p, t)
     return nothing
 end
-_pressure_buffers(C̄, C, Tp) = nothing
 
 # == Init pullback ==
 
@@ -61,18 +62,18 @@ _pressure_buffers(C̄, C, Tp) = nothing
 # cotangent is skipped, as the derivative in the whole history costs more than
 # the rest of the pass. A whole-step modifier's `forward!` for `Init()`
 # reverses through its own `pullback!`.
-function _init_back!(grads, m, s, history, t0)
-    _canonical(m) && return _pure_init_back!(grads, m, history, t0)
+function _init_back!(grads, m, s, history, t0, coupling = nothing)
+    _canonical(m) && return _pure_init_back!(grads, m, history, t0, coupling)
     _has_whole_init(m) || return nothing
     _written(m, pullback!(grads, m, Init(), s, history))
     return nothing
 end
-function _pure_init_back!(grads, m, history, t0)
+function _pure_init_back!(grads, m, history, t0, coupling = nothing)
     _keeps_state(m) || return nothing
     m̄, s̄, h̄ = grads.piece, grads.s, grads.history
     all(iszero, s̄) && return nothing
     m̄ === nothing && h̄ === nothing && return nothing
-    _init_units_back!(_blocks(m), m̄, h̄, m, s̄, history, t0)
+    _init_units_back!(_blocks(m), m̄, h̄, m, s̄, history, t0, coupling)
     return nothing
 end
 
@@ -96,7 +97,9 @@ end
 # The strata, or groups, reverse as a step's do: in order on the host and as
 # one kernel on device arrays, where those that share a parameter add into
 # stacked copies of its cotangent. Each writes its own history rows.
-function _init_units_back!(::Nothing, m̄, h̄, m, s̄, history, t0)
+function _init_units_back!(
+        ::Nothing, m̄, h̄, m, s̄, history, t0, coupling = nothing
+    )
     S = length(s̄)
     accs = _accumulators(Serial(), s̄, S, S, _param_slots(m̄, m))
     _reduce_blocks!(
@@ -114,27 +117,40 @@ function _init_strata_back_block!(ks, acc, h̄, m, s̄, history, S, t0)
     end
     return nothing
 end
-function _init_units_back!(::Val{B}, m̄, h̄, m, s̄, history, t0) where {B}
+function _init_units_back!(
+        ::Val{B}, m̄, h̄, m, s̄, history, t0, coupling = nothing
+    ) where {B}
     nv, ns = B
     ns == 0 && return nothing
     G = length(s̄) ÷ ns
+    layout = _group_layout(Val(B), nv * G, coupling)
     accs = _accumulators(Serial(), s̄, G, G, _param_slots(m̄, m))
     _reduce_blocks!(
-        _init_groups_back_block!, accs, G, h̄, m, s̄, history, Val(B), G, t0
+        _init_groups_back_block!, accs, G, h̄, m, s̄, history, Val(B), G,
+        layout, t0
     )
     _reduce!(accs)
     return nothing
 end
+_strata_indices(::Val{nv}, G::Int, g) where {nv} = ntuple(
+    i -> (i - 1) * G + g, Val(nv)
+)
+function _strata_indices(::Val{nv}, L::_BatchedLayout, k) where {nv}
+    b = (k - 1) ÷ L.Gb
+    g = k - b * L.Gb
+    base = b * L.Sb + g
+    return ntuple(i -> base + (i - 1) * L.Gb, Val(nv))
+end
 function _init_groups_back_block!(
-        gs, acc, h̄, m, s̄, history, ::Val{B}, G, t0
+        gs, acc, h̄, m, s̄, history, ::Val{B}, G, layout, t0
     ) where {B}
     nv, ns = B
     m̄ = _unown(acc)
     for g in gs
         s̄g = _gather(s̄, Val(ns), G, g)
         all(iszero, s̄g) && continue
-        rows = _history_rows(history, Val(nv), G, g)
-        at = ntuple(i -> (i - 1) * G + g, Val(nv))
+        rows = _history_rows(history, Val(nv), layout, g)
+        at = _strata_indices(Val(nv), layout, g)
         _init_unit_back!(m̄, h̄, m, s̄g, rows, at, g, nv * G, t0)
     end
     return nothing
@@ -240,12 +256,6 @@ function _output(
     return reshape(deleteat!(vec(P), 1:(S * D)), S, T)
 end
 
-# A run of independent strata without modifiers adds the newest lag last,
-# as on hardware floats: each step then waits on one dual multiply-add.
-function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:Dual})
-    return _Chained(g)
-end
-
 # A carried run's kernel sum on dual numbers stays behind a call, so it is
 # vectorised on its own. Compiled into the loop with the steps that read
 # it, the vectoriser packs the sum's partials in the order the next step's
@@ -253,8 +263,8 @@ end
 # then read through gathers and shuffles in place of consecutive loads. With
 # a hazard draw after the sum, a forward-mode gradient at 200 steps and 20
 # lags took about half as long again with the sum inlined.
-@noinline function _carried_dot(w, H::AbstractMatrix{<:Dual}, r, L, k, y)
-    return _window_dot(w, H, r, L, k, y)
+@noinline function _carried_older(w, H::AbstractMatrix{<:Dual}, t, L, k)
+    return _older_dot(w, H, t, L, k)
 end
 
 # Dual numbers branch on their value, as plain floats do. `e^{-x}` and
@@ -271,12 +281,13 @@ function _leave(H::Dual{T}) where {T}
     p = ForwardDiff.partials(H)
     return Dual{T}(E, -E * p), Dual{T}(g, _leave_slope(v, E, g) * p)
 end
-# With a dual exponent the power at an empty pool takes the primal
-# exponent. A dual exponent is never traced, so a branch computes only one
-# power.
-function _pool_power(r, e::Dual)
-    _primal_value(r) <= 0 || return r^e
-    return convert(promote_type(typeof(r), typeof(e)), r^_primal_value(e))
+
+# The largest of a value and its partial derivatives, which a fixed point
+# settles together.
+function _size(x::Dual)
+    return mapreduce(
+        _size, max, ForwardDiff.partials(x); init = _size(value(x))
+    )
 end
 
 # == Parameters as a vector ==
@@ -313,7 +324,9 @@ end
 function _rebuild(x::SparseMatrixCSC{<:AbstractFloat}, θ, o)
     n = length(nonzeros(x))
     nz = θ[(o + 1):(o + n)]
-    return SparseMatrixCSC(size(x)..., copy(x.colptr), copy(x.rowval), nz), o + n
+    return SparseMatrixCSC(
+            size(x)..., copy(x.colptr), copy(x.rowval), nz
+        ), o + n
 end
 function _rebuild(x::Diagonal{<:AbstractFloat}, θ, o)
     n = length(x.diag)

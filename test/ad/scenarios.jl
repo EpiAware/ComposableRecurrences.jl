@@ -108,7 +108,10 @@ end
 # twins, so these two twins run the `NoAdjoint` wrapper's own call and its
 # `contributions` method there.
 @testitem "Without a rule: the NoAdjoint wrapper's own calls" tags = [:ad, :forwarddiff, :reversediff, :reversediff_compiled, :enzyme, :enzyme_forward, :mooncake, :mooncake_forward] setup = [ADHelpers, GradientChecks, JobBackends] begin
-    twins = ("NoAdjoint Recurrence renewal", "NoAdjoint Convolution lag contributions")
+    twins = (
+        "NoAdjoint Recurrence renewal",
+        "NoAdjoint Convolution lag contributions",
+    )
     scens = filter(
         s -> s.name in twins,
         ADFixtures.scenarios(; with_reference = true, dynamic = true)
@@ -145,17 +148,9 @@ end
     @test !any(s -> has_barrier(s.f), direct)
     @test all(s -> has_barrier(s.f), dynamic)
     # A direct call is inferred, so no dynamic call hides at its top, and
-    # the dynamic one is the same function behind the barrier. Two scenarios
-    # are not inferred by design: one chooses its modifier's type at run
-    # time, and one reads its outputs by name from a record.
-    uninferred = [
-        prefix * name for prefix in ("", "NoAdjoint ") for name in (
-                "Recurrence modifier chosen at run time",
-                "Recurrence pressure and a named trace read from one record",
-            )
-    ]
+    # the dynamic one is the same function behind the barrier.
     inferred(s) = isconcretetype(Base.promote_op(s.f, typeof(s.x)))
-    @test sort!([s.name for s in direct if !inferred(s)]) == sort!(uninferred)
+    @test all(inferred, direct)
     @test all(d -> Base.promote_op(d.f, typeof(d.x)) === Any, dynamic)
     @test all(((s, d),) -> d.f.f === s.f, zip(direct, dynamic))
     @test all(s -> direct_call(s.f) === s.f, direct)
@@ -182,7 +177,8 @@ end
     @test isempty(ADFixtures.uncovered_pieces())
 end
 # Add latent (or other) scenario groups as the package needs, e.g.:
-# @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
+# @testitem "ForwardDiff gradients (latent)" tags = [:ad, :forwarddiff] setup =
+# [ADHelpers] begin
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
@@ -197,9 +193,17 @@ end
     using ADFixtures
     using ADFixtures: MatrixCases
     @test isempty(ADFixtures.unsupported_scenarios())
-    @test all(MatrixCases.available(c, arm) for c in MatrixCases.CASES for arm in MatrixCases.arms(c))
+    @test all(
+        MatrixCases.available(
+            c, arm
+        ) for c in MatrixCases.CASES for arm in MatrixCases.arms(c)
+    )
     @test MatrixCases.LOCAL_CASES ⊆ Set(c.name for c in MatrixCases.CASES)
-    @test length(ADFixtures.scenarios()) == 2 * length(ADFixtures._SCENARIOS)
+    # Every scenario has a `NoAdjoint` twin except those with no operator to
+    # wrap.
+    twinless = ADFixtures.twinless_scenarios()
+    @test length(ADFixtures.scenarios()) ==
+        2 * length(ADFixtures._SCENARIOS) - length(twinless)
     # The forward modes, ForwardDiff and ReverseDiff test the scenarios
     # without their twins.
     rules = ADFixtures.scenarios(; category = :rules)
@@ -231,13 +235,13 @@ end
     for (backend, plain) in ADFixtures.backend_plain_scenarios()
         kept = Set(s.name for s in ADFixtures.scenarios(; backend))
         @test setdiff(Set(s.name for s in ADFixtures.scenarios()), kept) ==
-            Set("NoAdjoint " .* plain)
+            Set("NoAdjoint " .* setdiff(plain, twinless))
         @test plain ⊆ kept
     end
     names = Set(s.name for s in ADFixtures.scenarios())
     # A list may name a backend these jobs do not load, as Reactant.
     backends = ADFixtures.backend_names()
-    @test Set(ADFixtures.broken_scenario_names()) ⊆ names
+    @test Set(keys(ADFixtures.broken_scenario_names())) ⊆ names
     lists = (
         ADFixtures.backend_broken_scenarios(),
         ADFixtures.backend_plain_scenarios(),
@@ -254,7 +258,8 @@ end
     for list in lists
         for (backend, entries) in list
             @test backend in backends
-            @test entries ⊆ names
+            listed = entries isa AbstractDict ? keys(entries) : entries
+            @test Set(listed) ⊆ names
         end
     end
 end

@@ -83,3 +83,70 @@ end
     @test inferred_route(device[1], device[2]...) === Val(:rule)
     matches_host(host..., device..., S * B)
 end
+
+@testitem "Batched: blockwise modifiers index groups within each batch" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Batched, Resume, Trace
+
+    struct DummyBlock end
+    CR.blocks(::DummyBlock) = (2, 0)
+    CR.isstateless(::DummyBlock) = true
+    CR.step(::DummyBlock, _, v, _) = ((v[1] + 10.0, v[2] + 20.0), nothing)
+
+    K = [0.0 1.0; 1.0 0.0]
+    r_b = Recurrence([1.0]; coupling = Batched(K), modifiers = (DummyBlock(),))
+    y = r_b(; history = reshape(collect(1.0:6.0), 6, 1), stop = 1)
+    @test vec(y) == [12.0, 21.0, 14.0, 23.0, 16.0, 25.0]
+
+    @test_throws DimensionMismatch Recurrence(
+        [1.0]; coupling = Batched(ones(3, 3)), modifiers = (DummyBlock(),)
+    )(; history = ones(6, 1), stop = 1)
+
+    struct BatchPair{A}
+        a::A
+    end
+    CR.blocks(::BatchPair) = (2, 2)
+    function CR.init(::BatchPair, θ, history)
+        return (last(history[1]), last(history[2]))
+    end
+    function CR.step(::BatchPair, θ, v, s)
+        x = θ.a * (v[1] - 0.1 * s[1])
+        return (v[1] - x, v[2] + x), (v[1], v[2] + s[2])
+    end
+    CR.ntrace(::BatchPair, S) = 2 * (S ÷ 2)
+    CR.trace(::BatchPair, θ, v, s, v′, s′) = (s′[1], s′[2])
+
+    Sb, B, T = 4, 3, 5
+    Kb = [
+        0.7 0.1 0.1 0.1
+        0.2 0.6 0.1 0.1
+        0.1 0.1 0.7 0.1
+        0.1 0.1 0.2 0.6
+    ]
+    g = [0.5, 0.3, 0.2]
+    h = [1.0 + 0.1 * s + 0.2 * b + 0.05 * i for s in 1:Sb, b in 1:B, i in 1:3]
+    R = [1.0 + 0.1 * sin(s + t + b) for s in 1:Sb, b in 1:B, t in 1:T]
+    a_vals = [0.15, 0.25, 0.2, 0.3, 0.12, 0.22]
+    rb = Recurrence(
+        g; coupling = Batched(Kb), modifiers = (BatchPair(PerStratum(a_vals)),)
+    )
+    out = rb(R; history = h, record = (Resume(), Trace()))
+    for b in 1:B
+        ab = a_vals[(2 * b - 1):(2 * b)]
+        each = Recurrence(
+            g; coupling = Kb, modifiers = (BatchPair(PerStratum(ab)),)
+        )
+        one = each(
+            R[:, b, :]; history = h[:, b, :], record = (Resume(), Trace())
+        )
+        @test out.y[:, b, :] ≈ one.y
+    end
+    part = rb(R; history = h, stop = 2, record = Resume())
+    @test rb(R; state = part.state) ≈ out.y[:, :, 3:end]
+
+    Rb = reshape(R, Sb * B, T)
+    hb = reshape(h, Sb * B, 3)
+    args = CR._run_args(rb, Rb, hb, nothing, nothing, 1)
+    @test pullback_matches(rb, args..., nothing)
+    @test pullback_matches(CR._WithTrace(rb), args..., nothing)
+end

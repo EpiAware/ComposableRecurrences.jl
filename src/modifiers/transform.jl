@@ -15,6 +15,8 @@ the map is ``f(v_i)``.
 `Transform(+, b)` adds, `Transform(*, γ)` scales and
 `Transform(clamp, lo, hi)` bounds; [Order](@ref explanation-modifier-order)
 says where each goes.
+The next steps read ``v'_i``, so a map of the output alone, such as `exp` of a
+random walk on the log scale, is a broadcast over what the call returns.
 The reverse pass takes the map's
 [closed-form derivative](@ref extending-map-derivatives) when it has one,
 else a local forward-mode derivative of `f`.
@@ -96,9 +98,27 @@ _probe(θ) = (0.0, 0.0)
 
 # == Step ==
 
-_call(f, v, ::Nothing) = f(v)
-_call(f, v, θ) = f(v, θ)
-_call(::typeof(clamp), v, θ::Tuple{Any, Any}) = clamp(v, θ...)
+@inline _fast_max(v::T, θ::T) where {T <: Base.IEEEFloat} =
+    ifelse(isnan(v) | isnan(θ), oftype(v, NaN), ifelse(v > θ, v, θ))
+@inline _fast_max(v::Base.IEEEFloat, θ::Integer) = _fast_max(v, oftype(v, θ))
+@inline _fast_max(v::Integer, θ::Base.IEEEFloat) = _fast_max(oftype(θ, v), θ)
+@inline _fast_max(v, θ) = max(v, θ)
+
+@inline _fast_min(v::T, θ::T) where {T <: Base.IEEEFloat} =
+    ifelse(isnan(v) | isnan(θ), oftype(v, NaN), ifelse(v < θ, v, θ))
+@inline _fast_min(v::Base.IEEEFloat, θ::Integer) = _fast_min(v, oftype(v, θ))
+@inline _fast_min(v::Integer, θ::Base.IEEEFloat) = _fast_min(oftype(θ, v), θ)
+@inline _fast_min(v, θ) = min(v, θ)
+
+@inline _fast_clamp(v, lo, hi) = _fast_min(_fast_max(v, lo), hi)
+
+@inline _call(f, v, ::Nothing) = f(v)
+@inline _call(::typeof(max), v, ::Nothing) = max(v)
+@inline _call(::typeof(min), v, ::Nothing) = min(v)
+@inline _call(f, v, θ) = f(v, θ)
+@inline _call(::typeof(max), v, θ) = _fast_max(v, θ)
+@inline _call(::typeof(min), v, θ) = _fast_min(v, θ)
+@inline _call(::typeof(clamp), v, θ::Tuple{Any, Any}) = _fast_clamp(v, θ...)
 
 @inline step(m::Transform, θ, v, s) = (_call(m.f, v, θ.θ), s)
 

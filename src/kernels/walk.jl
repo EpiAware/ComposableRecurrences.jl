@@ -39,15 +39,21 @@ function _walk_scratch(x::Survival, ::Type{Tp}, dims, keep) where {Tp}
         _hazard_partials(x.hazard, Tp, dims, keep)
     )
 end
+@generated _costly_hazard(h) = Val(_keeps_fill_type(h))
 @doc raw"""
 Return an array of size `dims` that keeps the partials of a costly hazard map
 `h` when every walk is kept, else `nothing`.
 """
 _hazard_partials(h, ::Type, dims, keep) = nothing
 function _hazard_partials(
-        h::Derived{F, A}, ::Type{Tp}, dims, ::Val{true}
+        h::Derived, ::Type{Tp}, dims, ::Val{true}
+    ) where {Tp}
+    return _alloc_hazard_partials(_costly_hazard(h), h, Tp, dims)
+end
+_alloc_hazard_partials(::Val{false}, h, ::Type, dims) = nothing
+function _alloc_hazard_partials(
+        ::Val{true}, ::Derived{F, A}, ::Type{Tp}, dims
     ) where {F, A, Tp}
-    _keeps_fill_type(typeof(h)) || return nothing
     return Array{NTuple{fieldcount(A), Tp}}(undef, dims...)
 end
 # The scratch of a walk that keeps nothing, for a forward pass that reads
@@ -150,14 +156,33 @@ Return the states of arguments `a` at an entry, each from its state in `st`.
     return (head, rest...)
 end
 @inline function _walk(x::Survival, sc, st, k, i, τ, l)
+    return first(_walk_survival(x, sc, st, k, i, τ, l))
+end
+@doc raw"""
+Return the state of survival `x` at an entry from that at the lag before, and
+the hazard there.
+"""
+@inline function _walk_survival(x::Survival, sc, st, k, i, τ, l)
     inner = _walk(x.hazard, sc.hazard, st[2], k, i, τ, l)
     s = st[1]
-    η = l < x.from ? zero(s) : _walk_hazard!(sc, x.hazard, inner, k, i, τ, l)
+    η = if l < x.from
+        zero(s)
+    else
+        _in_unit(_walk_hazard!(sc, x.hazard, inner, k, i, τ, l))
+    end
     s *= one(s) - η
     _record!(sc, i, s, η)
-    return (s, inner)
+    return (s, inner), η
 end
 
+@doc raw"""
+Return `x`, or NaN when its value is below 0 or above 1 by more than rounding.
+"""
+@inline function _in_unit(x)
+    h = one(_primal_float(x)) / 2
+    out = abs(_primal_value(x) - h) > h + sqrt(eps(h))
+    return ifelse(out, oftype(float(x), NaN), float(x))
+end
 @doc raw"""
 Return a `Survival`'s hazard at an entry, keeping its partials where `sc` holds
 them.
@@ -175,7 +200,7 @@ end
 Return the value of coefficient `x` at an entry, from the walk's state `st`.
 """
 @inline function _walk_value(x, st, k, i, τ, l)
-    return @inbounds _value(x, nothing, k, i, τ, l, 1)
+    return @inbounds _value(x, nothing, k, i, τ, l)
 end
 @inline _walk_value(x::Survival, st, k, i, τ, l) = st[1]
 @inline _walk_value(x::Increments, st, k, i, τ, l) = st[3]
@@ -194,7 +219,7 @@ end
 
 # A `Survival`'s value at lag index `i`, once its cohort is walked.
 Base.@propagate_inbounds function _value(
-        x::Survival, sc::_WalkScratch, k, i, τ, l, b
+        x::Survival, sc::_WalkScratch, k, i, τ, l
     )
     return sc.S[i]
 end
@@ -261,6 +286,15 @@ end
     @inbounds sc.W[i] = w
     return (u, inner, w)
 end
+@inline function _walk(x::_HazardMass, sc, st, k, i, τ, l)
+    before = st[2][2]
+    after, η = _walk_survival(
+        _survival_of(x), sc.inner[2], before, k, i, τ, l
+    )
+    w = _hazard_mass(x, η, first(before), i)
+    @inbounds sc.W[i] = w
+    return (zero(w), (nothing, after), w)
+end
 # A total needs every lag, so the first lag walks the kernel inside through
 # all of them; the state holds the weight.
 _walk_state(x::Normalised, ::Type{T}) where {T} = (zero(T),)
@@ -285,7 +319,7 @@ function _walk_total!(x::Normalised, sc, k, τ, o, ::Type{T}) where {T}
     return nothing
 end
 Base.@propagate_inbounds function _value(
-        x::LagMap, sc::_LagWalk, k, i, τ, l, b
+        x::LagMap, sc::_LagWalk, k, i, τ, l
     )
     return sc.W[i]
 end
@@ -295,12 +329,12 @@ end
 # A `Survival` keeps the cotangent added to its value at a lag for its step
 # back.
 function _add_value!(
-        ::Nothing, x::Survival, sc::_WalkScratch, v, k, i, τ, l, b
+        ::Nothing, x::Survival, sc::_WalkScratch, v, k, i, τ, l
     )
     return nothing
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::Survival, sc::_WalkScratch, v, k, i, τ, l, b
+        x̄, x::Survival, sc::_WalkScratch, v, k, i, τ, l
     )
     sc.P[i] += v
     return nothing
@@ -308,12 +342,12 @@ end
 
 # A lag map keeps the cotangents of its weights for its step back.
 function _add_value!(
-        ::Nothing, x::LagMap, sc::_LagWalk, v, k, i, τ, l, b
+        ::Nothing, x::LagMap, sc::_LagWalk, v, k, i, τ, l
     )
     return nothing
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::LagMap, sc::_LagWalk, v, k, i, τ, l, b
+        x̄, x::LagMap, sc::_LagWalk, v, k, i, τ, l
     )
     sc.W̄[i] += v
     return nothing
@@ -330,12 +364,13 @@ end
 function _walk_cotangent(x::Survival, ::Type{T}) where {T}
     return (zero(T), _walk_cotangent(x.hazard, T))
 end
-# Increments carry the cotangent of the next lag's weight; a total is taken
-# back whole at the last lag walked, after which nothing is carried.
+# Increments carry the cotangent of the next lag's weight. A total carries
+# nothing: it is taken back whole at the first lag, the last walked, once the
+# cotangents of every lag are added.
 function _walk_cotangent(x::Increments, ::Type{T}) where {T}
     return (zero(T), _walk_cotangent(x.x, T))
 end
-_walk_cotangent(x::Normalised, ::Type) = (true,)
+_walk_cotangent(x::Normalised, ::Type) = ()
 
 @doc raw"""
 Walk back along cohort `τ`'s lags from `imax`, once the cotangents of its
@@ -379,13 +414,13 @@ Add `v` to the cotangent of a `Survival`'s hazard at an entry, from its kept
 partials where `sc` holds them.
 """
 @inline function _add_hazard!(h̄, h, sc, v, k, i, τ, l)
-    return _add_value!(h̄, h, sc.hazard, v, k, i, τ, l, 1)
+    return _add_value!(h̄, h, sc.hazard, v, k, i, τ, l)
 end
 @inline function _add_hazard!(
         h̄, h::Derived, sc::_KeptPartials, v, k, i, τ, l
     )
     ∂ = @inbounds sc.D[i]
-    return _add_value_partials!(h̄, h, sc.hazard, v, ∂, k, i, τ, l, 1)
+    return _add_value_partials!(h̄, h, sc.hazard, v, ∂, k, i, τ, l)
 end
 @doc raw"""
 Return the first of the argument mirrors `ā`, or `nothing` when there are none.
@@ -406,12 +441,30 @@ _tail_mirrors(ā::Tuple) = Base.tail(ā)
     x̄x = cotangent(x̄, :x)
     w̄ = @inbounds sc.W̄[i]
     @inbounds sc.W̄[i] = zero(w̄)
-    _add_value!(x̄x, x.x, sc.inner, w̄ - a[1], k, i, τ, l, 1)
+    _add_value!(x̄x, x.x, sc.inner, w̄ - a[1], k, i, τ, l)
     return (w̄, _walk_back(x̄x, x.x, sc.inner, a[2], k, i, τ, l))
 end
+# The mass `h_i S_{i-1}` sends its cotangent to the hazard and to the survival
+# before, whose own step back carries the rest.
+@inline function _walk_back(x̄, x::_HazardMass, sc, a, k, i, τ, l)
+    c̄, s̄ = _mass_mirrors(x̄, x)
+    s, ssc = _survival_of(x), sc.inner[2]
+    w̄ = @inbounds sc.W̄[i]
+    @inbounds sc.W̄[i] = zero(w̄)
+    c̄ === nothing || i > 1 || add_cotangent!(c̄, w̄)
+    if s̄ !== nothing && l >= s.from
+        prev = i == 1 ? one(w̄) : @inbounds ssc.S[i - 1]
+        h̄ = cotangent(s̄, :hazard)
+        _add_hazard!(h̄, s.hazard, ssc, prev * w̄, k, i, τ, l)
+        i == 1 || @inbounds(ssc.P[i - 1] += w̄ * ssc.H[i])
+    end
+    inner = _walk_back(s̄, s, ssc, a[2][2], k, i, τ, l)
+    return (w̄, (a[2][1], inner))
+end
+@inline _walk_back(::Nothing, x::_HazardMass, sc, a, k, i, τ, l) = a
 @inline function _walk_back(x̄, x::Normalised, sc, a, k, i, τ, l)
-    first(a) && _walk_total_back!(x̄, x, sc, k, τ, l - i + 1)
-    return (false,)
+    i == 1 && _walk_total_back!(x̄, x, sc, k, τ, l)
+    return a
 end
 @doc raw"""
 Take the weight cotangents of `x` back through the map, then back along all of
@@ -428,7 +481,7 @@ function _walk_total_back!(x̄, x::Normalised, sc, k, τ, o)
         lj = j - 1 + o
         v = @inbounds W̄[j]
         @inbounds W̄[j] = zero(T)
-        _add_value!(x̄x, x.x, sc.inner, v, k, j, τ, lj, 1)
+        _add_value!(x̄x, x.x, sc.inner, v, k, j, τ, lj)
         ia = _walk_back(x̄x, x.x, sc.inner, ia, k, j, τ, lj)
     end
     return nothing
@@ -458,13 +511,12 @@ end
 # Arithmetic maps are walked again in the reverse pass, which costs less than
 # keeping the walk; costlier ones keep every cohort's walk when `keep`.
 @doc raw"""
-Fill the weights `K` of `kernel` by walking each cohort's lags, and return them
-with the walk's scratch.
+Fill the weights `K` of coefficients `x` by walking each cohort's lags, and
+return them with the walk's scratch.
 """
 function _walk_fill!(
-        K, kernel::_ComputedKernel, o, last, keep::Val = Val(false)
+        K, x, o, last, keep::Val = Val(false)
     )
-    x = _densified(kernel, last).x
     L = _coef_lags(x)
     T = eltype(K)
     ks = _weights_strata(K)
@@ -472,9 +524,9 @@ function _walk_fill!(
     n = size(K, ndims(K))
     cols = _walk_keeps(x, keep) ? length(gs) * n : 1
     sc = _walk_scratch(x, T, (L, cols), keep)
-    for (g, k0) in enumerate(gs), τ in 1:n
+    for τ in 1:n, (g, k0) in enumerate(gs)
         imax = _imax(τ, L, o, last)
-        scj = _walk_column(sc, _walk_index(sc, g, τ, n))
+        scj = _walk_column(sc, _walk_index(sc, g, τ, length(gs)))
         kw = _walk_strata(x, ks, k0)
         # One stratum writes each weight as its lag is walked; several read
         # the finished walk, keeping the strata loop out of the products.
@@ -488,7 +540,7 @@ function _walk_fill!(
         else
             _walk_cohort!(x, scj, k0, τ, o, imax, T)
             for k in kw, i in 1:imax
-                w = @inbounds _value(x, scj, k, i, τ, i - 1 + o, 1)
+                w = @inbounds _value(x, scj, k, i, τ, i - 1 + o)
                 @inbounds _set_weight!(K, w, k, i, τ)
             end
         end
@@ -503,7 +555,7 @@ _walk_keeps(x, ::Val{keep}) where {keep} = keep && _keeps_fill(x)
 @doc raw"""
 Return the column of group `g` and cohort `τ` when every walk is kept, else `1`.
 """
-_walk_index(sc, g, τ, n) = _walk_kept(sc) ? (g - 1) * n + τ : 1
+_walk_index(sc, g, τ, m) = _walk_kept(sc) ? (τ - 1) * m + g : 1
 @doc raw"""
 Return whether scratch `sc` keeps every cohort's walk.
 """
@@ -512,10 +564,11 @@ _walk_kept(sc::Tuple) = any(_walk_kept, sc)
 _walk_kept(sc::_WalkScratch) = size(sc.S, 2) > 1 || _walk_kept(sc.hazard)
 
 @doc raw"""
-Take the cotangent `K̄` of the weights back to the coefficients' mirror `x̄`,
-walking each cohort again unless `sc` kept its walk.
+Take the cotangent `K̄` of the weights of `kernel` back to the mirror `x̄` of
+its coefficients, walking each cohort again unless `sc` kept its walk.
 """
-function _walk_weights_back!(x̄, kernel::_ComputedKernel, K̄, o, last, sc)
+_weights_back!(::Nothing, kernel::_ComputedKernel, K̄, o, last, sc) = nothing
+function _weights_back!(x̄, kernel::_ComputedKernel, K̄, o, last, sc)
     x̄d = _densified_mirror(x̄, kernel, last)
     _dense_walk_back!(x̄d, _densified(kernel, last).x, K̄, o, last, sc)
     _fold_dense!(x̄, kernel, x̄d)
@@ -532,15 +585,39 @@ function _dense_walk_back!(x̄, x, K̄, o, last, sc)
     ks = _weights_strata(K̄)
     n = size(K̄, ndims(K̄))
     kept = _walk_kept(sc)
-    for (g, k0) in enumerate(_walk_groups(x, ks)), τ in 1:n
+    gs = _walk_groups(x, ks)
+    for τ in 1:n, (g, k0) in enumerate(gs)
         imax = _imax(τ, L, o, last)
-        scj = _walk_column(sc, _walk_index(sc, g, τ, n))
+        scj = _walk_column(sc, _walk_index(sc, g, τ, length(gs)))
         kept || _walk_cohort!(x, scj, k0, τ, o, imax, T)
-        for k in _walk_strata(x, ks, k0), i in 1:imax
-            v = @inbounds _weight(K̄, k, i, τ)
-            @inbounds _add_value!(x̄, x, scj, v, k, i, τ, i - 1 + o, 1)
+        kw = _walk_strata(x, ks, k0)
+        # A lag map reads a buffer of its weights' cotangents, which is
+        # quicker filled first; otherwise one loop back does both.
+        if _lag_mapped(x)
+            for i in 1:imax
+                _add_weight!(x̄, x, scj, K̄, kw, i, τ, i - 1 + o)
+            end
+            _walk_cohort_back!(x̄, x, scj, k0, τ, o, imax, T)
+        else
+            a = _walk_cotangent(x, T)
+            for i in imax:-1:1
+                _add_weight!(x̄, x, scj, K̄, kw, i, τ, i - 1 + o)
+                a = _walk_back(x̄, x, scj, a, k0, i, τ, i - 1 + o)
+            end
         end
-        _walk_cohort_back!(x̄, x, scj, k0, τ, o, imax, T)
+    end
+    return nothing
+end
+@doc raw"""
+Add the cotangents in `K̄` of the weights of strata `ks` on lag index `i` of
+cohort `τ` to the coefficients' mirror `x̄`.
+"""
+@inline function _add_weight!(x̄, x, sc, K̄, ks, i, τ, l)
+    for k in ks
+        v = @inbounds _weight(K̄, k, i, τ)
+        # A slope that is infinite where nothing reads the weight must not
+        # reach the coefficients.
+        iszero(v) || @inbounds _add_value!(x̄, x, sc, v, k, i, τ, l)
     end
     return nothing
 end
@@ -676,7 +753,7 @@ function _walk_back_one!(x̄, x, sc, K̄, k, τ, o, last)
     _walk_cohort!(x, sc, k, τ, o, imax, T)
     for i in 1:imax
         v = @inbounds _weight(K̄, k, i, τ)
-        @inbounds _add_value!(x̄, x, sc, v, k, i, τ, i - 1 + o, 1)
+        @inbounds _add_value!(x̄, x, sc, v, k, i, τ, i - 1 + o)
     end
     _walk_cohort_back!(x̄, x, sc, k, τ, o, imax, T)
     return nothing

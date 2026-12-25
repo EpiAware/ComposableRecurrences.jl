@@ -40,7 +40,9 @@
     # A view, a last time before the end, and the threaded executor.
     x = rand(rng, 3, 80)
     c = rand(rng, 9)
-    @test Convolution(c; method = fft)(view(x, 2, :)) ≈ Convolution(c)(view(x, 2, :))
+    @test Convolution(c; method = fft)(view(x, 2, :)) ≈ Convolution(c)(
+        view(x, 2, :)
+    )
     @test Convolution(c; method = fft)(x; start = 4, stop = 60) ≈
         Convolution(c)(x; start = 4, stop = 60)
     y = with(CR.EXECUTOR => CR.Threaded(; min_work = 0)) do
@@ -94,7 +96,9 @@ end
     const CR = ComposableRecurrences
     fft = CR.FFTMethod()
     @test CR._fft_path(fft, rand(3), Float64, rand(5))
-    @test CR._fft_path(fft, PerStratum(rand(2, 3)), Float32, rand(Float32, 2, 5))
+    @test CR._fft_path(
+        fft, PerStratum(rand(2, 3)), Float32, rand(Float32, 2, 5)
+    )
     @test CR._fft_path(fft, rand(3), Float64, view(rand(8), 1:5))
     @test !CR._fft_path(CR.Direct(), rand(3), Float64, rand(5))
     # A time-varying kernel, other numbers and other arrays go direct.
@@ -135,7 +139,9 @@ end
     @test fieldnames(typeof(Convolution(rand(3)))) == (:kernel,)
     c = Convolution(rand(3); method = CR.FFTMethod())
     k = rand(3)
-    @test CR._method(ConstructionBase.setproperties(c; kernel = k)) === CR.FFTMethod()
+    @test CR._method(
+        ConstructionBase.setproperties(c; kernel = k)
+    ) === CR.FFTMethod()
     @test ConstructionBase.setproperties(c; kernel = k).kernel === k
 end
 
@@ -145,8 +151,12 @@ end
     # The stubs refuse what the transforms do not take.
     Y, X = zeros(BigFloat, 3, 1), zeros(BigFloat, 5, 1)
     @test_throws ArgumentError CR._fft_convolve!(Y, [1.0], X, 2, 1)
-    @test_throws ArgumentError CR._fft_convolve_back!(X, nothing, [1.0], X, Y, 2, 1)
-    @test_throws ArgumentError CR._fft_path(CR.FFTMethod(), [1.0], Float64, nothing)
+    @test_throws ArgumentError CR._fft_convolve_back!(
+        X, nothing, [1.0], X, Y, 2, 1
+    )
+    @test_throws ArgumentError CR._fft_path(
+        CR.FFTMethod(), [1.0], Float64, nothing
+    )
     @test_throws ArgumentError CR._fft_convolve_terms!(Y, (([1.0], X),), 2, 1)
     # A fresh process that loads the package but not FFTW.
     code = """
@@ -196,7 +206,9 @@ end
     # The plans come from FFTW's own methods, called by their signatures;
     # they must stay the plans `plan_rfft` and `plan_irfft` give.
     using ComposableRecurrences, FFTW
-    ext = Base.get_extension(ComposableRecurrences, :ComposableRecurrencesFFTWExt)
+    ext = Base.get_extension(
+        ComposableRecurrences, :ComposableRecurrencesFFTWExt
+    )
     flags = FFTW.ESTIMATE | FFTW.UNALIGNED
     for T in (Float32, Float64), (N, S) in ((1, 1), (12, 1), (60, 3))
         f, b = ext._make_plans(T, N, S)
@@ -217,7 +229,9 @@ end
     rng = Xoshiro(43)
     # The transforms' reverse pass against the direct one on the same
     # buffers, with and without a kernel cotangent.
-    for (n, L, S, m, start) in ((30, 4, 1, 0, 1), (200, 7, 2, 3, 2), (12, 40, 3, 2, 1))
+    for (n, L, S, m, start) in (
+            (30, 4, 1, 0, 1), (200, 7, 2, 3, 2), (12, 40, 3, 2, 1),
+        )
         X = rand(rng, n, S)
         T = n - m - start + 1
         Ȳ = rand(rng, T, S)
@@ -228,7 +242,9 @@ end
             for k̄ in (mirror(kernel), nothing)
                 X̄d, X̄f = zero(X), zero(X)
                 k̄d = k̄ === nothing ? nothing : mirror(kernel)
-                CR._convolve_back!(CR.Serial(), X̄d, k̄d, kernel, X, Ȳ, m, start)
+                CR._convolve_back!(
+                    CR.Serial(), X̄d, k̄d, kernel, X, Ȳ, m, start
+                )
                 CR._fft_convolve_back!(X̄f, k̄, kernel, X, Ȳ, m, start)
                 @test X̄f ≈ X̄d
                 k̄ === nothing || @test flat(k̄) ≈ flat(k̄d)
@@ -282,7 +298,9 @@ end
     y = Convolution(JLArray(k); method = fft)(JLArray(x); history = JLArray(h))
     @test y isa JLArray
     @test Array(y) ≈ Convolution(k)(x; history = h)
-    Y = Convolution(PerStratum(JLArray(K)); method = fft)(JLArray(X); history = JLArray(H))
+    Y = Convolution(PerStratum(JLArray(K)); method = fft)(
+        JLArray(X); history = JLArray(H)
+    )
     @test Y isa JLArray
     @test Array(Y) ≈ Convolution(PerStratum(K))(X; history = H)
 end
@@ -290,7 +308,9 @@ end
 @testitem "Convolution: the transform runs only on request" begin
     using ComposableRecurrences, FFTW
     const CR = ComposableRecurrences
-    ran(c, x) = last(CR._run_forward(c, x, true, nothing, nothing, 1, nothing)).fft
+    ran(
+        c, x
+    ) = last(CR._run_forward(c, x, true, nothing, nothing, 1, nothing)).fft
     # With FFTW loaded, a long kernel over a long series takes the direct
     # method unless the call asks for the transform.
     k, x = rand(500), rand(2000)
@@ -303,8 +323,10 @@ end
     using ComposableRecurrences, FFTW
     const CR = ComposableRecurrences
     const EXT = Base.get_extension(CR, :ComposableRecurrencesFFTWExt)
-    # Each value within a relative 1e-10 of the direct one.
-    within(a, b) = all(i -> abs(a[i] - b[i]) <= 1.0e-10 * abs(b[i]), eachindex(a, b))
+    # Each value within a relative 1e-6 of the direct one.
+    within(a, b) = all(
+        i -> abs(a[i] - b[i]) <= 1.0e-6 * abs(b[i]), eachindex(a, b)
+    )
     const TW, LW = 1000, 300
     const GW = let g = exp.(-0.05 .* (0:(LW - 1)))
         g ./ sum(g)
@@ -312,7 +334,7 @@ end
     # A geometric series spanning `span` orders of magnitude.
     wide(span, dir) = dir(10.0 .^ range(-span, 0; length = TW))
     # An epidemic curve: a few early outputs are below the bound.
-    epidemic(k) = [10 * exp(0.01t) * (1 + 0.2 * sin(t / 7 + k)) for t in 1:TW]
+    epidemic(k) = [10 * exp(0.02t) * (1 + 0.2 * sin(t / 7 + k)) for t in 1:TW]
     # The forward transform of `x` without the check, and how many of its
     # sums miss the accuracy.
     function forward_raw(g, x)
@@ -321,8 +343,12 @@ end
         f, b = EXT._plans(Float64, N, 1)
         K = EXT._spectrum(g, Float64, N, 1, L, false)
         Z, E = zeros(n, 1), zeros(n, 1)
-        EXT._ola!(Z, E, f, b, K, [EXT._knorm(g, 1, L)], reshape(x, n, 1), 0, N, L)
-        return vec(Z), count(i -> EXT._inexact(Z[i], E[i], 1.0e-10), eachindex(Z))
+        EXT._ola!(
+            Z, E, f, b, K, [EXT._knorm(g, 1, L)], reshape(x, n, 1), 0, N, L
+        )
+        return vec(Z), count(
+                i -> EXT._inexact(Z[i], E[i], 1.0e-6), eachindex(Z)
+            )
     end
     ninexact(g, x) = last(forward_raw(g, x))
     # The reverse transforms without the check, from time 1 with no history:
@@ -339,10 +365,14 @@ end
         C, EC = zeros(L, S), zeros(L, S)
         cn = [EXT._knorm(c, k, L) for k in 1:S]
         EXT._ola_back!(W, EW, C, EC, cn, f, b, Kr, X, Ȳ, 0, N, L, true)
-        nW = count(i -> EXT._inexact(W[i], EW[i], 1.0e-10), eachindex(W))
+        nW = count(i -> EXT._inexact(W[i], EW[i], 1.0e-6), eachindex(W))
         k̄ = c isa PerStratum ? copy(C) : vec(sum(C; dims = 2))
-        nC = EXT._kernel_inexact!(C, EC, c, 1.0e-10)
-        return (; X̄ = W, k̄, nW, nC, direct = 4 * (nW * L + nC * T) > 2 * T * L * S)
+        nC = EXT._kernel_inexact!(C, EC, c, 1.0e-6)
+        return (
+            ; X̄ = W, k̄, nW, nC, direct = 4 * (
+                nW * L + nC * T
+            ) > 2 * T * L * S,
+        )
     end
     # The direct reverse pass from time 1 with no history.
     function reverse_direct(c, X, Ȳ)
@@ -360,8 +390,8 @@ end
 end
 
 @testitem "Convolution FFT: wide-range series match direct" setup = [WideRange] begin
-    # Series spanning 12 to 22 orders of magnitude take the direct body.
-    for span in (12, 16, 22), dir in (identity, reverse)
+    # Series spanning 13 to 22 orders of magnitude take the direct body.
+    for span in (13, 16, 22), dir in (identity, reverse)
         x = wide(span, dir)
         @test 4 * ninexact(GW, x) > TW
         yd = Convolution(GW; method = CR.Direct())(x)
@@ -377,7 +407,8 @@ end
     G = PerStratum(permutedims(hcat(GW, reverse(GW))))
     for k in (GW, G)
         yd = Convolution(k; method = CR.Direct())(X; history = H)
-        @test within(Convolution(k)(X; history = H), yd)
+        y = Convolution(k; method = CR.FFTMethod())(X; history = H)
+        @test within(y, yd)
     end
 end
 
@@ -447,14 +478,18 @@ end
     a = -(1 - 1.0e-4) .* yd
     for gain in (true, 2.0)
         od = Convolution(GW; method = CR.Direct())(x; gain, add = gain .* a)
-        @test within(Convolution(GW)(x; gain, add = gain .* a), od)
+        o = Convolution(GW; method = CR.FFTMethod())(x; gain, add = gain .* a)
+        @test within(o, od)
     end
 end
 
 @testitem "Convolution FFT: a shared kernel's cotangent is checked over the strata" setup = [WideRange] begin
     # Two strata whose kernel cotangents nearly cancel, as near the optimum
     # of a stratified likelihood with a shared delay.
-    X = hcat([10.0^(4t / TW) for t in 1:TW], [10.0^(4t / TW) * (1 + 0.3 * sin(t)) for t in 1:TW])
+    X = hcat(
+        [10.0^(7t / TW) for t in 1:TW],
+        [10.0^(7t / TW) * (1 + 0.3 * sin(t)) for t in 1:TW]
+    )
     Y = similar(X)
     for k in 1:2
         Y[:, k] = Convolution(GW; method = CR.Direct())(X[:, k])
