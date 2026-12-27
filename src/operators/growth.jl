@@ -129,8 +129,9 @@ _growth(::Type, lin, gain, at) = _growth_solve(lin, gain, at)
 Return the rate and profile: the root found with no derivative, then one
 Newton step from it.
 """
-function _growth_solve(lin, gain, at)
-    mixes, stratified = _mixes(lin), _stratified(lin, gain)
+_growth_solve(lin, gain, at) = _growth_solve(_mixes(lin), lin, gain, at)
+function _growth_solve(mixes, lin, gain, at)
+    stratified = _stratified(lin, gain)
     root = _recomputed(_growth_root, mixes, stratified, lin, gain, at)
     return _growth_step(mixes, stratified, lin, gain, at, root)
 end
@@ -1212,12 +1213,16 @@ function _inverse(J, u, Dv)
     F = lu(J; check = false)
     if issuccess(F)
         Jinv = inv(F)
-        maximum(abs, Jinv) * eps(eltype(Jinv)) < 1.0e-3 && return Jinv
+        _trusted(Jinv) && return Jinv
     end
     Jinv = zero(J)
     view(Jinv, size(J, 1), eachindex(u)) .= .-u ./ dot(u, Dv)
     return Jinv
 end
+@doc raw"""
+Return whether an inverse has entries small enough to hold any digits.
+"""
+_trusted(Jinv) = maximum(abs, Jinv) * eps(eltype(Jinv)) < 1.0e-3
 _inverse(J::SparseMatrixCSC, u, Dv) = _inverse(Matrix(J), u, Dv)
 # Strata that do not reach each other can share the largest eigenvalue. It has
 # no derivative then, so its vectors are left as they are.
@@ -1225,8 +1230,11 @@ _inverse(J::SparseMatrixCSC, u, Dv) = _inverse(Matrix(J), u, Dv)
 Return the inverse of `J`, or zeros when it has none.
 """
 function _inverse_or_zero(J)
+    all(isfinite, J) || return zero(J)
     F = lu(J; check = false)
-    return all(isfinite, J) && issuccess(F) ? inv(F) : zero(J)
+    issuccess(F) || return zero(J)
+    Jinv = inv(F)
+    return _trusted(Jinv) ? Jinv : zero(J)
 end
 _inverse_or_zero(J::SparseMatrixCSC) = _inverse_or_zero(Matrix(J))
 
@@ -1270,6 +1278,36 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     c = _entry_peak(M)
     return _descaled(inv(_largest_eigenvalue(M ./ c)), s + log(c))
 end
+# With one set of weights `k` for every stratum, `M(ρ) = B Σ_l k_l exp(-ρ l)`
+# with `B_ij = γ_i K_ij`. Its vectors are those of `B` at every rate, so the
+# rate is that of one series whose gain is the largest eigenvalue of `B`.
+const _OneKernelMixed = Recurrence{
+    <:AbstractVector{<:Real}, <:AbstractMatrix{<:Real}, Tuple{},
+}
+function _growth_solve(::Val{true}, lin::_OneKernelMixed, gain, at)
+    K, S = lin.coupling, _growth_strata(lin, gain)
+    B = [_at(gain, i, at) * K[i, j] for i in 1:S, j in 1:S]
+    λ, profile = _largest_pair(B)
+    series = Recurrence(_Checked(), lin.kernel, I, (), Val(nothing))
+    return (; _growth_solve(series, λ, at).rate, profile)
+end
+@doc raw"""
+Return the largest eigenvalue of `B` and its right vector, which sums to one,
+with their derivatives.
+"""
+function _largest_pair(B)
+    # Scaled by its largest entry, as the power iteration adds the identity.
+    c = _entry_peak(B)
+    M = B ./ c
+    pair = _recomputed(_eigen_pair, M)
+    # Strata that infect each other in no loop have no eigenvalue above zero,
+    # and the iteration leaves one of the size of its rounding.
+    λ0 = pair[3]
+    keep = ifelse(λ0 > 100 * eps(typeof(λ0)), one(λ0), oftype(λ0, NaN))
+    v = keep .* _eigen_vector(M, pair, 1)
+    return c * keep * _rayleigh(M, pair, v), v
+end
+
 # `uᵀ M v / uᵀ v` has an error of the product of those of `u` and `v`. From
 # vectors held fixed its first derivative is right, and each Newton step of
 # `v` on `F(v, λ) = (M v - λ v, Σ v - 1)`, with the inverse Jacobian held
@@ -1278,15 +1316,24 @@ end
 Return the largest eigenvalue of `M`, with its derivatives.
 """
 function _largest_eigenvalue(M)
-    v0, u, λ0, Jinv = _recomputed(_eigen_pair, M)
+    pair = _recomputed(_eigen_pair, M)
+    return _rayleigh(M, pair, _eigen_vector(M, pair, 2))
+end
+_rayleigh(M, (_, u), v) = dot(u, M * v) / dot(u, v)
+@doc raw"""
+Return the right vector of the largest eigenvalue of `M` after the Newton steps
+that carry its derivatives, counted from step `from`, with `pair` from
+`_eigen_pair`.
+"""
+function _eigen_vector(M, (v0, u, λ0, Jinv), from)
     S, T = length(v0), eltype(M)
     v, λ = v0 .* one(T), λ0 * one(T)
-    for _ in 2:_derivative_steps(T)
+    for _ in from:_derivative_steps(T)
         Δ = _newton_pair(Jinv, M * v .- λ .* v)
         v = v .- view(Δ, 1:S)
         λ -= Δ[S + 1]
     end
-    return dot(u, M * v) / dot(u, v)
+    return v
 end
 @doc raw"""
 Return the right and left vectors of the largest eigenvalue of `M`, the
