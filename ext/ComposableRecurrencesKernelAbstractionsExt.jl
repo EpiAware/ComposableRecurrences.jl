@@ -35,7 +35,9 @@ function ComposableRecurrences.each!(
     n == 0 && return nothing
     work < ex.min_work &&
         return ComposableRecurrences.each!(body, Serial(), n, work, args...)
-    _on_this_thread(_launch!, ex.backend, body, _kernel_args(args), n)
+    _on_this_thread() do
+        _launch!(ex.backend, body, _kernel_args(args), n)
+    end
     return nothing
 end
 

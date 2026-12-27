@@ -240,13 +240,14 @@ _spawn_chunks(run::R, n, m) where {R} = _run_chunks(
 # thread. A spawned task that waits may carry on on another thread, and the
 # code a reverse-mode backend generated around the call can still hold the
 # state of the first one, which crashes Julia. `sticky` is the field Julia's
-# scheduler sets on a running task that calls `@async`.
-function _on_this_thread(f::F, args::Vararg{Any, N}) where {F, N}
+# scheduler sets on a running task that calls `@async`. `f` takes no arguments,
+# as a trimmed build cannot resolve a call of a function passed among others.
+function _on_this_thread(f::F) where {F}
     task = current_task()
-    task.sticky && return f(args...)
+    task.sticky && return f()
     task.sticky = true
     try
-        return f(args...)
+        return f()
     finally
         task.sticky = false
     end
@@ -254,7 +255,7 @@ end
 
 # Every task is waited for, so a failing chunk cannot leave others writing
 # after the loop returns; failures are rethrown together.
-_run_chunks(f::F, m) where {F} = _on_this_thread(_run_held_chunks, f, m)
+_run_chunks(f::F, m) where {F} = _on_this_thread(() -> _run_held_chunks(f, m))
 function _run_held_chunks(f::F, m) where {F}
     tasks = Vector{Task}(undef, m - 1)
     for c in 2:m

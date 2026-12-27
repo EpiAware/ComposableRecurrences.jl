@@ -149,9 +149,9 @@ function ComposableRecurrences._fft_convolve!(
         }, kernel, X::Matrix{Tp}, m, start, gain = true, add = nothing
     ) where {Tp <: _FFTFloat}
     # FFTW may run on several threads, which the calling task waits for.
-    return _on_this_thread(
-        _fft_terms!, Y, ((kernel, X),), m, start, gain, add
-    )
+    return _on_this_thread() do
+        _fft_terms!(Y, ((kernel, X),), m, start, gain, add)
+    end
 end
 
 # The sum of several lag sums `Σᵢ cᵢ ⋆ Xᵢ` over inputs of one size, checked
@@ -159,7 +159,9 @@ end
 function ComposableRecurrences._fft_convolve_terms!(
         Y::Matrix{Tp}, terms::Tuple, m, start
     ) where {Tp <: _FFTFloat}
-    return _on_this_thread(_fft_terms!, Y, terms, m, start, true, nothing)
+    return _on_this_thread() do
+        _fft_terms!(Y, terms, m, start, true, nothing)
+    end
 end
 
 function _fft_terms!(Y::Matrix{Tp}, terms, m, start, gain, add) where {Tp}
@@ -217,7 +219,9 @@ end
 function ComposableRecurrences._fft_convolve_back!(
         X̄::Matrix{Tp}, k̄, kernel, X::Matrix{Tp}, Ȳ::Matrix{Tp}, m, start
     ) where {Tp <: _FFTFloat}
-    return _on_this_thread(_fft_back!, X̄, k̄, kernel, X, Ȳ, m, start)
+    return _on_this_thread() do
+        _fft_back!(X̄, k̄, kernel, X, Ȳ, m, start)
+    end
 end
 function _fft_back!(X̄::Matrix{Tp}, k̄, kernel, X, Ȳ, m, start) where {Tp}
     L = _reach(kernel, X)
