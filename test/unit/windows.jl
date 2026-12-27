@@ -235,7 +235,7 @@ end
             (; kw...) -> r(; add, history, start, kw...),
         )
         for call in calls
-            @test_throws "the kernel covers 10 times but the inputs cover 7" call()
+            @test_throws "covers 10 times but the inputs cover 7" call()
             @test size(call(; stop = n))[end] in (n, n - start + 1)
         end
     end

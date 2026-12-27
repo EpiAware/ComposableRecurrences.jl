@@ -288,8 +288,8 @@ end
     for op in (convolve, recur)
         ref = ForwardDiff.gradient(op ∘ entries, K0)
         @test ReverseDiff.gradient(op ∘ mixed, K0) ≈ ref
-        tape = ReverseDiff.compile(ReverseDiff.GradientTape(op ∘ mixed, 2 .* K0))
-        @test ReverseDiff.gradient!(tape, K0) ≈ ref
+        tape = ReverseDiff.GradientTape(op ∘ mixed, 2 .* K0)
+        @test ReverseDiff.gradient!(ReverseDiff.compile(tape), K0) ≈ ref
     end
 end
 
