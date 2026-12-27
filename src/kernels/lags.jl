@@ -217,6 +217,7 @@ end
 _nlags(k::Lags) = k.depth
 _check_kernel_strata(k::Lags, S) = _check_kernel_strata(k.x, S)
 _check_kernel_times(k::Lags, stop) = _check_kernel_times(k.x, stop)
+_check_kernel_ends(k::Lags, stop) = _check_kernel_ends(k.x, stop)
 function _check_primary_seed(k::Lags, history, start)
     return _check_primary_seed(k.x, history, start)
 end

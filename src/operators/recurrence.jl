@@ -61,7 +61,7 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `add`: `nothing`, or an input of the forms `gain` takes.
   - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
     when resuming, and `stop` the common length of `gain` and `add`,
-    required when neither has one.
+    required when neither has one or the kernel covers more times.
   - `record`: [`Resume()`](@ref ComposableRecurrences.Resume),
     [`Pressure()`](@ref ComposableRecurrences.Pressure) or
     [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, for
@@ -1604,7 +1604,9 @@ function _checked_call(r::Recurrence, gain, add, h, s0, τ0, stop)
         )
     )
     s0 === nothing || _check_states(modifiers, s0, S, coupling)
-    stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
+    stop = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), kernel
+    )
     _check_window(τ0, stop)
     _check_kernel_times(kernel, stop)
     # The constructor has rejected `Primary()` indexing in these.

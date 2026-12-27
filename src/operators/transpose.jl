@@ -29,7 +29,8 @@ the absolute times `start:stop`:
     `S × m`); later values are zero.
     A series extended by its last value is `tail = fill(x[end], L - 1)`.
   - `start`: the first time; `1` by default.
-  - `stop`: the last time; `n` by default.
+  - `stop`: the last time; `n` by default, where a kernel over more times
+    than the series and its tail is an error.
     It may pass `n + m`, where the series is zero, so an output that reads
     only those times is zero.
 
@@ -194,7 +195,10 @@ function _check_transpose(kernel, x, tail, start, stop)
         m = size(tail, ndims(tail))
     end
     _check_kernel_strata(kernel, S)
-    stop = stop === nothing ? n : stop
+    if stop === nothing
+        stop = n
+        _check_kernel_ends(kernel, _is_primary(kernel) ? n : n + m)
+    end
     _check_window(start, stop)
     # Times past the end of `x` and `tail` read zeros, so outputs that read
     # only those are zero.

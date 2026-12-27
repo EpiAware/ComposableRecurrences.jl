@@ -209,3 +209,58 @@ end
         @test x̄ == T[big, big, 3, 6, 9, 9]
     end
 end
+
+@testitem "Windows: a kernel over more times than the inputs needs stop" begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+    P = CR.Primary()
+    K, n = [0.01 * (l + t) for l in 1:2, t in 1:10], 7
+    x, add, seed = ones(n), fill(0.5, n), ones(2)
+    level = TimeVarying(fill(0.5, 10), P)
+    hazard = CR.Survival(CR.Derived(*, [0.1, 0.2], level))
+    kernels = (
+        TimeVarying(K), TimeVarying(K, P),
+        TimeVarying(PerStratum(reshape(K, 1, 2, 10))),
+        TimeVarying([K[:, t] for t in 1:10]),
+        CR.Lags([1, 3], TimeVarying(K)), TimeVarying(hazard, P),
+    )
+    for kernel in kernels
+        c, r = Convolution(kernel), Recurrence(kernel)
+        history, start = ones(CR.nlags(r)), CR.nlags(r) + 1
+        calls = (
+            (; kw...) -> c(x; kw...),
+            (; kw...) -> CR.contributions(c, x; kw...),
+            (; kw...) -> transpose(c)(x; kw...),
+            (; kw...) -> r(x; history, start, kw...),
+            (; kw...) -> r(; add, history, start, kw...),
+        )
+        for call in calls
+            @test_throws "the kernel covers 10 times but the inputs cover 7" call()
+            @test size(call(; stop = n))[end] in (n, n - start + 1)
+        end
+    end
+
+    # A pair's kernels, a shared row, a same-day weight and a reversed call.
+    history = ones(2, 2)
+    pair = [1.0 0.2; 0.3 1.0]
+    rows = TimeVarying(PerStratum(reshape(K, 1, 2, 10)))
+    for r in (
+            Recurrence(Pairwise(pair => TimeVarying(K), pair => [0.2, 0.1])),
+            Recurrence(CR.Gather(rows, [1, 1]); coupling = pair),
+            Recurrence(TimeVarying(K); same_day = 0.1, coupling = pair),
+        )
+        @test_throws "pass inputs over all 10 times, or stop" r(x; history)
+        @test size(r(x; history, stop = n)) == (2, n)
+    end
+    back = reverse(Recurrence(TimeVarying(K, P)))
+    @test_throws "the kernel covers 10 times" back(x; add)
+    @test length(back(x; add, stop = n)) == n
+
+    # Kernels that end with the inputs, hold their last value, or cover the
+    # tail of a transposed series.
+    @test length(Convolution(TimeVarying(K))(ones(10))) == 10
+    steps = TimeVarying([1 => [0.6, 0.4], 9 => [0.5, 0.5]])
+    @test length(Convolution(steps)(x)) == n
+    ct = transpose(Convolution(TimeVarying(K)))
+    @test length(ct(x; tail = ones(3))) == n
+end
