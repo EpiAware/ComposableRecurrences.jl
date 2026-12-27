@@ -504,7 +504,12 @@ end
 # and empty at most.
 function _check_window(start, stop)
     start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
-    stop >= start - 1 ||
-        throw(ArgumentError("stop ($stop) is before start ($start)"))
+    stop >= start - 1 || throw(
+        ArgumentError(
+            "stop ($stop) is before start ($start); inputs are read from " *
+                "time 1, not from `start`, so one that varies over time " *
+                "needs a value for each time from 1 to the last one run"
+        )
+    )
     return nothing
 end

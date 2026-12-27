@@ -57,9 +57,11 @@ y ./ CR.pressure(r, y; history = h) ≈ R
 true
 ```
 """
-@inline pressure(r::Recurrence, y; kwargs...) = _pressure(r, r, y; kwargs...)
-@inline function pressure(n::NoAdjoint{<:Recurrence}, y; kwargs...)
-    return _pressure(n.op, n, y; kwargs...)
+@inline function pressure(
+        r::Union{Recurrence, NoAdjoint{<:Recurrence}}, y;
+        history = nothing, start::Integer = 1
+    )
+    return _pressure(_route_op(r), r, y; history, start)
 end
 # These are inlined, as a call is, so that no call returns an operator built
 # from constant arrays.

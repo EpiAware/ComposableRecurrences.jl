@@ -64,10 +64,13 @@ Base.adjoint(c::Convolution) = transpose(c)
 Base.transpose(t::_TransposedConvolution) = t.c
 Base.adjoint(t::_TransposedConvolution) = t.c
 
-function _invoke(
+@inline function _invoke(
         t::_TransposedConvolution, route, x; tail = nothing, start = 1,
         stop = nothing
     )
+    return _transposed(t, route, x, tail, start, stop)
+end
+@inline function _transposed(t, route, x, tail, start, stop)
     return adjoint_call(route, x, tail, start, stop)
 end
 

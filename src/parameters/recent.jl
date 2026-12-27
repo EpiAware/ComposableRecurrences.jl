@@ -80,7 +80,7 @@ struct Recent{W <: AbstractVector, C} <: AbstractParameter
     w::W
     "The coupling, `nothing` or an `S × S` matrix."
     coupling::C
-    function Recent(
+    @inline function Recent(
             w::W; coupling::C = nothing
         ) where {W <: AbstractVector, C}
         _real_entries(w) || throw(

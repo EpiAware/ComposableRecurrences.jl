@@ -302,14 +302,6 @@ plot_tangents(
 #
 # :::
 
-# ## Performance
-#
-# The timed model is an AR(2) process over 200 days.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("latent processes")
-
 # ## References
 #
 # ```@bibliography
@@ -320,4 +312,6 @@ performance_plot("latent processes")
 # ## Learning more
 #
 # - [Time-series processes](@ref explanation-time-series) lists each process with its operator.
+# - [ComposableTimeSeries.jl](https://github.com/EpiAware/ComposableTimeSeries.jl) builds autoregressions, moving averages, trends and seasonal patterns that can drive a model like this one.
 # - [The reproduction number from a run](@ref tutorial-reproduction-number) computes the reproduction number back from the infections.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

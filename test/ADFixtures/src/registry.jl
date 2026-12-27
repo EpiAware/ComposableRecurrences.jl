@@ -31,7 +31,9 @@ const PURE_TRACE = isdefined(ComposableRecurrences, :trace)
 # draw, and as a positional form with `pool0` before.
 const PIECE_DEPLETION =
     :α in fieldnames(Base.unwrap_unionall(ComposableRecurrences.Hazard))
-function depletion(
+# Inlined, as Enzyme refuses a constant array in a struct that a function
+# returns unless the function is inlined, which code coverage can stop.
+@inline function depletion(
         N; form = ComposableRecurrences.Hazard(), pool0 = nothing, kw...
     )
     PIECE_DEPLETION || return ComposableRecurrences.Depletion(
@@ -39,7 +41,7 @@ function depletion(
     )
     return _piece_depletion(N, form, pool0; kw...)
 end
-function _piece_depletion(
+@inline function _piece_depletion(
         N, form, pool0; heterogeneity = nothing, removals = nothing
     )
     return ComposableRecurrences.Depletion(
@@ -344,6 +346,47 @@ function _same_day_mixed(w, θ)
     )
     return sum(WS .* log.(out.y)) + sum(out.trace.pool) / 100 +
         sum(abs2, out.pressure)
+end
+# Noise on the solved value of each step: of one series, and of strata that mix
+# between a pool the step solves with and one that takes the noisy value.
+struct SolvedNoise{E}
+    e::E
+end
+if isdefined(ComposableRecurrences, :aftersolve)
+    ComposableRecurrences.isstateless(::SolvedNoise) = true
+    ComposableRecurrences.aftersolve(::SolvedNoise) = true
+    function ComposableRecurrences.step(::SolvedNoise, θ, v, s)
+        return v + sqrt(v) * θ.e / 10, nothing
+    end
+end
+function _solved_noise(w, θ)
+    g, w0, logR, e = _unpack(θ, (L,), (1,), (T,), (T,))
+    r = Recurrence(
+        g; same_day = only(w0), modifiers = (SolvedNoise(TimeVarying(e)),)
+    )
+    out = w(r)(
+        exp.(logR); history = ones(L), record = ComposableRecurrences.Pressure()
+    )
+    return sum(W1 .* out.y) + sum(abs2, out.pressure)
+end
+function _solved_noise_pools(w, θ)
+    g, w0, logR, e, logN, K = _unpack(
+        θ, (L,), (S,), (S, T), (S, T), (S,), (S, S)
+    )
+    N = exp.(logN)
+    pool(N) = ComposableRecurrences.Depletion(PerStratum(N))
+    noise = SolvedNoise(TimeVarying(PerStratum(e)))
+    r = Recurrence(
+        g; same_day = PerStratum(w0), coupling = K,
+        modifiers = (; before = pool(N), noise, after = pool(2 .* N))
+    )
+    out = w(r)(
+        exp.(logR); history = ones(S, L), record = (
+            ComposableRecurrences.Pressure(), ComposableRecurrences.Trace(),
+        )
+    )
+    return sum(WS .* out.y) + sum(abs2, out.pressure) +
+        sum(out.trace.before) / 100 + sum(out.trace.after) / 100
 end
 function _same_day_pairs(w, θ)
     logμ, logR = _unpack(θ, (S, S), (S, T))
@@ -1463,10 +1506,13 @@ end
 
 # The same delay on a series spanning 22 orders of magnitude, under a log:
 # the transform takes directly the sums it cannot give to a relative 1e-10.
+# The parameters are logs, so that a finite difference steps each value by a
+# share of itself.
 const XW = 10.0 .^ range(-22, 0; length = TA)
 function _conv_fft_wide(w, θ)
-    g, x = _unpack(θ, (LA,), (TA,))
-    return sum(WA .* log.(w(Convolution(g; method = FFTMethod()))(x)))
+    logg, logx = _unpack(θ, (LA,), (TA,))
+    c = Convolution(exp.(logg); method = FFTMethod())
+    return sum(WA .* log.(w(c)(exp.(logx))))
 end
 
 # The same delay on an epidemic curve: a few early outputs are taken
@@ -2291,6 +2337,18 @@ const _SCENARIOS = [
         () -> _flat(G0, [0.05, 0.1, 0.2], LOGR, log.(POP), K0),
     ),
     (
+        "Recurrence noise on the solved value of a step", _solved_noise,
+        () -> _flat(G0, [0.1], LOGR[1, :], sin.(1:T)),
+    ),
+    (
+        "Recurrence noise on a solved value between two pools",
+        _solved_noise_pools,
+        () -> _flat(
+            G0, [0.05, 0.1, 0.2], LOGR, [sin(i + 2t) for i in 1:S, t in 1:T],
+            log.(POP), K0
+        ),
+    ),
+    (
         "Recurrence delays of each pair with their lag 0", _same_day_pairs,
         () -> _flat([0.8 + 0.05 * (i - j) for i in 1:S, j in 1:S], LOGR .- 1.2),
     ),
@@ -2726,7 +2784,7 @@ const _SCENARIOS = [
     ),
     (
         "Convolution wide-range series by the transform", _conv_fft_wide,
-        () -> _flat([exp(-0.05 * l) / 20 for l in 1:LA], XW),
+        () -> _flat([-0.05 * l - log(20) for l in 1:LA], log.(XW)),
     ),
     (
         "Convolution epidemic curve by the transform", _conv_fft_epidemic,
@@ -3607,6 +3665,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence with a weight on lag 0 and a pool" => (:same_day_parts,),
     "Recurrence with a weight on lag 0, a coupling and a pool" =>
         (:same_day_parts,),
+    "Recurrence noise on the solved value of a step" => (:aftersolve,),
+    "Recurrence noise on a solved value between two pools" => (:aftersolve,),
     "Recurrence delays of each pair with their lag 0" => (:same_day_parts,),
     "Recurrence delays of each route with their lag 0" => (:same_day_parts,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),
@@ -4560,28 +4620,13 @@ scenarios expected to fail on a backend, by backend name, each with its cause.
 `Reactant` lists the scenarios that do not run under Reactant, forward or
 reverse, `Reactant forward` those whose traced call does not compile while
 its gradient does, and `Reactant reverse` those whose traced call is right
-while its gradient is not; `test/reactant/` reads all three. `Enzyme reverse` lists,
-when Julia 1.13 runs with code coverage, the twin of the two draws with a
-share flow between them, which fails with an upstream bug.
+while its gradient is not; `test/reactant/` reads all three.
 """
 function backend_broken_scenarios()
-    enzyme = Dict{String, String}()
-    # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
-    # out of a constant, and Enzyme's type analysis rejects the one-byte
-    # read of the share's flag beside the constant's floats, an upstream
-    # bug. Plain AD of the operator compiles that copy; the rule's path
-    # does not.
-    twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
-    _coverage() && VERSION >= v"1.13" && (
-        enzyme[twin] = "Enzyme's type analysis rejects a one-byte read " *
-            "beside floats in the copy of a constant Depletion that " *
-            "Julia 1.13 makes under code coverage"
-    )
     return Dict(
         "Reactant" => _by_name(REACTANT_BROKEN),
         "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
         "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
-        "Enzyme reverse" => enzyme,
     )
 end
 # The scenarios of a table from cause to names, each with its cause.

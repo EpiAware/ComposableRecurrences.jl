@@ -98,9 +98,12 @@ end
 _offspring_variance(v::Number, t) = v
 _offspring_variance(v::AbstractVector{<:Number}, t) = v[t]
 
-function (sm::_SecondMoment)(
+@inline function (sm::_SecondMoment)(
         gain::AbstractVector{<:Number}; history::AbstractVector{<:Number}
     )
+    return _second_moment(sm, gain, history)
+end
+function _second_moment(sm, gain, history)
     g = sm.r.kernel
     L = length(g)
     length(history) >= L || throw(

@@ -219,6 +219,17 @@ function ConvolvedDistributions.convolved_cdf(
     u = clamp(x, 0, w)
     return (u - (exp(-r * (x - u)) - exp(-r * x)) / r) / w
 end
+# The masses ask for every lag's value in one call.
+function ConvolvedDistributions.convolved_cdf(
+        d::ConvolvedDistributions.Convolved,
+        pair::Tuple{Uniform, TracedExponential}, xs::AbstractVector{<:Real},
+        method::ConvolvedDistributions.AnalyticalSolver
+    )
+    # `map` would trace the points, which are plain numbers.
+    return [
+        ConvolvedDistributions.convolved_cdf(d, pair, x, method) for x in xs
+    ]
+end
 @testset "Reactant masses of a delay, and a constant series" begin
     CR = ComposableRecurrences
     masses(θ) = sum(abs2, CR.delay_masses(TracedExponential(sum(θ)), 5))
