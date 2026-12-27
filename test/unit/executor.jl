@@ -579,4 +579,36 @@ end
         pinned = fetch(@async run(body))
         @test pinned.before && pinned.after
     end
+
+# Enzyme before 0.13.228 could free arrays its own code was using, which needs
+# several threads, so the check does nothing on one.
+@testitem "Enzyme: gradients taken on several threads at once" tags = [:threads] begin
+    using ComposableRecurrences, Enzyme, Random
+    using ComposableRecurrences: Depletion
+    S, T = 40, 30
+    coupling = [1 / (1 + abs(i - j)) for i in 1:S, j in 1:S] ./ S
+    seed, pop = ones(S, 3), fill(500.0, S)
+    function loss(θ, coupling, seed, pop)
+        r = Recurrence(
+            [0.5, 0.3, 0.2]; coupling = exp(θ[1]) .* coupling,
+            modifiers = (Depletion(PerStratum(pop)),)
+        )
+        R = reshape(θ[2:end], size(seed, 1), :)
+        return sum(abs2, r(R; history = seed))
+    end
+    ∇(θ) = Enzyme.gradient(
+        Enzyme.Reverse, loss, θ, Enzyme.Const(coupling), Enzyme.Const(seed),
+        Enzyme.Const(pop)
+    )[1]
+    θs = [1 .+ 0.1 .* randn(Xoshiro(i), S * T + 1) for i in 1:4]
+    alone = map(∇, θs)
+    @test all(∇θ -> all(isfinite, ∇θ), alone)
+    n = Threads.nthreads() > 1 ? 200 : 0
+    tasks = map(1:4) do k
+        Threads.@spawn all(1:n) do i
+            j = mod1(i + k, 4)
+            ∇(θs[j]) == alone[j]
+        end
+    end
+    @test all(fetch, tasks)
 end
