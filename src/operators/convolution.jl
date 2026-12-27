@@ -837,9 +837,10 @@ end
 # entries they all reach, each read of `Ȳ` serving both, then one pass per lag
 # for the rest.
 function _shifted_back!(x̄, c̄, c, x, Ȳ, s, o, N)
-    _by_output(s, N, c) &&
-        return _convolve_series_back!(x̄, c̄, c, x, view(Ȳ, 1:N), o, 1)
     n = length(x)
+    # A block of a threaded pass may hold only part of the inputs.
+    _by_output(s, N, c) && 0 <= o <= n - N &&
+        return _convolve_series_back!(x̄, c̄, c, x, view(Ȳ, 1:N), o, 1)
     L = min(length(c), (o + N) ÷ s)
     nb = L ÷ 4
     for b in 0:(nb - 1)
