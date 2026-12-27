@@ -177,13 +177,6 @@ end
         :enzyme_reverse => "Enzyme reverse",
     )
     stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
-    # With code coverage on, Julia 1.13 copies this scenario's `Depletion` out
-    # of a constant in the chunked and stepped runs, and Enzyme's type analysis
-    # rejects the one-byte read of the share's flag beside the constant's
-    # floats, an upstream bug.
-    coverage_broken(name, s) = name == "Enzyme reverse" &&
-        s.name == "Recurrence two draws on one pool with a flow between" &&
-        ADFixtures._coverage() && VERSION >= v"1.13"
     # A job split by `AD_SHARD` runs its part of the scenarios.
     picked = ADFixtures.take_slice(
         losses()[1:stride:end], ADFixtures.ad_shard()
@@ -195,14 +188,11 @@ end
         backend = name == "Enzyme reverse" ? runtime_enzyme(Enzyme.Reverse) :
             named(name)
         rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8
-        broken = coverage_broken(name, s)
         whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)
-        # Each gradient is taken inside its test, so an error counts as
-        # broken where that is expected.
         parts() = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
-        @test parts() ≈ whole rtol = rtol broken = broken
+        @test parts() ≈ whole rtol = rtol
         through = stepped(; between = flat)
         steps() = gradient(θ -> s.loss(through, θ), backend, s.θ)
-        @test steps() ≈ whole rtol = rtol broken = broken
+        @test steps() ≈ whole rtol = rtol
     end
 end
