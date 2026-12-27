@@ -902,9 +902,8 @@ function _row_dot(K, i, x)
 end
 
 # `M + c I`, with `c` the largest entry of `M`, has the same vectors and
-# converges when `M` cycles; squaring it
-# doubles the power each step, so close eigenvalues cost a few more
-# products. The iterate is `(B, v, u, c)`: a power of `M + I` over the sum of
+# converges when `M` cycles; squaring it doubles the power each step, so close
+# eigenvalues cost a few more products. The iterate is `(B, v, u, c)`: a power of `M + I` over the sum of
 # its entries, its row sums, its column sums and how far they moved from the
 # power before. Rows of equal sums settle at once, before the columns do.
 # A matrix with no positive, finite sum gives NaN, as does one whose
