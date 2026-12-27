@@ -621,6 +621,7 @@ function _convolve_shifted!(Y, c, x, s, o)
     N = length(Y)
     s == 0 && return Y
     checkbounds(x, 1:(o + N))
+    _by_output(s, N, c) && return _gather_series!(Y, c, x, o)
     L = min(length(c), (o + N) ÷ s)
     nb = L ÷ 4
     for b in 0:(nb - 1)
@@ -641,6 +642,31 @@ function _convolve_shifted!(Y, c, x, s, o)
     end
     for d in (4nb):(L - 1)
         _shifted_axpy!(Y, c[d + 1], x, s * d - o, N)
+    end
+    return Y
+end
+# One series of up to three kernel lengths costs more in setting up the passes
+# over its lags than it gains from them.
+_by_output(s, N, c) = s == 1 && N <= 3 * length(c)
+# Four outputs a pass where each reads every lag, else one.
+function _gather_series!(Y, c, x, o)
+    L, N, i = length(c), length(Y), 1
+    @inbounds while i <= N
+        r = o + i
+        if i + 3 <= N && r >= L
+            a₀ = a₁ = a₂ = a₃ = zero(eltype(Y))
+            @simd for d in 1:L
+                a₀ += c[d] * x[r + 1 - d]
+                a₁ += c[d] * x[r + 2 - d]
+                a₂ += c[d] * x[r + 3 - d]
+                a₃ += c[d] * x[r + 4 - d]
+            end
+            Y[i], Y[i + 1], Y[i + 2], Y[i + 3] = a₀, a₁, a₂, a₃
+            i += 4
+        else
+            Y[i] = _lag_dot(c, x, 1, r)
+            i += 1
+        end
     end
     return Y
 end
@@ -811,6 +837,8 @@ end
 # entries they all reach, each read of `Ȳ` serving both, then one pass per lag
 # for the rest.
 function _shifted_back!(x̄, c̄, c, x, Ȳ, s, o, N)
+    _by_output(s, N, c) &&
+        return _convolve_series_back!(x̄, c̄, c, x, view(Ȳ, 1:N), o, 1)
     n = length(x)
     L = min(length(c), (o + N) ÷ s)
     nb = L ÷ 4
@@ -1407,11 +1435,11 @@ function _convolve_series_back!(X̄k, c̄, c, Xk, ȳ, m, start)
         j0 > T && break
         o = m + start - 1 - d
         cd = c[d + 1]
-        acc = zero(eltype(X̄k))
+        acc = zero(promote_type(eltype(ȳ), eltype(Xk)))
         @inbounds @simd ivdep for j in j0:T
             a = ȳ[j]
             acc += a * Xk[o + j]
-            X̄k[o + j] += cd * a
+            X̄k === nothing || (X̄k[o + j] += cd * a)
         end
         add_cotangent!(c̄, acc, d + 1)
     end
