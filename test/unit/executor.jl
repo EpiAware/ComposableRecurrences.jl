@@ -579,6 +579,7 @@ end
         pinned = fetch(@async run(body))
         @test pinned.before && pinned.after
     end
+end
 
 # Enzyme before 0.13.228 could free arrays its own code was using, which needs
 # several threads, so the check does nothing on one.
