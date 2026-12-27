@@ -543,3 +543,40 @@ end
         CR._each!(body!, CR._current(), y, 4, 4, y)
     end
 end
+
+# A task that waits for the chunks of a loop carries on on its own thread, and
+# is free to move again after the loop, also when a chunk fails. This reads and
+# sets the field `sticky` of Julia's tasks.
+@testitem "Threaded: a waiting task keeps its thread for the loop alone" tags = [:threads] begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+    ex = CR.Threaded(; min_work = 0, ntasks = 4)
+    # The task is held inside the loop, and as it was after it.
+    function run(body)
+        before, id = current_task().sticky, Threads.threadid()
+        inside = Ref(false)
+        failed = try
+            CR.each!(ex, 8, 8, inside) do k, inside
+                k == 1 && (inside[] = current_task().sticky)
+                body(k)
+                return nothing
+            end
+            false
+        catch
+            true
+        end
+        same = Threads.threadid() == id
+        after = current_task().sticky
+        return (; before, inside = inside[], after, failed, same)
+    end
+    work(k) = sum(sin, 1:(1000k))
+    fail(k) = k == 8 ? error("a chunk failed") : work(k)
+    for (body, failed) in ((work, false), (fail, true))
+        runs = map(fetch, [Threads.@spawn(run(body)) for _ in 1:20])
+        @test all(r -> r.failed == failed && r.same && r.inside, runs)
+        @test all(r -> !r.before && !r.after, runs)
+        # A task that is held already stays so.
+        pinned = fetch(@async run(body))
+        @test pinned.before && pinned.after
+    end
+end
