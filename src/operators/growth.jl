@@ -522,15 +522,18 @@ const _PlainRenewal = Recurrence{
     <:AbstractVector{<:Real}, <:UniformScaling, Tuple{},
 }
 function _discounted(lin::_PlainRenewal, gain::Real, at, v::Real, ρ, L)
-    c = lin.coupling.λ * gain * v
-    if _recompute_active(lin.kernel, ρ) || _overflows(ρ, L)
-        s = _scale_of(lin, ρ, L, at, nothing)
-        m, d = _lag_sums(lin.kernel, ρ, 1, s)
-        return c * m, c * d, s
-    end
-    s = _no_scale(ρ)
-    m, d = _lag_sums(lin.kernel, ρ, 1, s)
-    return c * m, c * d, s
+    m, d, _, s = _plain_sums(lin, gain, at, ρ, L)
+    return v * m, v * d, s
+end
+@doc raw"""
+Return the discounted sum, the same weighted by the lags and by their squares,
+and their log scale.
+"""
+@inline function _plain_sums(lin, gain, at, ρ, L)
+    scaled = _recompute_active(lin.kernel, ρ) || _overflows(ρ, L)
+    s = scaled ? _scale_of(lin, ρ, L, at, nothing) : _no_scale(ρ)
+    c = lin.coupling.λ * gain
+    return (c .* _lag_sums(lin.kernel, ρ, 1, s)..., s)
 end
 
 @doc raw"""
@@ -747,6 +750,21 @@ function _growth_step(::Val{false}, stratified, lin, gain, at, ρ)
     end
     return (; rate, profile = true)
 end
+# The third sum gives a step of the next order, so one pass over the lags
+# carries two derivatives.
+function _growth_step(
+        ::Val{false}, ::Val{false}, lin::_PlainRenewal, gain::Real, at, ρ
+    )
+    L = _nlags(lin.kernel)
+    T = _growth_float(lin, gain)
+    rate = ρ * one(T)
+    for _ in 1:max(1, _derivative_steps(T) - 1)
+        m, d, c, s = _plain_sums(lin, gain, at, rate, L)
+        f = s + log(m)
+        rate += f * m / d * (1 + f / 2 * (c / d * m / d - 1))
+    end
+    return (; rate, profile = true)
+end
 _ones_like(::Type{T}, ρ::Number) where {T} = one(T)
 _ones_like(::Type{T}, ρ) where {T} = one.(_growth_zeros(T, ρ, length(ρ)))
 
@@ -819,7 +837,9 @@ weighted by its lags, both times `exp(-s)`.
 """
 @inline function _lag_sums(k, ρ, j, s)
     T = promote_type(typeof(exp(-ρ - s)), param_eltype(k))
-    w = d = zero(T)
+    w = d = c = zero(T)
+    # A tape of first derivatives has no use for the third sum.
+    second = _derivative_steps(T) > 1
     # Without a scale, a running product takes one exponential. With one,
     # each term takes its own, so that no power overflows.
     if _is_zero(s)
@@ -830,6 +850,7 @@ weighted by its lags, both times `exp(-s)`.
             x = _lag_entry(k, j, l) * e
             w += x
             d += l * x
+            second && (c += l * (l * x))
         end
     else
         top = _exp_top(s, _nlags(k))
@@ -837,9 +858,10 @@ weighted by its lags, both times `exp(-s)`.
             x = _lag_entry(k, j, l) * _capped_exp(-ρ * l - s, top)
             w += x
             d += l * x
+            second && (c += l * (l * x))
         end
     end
-    return w, d
+    return w, d, c
 end
 _lag_entry(k::AbstractVector, j, l) = k[l]
 _lag_entry(k::PerStratum, j, l) = k.x[j, l]
@@ -860,7 +882,7 @@ function _matrix_at(lin::_DenseMixed, gain, at, ρ, L, S, s)
 end
 function _lagged_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
     K = lin.coupling
-    d = [last(_lag_sums(lin.kernel, ρ, j, s)) * v[j] for j in eachindex(v)]
+    d = [_lag_sums(lin.kernel, ρ, j, s)[2] * v[j] for j in eachindex(v)]
     return [_at(gain, i, at) * _row_dot(K, i, d) for i in eachindex(v)]
 end
 function _applied_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
