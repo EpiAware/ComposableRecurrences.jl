@@ -1275,7 +1275,7 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     s === nothing && return inv(_largest_eigenvalue(M))
     # The matrix is scaled by its largest entry as well, to keep the power
     # iteration as it was.
-    c = _entry_peak(M)
+    c = _recomputed(_entry_peak, M)
     return _descaled(inv(_largest_eigenvalue(M ./ c)), s + log(c))
 end
 # With one set of weights `k` for every stratum, `M(ρ) = B Σ_l k_l exp(-ρ l)`
@@ -1296,8 +1296,9 @@ Return the largest eigenvalue of `B` and its right vector, which sums to one,
 with their derivatives.
 """
 function _largest_pair(B)
-    # Scaled by its largest entry, as the power iteration adds the identity.
-    c = _entry_peak(B)
+    # Scaled by its largest entry, as the power iteration adds the identity. The
+    # entry is found again on each replay of a tape.
+    c = _recomputed(_entry_peak, B)
     M = B ./ c
     pair = _recomputed(_eigen_pair, M)
     # Strata that infect each other in no loop have no eigenvalue above zero,
