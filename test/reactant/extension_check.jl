@@ -209,6 +209,26 @@ end
     end
 end
 
+# A kernel whose values move between strata at each step.
+@testset "Reactant calls of a Moving kernel" begin
+    CR = ComposableRecurrences
+    P0, w0 = [0.8 0.1 0.2; 0.1 0.8 0.1; 0.1 0.1 0.7], [0.5, 0.3, 0.2]
+    X0 = [1.0 + 0.1k + 0.02t for k in 1:3, t in 1:12]
+    kernel(w, P) = CR.Moving(PerStratum(w .* ones(3, 3)), P)
+    conv(w, P, x) = sum(abs2, Convolution(kernel(w', P))(x))
+    function rec(w, P, x)
+        r = Recurrence(kernel(w', P); coupling = 0.9 .* P)
+        return sum(abs2, r(x; history = ones(3, 3)))
+    end
+    args = map(Reactant.to_rarray, (w0, P0, X0))
+    @testset "$f" for f in (conv, rec)
+        ∇(w, P, x) = Enzyme.gradient(Enzyme.Reverse, f, w, P, x)
+        @test (Reactant.@compile f(args...))(args...) ≈ f(w0, P0, X0)
+        traced, host = (Reactant.@compile ∇(args...))(args...), ∇(w0, P0, X0)
+        @test all(map((a, b) -> Array(a) ≈ b, traced, host))
+    end
+end
+
 # A delay with a traced rate, with its own closed form for the CDF of a delay
 # from a uniform primary event: a numeric one reads quantiles of the delay,
 # which a traced number does not have while tracing.

@@ -266,7 +266,7 @@ _day_coupling(C0, C) = C0
 _closed(kernel, C, ms) = false
 _closed(kernel, ::_PointwiseCoupling, ::Tuple{}) = true
 function _closed(
-        ::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling, ::Tuple{}
+        ::_MixingKernel, ::_PointwiseCoupling, ::Tuple{}
     )
     return false
 end
@@ -597,7 +597,7 @@ function ConstructionBase.constructorof(
 end
 _solved(kernel, w, gain, C, ms) = _SolvedStep(gain, w, C, ms)
 function _solved(kernel, w, gain, C::_PointwiseCoupling, ms)
-    kernel isa Union{_PairwiseKernel, _Routes} &&
+    kernel isa _MixingKernel &&
         return _SolvedStep(gain, w, C, ms)
     return _solved_by(_stratum_states(ms), gain, w, C, ms)
 end
