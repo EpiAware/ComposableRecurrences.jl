@@ -13,8 +13,8 @@ using ComposableRecurrences: ComposableRecurrences,
     _CPUArray,
     _OldestFirstPiecewise,
     _Piecewise,
-    _ComputedKernel, _MovingStep, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
-    _seg_weights, _steps!, _weight
+    _ComputedKernel, _MovingStep, _PointwiseCoupling, _Ragged, _array,
+    _lagweight, _nlags, _seg_weights, _steps!, _weight
 using LinearAlgebra: Diagonal, Transpose, UniformScaling
 using SparseArrays: SparseMatrixCSC, findnz
 using Base: Broadcast
