@@ -88,7 +88,10 @@ end
             h = [1.0 + 0.1 * i + 0.05 * l for i in 1:S, l in 1:3],
             N = fill(1000.0, S)
         gain(θ) = reshape(θ, S, T)
-        pool(N) = (CR.Depletion(PerStratum(N)),)
+        # Inlined, as Enzyme refuses a constant array in a struct that a
+        # function returns unless the function is inlined, which code
+        # coverage can stop.
+        @inline pool(N) = (CR.Depletion(PerStratum(N)),)
         [
             (
                 "constant coupling",
