@@ -117,6 +117,15 @@ end
     # growth_gain
     ws_f(x) = sum(CR.window_sums(x, [25, 50, 75, 100]))
     @test (Reactant.@compile ws_f(Xr))(Xr) ≈ ws_f(X0)
+    # One series, with windows that overlap and one that is empty.
+    series_f(x) = CR.window_sums(x, [1, 1, 5, 3], [1, 2, 4, 4])
+    x4 = [1.0, 2.0, 3.0, 4.0]
+    x4r = Reactant.to_rarray(x4)
+    @test Array((Reactant.@compile series_f(x4r))(x4r)) ≈ series_f(x4)
+    series_loss(x) = sum(abs2, series_f(x))
+    series_∇(x) = Enzyme.gradient(Enzyme.Reverse, series_loss, x)[1]
+    @test Array((Reactant.@compile series_∇(x4r))(x4r)) ≈
+        ForwardDiff.gradient(series_loss, x4)
 
     g_rec = [0.5, 0.3, 0.2]
     h_rec = fill(1.0, S, 3)
