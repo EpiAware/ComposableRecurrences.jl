@@ -266,6 +266,33 @@ end
     end
 end
 
+@testitem "ReverseDiff tape: a kernel that mixes kinds of tracked number" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ReverseDiff: TrackedReal
+
+    # An entry of the input and a computed number differ in the last type
+    # parameter, so an array of both leaves it free.
+    entry(k, i, j) = i == 1 ? exp(k[1, j]) / 10 : k[i, j]
+    entries(k) = [entry(k, i, j) for i in axes(k, 1), j in axes(k, 2)]
+    function mixed(k)
+        K = TrackedReal{Float64, Float64}[
+            entry(k, i, j) for i in axes(k, 1), j in axes(k, 2)
+        ]
+        @test !isconcretetype(eltype(K))
+        return K
+    end
+    x = [1.0, 2.0, 1.5, 3.0, 2.5, 4.0]
+    K0 = [0.05 * i + 0.01 * j for i in 1:3, j in 1:6]
+    convolve(K) = sum(abs2, Convolution(TimeVarying(K))(x))
+    recur(K) = sum(abs2, Recurrence(TimeVarying(K))(x; history = ones(3)))
+    for op in (convolve, recur)
+        ref = ForwardDiff.gradient(op ∘ entries, K0)
+        @test ReverseDiff.gradient(op ∘ mixed, K0) ≈ ref
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(op ∘ mixed, 2 .* K0))
+        @test ReverseDiff.gradient!(tape, K0) ≈ ref
+    end
+end
+
 @testitem "ReverseDiff tape: the transpose of a kernel on a constant series" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, FillArrays, ForwardDiff, ReverseDiff
     W = [cos(k + 2t) for k in 1:2, t in 1:9]
