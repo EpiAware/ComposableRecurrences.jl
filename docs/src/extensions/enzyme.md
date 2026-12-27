@@ -78,8 +78,9 @@ function loss(θ)
 end
 ```
 
-Gradients can be taken on several threads at once, such as one for each chain of a fit.
-This needs Enzyme 0.13.228 or later, which the package's version bound asks for: earlier versions can crash Julia or give wrong gradients with no error.
+Taking gradients on several threads at once, such as one for each chain of a fit, needs Enzyme 0.13.228 or later, which the package asks for.
+Earlier versions can crash Julia or give wrong gradients with no error.
+On Julia 1.12 Enzyme can still crash there when a function builds an array and passes it to another, as `MvNormal` does, so use Julia 1.13 or [Mooncake](@ref extension-mooncake) for that.
 
 Enzyme's place among the other backends is in [Backends](@ref adjoint-backends).
 
