@@ -73,7 +73,7 @@ end
         @test t(x; tail) ≈ ref[:, 1:n]
         @test t(x; tail, start = 3, stop = 8) ≈ ref[:, 3:8]
         @test t(x; tail, start = n - 1, stop = n) ≈ ref[:, (n - 1):n]
-        @test t(x) ≈ transposed(As, hcat(x, zero(tail)))[:, 1:n]
+        @test t(x; stop = n) ≈ transposed(As, hcat(x, zero(tail)))[:, 1:n]
         # One series is the first stratum, as a vector.
         if !(k isa Union{PerStratum, TimeVarying{<:Any, <:PerStratum}})
             @test t(x[1, :]; tail = tail[1, :]) ≈ ref[1, 1:n]

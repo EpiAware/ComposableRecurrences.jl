@@ -23,6 +23,7 @@ function _check_kernel_strata(k::_GatheredKernel, S)
     return _check_nrows(:kernel, k.rows, S, "strata")
 end
 _check_kernel_times(k::_GatheredKernel, stop) = _check_kernel_times(k.p, stop)
+_check_kernel_ends(k::_GatheredKernel, stop) = _check_kernel_ends(k.p, stop)
 function _check_primary_seed(k::_GatheredKernel, history, start)
     return _check_primary_seed(k.p, history, start)
 end

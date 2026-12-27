@@ -99,7 +99,7 @@ end
 # parameters stays as it is.
 function _primal_type(::Type{T}) where {T}
     T <: TrackedArray && return _host_type(T.parameters[4])
-    T <: TrackedReal && return T.parameters[1]
+    T <: TrackedReal && return _value_type(T)
     T <: AbstractArray{<:TrackedReal} && _is_leaf(T) &&
         !(T <: Diagonal) &&
         return Array{_primal_type(eltype(T)), ndims(T)}
@@ -111,6 +111,9 @@ function _primal_type(::Type{T}) where {T}
     end
     return isconcretetype(P) && fieldcount(P) == fieldcount(T) ? P : T
 end
+# The parameters are not read by position, since an array that mixes kinds of
+# tracked number leaves the last one free.
+_value_type(::Type{<:TrackedReal{V}}) where {V} = V
 _primal_parameter(p) = p isa Type ? _primal_type(p) : p
 # The call's operator and arguments rebuilt around the leaves' values.
 @generated function _rebuild_values(::Type{X}, vals::Tuple) where {X}
