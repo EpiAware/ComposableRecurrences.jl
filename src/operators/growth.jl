@@ -1272,11 +1272,11 @@ function _growth_gain(::Val{true}, stratified, lin, rate, at)
     L = _nlags(lin.kernel)
     s = _mixed_scale(lin, ρ, L, at, S)
     M = _matrix_at(lin, true, at, ρ, L, S, s)
-    s === nothing && return inv(_largest_eigenvalue(M))
-    # The matrix is scaled by its largest entry as well, to keep the power
-    # iteration as it was.
+    # Scaled by its largest entry, as the power iteration adds the identity. The
+    # entry is found again on each replay of a tape.
     c = _recomputed(_entry_peak, M)
-    return _descaled(inv(_largest_eigenvalue(M ./ c)), s + log(c))
+    gain = inv(_largest_eigenvalue(M ./ c))
+    return s === nothing ? gain / c : _descaled(gain, s + log(c))
 end
 # With one set of weights `k` for every stratum, `M(ρ) = B Σ_l k_l exp(-ρ l)`
 # with `B_ij = γ_i K_ij`. Its vectors are those of `B` at every rate, so the
@@ -1296,8 +1296,7 @@ Return the largest eigenvalue of `B` and its right vector, which sums to one,
 with their derivatives.
 """
 function _largest_pair(B)
-    # Scaled by its largest entry, as the power iteration adds the identity. The
-    # entry is found again on each replay of a tape.
+    # Scaled as in `_growth_gain`.
     c = _recomputed(_entry_peak, B)
     M = B ./ c
     pair = _recomputed(_eigen_pair, M)
