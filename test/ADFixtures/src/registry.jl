@@ -1504,10 +1504,13 @@ end
 
 # The same delay on a series spanning 22 orders of magnitude, under a log:
 # the transform takes directly the sums it cannot give to a relative 1e-10.
+# The parameters are logs, so that a finite difference steps each value by a
+# share of itself.
 const XW = 10.0 .^ range(-22, 0; length = TA)
 function _conv_fft_wide(w, θ)
-    g, x = _unpack(θ, (LA,), (TA,))
-    return sum(WA .* log.(w(Convolution(g; method = FFTMethod()))(x)))
+    logg, logx = _unpack(θ, (LA,), (TA,))
+    c = Convolution(exp.(logg); method = FFTMethod())
+    return sum(WA .* log.(w(c)(exp.(logx))))
 end
 
 # The same delay on an epidemic curve: a few early outputs are taken
@@ -2779,7 +2782,7 @@ const _SCENARIOS = [
     ),
     (
         "Convolution wide-range series by the transform", _conv_fft_wide,
-        () -> _flat([exp(-0.05 * l) / 20 for l in 1:LA], XW),
+        () -> _flat([-0.05 * l - log(20) for l in 1:LA], log.(XW)),
     ),
     (
         "Convolution epidemic curve by the transform", _conv_fft_epidemic,
