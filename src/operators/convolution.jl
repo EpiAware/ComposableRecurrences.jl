@@ -193,6 +193,12 @@ in `at`.
 - `lags`: for a kernel of delays, the number of lags from lag 0; for an
   array of weights, the range of lags they sit on, such as
   `1:length(g)`, in place of the default `0:(L - 1)`.
+- `max_delay`: for a kernel of delays, in place of `lags`, the longest delay
+  to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
+  `width` of 1.
+  A delay with more than `cutoff` of it past `max_delay` is an error.
+- `cutoff`: the share of each delay that `max_delay` may leave out;
+  `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
@@ -235,8 +241,10 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     @inline function Convolution(
-            kernel::K; method = Direct(), lags = nothing, width = 1
+            kernel::K; method = Direct(), lags = nothing, width = 1,
+            max_delay = nothing, cutoff = nothing
         ) where {K}
+        lags = _operator_lags(kernel, lags, max_delay, cutoff, width)
         lags isa AbstractUnitRange &&
             return Convolution(_on_lags(kernel, lags); method)
         lags === nothing ||

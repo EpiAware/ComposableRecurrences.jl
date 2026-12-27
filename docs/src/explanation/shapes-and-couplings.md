@@ -272,7 +272,7 @@ A parameter's cotangent goes back through [`add_param!`](@ref ComposableRecurren
 
 ## [Delay distributions as kernels](@id explanation-delays)
 
-A delay distribution can stand in for a kernel, given the number of lags.
+A delay distribution can stand in for a kernel, given the longest delay to keep as `max_delay` or the number of lags as `lags`.
 The operator turns it into masses, the probability that the delay falls on each whole lag.
 
 ```@example shapes
@@ -287,6 +287,7 @@ A convolution's kernel starts at lag 0.
 A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), and its mass on lag 0 counts the cases that lead to more [within the same step](@ref explanation-same-step).
 To leave lag 0 out, pass the later masses as a vector: `Recurrence(masses[2:end])`.
 [`delay_lags`](@ref ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from `max_delay` when it is given, else from the delay's upper bound or its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`.
+`max_delay = 14` keeps the delays of 0 to 14 days, as `lags = 15` does, and is an error when it leaves out more than `cutoff` of a delay, 0.001 by default.
 The keyword `width` is the width of one lag in the delay's unit, 1 by default.
 A model with a weekly [time unit](@ref time-units) and delays in days takes `width = 7`.
 
