@@ -559,10 +559,10 @@ function ComposableRecurrences._newton_step(m::TracedRNumber, d::Number)
 end
 # A traced matrix's values are not known while tracing, so it is inverted
 # as it is: one that is not finite gives values that are not finite.
-ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
+ComposableRecurrences._inverse(J::AnyTracedRMatrix, u, Dv) = inv(J)
+ComposableRecurrences._nearly_tied(::AnyTracedRMatrix) = false
 ComposableRecurrences._inverse_or_zero(J::AnyTracedRMatrix) = inv(J)
 # The solves read single entries of traced arrays.
-ComposableRecurrences._check_reach(::TracedRNumber, args...) = nothing
 function ComposableRecurrences._growth(
         ::Type{T}, lin, gain, at
     ) where {T <: TracedRNumber}
@@ -977,15 +977,6 @@ function ComposableRecurrences._host_fill_kernel(
     ) where {Tp <: TracedRNumber}
     return _traced_fill_kernel(Tp, x, ns, L, n, o, last), nothing
 end
-function ComposableRecurrences._host_weights_walk(
-        ::Type{Tp}, op, x, L, n, last, keep
-    ) where {Tp <: TracedRNumber}
-    CR = ComposableRecurrences
-    xd = CR._densified(op.kernel, last).x
-    ns = max(CR._coef_strata(xd), 1)
-    return _traced_fill_kernel(Tp, xd, ns, L, n, op.offset, last), nothing
-end
-
 function _traced_fill_kernel(::Type{Tp}, x, ns, L, n, o, last) where {Tp}
     CR = ComposableRecurrences
     strat = CR._stratified(x)

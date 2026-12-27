@@ -166,7 +166,7 @@ end
 # A gradient of each scenario compiles the wrapper and the rule for it, so
 # the gradient is checked on every `stride`-th scenario on each backend;
 # `CR_CHUNKED_GRADIENT_STRIDE=1` checks them all.
-@testitem "The gradient of a run in chunks, or advanced a step at a time, equals that of the single run" tags = [:ad, :forwarddiff, :reversediff, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [ChunkedRuns, JobBackends] begin
+@testitem "The gradient of a run in chunks, or advanced a step at a time, equals that of the single run" tags = [:ad, :forwarddiff, :reversediff, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [ChunkedRuns, JobBackends, RuntimeEnzyme] begin
     using DifferentiationInterface: gradient
     import Enzyme, ForwardDiff, Mooncake, ReverseDiff
     named(name) =
@@ -177,9 +177,10 @@ end
         :enzyme_reverse => "Enzyme reverse",
     )
     stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
-    # With code coverage on Julia 1.13, Enzyme fails type analysis on the
-    # chunked and stepped runs of this scenario, as for its NoAdjoint copy in
-    # `ADFixtures.backend_broken_scenarios`.
+    # With code coverage on, Julia 1.13 copies this scenario's `Depletion` out
+    # of a constant in the chunked and stepped runs, and Enzyme's type analysis
+    # rejects the one-byte read of the share's flag beside the constant's
+    # floats, an upstream bug.
     coverage_broken(name, s) = name == "Enzyme reverse" &&
         s.name == "Recurrence two draws on one pool with a flow between" &&
         ADFixtures._coverage() && VERSION >= v"1.13"
@@ -189,7 +190,10 @@ end
     )
     @testset "$name: $(s.name)" for name in backends, s in picked
 
-        backend = named(name)
+        # `Chunked` takes an operator and is not inlined, which Enzyme refuses
+        # without runtime activity.
+        backend = name == "Enzyme reverse" ? runtime_enzyme(Enzyme.Reverse) :
+            named(name)
         rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8
         broken = coverage_broken(name, s)
         whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)

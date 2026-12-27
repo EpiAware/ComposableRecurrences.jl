@@ -96,7 +96,7 @@ _reach(kernel, X) = min(_nlags(kernel), size(X, 1))
 # of a block's transform has an error of about `eps‖a‖₂‖c‖₂` for the block
 # `a` and kernel `c`; `_gamma` scales that into the estimate, which measured
 # errors stayed below 0.56 of, even on inputs searched to raise them.
-_rtol(::Type{Float64}) = 1.0e-10
+_rtol(::Type{Float64}) = 1.0e-6
 _rtol(::Type{Float32}) = 1.0f-4
 _gamma(::Type{Tp}, N) where {Tp} = Tp(log2(N) / 2) * eps(Tp)
 

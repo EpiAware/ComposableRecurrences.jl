@@ -718,12 +718,24 @@ struct _Stacked{E, C}
     m::Int
     copies::C
 end
+# A block runs its indices in order on one kernel thread, so each index has a
+# block of its own while the copies stay under `_STACKED_NUMBERS` numbers, and
+# a mirror too large for that keeps `_KERNEL_BLOCKS`.
 const _KERNEL_BLOCKS = 256
+const _STACKED_NUMBERS = 2^20
 
 function _stacked_accumulators(ex::Parallel, x, n, acc)
-    m = max(min(n, _KERNEL_BLOCKS), 1)
+    most = max(_KERNEL_BLOCKS, _STACKED_NUMBERS ÷ max(1, _stack_length(acc)))
+    m = clamp(n, 1, most)
     return acc, _Stacked(ex, m, _stack(acc, m, x))
 end
+# The numbers one copy of the mirrors `_stack` copies holds.
+_stack_length(::Union{Nothing, _Owned}) = 0
+_stack_length(s::_ParamSlots) = _stack_length(s.slots)
+_stack_length(a::AbstractArray) = length(a)
+_stack_length(::Base.RefValue) = 1
+_stack_length(a::Union{Tuple, NamedTuple}) = sum(_stack_length, a; init = 0)
+_stack_length(a) = 0
 
 struct _ArrayStack{A}
     a::A

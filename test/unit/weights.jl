@@ -456,8 +456,11 @@ end
         @test CR._stratified(h) === CR._stratified_type(typeof(h))
     end
     for h in hazards
-        sc = @inferred CR._scratch(CR.Survival(h), Float64, L)
-        @test sc isa CR._SurvivalScratch{CR._stratified_type(typeof(h))}
+        sc = @inferred CR._walk_scratch(
+            CR.Survival(h), Float64, (L, 1), Val(false)
+        )
+        @test size(sc.S) == (L, 1)
+        @test CR._walks_strata(CR.Survival(h)) == CR._stratified(h)
     end
 end
 
@@ -669,7 +672,7 @@ end
     args = (xs, true, nothing, nothing, 1, T)
     check(conv(perstratum), args, sin.(xs))
     check(tr(perstratum), (xs, nothing, 1, T), sin.(xs))
-    # Another executor fills the dense kernel in blocks, forward, transposed
+    # Another executor fills the dense kernel, forward, transposed
     # and in reverse.
     dsmall = Convolution(primary(CR.kernel_weights(computed(small), T)))
     held = fill(x[end], L - 1)
@@ -756,6 +759,10 @@ end
         edge = T[-eps(T), 0, 1 + 2 * eps(T)]
         @test kw(CR.Survival(edge))[:, 1] ≈ T[1, 1, 0] atol = 8 * eps(T)
     end
+    # A recurrence is `NaN` from the first weight it reads after the hazard.
+    k = TimeVarying(CR.Survival([0.1, 1.4, 0.2]), CR.Primary())
+    y = Recurrence(k)(; add = ones(4))
+    @test y[1:2] ≈ [1.0, 1.9] && all(isnan, y[3:4])
 end
 
 @testitem "Computed kernels: lag maps over a kernel's weights" tags = [:threads] setup = [WeightsChecks, PullbackChecks, ReferenceAD] begin
@@ -835,7 +842,7 @@ end
         check(tr(shared), (xs, nothing, 2, T), sin.(xs[:, 2:T]))
         check(tr(shared), (xs, nothing, 3, T - 2), sin.(xs[:, 3:(T - 2)]))
     end
-    # Another executor fills the dense kernel in blocks.
+    # Another executor fills the dense kernel.
     threaded = CR.Threaded(; min_work = 0, ntasks = 2)
     Base.ScopedValues.with(CR.EXECUTOR => threaded) do
         check(tr(CR.Normalised(CR.Increments(K))), (x, held, 1, T), sin.(1:T))
