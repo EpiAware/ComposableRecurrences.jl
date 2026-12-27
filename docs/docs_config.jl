@@ -211,9 +211,11 @@ const INDEX_REWRITES = Pair{String, String}[
         "](@ref developer)",
     "](https://composablerecurrences.epiaware.org/stable/developer/trimming)" =>
         "](@ref trimming)",
-    # The README's model block prints nothing on the home page.
+    # The README's model blocks print nothing on the home page.
     "reports = delay(infections; gain = 0.4, history = seed)" =>
         "reports = delay(infections; gain = 0.4, history = seed)\nnothing # hide",
+    "one_report = delay(one_town; gain = 0.4, history = one_seed)" =>
+        "one_report = delay(one_town; gain = 0.4, history = one_seed)\nnothing # hide",
 ]
 
 # Whether README ```julia blocks become runnable `@example readme` blocks on

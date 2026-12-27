@@ -1703,3 +1703,11 @@ end
         @test pullback_matches(CR._WithTrace(r), args...)
     end
 end
+
+@testitem "Recurrence and Convolution: a stop before the start says where inputs begin" begin
+    using ComposableRecurrences
+    late = "stop (14) is before start (61); inputs are read from time 1"
+    x = ones(14)
+    @test_throws late Recurrence([0.5])(x; history = [1.0], start = 61)
+    @test_throws late Convolution([0.5])(x; start = 61)
+end

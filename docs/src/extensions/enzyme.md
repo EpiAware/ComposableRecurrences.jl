@@ -31,6 +31,12 @@ Leave it off where your own code allows, as it slows some forward gradients.
 
 Code outside the operators can need it.
 A function of your own that takes or returns an operator with a constant array beside a fitted one is refused unless it is inlined, so mark it `@inline`.
+The same holds for one that returns a modifier or a coefficient made from data:
+
+```julia
+@inline pool(N) = Depletion(PerStratum(N))
+```
+
 Turn runtime activity on instead if that function also joins the parts of a run with `cat`, as inlining it can crash Julia.
 Enzyme's default mode also refuses some losses that read their data from globals that are not `const`, or that compute with a constant global array or wrap one, as `K .+ 0.05` and `Diagonal(d)` do.
 Pass the data to the loss as an argument, or build it inside the loss.
@@ -51,6 +57,12 @@ gradient(right, backend, R, Constant(r), Constant(imports))
 A call with an array in place of the number `imports` raises an error.
 With a single number the gradient is wrong with no error, and runtime activity does not help.
 A function of your own that takes data by keyword has the same fault for arrays and numbers.
+
+Enzyme forward mode can crash Julia when the loss itself makes a constant array and passes it on, as with `renewal(R, fill(5.0, 12), g)`.
+Make the array once, outside the loss, or use reverse mode.
+
+Call [`convert_floats`](@ref ComposableRecurrences.convert_floats) before the loss, not inside it.
+Julia cannot infer the type it returns, and Enzyme then stops with an `EnzymeNoShadowError`.
 
 On Julia 1.13 Enzyme's reverse mode can crash Julia on a loss that calls a closure for each series of a tuple, as `sum(ntuple(k -> sum(w .* ys[k]), 3))` does.
 Sum over the series in a loop instead:

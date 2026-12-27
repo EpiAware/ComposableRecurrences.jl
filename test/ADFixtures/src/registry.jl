@@ -31,7 +31,9 @@ const PURE_TRACE = isdefined(ComposableRecurrences, :trace)
 # draw, and as a positional form with `pool0` before.
 const PIECE_DEPLETION =
     :α in fieldnames(Base.unwrap_unionall(ComposableRecurrences.Hazard))
-function depletion(
+# Inlined, as Enzyme refuses a constant array in a struct that a function
+# returns unless the function is inlined, which code coverage can stop.
+@inline function depletion(
         N; form = ComposableRecurrences.Hazard(), pool0 = nothing, kw...
     )
     PIECE_DEPLETION || return ComposableRecurrences.Depletion(
@@ -39,7 +41,7 @@ function depletion(
     )
     return _piece_depletion(N, form, pool0; kw...)
 end
-function _piece_depletion(
+@inline function _piece_depletion(
         N, form, pool0; heterogeneity = nothing, removals = nothing
     )
     return ComposableRecurrences.Depletion(
@@ -4618,28 +4620,13 @@ scenarios expected to fail on a backend, by backend name, each with its cause.
 `Reactant` lists the scenarios that do not run under Reactant, forward or
 reverse, `Reactant forward` those whose traced call does not compile while
 its gradient does, and `Reactant reverse` those whose traced call is right
-while its gradient is not; `test/reactant/` reads all three. `Enzyme reverse` lists,
-when Julia 1.13 runs with code coverage, the twin of the two draws with a
-share flow between them, which fails with an upstream bug.
+while its gradient is not; `test/reactant/` reads all three.
 """
 function backend_broken_scenarios()
-    enzyme = Dict{String, String}()
-    # With code coverage on, Julia 1.13 copies the scenario's `Depletion`
-    # out of a constant, and Enzyme's type analysis rejects the one-byte
-    # read of the share's flag beside the constant's floats, an upstream
-    # bug. Plain AD of the operator compiles that copy; the rule's path
-    # does not.
-    twin = "NoAdjoint Recurrence two draws on one pool with a flow between"
-    _coverage() && VERSION >= v"1.13" && (
-        enzyme[twin] = "Enzyme's type analysis rejects a one-byte read " *
-            "beside floats in the copy of a constant Depletion that " *
-            "Julia 1.13 makes under code coverage"
-    )
     return Dict(
         "Reactant" => _by_name(REACTANT_BROKEN),
         "Reactant forward" => _by_name(REACTANT_BROKEN_FORWARD),
         "Reactant reverse" => _by_name(REACTANT_BROKEN_REVERSE),
-        "Enzyme reverse" => enzyme,
     )
 end
 # The scenarios of a table from cause to names, each with its cause.
