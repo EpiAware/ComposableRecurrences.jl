@@ -936,3 +936,23 @@ end
     single = Recurrence(Float32.(k); coupling = Float32[0.9 0.1; 0.2 0.8])
     @test CR.growth(single, PerStratum(Float32[1.3, 1.1])).rate isa Float32
 end
+
+@testitem "growth_gain: a coupling many orders of magnitude from one" begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    CR = ComposableRecurrences
+    K = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]
+    function gain(θ)
+        coupling = exp(θ[1]) .* K .* exp.(reshape(θ[2:10], 3, 3))
+        return CR.growth_gain(Recurrence([0.2, 0.5, 0.3]; coupling), 0.1)
+    end
+    # The gain is inverse to the size of the coupling.
+    θ(x) = [x; 0.1 .* (1:9)]
+    one_gain = gain(θ(0.0))
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(gain, zeros(10)))
+    for x in (-14.0, -40.0, -150.0, 50.0)
+        @test gain(θ(x)) ≈ one_gain * exp(-x)
+        ∇ = ForwardDiff.gradient(gain, θ(x))
+        @test ∇[1] ≈ -gain(θ(x))
+        @test ReverseDiff.gradient!(tape, θ(x)) ≈ ∇
+    end
+end
