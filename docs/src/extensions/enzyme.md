@@ -31,6 +31,12 @@ Leave it off where your own code allows, as it slows some forward gradients.
 
 Code outside the operators can need it.
 A function of your own that takes or returns an operator with a constant array beside a fitted one is refused unless it is inlined, so mark it `@inline`.
+The same holds for one that returns a modifier or a coefficient made from data:
+
+```julia
+@inline pool(N) = Depletion(PerStratum(N))
+```
+
 Turn runtime activity on instead if that function also joins the parts of a run with `cat`, as inlining it can crash Julia.
 Enzyme's default mode also refuses some losses that read their data from globals that are not `const`, or that compute with a constant global array or wrap one, as `K .+ 0.05` and `Diagonal(d)` do.
 Pass the data to the loss as an argument, or build it inside the loss.
