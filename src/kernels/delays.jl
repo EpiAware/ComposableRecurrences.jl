@@ -496,7 +496,8 @@ function _check_no_step(width)
     width isa Real && isone(width) || throw(
         ArgumentError(
             "width sets the width of a lag for a kernel of delays, so it " *
-                "needs `max_delay` or `lags`; got width = $(repr(width)) without it"
+                "needs `max_delay` or `lags`; got width = $(repr(width)) " *
+                "without it"
         )
     )
     return nothing
