@@ -162,7 +162,8 @@ call covers the absolute times `start:stop`:
     Not with a `Primary()` kernel, which has no column for them.
   - `start`: the first time; `1` by default.
   - `stop`: the last time; by default the common length of the
-    time-indexed inputs (`x`, `gain`, `add`).
+    time-indexed inputs (`x`, `gain`, `add`), and a kernel over more times
+    than that is then an error.
     It may pass the end of `x`, but `gain` and `add` must cover it.
     Only the outputs that a lag of `x` reaches are summed, so an input
     that is zero from some time on can be passed up to that time, as in
@@ -964,7 +965,8 @@ function _check_conv(kernel, x, gain, add, history, start, stop)
     stop = stop === nothing ?
         _stop(
             stop,
-            (:x => _extent(x), :gain => _extent(gain), :add => _extent(add))
+            (:x => _extent(x), :gain => _extent(gain), :add => _extent(add)),
+            kernel
         ) : _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
     _check_window(start, stop)
     _check_kernel_times(kernel, stop)
@@ -1207,17 +1209,27 @@ end
 _output_weights(c::AbstractVector, k, t) = c
 _output_weights(c::PerStratum, k, t) = view(c.x, k, :)
 _output_weights(c::_TVColumns{Secondary}, k, t) = _wcolumn(c, k, t)
-# A per-stratum time-varying kernel stores its weights strata fastest, so
-# strata run inside time. Device arrays keep one stratum per index.
+# With a kernel over time, strata run inside time: they share a column of
+# weights, or read neighbouring ones. Device arrays keep one stratum per index.
 function _convolve!(
-        ex::Union{Serial, _Current}, Y::Array, c::_TVPerStratum, X, m, start
+        ex::Union{Serial, _Current}, Y::Array,
+        c::Union{_TVColumns, _TVPerStratum}, X, m, start
     )
     S = size(Y, 2)
+    if _by_stratum(1:S, c)
+        for k in 1:S
+            _convolve_body!(k, Y, c, X, m, start)
+        end
+        return Y
+    end
     work = _work(_ConvLoop(), Y, length(Y) * _nlags(c))
     n = _nblocks(ex, S, work)
     _each!(_convolve_block!, ex, Y, n, work, n, Y, c, X, m, start)
     return Y
 end
+# One stratum, or a few with a short kernel, run faster one at a time: with an
+# index in place of a range, the loop over strata compiles away.
+_by_stratum(ks, c) = length(ks) == 1 || length(ks) * _nlags(c) <= 6
 function _convolve_block!(b, n, Y, c, X, m, start)
     _strata_forward!(_chunk(b, size(Y, 2), n), Y, c, X, m, start)
     return nothing
@@ -1231,10 +1243,17 @@ function _convolve_body!(k, Y, c::PerStratum, X, m, start)
     return nothing
 end
 
+function _convolve_body!(
+        k, Y, c::Union{_TVColumns, _TVPerStratum}, X, m, start
+    )
+    _strata_forward!(k, Y, c, X, m, start)
+    return nothing
+end
+
 # A column kernel in Secondary indexing: output time `t` reads its own
 # column as a vector, which vectorises when it is contiguous.
-function _convolve_body!(k, Y, c::_TVColumns{Secondary}, X, m, start)
-    for j in axes(Y, 1)
+function _strata_forward!(ks, Y, c::_TVColumns{Secondary}, X, m, start)
+    for j in axes(Y, 1), k in ks
         t = start + j - 1
         @inbounds Y[j, k] = _lag_dot(_wcolumn(c, k, t), X, k, m + t)
     end
@@ -1243,10 +1262,10 @@ end
 # A column kernel in Primary indexing: the input at time `σ`, buffer row
 # `m + σ`, spreads forward through its own column. There is no history, so
 # `σ` starts at 1, and an input after the last column spreads nowhere.
-function _convolve_body!(k, Y, c::_TVColumns{Primary}, X, m, start)
+function _strata_forward!(ks, Y, c::_TVColumns{Primary}, X, m, start)
     D = _nlags(c)
     stop = start + size(Y, 1) - 1
-    for σ in max(1, start - D + 1):min(stop, _last_column(c))
+    for σ in max(1, start - D + 1):min(stop, _last_column(c)), k in ks
         w = _wcolumn(c, k, σ)
         @inbounds x = X[m + σ, k]
         o = σ - start + 1
@@ -1270,11 +1289,7 @@ _first_lag(c::TimeVarying{Primary}, t) = max(0, t - _last_column(c))
 # The column bodies above measured faster for column kernels, this for
 # per-stratum ones. Time runs outermost, so the strata read neighbouring
 # weights in turn.
-function _convolve_body!(k, Y, c::_TVPerStratum, X, m, start)
-    _strata_forward!(k:k, Y, c, X, m, start)
-    return nothing
-end
-function _strata_forward!(ks, Y, c, X, m, start)
+function _strata_forward!(ks, Y, c::_TVPerStratum, X, m, start)
     L = _nlags(c)
     for j in axes(Y, 1), k in ks
         t = start + j - 1
@@ -1369,7 +1384,13 @@ function _convolve_back!(ex, X̄, c̄, c, X, Ȳ, m, start)
     return nothing
 end
 function _convolve_back_body!(ks, acc, X̄, c, X, Ȳ, m, start)
-    _strata_back!(ks, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+    if _by_stratum(ks, c)
+        for k in ks
+            _strata_back!(k, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+        end
+    else
+        _strata_back!(ks, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+    end
     return nothing
 end
 # Each stratum writes only its own rows of a per-stratum kernel's
@@ -1431,7 +1452,7 @@ end
 # `_wcolumn(c̄, c, k, τ)`, `nothing` when the kernel is constant. The
 # mirror, the inputs and their cotangent are distinct arrays (`ivdep`).
 function _strata_back!(ks, X̄, c̄, c::_TVColumns{Secondary}, X, Ȳ, m, start)
-    for k in ks, j in axes(Ȳ, 1)
+    for j in axes(Ȳ, 1), k in ks
         t = start + j - 1
         w = _wcolumn(c, k, t)
         w̄ = _wcolumn(c̄, c, k, t)
@@ -1444,7 +1465,7 @@ end
 function _strata_back!(ks, X̄, c̄, c::_TVColumns{Primary}, X, Ȳ, m, start)
     D = _nlags(c)
     stop = start + size(Ȳ, 1) - 1
-    for k in ks, σ in max(1, start - D + 1):min(stop, _last_column(c))
+    for σ in max(1, start - D + 1):min(stop, _last_column(c)), k in ks
         w = _wcolumn(c, k, σ)
         w̄ = _wcolumn(c̄, c, k, σ)
         o = σ - start + 1
@@ -1462,19 +1483,11 @@ function _strata_back!(ks, X̄, c̄, c::_TVColumns{Primary}, X, Ȳ, m, start)
     return nothing
 end
 
-# Time runs outermost, as in the forward pass; a single stratum keeps its loop
-# free of the strata loop.
+# Time runs outermost, as in the forward pass.
 function _strata_back!(ks, X̄, c̄, c::_TVPerStratum, X, Ȳ, m, start)
     L = _nlags(c)
-    if length(ks) == 1
-        k = first(ks)
-        for j in axes(Ȳ, 1)
-            _lag_back!(X̄, c̄, c, X, Ȳ, m, start, L, j, k)
-        end
-    else
-        for j in axes(Ȳ, 1), k in ks
-            _lag_back!(X̄, c̄, c, X, Ȳ, m, start, L, j, k)
-        end
+    for j in axes(Ȳ, 1), k in ks
+        _lag_back!(X̄, c̄, c, X, Ȳ, m, start, L, j, k)
     end
     return nothing
 end

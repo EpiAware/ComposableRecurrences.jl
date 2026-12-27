@@ -254,6 +254,24 @@ function _check_kernel_times(k::_ComputedKernel, stop)
     return _check_lag_times(k.x, stop, 0)
 end
 
+_check_kernel_ends(k::_ComputedKernel, stop) = _check_coef_ends(k.x, stop)
+
+@doc raw"""
+Check that no coefficient in `x` indexed by cohort covers a cohort after `stop`.
+One indexed by time may, since a total reads the times its lags reach.
+"""
+_check_coef_ends(x, stop) = nothing
+function _check_coef_ends(x::TimeVarying{Primary}, stop)
+    return _check_ends(_extent(_array(x)), stop)
+end
+_check_coef_ends(x::_TVPiecewise{Primary}, stop) = nothing
+function _check_coef_ends(x::Derived, stop)
+    foreach(a -> _check_coef_ends(a, stop), x.args)
+    return nothing
+end
+_check_coef_ends(x::Survival, stop) = _check_coef_ends(x.hazard, stop)
+_check_coef_ends(x::LagMap, stop) = _check_coef_ends(x.x, stop)
+
 @doc raw"""
 Check that each time-varying coefficient in `x` covers the cohorts up to `n` and
 the times up to `last` that the weights read.

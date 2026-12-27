@@ -165,7 +165,7 @@ end
             @test all(isapprox.(rates, rate; rtol = 1.0e-10))
             # The recurrence started at that rate keeps to it.
             h = CR.exponential_history(ones(S), rate, 5)
-            y = r(fill(R, S, 2); history = h)
+            y = r(fill(R, S, 2); history = h, stop = 2)
             @test y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), S)
         end
     end
