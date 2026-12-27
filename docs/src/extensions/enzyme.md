@@ -78,6 +78,9 @@ function loss(θ)
 end
 ```
 
+Gradients can be taken on several threads at once, such as one for each chain of a fit.
+This needs Enzyme 0.13.228 or later, which the package's version bound asks for: earlier versions can crash Julia or give wrong gradients with no error.
+
 Enzyme's place among the other backends is in [Backends](@ref adjoint-backends).
 
 All extensions are listed in the [overview](@ref extensions-overview).
