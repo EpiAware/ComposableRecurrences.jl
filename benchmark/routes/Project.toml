@@ -16,7 +16,7 @@ ComposableRecurrences = {path = "../.."}
 ADTypes = "1"
 Adapt = "4"
 DifferentiationInterface = "0.6, 0.7"
-Enzyme = "0.13.221"
+Enzyme = "0.13.228"
 JLArrays = "0.3.3, 0.4, 0.5"
 Mooncake = "0.5.70"
 OpenCL = "0.10, 1"
