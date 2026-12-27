@@ -75,6 +75,46 @@ function scenarios(;
 end
 
 @doc raw"""
+    replay_points()
+
+The points a compiled ReverseDiff tape is replayed at, for the scenarios whose
+default points do not suit them, by scenario name.
+"""
+function replay_points()
+    at(name) = only(θ0() for (n, _, θ0, _) in _TWINS if n == name)
+    shifted(name, shifts) = (x = at(name); [x .+ d for d in shifts])
+    # One entry of `x` moved by `d`.
+    moved(name, is, ds) = [
+        (x = at(name); x[i] += d; x) for i in is for d in ds
+    ]
+    noise = "Recurrence noise on a solved value between two pools"
+    single = "Recurrence protected pool in Float32"
+    tie = "Recurrence whole-step modifier branching at a tie "
+    points = Dict(
+        # The noise grows with a square root, which has no derivative at the
+        # zero infections of an empty pool.
+        noise => () -> shifted(noise, (0.4, -0.4, 1.2, -1.2)),
+        # The default points in the precision of the tape, which the default
+        # shifts would widen.
+        single => () -> [
+            shifted(single, (0.4f0, -0.4f0, 1.2f0, -1.2f0, 2.5f0, -2.5f0));
+            [at(single) .* m for m in (0.1f0, 0.3f0, 3, 10)];
+            moved(single, 1:6, (1.5f0, -1.5f0, 0.3f0, -0.3f0))
+        ],
+        # A whole-step modifier with no `pullback!` is taped number by number,
+        # so a tape holds only for the branches it was recorded on, and these
+        # points stay on them.
+        tie * "(occupancy)" =>
+            () -> moved(tie * "(occupancy)", 1:4, (0.3, -0.3)),
+        tie * "over five steps (occupancy)" => () -> moved(
+            tie * "over five steps (occupancy)", 1:4, (0.3, -0.3)
+        ),
+    )
+    held = Set(first(t) for t in _TWINS)
+    return Dict(n => f() for (n, f) in points if n in held)
+end
+
+@doc raw"""
     backends()
 
 The AD backends to test, as `(; name, backend)` named tuples.

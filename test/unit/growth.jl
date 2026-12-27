@@ -882,3 +882,55 @@ end
     @test isnan.(CR.growth(Recurrence(W), 1.2).rate) == [true, false]
     @test @inferred(CR.growth(Recurrence(Float32.(k)), 1.2f0)).rate isa Float32
 end
+
+@testitem "growth: strata that share one kernel grow as one series" begin
+    using ComposableRecurrences
+    using LinearAlgebra: Diagonal
+    CR = ComposableRecurrences
+    k = [0.1, 0.3, 0.4, 0.2]
+    # The same kernel for each stratum takes the general solve.
+    function agrees(K, R; kw...)
+        shared = CR.growth(Recurrence(k; coupling = K, kw...), PerStratum(R))
+        each = CR.growth(
+            Recurrence(PerStratum(repeat(k', length(R))); coupling = K, kw...),
+            PerStratum(R)
+        )
+        return isapprox(shared.rate, each.rate; nans = true) &&
+            isapprox(shared.profile, each.profile; nans = true)
+    end
+    apart = [0.8 0.2 0 0; 0.3 0.7 0 0; 0 0 0.9 0.1; 0 0 0.2 0.8]
+    cases = (
+        ([0.9 0.4; 0.01 0.7], [1.3, 2.0]),
+        # Stratum 2 infects no one, then no one infects it.
+        ([0.8 0.0 0.1; 0.1 0.0 0.1; 0.1 0.0 0.8], [1.5, 1.2, 0.9]),
+        ([0.8 0.1; 0.0 0.9], [1.5, 1.2]),
+        # Two groups that do not mix, one faster, then growing alike.
+        (apart, [1.5, 1.2, 0.9, 0.7]),
+        ([0.8 0.2 0 0; 0.2 0.8 0 0; 0 0 0.8 0.2; 0 0 0.2 0.8], fill(1.4, 4)),
+        ([0.99 0.01; 0.01 0.99], [1.3, 1.25]),
+        # Strata that only infect each other.
+        ([0.0 1.0; 1.0 0.0], [2.0, 0.6]),
+        ([0.8 0.2; 0.3 0.7], [1.0e-12, 2.0e-12]),
+        ([0.8 0.2; 0.3 0.7], [1.0e8, 2.0e8]),
+        # No loop of infection, so nothing grows.
+        ([0.0 1.0; 0.0 0.0], [1.0, 1.0]), (zeros(2, 2), [1.0, 1.0]),
+    )
+    for (K, R) in cases
+        @test agrees(K, R)
+    end
+    no_loop = Recurrence(k; coupling = [0.0 1.0; 0.0 0.0])
+    @test isnan(CR.growth(no_loop, 1.0).rate)
+    for same_day in (0.1, PerStratum([0.1, 0.2]))
+        @test agrees([0.9 0.1; 0.2 0.8], [1.3, 1.1]; same_day)
+    end
+    # Strata under a `Diagonal` do not mix, and keep a rate each.
+    D = Recurrence(k; coupling = Diagonal([1.0, 0.5]))
+    @test length(CR._growth_solve(D, PerStratum([1.3, 1.1]), 1).rate) == 2
+    # The gain may change over time, and its value at `at` is read.
+    r = Recurrence(k; coupling = [0.9 0.1; 0.2 0.8])
+    R = [1.3 1.6; 1.1 0.7]
+    @test CR.growth(r, R; at = 2).rate == CR.growth(r, PerStratum(R[:, 2])).rate
+    @test (@inferred CR.growth(r, PerStratum(R[:, 1]))).rate > 0
+    single = Recurrence(Float32.(k); coupling = Float32[0.9 0.1; 0.2 0.8])
+    @test CR.growth(single, PerStratum(Float32[1.3, 1.1])).rate isa Float32
+end

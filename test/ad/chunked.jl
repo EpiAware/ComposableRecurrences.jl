@@ -177,9 +177,10 @@ end
         :enzyme_reverse => "Enzyme reverse",
     )
     stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
-    # With code coverage on Julia 1.13, Enzyme fails type analysis on the
-    # chunked and stepped runs of this scenario, as for its NoAdjoint copy in
-    # `ADFixtures.backend_broken_scenarios`.
+    # With code coverage on, Julia 1.13 copies this scenario's `Depletion` out
+    # of a constant in the chunked and stepped runs, and Enzyme's type analysis
+    # rejects the one-byte read of the share's flag beside the constant's
+    # floats, an upstream bug.
     coverage_broken(name, s) = name == "Enzyme reverse" &&
         s.name == "Recurrence two draws on one pool with a flow between" &&
         ADFixtures._coverage() && VERSION >= v"1.13"

@@ -4,10 +4,9 @@
 # records several tracked operations for each step.
 module ComposableRecurrencesReverseDiffExt
 
-using ComposableRecurrences: ComposableRecurrences, AbstractOperator,
-    _SplitRows, _WithState, _WithTrace, _is_leaf, _leaf_paths, _ok, _pack,
-    _path_type, _rebuild_leaves, _recompute_apply, _run_forward,
-    _run_pullback!, _tape_apply
+using ComposableRecurrences: ComposableRecurrences, State, _is_leaf,
+    _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves, _recompute_apply,
+    _run_forward, _run_pullback!, _tape_apply
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
@@ -36,14 +35,6 @@ _joined(x::TrackedArray) = _ok(typeof(value(x))) ? identity.(x) : x
 _joined(x::TrackedArray{<:Any, <:Any, <:Any, <:Array}) = x
 _joined(x::AbstractArray{<:TrackedReal}) = identity.(convert(Array, x))
 _joined(x::Diagonal{<:TrackedReal}) = _joined(x.diag)
-# Every operator, a new one included, except those whose call returns several
-# arrays, as one node has one output.
-ComposableRecurrences._tape_op(::Type{<:AbstractOperator}) = true
-function ComposableRecurrences._tape_op(
-        ::Type{<:Union{_WithState, _WithTrace, _SplitRows}}
-    )
-    return false
-end
 # `ReverseDiff` cannot reverse a `cat` along a `Val`.
 function ComposableRecurrences._append_times(K::TrackedArray, z)
     return cat(K, z; dims = ndims(K))
@@ -180,8 +171,10 @@ end
 end
 
 # What a recorded call keeps for its reverse pass and for a recompiled
-# forward pass: the call's values, and the cache of its last forward pass.
+# forward pass: the call's values, and the output and cache of its last forward
+# pass.
 mutable struct _Back{X, L <: Tuple}
+    y::Any
     cache::Any
     args::Any
     leaves::L
@@ -196,22 +189,53 @@ _current(recorded, now) = recorded
 function _forward!(back::_Back{X}, leaves) where {X}
     vals = _map_leaves(_val, leaves)
     args = _rebuild_values(X, vals)
-    y, cache = _run_forward(args...)
-    y isa AbstractArray{<:Base.IEEEFloat} || throw(
-        ArgumentError(
-            "a recorded call returns one array of floats, got $(typeof(y))"
-        )
-    )
-    back.cache = cache
+    back.y, back.cache = _run_forward(args...)
     back.args = args
-    return y
+    return _flat(back.y)
+end
+
+# A node has one output, so the arrays of a call that returns several, a trace
+# or a state among them, are recorded end to end in one vector. `_parts` cuts
+# such a vector into the arrays of `y`: tracked, they are the call's output, and
+# a cotangent is cut into the mirror its reverse pass reads.
+_flat(y::AbstractArray{<:Base.IEEEFloat}) = y
+_flat(y) = reduce(vcat, _float_arrays(y))
+_float_arrays(y::AbstractArray{<:Base.IEEEFloat}) = (vec(y),)
+_float_arrays(y::Union{Tuple, NamedTuple}) = _joined_arrays(values(y)...)
+_float_arrays(y::State) = _float_arrays((y.history, y.states))
+_float_arrays(_) = ()
+_joined_arrays() = ()
+_joined_arrays(y, ys...) = (_float_arrays(y)..., _joined_arrays(ys...)...)
+
+_parts(y::AbstractArray{<:Base.IEEEFloat}, Y) = Y
+_parts(y, Y) = first(_cut(y, Y, 1))
+function _cut(y::AbstractArray{<:Base.IEEEFloat}, Y, i)
+    n = length(y)
+    return reshape(Y[i:(i + n - 1)], size(y)), i + n
+end
+_cut(y, Y, i) = y, i
+_cut(::Tuple{}, Y, i) = (), i
+function _cut(y::Tuple, Y, i)
+    part, j = _cut(first(y), Y, i)
+    parts, k = _cut(Base.tail(y), Y, j)
+    return (part, parts...), k
+end
+function _cut(y::NamedTuple{K}, Y, i) where {K}
+    parts, j = _cut(values(y), Y, i)
+    return NamedTuple{K}(parts), j
+end
+function _cut(y::State, Y, i)
+    (history, states), j = _cut((y.history, y.states), Y, i)
+    Y isa TrackedArray || return (; history, states), j
+    return State(history, states, y.t, y.widths), j
 end
 
 function (back::_Back{X})(ȳ, leaves) where {X}
     vals = _map_leaves(_val, leaves)
     ms = _map_leaves(_mirror, leaves, vals)
     mirrors = _assemble(X, ms)
-    grads = (; piece = first(mirrors), y = copy(ȳ), args = Base.tail(mirrors))
+    y = _parts(back.y, copy(ȳ))
+    grads = (; piece = first(mirrors), y, args = Base.tail(mirrors))
     _run_pullback!(grads, first(back.args), back.cache)
     return _map_leaves(_cotangent, leaves, ms)
 end
@@ -252,7 +276,9 @@ end
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
     _check_one_tape(leaves)
     kept = _map_leaves(_joined, _map_leaves(_kept, leaves))
-    return ReverseDiff.track(_tape_apply, X, kept...)
+    back = _Back{X, typeof(kept)}(nothing, nothing, nothing, kept)
+    Y = ReverseDiff.track(_tape_apply, back, kept...)
+    return _parts(back.y, Y)
 end
 
 # A recompiled tape runs its forward pass again, so the cache for the reverse
@@ -268,8 +294,7 @@ end
     return nothing
 end
 
-ReverseDiff.@grad function _tape_apply(X::Type, leaves...)
-    back = _Back{X, typeof(leaves)}(nothing, nothing, leaves)
+ReverseDiff.@grad function _tape_apply(back::_Back, leaves...)
     y = _forward!(back, leaves)
     return y, _Pullback(back, leaves)
 end
