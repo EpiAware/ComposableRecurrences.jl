@@ -103,7 +103,9 @@ include_history)`, it covers the absolute times `start:stop` and returns
   ``p_{t,i}`` then gains ``k_{i,0}(t)\, y_{t,i}``, and the step solves for
   its own output ([The same step](@ref explanation-same-step)).
   The modifiers act inside that solve, so what one adds to the value leads
-  to more within the step: noise of a fixed size spreads the output wider.
+  to more within the step, up to the first that declares
+  [`ComposableRecurrences.aftersolve`](@ref); it and those after it act once
+  on the solved value.
 
 # Examples
 ```jldoctest
@@ -315,8 +317,16 @@ struct State{H, M, T, W}
     widths::W
     "Whether `history` reads a buffer that `advance!` may write in."
     owned::Bool
+    function State(history, states::M, t::T, widths::W, owned) where {M, T, W}
+        kept = _kept_rows(history)
+        return new{typeof(kept), M, T, W}(kept, states, t, widths, owned)
+    end
 end
 State(history, states, t, widths) = State(history, states, t, widths, false)
+@inline function Base.getproperty(s::State, name::Symbol)
+    name === :history && return _read_rows(getfield(s, :history))
+    return getfield(s, name)
+end
 
 # == A state's history in the run's buffer ==
 
@@ -330,6 +340,32 @@ const _BufferRows{T} = SubArray{
 const _RowsMatrix{T} = Transpose{T, _BufferRows{T}}
 const _RowsVector{T} = SubArray{T, 1, Vector{T}, Tuple{UnitRange{Int}}, true}
 const _RowsHistory{T} = Union{_RowsMatrix{T}, _RowsVector{T}}
+# A state holds such a history as the buffer and its range of rows, and views
+# them when `history` is read. A view carried round a loop from state to state
+# crashes a reverse-mode backend, whose store for the loop loses the buffer
+# under it.
+struct _Rows{B <: Array}
+    buffer::B
+    from::Int
+    to::Int
+end
+_kept_rows(h) = h
+function _kept_rows(h::_RowsVector)
+    rows = only(h.indices)
+    return _Rows(parent(h), first(rows), last(rows))
+end
+function _kept_rows(h::_RowsMatrix)
+    rows = parent(h).indices[1]
+    return _Rows(parent(parent(h)), first(rows), last(rows))
+end
+_read_rows(h) = h
+_read_rows(h::_Rows{<:Vector}) = view(h.buffer, (h.from):(h.to))
+function _read_rows(h::_Rows{<:Matrix})
+    return transpose(view(h.buffer, (h.from):(h.to), axes(h.buffer, 2)))
+end
+# The cotangent of the rows `h` from that of their buffer.
+_rows_cotangent(h::_Rows, ::Nothing) = nothing
+_rows_cotangent(h::_Rows, b̄) = _read_rows(_Rows(b̄, h.from, h.to))
 # A history in host memory, by which a call allocates.
 const _HostHistory = Union{_CPUArray, _RowsMatrix}
 
