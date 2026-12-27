@@ -197,7 +197,7 @@ function _check_transpose(kernel, x, tail, start, stop)
     _check_kernel_strata(kernel, S)
     if stop === nothing
         stop = n
-        _check_kernel_ends(kernel, _is_primary(kernel) ? n : n + m)
+        _check_kernel_ends(kernel, n + m)
     end
     _check_window(start, stop)
     # Times past the end of `x` and `tail` read zeros, so outputs that read

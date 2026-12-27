@@ -261,6 +261,11 @@ end
     @test length(Convolution(TimeVarying(K))(ones(10))) == 10
     steps = TimeVarying([1 => [0.6, 0.4], 9 => [0.5, 0.5]])
     @test length(Convolution(steps)(x)) == n
-    ct = transpose(Convolution(TimeVarying(K)))
-    @test length(ct(x; tail = ones(3))) == n
+    for ix in (CR.Secondary(), P)
+        ct = transpose(Convolution(TimeVarying(K, ix)))
+        @test length(ct(x; tail = ones(3))) == n
+    end
+    # A computed kernel's terms run past the inputs when `stop` does.
+    computed = Convolution(TimeVarying(hazard, P))
+    @test size(CR.contributions(computed, x; stop = 10), 2) == 10
 end

@@ -344,7 +344,9 @@ end
         start = 1, stop = nothing,
         indexing::Union{Primary, Secondary} = Secondary()
     )
-    last = _stop(stop, (:x => _extent(x),), c.kernel)
+    # A `stop` past the end of `x` is fine, where the inputs are zero.
+    last = stop === nothing ?
+        _stop(stop, (:x => _extent(x),), c.kernel) : stop
     weights = _reroute(route, _KernelWeights(c.kernel, last))
     K = adjoint_call(weights, min(last, _extent(x)))
     dense = Convolution(_dense_kernel(_cover_times(K, last)))
