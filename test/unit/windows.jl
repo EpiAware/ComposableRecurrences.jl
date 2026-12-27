@@ -269,3 +269,20 @@ end
     computed = Convolution(TimeVarying(hazard, P))
     @test size(CR.contributions(computed, x; stop = 10), 2) == 10
 end
+
+@testitem "Windows: a gain or add as long as the output is told how it is read" begin
+    using ComposableRecurrences
+    c, x = Convolution([0.5, 0.5]), collect(1.0:10.0)
+    part = fill(2.0, 7)
+    @test_throws "or apply it to the output, `gain .* c(x; start = 4)`" c(
+        x; start = 4, gain = part
+    )
+    @test_throws "pad the first 3" c(x; start = 4, add = part)
+    @test_throws "the call runs to 8" c(x; start = 4, stop = 8, gain = ones(5))
+    @test_throws "the call runs to 10" c(
+        [x x]'; start = 4, gain = [part part]'
+    )
+    # Any other length keeps its own error, and one by time is read as before.
+    @test_throws "pass stop" c(x; start = 4, gain = ones(8))
+    @test c(x; start = 4, gain = [zeros(3); part]) == part .* c(x; start = 4)
+end
