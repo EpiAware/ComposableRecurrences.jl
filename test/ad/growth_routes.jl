@@ -2,7 +2,8 @@
 # own. Each backend differentiates it for every form of kernel, gain and
 # coupling that takes this route, as parameters and as constants beside them.
 # Strata that mix take the largest eigenvalue of a matrix, whose vectors are
-# held fixed, so `growth_gain` is differentiated for couplings of each kind.
+# held fixed, so `growth_gain` is differentiated for couplings of each kind, as
+# is `growth` of strata that mix and share one kernel.
 @testsnippet GrowthRoutesAD begin
     using ComposableRecurrences, ForwardDiff
     using ComposableRecurrences: growth
@@ -79,6 +80,35 @@
         end
         return nothing
     end
+    # Strata that mix and share one kernel take the rate of one series, whose
+    # gain is the largest eigenvalue. The reference repeats the kernel for each
+    # stratum, which takes the general solve.
+    function check_mixed(backend)
+        weights(k, S) = PerStratum(repeat(k', S))
+        function loss(kernel, w)
+            return function (k, R, K)
+                S = length(R)
+                r = Recurrence(kernel(k, S); coupling = K, same_day = w)
+                out = growth(r, PerStratum(R))
+                return sin(out.rate) + sum(cos.(1:S) .* out.profile)
+            end
+        end
+        @testset "coupling $K, same day $w" for K in COUPLINGS, w in (0, 0.1)
+            S = size(K, 1)
+            k, R = [0.3, 0.2, 0.3], [1.4, 0.9, 1.1][1:S]
+            parts = (k, R, vec(K))
+            θ = reduce(vcat, parts)
+            split(x) = (x[1:3], x[4:(3 + S)], reshape(x[(4 + S):end], S, S))
+            one = loss((k, S) -> k, w)
+            each = loss(weights, w)
+            ∇ = ForwardDiff.gradient(x -> each(split(x)...), θ)
+            @test collect(gradient(x -> one(split(x)...), backend, θ)) ≈ ∇
+            # The gain alone is a parameter.
+            @test collect(gradient(R -> one(k, R, K), backend, R)) ≈
+                ∇[4:(3 + S)]
+        end
+        return nothing
+    end
 end
 
 @testitem "Growth of separate strata, ForwardDiff: the forms take this route" tags = [:ad, :forwarddiff] setup = [GrowthRoutesAD] begin
@@ -88,6 +118,7 @@ end
     end
     check_parameters(AutoForwardDiff())
     check_gains(AutoForwardDiff())
+    check_mixed(AutoForwardDiff())
 end
 
 @testitem "Growth of separate strata, ReverseDiff: every form" tags = [:ad, :reversediff] setup = [GrowthRoutesAD] begin
@@ -95,6 +126,7 @@ end
     check_parameters(AutoReverseDiff())
     check_constants(AutoReverseDiff())
     check_gains(AutoReverseDiff())
+    check_mixed(AutoReverseDiff())
 end
 
 @testitem "Growth of separate strata, ReverseDiff compiled: every form" tags = [:ad, :reversediff_compiled] setup = [GrowthRoutesAD] begin
@@ -102,6 +134,7 @@ end
     check_parameters(AutoReverseDiff(; compile = true))
     check_constants(AutoReverseDiff(; compile = true))
     check_gains(AutoReverseDiff(; compile = true))
+    check_mixed(AutoReverseDiff(; compile = true))
 end
 
 @testitem "Growth of separate strata, Mooncake reverse: every form" tags = [:ad, :mooncake, :mooncake_reverse] setup = [GrowthRoutesAD] begin
@@ -109,6 +142,7 @@ end
     check_parameters(AutoMooncake())
     check_constants(AutoMooncake())
     check_gains(AutoMooncake())
+    check_mixed(AutoMooncake())
 end
 
 @testitem "Growth of separate strata, Mooncake forward: every form" tags = [:ad, :mooncake, :mooncake_forward] setup = [GrowthRoutesAD] begin
@@ -116,6 +150,7 @@ end
     check_parameters(AutoMooncakeForward())
     check_constants(AutoMooncakeForward())
     check_gains(AutoMooncakeForward())
+    check_mixed(AutoMooncakeForward())
 end
 
 @testitem "Growth of separate strata, Enzyme reverse: every form" tags = [:ad, :enzyme, :enzyme_reverse] setup = [GrowthRoutesAD] begin
@@ -123,6 +158,12 @@ end
     check_parameters(AutoEnzyme(; mode = Enzyme.Reverse))
     check_constants(AutoEnzyme(; mode = Enzyme.Reverse))
     check_gains(AutoEnzyme(; mode = Enzyme.Reverse))
+    # The loss holds data beside the parameters.
+    check_mixed(
+        AutoEnzyme(;
+            mode = Enzyme.Reverse, function_annotation = Enzyme.Const
+        )
+    )
 end
 
 @testitem "Growth of separate strata, Enzyme forward: every form" tags = [:ad, :enzyme, :enzyme_forward] setup = [GrowthRoutesAD] begin
@@ -130,6 +171,12 @@ end
     check_parameters(AutoEnzyme(; mode = Enzyme.Forward))
     check_constants(AutoEnzyme(; mode = Enzyme.Forward))
     check_gains(AutoEnzyme(; mode = Enzyme.Forward))
+    # The loss holds data beside the parameters.
+    check_mixed(
+        AutoEnzyme(;
+            mode = Enzyme.Forward, function_annotation = Enzyme.Const
+        )
+    )
 end
 
 @testitem "Growth and its gain, Enzyme forward: a gradient of a gradient" tags = [:ad, :enzyme, :enzyme_forward] setup = [GrowthRoutesAD] begin
