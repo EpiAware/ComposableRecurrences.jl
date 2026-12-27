@@ -19,6 +19,8 @@ the moves, and from 0 in a `Convolution`, where a value on lag 0 has not moved.
 It is the [`Pairwise`](@ref) kernel ``A_{ij,l} = (P^l)_{ij} w_{j,l}``, summed
 as ``P(w_1 y_{t-1} + P(w_2 y_{t-2} + \dots))`` with one product by ``P`` for
 each lag and no strata × strata × lags array.
+For a handful of strata whose weights and moves are fixed, the `Pairwise` array
+built once is the faster of the two.
 ``P`` is the same at every step.
 Its columns sum to one where nobody leaves, which is not checked.
 
@@ -148,9 +150,10 @@ end
         )
     )
 end
-# `C += A * B`, in a loop where the strata are too few to pay for a BLAS call.
+# `C += A * B`, in a loop where it is too small to pay for a BLAS call, as one
+# time of a few strata is.
 function _add_product!(C, A, B)
-    size(A, 1) > 8 && return mul!(C, A, B, true, true)
+    length(A) * size(B, 2) > 128 && return mul!(C, A, B, true, true)
     for b in axes(B, 2), k in axes(A, 2)
         v = @inbounds B[k, b]
         @inbounds @simd ivdep for a in axes(A, 1)
