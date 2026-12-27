@@ -19,7 +19,8 @@ the moves, and from 0 in a `Convolution`, where a value on lag 0 has not moved.
 It is the [`Pairwise`](@ref) kernel ``A_{ij,l} = (P^l)_{ij} w_{j,l}``, summed
 as ``P(w_1 y_{t-1} + P(w_2 y_{t-2} + \dots))`` with one product by ``P`` for
 each lag and no strata × strata × lags array.
-The columns of ``P`` sum to one where nobody leaves, which is not checked.
+``P`` is the same at every step.
+Its columns sum to one where nobody leaves, which is not checked.
 
 # Arguments
 - `k`: the weights, a vector of lag weights shared by the strata, a
@@ -121,21 +122,19 @@ end
 
 # == The sums, over several times at once ==
 
-# Entry `[j, :, l]` of `U` is the nested sum from lag index `l` on for the
+# Entry `[:, j, l]` of `U` is the nested sum from lag index `l` on for the
 # output whose lag index `l` reads row `r + j - l` of `X`. Rows before the
-# first hold no input. The lags are walked last to first with the moves of one
-# step between them, so moves that change over time would be read here by lag.
+# first hold no input.
 function _moved!(U, k::Moving, X, r)
     _on_gpu(X) && _moving_device_error()
-    n, _, L = size(U)
+    S, n, L = size(U)
+    fill!(U, zero(eltype(U)))
     for l in L:-1:1
-        u = view(U, :, :, l)
-        l == L ? fill!(u, zero(eltype(u))) :
-            mul!(u, view(U, :, :, l + 1), transpose(k.moves))
-        for a in axes(u, 2)
-            w = _lag_of(k.weights, a, l)
-            @inbounds @simd ivdep for j in max(1, l + 1 - r):n
-                u[j, a] = muladd(w, X[r + j - l, a], u[j, a])
+        l == L ||
+            _add_product!(view(U, :, :, l), k.moves, view(U, :, :, l + 1))
+        for j in max(1, l + 1 - r):n
+            @inbounds @simd ivdep for a in 1:S
+                U[a, j, l] += _lag_of(k.weights, a, l) * X[r + j - l, a]
             end
         end
     end
@@ -149,8 +148,19 @@ end
         )
     )
 end
-_lag_of(w::AbstractVector, a, l) = @inbounds w[l]
-_lag_of(w::PerStratum, a, l) = @inbounds w.x[a, l]
+# `C += A * B`, in a loop where the strata are too few to pay for a BLAS call.
+function _add_product!(C, A, B)
+    size(A, 1) > 8 && return mul!(C, A, B, true, true)
+    for b in axes(B, 2), k in axes(A, 2)
+        v = @inbounds B[k, b]
+        @inbounds @simd ivdep for a in axes(A, 1)
+            C[a, b] = muladd(A[a, k], v, C[a, b])
+        end
+    end
+    return C
+end
+Base.@propagate_inbounds _lag_of(w::AbstractVector, a, l) = w[l]
+Base.@propagate_inbounds _lag_of(w::PerStratum, a, l) = w.x[a, l]
 _add_lag_of!(::Nothing, v, a, l) = nothing
 _add_lag_of!(w̄::AbstractVector, v, a, l) = (w̄[l] += v; nothing)
 _add_lag_of!(w̄::NamedTuple, v, a, l) = _add_lag_of!(w̄.x, v, a, l)
@@ -160,21 +170,22 @@ _add_lag_of!(w̄::AbstractMatrix, v, a, l) = (w̄[a, l] += v; nothing)
 # and the sums it left in `U`.
 function _moved_back!(k̄, X̄, Ū, U, k::Moving, X, r)
     w̄, P̄ = cotangent(k̄, :weights), cotangent(k̄, :moves)
-    n, _, L = size(U)
+    S, n, L = size(U)
+    fill!(view(Ū, :, :, 2:L), zero(eltype(Ū)))
     for l in 1:L
         ū = view(Ū, :, :, l)
-        for a in axes(ū, 2)
-            w, acc = _lag_of(k.weights, a, l), zero(eltype(ū))
+        for a in 1:S
+            w, acc = @inbounds(_lag_of(k.weights, a, l)), zero(eltype(ū))
             @inbounds @simd ivdep for j in max(1, l + 1 - r):n
-                acc = muladd(ū[j, a], X[r + j - l, a], acc)
-                X̄[r + j - l, a] = muladd(w, ū[j, a], X̄[r + j - l, a])
+                acc = muladd(ū[a, j], X[r + j - l, a], acc)
+                X̄[r + j - l, a] = muladd(ū[a, j], w, X̄[r + j - l, a])
             end
             _add_lag_of!(w̄, acc, a, l)
         end
         l == L && break
-        mul!(view(Ū, :, :, l + 1), ū, k.moves)
+        _add_product!(view(Ū, :, :, l + 1), transpose(k.moves), ū)
         P̄ === nothing ||
-            mul!(P̄, transpose(ū), view(U, :, :, l + 1), true, true)
+            _add_product!(P̄, ū, transpose(view(U, :, :, l + 1)))
     end
     return nothing
 end
@@ -188,14 +199,15 @@ struct _MovingStep{K <: Moving, A <: AbstractArray}
     Ū::A
 end
 function _run_kernel(::Type{Tp}, k::Moving, h, S) where {Tp}
-    U = _zeros(h, Tp, 1, S, _nlags(k))
+    U = _zeros(h, Tp, S, 1, _nlags(k))
     return _MovingStep(k, U, zero(U))
 end
 _kwork(g::_MovingStep, S, L) = S * S * L
 _independent(::_PointwiseCoupling, ::_MovingStep, ::Tuple, rec, H) = false
 function _kernel_pressure!(ex, p, g::_MovingStep, H, t, τ, L)
     u = _moved!(g.U, g.k, H, t + L - 1)
-    return mul!(p, g.k.moves, vec(u))
+    fill!(p, zero(eltype(p)))
+    return _add_product!(p, g.k.moves, vec(u))
 end
 function _prepare!(
         ex, p, q, C::_PointwiseCoupling, g::_MovingStep, H, t, τ, L
@@ -211,10 +223,11 @@ end
 # The sums are found again at each step, which keeps none of them.
 function _kernel_back!(kbuf, ḡ, g::_MovingStep, p̄, H, H̄, t, τ, L)
     r = t + L - 1
-    u = vec(_moved!(g.U, g.k, H, r))
+    u = _moved!(g.U, g.k, H, r)
+    ū = fill!(view(g.Ū, :, :, 1), zero(eltype(g.Ū)))
     P̄ = cotangent(ḡ, :moves)
-    P̄ === nothing || mul!(P̄, p̄, transpose(u), true, true)
-    mul!(vec(view(g.Ū, :, :, 1)), transpose(g.k.moves), p̄)
+    P̄ === nothing || _add_product!(P̄, p̄, transpose(u))
+    _add_product!(vec(ū), transpose(g.k.moves), p̄)
     _moved_back!(ḡ, H̄, g.Ū, g.U, g.k, H, r)
     return nothing
 end
@@ -230,13 +243,15 @@ function _moving_blocks(Y, k)
     T, S = size(Y)
     n = min(T, _MOVING_BLOCK)
     return (j:min(j + n - 1, T) for j in 1:max(n, 1):T),
-        _zeros(Y, eltype(Y), n, S, _nlags(k))
+        _zeros(Y, eltype(Y), S, n, _nlags(k))
 end
 function _convolve!(ex, Y, k::Moving, X, m, start)
     blocks, U = _moving_blocks(Y, k)
     for js in blocks
-        Uj = view(U, eachindex(js), :, :)
-        copyto!(view(Y, js, :), _moved!(Uj, k, X, m + start + first(js) - 1))
+        u = _moved!(
+            view(U, :, eachindex(js), :), k, X, m + start + first(js) - 1
+        )
+        copyto!(view(Y, js, :), transpose(u))
     end
     return Y
 end
@@ -244,10 +259,10 @@ function _convolve_back!(ex, X̄, k̄, k::Moving, X, Ȳ, m, start)
     blocks, U = _moving_blocks(Ȳ, k)
     Ū = zero(U)
     for js in blocks
-        Uj, Ūj = view(U, eachindex(js), :, :), view(Ū, eachindex(js), :, :)
+        Uj, Ūj = view(U, :, eachindex(js), :), view(Ū, :, eachindex(js), :)
         r = m + start + first(js) - 1
         _moved!(Uj, k, X, r)
-        copyto!(view(Ūj, :, :, 1), view(Ȳ, js, :))
+        copyto!(view(Ūj, :, :, 1), transpose(view(Ȳ, js, :)))
         _moved_back!(k̄, X̄, Ūj, Uj, k, X, r)
     end
     return nothing
