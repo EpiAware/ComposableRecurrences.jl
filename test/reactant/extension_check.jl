@@ -211,10 +211,9 @@ end
 
 # A kernel whose values move between strata at each step.
 @testset "Reactant calls of a Moving kernel" begin
-    CR = ComposableRecurrences
     P0, w0 = [0.8 0.1 0.2; 0.1 0.8 0.1; 0.1 0.1 0.7], [0.5, 0.3, 0.2]
     X0 = [1.0 + 0.1k + 0.02t for k in 1:3, t in 1:12]
-    kernel(w, P) = CR.Moving(PerStratum(w .* ones(3, 3)), P)
+    kernel(w, P) = ComposableRecurrences.Moving(PerStratum(w .* ones(3, 3)), P)
     conv(w, P, x) = sum(abs2, Convolution(kernel(w', P))(x))
     function rec(w, P, x)
         r = Recurrence(kernel(w', P); coupling = 0.9 .* P)
