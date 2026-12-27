@@ -1149,7 +1149,7 @@ function ComposableRecurrences._window_sums(
     n == 0 && return CR._zeros(x, eltype(x), 0)
     parts = Vector{Any}(undef, n)
     for v in 1:n
-        parts[v] = lo[v] < hi[v] ? reshape(sum(x[(lo[v] + 1):hi[v]]), 1) :
+        parts[v] = lo[v] < hi[v] ? sum(x[(lo[v] + 1):hi[v]]; dims = 1) :
             CR._zeros(x, eltype(x), 1)
     end
     return reduce(vcat, parts)
