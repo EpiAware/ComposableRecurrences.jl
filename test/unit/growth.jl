@@ -918,9 +918,11 @@ end
     for (K, R) in cases
         @test agrees(K, R)
     end
-    @test isnan(CR.growth(Recurrence(k; coupling = [0.0 1.0; 0.0 0.0]), 1.0).rate)
-    @test agrees([0.9 0.1; 0.2 0.8], [1.3, 1.1]; same_day = 0.1)
-    @test agrees([0.9 0.1; 0.2 0.8], [1.3, 1.1]; same_day = PerStratum([0.1, 0.2]))
+    no_loop = Recurrence(k; coupling = [0.0 1.0; 0.0 0.0])
+    @test isnan(CR.growth(no_loop, 1.0).rate)
+    for same_day in (0.1, PerStratum([0.1, 0.2]))
+        @test agrees([0.9 0.1; 0.2 0.8], [1.3, 1.1]; same_day)
+    end
     # Strata under a `Diagonal` do not mix, and keep a rate each.
     D = Recurrence(k; coupling = Diagonal([1.0, 0.5]))
     @test length(CR._growth_solve(D, PerStratum([1.3, 1.1]), 1).rate) == 2
