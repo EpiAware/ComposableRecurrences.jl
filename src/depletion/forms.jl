@@ -277,7 +277,7 @@ _overflow_value(o) = o
 
 # `true` is the default exponent of one.
 for F in (:Hazard, :Floor)
-    @eval function $F(
+    @eval @inline function $F(
             α = nothing; weights = nothing, into = nothing, overflow = nothing
         )
         return $F(_unit_exponent(α), weights, into, _overflow(overflow))

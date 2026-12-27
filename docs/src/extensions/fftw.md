@@ -1,7 +1,7 @@
 # [FFT convolutions](@id extension-fftw)
 
 Loading FFTW lets a [`Convolution`](@ref) built with `method = FFTMethod()` run its lag sum by a fast Fourier transform ([`FFTMethod`](@ref ComposableRecurrences.FFTMethod)).
-It covers a fixed kernel on `Float32` or `Float64` arrays, and matches the direct method to a relative `1e-10`, or `1e-4` in `Float32`.
+It covers a fixed kernel on `Float32` or `Float64` arrays, and matches the direct method to a relative `1e-6`, or `1e-4` in `Float32`.
 The transform is worth asking for with a long kernel, of hundreds of lags, over a long series.
 
 Here a delay of 400 lags smooths a noisy series of 2000 values.

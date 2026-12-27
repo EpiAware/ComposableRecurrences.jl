@@ -524,28 +524,8 @@ function _fold_values!(V̄, D̄::NamedTuple, p)
     return nothing
 end
 
-# == The weights, a block of cohorts at a time ==
+# == The weights' values and cotangents ==
 
-# Cohort innermost, so a block's survival products run side by side. The
-# reverse pass recomputes a block before taking its cotangent back, so no
-# weight is stored past its block (`_fill_kernel` says when one keeps all).
-const _BLOCK = 32
-
-# `P` is whether the hazard has a strata axis; without one, row 1 serves all.
-struct _SurvivalScratch{
-        P, C, A <: AbstractArray{<:Any, 3}, V <: AbstractVector,
-    }
-    hazard::C
-    S::A
-    H::A
-    S̄::A
-    acc::V
-    function _SurvivalScratch{P}(
-            hazard::C, S::A, H::A, S̄::A, acc::V
-        ) where {P, C, A, V}
-        return new{P, C, A, V}(hazard, S, H, S̄, acc)
-    end
-end
 # An extension may give another array type for its own element types.
 @doc raw"""
 Return a scratch buffer of element type `T` and size `dims`, its entries written
@@ -555,147 +535,52 @@ function _alloc(::Type{T}, dims::Vararg{Int, N}) where {T, N}
     return Array{T}(undef, dims...)
 end
 @doc raw"""
-Return the scratch that the `Survival`s and lag maps in `x` fill for a block of
-`B` cohorts and `L` lags, or `nothing` when there are none.
-"""
-_scratch(x, ::Type, L, B = _BLOCK) = nothing
-function _scratch(x::Derived, ::Type{Tp}, L, B = _BLOCK) where {Tp}
-    return map(a -> _scratch(a, Tp, L, B), x.args)
-end
-function _scratch(x::Survival, ::Type{Tp}, L, B = _BLOCK) where {Tp}
-    ns = max(_coef_strata(x.hazard), 1)
-    return _SurvivalScratch{_stratified(x.hazard)}(
-        _scratch(x.hazard, Tp, L, B), _alloc(Tp, B, L, ns),
-        _alloc(Tp, B, L, ns), zeros(Tp, 0, 0, 0), zeros(Tp, B)
-    )
-end
-# The forward fill keeps no cotangents.
-@doc raw"""
-Return scratch `sc` for the reverse pass, with its cotangents allocated and its
-values and hazards shared.
-"""
-_back_scratch(sc) = nothing
-_back_scratch(sc::Tuple) = map(_back_scratch, sc)
-function _back_scratch(sc::_SurvivalScratch{P}) where {P}
-    S̄ = zeros(eltype(sc.S), size(sc.S))
-    return _SurvivalScratch{P}(_back_scratch(sc.hazard), sc.S, sc.H, S̄, sc.acc)
-end
-@doc raw"""
-Return the row of scratch `sc` that stratum `k` reads: `1` without a strata
-axis, else `k`.
-"""
-_row(sc::_SurvivalScratch{false}, k) = 1
-_row(sc::_SurvivalScratch{true}, k) = k
-
-@doc raw"""
 Return the last lag index of cohort `τ` whose weight lands by `last`, for lags
 from `o`.
 """
 _imax(τ, L, o, last) = clamp(last - τ - o + 1, 0, L)
 
-# Cohort `τ0 + b - 1`'s lag `i - 1 + o` lands at `τ0 + b + i + o - 2`.
-@doc raw"""
-Return how many of the `nb` cohorts from `τ0`, the first ones, have their weight
-on lag index `i` (lags from `o`) land by `last`.
-"""
-_bmax(τ0, nb, i, o, last) = clamp(last - o - i - τ0 + 2, 0, nb)
-
-@doc raw"""
-Fill the scratch `sc` of every `Survival` and lag map in `x` for the `nb`
-cohorts from `τ0`, inner ones first.
-"""
-_block!(x, sc, τ0, nb, o, last) = nothing
-function _block!(x::Derived, sc, τ0, nb, o, last)
-    _block_args!(x.args, sc, τ0, nb, o, last)
-    return nothing
-end
-@doc raw"""
-Fill the scratch of each argument in `args`, with its scratch in `sc`, for the
-block.
-"""
-_block_args!(::Tuple{}, ::Tuple{}, τ0, nb, o, last) = nothing
-function _block_args!(args::Tuple, sc::Tuple, τ0, nb, o, last)
-    _block!(first(args), first(sc), τ0, nb, o, last)
-    return _block_args!(Base.tail(args), Base.tail(sc), τ0, nb, o, last)
-end
-function _block!(x::Survival, sc, τ0, nb, o, last)
-    _block!(x.hazard, sc.hazard, τ0, nb, o, last)
-    (; S, H) = sc
-    T = eltype(S)
-    for k in axes(S, 3)
-        for i in axes(S, 2)
-            l = i - 1 + o
-            bm = _bmax(τ0, nb, i, o, last)
-            bm == 0 && break
-            if l < x.from
-                @inbounds for b in 1:bm
-                    S[b, i, k] = one(T)
-                end
-            elseif i == 1
-                @inbounds for b in 1:bm
-                    v = _value(x.hazard, sc.hazard, k, i, τ0 + b - 1, l, b)
-                    η = _in_unit(v)
-                    H[b, i, k] = η
-                    S[b, i, k] = one(T) - η
-                end
-            else
-                @inbounds for b in 1:bm
-                    v = _value(x.hazard, sc.hazard, k, i, τ0 + b - 1, l, b)
-                    η = _in_unit(v)
-                    H[b, i, k] = η
-                    S[b, i, k] = S[b, i - 1, k] * (one(T) - η)
-                end
-            end
-        end
-    end
-    return nothing
-end
-
 # The call's checks fix every shape, so reads skip bounds checks.
 @doc raw"""
 Return the value of coefficient `x` on lag index `i` (lag `l`) of cohort `τ` in
-stratum `k`, reading entry `b` of the block's scratch `sc` where it needs.
+stratum `k`, reading the walk's scratch `sc` where it needs.
 """
-Base.@propagate_inbounds _value(x::Real, sc, k, i, τ, l, b) = x
-Base.@propagate_inbounds _value(x::AbstractVector, sc, k, i, τ, l, b) = x[i]
+Base.@propagate_inbounds _value(x::Real, sc, k, i, τ, l) = x
+Base.@propagate_inbounds _value(x::AbstractVector, sc, k, i, τ, l) = x[i]
 Base.@propagate_inbounds function _value(
-        x::PerStratum{<:AbstractVector}, sc, k, i, τ, l, b
+        x::PerStratum{<:AbstractVector}, sc, k, i, τ, l
     )
     return x.x[k]
 end
 Base.@propagate_inbounds function _value(
-        x::PerStratum{<:AbstractMatrix}, sc, k, i, τ, l, b
+        x::PerStratum{<:AbstractMatrix}, sc, k, i, τ, l
     )
     return x.x[k, i]
 end
 Base.@propagate_inbounds function _value(
-        x::TimeVarying{<:Any, <:AbstractVector}, sc, k, i, τ, l, b
+        x::TimeVarying{<:Any, <:AbstractVector}, sc, k, i, τ, l
     )
     return x.x[_time(x, τ, l)]
 end
 Base.@propagate_inbounds function _value(
-        x::TimeVarying{<:Any, <:PerStratum{<:AbstractMatrix}}, sc, k, i, τ, l,
-        b
+        x::TimeVarying{<:Any, <:PerStratum{<:AbstractMatrix}}, sc, k, i, τ, l
     )
     return x.x.x[k, _time(x, τ, l)]
 end
-@inline function _value(x::Derived, sc, k, i, τ, l, b)
-    return x.f(@inbounds(_values_at(x.args, sc, k, i, τ, l, b))...)
-end
-Base.@propagate_inbounds function _value(x::Survival, sc, k, i, τ, l, b)
-    return sc.S[b, i, _row(sc, k)]
+@inline function _value(x::Derived, sc, k, i, τ, l)
+    return x.f(@inbounds(_values_at(x.args, sc, k, i, τ, l))...)
 end
 
 # One tuple entry at a time, so a tuple of mixed types infers.
 @doc raw"""
 Return the values of arguments `a` at an entry, each with its scratch in `sc`.
 """
-_values_at(::Tuple{}, ::Tuple{}, k, i, τ, l, b) = ()
+_values_at(::Tuple{}, ::Tuple{}, k, i, τ, l) = ()
 @inline Base.@propagate_inbounds function _values_at(
-        a::Tuple, sc::Tuple, k, i, τ, l, b
+        a::Tuple, sc::Tuple, k, i, τ, l
     )
-    v = _value(first(a), first(sc), k, i, τ, l, b)
-    return (v, _values_at(Base.tail(a), Base.tail(sc), k, i, τ, l, b)...)
+    v = _value(first(a), first(sc), k, i, τ, l)
+    return (v, _values_at(Base.tail(a), Base.tail(sc), k, i, τ, l)...)
 end
 
 @doc raw"""
@@ -703,65 +588,58 @@ Add `v` to the cotangent of a coefficient's value at an entry, through its
 mirror `x̄`; a `Survival` adds it to its scratch.
 """
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::Real, sc, v, k, i, τ, l, b
+        x̄, x::Real, sc, v, k, i, τ, l
     )
     return add_cotangent!(x̄, v)
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::AbstractVector, sc, v, k, i, τ, l, b
+        x̄, x::AbstractVector, sc, v, k, i, τ, l
     )
     return add_cotangent!(x̄, v, i)
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::PerStratum{<:AbstractVector}, sc, v, k, i, τ, l, b
+        x̄, x::PerStratum{<:AbstractVector}, sc, v, k, i, τ, l
     )
     return add_cotangent!(cotangent(x̄, :x), v, k)
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::PerStratum{<:AbstractMatrix}, sc, v, k, i, τ, l, b
+        x̄, x::PerStratum{<:AbstractMatrix}, sc, v, k, i, τ, l
     )
     return add_cotangent!(cotangent(x̄, :x), v, k, i)
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::TimeVarying{<:Any, <:AbstractVector}, sc, v, k, i, τ, l, b
+        x̄, x::TimeVarying{<:Any, <:AbstractVector}, sc, v, k, i, τ, l
     )
     return add_cotangent!(cotangent(x̄, :x), v, _time(x, τ, l))
 end
 Base.@propagate_inbounds function _add_value!(
         x̄, x::TimeVarying{<:Any, <:PerStratum{<:AbstractMatrix}}, sc, v, k,
-        i, τ, l, b
+        i, τ, l
     )
     x̄x = cotangent(cotangent(x̄, :x), :x)
     return add_cotangent!(x̄x, v, k, _time(x, τ, l))
 end
-_add_value!(::Nothing, x::Derived, sc, v, k, i, τ, l, b) = nothing
-_add_value!(::Nothing, x::Survival, sc, v, k, i, τ, l, b) = nothing
-@inline Base.@propagate_inbounds function _add_value!(
-        x̄, x::Survival, sc, v, k, i, τ, l, b
-    )
-    sc.S̄[b, i, _row(sc, k)] += v
-    return nothing
-end
+_add_value!(::Nothing, x::Derived, sc, v, k, i, τ, l) = nothing
 # Unrolled over the arguments, so each reads its own mirror and scratch
 # with a constant index.
 @inline Base.@propagate_inbounds function _add_value!(
-        x̄, x::Derived, sc, v, k, i, τ, l, b
+        x̄, x::Derived, sc, v, k, i, τ, l
     )
     _arg_mirrors(cotangent(x̄, :args), x.args) === nothing && return nothing
-    ∂ = _partials(x.f, @inbounds _values_at(x.args, sc, k, i, τ, l, b))
-    return _add_value_partials!(x̄, x, sc, v, ∂, k, i, τ, l, b)
+    ∂ = _partials(x.f, @inbounds _values_at(x.args, sc, k, i, τ, l))
+    return _add_value_partials!(x̄, x, sc, v, ∂, k, i, τ, l)
 end
 @doc raw"""
 Add `v` times each partial in `∂` of a `Derived` map at an entry to the
 cotangent of its argument, through the mirror `x̄`.
 """
 @generated function _add_value_partials!(
-        x̄, x::Derived{F, A}, sc, v, ∂, k, i, τ, l, b
+        x̄, x::Derived{F, A}, sc, v, ∂, k, i, τ, l
     ) where {F, A}
     calls = (
         :(
             @inbounds _add_value!(
-                ā[$j], x.args[$j], sc[$j], v * ∂[$j], k, i, τ, l, b
+                ā[$j], x.args[$j], sc[$j], v * ∂[$j], k, i, τ, l
             )
         ) for j in 1:fieldcount(A)
     )
@@ -772,58 +650,6 @@ cotangent of its argument, through the mirror `x̄`.
         $(calls...)
         return nothing
     end
-end
-
-
-# `η̄_i = -s_{i-1} a_i`, with `a` the survival's cotangent carried back
-# along the lags.
-@doc raw"""
-Take the cotangents in scratch `sc` of the block's values back to the mirror
-`x̄` of coefficient `x`, clearing them for the next block.
-"""
-_block_back!(x̄, x, sc, τ0, nb, o, last) = nothing
-function _block_back!(x̄, x::Derived, sc, τ0, nb, o, last)
-    ā = _arg_mirrors(cotangent(x̄, :args), x.args)
-    ā === nothing && return nothing
-    _block_back_args!(ā, x.args, sc, τ0, nb, o, last)
-    return nothing
-end
-@doc raw"""
-Take each argument's cotangents in its scratch in `sc` back to its mirror in
-`ā`, for the block.
-"""
-_block_back_args!(::Tuple{}, ::Tuple{}, ::Tuple{}, τ0, nb, o, last) = nothing
-function _block_back_args!(ā::Tuple, args::Tuple, sc::Tuple, τ0, nb, o, last)
-    _block_back!(first(ā), first(args), first(sc), τ0, nb, o, last)
-    rest = (Base.tail(ā), Base.tail(args), Base.tail(sc))
-    return _block_back_args!(rest..., τ0, nb, o, last)
-end
-_block_back!(::Nothing, x::Survival, sc, τ0, nb, o, last) = nothing
-function _block_back!(x̄, x::Survival, sc, τ0, nb, o, last)
-    h̄ = cotangent(x̄, :hazard)
-    (; S, H, S̄, acc) = sc
-    T = eltype(S)
-    for k in axes(S, 3)
-        fill!(acc, zero(T))
-        for i in reverse(axes(S, 2))
-            l = i - 1 + o
-            bm = _bmax(τ0, nb, i, o, last)
-            bm == 0 && continue
-            @inbounds for b in 1:bm
-                acc[b] += S̄[b, i, k]
-                S̄[b, i, k] = zero(T)
-            end
-            l >= x.from || continue
-            @inbounds for b in 1:bm
-                prev = i == 1 ? one(T) : S[b, i - 1, k]
-                v = -prev * acc[b]
-                _add_value!(h̄, x.hazard, sc.hazard, v, k, i, τ0 + b - 1, l, b)
-                acc[b] *= one(T) - H[b, i, k]
-            end
-        end
-    end
-    _block_back!(h̄, x.hazard, sc.hazard, τ0, nb, o, last)
-    return nothing
 end
 
 # == Masses from a hazard ==
@@ -855,135 +681,6 @@ each `nothing` when absent.
     return _first_mirror(ā), _first_mirror(_tail_mirrors(ā))
 end
 
-# == Lag maps, a block of cohorts at a time ==
-
-# `U` holds the values of the kernel inside, `W` the map's and `W̄` their
-# cotangents in the reverse pass; `P` is whether they have a strata axis.
-struct _LagScratch{P, C, A <: AbstractArray{<:Any, 3}}
-    inner::C
-    U::A
-    W::A
-    W̄::A
-    function _LagScratch{P}(inner::C, U::A, W::A, W̄::A) where {P, C, A}
-        return new{P, C, A}(inner, U, W, W̄)
-    end
-end
-function _scratch(x::LagMap, ::Type{Tp}, L, B = _BLOCK) where {Tp}
-    ns = max(_coef_strata(x.x), 1)
-    return _LagScratch{_stratified(x.x)}(
-        _scratch(x.x, Tp, L, B), _alloc(Tp, B, L, ns), _alloc(Tp, B, L, ns),
-        zeros(Tp, 0, 0, 0)
-    )
-end
-function _back_scratch(sc::_LagScratch{P}) where {P}
-    W̄ = zeros(eltype(sc.W), size(sc.W))
-    return _LagScratch{P}(_back_scratch(sc.inner), sc.U, sc.W, W̄)
-end
-_row(sc::_LagScratch{false}, k) = 1
-_row(sc::_LagScratch{true}, k) = k
-
-@doc raw"""
-Return the last time lag map `x` reads the kernel inside at for the `nb` cohorts
-from `τ0`.
-"""
-_inner_last(::Increments, τ0, nb, L, o, last) = last
-_inner_last(::Normalised, τ0, nb, L, o, last) = τ0 + nb + L + o
-@doc raw"""
-Return how many lags of cohort `τ` lag map `x` reads: those whose weights land
-by `last`, or every lag for a total.
-"""
-_map_lags(::Increments, τ, L, o, last) = _imax(τ, L, o, last)
-_map_lags(::Normalised, τ, L, o, last) = L
-
-function _block!(x::LagMap, sc, τ0, nb, o, last)
-    (; U, W) = sc
-    L = size(U, 2)
-    _block!(x.x, sc.inner, τ0, nb, o, _inner_last(x, τ0, nb, L, o, last))
-    for k in axes(U, 3), b in 1:nb
-        τ = τ0 + b - 1
-        n = _map_lags(x, τ, L, o, last)
-        @inbounds for i in 1:n
-            U[b, i, k] = _value(x.x, sc.inner, k, i, τ, i - 1 + o, b)
-        end
-        _lag_map!(view(W, b, :, k), x, view(U, b, :, k), n)
-    end
-    return nothing
-end
-function _block!(x::_HazardMass, sc, τ0, nb, o, last)
-    _block!(x.x, sc.inner, τ0, nb, o, last)
-    from, (; S, H) = _survival_of(x).from, sc.inner[2]
-    W = sc.W
-    T = eltype(W)
-    for k in axes(W, 3), i in axes(W, 2)
-        @inbounds for b in 1:_bmax(τ0, nb, i, o, last)
-            η = i - 1 + o < from ? zero(T) : H[b, i, k]
-            prev = i == 1 ? one(T) : S[b, i - 1, k]
-            W[b, i, k] = _hazard_mass(x, η, prev, i)
-        end
-    end
-    return nothing
-end
-Base.@propagate_inbounds function _value(
-        x::LagMap, sc::_LagScratch, k, i, τ, l, b
-    )
-    return sc.W[b, i, _row(sc, k)]
-end
-_add_value!(::Nothing, x::LagMap, sc::_LagScratch, v, k, i, τ, l, b) = nothing
-Base.@propagate_inbounds function _add_value!(
-        x̄, x::LagMap, sc::_LagScratch, v, k, i, τ, l, b
-    )
-    sc.W̄[b, i, _row(sc, k)] += v
-    return nothing
-end
-# Each cohort's weight cotangents back through the map to the kernel inside,
-# cleared for the next block.
-_block_back!(::Nothing, x::LagMap, sc, τ0, nb, o, last) = nothing
-function _block_back!(x̄, x::LagMap, sc, τ0, nb, o, last)
-    x̄x = cotangent(x̄, :x)
-    (; U, W̄) = sc
-    L = size(U, 2)
-    T = eltype(U)
-    for k in axes(U, 3), b in 1:nb
-        τ = τ0 + b - 1
-        n = _map_lags(x, τ, L, o, last)
-        w̄ = view(W̄, b, :, k)
-        _lag_map_back!(w̄, x, w̄, view(U, b, :, k), n)
-        @inbounds for i in 1:n
-            v = w̄[i]
-            w̄[i] = zero(T)
-            iszero(v) ||
-                _add_value!(x̄x, x.x, sc.inner, v, k, i, τ, i - 1 + o, b)
-        end
-    end
-    full = _inner_last(x, τ0, nb, L, o, last)
-    _block_back!(x̄x, x.x, sc.inner, τ0, nb, o, full)
-    return nothing
-end
-# The mass `h_i S_{i-1}` sends its cotangent to the hazard and to the survival
-# before, whose own pass back carries the rest.
-_block_back!(::Nothing, x::_HazardMass, sc, τ0, nb, o, last) = nothing
-function _block_back!(x̄, x::_HazardMass, sc, τ0, nb, o, last)
-    c̄, s̄ = _mass_mirrors(x̄, x)
-    s, ssc, W̄ = _survival_of(x), sc.inner[2], sc.W̄
-    T = eltype(W̄)
-    for k in axes(W̄, 3), i in axes(W̄, 2)
-        l = i - 1 + o
-        @inbounds for b in 1:_bmax(τ0, nb, i, o, last)
-            w̄ = W̄[b, i, k]
-            W̄[b, i, k] = zero(T)
-            c̄ === nothing || i > 1 || add_cotangent!(c̄, w̄)
-            (s̄ === nothing || l < s.from) && continue
-            prev = i == 1 ? one(T) : ssc.S[b, i - 1, k]
-            _add_value!(
-                cotangent(s̄, :hazard), s.hazard, ssc.hazard, prev * w̄, k, i,
-                τ0 + b - 1, l, b
-            )
-            i == 1 || (ssc.S̄[b, i - 1, k] += w̄ * ssc.H[b, i, k])
-        end
-    end
-    _block_back!(cotangent(x̄, :x), x.x, sc.inner, τ0, nb, o, last)
-    return nothing
-end
 @doc raw"""
 Throw the error that a kernel with a lag map fills only on the host.
 """
@@ -996,42 +693,8 @@ Throw the error that a kernel with a lag map fills only on the host.
     )
 end
 
-@doc raw"""
-Fill the block's weights into `W` (cohorts × lags × strata) and return `W`.
-"""
-function _fill_block!(W, x, sc, τ0, nb, o, last)
-    _block!(x, sc, τ0, nb, o, last)
-    for k in _strata_axis(W)
-        for i in _lag_axis(W)
-            bm = _bmax(τ0, nb, i, o, last)
-            bm == 0 && break
-            @inbounds for b in 1:bm
-                W[b, i, k] = _value(x, sc, k, i, τ0 + b - 1, i - 1 + o, b)
-            end
-        end
-    end
-    return W
-end
-@doc raw"""
-Take the block's weight cotangents `W̄` back to the mirror `x̄` of coefficient
-`x`.
-"""
-function _back_block!(x̄, x, sc, W̄, τ0, nb, o, last)
-    # Each cohort's lags in turn, so no two adds in a row hit one lag's
-    # cotangent.
-    for k in _strata_axis(W̄), b in 1:nb
-        @inbounds for i in 1:_imax(τ0 + b - 1, length(_lag_axis(W̄)), o, last)
-            v = W̄[b, i, k]
-            iszero(v) ||
-                _add_value!(x̄, x, sc, v, k, i, τ0 + b - 1, i - 1 + o, b)
-        end
-    end
-    _block_back!(x̄, x, sc, τ0, nb, o, last)
-    return nothing
-end
+# == The weights as an array ==
 
-# Arithmetic maps fill in blocks the reverse pass recomputes; costlier maps
-# fill one block of every cohort, kept for it.
 @doc raw"""
 Return the weights of `kernel` for `n` cohorts, lags from `o` and times up to
 `last`, with the scratch its reverse pass reads.
@@ -1054,21 +717,8 @@ function _fill_kernel(
 end
 
 function _host_fill_kernel(::Type{Tp}, x, ns, L, n, o, last, keep) where {Tp}
-    B = _block_size(x, n, keep)
-    sc = _scratch(x, Tp, L, B)
     K = _weights_array(Val(_stratified(x)), Tp, ns, L, n)
-    for τ0 in 1:B:n
-        nb = min(B, n - τ0 + 1)
-        _fill_block!(_KernelBlock(K, τ0), x, sc, τ0, nb, o, last)
-    end
-    return K, sc
-end
-@doc raw"""
-Return the cohorts per block: all `n` when `keep` is true and `x` keeps its
-fill, else `_BLOCK`.
-"""
-function _block_size(x, n, ::Val{keep}) where {keep}
-    return keep && _keeps_fill(x) ? max(n, 1) : _BLOCK
+    return _walk_fill!(K, x, o, last, keep)
 end
 @doc raw"""
 Return a zero array of weights on `L` lags of `n` cohorts, with `ns` strata
@@ -1079,45 +729,6 @@ function _weights_array(::Val{false}, ::Type{Tp}, ns, L, n) where {Tp}
 end
 function _weights_array(::Val{true}, ::Type{Tp}, ns, L, n) where {Tp}
     return zeros(Tp, ns, L, n)
-end
-
-# Entry `[b, i, k]` is stratum `k`'s weight on lag `i` of cohort `τ0 + b - 1`,
-# so a block is filled, or its cotangent read, in place.
-struct _KernelBlock{A <: AbstractArray}
-    K::A
-    τ0::Int
-end
-@doc raw"""
-Return the lag axis of a block of weights `W`.
-"""
-_lag_axis(W::AbstractArray{<:Any, 3}) = axes(W, 2)
-@doc raw"""
-Return the strata axis of a block of weights `W`.
-"""
-_strata_axis(W::AbstractArray{<:Any, 3}) = axes(W, 3)
-_lag_axis(W::_KernelBlock{<:AbstractMatrix}) = axes(W.K, 1)
-_strata_axis(W::_KernelBlock{<:AbstractMatrix}) = Base.OneTo(1)
-_lag_axis(W::_KernelBlock{<:AbstractArray{<:Any, 3}}) = axes(W.K, 2)
-_strata_axis(W::_KernelBlock{<:AbstractArray{<:Any, 3}}) = axes(W.K, 1)
-Base.@propagate_inbounds function Base.getindex(
-        W::_KernelBlock{<:AbstractMatrix}, b, i, k
-    )
-    return W.K[i, W.τ0 + b - 1]
-end
-Base.@propagate_inbounds function Base.getindex(
-        W::_KernelBlock{<:AbstractArray{<:Any, 3}}, b, i, k
-    )
-    return W.K[k, i, W.τ0 + b - 1]
-end
-Base.@propagate_inbounds function Base.setindex!(
-        W::_KernelBlock{<:AbstractMatrix}, v, b, i, k
-    )
-    return W.K[i, W.τ0 + b - 1] = v
-end
-Base.@propagate_inbounds function Base.setindex!(
-        W::_KernelBlock{<:AbstractArray{<:Any, 3}}, v, b, i, k
-    )
-    return W.K[k, i, W.τ0 + b - 1] = v
 end
 
 const _Arithmetic = Union{typeof(+), typeof(-), typeof(*), typeof(/)}
@@ -1131,8 +742,7 @@ function _keeps_fill_type(::Type{<:Derived{F, A}}) where {F, A}
 end
 _keeps_fill_type(::Type{<:Survival{H}}) where {H} = _keeps_fill_type(H)
 _keeps_fill_type(::Type{<:LagMap}) = false
-# Its walk keeps one cohort's values at a time, so no walk or block of
-# it is kept.
+# Its walk keeps one cohort's values at a time, so no walk of it is kept.
 @doc raw"""
 Return whether a coefficient of type `T` holds a lag map, from the type.
 """
@@ -1152,35 +762,6 @@ Return whether the fill of coefficient `x` is kept for the reverse pass, a
 costly map without a lag map, fixed at compile time from its type.
 """
 @generated _keeps_fill(x) = _keeps_fill_type(x) && !_lag_mapped_type(x)
-
-# Blocks are recomputed unless `_fill_kernel` kept every cohort's scratch.
-@doc raw"""
-Take the cotangent `K̄` of the weights of `kernel` back to the mirror `x̄` of
-its coefficients.
-"""
-_weights_back!(::Nothing, kernel::_ComputedKernel, K̄, o, last, sc) = nothing
-function _weights_back!(x̄, kernel::_ComputedKernel, K̄, o, last, sc)
-    x̄d = _densified_mirror(x̄, kernel, last)
-    _dense_weights_back!(x̄d, _densified(kernel, last).x, K̄, o, last, sc)
-    _fold_dense!(x̄, kernel, x̄d)
-    return nothing
-end
-@doc raw"""
-Take the cotangent `K̄` of the weights back to the mirror `x̄` of coefficients
-`x` with change points made dense, with the forward scratch `sc`.
-"""
-function _dense_weights_back!(x̄, x, K̄, o, last, sc)
-    _on_gpu(K̄) && return _device_weights_back!(x̄, x, K̄, o, last)
-    n = size(K̄, ndims(K̄))
-    B = _block_size(x, n, Val(true))
-    sc = _back_scratch(sc)
-    for τ0 in 1:B:n
-        nb = min(B, n - τ0 + 1)
-        B < n && _block!(x, sc, τ0, nb, o, last)
-        _back_block!(x̄, x, sc, _KernelBlock(K̄, τ0), τ0, nb, o, last)
-    end
-    return nothing
-end
 
 @doc raw"""
 Return the dense kernel of weights array `K`.

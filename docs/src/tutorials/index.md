@@ -47,7 +47,7 @@ No extension is needed to build or run a model.
 | `Distributions`, `EpiAwareADTools` | The number of lags of a delay with differentiated parameters | [EpiAwareADTools](@ref extension-epiaware-ad-tools) |
 | `Enzyme` | The rules of the operators for Enzyme | [Enzyme](@ref extension-enzyme) |
 | `Mooncake` | The rules of the operators for Mooncake | [Mooncake](@ref extension-mooncake) |
-| `ReverseDiff` | One tape node for a `Recurrence` or `Convolution` call | [ReverseDiff](@ref extension-reversediff) |
+| `ReverseDiff` | One tape node for an operator's call | [ReverseDiff](@ref extension-reversediff) |
 | `ADTypes`, `Enzyme`, `EnzymeTestUtils` | `test_adjoint` for Enzyme | [EnzymeTestUtils](@ref extension-enzyme-test-utils) |
 | `ADTypes`, `DifferentiationInterface` | `gradient_routes`, the gradient time of a recurrence by route | [DifferentiationInterface](@ref extension-differentiation-interface) |
 | `FFTW` | Lag sums of a `Convolution` by fast Fourier transform | [FFTW](@ref extension-fftw) |

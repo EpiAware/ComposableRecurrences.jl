@@ -42,7 +42,7 @@ end
     # Anything else reaching the continuous fallback gets an error that
     # names no package.
     err = try
-        CR._continuous_masses(:not_a_delay, 3)
+        CR._continuous_masses(:not_a_delay, 3, 1)
     catch e
         e
     end

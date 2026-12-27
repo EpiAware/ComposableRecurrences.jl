@@ -7,7 +7,7 @@ struct _Routes{C <: Tuple, G <: Tuple}
     couplings::C
     "Each route's kernel, lag 1 first."
     kernels::G
-    function _Routes(
+    @inline function _Routes(
             ::_Checked, couplings::C, kernels::G
         ) where {C <: Tuple, G <: Tuple}
         length(couplings) == length(kernels) || throw(
@@ -22,7 +22,7 @@ struct _Routes{C <: Tuple, G <: Tuple}
         # Only a kernel takes `Primary()` indexing.
         _check_times(:coupling, couplings, nothing)
         foreach(_check_route_kernel, kernels)
-        stored = map(_route_coupling, couplings)
+        stored = map(_route_coupling, map(_given, couplings))
         return new{typeof(stored), G}(stored, kernels)
     end
 end
@@ -33,9 +33,9 @@ end
 Return route coupling `C` in the form it is stored, which is `C` itself unless a
 method for its type says otherwise.
 """
-_route_coupling(C) = C
+@inline _route_coupling(C) = C
 
-function Pairwise(route::Pair, routes::Pair...)
+@inline function Pairwise(route::Pair, routes::Pair...)
     rs = (route, routes...)
     return _Routes(_Checked(), map(first, rs), map(last, rs))
 end
