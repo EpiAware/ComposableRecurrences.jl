@@ -235,7 +235,9 @@ const _DayMatrix = Union{_DayPairs, _DayRoutes{<:Tuple{Vararg{_DayPairs}}}}
         rec, r::_SameDayRecurrence, route, args, stop, joined, own
     )
     gain, add = args[1], args[2]
-    stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
+    stop = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel.kernel
+    )
     return _day_called(
         Val(_closed(r)), rec, r, route, args, stop, joined, own
     )
@@ -539,8 +541,8 @@ end
     lin = _earlier_lags(r)
     ρ = float(rate) * one(_growth_float(r))
     S, L = _growth_strata(lin), _nlags(lin.kernel)
-    s = _mixed_scale(lin, ρ, L, at, S)
-    M = _unscale(_matrix_at(lin, true, at, ρ, L, S, s), s) .+
+    s = _scale_of(lin, ρ, L, at, S)
+    M = _matrix_at(lin, true, at, ρ, L, S, s) .* exp(s) .+
         _day_matrix(r, _day_coupling(r), at)
     return inv(_largest_eigenvalue(M))
 end
