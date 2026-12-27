@@ -189,3 +189,68 @@ end
     using ADTypes: AutoMooncake
     test_reverse_split(AutoMooncake(; config = nothing))
 end
+
+# In a process of its own, as a failure crashes Julia, which can then hang.
+@testitem "Executor gradients: Enzyme reverse with runtime activity in spawned tasks" tags = [:ad, :executor, :enzyme, :enzyme_reverse] begin
+    script = raw"""
+    using ComposableRecurrences, Enzyme, FFTW, LinearAlgebra
+    using Base.ScopedValues: with
+    const CR = ComposableRecurrences
+    const S, T = 24, 20
+    const K = fill(0.2 / S, S, S) + 0.8I
+    const H, w = fill(10.0, S, 3), [sin(i)^2 / 100 for i in 1:200]
+    recur(z) = sum(
+        Recurrence([0.2, 0.5, 0.3]; coupling = K)(
+            exp.(0.1 .* reshape(z, S, T)); history = H
+        )
+    )
+    transform(z) = sum(
+        abs2, Convolution(w .* z[1]; method = CR.FFTMethod())(repeat(z, 4))
+    )
+    # Arrays made around the calls, as a crash needs Enzyme to allocate there.
+    function loss(call, z)
+        s = 0.0
+        for i in 1:3
+            b = [z[1] * i, z[2], z[1] + z[2]] .* z[2]
+            s += sum(exp.(b ./ (1 .+ abs.(b)))) + call(z .* i)
+        end
+        return s
+    end
+    function gradient(call, z)
+        dz = zero(z)
+        mode = set_runtime_activity(Reverse)
+        autodiff(mode, Const(loss), Active, Const(call), Duplicated(z, dz))
+        return dz
+    end
+    # Whether every gradient is right and ends on the thread it began on.
+    function check(call, z, want, n)
+        return all(1:n) do _
+            id = Threads.threadid()
+            gradient(call, copy(z)) ≈ want && Threads.threadid() == id
+        end
+    end
+    FFTW.set_num_threads(4)
+    z = [sin(i) / 3 for i in 1:(S * T)]
+    for (call, n) in ((recur, 600), (transform, 100))
+        want = gradient(call, z)
+        good = with(CR.EXECUTOR => CR.Threaded(; min_work = 0)) do
+            all(fetch, [Threads.@spawn(check(call, z, want, n)) for _ in 1:8])
+        end
+        println(call, " ", good)
+    end
+    """
+    project = dirname(Base.active_project())
+    flags = `-t 4 --startup-file=no --project=$project`
+    out = Pipe()
+    cmd = pipeline(
+        ignorestatus(`$(Base.julia_cmd()) $flags -e $script`); stdout = out,
+        stderr = devnull
+    )
+    child = run(cmd; wait = false)
+    close(out.in)
+    timer = Timer(_ -> kill(child, Base.SIGKILL), 600)
+    @test read(out, String) == "recur true\ntransform true\n"
+    wait(child)
+    close(timer)
+    @test success(child)
+end
