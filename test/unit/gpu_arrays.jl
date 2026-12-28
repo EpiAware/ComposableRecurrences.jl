@@ -744,7 +744,8 @@ end
             ),
             TimeVarying([JLArray([0.5, 0.5]), JLArray([1.0])]),
             Depletion(
-                PerStratum(v), Hazard(; weights = (S = 1, V = PerStratum(v))),
+                PerStratum(v),
+                Hazard(; weights = (S = 1, V = PerStratum(v ./ 4))),
                 Flow(1 => 2, tv; form = Truncate()); pools = (:S, :V)
             ),
             Transform(

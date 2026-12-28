@@ -583,7 +583,9 @@ end
 # A `Redistribute` of a fixed movement matrix whose columns sum to 0.9,
 # with `leak = true`. Enzyme's rule tester perturbs the operator's matrix
 # itself by finite differences, which a matrix whose columns must sum to
-# one would refuse at `Init`; columns below one leave it room.
+# one would refuse at `Init`; columns below one leave it room. The
+# fixtures keep every entry further from zero than that step, as an entry
+# pushed below zero is refused too.
 @inline _leaky(M) = ComposableRecurrences.Redistribute(0.9 .* M; leak = true)
 
 # The grouped totals with imports: a share of each group's total lands in
@@ -638,7 +640,7 @@ function _dense_matrices(w, θ)
         spill = _leaky(ComposableRecurrences.Redistribute(collect(K), ε).M)
     )
     mods = (
-        _leaky(ComposableRecurrences.Redistribute(collect(K), 0.1).M),
+        _leaky(ComposableRecurrences.Redistribute(collect(K), 0.3).M),
         split,
     )
     r = Recurrence(g; coupling = collect(C), modifiers = mods)
@@ -1247,7 +1249,7 @@ end
 # would bind on every stratum.
 const HI = [2.8, 3.2, 100.0]
 const CRA0 = _flat(
-    [0.0 0.2 0.1; 0.1 0.0 0.3; 0.2 0.1 0.0], [0.4, 0.3, 0.2],
+    [0.0 0.2 0.2; 0.2 0.0 0.3; 0.2 0.2 0.0], [0.4, 0.3, 0.3],
     0.2 .+ 0.1 .* abs.(WS), HI, fill(log(5.0), S, L), LOGR,
 )
 function _clamp_redistribute_add(w, θ)
@@ -2273,7 +2275,7 @@ const _SCENARIOS = [
     (
         "Recurrence protected pool in Float32", _protected_float32,
         () -> Float32.(
-            _flat(zeros(S, L), 0.3 .+ LOGR, 1 .+ 0.5 .* abs.(LOGR), [0.3])
+            _flat(zeros(S, L), 0.3 .+ LOGR, 1 .+ 0.5 .* abs.(LOGR), [0.5])
         ),
         _F32,
     ),
@@ -2309,7 +2311,7 @@ const _SCENARIOS = [
             [log(8.0 + p + t) for p in 1:2, t in 1:T],
             [0.1 + 0.05 * p + 0.01 * t for p in 1:2, t in 1:T],
             [0.0 0.0 0.6; 0.0 0.0 0.4; 0.3 0.7 0.0],
-            [0.0 0.8 0.0; 0.9 0.0 0.0; 0.1 0.2 0.0], [0.1, 0.2, 0.3],
+            [0.0 0.5 0.3; 0.6 0.0 0.4; 0.4 0.5 0.0], [0.3, 0.25, 0.35],
         ),
     ),
     (
@@ -2380,14 +2382,14 @@ const _SCENARIOS = [
             [log(8.0 + p + t) for p in 1:4, t in 1:T],
             [0.1 + 0.05 * p + 0.01 * t for p in 1:4, t in 1:T],
             [0.0 0.0 0.6; 0.0 0.0 0.4; 0.3 0.7 0.0],
-            [0.0 0.8 0.0; 0.9 0.0 0.0; 0.1 0.2 0.0], [0.1, 0.2, 0.3],
+            [0.0 0.5 0.3; 0.6 0.0 0.4; 0.4 0.5 0.0], [0.3, 0.25, 0.35],
         ),
     ),
     (
         "Recurrence Redistribute of a time-varying movement",
         _movement_time_varying,
         () -> _flat(
-            G0, [0.0 0.5 0.2; 0.6 0.0 0.3; 0.4 0.5 0.0],
+            G0, [0.1 0.5 0.2; 0.6 0.1 0.3; 0.4 0.5 0.1],
             [0.1 + 0.01 * k + 0.005 * t for k in 1:S, t in 1:T],
             fill(log(5.0), S, L), LOGR,
         ),
@@ -2395,7 +2397,7 @@ const _SCENARIOS = [
     (
         "Recurrence Redistribute with a leak", _movement_leak,
         () -> _flat(
-            G0, [0.0 0.4 0.2; 0.5 0.0 0.3; 0.3 0.4 0.0],
+            G0, [0.1 0.4 0.2; 0.5 0.1 0.3; 0.3 0.4 0.1],
             [0.1 + 0.01 * k + 0.005 * t for k in 1:S, t in 1:T],
             fill(log(5.0), S, L), LOGR,
         ),
@@ -2404,7 +2406,7 @@ const _SCENARIOS = [
         "Recurrence Redistribute of a movement read from recent outputs",
         _movement_recent,
         () -> _flat(
-            [0.0 0.5 0.2; 0.6 0.0 0.3; 0.4 0.5 0.0], [0.05],
+            [0.1 0.5 0.2; 0.6 0.1 0.3; 0.4 0.5 0.1], [0.05],
             fill(log(5.0), S, L), LOGR,
         ),
     ),
@@ -2415,7 +2417,7 @@ const _SCENARIOS = [
             G0, K0, fill(log(5.0), S, L), LOGR,
             [log(8.0 + p + t) for p in 1:2, t in 1:T],
             [0.0 0.0 0.6; 0.0 0.0 0.4; 0.3 0.7 0.0],
-            [0.0 0.8 0.0; 0.9 0.0 0.0; 0.1 0.2 0.0], [0.1, 0.2, 0.3],
+            [0.0 0.5 0.3; 0.6 0.0 0.4; 0.4 0.5 0.0], [0.3, 0.25, 0.35],
         ),
     ),
     (
