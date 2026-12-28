@@ -94,6 +94,12 @@ include_history)`, it covers the absolute times `start:stop` and returns
   [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
   A delay's mass on lag 0 is its `same_day` weight.
+- `max_delay`: for a kernel of delays, in place of `lags`, the longest delay
+  to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
+  `width` of 1.
+  A delay with more than `cutoff` of it past `max_delay` is an error.
+- `cutoff`: the share of each delay that `max_delay` may leave out;
+  `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 - `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
@@ -164,8 +170,9 @@ end
 # analysis then rejects the constant kernel in the returned operator.
 @inline function Recurrence(
         kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
-        same_day = nothing
+        same_day = nothing, max_delay = nothing, cutoff = nothing
     )
+    lags = _operator_lags(kernel, lags, max_delay, cutoff, width)
     lags === nothing || return _delay_recurrence(
         kernel, _as_coupling(coupling), modifiers, lags, width, same_day
     )
