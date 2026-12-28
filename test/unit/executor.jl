@@ -392,6 +392,31 @@ end
     @test y == ones(4)
 end
 
+@testitem "Operators: only a set executor compiles its route" begin
+    using ComposableRecurrences
+    using Base.ScopedValues: with
+    const CR = ComposableRecurrences
+    seen(ex, x) = (x[1] = ex isa CR.Serial ? 1.0 : 2.0; sum(x))
+    routes(f) = [
+        fieldtype(m.specTypes, 2)
+            for m in Base.specializations(only(methods(f)))
+    ]
+    x = zeros(2)
+    call(x) = CR._with_executor(seen, x)
+    @test (@inferred call(x)) == 1.0
+    @test all(==(CR.Serial), routes(seen))
+    threaded = CR.EXECUTOR => CR.Threaded()
+    @test with(() -> (@inferred call(x)), threaded) == 2.0
+    @test CR._Current in routes(seen)
+
+    # An error in the route reaches the caller as it was thrown.
+    fails(ex, x) = ex isa CR.Serial ? sum(x) : throw(ArgumentError("route"))
+    @test CR._with_executor(fails, x) == 2.0
+    @test_throws ArgumentError("route") with(
+        () -> CR._with_executor(fails, x), threaded
+    )
+end
+
 @testitem "Operators: GPU arrays run their strata loops on the device" tags = [:threads] begin
     using ComposableRecurrences, JLArrays, KernelAbstractions
     using Base.ScopedValues: with
