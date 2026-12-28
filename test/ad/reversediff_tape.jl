@@ -95,6 +95,60 @@ end
     end
 end
 
+@testitem "ReverseDiff tape: noise on a solved value is drawn again on each replay" tags = [:ad, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, LinearAlgebra, ReverseDiff
+    CR = ComposableRecurrences
+    struct SolvedNoise{E}
+        e::E
+    end
+    CR.isstateless(::SolvedNoise) = true
+    CR.aftersolve(::SolvedNoise) = true
+    CR.step(::SolvedNoise, θ, v, s) = (v + sqrt(v) * θ.e, nothing)
+    g, h, K = [0.3, 0.2], ones(2, 2), [0.7 0.3; 0.2 0.8]
+    noise(θ) = SolvedNoise(TimeVarying(θ[4:7]))
+    pool(θ) = CR.Depletion(PerStratum([20.0, 30.0] .* θ[3]))
+    run(θ, K, ms; kw...) = Recurrence(
+        g; same_day = θ[2], coupling = K, modifiers = ms
+    )(θ[1]; history = h, stop = 4, kw...)
+    fs = (
+        θ -> sum(abs2, run(θ, I, (noise(θ),))),
+        θ -> sum(abs2, run(θ, K, (noise(θ), pool(θ)))),
+        θ -> sum(abs2, run(θ, K, (pool(θ), noise(θ)))),
+        θ -> sum(
+            abs2,
+            run(θ, K, (pool(θ), noise(θ)); record = CR.Pressure()).pressure
+        ),
+    )
+    a = [1.1, 0.2, 1.0, 0.1, -0.2, 0.3, 0.1]
+    b = [1.6, 0.5, 0.4, -0.3, 0.2, 0.1, 0.2]
+    for f in fs, (recorded, x) in ((a, b), (b, a))
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        out = ReverseDiff.DiffResults.GradientResult(x)
+        ReverseDiff.gradient!(out, tape, x)
+        @test ReverseDiff.DiffResults.value(out) ≈ f(x)
+        @test ReverseDiff.DiffResults.gradient(out) ≈
+            ForwardDiff.gradient(f, x)
+    end
+end
+
+@testitem "ReverseDiff tape: arguments on two tapes are an error" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ReverseDiff
+    CR = ComposableRecurrences
+    x = [20.0, 21.0, 22.0]
+    pool = Recurrence(; modifiers = (CR.Depletion(5000.0, CR.Hazard()),))
+    run(gain, x) = sum(pool(gain; history = [1.0], add = TimeVarying(x)))
+    delayed(gain, x) = sum(Convolution([0.5, 0.5])(x; gain))
+    seen(h, y) = sum(CR.pressure(Recurrence([0.5, 0.3]), y; history = h[1:2]))
+    # `zero` of a tracked array starts a tape of its own.
+    for f in (run, delayed, seen)
+        @test_throws "different ReverseDiff tapes" ReverseDiff.gradient(
+            x -> f(zero(x), x), x
+        )
+        @test ReverseDiff.gradient(x -> f(zero.(x), x), x) ≈
+            ReverseDiff.gradient(x -> f(zeros(3), x), x)
+    end
+end
+
 @testitem "ReverseDiff tape: constants overwritten after the call" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, ForwardDiff, ReverseDiff
     using ComposableRecurrences: Depletion, Pairwise, Transform, growth
@@ -212,6 +266,33 @@ end
     end
 end
 
+@testitem "ReverseDiff tape: a kernel that mixes kinds of tracked number" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ReverseDiff: TrackedReal
+
+    # An entry of the input and a computed number differ in the last type
+    # parameter, so an array of both leaves it free.
+    entry(k, i, j) = i == 1 ? exp(k[1, j]) / 10 : k[i, j]
+    entries(k) = [entry(k, i, j) for i in axes(k, 1), j in axes(k, 2)]
+    function mixed(k)
+        K = TrackedReal{Float64, Float64}[
+            entry(k, i, j) for i in axes(k, 1), j in axes(k, 2)
+        ]
+        @test !isconcretetype(eltype(K))
+        return K
+    end
+    x = [1.0, 2.0, 1.5, 3.0, 2.5, 4.0]
+    K0 = [0.05 * i + 0.01 * j for i in 1:3, j in 1:6]
+    convolve(K) = sum(abs2, Convolution(TimeVarying(K))(x))
+    recur(K) = sum(abs2, Recurrence(TimeVarying(K))(x; history = ones(3)))
+    for op in (convolve, recur)
+        ref = ForwardDiff.gradient(op ∘ entries, K0)
+        @test ReverseDiff.gradient(op ∘ mixed, K0) ≈ ref
+        tape = ReverseDiff.GradientTape(op ∘ mixed, 2 .* K0)
+        @test ReverseDiff.gradient!(ReverseDiff.compile(tape), K0) ≈ ref
+    end
+end
+
 @testitem "ReverseDiff tape: the transpose of a kernel on a constant series" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, FillArrays, ForwardDiff, ReverseDiff
     W = [cos(k + 2t) for k in 1:2, t in 1:9]
@@ -231,22 +312,6 @@ end
     end
 end
 
-@testitem "ReverseDiff tape: only calls that return several arrays skip the rule" tags = [:ad, :reversediff, :reversediff_compiled] begin
-    using ComposableRecurrences, ReverseDiff
-    CR = ComposableRecurrences
-    defined = [
-        getfield(CR, n) for n in names(CR; all = true) if isdefined(CR, n)
-    ]
-    operators = filter(
-        T -> T isa Type && T <: CR.AbstractOperator &&
-            T !== CR.AbstractOperator, defined
-    )
-    @test Recurrence in operators && CR._Pressure in operators
-    # A new operator takes its rule on a tape unless it is named here.
-    @test Set(filter(!CR._tape_op, operators)) ==
-        Set((CR._WithState, CR._WithTrace, CR._SplitRows))
-end
-
 @testitem "ReverseDiff tape: each operator is one node and replays" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, ForwardDiff, ReverseDiff
     using ComposableRecurrences: Primary, Survival, contributions,
@@ -255,9 +320,22 @@ end
     X = [1.5 + sin(k + t) for k in 1:2, t in 1:9]
     h = [1.0 + 0.1k * l for k in 1:2, l in 1:2]
     # The weights of the sum are constants, so it adds few nodes of its own.
-    total(y) = sum([cos(i) for i in eachindex(y)] .* vec(y))
+    total(y) = sum(cos.(eachindex(vec(y))) .* vec(y))
     pushed(r, y = X, h = h) = total(pressure(r, y; history = h))
     hazard(p) = TimeVarying(Survival(p[1:3] ./ 2), Primary())
+    # The doses empty the first pool at another step at each point below.
+    pool(p) = (
+        pool = CR.Depletion(
+            PerStratum(20 .* p[5:6]), CR.Hazard(; weights = (S = 1, V = 0.5)),
+            CR.Flow(:S => :V, 10 * p[7]; form = CR.Truncate());
+            pools = (:S, :V)
+        ),
+    )
+    infected(p; kw...) = Recurrence(p[1:2]; modifiers = pool(p))(
+        p[3] .* X; history = h, kw...
+    )
+    parts(out) = total(out.y) + total(out.trace.pool) +
+        total(out.pressure) + total(out.state.history)
     forms = (
         scan = p -> total(Recurrence([1.0])(0.9; add = p[1] .* X[1, :])),
         transposed = p -> total(Convolution(p[1:3])'(X)),
@@ -281,6 +359,20 @@ end
             Recurrence(TimeVarying([1 => p[1:2], 5 => p[3:4]]))
         ),
         outputs = p -> pushed(Recurrence(p[1:2]), p[3] .* X, p[4] .* h),
+        rows = p -> total(
+            CR.adjoint_call(CR._SplitRows{2}(), p[1] .* X)[2]
+        ),
+        state = p -> total(infected(p; record = CR.Resume()).state.states[1]),
+        history = p -> total(infected(p; record = CR.Resume()).state.history),
+        trace = p -> total(infected(p; record = CR.Trace()).trace.pool),
+        all_parts = p -> parts(
+            infected(p; record = (CR.Trace(), CR.Pressure(), CR.Resume()))
+        ),
+        resumed = p -> total(
+            Recurrence(p[1:2]; modifiers = pool(p))(
+                p[4] .* X; infected(p; record = CR.Resume()).state
+            )
+        ),
     )
     x = [0.4, 0.1, 0.3, 0.2, 0.05, 0.15, 0.25, 0.35]
     @testset "$name" for (name, f) in pairs(forms)

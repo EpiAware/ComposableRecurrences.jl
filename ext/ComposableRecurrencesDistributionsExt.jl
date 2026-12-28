@@ -47,11 +47,11 @@ function _units_per_lag(width)
     )
     return Int(width)
 end
-function ComposableRecurrences.delay_masses(
-        d::ContinuousUnivariateDistribution, lags; kwargs...
+@inline function ComposableRecurrences.delay_masses(
+        d::ContinuousUnivariateDistribution, lags; width = 1
     )
     _check_no_mass_below_zero(d)
-    return _continuous_masses(d, lags; kwargs...)
+    return _continuous_masses(d, lags, width)
 end
 
 # Reached only while the CensoredDistributions extension is not loaded.

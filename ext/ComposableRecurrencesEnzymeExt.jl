@@ -8,11 +8,12 @@ module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _Current, _check_form, _checked_call, _count_lags, _count_pullback,
-    _recomputed, _check_parts, _check_secondary,
+    _recomputed, _check_movement_range, _check_parts, _check_secondary,
+    _check_values,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
-    _primal, _rebuild_leaves, _shadowed,
+    _primal, _rebuild_leaves, _Rows, _rows_cotangent, _shadowed,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
     _shared_shadow,
     _spawn_blocks, _spawn_chunks, _start_times, _untraced
@@ -79,6 +80,10 @@ function _ezs(x::SparseMatrixCSC, dx::SparseMatrixCSC, mode)
     return (; nzval = _ezs(nonzeros(x), nonzeros(dx), mode))
 end
 _ezs(x::Diagonal, dx::Diagonal, mode) = (; diag = _ezs(x.diag, dx.diag, mode))
+# A state's rows of a buffer mirror as the same rows of the buffer's.
+_ezs(x::_Rows, dx::_Rows, mode) = _rows_cotangent(
+    x, _ezs(x.buffer, dx.buffer, mode)
+)
 _ezs(x::Union{Tuple, NamedTuple}, dx, mode) = map(
     (a, b) -> _ezs(a, b, mode), x, dx
 )
@@ -219,6 +224,12 @@ EnzymeRules.inactive(::typeof(_check_form), args...) = nothing
 EnzymeRules.inactive(::typeof(_start_times), args...) = nothing
 # Nor is the `Allocate` constructor's check and flattening of its groups.
 EnzymeRules.inactive(::typeof(_flat_groups), args...) = nothing
+# Nor are the checks of a piece's values, which return nothing.
+function EnzymeRules.inactive(
+        ::Union{typeof(_check_movement_range), typeof(_check_values)}, args...
+    )
+    return nothing
+end
 
 # The executor carries no derivative. Forward mode and plain reverse mode
 # (a `NoAdjoint` route) do not differentiate tasks or the scoped value
@@ -288,14 +299,17 @@ end
 
 # The `i`th shadow of an argument, or `nothing` when it has none. Under
 # runtime activity an inactive argument can come as its own shadow, which
-# must neither carry a tangent nor take a cotangent. An `Active` kernel (an
-# immutable vector) has no shadow: its cotangent is returned instead.
-_lane(::Union{Const, Active}, i) = nothing
-_lane(a::Union{Duplicated, DuplicatedNoNeed}, i) = _live(a.dval, a.val)
-function _lane(a::Union{BatchDuplicated, BatchDuplicatedNoNeed}, i)
-    return _live(a.dval[i], a.val)
+# must neither carry a tangent nor take a cotangent; without it such a shadow
+# is one like any other. An `Active` kernel (an immutable vector) has no
+# shadow: its cotangent is returned instead.
+_lane(config, ::Union{Const, Active}, i) = nothing
+function _lane(config, a::Union{Duplicated, DuplicatedNoNeed}, i)
+    return _live(config, a.dval, a.val)
 end
-function _lane(a::Annotation, i)
+function _lane(config, a::Union{BatchDuplicated, BatchDuplicatedNoNeed}, i)
+    return _live(config, a.dval[i], a.val)
+end
+function _lane(config, a::Annotation, i)
     throw(
         ArgumentError(
             "the FFT convolution rules take a Const, Active, Duplicated or " *
@@ -303,7 +317,10 @@ function _lane(a::Annotation, i)
         )
     )
 end
-_live(dv, v) = _aliases(dv, v) ? nothing : dv
+function _live(config, dv, v)
+    return EnzymeRules.runtime_activity(config) && _aliases(dv, v) ? nothing :
+        dv
+end
 _aliases(dv, v) = dv === v
 _aliases(dv::PerStratum, v::PerStratum) = dv.x === v.x
 
@@ -338,7 +355,7 @@ function EnzymeRules.forward(
     ) where {N}
     w = EnzymeRules.width(config)
     for i in 1:w
-        dY, dk, dX = _lane(Y, i), _lane(kernel, i), _lane(X, i)
+        dY, dk, dX = map(a -> _lane(config, a, i), (Y, kernel, X))
         dY === nothing && continue
         terms = _tangent_terms(kernel.val, dX, dk, X.val)
         isempty(terms) || _fft_convolve_terms!(dY, terms, m.val, start.val)
@@ -376,8 +393,8 @@ function EnzymeRules.reverse(
     # takes it for every lane.
     sink = nothing
     for i in 1:w
-        Ȳ, X̄ = _lane(Y, i), _lane(X, i)
-        k̄ = k̄s === nothing ? _lane(kernel, i) : k̄s[i]
+        Ȳ, X̄ = _lane(config, Y, i), _lane(config, X, i)
+        k̄ = k̄s === nothing ? _lane(config, kernel, i) : k̄s[i]
         (Ȳ === nothing || (k̄ === nothing && X̄ === nothing)) && continue
         if X̄ === nothing
             sink === nothing && (sink = zero(Xv))
@@ -439,9 +456,11 @@ function EnzymeRules.reverse(
     )
     av, bv = tape
     for i in 1:EnzymeRules.width(config)
-        c̄ = _lane(c, i)
+        c̄ = _lane(config, c, i)
         c̄ === nothing && continue
-        _convolve_masses_back!(_lane(a, i), _lane(b, i), c̄, av, bv)
+        _convolve_masses_back!(
+            _lane(config, a, i), _lane(config, b, i), c̄, av, bv
+        )
     end
     return (nothing, nothing, nothing)
 end
@@ -472,11 +491,11 @@ function EnzymeRules.reverse(
     yv, gv = tape
     w = EnzymeRules.width(config)
     sums = ntuple(Val(w)) do i
-        ȳ = _lane(y, i)
+        ȳ = _lane(config, y, i)
         ȳ === nothing && return nothing
         out = _scan_back!(
-            _scan_slots(gain, i), _scan_slots(add, i), ȳ, yv, c.val, gv,
-            v.val, τ0.val, k.val, S.val, o.val
+            _scan_slots(config, gain, i), _scan_slots(config, add, i), ȳ, yv,
+            c.val, gv, v.val, τ0.val, k.val, S.val, o.val
         )
         _scan_zero!(ȳ, k.val, S.val, o.val)
         return out
@@ -488,8 +507,10 @@ function EnzymeRules.reverse(
     )
 end
 # An array input's cotangent lane, or `nothing` for a scalar or a constant.
-_scan_slots(x::Annotation{<:AbstractArray}, i) = _lane(x, i)
-_scan_slots(x::Annotation, i) = nothing
+function _scan_slots(config, x::Annotation{<:AbstractArray}, i)
+    return _lane(config, x, i)
+end
+_scan_slots(config, x::Annotation, i) = nothing
 # The cotangent an `Active` scalar returns, one per lane past the first.
 _scan_active(x::Annotation, sums, name) = nothing
 _scan_active(x::Active, sums::Tuple{Any}, name) = _scan_sum(x, only(sums), name)
@@ -588,7 +609,24 @@ function EnzymeRules.forward(
     P = EnzymeRules.needs_primal(config)
     EnzymeRules.needs_shadow(config) || return P ? x.val : nothing
     dx = _shadow_array(config, x)
+    EnzymeRules.runtime_activity(config) || _check_tangents(x.val, dx)
     return P ? _with_shadow(x.val, dx) : dx
+end
+# In forward mode an array in a global that is not constant, passed by keyword
+# to an operator in such a global, comes with itself as its tangent.
+_check_tangents(x, dxs::Tuple) = foreach(dx -> _check_tangents(x, dx), dxs)
+_check_tangents(x, dx) = dx === x ? _own_tangent_error() : nothing
+@noinline function _own_tangent_error()
+    throw(
+        ArgumentError(
+            "an array of a call is its own tangent, which would give a wrong " *
+                "gradient. Enzyme's forward mode does this to a global that " *
+                "is not `const` when it is passed by keyword: make it " *
+                "`const`, pass it to the loss as an argument, or put the " *
+                "code in a function. A direction equal to the array must be " *
+                "a copy of it"
+        )
+    )
 end
 _with_shadow(y, dy) = Duplicated(y, dy)
 _with_shadow(y, dys::Tuple) = BatchDuplicated(y, dys)

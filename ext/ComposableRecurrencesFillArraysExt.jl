@@ -15,14 +15,13 @@ using FillArrays: AbstractFill, getindex_value
 # constant input needs one cumulative sum and no sum for each time.
 # A call with a tail, or a kernel that is not fixed, takes the series as an
 # array.
-function ComposableRecurrences._invoke(
-        t::_TransposedConvolution, route, x::AbstractFill;
-        tail = nothing, start = 1, stop = nothing
+function ComposableRecurrences._transposed(
+        t::_TransposedConvolution, route, x::AbstractFill, tail, start, stop
     )
     kernel = t.c.kernel
     kernel isa Union{AbstractVector{<:Number}, PerStratum{<:AbstractMatrix}} &&
-        tail === nothing || return ComposableRecurrences._invoke(
-        t, route, collect(x); tail, start, stop
+        tail === nothing || return ComposableRecurrences._transposed(
+        t, route, collect(x), tail, start, stop
     )
     _, _, n, stop, _ = _check_transpose(kernel, x, nothing, start, stop)
     v = getindex_value(x)

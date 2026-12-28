@@ -117,6 +117,15 @@ end
     # growth_gain
     ws_f(x) = sum(CR.window_sums(x, [25, 50, 75, 100]))
     @test (Reactant.@compile ws_f(Xr))(Xr) ≈ ws_f(X0)
+    # One series, with windows that overlap and one that is empty.
+    series_f(x) = CR.window_sums(x, [1, 1, 5, 3], [1, 2, 4, 4])
+    x4 = [1.0, 2.0, 3.0, 4.0]
+    x4r = Reactant.to_rarray(x4)
+    @test Array((Reactant.@compile series_f(x4r))(x4r)) ≈ series_f(x4)
+    series_loss(x) = sum(abs2, series_f(x))
+    series_∇(x) = Enzyme.gradient(Enzyme.Reverse, series_loss, x)[1]
+    @test Array((Reactant.@compile series_∇(x4r))(x4r)) ≈
+        ForwardDiff.gradient(series_loss, x4)
 
     g_rec = [0.5, 0.3, 0.2]
     h_rec = fill(1.0, S, 3)
@@ -200,6 +209,30 @@ end
     end
 end
 
+# A kernel whose values move between strata at each step.
+@testset "Reactant calls of a Moving kernel" begin
+    P0, w0 = [0.8 0.1 0.2; 0.1 0.8 0.1; 0.1 0.1 0.7], [0.5, 0.3, 0.2]
+    X0 = [1.0 + 0.1k + 0.02t for k in 1:3, t in 1:12]
+    kernel(w, P) = ComposableRecurrences.Moving(PerStratum(w .* ones(3, 3)), P)
+    conv(w, P, x) = sum(abs2, Convolution(kernel(w', P))(x))
+    function rec(w, P, x)
+        r = Recurrence(kernel(w', P); coupling = 0.9 .* P)
+        return sum(abs2, r(x; history = ones(3, 3)))
+    end
+    args = map(Reactant.to_rarray, (w0, P0, X0))
+    # Outputs from time 3 on, whose last read times past the series.
+    function back(w, P, x)
+        c = transpose(Convolution(kernel(w', P)))
+        return sum(abs2, c(x)) + sum(abs2, c(x; start = 3))
+    end
+    @testset "$f" for f in (conv, rec, back)
+        ∇(w, P, x) = Enzyme.gradient(Enzyme.Reverse, f, w, P, x)
+        @test (Reactant.@compile f(args...))(args...) ≈ f(w0, P0, X0)
+        traced, host = (Reactant.@compile ∇(args...))(args...), ∇(w0, P0, X0)
+        @test all(map((a, b) -> Array(a) ≈ b, traced, host))
+    end
+end
+
 # A delay with a traced rate, with its own closed form for the CDF of a delay
 # from a uniform primary event: a numeric one reads quantiles of the delay,
 # which a traced number does not have while tracing.
@@ -218,6 +251,17 @@ function ConvolvedDistributions.convolved_cdf(
     w, r = maximum(window), delay.rate
     u = clamp(x, 0, w)
     return (u - (exp(-r * (x - u)) - exp(-r * x)) / r) / w
+end
+# The masses ask for every lag's value in one call.
+function ConvolvedDistributions.convolved_cdf(
+        d::ConvolvedDistributions.Convolved,
+        pair::Tuple{Uniform, TracedExponential}, xs::AbstractVector{<:Real},
+        method::ConvolvedDistributions.AnalyticalSolver
+    )
+    # `map` would trace the points, which are plain numbers.
+    return [
+        ConvolvedDistributions.convolved_cdf(d, pair, x, method) for x in xs
+    ]
 end
 @testset "Reactant masses of a delay, and a constant series" begin
     CR = ComposableRecurrences
@@ -554,6 +598,26 @@ end
     @test Reactant.@compile(f(x))(x) ≈ f(θ)
     c = Reactant.@compile raise = true raise_first = true grad(x)
     @test Array(c(x)) ≈ Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(f), θ)[1]
+end
+
+# The power of an empty pool's share has no finite derivative, so the program
+# must not differentiate it, whatever the exponent.
+@testset "Reactant gradient of a depletion's exponent past an empty pool" begin
+    (; Depletion, Flow, Hazard, Truncate) = ComposableRecurrences
+    function loss(x)
+        α = Reactant.@allowscalar x[1]
+        removals = Flow(:S => 0, 1000.0; form = Truncate())
+        pool = Depletion(
+            100.0, Hazard(α), removals; pools = (S = 50.0,)
+        )
+        r = Recurrence([0.6, 0.4]; modifiers = (pool,))
+        return sum(r(fill(2.0, 4); history = [5.0, 5.0]))
+    end
+    grad(x) = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(loss), x)[1]
+    for α in (0.5, 1.5)
+        traced = Reactant.@jit grad(Reactant.to_rarray([α]))
+        @test Array(traced) ≈ ForwardDiff.gradient(loss, [α])
+    end
 end
 
 # Without KernelAbstractions the strata loops cannot run as kernels, so the

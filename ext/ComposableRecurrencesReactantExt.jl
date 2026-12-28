@@ -3,6 +3,7 @@ module ComposableRecurrencesReactantExt
 using ComposableRecurrences: ComposableRecurrences,
     Depletion,
     Executor,
+    Moving,
     Parallel,
     PerStratum, Primary, Recurrence,
     Secondary,
@@ -12,8 +13,8 @@ using ComposableRecurrences: ComposableRecurrences,
     _CPUArray,
     _OldestFirstPiecewise,
     _Piecewise,
-    _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
-    _seg_weights, _steps!, _weight
+    _ComputedKernel, _MovingStep, _PointwiseCoupling, _Ragged, _array,
+    _lagweight, _nlags, _seg_weights, _steps!, _weight
 using LinearAlgebra: Diagonal, Transpose, UniformScaling
 using SparseArrays: SparseMatrixCSC, findnz
 using Base: Broadcast
@@ -665,6 +666,36 @@ function ComposableRecurrences._convolve!(ex::Traced, Y, c, X, m, start)
     return Y
 end
 
+# The nested sums of a `Moving` kernel, as whole-array products lag by lag:
+# over all the times of a convolution, below rows of zeros as above, and at
+# one step of a recurrence.
+function ComposableRecurrences._convolve!(ex::Traced, Y, k::Moving, X, m, start)
+    L = _nlags(k)
+    T, S = size(Y)
+    z = zero(unwrapped_eltype(eltype(X)))
+    Xp = vcat(Reactant.Ops.fill(z, (L - 1, S)), X)
+    Z = zero(Y)
+    for l in L:-1:1
+        o = m + start - 1 + L - l
+        l == L || (Z = Z * transpose(k.moves))
+        Z = Z .+ transpose(_weights_at(k.weights, l)) .* Xp[(o + 1):(o + T), :]
+    end
+    Y .= Z
+    return Y
+end
+function ComposableRecurrences._kernel_pressure!(
+        ex, p, g::_MovingStep{<:Moving, <:AnyTracedRArray}, H, t, τ, L
+    )
+    z = zero(p)
+    for l in L:-1:1
+        z = g.k.moves * (z .+ _weights_at(g.k.weights, l) .* H[t + L - l, :])
+    end
+    p .= z
+    return p
+end
+_weights_at(w::AbstractVector, l) = w[l:l]
+_weights_at(w::PerStratum, l) = w.x[:, l]
+
 # A computed kernel is filled as a dense `Primary()` kernel, as on any
 # executor without its own loops; this method settles which of this
 # executor's method and the computed kernel's a traced call takes.
@@ -1149,7 +1180,7 @@ function ComposableRecurrences._window_sums(
     n == 0 && return CR._zeros(x, eltype(x), 0)
     parts = Vector{Any}(undef, n)
     for v in 1:n
-        parts[v] = lo[v] < hi[v] ? reshape(sum(x[(lo[v] + 1):hi[v]]), 1) :
+        parts[v] = lo[v] < hi[v] ? sum(x[(lo[v] + 1):hi[v]]; dims = 1) :
             CR._zeros(x, eltype(x), 1)
     end
     return reduce(vcat, parts)
@@ -1285,6 +1316,25 @@ function _traced_transpose_convolve!(
         _traced_transpose_step!, Traced(), n_out, Z, kernel, Ap, o, start, D,
         max_col
     )
+    return Z
+end
+
+# The transposed sums of a `Moving` kernel, as whole-array products lag by lag:
+# each lag's values are moved back once for each step of that lag, and take the
+# weights of the stratum they come back to.
+function _traced_transpose_convolve!(
+        ::Type{Tp}, Z, k::Moving, A, o, start, stop = size(Z, 1) - o
+    ) where {Tp}
+    L, S, n = _nlags(k), size(Z, 2), stop - start + 1
+    (n <= 0 || L <= 0 || S <= 0) && return Z
+    z = zero(unwrapped_eltype(eltype(A)))
+    B = vcat(A, Reactant.Ops.fill(z, (max(n + L - 1 - size(A, 1), 0), S)))
+    Y = transpose(_weights_at(k.weights, 1)) .* B[1:n, :]
+    for l in 2:L
+        B = B * k.moves
+        Y = Y .+ transpose(_weights_at(k.weights, l)) .* B[l:(l + n - 1), :]
+    end
+    Z[(o + start):(o + stop), :] = Y
     return Z
 end
 

@@ -339,15 +339,20 @@ end
 # The terms of a convolution with a computed kernel: its weights that land
 # by `stop`, from the walk that fills them, then the terms of the kernel of
 # those weights. The walk reads no coefficient after `stop`.
-function _contributions(
-        c::_ComputedConvolution, route, x; stop = nothing, kwargs...
+@inline function _contributions(
+        c::_ComputedConvolution, route, x; gain = true, history = nothing,
+        start = 1, stop = nothing,
+        indexing::Union{Primary, Secondary} = Secondary()
     )
-    last = stop === nothing ? _extent(x) : stop
+    # A `stop` past the end of `x` is fine, where the inputs are zero.
+    last = stop === nothing ?
+        _stop(stop, (:x => _extent(x),), c.kernel) : stop
     weights = _reroute(route, _KernelWeights(c.kernel, last))
     K = adjoint_call(weights, min(last, _extent(x)))
     dense = Convolution(_dense_kernel(_cover_times(K, last)))
     return _contributions(
-        dense, _reroute(route, dense), x; stop = last, kwargs...
+        dense, _reroute(route, dense), x; gain, history, start, stop = last,
+        indexing
     )
 end
 
@@ -387,7 +392,9 @@ function _recur(
         r::Recurrence{<:_ComputedKernel}, gain, add, h, s0, τ0, stop,
         cache::Val; kwargs...
     )
-    n = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
+    n = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel
+    )
     K, sc = _fill_kernel(r.kernel, 1, n, n, Val(_keeps(cache)))
     rk = _with_kernel(r, K)
     Y, H, states, inner, rows = _recur(
@@ -401,7 +408,9 @@ function _recur(
         r::Recurrence{<:_ComputedKernel}, gain, add, h, s0, τ0, stop,
         cache::Union{Val{:primal}, Val{:trace}}; kwargs...
     )
-    n = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
+    n = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel
+    )
     K, _ = _fill_kernel(r.kernel, 1, n, n, Val(false))
     rk = _with_kernel(r, K)
     return _recur(rk, gain, add, h, s0, τ0, stop, cache; kwargs...)

@@ -236,9 +236,27 @@ _spawn_chunks(run::R, n, m) where {R} = _run_chunks(
     c -> run(_chunk(c, n, m)), m
 )
 
+# Run `f`, which may wait for other tasks, with the calling task held on its
+# thread. A spawned task that waits may carry on on another thread, and the
+# code a reverse-mode backend generated around the call can still hold the
+# state of the first one, which crashes Julia. `sticky` is the field Julia's
+# scheduler sets on a running task that calls `@async`. `f` takes no arguments,
+# as a trimmed build cannot resolve a call of a function passed among others.
+function _on_this_thread(f::F) where {F}
+    task = current_task()
+    task.sticky && return f()
+    task.sticky = true
+    try
+        return f()
+    finally
+        task.sticky = false
+    end
+end
+
 # Every task is waited for, so a failing chunk cannot leave others writing
 # after the loop returns; failures are rethrown together.
-function _run_chunks(f::F, m) where {F}
+_run_chunks(f::F, m) where {F} = _on_this_thread(() -> _run_held_chunks(f, m))
+function _run_held_chunks(f::F, m) where {F}
     tasks = Vector{Task}(undef, m - 1)
     for c in 2:m
         tasks[c - 1] = _spawn(_Chunk(f, c))
@@ -718,12 +736,24 @@ struct _Stacked{E, C}
     m::Int
     copies::C
 end
+# A block runs its indices in order on one kernel thread, so each index has a
+# block of its own while the copies stay under `_STACKED_NUMBERS` numbers, and
+# a mirror too large for that keeps `_KERNEL_BLOCKS`.
 const _KERNEL_BLOCKS = 256
+const _STACKED_NUMBERS = 2^20
 
 function _stacked_accumulators(ex::Parallel, x, n, acc)
-    m = max(min(n, _KERNEL_BLOCKS), 1)
+    most = max(_KERNEL_BLOCKS, _STACKED_NUMBERS ÷ max(1, _stack_length(acc)))
+    m = clamp(n, 1, most)
     return acc, _Stacked(ex, m, _stack(acc, m, x))
 end
+# The numbers one copy of the mirrors `_stack` copies holds.
+_stack_length(::Union{Nothing, _Owned}) = 0
+_stack_length(s::_ParamSlots) = _stack_length(s.slots)
+_stack_length(a::AbstractArray) = length(a)
+_stack_length(::Base.RefValue) = 1
+_stack_length(a::Union{Tuple, NamedTuple}) = sum(_stack_length, a; init = 0)
+_stack_length(a) = 0
 
 struct _ArrayStack{A}
     a::A

@@ -168,7 +168,10 @@ the hazard there.
     η = if l < x.from
         zero(s)
     else
-        _in_unit(_walk_hazard!(sc, x.hazard, inner, k, i, τ, l))
+        h = _walk_hazard!(sc, x.hazard, inner, k, i, τ, l)
+        # Almost every hazard is in range, so a branch keeps the test for
+        # rounding out of the chain of products.
+        0 <= _primal_value(h) <= 1 ? float(h) : _in_unit(h)
     end
     s *= one(s) - η
     _record!(sc, i, s, η)

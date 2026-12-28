@@ -165,7 +165,7 @@ end
             @test all(isapprox.(rates, rate; rtol = 1.0e-10))
             # The recurrence started at that rate keeps to it.
             h = CR.exponential_history(ones(S), rate, 5)
-            y = r(fill(R, S, 2); history = h)
+            y = r(fill(R, S, 2); history = h, stop = 2)
             @test y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), S)
         end
     end
@@ -388,11 +388,13 @@ end
     @test !found
     # A Newton step with no logarithm to take is NaN, and counts as settled.
     @test isnan(@inferred CR._newton_step(-1.0, 2.0))
-    ρ, Δ = @inferred CR._newton_iterate([0.5, 0.5], [1.0, 0.0], [2.0, 2.0])
+    ρ, Δ = @inferred CR._newton_iterate(
+        [0.5, 0.5], [1.0, 0.0], [2.0, 2.0], 0.0
+    )
     @test ρ[1] == 0.5 && Δ[1] == 0
     @test isnan(ρ[2]) && isnan(Δ[2])
     half = exp(1.0) / 2
-    @test CR._newton_iterate(0.5, exp(1.0), 2.0) == (0.5 + half, half)
+    @test CR._newton_iterate(0.5, exp(1.0), 2.0, 0.0) == (0.5 + half, half)
     @test CR._settled((1.0, NaN))
     @test !CR._settled((1.0, 0.1))
     @test CR._settled(([1.0, 2.0], [0.0, NaN]))
@@ -775,6 +777,24 @@ end
     @test CR._log_scale(core, -99.0, 1, nothing) == 0
 end
 
+@testitem "growth: derivatives at very fast and very slow rates" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # Two lags give a quadratic in `exp(-ρ)`. The lag of weight zero
+    # makes the slowest rate take the scaled sums.
+    function exact(x)
+        R = exp(x[3])
+        return log(R * (x[1] + sqrt(x[1]^2 + 4 * x[2] / R)) / 2)
+    end
+    rate(x) = CR.growth(Recurrence([x[1], x[2], 0.0]), exp(x[3])).rate
+    for logR in (-300.0, -30.0, -1.0, 0.0, 1.0, 30.0, 300.0)
+        x = [0.6, 0.4, logR]
+        @test rate(x) ≈ exact(x) atol = 1.0e-12
+        @test ForwardDiff.gradient(rate, x) ≈ ForwardDiff.gradient(exact, x)
+        @test ForwardDiff.hessian(rate, x) ≈ ForwardDiff.hessian(exact, x)
+    end
+end
+
 @testitem "growth: second derivatives of the rate and of the gain" begin
     using ComposableRecurrences, ForwardDiff
     using ComposableRecurrences: growth, growth_gain
@@ -881,4 +901,76 @@ end
     W = PerStratum([0.6 -0.1 0.5; 0.2 0.5 0.3])
     @test isnan.(CR.growth(Recurrence(W), 1.2).rate) == [true, false]
     @test @inferred(CR.growth(Recurrence(Float32.(k)), 1.2f0)).rate isa Float32
+end
+
+@testitem "growth: strata that share one kernel grow as one series" begin
+    using ComposableRecurrences
+    using LinearAlgebra: Diagonal
+    CR = ComposableRecurrences
+    k = [0.1, 0.3, 0.4, 0.2]
+    # The same kernel for each stratum takes the general solve.
+    function agrees(K, R; kw...)
+        shared = CR.growth(Recurrence(k; coupling = K, kw...), PerStratum(R))
+        each = CR.growth(
+            Recurrence(PerStratum(repeat(k', length(R))); coupling = K, kw...),
+            PerStratum(R)
+        )
+        return isapprox(shared.rate, each.rate; nans = true) &&
+            isapprox(shared.profile, each.profile; nans = true)
+    end
+    apart = [0.8 0.2 0 0; 0.3 0.7 0 0; 0 0 0.9 0.1; 0 0 0.2 0.8]
+    cases = (
+        ([0.9 0.4; 0.01 0.7], [1.3, 2.0]),
+        # Stratum 2 infects no one, then no one infects it.
+        ([0.8 0.0 0.1; 0.1 0.0 0.1; 0.1 0.0 0.8], [1.5, 1.2, 0.9]),
+        ([0.8 0.1; 0.0 0.9], [1.5, 1.2]),
+        # Two groups that do not mix, one faster, then growing alike.
+        (apart, [1.5, 1.2, 0.9, 0.7]),
+        ([0.8 0.2 0 0; 0.2 0.8 0 0; 0 0 0.8 0.2; 0 0 0.2 0.8], fill(1.4, 4)),
+        ([0.99 0.01; 0.01 0.99], [1.3, 1.25]),
+        # Strata that only infect each other.
+        ([0.0 1.0; 1.0 0.0], [2.0, 0.6]),
+        ([0.8 0.2; 0.3 0.7], [1.0e-12, 2.0e-12]),
+        ([0.8 0.2; 0.3 0.7], [1.0e8, 2.0e8]),
+        # No loop of infection, so nothing grows.
+        ([0.0 1.0; 0.0 0.0], [1.0, 1.0]), (zeros(2, 2), [1.0, 1.0]),
+    )
+    for (K, R) in cases
+        @test agrees(K, R)
+    end
+    no_loop = Recurrence(k; coupling = [0.0 1.0; 0.0 0.0])
+    @test isnan(CR.growth(no_loop, 1.0).rate)
+    for same_day in (0.1, PerStratum([0.1, 0.2]))
+        @test agrees([0.9 0.1; 0.2 0.8], [1.3, 1.1]; same_day)
+    end
+    # Strata under a `Diagonal` do not mix, and keep a rate each.
+    D = Recurrence(k; coupling = Diagonal([1.0, 0.5]))
+    @test length(CR._growth_solve(D, PerStratum([1.3, 1.1]), 1).rate) == 2
+    # The gain may change over time, and its value at `at` is read.
+    r = Recurrence(k; coupling = [0.9 0.1; 0.2 0.8])
+    R = [1.3 1.6; 1.1 0.7]
+    @test CR.growth(r, R; at = 2).rate == CR.growth(r, PerStratum(R[:, 2])).rate
+    @test (@inferred CR.growth(r, PerStratum(R[:, 1]))).rate > 0
+    single = Recurrence(Float32.(k); coupling = Float32[0.9 0.1; 0.2 0.8])
+    @test CR.growth(single, PerStratum(Float32[1.3, 1.1])).rate isa Float32
+end
+
+@testitem "growth_gain: a coupling many orders of magnitude from one" begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    CR = ComposableRecurrences
+    K = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]
+    function gain(θ)
+        coupling = exp(θ[1]) .* K .* exp.(reshape(θ[2:10], 3, 3))
+        return CR.growth_gain(Recurrence([0.2, 0.5, 0.3]; coupling), 0.1)
+    end
+    # The gain is inverse to the size of the coupling.
+    θ(x) = [x; 0.1 .* (1:9)]
+    one_gain = gain(θ(0.0))
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(gain, zeros(10)))
+    for x in (-14.0, -40.0, -150.0, 50.0)
+        @test gain(θ(x)) ≈ one_gain * exp(-x)
+        ∇ = ForwardDiff.gradient(gain, θ(x))
+        @test ∇[1] ≈ -gain(θ(x))
+        @test ReverseDiff.gradient!(tape, θ(x)) ≈ ∇
+    end
 end
