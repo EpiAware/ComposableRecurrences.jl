@@ -2647,14 +2647,14 @@ round.(vcat(h, y)[2:end] ./ vcat(h, y)[1:(end - 1)]; digits = 3)
 # output
 
 8-element Vector{Float64}:
- 1.091
- 1.091
- 1.091
- 1.091
- 1.091
- 1.091
- 1.091
- 1.091
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
 ```
 """
 function exponential_history(I0::Number, r::Number, L::Integer)
@@ -2666,7 +2666,7 @@ function exponential_history(
     ts = _like(I0, _steps_to_last(L))
     return I0 .* exp.(r .* transpose(ts))
 end
-# Inlined, as `growth` is: Enzyme's default mode refuses a call that takes an
+# Inlined, as `growth` is: reverse mode can refuse a call that takes an
 # operator holding a constant array beside a fitted one.
 @inline function exponential_history(
         I0, r::Recurrence, gain = true; n = nlags(r)

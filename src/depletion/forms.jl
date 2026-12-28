@@ -417,9 +417,9 @@ end
 # `r^e` for the share `r` of the pool left. An empty pool takes the limit of
 # the power with no derivative, as those of `0^e` are not finite, and an
 # infinite limit is held at the largest float, so a value of zero draws
-# nothing, where `0 * Inf` is NaN. The `max` changes no value: a compiler that
-# moves the power into both arms of the `ifelse`, as Reactant does, then still
-# never differentiates `0^e`.
+# nothing, where `0 * Inf` is NaN. The `max` changes no value: a compiler of
+# traced code may move the power into both arms of the `ifelse`, and with it
+# still never differentiates `0^e`.
 @inline function _pool_power(r, e)
     F, a = _primal_float(r), _primal_value(e)
     empty = _primal_value(r) < floatmin(F)
