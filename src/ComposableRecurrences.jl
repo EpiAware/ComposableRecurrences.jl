@@ -37,6 +37,7 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
 | shared across strata | `Gather(p, rows)` |
+| moves between strata | `Moving(kernel, P)` |
 | batches of strata | `Batched(K)`, an `S × B × h` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
@@ -110,13 +111,15 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     exponential_history, forward!, pullback!, Step, Init, Pressure, blocks,
     nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded, Parallel,
     EXECUTOR, param, add_param!, Direct, FFTMethod, delay_masses, delay_lags,
-    nlags, pressure, Survival, convert_floats, islinear, isstateless,
-    window_sums, contributions, Trace, Resume, ntrace, trace_rows,
+    nlags, kernel_parts, pressure, Survival, convert_floats, islinear,
+    isstateless, aftersolve, window_sums, contributions, Trace, Resume,
+    ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
     growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
     advance!, couple, couple_pullback, Executor, ConvolutionMethod, LagMap,
-    ExponentForm, AbstractOperator, second_moment, tuple_blocks, Lags
+    ExponentForm, AbstractOperator, second_moment, tuple_blocks, Lags,
+    Moving
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -229,6 +232,8 @@ include("kernels/computed.jl")
 include("kernels/gathered.jl")
 # A kernel with weights on a few lags, each step reading only those.
 include("kernels/lags.jl")
+# A kernel whose values move between strata at each step.
+include("kernels/moving.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")

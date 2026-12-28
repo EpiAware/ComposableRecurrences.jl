@@ -32,7 +32,7 @@ using Distributions: ContinuousUnivariateDistribution,
     partype
 
 function ComposableRecurrences._continuous_masses(
-        d::ContinuousUnivariateDistribution, lags; width = 1
+        d::ContinuousUnivariateDistribution, lags, width
     )
     # The window has the delay's precision, so a single precision delay has
     # single precision masses. It is fixed, so it is a plain number whatever

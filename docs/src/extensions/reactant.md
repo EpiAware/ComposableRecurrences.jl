@@ -46,4 +46,7 @@ Three things do not trace.
   Reactant's optimiser gives an invalid program for that gradient.
   The forward call traces, and the bug is for Reactant to fix.
 
+A recurrence with [a weight on lag 0](@ref explanation-same-step) and strata that mix or modifiers repeats each step up to 30 times, where other calls stop once the step settles.
+A step that has not settled by then gives `NaN`, which can happen when each case leads to more than about 0.6 others on its own day.
+
 The [support matrix](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/test/reactant/RESULTS.md) records which scenarios compile and match.

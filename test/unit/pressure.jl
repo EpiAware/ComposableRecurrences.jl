@@ -178,7 +178,7 @@ end
     using ComposableRecurrences, LinearAlgebra
     CR = ComposableRecurrences
     (; rule_vjp, reference_vjp) = PullbackChecks
-    (; S, T, g, G, K, R, h) = PressureCases
+    (; S, T, g, G, K, A, R, h) = PressureCases
     function check(r, y, hy, Q̄)
         op, args = CR._Pressure(r), (y, hy, 1)
         @test CR.uses_adjoint(op, CR.Run())
@@ -188,12 +188,14 @@ end
     y = R .+ 0.5
     Q̄ = [sin(k + 2t) for k in 1:S, t in 1:T]
     # The kernels and couplings the rule takes: a fixed, per-stratum and
-    # time-varying kernel; no coupling, a matrix and a scalar. (The
-    # reference rebuilds a `Diagonal` as a dense matrix, so it is left out.)
+    # time-varying kernel and one for each pair of strata; no coupling, a matrix
+    # and a scalar. (The reference rebuilds a `Diagonal` as a dense matrix, so
+    # it is left out.)
     for r in (
             Recurrence(g), Recurrence(g; coupling = K),
             Recurrence(PerStratum(G); coupling = 0.7 * I),
             Recurrence(TimeVarying(repeat(g, 1, T)); coupling = K),
+            Recurrence(Pairwise(A)),
             # Modifiers do not enter the pressure.
             Recurrence(
                 g; coupling = K,
@@ -204,6 +206,15 @@ end
     end
     # One series, with a history shorter than the kernel.
     check(Recurrence(g), y[1, :], h[1, 1:2], reshape(Q̄[1, :], 1, T))
+    check(Recurrence(Pairwise(A)), y, h[:, 1:2], Q̄)
+    check(
+        Recurrence(Pairwise(A[1:1, 1:1, :])), y[1, :], h[1, :],
+        reshape(Q̄[1, :], 1, T)
+    )
+    # A pair kernel's coupling must be one, so the reference cannot vary it.
+    unit = CR._Pressure(Recurrence(Pairwise(A); coupling = 1.0 * I))
+    λ̄ = rule_vjp(unit, (y, h, 1), Q̄)[length(A) + 1]
+    @test λ̄ ≈ sum(Q̄ .* CR.pressure(unit.r, y; history = h))
     # A computed kernel takes plain AD.
     hz = fill(0.1, T + length(g))
     surv = CR.Survival(TimeVarying(hz); from = 1)

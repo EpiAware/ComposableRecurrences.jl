@@ -205,6 +205,15 @@ function _stop(stop, inputs::Tuple)
     return stop
 end
 
+# The last time of a call with `kernel`. Without `stop` a kernel over more
+# times than the inputs is an error, since its later columns would be dropped.
+function _stop(::Nothing, inputs::Tuple, kernel)
+    last = _stop(nothing, inputs)
+    _check_kernel_ends(kernel, last)
+    return last
+end
+_stop(stop, inputs::Tuple, kernel) = _stop(stop, inputs)
+
 _common_extent(stop) = stop
 function _common_extent(stop, p::Pair, rest::Vararg{Pair, N}) where {N}
     return _common_extent(_agree(stop, p.first, p.second), rest...)
@@ -239,6 +248,26 @@ function _check_kernel_times(k::TimeVarying{<:Any, <:_AnyRagged}, stop)
 end
 # The last value between change points holds for every later time.
 _check_kernel_times(k::TimeVarying{<:Any, <:_Piecewise}, stop) = nothing
+
+# A kernel covers no time after `stop`, for a call that was given no `stop`.
+_check_kernel_ends(k, stop) = nothing
+function _check_kernel_ends(k::TimeVarying, stop)
+    return _check_ends(_extent(_array(k)), stop)
+end
+function _check_kernel_ends(k::TimeVarying{<:Any, <:_AnyRagged}, stop)
+    return _check_ends(_ncols(k.x), stop)
+end
+_check_kernel_ends(k::TimeVarying{<:Any, <:_Piecewise}, stop) = nothing
+function _check_ends(n, stop)
+    n <= stop || throw(
+        DimensionMismatch(
+            "the kernel covers $n times but the inputs cover $stop: pass " *
+                "inputs over all $n times, or stop if only the first " *
+                "$stop are wanted"
+        )
+    )
+    return nothing
+end
 
 # Every time-varying coefficient in a coupling or modifier covers times up
 # to `stop`. Outside a kernel only `Secondary()` indexing has a meaning,
@@ -524,7 +553,12 @@ end
 # and empty at most.
 function _check_window(start, stop)
     start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
-    stop >= start - 1 ||
-        throw(ArgumentError("stop ($stop) is before start ($start)"))
+    stop >= start - 1 || throw(
+        ArgumentError(
+            "stop ($stop) is before start ($start); inputs are read from " *
+                "time 1, not from `start`, so one that varies over time " *
+                "needs a value for each time from 1 to the last one run"
+        )
+    )
     return nothing
 end

@@ -117,6 +117,15 @@ end
     # growth_gain
     ws_f(x) = sum(CR.window_sums(x, [25, 50, 75, 100]))
     @test (Reactant.@compile ws_f(Xr))(Xr) ≈ ws_f(X0)
+    # One series, with windows that overlap and one that is empty.
+    series_f(x) = CR.window_sums(x, [1, 1, 5, 3], [1, 2, 4, 4])
+    x4 = [1.0, 2.0, 3.0, 4.0]
+    x4r = Reactant.to_rarray(x4)
+    @test Array((Reactant.@compile series_f(x4r))(x4r)) ≈ series_f(x4)
+    series_loss(x) = sum(abs2, series_f(x))
+    series_∇(x) = Enzyme.gradient(Enzyme.Reverse, series_loss, x)[1]
+    @test Array((Reactant.@compile series_∇(x4r))(x4r)) ≈
+        ForwardDiff.gradient(series_loss, x4)
 
     g_rec = [0.5, 0.3, 0.2]
     h_rec = fill(1.0, S, 3)
@@ -200,6 +209,25 @@ end
     end
 end
 
+# A kernel whose values move between strata at each step.
+@testset "Reactant calls of a Moving kernel" begin
+    P0, w0 = [0.8 0.1 0.2; 0.1 0.8 0.1; 0.1 0.1 0.7], [0.5, 0.3, 0.2]
+    X0 = [1.0 + 0.1k + 0.02t for k in 1:3, t in 1:12]
+    kernel(w, P) = ComposableRecurrences.Moving(PerStratum(w .* ones(3, 3)), P)
+    conv(w, P, x) = sum(abs2, Convolution(kernel(w', P))(x))
+    function rec(w, P, x)
+        r = Recurrence(kernel(w', P); coupling = 0.9 .* P)
+        return sum(abs2, r(x; history = ones(3, 3)))
+    end
+    args = map(Reactant.to_rarray, (w0, P0, X0))
+    @testset "$f" for f in (conv, rec)
+        ∇(w, P, x) = Enzyme.gradient(Enzyme.Reverse, f, w, P, x)
+        @test (Reactant.@compile f(args...))(args...) ≈ f(w0, P0, X0)
+        traced, host = (Reactant.@compile ∇(args...))(args...), ∇(w0, P0, X0)
+        @test all(map((a, b) -> Array(a) ≈ b, traced, host))
+    end
+end
+
 # A delay with a traced rate, with its own closed form for the CDF of a delay
 # from a uniform primary event: a numeric one reads quantiles of the delay,
 # which a traced number does not have while tracing.
@@ -218,6 +246,17 @@ function ConvolvedDistributions.convolved_cdf(
     w, r = maximum(window), delay.rate
     u = clamp(x, 0, w)
     return (u - (exp(-r * (x - u)) - exp(-r * x)) / r) / w
+end
+# The masses ask for every lag's value in one call.
+function ConvolvedDistributions.convolved_cdf(
+        d::ConvolvedDistributions.Convolved,
+        pair::Tuple{Uniform, TracedExponential}, xs::AbstractVector{<:Real},
+        method::ConvolvedDistributions.AnalyticalSolver
+    )
+    # `map` would trace the points, which are plain numbers.
+    return [
+        ConvolvedDistributions.convolved_cdf(d, pair, x, method) for x in xs
+    ]
 end
 @testset "Reactant masses of a delay, and a constant series" begin
     CR = ComposableRecurrences
@@ -402,6 +441,18 @@ end
     x = Reactant.to_rarray([1.0, 2.0, 3.0])
     f(x) = sum(stack(x))
     @test Reactant.@compile(f(x))(x) ≈ 8.0
+end
+
+# A step that solves for its own output takes a fixed number of passes, and
+# gives NaN where it has not settled.
+@testset "Reactant weight on lag 0 with a coupling" begin
+    CR = ComposableRecurrences
+    r = CR.Recurrence([0.5]; same_day = 0.4, coupling = [1.0 0.1; 0.1 1.0])
+    f(g) = r(g; history = ones(2, 1))
+    compiled = Reactant.@compile f(Reactant.to_rarray(ones(2, 5)))
+    g = fill(1.2, 2, 5)
+    @test Array(compiled(Reactant.to_rarray(g))) ≈ f(g)
+    @test all(isnan, Array(compiled(Reactant.to_rarray(2 .* g))))
 end
 
 # Reactant compiles the kernels through CUDA.jl, so a traced call without it

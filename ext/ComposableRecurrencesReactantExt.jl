@@ -3,6 +3,7 @@ module ComposableRecurrencesReactantExt
 using ComposableRecurrences: ComposableRecurrences,
     Depletion,
     Executor,
+    Moving,
     Parallel,
     PerStratum, Primary, Recurrence,
     Secondary,
@@ -12,8 +13,8 @@ using ComposableRecurrences: ComposableRecurrences,
     _CPUArray,
     _OldestFirstPiecewise,
     _Piecewise,
-    _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
-    _seg_weights, _steps!, _weight
+    _ComputedKernel, _MovingStep, _PointwiseCoupling, _Ragged, _array,
+    _lagweight, _nlags, _seg_weights, _steps!, _weight
 using LinearAlgebra: Diagonal, Transpose, UniformScaling
 using SparseArrays: SparseMatrixCSC, findnz
 using Base: Broadcast
@@ -559,10 +560,10 @@ function ComposableRecurrences._newton_step(m::TracedRNumber, d::Number)
 end
 # A traced matrix's values are not known while tracing, so it is inverted
 # as it is: one that is not finite gives values that are not finite.
-ComposableRecurrences._inverse(J::AnyTracedRMatrix) = inv(J)
+ComposableRecurrences._inverse(J::AnyTracedRMatrix, u, Dv) = inv(J)
+ComposableRecurrences._nearly_tied(::AnyTracedRMatrix) = false
 ComposableRecurrences._inverse_or_zero(J::AnyTracedRMatrix) = inv(J)
 # The solves read single entries of traced arrays.
-ComposableRecurrences._check_reach(::TracedRNumber, args...) = nothing
 function ComposableRecurrences._growth(
         ::Type{T}, lin, gain, at
     ) where {T <: TracedRNumber}
@@ -625,6 +626,25 @@ end
     )
 end
 
+# A traced loop with no fixed number of passes has no reverse pass, so a step
+# that solves for its own output takes a fixed number.
+ComposableRecurrences._solve_passes(::Type{<:TracedRNumber}) = 30, true
+ComposableRecurrences._newton_passes(::Type{<:TracedRNumber}) = 12, true
+ComposableRecurrences._in_memory(::AnyTracedRVector) = false
+# Dual numbers hold no traced numbers, so the slope is that of the line from
+# zero to the value. The last change is too small to move the state.
+@inline function ComposableRecurrences._sloped_stages(
+        ms, x::TracedRNumber, s::Tuple, t, k
+    )
+    y, s′ = ComposableRecurrences._stratum_stages(ms, x, s, t, k)
+    none = x == 0
+    slope = ifelse(none, zero(x), y / ifelse(none, one(x), x))
+    return (y, slope), map(z -> (z, zero(z)), s′)
+end
+function ComposableRecurrences._if_small(Δ::TracedRNumber, y)
+    return ComposableRecurrences._small_or_nan(Δ, y)
+end
+
 function ComposableRecurrences._conv_buffers(
         ::Type{Tp}, kernel, x, history, m, S, start, stop
     ) where {Tp <: TracedRNumber}
@@ -645,6 +665,36 @@ function ComposableRecurrences._convolve!(ex::Traced, Y, c, X, m, start)
     _steps!(_conv_step!, ex, size(Y, 1), ex, Y, c, Xp, m + D - 1, start, D)
     return Y
 end
+
+# The nested sums of a `Moving` kernel, as whole-array products lag by lag:
+# over all the times of a convolution, below rows of zeros as above, and at
+# one step of a recurrence.
+function ComposableRecurrences._convolve!(ex::Traced, Y, k::Moving, X, m, start)
+    L = _nlags(k)
+    T, S = size(Y)
+    z = zero(unwrapped_eltype(eltype(X)))
+    Xp = vcat(Reactant.Ops.fill(z, (L - 1, S)), X)
+    Z = zero(Y)
+    for l in L:-1:1
+        o = m + start - 1 + L - l
+        l == L || (Z = Z * transpose(k.moves))
+        Z = Z .+ transpose(_weights_at(k.weights, l)) .* Xp[(o + 1):(o + T), :]
+    end
+    Y .= Z
+    return Y
+end
+function ComposableRecurrences._kernel_pressure!(
+        ex, p, g::_MovingStep{<:Moving, <:AnyTracedRArray}, H, t, τ, L
+    )
+    z = zero(p)
+    for l in L:-1:1
+        z = g.k.moves * (z .+ _weights_at(g.k.weights, l) .* H[t + L - l, :])
+    end
+    p .= z
+    return p
+end
+_weights_at(w::AbstractVector, l) = w[l:l]
+_weights_at(w::PerStratum, l) = w.x[:, l]
 
 # A computed kernel is filled as a dense `Primary()` kernel, as on any
 # executor without its own loops; this method settles which of this
@@ -958,15 +1008,6 @@ function ComposableRecurrences._host_fill_kernel(
     ) where {Tp <: TracedRNumber}
     return _traced_fill_kernel(Tp, x, ns, L, n, o, last), nothing
 end
-function ComposableRecurrences._host_weights_walk(
-        ::Type{Tp}, op, x, L, n, last, keep
-    ) where {Tp <: TracedRNumber}
-    CR = ComposableRecurrences
-    xd = CR._densified(op.kernel, last).x
-    ns = max(CR._coef_strata(xd), 1)
-    return _traced_fill_kernel(Tp, xd, ns, L, n, op.offset, last), nothing
-end
-
 function _traced_fill_kernel(::Type{Tp}, x, ns, L, n, o, last) where {Tp}
     CR = ComposableRecurrences
     strat = CR._stratified(x)
@@ -1139,7 +1180,7 @@ function ComposableRecurrences._window_sums(
     n == 0 && return CR._zeros(x, eltype(x), 0)
     parts = Vector{Any}(undef, n)
     for v in 1:n
-        parts[v] = lo[v] < hi[v] ? reshape(sum(x[(lo[v] + 1):hi[v]]), 1) :
+        parts[v] = lo[v] < hi[v] ? sum(x[(lo[v] + 1):hi[v]]; dims = 1) :
             CR._zeros(x, eltype(x), 1)
     end
     return reduce(vcat, parts)

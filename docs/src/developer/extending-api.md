@@ -64,6 +64,7 @@ The type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) me
 | [`nstate(m, S)`](@ref ComposableRecurrences.nstate) | the number of state entries a modifier keeps for `S` strata | `Int` |
 | [`param_rows(m, S)`](@ref ComposableRecurrences.param_rows) | how many rows a whole-step modifier's parameters have, or `nothing` to skip the check | an `Int` or `nothing` |
 | [`isstateless(m)`](@ref ComposableRecurrences.isstateless) | whether a modifier leaves its state unchanged, so it records no trace | `Bool` |
+| [`aftersolve(m)`](@ref ComposableRecurrences.aftersolve) | whether a modifier acts on the solved value of a step with `same_day`, not inside the solve | `Bool` |
 | [`islinear(x)`](@ref ComposableRecurrences.islinear) | whether a coupling or whole-step modifier is a matrix, so a call runs that matrix in its place | `Bool` |
 | [`param(x, k, t)`](@ref ComposableRecurrences.param) | reads a parameter for stratum `k` at time `t` | a value |
 | [`add_param!(x̄, x, v, k, t)`](@ref ComposableRecurrences.add_param!) | adds to a parameter's cotangent | `nothing` |

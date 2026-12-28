@@ -4,9 +4,9 @@
 # records several tracked operations for each step.
 module ComposableRecurrencesReverseDiffExt
 
-using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
-    _is_leaf, _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves,
-    _recompute_apply, _run_forward, _run_pullback!, _tape_apply
+using ComposableRecurrences: ComposableRecurrences, State, _is_leaf,
+    _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves, _recompute_apply,
+    _run_forward, _run_pullback!, _tape_apply
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
@@ -35,11 +35,9 @@ _joined(x::TrackedArray) = _ok(typeof(value(x))) ? identity.(x) : x
 _joined(x::TrackedArray{<:Any, <:Any, <:Any, <:Array}) = x
 _joined(x::AbstractArray{<:TrackedReal}) = identity.(convert(Array, x))
 _joined(x::Diagonal{<:TrackedReal}) = _joined(x.diag)
-# The operators whose call returns one array.
-function ComposableRecurrences._tape_op(
-        ::Type{<:Union{Recurrence, Convolution}}
-    )
-    return true
+# `ReverseDiff` cannot reverse a `cat` along a `Val`.
+function ComposableRecurrences._append_times(K::TrackedArray, z)
+    return cat(K, z; dims = ndims(K))
 end
 
 _val(x) = x
@@ -86,12 +84,22 @@ end
 # it is replayed.
 ComposableRecurrences._derivative_steps(::Type{<:TrackedReal}) = 1
 
+# A call recorded number by number, as `NoAdjoint` asks for, repeats a step
+# often enough for a replay at another point to settle.
+ComposableRecurrences._solve_passes(::Type{<:TrackedReal}) = 30, true
+ComposableRecurrences._newton_passes(::Type{<:TrackedReal}) = 4, true
+function ComposableRecurrences._if_small(Δ::TrackedReal, y)
+    return ComposableRecurrences._replayed(
+        ComposableRecurrences._small_or_nan, Δ, y
+    )
+end
+
 # The type of `T` with each tracked array or number as the one it holds, the
 # type of the value the call runs on. A type that cannot be rebuilt from its
 # parameters stays as it is.
 function _primal_type(::Type{T}) where {T}
     T <: TrackedArray && return _host_type(T.parameters[4])
-    T <: TrackedReal && return T.parameters[1]
+    T <: TrackedReal && return _value_type(T)
     T <: AbstractArray{<:TrackedReal} && _is_leaf(T) &&
         !(T <: Diagonal) &&
         return Array{_primal_type(eltype(T)), ndims(T)}
@@ -103,6 +111,9 @@ function _primal_type(::Type{T}) where {T}
     end
     return isconcretetype(P) && fieldcount(P) == fieldcount(T) ? P : T
 end
+# The parameters are not read by position, since an array that mixes kinds of
+# tracked number leaves the last one free.
+_value_type(::Type{<:TrackedReal{V}}) where {V} = V
 _primal_parameter(p) = p isa Type ? _primal_type(p) : p
 # The call's operator and arguments rebuilt around the leaves' values.
 @generated function _rebuild_values(::Type{X}, vals::Tuple) where {X}
@@ -163,8 +174,10 @@ end
 end
 
 # What a recorded call keeps for its reverse pass and for a recompiled
-# forward pass: the call's values, and the cache of its last forward pass.
+# forward pass: the call's values, and the output and cache of its last forward
+# pass.
 mutable struct _Back{X, L <: Tuple}
+    y::Any
     cache::Any
     args::Any
     leaves::L
@@ -179,22 +192,53 @@ _current(recorded, now) = recorded
 function _forward!(back::_Back{X}, leaves) where {X}
     vals = _map_leaves(_val, leaves)
     args = _rebuild_values(X, vals)
-    y, cache = _run_forward(args...)
-    y isa AbstractArray{<:Base.IEEEFloat} || throw(
-        ArgumentError(
-            "a recorded call returns one array of floats, got $(typeof(y))"
-        )
-    )
-    back.cache = cache
+    back.y, back.cache = _run_forward(args...)
     back.args = args
-    return y
+    return _flat(back.y)
+end
+
+# A node has one output, so the arrays of a call that returns several, a trace
+# or a state among them, are recorded end to end in one vector. `_parts` cuts
+# such a vector into the arrays of `y`: tracked, they are the call's output, and
+# a cotangent is cut into the mirror its reverse pass reads.
+_flat(y::AbstractArray{<:Base.IEEEFloat}) = y
+_flat(y) = reduce(vcat, _float_arrays(y))
+_float_arrays(y::AbstractArray{<:Base.IEEEFloat}) = (vec(y),)
+_float_arrays(y::Union{Tuple, NamedTuple}) = _joined_arrays(values(y)...)
+_float_arrays(y::State) = _float_arrays((y.history, y.states))
+_float_arrays(_) = ()
+_joined_arrays() = ()
+_joined_arrays(y, ys...) = (_float_arrays(y)..., _joined_arrays(ys...)...)
+
+_parts(y::AbstractArray{<:Base.IEEEFloat}, Y) = Y
+_parts(y, Y) = first(_cut(y, Y, 1))
+function _cut(y::AbstractArray{<:Base.IEEEFloat}, Y, i)
+    n = length(y)
+    return reshape(Y[i:(i + n - 1)], size(y)), i + n
+end
+_cut(y, Y, i) = y, i
+_cut(::Tuple{}, Y, i) = (), i
+function _cut(y::Tuple, Y, i)
+    part, j = _cut(first(y), Y, i)
+    parts, k = _cut(Base.tail(y), Y, j)
+    return (part, parts...), k
+end
+function _cut(y::NamedTuple{K}, Y, i) where {K}
+    parts, j = _cut(values(y), Y, i)
+    return NamedTuple{K}(parts), j
+end
+function _cut(y::State, Y, i)
+    (history, states), j = _cut((y.history, y.states), Y, i)
+    Y isa TrackedArray || return (; history, states), j
+    return State(history, states, y.t, y.widths), j
 end
 
 function (back::_Back{X})(ȳ, leaves) where {X}
     vals = _map_leaves(_val, leaves)
     ms = _map_leaves(_mirror, leaves, vals)
     mirrors = _assemble(X, ms)
-    grads = (; piece = first(mirrors), y = copy(ȳ), args = Base.tail(mirrors))
+    y = _parts(back.y, copy(ȳ))
+    grads = (; piece = first(mirrors), y, args = Base.tail(mirrors))
     _run_pullback!(grads, first(back.args), back.cache)
     return _map_leaves(_cotangent, leaves, ms)
 end
@@ -205,9 +249,39 @@ _kept(x) = x
 _kept(x::Union{TrackedArray, AbstractArray{<:TrackedReal}}) = x
 # An array with no memory of its own, such as a range, cannot be overwritten.
 _kept(x::AbstractArray) = isbits(x) ? x : Base.unaliascopy(x)
+# A node goes on the tape of one of its inputs, so the gradient of an input on
+# another tape would be lost with no error.
+_leaf_tape(x) = nothing
+_leaf_tape(x::Union{TrackedArray, TrackedReal}) = ReverseDiff.tape(x)
+_leaf_tape(x::AbstractArray{<:TrackedReal}) =
+    isempty(x) ? nothing : ReverseDiff.tape(first(x))
+# Unrolled over the leaves, so only the tracked ones cost anything.
+@generated function _check_one_tape(leaves::Tuple)
+    tapes = [:(_leaf_tape(leaves[$i])) for i in 1:fieldcount(leaves)]
+    checks = [:(tape = _same_tape(tape, $t)) for t in tapes]
+    return :(tape = nothing; $(checks...); nothing)
+end
+_same_tape(tape, ::Nothing) = tape
+function _same_tape(tape, new)
+    new === ReverseDiff.NULL_TAPE && return tape
+    tape === nothing || tape === new || _tapes_error()
+    return new
+end
+@noinline function _tapes_error()
+    throw(
+        ArgumentError(
+            "the arrays of a call are on different ReverseDiff tapes, so a " *
+                "gradient would be lost; `zero(x)` of a tracked array " *
+                "starts a tape of its own, use `zero.(x)`"
+        )
+    )
+end
 function ComposableRecurrences._tape_apply(::Type{X}, leaves...) where {X}
+    _check_one_tape(leaves)
     kept = _map_leaves(_joined, _map_leaves(_kept, leaves))
-    return ReverseDiff.track(_tape_apply, X, kept...)
+    back = _Back{X, typeof(kept)}(nothing, nothing, nothing, kept)
+    Y = ReverseDiff.track(_tape_apply, back, kept...)
+    return _parts(back.y, Y)
 end
 
 # A recompiled tape runs its forward pass again, so the cache for the reverse
@@ -223,8 +297,7 @@ end
     return nothing
 end
 
-ReverseDiff.@grad function _tape_apply(X::Type, leaves...)
-    back = _Back{X, typeof(leaves)}(nothing, nothing, leaves)
+ReverseDiff.@grad function _tape_apply(back::_Back, leaves...)
     y = _forward!(back, leaves)
     return y, _Pullback(back, leaves)
 end

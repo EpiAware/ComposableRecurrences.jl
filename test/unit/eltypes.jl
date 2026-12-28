@@ -202,7 +202,7 @@ end
     @test _lag_dot(g, H, 2, 30) === ordered(d -> g[d + 1] * H[30 - d, 2], 0:19)
 end
 
-@testitem "Eltypes: an independent run of dual numbers adds the newest lag last" begin
+@testitem "Eltypes: a window of dual numbers adds the newest lag last" begin
     using ComposableRecurrences, ForwardDiff
     CR = ComposableRecurrences
     using ComposableRecurrences: _window_dot
@@ -212,26 +212,13 @@ end
     )
     H = [dual(i, a) for i in 1:40, a in 1:2]
     g = [exp(-0.3i) for i in 1:20]
-    @test CR._chain(g, (), D) isa CR._Chained
-    @test CR._chain(g, (CR.Transform(clamp, 0.0, 1.0),), D) === g
     older = foldl((acc, i) -> acc + g[i] * H[4 + i, 2], 1:19; init = zero(D))
     @test _window_dot(g, H, 5, 20, 2) === muladd(g[20], H[24, 2], older)
-end
-
-@testitem "Eltypes: a chained run of one stratum carries its last value" begin
-    using ComposableRecurrences, ForwardDiff
-    CR = ComposableRecurrences
-    D = ForwardDiff.Dual{Nothing, Float64, 3}
-    dual(i) = D(sin(i), ForwardDiff.Partials(ntuple(j -> cos(i * j), 3)))
-    g = [0.2, 0.3, 0.5]
-    H = reshape([dual(i) for i in 1:8], :, 1)
-    y = dual(9)
-    # Step 2 of a buffer with 3 history rows reads rows 2 and 3 and the
-    # carried value `y`, which takes the gain and the newest weight at once.
-    v = CR._chained_step!(
-        g, g[3], H, nothing, 1.5, 0.25, CR.I, y, 2, 2, 3, 3, 1
-    )
-    older = zero(D) + g[1] * H[2, 1] + g[2] * H[3, 1]
-    @test v === muladd(1.5 * g[3], y, muladd(1.5, older, 0.25))
-    @test H[5, 1] === v
+    # A step with no modifiers takes the same sum, and other numbers their own.
+    @test CR._inlined(g, (), D) isa CR._Inlined
+    @test CR._kdot(CR._inlined(g, (), D), H, 5, 5, 20, 2) ===
+        muladd(g[20], H[24, 2], older)
+    @test CR._inlined(g, (CR.Transform(clamp, 0.0, 1.0),), D) === g
+    @test CR._inlined(g, (), BigFloat) === g
+    @test CR._carried_older(g, H, 5, 20, 2) === older
 end

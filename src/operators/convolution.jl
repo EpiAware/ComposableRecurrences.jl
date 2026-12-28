@@ -84,7 +84,7 @@ epsilon; measured errors stay below about half of it.
 The check is on each output after the gain and add input, on each input
 cotangent with what it already holds, and on each kernel cotangent, summed
 over the strata when they share the kernel.
-A value whose estimate exceeds ``10^{-10}`` of it (``10^{-4}`` in `Float32`)
+A value whose estimate exceeds ``10^{-6}`` of it (``10^{-4}`` in `Float32`)
 has its sum taken directly instead, and once such sums would cost more than
 a quarter of the direct method, the whole pass takes the direct method.
 So the outputs and gradients match the direct method to that relative
@@ -162,7 +162,8 @@ call covers the absolute times `start:stop`:
     Not with a `Primary()` kernel, which has no column for them.
   - `start`: the first time; `1` by default.
   - `stop`: the last time; by default the common length of the
-    time-indexed inputs (`x`, `gain`, `add`).
+    time-indexed inputs (`x`, `gain`, `add`), and a kernel over more times
+    than that is then an error.
     It may pass the end of `x`, but `gain` and `add` must cover it.
     Only the outputs that a lag of `x` reaches are summed, so an input
     that is zero from some time on can be passed up to that time, as in
@@ -193,6 +194,12 @@ in `at`.
 - `lags`: for a kernel of delays, the number of lags from lag 0; for an
   array of weights, the range of lags they sit on, such as
   `1:length(g)`, in place of the default `0:(L - 1)`.
+- `max_delay`: for a kernel of delays, in place of `lags`, the longest delay
+  to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
+  `width` of 1.
+  A delay with more than `cutoff` of it past `max_delay` is an error.
+- `cutoff`: the share of each delay that `max_delay` may leave out;
+  `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
@@ -235,8 +242,10 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     @inline function Convolution(
-            kernel::K; method = Direct(), lags = nothing, width = 1
+            kernel::K; method = Direct(), lags = nothing, width = 1,
+            max_delay = nothing, cutoff = nothing
         ) where {K}
+        lags = _operator_lags(kernel, lags, max_delay, cutoff, width)
         lags isa AbstractUnitRange &&
             return Convolution(_on_lags(kernel, lags); method)
         lags === nothing ||
@@ -376,19 +385,42 @@ end
 
 # The call builds the positional arguments
 # `(x, gain, add, history, start, stop)` and routes them through the native
-# rules; `route` is `c` or `NoAdjoint(c)`.
+# rules; `route` is `c` or `NoAdjoint(c)`. The keywords are read in one method
+# whatever `x` is, so that they are not packed for a run-time dispatch.
 @inline function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing, at = nothing
     )
-    at === nothing || return _at_each(
-        t -> _invoke(c, route, x; gain, add, history, start = t, stop = t),
-        t -> _invoke(c, route, x; gain, add, history, stop = t), x, at
-    )
+    at === nothing || return _invoke_at(c, route, x, gain, add, history, at)
+    return _convolved(c, route, x, gain, add, history, start, stop)
+end
+@inline function _convolved(c, route, x, gain, add, history, start, stop)
     # A number becomes an array here, before the rules, as they add a
     # history's cotangent into an array in place.
     h = _seed_history(history, x)
     return adjoint_call(route, x, gain, add, h, start, stop)
+end
+
+# A call for each time of `at` over that one time, joined along the time axis,
+# when `at` is sparse; otherwise one call to the last time, kept at `at`, which
+# may repeat or reorder times. The calls are in a loop, not a `map` over a
+# closure: a closure stores a constant array beside a fitted one, which the
+# default mode of a reverse-mode backend rejects.
+@inline function _invoke_at(c, route, x, gain, add, history, at)
+    if !_is_sparse(at)
+        stop = _last_time(at)
+        y = _invoke(c, route, x; gain, add, history, stop)
+        return _gather(y, at, 1)
+    end
+    times = _times(at)
+    t = first(times)
+    ys = [_invoke(c, route, x; gain, add, history, start = t, stop = t)]
+    for t in Iterators.drop(times, 1)
+        push!(
+            ys, _invoke(c, route, x; gain, add, history, start = t, stop = t)
+        )
+    end
+    return _gather(_join_times(x, ys), _positions(at, times), 1)
 end
 
 # A Convolution has no modifiers, so its cache holds no state.
@@ -607,6 +639,7 @@ function _convolve_shifted!(Y, c, x, s, o)
     N = length(Y)
     s == 0 && return Y
     checkbounds(x, 1:(o + N))
+    _by_output(s, N, c) && return _gather_series!(Y, c, x, o)
     L = min(length(c), (o + N) ÷ s)
     nb = L ÷ 4
     for b in 0:(nb - 1)
@@ -629,6 +662,50 @@ function _convolve_shifted!(Y, c, x, s, o)
         _shifted_axpy!(Y, c[d + 1], x, s * d - o, N)
     end
     return Y
+end
+# One series of up to one and a half kernel lengths costs more in setting up the
+# passes over its lags than it gains from them.
+_by_output(s, N, c) = s == 1 && 2N <= 3 * length(c)
+# The lags add up in the order of the passes, so the two give the same bits.
+function _gather_series!(Y, c, x, o)
+    L, N, i = length(c), length(Y), 1
+    while i <= N
+        r = o + i
+        # Outputs that read the same whole blocks of lags go four at a time.
+        if i + 3 <= N && (r >= L || r % 4 == 0)
+            _add_lags!(Y, c, x, i, r, Val(4))
+            i += 4
+        else
+            _add_lags!(Y, c, x, i, r, Val(1))
+            i += 1
+        end
+    end
+    return Y
+end
+# The `W` outputs from `i`, the first of which reads up to entry `r` of `x`:
+# the blocks of four lags they share, then what is left of each.
+@inline function _add_lags!(Y, c, x, i, r, w::Val)
+    a = ntuple(_ -> zero(eltype(Y)), w)
+    n = 4 * (min(length(c), r) ÷ 4)
+    @inbounds for d in 1:4:n
+        a = _add_block(a, c[d], c[d + 1], c[d + 2], c[d + 3], x, r - d, w)
+    end
+    @inbounds for j in eachindex(a)
+        y, u = a[j], r + j
+        for d in (n + 1):min(length(c), u - 1)
+            y += c[d] * x[u - d]
+        end
+        Y[i + j - 1] = y
+    end
+    return nothing
+end
+@inline function _add_block(a, c₀, c₁, c₂, c₃, x, u, w)
+    return ntuple(w) do j
+        @inbounds a[j] + (
+            c₀ * x[u + j] + c₁ * x[u + j - 1] + c₂ * x[u + j - 2] +
+                c₃ * x[u + j - 3]
+        )
+    end
 end
 # Entries of `Y` up to `last` take `α` times `x` shifted by `r`, from the
 # first that reads an entry of `x`.
@@ -798,6 +875,9 @@ end
 # for the rest.
 function _shifted_back!(x̄, c̄, c, x, Ȳ, s, o, N)
     n = length(x)
+    # A block of a threaded pass may hold only part of the inputs.
+    _by_output(s, N, c) && 0 <= o <= n - N &&
+        return _convolve_series_back!(x̄, c̄, c, x, view(Ȳ, 1:N), o, 1)
     L = min(length(c), (o + N) ÷ s)
     nb = L ÷ 4
     for b in 0:(nb - 1)
@@ -937,21 +1017,39 @@ function _check_conv(kernel, x, gain, add, history, start, stop)
     _check_kernel_strata(kernel, S)
     _check_strata(:gain, gain, S)
     _check_strata(:add, add, S)
+    last = stop === nothing ? _extent(x) : stop
+    _check_by_time(:gain, gain, start, last)
+    _check_by_time(:add, add, start, last)
     # An explicit `stop` may pass the end of `x`, whose later inputs are
     # zero; the gain and add input must still cover it.
     stop = stop === nothing ?
         _stop(
             stop,
-            (:x => _extent(x), :gain => _extent(gain), :add => _extent(add))
+            (:x => _extent(x), :gain => _extent(gain), :add => _extent(add)),
+            kernel
         ) : _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
-    start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
-    stop >= start - 1 || throw(
-        ArgumentError("stop ($stop) is before start ($start)")
-    )
+    _check_window(start, stop)
     _check_kernel_times(kernel, stop)
     _check_device(x, (kernel, history, gain, add))
     Tp = float(param_eltype((kernel, x, history, gain, add)))
     return Tp, S, m, stop
+end
+
+# A gain or add input as long as the output of a call from a later `start` was
+# meant for the outputs, but it is read by time from 1.
+_check_by_time(name, x, start, last) = nothing
+function _check_by_time(name, x::AbstractArray, start, last)
+    n = _extent(x)
+    start > 1 && n == last - start + 1 || return nothing
+    by_hand = name === :gain ? "gain .* c(x; start = $start)" :
+        "c(x; start = $start) .+ add"
+    throw(
+        DimensionMismatch(
+            "$name covers $n times, as many as the output, and the call runs " *
+                "to $last: its values are read by time from 1, so pad the " *
+                "first $(start - 1), or apply it to the output, `$by_hand`"
+        )
+    )
 end
 
 # Allocates and fills the input buffer and convolves it into the output
@@ -1188,17 +1286,27 @@ end
 _output_weights(c::AbstractVector, k, t) = c
 _output_weights(c::PerStratum, k, t) = view(c.x, k, :)
 _output_weights(c::_TVColumns{Secondary}, k, t) = _wcolumn(c, k, t)
-# A per-stratum time-varying kernel stores its weights strata fastest, so
-# strata run inside time. Device arrays keep one stratum per index.
+# With a kernel over time, strata run inside time: they share a column of
+# weights, or read neighbouring ones. Device arrays keep one stratum per index.
 function _convolve!(
-        ex::Union{Serial, _Current}, Y::Array, c::_TVPerStratum, X, m, start
+        ex::Union{Serial, _Current}, Y::Array,
+        c::Union{_TVColumns, _TVPerStratum}, X, m, start
     )
     S = size(Y, 2)
+    if _by_stratum(1:S, c)
+        for k in 1:S
+            _convolve_body!(k, Y, c, X, m, start)
+        end
+        return Y
+    end
     work = _work(_ConvLoop(), Y, length(Y) * _nlags(c))
     n = _nblocks(ex, S, work)
     _each!(_convolve_block!, ex, Y, n, work, n, Y, c, X, m, start)
     return Y
 end
+# One stratum, or a few with a short kernel, run faster one at a time: with an
+# index in place of a range, the loop over strata compiles away.
+_by_stratum(ks, c) = length(ks) == 1 || length(ks) * _nlags(c) <= 6
 function _convolve_block!(b, n, Y, c, X, m, start)
     _strata_forward!(_chunk(b, size(Y, 2), n), Y, c, X, m, start)
     return nothing
@@ -1212,10 +1320,17 @@ function _convolve_body!(k, Y, c::PerStratum, X, m, start)
     return nothing
 end
 
+function _convolve_body!(
+        k, Y, c::Union{_TVColumns, _TVPerStratum}, X, m, start
+    )
+    _strata_forward!(k, Y, c, X, m, start)
+    return nothing
+end
+
 # A column kernel in Secondary indexing: output time `t` reads its own
 # column as a vector, which vectorises when it is contiguous.
-function _convolve_body!(k, Y, c::_TVColumns{Secondary}, X, m, start)
-    for j in axes(Y, 1)
+function _strata_forward!(ks, Y, c::_TVColumns{Secondary}, X, m, start)
+    for j in axes(Y, 1), k in ks
         t = start + j - 1
         @inbounds Y[j, k] = _lag_dot(_wcolumn(c, k, t), X, k, m + t)
     end
@@ -1224,10 +1339,10 @@ end
 # A column kernel in Primary indexing: the input at time `σ`, buffer row
 # `m + σ`, spreads forward through its own column. There is no history, so
 # `σ` starts at 1, and an input after the last column spreads nowhere.
-function _convolve_body!(k, Y, c::_TVColumns{Primary}, X, m, start)
+function _strata_forward!(ks, Y, c::_TVColumns{Primary}, X, m, start)
     D = _nlags(c)
     stop = start + size(Y, 1) - 1
-    for σ in max(1, start - D + 1):min(stop, _last_column(c))
+    for σ in max(1, start - D + 1):min(stop, _last_column(c)), k in ks
         w = _wcolumn(c, k, σ)
         @inbounds x = X[m + σ, k]
         o = σ - start + 1
@@ -1251,11 +1366,7 @@ _first_lag(c::TimeVarying{Primary}, t) = max(0, t - _last_column(c))
 # The column bodies above measured faster for column kernels, this for
 # per-stratum ones. Time runs outermost, so the strata read neighbouring
 # weights in turn.
-function _convolve_body!(k, Y, c::_TVPerStratum, X, m, start)
-    _strata_forward!(k:k, Y, c, X, m, start)
-    return nothing
-end
-function _strata_forward!(ks, Y, c, X, m, start)
+function _strata_forward!(ks, Y, c::_TVPerStratum, X, m, start)
     L = _nlags(c)
     for j in axes(Y, 1), k in ks
         t = start + j - 1
@@ -1350,7 +1461,13 @@ function _convolve_back!(ex, X̄, c̄, c, X, Ȳ, m, start)
     return nothing
 end
 function _convolve_back_body!(ks, acc, X̄, c, X, Ȳ, m, start)
-    _strata_back!(ks, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+    if _by_stratum(ks, c)
+        for k in ks
+            _strata_back!(k, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+        end
+    else
+        _strata_back!(ks, X̄, _own(acc.c̄), c, X, Ȳ, m, start)
+    end
     return nothing
 end
 # Each stratum writes only its own rows of a per-stratum kernel's
@@ -1377,11 +1494,11 @@ function _convolve_series_back!(X̄k, c̄, c, Xk, ȳ, m, start)
         j0 > T && break
         o = m + start - 1 - d
         cd = c[d + 1]
-        acc = zero(eltype(X̄k))
+        acc = zero(promote_type(eltype(ȳ), eltype(Xk)))
         @inbounds @simd ivdep for j in j0:T
             a = ȳ[j]
             acc += a * Xk[o + j]
-            X̄k[o + j] += cd * a
+            X̄k === nothing || (X̄k[o + j] += cd * a)
         end
         add_cotangent!(c̄, acc, d + 1)
     end
@@ -1412,7 +1529,7 @@ end
 # `_wcolumn(c̄, c, k, τ)`, `nothing` when the kernel is constant. The
 # mirror, the inputs and their cotangent are distinct arrays (`ivdep`).
 function _strata_back!(ks, X̄, c̄, c::_TVColumns{Secondary}, X, Ȳ, m, start)
-    for k in ks, j in axes(Ȳ, 1)
+    for j in axes(Ȳ, 1), k in ks
         t = start + j - 1
         w = _wcolumn(c, k, t)
         w̄ = _wcolumn(c̄, c, k, t)
@@ -1425,7 +1542,7 @@ end
 function _strata_back!(ks, X̄, c̄, c::_TVColumns{Primary}, X, Ȳ, m, start)
     D = _nlags(c)
     stop = start + size(Ȳ, 1) - 1
-    for k in ks, σ in max(1, start - D + 1):min(stop, _last_column(c))
+    for σ in max(1, start - D + 1):min(stop, _last_column(c)), k in ks
         w = _wcolumn(c, k, σ)
         w̄ = _wcolumn(c̄, c, k, σ)
         o = σ - start + 1
@@ -1443,19 +1560,11 @@ function _strata_back!(ks, X̄, c̄, c::_TVColumns{Primary}, X, Ȳ, m, start)
     return nothing
 end
 
-# Time runs outermost, as in the forward pass; a single stratum keeps its loop
-# free of the strata loop.
+# Time runs outermost, as in the forward pass.
 function _strata_back!(ks, X̄, c̄, c::_TVPerStratum, X, Ȳ, m, start)
     L = _nlags(c)
-    if length(ks) == 1
-        k = first(ks)
-        for j in axes(Ȳ, 1)
-            _lag_back!(X̄, c̄, c, X, Ȳ, m, start, L, j, k)
-        end
-    else
-        for j in axes(Ȳ, 1), k in ks
-            _lag_back!(X̄, c̄, c, X, Ȳ, m, start, L, j, k)
-        end
+    for j in axes(Ȳ, 1), k in ks
+        _lag_back!(X̄, c̄, c, X, Ȳ, m, start, L, j, k)
     end
     return nothing
 end
@@ -1527,9 +1636,14 @@ vec(sum(by_output; dims = 1)) ≈ c(x), by_output[:, 4], by_input[:, 4]
 (true, [4.0, 1.2, 0.4], [4.0, 0.0, 0.0])
 ```
 """
-contributions(c::Convolution, x; kwargs...) = _contributions(c, c, x; kwargs...)
-function contributions(n::NoAdjoint{<:Convolution}, x; kwargs...)
-    return _contributions(n.op, n, x; kwargs...)
+@inline function contributions(
+        c::Union{Convolution, NoAdjoint{<:Convolution}}, x; gain = true,
+        history = nothing, start = 1, stop = nothing,
+        indexing::Union{Primary, Secondary} = Secondary()
+    )
+    return _contributions(
+        _route_op(c), c, x; gain, history, start, stop, indexing
+    )
 end
 
 @doc raw"""
@@ -1629,9 +1743,15 @@ function _table_inputs(K::AbstractArray{<:Any, 3})
     return fill!(similar(K, Bool, size(K, 1), size(K, 3)), true)
 end
 
-function _contributions(
+@inline function _contributions(
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
         stop = nothing, indexing::Union{Primary, Secondary} = Secondary()
+    )
+    c.kernel isa Moving && throw(
+        ArgumentError(
+            "contributions has one term for each lag of a stratum's own " *
+                "series, and a Moving kernel reads every stratum's"
+        )
     )
     op = _reroute(route, _Contributions(c, indexing))
     return adjoint_call(op, x, gain, _seed_history(history, x), start, stop)

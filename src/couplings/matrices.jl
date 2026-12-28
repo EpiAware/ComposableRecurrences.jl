@@ -91,6 +91,10 @@ end
 
 function forward!(J::UniformScaling, ::Pressure, q, p, t)
     λ = J.λ
+    if _on_gpu(q)
+        q .= λ .* p
+        return nothing
+    end
     for a in eachindex(q, p)
         q[a] = λ * p[a]
     end

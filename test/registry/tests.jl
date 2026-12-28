@@ -16,6 +16,7 @@ const DEVICE_PLAIN = Set(
         "Recurrence routes, dense and sparse",
         "Recurrence routes in a buffer deeper than the kernels",
         "Recurrence routes on a few lags (Lags)",
+        "Recurrence delays of each route with their lag 0",
         # A device call runs the direct method whatever was asked, so these
         # `FFTMethod()` scenarios keep plain AD there and say why.
         "Convolution long kernel by the transform",
@@ -63,6 +64,11 @@ const HOST_FIXTURES = Dict(
         SCALAR_INDEXING,
     "Recurrence whole-step modifier without a pullback" => SCALAR_INDEXING,
 )
+
+# The registry loads no Adapt, so the rule that moves its noise is here.
+function Adapt.adapt_structure(to, m::REGISTRY.SolvedNoise)
+    return REGISTRY.SolvedNoise(adapt(to, m.e))
+end
 
 # The rule's reverse pass of the call against ForwardDiff, or that the
 # call takes plain AD where its scenario does by design.

@@ -21,3 +21,25 @@
     job_backends(pairs::Pair{Symbol}...) =
         Tuple(last(p) for p in pairs if job_runs(first(p)))
 end
+
+# Enzyme with runtime activity in `mode`, over a loss that holds constants.
+@testsnippet RuntimeEnzyme begin
+    using ADTypes: AutoEnzyme
+    import Enzyme
+    runtime_enzyme(mode) = AutoEnzyme(;
+        mode = Enzyme.set_runtime_activity(mode),
+        function_annotation = Enzyme.Const
+    )
+end
+
+# The two reverse backends that take the operators' rules, and what a check
+# of them against ForwardDiff needs. Used after the two snippets above.
+@testsnippet RuleBackends begin
+    using ADTypes: AutoMooncake, AutoForwardDiff
+    using DifferentiationInterface: gradient
+    import ForwardDiff, Mooncake
+    rule_backends() = job_backends(
+        :mooncake_reverse => AutoMooncake(; config = nothing),
+        :enzyme_reverse => runtime_enzyme(Enzyme.Reverse),
+    )
+end

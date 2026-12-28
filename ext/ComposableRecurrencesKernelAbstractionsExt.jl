@@ -12,7 +12,9 @@ using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     _TransposedConvolution, Serial, _WindowSums, _WithState, _WithTrace,
     _kernel_args, _Owned, _ArrayStack, _ScalarStack, Survival, _KernelWeights,
     _LocalRoute, _WalkScratch, _Pressure, _ParamSlots, _RowsHistory,
-    NoAdjoint, _Reversed, _Scan, _SameDay
+    _on_this_thread,
+    NoAdjoint, _Reversed, _Scan, _SameDay, _DayRoutes, _SolvedStep,
+    _SolvedStratum
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
 using KernelAbstractions: @index, @kernel
@@ -33,7 +35,9 @@ function ComposableRecurrences.each!(
     n == 0 && return nothing
     work < ex.min_work &&
         return ComposableRecurrences.each!(body, Serial(), n, work, args...)
-    _launch!(ex.backend, body, _kernel_args(args), n)
+    _on_this_thread() do
+        _launch!(ex.backend, body, _kernel_args(args), n)
+    end
     return nothing
 end
 
@@ -56,6 +60,7 @@ const _Adapted = Union{
     Survival, _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather,
     Increments, Normalised, Batched, _WithState, _WithTrace, _WindowSums,
     _StackRows, _SplitRows, Lags, NoAdjoint, _Reversed, _Scan, _SameDay,
+    _DayRoutes, _SolvedStep, _SolvedStratum,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(

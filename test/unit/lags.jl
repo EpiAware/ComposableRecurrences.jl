@@ -253,12 +253,6 @@ end
     @test CR._nlags(k) == 52
     @test CR._kwork(k, 1, 52) == 1
     @test CR._kwork(Lags(lags, Pairwise(P)), S, 7) == 3S
-    # Hardware floats and dual numbers chain; other numbers, such as traced
-    # ones, take the general step.
-    @test CR._chain(k, (), Float64) isa CR._Chained
-    @test CR._chain(k, (), ForwardDiff.Dual{Nothing, Float64, 1}) isa
-        CR._Chained
-    @test CR._chain(k, (), BigFloat) === k
     @test Recurrence(k)(big.(R1); history = big.(ones(52))) ≈
         Recurrence(k)(R1; history = ones(52))
     # The buffer still reaches back to the largest lag.
