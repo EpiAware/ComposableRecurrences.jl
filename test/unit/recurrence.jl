@@ -1610,3 +1610,23 @@ end
     @test_throws late Recurrence([0.5])(x; history = [1.0], start = 61)
     @test_throws late Convolution([0.5])(x; start = 61)
 end
+
+@testitem "Recurrence and Convolution: mistaken arguments are named" begin
+    g, x, h = [0.5, 0.3, 0.2], fill(1.1, 6), ones(3)
+    r, c = Recurrence(g), Convolution(g)
+    # A gain of `nothing` would read as zeros.
+    @test_throws "gain is nothing" r(nothing; history = h, stop = 4)
+    @test_throws "gain is nothing" c(x; gain = nothing)
+    @test_throws "gain is nothing" c(x; gain = nothing, at = [2])
+    @test_throws "x is nothing" c(nothing; stop = 4)
+    @test r(x; history = h, add = nothing) == r(x; history = h)
+    for (name, t) in ((:start, 2.0), (:stop, 3.5), (:stop, "a"))
+        times = NamedTuple{(name,)}((t,))
+        @test_throws "$name is a time" r(x; history = h, times...)
+        @test_throws "$name is a time" c(x; times...)
+        @test_throws "$name is a time" transpose(c)(x; times...)
+    end
+    @test_throws "only its gain by position" r(x, h)
+    @test_throws "one series by position" c(x, h)
+    @test_throws "one series by position" c()
+end

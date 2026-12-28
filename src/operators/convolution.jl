@@ -382,8 +382,22 @@ end
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing, at = nothing
     )
-    at === nothing || return _invoke_at(c, route, x, gain, add, history, at)
+    if at !== nothing
+        stop === nothing && isequal(start, 1) || throw(
+            ArgumentError("at is not used with start or stop")
+        )
+        return _invoke_at(c, route, x, gain, add, history, at)
+    end
     return _convolved(c, route, x, gain, add, history, start, stop)
+end
+@noinline function _invoke(::Convolution, route, args...; kwargs...)
+    throw(
+        ArgumentError(
+            "a Convolution takes one series by position, got " *
+                "$(length(args)): give the rest by name, as in " *
+                "c(x; gain, add, history)"
+        )
+    )
 end
 @inline function _convolved(c, route, x, gain, add, history, start, stop)
     # A number becomes an array here, before the rules, as they add a
@@ -999,6 +1013,8 @@ function _check_conv(kernel, x, gain, add, history, start, stop)
     _check_unwrapped(:x, x)
     _check_unwrapped(:gain, gain)
     _check_unwrapped(:add, add)
+    _check_given(:x, x)
+    _check_given(:gain, gain)
     _require_one_based(gain)
     _require_one_based(add)
     S = _nstrata(x)

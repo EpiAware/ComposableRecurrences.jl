@@ -1064,6 +1064,15 @@ Base.@constprop :aggressive @inline function _invoke(
         _record(record), r, route, args, stop, include_history, own
     )
 end
+@noinline function _invoke(::Recurrence, route, gain, x, args...; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence takes only its gain by position, got " *
+                "$(2 + length(args)) inputs: give the rest by name, as in " *
+                "r(gain; history, add)"
+        )
+    )
+end
 # A recurrence with no weight on lag 0 runs as it is.
 _earlier_lags(r) = r
 @inline function _called(rec, r, route, args, stop, joined, own)
@@ -1298,6 +1307,7 @@ end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
+    _check_given(:gain, gain)
     _check_input(:add, add)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
