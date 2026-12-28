@@ -261,13 +261,17 @@ _check_columns(::_Movement, leak) = nothing
 # step holds it (see `_kept`).
 function _check_movement_range(K, E)
     _check_nonnegative(:K, K)
-    o = vec(sum(K; dims = 1)) .- view(K, diagind(K))
+    o = vec(sum(_primal_value, K; dims = 1)) .-
+        _primal_value.(view(K, diagind(K)))
     _check_moved(E, o)
     return nothing
 end
 const _MOVED = "between 0 and 1 once multiplied by the sum of its column " *
     "of K off the diagonal"
 function _check_moved(E::AbstractMatrix, o)
+    # The largest column sum passes most intensities without an array.
+    big = maximum(o)
+    _all_meet(v -> _is_share(v * big), E) && return nothing
     return _check_values(:ε, E .* o, _is_share, _MOVED)
 end
 # A parameter given as numbers is checked against the largest column sum.
@@ -496,8 +500,9 @@ end
 # A share moved is never negative, so neither is an entry of `M`, up to the
 # rounding of a diagonal computed as what is left.
 function _check_entries(A)
-    lo = first(_range_but_nan(_entries(A)))
-    lo >= -_share_tol_of(eltype(A)) || _entries_error(lo)
+    xs, tol = _entries(A), _share_tol_of(eltype(A))
+    _all_meet(x -> _primal_value(x) >= -tol, xs) ||
+        _entries_error(first(_range_but_nan(xs)))
     return nothing
 end
 @noinline function _entries_error(lo)
@@ -517,13 +522,15 @@ _column_sum_range(A) = _range_but_nan(sum(A; dims = 1))
 # A `Diagonal`'s column sums are its diagonal, read without indexing it.
 _column_sum_range(A::Diagonal) = _range_but_nan(A.diag)
 function _column_sum_range(A::Array)
-    cs = CartesianIndices(Base.tail(axes(A)))
-    T = float(typeof(_colsum(A, first(cs))))
+    T = float(_primal_type(eltype(A)))
     lo, hi = T(Inf), T(-Inf)
-    for c in cs
-        o = _colsum(A, c)
-        isnan(o) && continue
-        lo, hi = min(lo, o), max(hi, o)
+    for c in CartesianIndices(Base.tail(axes(A)))
+        o = zero(T)
+        for a in axes(A, 1)
+            o += _primal_value(A[a, c])
+        end
+        # A NaN sum compares false, so it is passed over.
+        lo, hi = ifelse(o < lo, o, lo), ifelse(o > hi, o, hi)
     end
     return _nan_free_range(lo, hi)
 end

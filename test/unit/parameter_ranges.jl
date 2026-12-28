@@ -82,6 +82,16 @@ end
     @test_throws "K is non-negative" run(
         CR.Redistribute(-K, [0.5 0.5; 0.5 0.5])
     )
+    # Each origin is checked against its own column: the share moved is valid
+    # though the largest sum times the largest intensity is above one.
+    K = [0 2.0; 0.5 0]
+    ε = [1.5 1.5; 0.4 0.4]
+    M = CR.Redistribute(K, ε).M.x
+    @test M[2, 1, 1] ≈ 0.75 && M[1, 2, 1] ≈ 0.8
+    @test_throws "ε is between 0 and 1" CR.Redistribute(K, reverse(ε; dims = 1))
+    # NaN is not refused, in an intensity or a matrix.
+    @test CR.Redistribute(K, [NaN 1.5; 0.4 0.4]) isa CR.Redistribute
+    @test any(isnan, run(CR.Redistribute([NaN 0.0; 1.0 1.0])))
 end
 
 @testitem "A vector intensity of one value is used for every origin" begin
