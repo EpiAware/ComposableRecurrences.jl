@@ -234,6 +234,7 @@ end
     two = ones(2, 2)
     cases = (
         (x -> CR.Depletion(x[1]), [50.0], one),
+        (x -> CR.Depletion(PerStratum([x[1], 50.0])), [50.0], two),
         (x -> CR.Depletion(x[1], CR.Floor()), [50.0], one),
         (x -> CR.Depletion(100.0; pools = (S = x[1],)), [50.0], one),
         (
