@@ -424,3 +424,7 @@ works	4.6e-16	82.5	17.4	0.7				Recurrence noise on the solved value of a step	fo
 works	1.6e-15	5.6	15.6	13.9				Recurrence noise on the solved value of a step	reverse	registry	cpu	12	0.0
 works	2.3e-16	66.4	260.8	9.8				Recurrence noise on a solved value between two pools	forward	registry	cpu	12	0.0
 works	4.5e-15	10.5	690.5	445.8				Recurrence noise on a solved value between two pools	reverse	registry	cpu	12	0.0
+works	6.1e-16	42.4	26.4	2.1				Recurrence kernel with strata that move (Moving)	forward	registry	cpu	12	0.0
+works	8.9e-15	4.2	57.9	41.8				Recurrence kernel with strata that move (Moving)	reverse	registry	cpu	12	0.0
+works	3.0e-16	14.4	35.5	3.7				Convolution kernel with strata that move (Moving)	forward	registry	cpu	12	0.0
+works	1.4e-15	1.4	35.5	133.5				Convolution kernel with strata that move (Moving)	reverse	registry	cpu	12	0.0
