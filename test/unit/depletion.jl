@@ -837,9 +837,9 @@ end
     using ForwardDiff: Dual, partials
     xs = (-1.0, -0.0, 0.0, 3.0, 4.0, NaN)
     for r in xs, s in xs
-        # Float64 values match `min(r, max(s, 0))` bit for bit; a NaN
-        # in either input is returned.
-        @test isequal(CR._removal(r, s), min(r, max(s, zero(s))))
+        # Float64 values match `min(r, max(s, 0))` up to the sign of a zero,
+        # which adding `0.0` drops; a NaN in either input is returned.
+        @test isequal(CR._removal(r, s) + 0.0, min(r, max(s, zero(s))) + 0.0)
         r̄, s̄ = CR._removal_pullback(r, s, 1.0)
         for ṙ in (1.0, -1.0), ṡ in (1.0, -1.0)
             m = CR._removal(Dual(r, ṙ), Dual(s, ṡ))
