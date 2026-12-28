@@ -54,6 +54,8 @@ end
     c, r = Convolution([0.5, 0.5]), Recurrence([0.5, 0.5])
     @test_throws ArgumentError c(ones(5); at = 3)
     @test_throws ArgumentError c(ones(5); at = [[1, 2]])
+    @test_throws "not used with start or stop" c(ones(5); at = [2], stop = 4)
+    @test_throws "not used with start or stop" c(ones(5); at = [2], start = 2)
     @test_throws ArgumentError r(ones(5); history = ones(2), at = 3)
     @test_throws DimensionMismatch r(ones(5); history = ones(2), at = [9])
     @test_throws ArgumentError r(ones(5); history = ones(2), at = [2], stop = 4)
