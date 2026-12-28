@@ -2663,7 +2663,11 @@ function exponential_history(I0::AbstractVector, r, L::Integer)
     ts = _like(I0, _steps_to_last(L))
     return I0 .* exp.(r .* transpose(ts))
 end
-function exponential_history(I0, r::Recurrence, gain = true; n = nlags(r))
+# Inlined, as `growth` is: Enzyme's default mode refuses a call that takes an
+# operator holding a constant array beside a fitted one.
+@inline function exponential_history(
+        I0, r::Recurrence, gain = true; n = nlags(r)
+    )
     (; rate, profile) = growth(r, gain)
     return exponential_history(_last_values(I0, rate, profile), rate, n)
 end
