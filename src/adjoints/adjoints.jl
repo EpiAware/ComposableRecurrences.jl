@@ -86,7 +86,23 @@ end
 const _Callable = Union{AbstractOperator, NoAdjoint}
 @inline (c::_Callable)(args...) = _invoke(_route_op(c), c, args...)
 @inline function Core.kwcall(kw::NamedTuple, c::_Callable, args...)
+    names = _call_keywords(_route_op(c))
+    _all_known(names, keys(kw)) || _unknown_keyword(names, keys(kw))
     return Core.kwcall(kw, _invoke, _route_op(c), c, args...)
+end
+# The keywords a call takes, or `nothing` where the call itself checks them.
+_call_keywords(op) = nothing
+_all_known(::Nothing, given) = true
+Base.@assume_effects :foldable function _all_known(names::Tuple, given)
+    return all(in(names), given)
+end
+@noinline function _unknown_keyword(names, given)
+    unknown = first(setdiff(given, names))
+    throw(
+        ArgumentError(
+            "a call has no keyword `$unknown`; it takes " * join(names, ", ")
+        )
+    )
 end
 function forward(
         n::NoAdjoint, ::Run, args::Vararg{Any, N}; kwargs...

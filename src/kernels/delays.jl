@@ -404,8 +404,9 @@ masses.
 function _check_no_delays(kernel)
     _has_delays(typeof(kernel)) && throw(
         ArgumentError(
-            "a kernel of delays needs `max_delay`, or `lags`, the number of " *
-                "lags from lag 0, to become masses; got $(_describe(kernel))"
+            "a kernel of delays needs the longest delay to keep, as in " *
+                "`max_delay = 14`, or `lags`, the number of lags from lag " *
+                "0; got $(_describe(kernel))"
         )
     )
     return nothing
@@ -439,6 +440,7 @@ function _operator_lags(kernel, lags, max_delay, cutoff, width)
             "`lags` and `max_delay` both set how far the delays run; give one"
         )
     )
+    kernel isa Number && _check_kernel_shape(kernel)
     _has_delays(typeof(kernel)) || throw(
         ArgumentError(
             "`max_delay` cuts delays, and $(_describe(kernel)) holds none; " *

@@ -64,11 +64,11 @@ function _check_unwrapped(name, x)
 end
 # `nothing` reads as zero, which is right for an add input alone.
 _check_given(name, x) = nothing
-function _check_given(name, ::Nothing)
+@noinline function _check_given(name, ::Nothing)
     throw(
         ArgumentError(
             "$name is nothing, which has no values: pass a number or an " *
-                "array" * (name === :gain ? ", or leave it out for 1" : "")
+                "array, or leave it out for 1"
         )
     )
 end
@@ -236,7 +236,7 @@ function _agree(stop, name, n)
     n == stop || throw(
         DimensionMismatch(
             "$name covers $n times but an earlier input covers $stop: " *
-                "pass stop"
+                "give both the same length, or pass stop, the last time"
         )
     )
     return stop

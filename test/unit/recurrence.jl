@@ -1618,7 +1618,9 @@ end
     @test_throws "gain is nothing" r(nothing; history = h, stop = 4)
     @test_throws "gain is nothing" c(x; gain = nothing)
     @test_throws "gain is nothing" c(x; gain = nothing, at = [2])
-    @test_throws "x is nothing" c(nothing; stop = 4)
+    for y in (nothing, 5, "a")
+        @test_throws "reads a series" c(y; stop = 4)
+    end
     @test r(x; history = h, add = nothing) == r(x; history = h)
     for (name, t) in ((:start, 2.0), (:stop, 3.5), (:stop, "a"))
         times = NamedTuple{(name,)}((t,))
@@ -1629,4 +1631,14 @@ end
     @test_throws "only its gain by position" r(x, h)
     @test_throws "one series by position" c(x, h)
     @test_throws "one series by position" c()
+    @test_throws "no keyword `seed`; it takes history" r(x; seed = h)
+    @test_throws "no keyword `histroy`" c(x; histroy = h)
+    @test_throws "no keyword `seed`" ComposableRecurrences.NoAdjoint(r)(
+        x; seed = h
+    )
+    for op in (Convolution, Recurrence)
+        @test_throws "alone by position" op(g, x)
+        @test_throws "got the number 5" op(5)
+        @test_throws "got the number 5.0" op(5.0; max_delay = 10)
+    end
 end
