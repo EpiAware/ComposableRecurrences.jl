@@ -861,6 +861,23 @@ end
     @test any(isnan, y)
 end
 
+@testitem "Depletion: an empty pool takes the cotangent of a zero value" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    function back(form, v, s)
+        θ = (; N = 9.0, κ = form.κ)
+        return CR.step_pullback(form, θ, v, s, 1.0, 0.0)
+    end
+    for form in (CR.Truncate(), CR.Truncate(0.0))
+        @test back(form, 0.0, 0.0)[1] == 0
+        # Another tie takes the value asked for.
+        @test back(form, 2.0, 2.0)[1:2] == (1.0, 0.0)
+    end
+    @test back(CR.Truncate(0.1), 0.0, 0.0)[1:2] == (0.0, 0.0)
+    # The pool is empty from the third of 120 days.
+    r = Recurrence([1.0]; modifiers = (CR.Depletion(20.0, CR.Truncate()),))
+    @test pullback_matches(r, recargs(fill(6.0, 120), nothing, [1.0])...)
+end
+
 @testitem "Depletion: removals at an empty pool, reverse against ForwardDiff" setup = [AdjointCheck] begin
     using ComposableRecurrences
     g, h, R = [0.3, 0.5, 0.2], [5.0], fill(2.0, 6)

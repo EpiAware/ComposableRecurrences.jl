@@ -1682,6 +1682,32 @@ end
     end
 end
 
+# On each day after the pool empties, the value asked for and the pool are both
+# zero. A cotangent that followed the value would grow by `R` a day, and the
+# gradient would be lost to rounding by day 60 or so.
+@testitem "Long runs past an empty pool: rules match ForwardDiff" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends, RuntimeEnzyme, RuleBackends] begin
+    using ComposableRecurrences
+    using ComposableRecurrences: ComposableRecurrences as CR
+    T = 120
+    function total(θ, form; kw...)
+        pool = CR.Depletion(θ[1], form)
+        r = Recurrence([0.5, 0.3, 0.2]; modifiers = (pool,), kw...)
+        return sum(abs2, r(fill(θ[2], T); history = ones(3)))
+    end
+    cases = (
+        θ -> total(θ, CR.Truncate()), θ -> total(θ, CR.Truncate(0.0)),
+        θ -> total(θ, CR.Truncate(); same_day = 0.3),
+    )
+    θ = [40.0, 2.5]
+    for f in cases
+        ref = gradient(f, AutoForwardDiff(), θ)
+        @test all(!iszero, ref)
+        for backend in rule_backends()
+            @test gradient(f, backend, θ) ≈ ref
+        end
+    end
+end
+
 @testitem "Empty and seeded pools: forward modes match ForwardDiff" tags = [:ad, :mooncake, :mooncake_forward, :enzyme, :enzyme_forward] setup = [JobBackends, RuntimeEnzyme] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR
