@@ -1689,23 +1689,23 @@ end
 @testitem "Long runs past an empty pool: rules match ForwardDiff" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends, RuntimeEnzyme, RuleBackends] begin
     using ComposableRecurrences
     using ComposableRecurrences: ComposableRecurrences as CR
-    g, T = [0.5, 0.3, 0.2], 120
-    series(θ; kw...) = sum(
+    g = [0.5, 0.3, 0.2]
+    series(θ, T; kw...) = sum(
         Recurrence(
             g; modifiers = CR.Depletion(θ[1], CR.Truncate()), kw...
         )(fill(θ[2], T); history = ones(3))
     )
-    function strata(θ)
+    function strata(θ, T)
         pool = CR.Depletion(PerStratum([θ[1], θ[1] + 30]), CR.Truncate())
         r = Recurrence(g; coupling = [0.8 0.2; 0.2 0.8], modifiers = pool)
         return sum(r(fill(θ[2], 2, T); history = ones(2, 3)))
     end
     θ = [40.0, 2.5]
     # The total is the pool, whatever the reproduction number.
-    for (f, ref) in (
-            (series, [1.0, 0.0]), (θ -> series(θ; same_day = 0.3), [1.0, 0.0]),
-            (strata, [2.0, 0.0]),
-        )
+    same_day(θ, T) = series(θ, T; same_day = 0.3)
+    cases = ((series, [1.0, 0.0]), (same_day, [1.0, 0.0]), (strata, [2.0, 0.0]))
+    for (loss, ref) in cases, T in (60, 200)
+        f(θ) = loss(θ, T)
         @test gradient(f, AutoForwardDiff(), θ) ≈ ref
         for backend in rule_backends()
             @test gradient(f, backend, θ) ≈ ref
