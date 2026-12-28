@@ -9,6 +9,7 @@ Later rows run on 2026-12-20, Julia 1.12.7, Reactant 0.2.318, ReactantCore 0.1.2
 Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-22, Julia 1.13.5, Reactant 0.2.320, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-25, Julia 1.12.7, Reactant 0.2.324, ReactantCore 0.1.28, Enzyme 0.13.232.
+Later rows run on 2026-12-28, Julia 1.12.7, Reactant 0.2.326, ReactantCore 0.1.29, Enzyme 0.13.237.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -136,6 +137,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence removals from recent outputs | works (5.9 s / 12.0 µs) | works (2.2 s / 80.0 µs) |
 | Recurrence feedback from recent outputs across strata | works (8.3 s / 12.9 µs) | works (2.0 s / 43.4 µs) |
 | Convolution per-stratum kernel with history | works (2.0 s / 13.8 µs) | works (1.6 s / 18.0 µs) |
+| Recurrence kernel with strata that move (Moving) | works (42.4 s / 26.4 µs) | works (4.2 s / 57.9 µs) |
+| Convolution kernel with strata that move (Moving) | works (14.4 s / 35.5 µs) | works (1.4 s / 35.5 µs) |
 | Recurrence kernel from change points | works (4.3 s / 20.0 µs) | works (2.7 s / 167.5 µs) |
 | Recurrence Primary per-stratum kernel from change points | works (4.9 s / 64.9 µs) | works (2.1 s / 81.9 µs) |
 | Convolution kernel from change points with history | works (2.7 s / 6.6 µs) | works (1.5 s / 17.2 µs) |
@@ -655,6 +658,10 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence noise on the solved value of a step | reverse | cpu | 12 | works | 1.6e-15 | 5.6 | 15.6 | 13.9 |  |  |
 | registry | Recurrence noise on a solved value between two pools | forward | cpu | 12 | works | 2.3e-16 | 66.4 | 260.8 | 9.8 |  |  |
 | registry | Recurrence noise on a solved value between two pools | reverse | cpu | 12 | works | 4.5e-15 | 10.5 | 690.5 | 445.8 |  |  |
+| registry | Recurrence kernel with strata that move (Moving) | forward | cpu | 12 | works | 6.1e-16 | 42.4 | 26.4 | 2.1 |  |  |
+| registry | Recurrence kernel with strata that move (Moving) | reverse | cpu | 12 | works | 8.9e-15 | 4.2 | 57.9 | 41.8 |  |  |
+| registry | Convolution kernel with strata that move (Moving) | forward | cpu | 12 | works | 3.0e-16 | 14.4 | 35.5 | 3.7 |  |  |
+| registry | Convolution kernel with strata that move (Moving) | reverse | cpu | 12 | works | 1.4e-15 | 1.4 | 35.5 | 133.5 |  |  |
 
 ## The Reactant extension
 

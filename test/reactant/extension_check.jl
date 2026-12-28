@@ -220,7 +220,12 @@ end
         return sum(abs2, r(x; history = ones(3, 3)))
     end
     args = map(Reactant.to_rarray, (w0, P0, X0))
-    @testset "$f" for f in (conv, rec)
+    # Outputs from time 3 on, whose last read times past the series.
+    function back(w, P, x)
+        c = transpose(Convolution(kernel(w', P)))
+        return sum(abs2, c(x)) + sum(abs2, c(x; start = 3))
+    end
+    @testset "$f" for f in (conv, rec, back)
         ∇(w, P, x) = Enzyme.gradient(Enzyme.Reverse, f, w, P, x)
         @test (Reactant.@compile f(args...))(args...) ≈ f(w0, P0, X0)
         traced, host = (Reactant.@compile ∇(args...))(args...), ∇(w0, P0, X0)
