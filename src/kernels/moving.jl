@@ -27,7 +27,7 @@ Its columns sum to one where nobody leaves, which is not checked.
 # Arguments
 - `k`: the weights, a vector of lag weights shared by the strata, a
   [`PerStratum`](@ref) matrix, or delays in either form for an operator built
-  with `lags`.
+  with `lags` or `max_delay`.
 - `P`: the `S × S` matrix of moves in one step, from column to row.
 
 # Examples
@@ -105,6 +105,7 @@ function _check_conv_kernel(k::Moving, method)
     return nothing
 end
 _has_delays(::Type{<:Moving{K}}) where {K} = _has_delays(K)
+_kernel_lags(k::Moving, kw) = _kernel_lags(k.weights, kw)
 function _masses_kernel(k::Moving, grid, origin)
     return Moving(_masses_kernel(k.weights, grid, origin), k.moves)
 end

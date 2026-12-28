@@ -966,6 +966,10 @@ end
         for kernel in (PerStratum([b, a]), TimeVarying(PerStratum(ds)))
             @test_throws "leaves out" op(kernel; max_delay = 4)
         end
+        moves = [0.9 0.2; 0.1 0.8]
+        moving = CR.Moving(PerStratum([a, b]), moves)
+        @test same(op(moving; max_delay = 6), op(moving; lags = 7))
+        @test_throws "leaves out" op(moving; max_delay = 4)
         @test_throws "max_delay is a finite number" op(a; max_delay = Inf)
         @test_throws "give one" op(a; max_delay = 6, lags = 7)
         @test_throws "it needs `max_delay`" op(a; lags = 7, cutoff = 0.1)
