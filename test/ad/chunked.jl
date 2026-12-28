@@ -81,7 +81,7 @@
     function (c::Chunked)(
             gain = true; history = nothing, state = nothing, add = nothing,
             start = state === nothing ? 1 : state.t, stop = nothing,
-            record = nothing, include_history = false
+            record = nothing
         )
         r = c.to(c.r)
         gain, add, history = c.to(gain), c.to(add), c.to(history)
@@ -90,8 +90,7 @@
         last_time = something(stop, horizon(gain, add))
         stops = chunk_stops(start, last_time, c.n)
         out = r(
-            gain; history, state, add, start, stop = first(stops),
-            record = rec, include_history
+            gain; history, state, add, start, stop = first(stops), record = rec
         )
         for t in stops[2:end]
             state = c.between(out.state)

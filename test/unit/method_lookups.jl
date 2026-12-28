@@ -140,8 +140,6 @@ end
     x = [1.0, 2.0, 3.0, 0.5]
     @test Recurrence()(; history = [0.0], add = x) == cumsum(x)
     @test Recurrence()(; history = [2.0], add = x) == 2 .+ cumsum(x)
-    @test Recurrence()(; history = [2.0], add = x, include_history = true) ==
-        [2.0; 2 .+ cumsum(x)]
     X = [1.0 2.0 3.0; 0.5 0.5 0.5]
     @test Recurrence()(; history = zeros(2, 1), add = X) == cumsum(X; dims = 2)
     # An autoregressive path of order one.

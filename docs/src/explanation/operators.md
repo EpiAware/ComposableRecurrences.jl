@@ -388,13 +388,10 @@ The two placements give the same run whenever the inputs over the seed times are
 ## [What a call returns](@id explanation-returns)
 
 A recurrence returns the run alone, from `start` to `stop`.
-With `include_history = true` it returns the seed followed by the run, which is the whole series a later operator should see.
-The pressure and each trace then have zero columns over the seed, so they share the output's times, and the returned state is unchanged.
-It needs `history`, not `state`.
-A view passed as the history is differentiable on every backend.
+Join the seed in front for the whole series: `vcat` for one series, `hcat` for strata.
 
 ```@example operators
-whole = Recurrence(k)(gain; history = seed, include_history = true)
+whole = vcat(seed, Recurrence(k)(gain; history = seed))
 length(gain), length(whole)
 ```
 

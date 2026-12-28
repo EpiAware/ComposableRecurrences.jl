@@ -50,7 +50,6 @@ end
     y = solved(R, g, fill(0.15, 5), h, a)
     @test (@inferred r(R; history = h, add = a)) ≈ y
     @test NoAdjoint(r)(R; history = h, add = a) ≈ y
-    @test r(R; history = h, add = a, include_history = true) ≈ vcat(h, y)
     @test r(1.1; history = h, stop = 4) ≈
         solved(fill(1.1, 4), g, fill(0.15, 4), h)
     # A weight over time, and a run resumed part way.
@@ -64,8 +63,6 @@ end
     out = rt(R; history = h, record = Pressure())
     @test out.y ./ out.pressure ≈ R
     @test pressure(rt, out.y; history = h) ≈ out.pressure
-    whole = rt(R; history = h, record = Pressure(), include_history = true)
-    @test whole.pressure ≈ vcat(zeros(3), out.pressure)
 end
 
 @testitem "same_day: strata with a weight, gain and coupling of their own" setup = [SameDaySolve] begin
@@ -230,11 +227,6 @@ end
         left = [s for (s, N) in ((s1, N1), (s2, N2)) if all(isfinite, N)]
         @test length(pools) == length(left)
         @test all(splat(isapprox), zip(pools, left))
-        joined = r(
-            R; history = h, record = Pressure(), include_history = true
-        )
-        @test joined.y ≈ hcat(h, y) rtol = rtol
-        @test joined.pressure ≈ hcat(zero(h), P) rtol = rtol
         (; state) = r(R; history = h, stop = 3, record = Resume())
         @test r(R; state) ≈ y[:, 4:end] rtol = rtol
         @test advance!(r, state, R; stop = T).y ≈ y[:, 4:end] rtol = rtol

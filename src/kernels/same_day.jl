@@ -232,14 +232,14 @@ const _DayMatrix = Union{_DayPairs, _DayRoutes{<:Tuple{Vararg{_DayPairs}}}}
 @inline _input_param(x::AbstractMatrix) = TimeVarying(PerStratum(x))
 
 @inline function _called(
-        rec, r::_SameDayRecurrence, route, args, stop, joined, own
+        rec, r::_SameDayRecurrence, route, args, stop, own
     )
     gain, add = args[1], args[2]
     stop = _stop(
         stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel.kernel
     )
     return _day_called(
-        Val(_closed(r)), rec, r, route, args, stop, joined, own
+        Val(_closed(r)), rec, r, route, args, stop, own
     )
 end
 # Whether each stratum's own output is all its step's value reads of the
@@ -272,7 +272,7 @@ function _closed(
 end
 
 @inline function _day_called(
-        ::Val{true}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
+        ::Val{true}, rec, r, route, (gain, add, h, s0, τ0), stop, own
     )
     solve = (
         _input_param(_given(gain)), r.kernel.weight,
@@ -283,11 +283,11 @@ end
         _day_input(_same_day_gain, stop, solve),
         _day_add(_input_param(_given(add)), stop, solve), h, s0, τ0,
     )
-    out = _routed(rec, base, _reroute(route, base), args, stop, joined, own)
+    out = _routed(rec, base, _reroute(route, base), args, stop, own)
     # The step solves for its core, before any modifier.
     solved(q, y) = _core_of(r.modifiers, q, y, args, Int(τ0))
     return _with_day_pressure(
-        _wants(Pressure, rec), r, route, out, args, joined, solved
+        _wants(Pressure, rec), r, route, out, args, solved
     )
 end
 _core_of(::Tuple{}, q, y, args, τ0) = y
@@ -339,7 +339,7 @@ _as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
 # the cases of each step on itself make the recurrence of the earlier lags
 # give the same outputs with its state and traces.
 @inline function _day_called(
-        ::Val{false}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
+        ::Val{false}, rec, r, route, (gain, add, h, s0, τ0), stop, own
     )
     (; kernel, coupling, modifiers) = r
     head, tail = _solve_head(modifiers), _solve_tail(modifiers)
@@ -353,17 +353,16 @@ _as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
     if rec === nothing
         by = solver((m, tail...))
         return _routed(
-            nothing, by, _reroute(route, by), (gain, add, h, start, τ0), stop,
-            joined
+            nothing, by, _reroute(route, by), (gain, add, h, start, τ0), stop
         )
     end
     v = _solved_values(solver, m, tail, route, gain, add, h, start, τ0, stop)
     base = _earlier_lags(r)
     q = _day_pressure(r, route, v, Int(τ0))
     args = (gain, _with_day_cases(add, gain, q, Int(τ0)), h, s0, τ0)
-    out = _routed(rec, base, _reroute(route, base), args, stop, joined, own)
+    out = _routed(rec, base, _reroute(route, base), args, stop, own)
     return _with_day_pressure(
-        _wants(Pressure, rec), r, route, out, args, joined, (q, y) -> v
+        _wants(Pressure, rec), r, route, out, args, (q, y) -> v
     )
 end
 # The solver's states: one for the modifiers it solves with, then the others'.
@@ -383,7 +382,7 @@ end
     )
     by = solver((m,))
     args = (gain, add, h, start, τ0)
-    return _routed(nothing, by, _reroute(route, by), args, stop, false)
+    return _routed(nothing, by, _reroute(route, by), args, stop)
 end
 @inline function _solved_values(
         solver, m, tail::Tuple, route, gain, add, h, start, τ0, stop
@@ -412,27 +411,14 @@ end
 
 # `solved(q, y)` gives the values that the outputs `y`, with the pressure `q`
 # of their earlier lags, were before the modifiers that act on them.
-_with_day_pressure(::Val{false}, r, route, out, args, joined, solved) = out
+_with_day_pressure(::Val{false}, r, route, out, args, solved) = out
 function _with_day_pressure(
-        ::Val{true}, r::_SameDayRecurrence, route, out, args, joined, solved
+        ::Val{true}, r::_SameDayRecurrence, route, out, args, solved
     )
     (; y, pressure) = out
-    τ0 = Int(args[5])
-    joined || return (;
-        out..., pressure = _add_same_day(
-            r, route, pressure, solved(pressure, y), τ0
-        ),
-    )
-    # The pressure is zero over the history in front of the run.
-    m = _seed_length(args[3])
-    n = size(y, ndims(y))
-    run = (m + 1):n
-    q = _time_slice(pressure, run)
-    q = _add_same_day(r, route, q, solved(q, _time_slice(y, run)), τ0)
-    whole = cat(_time_slice(pressure, 1:m), q; dims = ndims(y))
-    return (; out..., pressure = whole)
+    q = _add_same_day(r, route, pressure, solved(pressure, y), Int(args[5]))
+    return (; out..., pressure = q)
 end
-
 _add_same_day(r, route, q, y, τ0) = q
 function _add_same_day(r::_SameDayRecurrence, route, q, y, τ0)
     return q .+ _day_pressure(r, route, y, τ0)
