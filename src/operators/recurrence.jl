@@ -2604,6 +2604,7 @@ step, which the strata share as they do in that growth.
 - `recurrence`: the [`Recurrence`](@ref) to seed.
 - `gain`: as in a call of the recurrence, read at its first step; one when left
   out.
+  Where the gain changes after that step, the run leaves the seed's rate then.
 
 # Keyword Arguments
 - `n`: with a recurrence, the number of steps, `nlags(recurrence)` by default.
