@@ -76,9 +76,9 @@ end
 
 @testitem "Redistribute refuses a share out of range inside a gradient" tags = [:ad, :forwarddiff, :reversediff, :mooncake, :mooncake_reverse, :mooncake_forward, :enzyme, :enzyme_reverse, :enzyme_forward] setup = [JobBackends, RuntimeEnzyme] begin
     using ADTypes, ComposableRecurrences
+    using ComposableRecurrences: ComposableRecurrences as CR
     using DifferentiationInterface: gradient
     import ForwardDiff, Mooncake, ReverseDiff
-    CR = ComposableRecurrences
     plain(mode) = AutoEnzyme(; mode)
     # The kernel and the intensity are both parameters, the intensity one
     # value per origin or one per origin and time.

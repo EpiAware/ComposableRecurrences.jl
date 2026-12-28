@@ -427,9 +427,10 @@ _check_values(name, x, ok, what) = nothing
 # NaN passes, so a sampler's proposal gives a NaN output, not an error.
 _meets(ok::F, v) where {F} = ok(v) | isnan(_primal_value(v))
 # A reduction with no early exit, so a device array is not indexed and a host
-# loop vectorises.
+# loop vectorises. It looks for a failure, as a sparse device array reduces
+# only its stored entries.
 function _all_meet(ok::F, x) where {F}
-    return mapreduce(v -> _meets(ok, v), &, x; init = true)
+    return !mapreduce(v -> !_meets(ok, v), |, x; init = false)
 end
 # Each takes `ok` as a type parameter, so a trimmed build compiles the test
 # it is given.
