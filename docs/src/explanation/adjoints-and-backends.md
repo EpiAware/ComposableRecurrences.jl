@@ -248,5 +248,6 @@ These calls take plain AD on device arrays.
 :::
 
 End-to-end reverse-mode differentiation with Enzyme and Mooncake on GPU arrays is supported on CUDA (`CuArray`).
-Metal and OpenCL arrays support forward execution and forward-mode dual numbers.
+Enzyme's reverse mode works on Metal arrays too, within the limits in [Running on GPU arrays](@ref extension-gpuarrays).
+OpenCL arrays support forward execution and forward-mode dual numbers.
 For compiled reverse-mode differentiation outside CUDA arrays, use [Reactant](@ref extension-reactant), which compiles traced arrays for XLA CPU or CUDA targets.
