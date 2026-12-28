@@ -2588,6 +2588,12 @@ h_{i,l} = I_{0,i}\, e^{r_i (l - L)},
 
 oldest first, so ``h_L = I_0``.
 
+`exponential_history(I0, recurrence, gain)` takes the rate and the number of
+steps from the recurrence, so that the run it seeds carries on growing at the
+rate its first gain implies (see [`ComposableRecurrences.growth`](@ref)).
+There `I0` may be a number for strata that mix: it is the total at the last
+step, which the strata share as they do in that growth.
+
 # Arguments
 - `I0`: the value at the last step; a vector gives one per stratum.
 - `r`: the rate per step; with a vector `I0`, a scalar or one per
@@ -2595,6 +2601,13 @@ oldest first, so ``h_L = I_0``.
   [`ComposableRecurrences.growth`](@ref) gives it, and the profile over
   strata to scale `I0` by, from a recurrence and its gain.
 - `L`: the number of steps, at least 1, usually the kernel length.
+- `recurrence`: the [`Recurrence`](@ref) to seed.
+- `gain`: as in a call of the recurrence, read at its first step; one when left
+  out.
+
+# Keyword Arguments
+- `n`: with a recurrence, the number of steps, `nlags(recurrence)` by default.
+  Give more where a delay on the same series has more lags than the kernel.
 
 # Examples
 ```jldoctest
@@ -2617,6 +2630,31 @@ round.(vcat(h, Recurrence(g)(fill(1.2, 6); history = h)); digits = 3)
  7.694
  8.395
 ```
+
+Seeded at the rate of its own gain, with enough days for a delay of five lags,
+the run continues the seed:
+
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+r = Recurrence([0.2, 0.5, 0.3])
+R = fill(1.2, 4)
+h = CR.exponential_history(5.0, r, R; n = 5)
+y = r(R; history = h)
+round.(vcat(h, y)[2:end] ./ vcat(h, y)[1:(end - 1)]; digits = 3)
+
+# output
+
+8-element Vector{Float64}:
+ 1.091
+ 1.091
+ 1.091
+ 1.091
+ 1.091
+ 1.091
+ 1.091
+ 1.091
+```
 """
 function exponential_history(I0::Number, r::Number, L::Integer)
     return I0 .* exp.(r .* _steps_to_last(L))
@@ -2624,6 +2662,22 @@ end
 function exponential_history(I0::AbstractVector, r, L::Integer)
     ts = _like(I0, _steps_to_last(L))
     return I0 .* exp.(r .* transpose(ts))
+end
+function exponential_history(I0, r::Recurrence, gain = true; n = nlags(r))
+    (; rate, profile) = growth(r, gain)
+    return exponential_history(_last_values(I0, rate, profile), rate, n)
+end
+# The values at the last step: one total is shared by the profile of strata
+# that mix, and strata that do not mix each need their own.
+_last_values(I0, rate, profile) = I0
+_last_values(I0::Number, rate::Number, profile::AbstractVector) = I0 .* profile
+function _last_values(I0::Number, rate::AbstractVector, profile)
+    throw(
+        ArgumentError(
+            "strata that do not mix each grow on their own, so I0 is a " *
+                "vector of $(length(rate)) values, got $I0"
+        )
+    )
 end
 
 # The times of an `L`-step history counted back from its last, `1 - L` to 0.
