@@ -649,27 +649,46 @@ end
 # One series of up to three kernel lengths costs more in setting up the passes
 # over its lags than it gains from them.
 _by_output(s, N, c) = s == 1 && N <= 3 * length(c)
-# Four outputs a pass where each reads every lag, else one.
+# The lags add up in the order of the passes, so the two give the same bits.
 function _gather_series!(Y, c, x, o)
     L, N, i = length(c), length(Y), 1
-    @inbounds while i <= N
+    while i <= N
         r = o + i
-        if i + 3 <= N && r >= L
-            a₀ = a₁ = a₂ = a₃ = zero(eltype(Y))
-            @simd for d in 1:L
-                a₀ += c[d] * x[r + 1 - d]
-                a₁ += c[d] * x[r + 2 - d]
-                a₂ += c[d] * x[r + 3 - d]
-                a₃ += c[d] * x[r + 4 - d]
-            end
-            Y[i], Y[i + 1], Y[i + 2], Y[i + 3] = a₀, a₁, a₂, a₃
+        # Outputs that read the same whole blocks of lags go four at a time.
+        if i + 3 <= N && (r >= L || r % 4 == 0)
+            _add_lags!(Y, c, x, i, r, Val(4))
             i += 4
         else
-            Y[i] = _lag_dot(c, x, 1, r)
+            _add_lags!(Y, c, x, i, r, Val(1))
             i += 1
         end
     end
     return Y
+end
+# The `W` outputs from `i`, the first of which reads up to entry `r` of `x`:
+# the blocks of four lags they share, then what is left of each.
+@inline function _add_lags!(Y, c, x, i, r, w::Val)
+    a = ntuple(_ -> zero(eltype(Y)), w)
+    n = 4 * (min(length(c), r) ÷ 4)
+    @inbounds for d in 1:4:n
+        a = _add_block(a, c[d], c[d + 1], c[d + 2], c[d + 3], x, r - d, w)
+    end
+    @inbounds for j in eachindex(a)
+        y, u = a[j], r + j
+        for d in (n + 1):min(length(c), u - 1)
+            y += c[d] * x[u - d]
+        end
+        Y[i + j - 1] = y
+    end
+    return nothing
+end
+@inline function _add_block(a, c₀, c₁, c₂, c₃, x, u, w)
+    return ntuple(w) do j
+        @inbounds a[j] + (
+            c₀ * x[u + j] + c₁ * x[u + j - 1] + c₂ * x[u + j - 2] +
+                c₃ * x[u + j - 3]
+        )
+    end
 end
 # Entries of `Y` up to `last` take `α` times `x` shifted by `r`, from the
 # first that reads an entry of `x`.
