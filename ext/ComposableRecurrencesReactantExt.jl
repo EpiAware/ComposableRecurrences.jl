@@ -1319,6 +1319,25 @@ function _traced_transpose_convolve!(
     return Z
 end
 
+# The transposed sums of a `Moving` kernel, as whole-array products lag by lag:
+# each lag's values are moved back once for each step of that lag, and take the
+# weights of the stratum they come back to.
+function _traced_transpose_convolve!(
+        ::Type{Tp}, Z, k::Moving, A, o, start, stop = size(Z, 1) - o
+    ) where {Tp}
+    L, S, n = _nlags(k), size(Z, 2), stop - start + 1
+    (n <= 0 || L <= 0 || S <= 0) && return Z
+    z = zero(unwrapped_eltype(eltype(A)))
+    B = vcat(A, Reactant.Ops.fill(z, (max(n + L - 1 - size(A, 1), 0), S)))
+    Y = transpose(_weights_at(k.weights, 1)) .* B[1:n, :]
+    for l in 2:L
+        B = B * k.moves
+        Y = Y .+ transpose(_weights_at(k.weights, l)) .* B[l:(l + n - 1), :]
+    end
+    Z[(o + start):(o + stop), :] = Y
+    return Z
+end
+
 _max_tv_col(kernel, fallback) = fallback
 function _max_tv_col(kernel::TimeVarying{<:Any, <:_Ragged}, fallback)
     return ComposableRecurrences._ncols(kernel.x)
