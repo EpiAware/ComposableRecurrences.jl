@@ -100,7 +100,7 @@ end
     unknown = first(setdiff(given, names))
     throw(
         ArgumentError(
-            "a call has no keyword `$unknown`; it takes " * join(names, ", ")
+            "a call has no keyword `$unknown`; it takes $(join(names, ", "))"
         )
     )
 end
