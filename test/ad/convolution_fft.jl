@@ -214,7 +214,7 @@ end
     @test ext._out_shadow(Const(ones(2, 2)), 1) == zeros(2, 2)
     @test ext._out_shadow(Const(ones(2, 2)), 2) == (zeros(2, 2), zeros(2, 2))
     v = rand(3)
-    @test_throws ArgumentError ext._lane(MixedDuplicated(v, Ref(v)), 1)
+    @test_throws ArgumentError ext._lane(nothing, MixedDuplicated(v, Ref(v)), 1)
 end
 
 @testitem "FFT convolution gradients: Mooncake forward" tags = [:ad, :mooncake, :mooncake_forward] setup = [FFTAD] begin

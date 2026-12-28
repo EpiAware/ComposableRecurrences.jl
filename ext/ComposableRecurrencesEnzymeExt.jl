@@ -292,14 +292,17 @@ end
 
 # The `i`th shadow of an argument, or `nothing` when it has none. Under
 # runtime activity an inactive argument can come as its own shadow, which
-# must neither carry a tangent nor take a cotangent. An `Active` kernel (an
-# immutable vector) has no shadow: its cotangent is returned instead.
-_lane(::Union{Const, Active}, i) = nothing
-_lane(a::Union{Duplicated, DuplicatedNoNeed}, i) = _live(a.dval, a.val)
-function _lane(a::Union{BatchDuplicated, BatchDuplicatedNoNeed}, i)
-    return _live(a.dval[i], a.val)
+# must neither carry a tangent nor take a cotangent; without it such a shadow
+# is one like any other. An `Active` kernel (an immutable vector) has no
+# shadow: its cotangent is returned instead.
+_lane(config, ::Union{Const, Active}, i) = nothing
+function _lane(config, a::Union{Duplicated, DuplicatedNoNeed}, i)
+    return _live(config, a.dval, a.val)
 end
-function _lane(a::Annotation, i)
+function _lane(config, a::Union{BatchDuplicated, BatchDuplicatedNoNeed}, i)
+    return _live(config, a.dval[i], a.val)
+end
+function _lane(config, a::Annotation, i)
     throw(
         ArgumentError(
             "the FFT convolution rules take a Const, Active, Duplicated or " *
@@ -307,7 +310,10 @@ function _lane(a::Annotation, i)
         )
     )
 end
-_live(dv, v) = _aliases(dv, v) ? nothing : dv
+function _live(config, dv, v)
+    return EnzymeRules.runtime_activity(config) && _aliases(dv, v) ? nothing :
+        dv
+end
 _aliases(dv, v) = dv === v
 _aliases(dv::PerStratum, v::PerStratum) = dv.x === v.x
 
@@ -342,7 +348,7 @@ function EnzymeRules.forward(
     ) where {N}
     w = EnzymeRules.width(config)
     for i in 1:w
-        dY, dk, dX = _lane(Y, i), _lane(kernel, i), _lane(X, i)
+        dY, dk, dX = map(a -> _lane(config, a, i), (Y, kernel, X))
         dY === nothing && continue
         terms = _tangent_terms(kernel.val, dX, dk, X.val)
         isempty(terms) || _fft_convolve_terms!(dY, terms, m.val, start.val)
@@ -380,8 +386,8 @@ function EnzymeRules.reverse(
     # takes it for every lane.
     sink = nothing
     for i in 1:w
-        Ȳ, X̄ = _lane(Y, i), _lane(X, i)
-        k̄ = k̄s === nothing ? _lane(kernel, i) : k̄s[i]
+        Ȳ, X̄ = _lane(config, Y, i), _lane(config, X, i)
+        k̄ = k̄s === nothing ? _lane(config, kernel, i) : k̄s[i]
         (Ȳ === nothing || (k̄ === nothing && X̄ === nothing)) && continue
         if X̄ === nothing
             sink === nothing && (sink = zero(Xv))
@@ -443,9 +449,11 @@ function EnzymeRules.reverse(
     )
     av, bv = tape
     for i in 1:EnzymeRules.width(config)
-        c̄ = _lane(c, i)
+        c̄ = _lane(config, c, i)
         c̄ === nothing && continue
-        _convolve_masses_back!(_lane(a, i), _lane(b, i), c̄, av, bv)
+        _convolve_masses_back!(
+            _lane(config, a, i), _lane(config, b, i), c̄, av, bv
+        )
     end
     return (nothing, nothing, nothing)
 end
@@ -476,11 +484,11 @@ function EnzymeRules.reverse(
     yv, gv = tape
     w = EnzymeRules.width(config)
     sums = ntuple(Val(w)) do i
-        ȳ = _lane(y, i)
+        ȳ = _lane(config, y, i)
         ȳ === nothing && return nothing
         out = _scan_back!(
-            _scan_slots(gain, i), _scan_slots(add, i), ȳ, yv, c.val, gv,
-            v.val, τ0.val, k.val, S.val, o.val
+            _scan_slots(config, gain, i), _scan_slots(config, add, i), ȳ, yv,
+            c.val, gv, v.val, τ0.val, k.val, S.val, o.val
         )
         _scan_zero!(ȳ, k.val, S.val, o.val)
         return out
@@ -492,8 +500,10 @@ function EnzymeRules.reverse(
     )
 end
 # An array input's cotangent lane, or `nothing` for a scalar or a constant.
-_scan_slots(x::Annotation{<:AbstractArray}, i) = _lane(x, i)
-_scan_slots(x::Annotation, i) = nothing
+function _scan_slots(config, x::Annotation{<:AbstractArray}, i)
+    return _lane(config, x, i)
+end
+_scan_slots(config, x::Annotation, i) = nothing
 # The cotangent an `Active` scalar returns, one per lane past the first.
 _scan_active(x::Annotation, sums, name) = nothing
 _scan_active(x::Active, sums::Tuple{Any}, name) = _scan_sum(x, only(sums), name)
