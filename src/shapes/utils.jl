@@ -62,6 +62,16 @@ function _check_unwrapped(name, x)
     )
     return nothing
 end
+# `nothing` reads as zero, which is right for an add input alone.
+_check_given(name, x) = nothing
+@noinline function _check_given(name, ::Nothing)
+    throw(
+        ArgumentError(
+            "$name is nothing, which has no values: pass a number or an " *
+                "array, or leave it out for 1"
+        )
+    )
+end
 
 # == Allocation ==
 
@@ -199,6 +209,7 @@ function _stop(::Nothing, inputs::Tuple)
     return stop
 end
 function _stop(stop, inputs::Tuple)
+    _check_whole(:stop, stop)
     foreach(inputs) do p
         p.second === nothing || _check_covers(p.first, p.second, stop)
     end
@@ -225,7 +236,7 @@ function _agree(stop, name, n)
     n == stop || throw(
         DimensionMismatch(
             "$name covers $n times but an earlier input covers $stop: " *
-                "pass stop"
+                "give both the same length, or pass stop, the last time"
         )
     )
     return stop
@@ -551,7 +562,15 @@ end
 
 # The times `start:stop` of a call that reads a series forward: from time 1,
 # and empty at most.
+_check_whole(name, t::Integer) = nothing
+function _check_whole(name, t)
+    throw(
+        ArgumentError("$name is a time, a whole number, got $(_describe(t))")
+    )
+end
 function _check_window(start, stop)
+    _check_whole(:start, start)
+    _check_whole(:stop, stop)
     start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
     stop >= start - 1 || throw(
         ArgumentError(
