@@ -211,10 +211,14 @@ end
 end
 # The factor on an origin's own value, `1 - e o`, with `o` the column sum of
 # `K` and the diagonal `d` added back after: NaN when the share it moves to
-# the others, `e (o - d)`, is not between 0 and 1.
+# the others, `e (o - d)`, is not between 0 and 1, up to rounding.
 @inline function _kept(e, o, d)
-    return _or_nan((e >= 0) & (e * (o - d) <= 1), 1 - e * o)
+    moved = e * (o - d)
+    return _or_nan((e >= 0) & (moved <= 1 + _share_tol(moved)), 1 - e * o)
 end
+# How far shares that add up to one may be from it by rounding.
+@inline _share_tol(x) = _share_tol_of(typeof(x))
+@inline _share_tol_of(::Type{T}) where {T} = sqrt(eps(float(_primal_type(T))))
 _intensity(E::AbstractMatrix, q, t) = E[q, t]
 _intensity(E, q, t) = param(E, q, t)
 _add_intensity!(Ē, E::AbstractMatrix, x, q, t) = add_cotangent!(Ē, x, q, t)
@@ -264,16 +268,16 @@ end
 const _MOVED = "between 0 and 1 once multiplied by the sum of its column " *
     "of K off the diagonal"
 function _check_moved(E::AbstractMatrix, o)
-    return _check_values(:ε, E .* o, v -> 0 <= _primal_value(v) <= 1, _MOVED)
+    return _check_values(:ε, E .* o, _is_share, _MOVED)
 end
 # A parameter given as numbers is checked against the largest column sum.
 # For one computed in the run, such as a `Derived`, `_check_values` does
 # nothing: `_kept` gives NaN in the step instead.
 function _check_moved(E, o)
     big = isempty(o) ? zero(eltype(o)) : maximum(o)
-    ok = v -> 0 <= _primal_value(v) * big <= 1
-    return _check_values(:ε, E, ok, _MOVED)
+    return _check_values(:ε, E, v -> _is_share(v * big), _MOVED)
 end
+_is_share(x) = 0 <= _primal_value(x) <= 1 + _share_tol(x)
 # With one stratum a movement of a kernel and an intensity is the identity
 # whatever their values (`1 − ε o + K ε` with `o = K`), so nothing moves and
 # neither has a gradient: the step passes the value on with no arrivals.
@@ -474,7 +478,7 @@ _movement_array(M::AbstractMatrix) = M
 _movement_array(M::TimeVarying) = M.x
 function _check_columns(A, leak)
     _check_entries(A)
-    tol = sqrt(eps(float(_primal_type(eltype(A)))))
+    tol = _share_tol_of(eltype(A))
     lo, hi = _column_sum_range(A)
     ok = leak ? hi <= 1 + tol : (abs(lo - 1) <= tol && abs(hi - 1) <= tol)
     ok || _columns_error(leak, lo, hi)
@@ -489,10 +493,11 @@ end
         )
     )
 end
-# A share moved is never negative, so neither is an entry of `M`.
+# A share moved is never negative, so neither is an entry of `M`, up to the
+# rounding of a diagonal computed as what is left.
 function _check_entries(A)
     lo = first(_range_but_nan(_entries(A)))
-    lo >= 0 || _entries_error(lo)
+    lo >= -_share_tol_of(eltype(A)) || _entries_error(lo)
     return nothing
 end
 @noinline function _entries_error(lo)

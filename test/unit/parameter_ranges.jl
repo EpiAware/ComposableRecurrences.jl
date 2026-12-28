@@ -95,6 +95,18 @@ end
     )
 end
 
+@testitem "Rounding does not refuse a movement of everyone" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    W = [0 0.7 0.1; 0.3 0 0.9; 0.1 0.2 0]
+    W ./= sum(W; dims = 1) .* prevfloat(1.0, 2)
+    @test any(>(1), sum(W; dims = 1))
+    for ε in (1.0, ones(3), ones(3, 2), CR.Derived(identity, 1.0))
+        r = Recurrence([1.0]; modifiers = CR.Redistribute(W, ε))
+        @test r(ones(3, 1); history = ones(3, 1)) ≈ sum(W; dims = 2)
+    end
+end
+
 @testitem "The diagonal of K stays where it is" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
