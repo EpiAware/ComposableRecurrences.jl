@@ -68,11 +68,6 @@ include_history)`, it covers the absolute times `start:stop` and returns
     a named tuple of `y` and those parts
     ([What a call returns](@ref explanation-returns)).
   - `include_history`: `true` for the history followed by the run.
-  - `at`: the times to return, a vector of absolute times, or for strata one
-    vector of times for each stratum, as for a
-    [`Convolution`](@ref).
-    The run goes to the last of the times and returns the outputs at them
-    only; it is not used with `stop`, `record` or `include_history`.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -1073,11 +1068,7 @@ end
 Base.@constprop :aggressive @inline function _invoke(
         r::Recurrence, route, gain = true; history = nothing, state = nothing,
         add = nothing, start = _start(state), stop = nothing, record = nothing,
-        include_history::Bool = false, own::Bool = false, at = nothing
-    )
-    at === nothing || return _at_run(
-        r, route, gain, at, history, state, add, start, stop, record,
-        include_history, own
+        include_history::Bool = false, own::Bool = false
     )
     S = _batch_strata(history, gain, add)
     S === nothing || return _batched_out(
@@ -1094,9 +1085,7 @@ Base.@constprop :aggressive @inline function _invoke(
     )
 end
 function _call_keywords(::Recurrence)
-    return (
-        :history, :state, :add, :start, :stop, :at, :record, :include_history,
-    )
+    return (:history, :state, :add, :start, :stop, :record, :include_history)
 end
 @noinline function _invoke(::Recurrence, route, gain, x, args...; kwargs...)
     throw(
@@ -1111,19 +1100,6 @@ end
 _earlier_lags(r) = r
 @inline function _called(rec, r, route, args, stop, joined, own)
     return _routed(rec, r, route, args, stop, joined, own)
-end
-# The run to the last time of `at`, kept at the times in `at`. A recurrence
-# reads its earlier outputs, so every time up to the last is computed.
-@inline function _at_run(
-        r, route, gain, at, history, state, add, start, stop, record,
-        include_history, own
-    )
-    stop === nothing && record === nothing && !include_history || throw(
-        ArgumentError("at is not used with stop, record or include_history")
-    )
-    last = _last_time(at)
-    y = _invoke(r, route, gain; history, state, add, start, own, stop = last)
-    return _gather(y, at, start)
 end
 # One call over the flags, so that a rule derived from types alone splits.
 # Inlined, as `_run_args` is, so a backend that differentiates the call

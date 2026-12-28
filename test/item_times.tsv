@@ -653,10 +653,6 @@
 11.5	30	advance! runs on a device as on the host
 9.2	97	advance! runs the steps of the single run, a step or a chunk at a time
 3.1	17	advance! writes in the state's own buffer, and beside no array of the caller's
-1.4	4	at: a convolution at chosen times equals the whole call there
-0.7	4	at: a recurrence at chosen times
-1.1	9	at: a vector of times for each stratum
-1.1	6	at: bad times and keywords
 0.4	4	couple: a declared linear coupling runs as its matrix
 1.6	7	couple: a pure coupling runs as its in-place form
 0.7	3	couple: errors name the fix
