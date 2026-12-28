@@ -49,7 +49,6 @@ No extension is needed to build or run a model.
 | `Mooncake` | The rules of the operators for Mooncake | [Mooncake](@ref extension-mooncake) |
 | `ReverseDiff` | One tape node for an operator's call | [ReverseDiff](@ref extension-reversediff) |
 | `ADTypes`, `Enzyme`, `EnzymeTestUtils` | `test_adjoint` for Enzyme | [EnzymeTestUtils](@ref extension-enzyme-test-utils) |
-| `ADTypes`, `DifferentiationInterface` | `gradient_routes`, the gradient time of a recurrence by route | [DifferentiationInterface](@ref extension-differentiation-interface) |
 | `FFTW` | Lag sums of a `Convolution` by fast Fourier transform | [FFTW](@ref extension-fftw) |
 | `Functors` | `convert_floats`, such as to `Float32` | [Functors](@ref extension-functors) |
 | `LogExpFunctions` | Derivatives of `logistic`, `logit` and `log1pexp` | [LogExpFunctions](@ref extension-log-exp-functions) |
