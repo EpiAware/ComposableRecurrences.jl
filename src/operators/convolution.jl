@@ -646,9 +646,9 @@ function _convolve_shifted!(Y, c, x, s, o)
     end
     return Y
 end
-# One series of up to three kernel lengths costs more in setting up the passes
-# over its lags than it gains from them.
-_by_output(s, N, c) = s == 1 && N <= 3 * length(c)
+# One series of up to one and a half kernel lengths costs more in setting up the
+# passes over its lags than it gains from them.
+_by_output(s, N, c) = s == 1 && 2N <= 3 * length(c)
 # The lags add up in the order of the passes, so the two give the same bits.
 function _gather_series!(Y, c, x, o)
     L, N, i = length(c), length(Y), 1
