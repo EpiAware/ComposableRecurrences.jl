@@ -605,7 +605,9 @@ function _summed_inputs(c, x, h, start, stop)
     if x isa Array{Tz} && e >= stop && (M == 0 || first_read >= 1)
         return x, false, 1, stop - start + 1
     end
-    last_read = min(stop, e + D - 1)
+    # For one series, three outputs more, so that the last with an input is in
+    # the same four as in the full series.
+    last_read = min(stop, e + D - 1 + (S == 1 ? 3 : 0))
     r = max(last_read - start + 1, 0)
     lo = min(first_read, start)
     z = _zeros_to(x, Tz, start - lo + r)
@@ -639,7 +641,7 @@ _span_of(ts, S) = (S * (first(ts) - 1) + 1):(S * last(ts))
 function _sum_layout!(ts, Y, c::AbstractVector, z, o)
     S = _nstrata(Y)
     _convolve_shifted!(
-        view(Y, _span_of(ts, S)), c, z, S, S * (o + first(ts) - 1)
+        view(Y, _span_of(ts, S)), c, z, S, S * (o + first(ts) - 1), length(Y)
     )
     return nothing
 end
@@ -651,11 +653,12 @@ end
 # In blocks of four lags, with one pass per lag for the first entries that
 # only a block's earlier lags reach. The first `o` entries of `x` come before
 # the first of `Y`.
-function _convolve_shifted!(Y, c, x, s, o)
+function _convolve_shifted!(Y, c, x, s, o, n = length(Y))
     N = length(Y)
     s == 0 && return Y
     checkbounds(x, 1:(o + N))
-    _by_output(s, N, c) && return _gather_series!(Y, c, x, o)
+    _by_output(s, N, length(c)) &&
+        return _gather_series!(Y, c, x, o, _by_output(s, n, length(c)))
     L = min(length(c), (o + N) ÷ s)
     nb = L ÷ 4
     for b in 0:(nb - 1)
@@ -679,16 +682,21 @@ function _convolve_shifted!(Y, c, x, s, o)
     end
     return Y
 end
-# One series of up to one and a half kernel lengths costs more in setting up the
-# passes over its lags than it gains from them.
-_by_output(s, N, c) = s == 1 && 2N <= 3 * length(c)
-# The lags add up in the order of the passes, so the two give the same bits.
-function _gather_series!(Y, c, x, o)
+# One series of up to three kernel lengths costs more in setting up the passes
+# over its lags than it gains from them.
+_by_output(s, N, L) = s == 1 && N <= 3L
+# `Y` may be the first part of a longer series that takes the passes. The lags
+# then add up in the order of the passes, so that both give the same bits.
+function _gather_series!(Y, c, x, o, any_order)
     L, N, i = length(c), length(Y), 1
     while i <= N
         r = o + i
-        # Outputs that read the same whole blocks of lags go four at a time.
-        if i + 3 <= N && (r >= L || r % 4 == 0)
+        # Four outputs a pass where they read every lag, or the same whole
+        # blocks of lags.
+        if any_order && r >= L
+            i = _add_every_lag!(Y, c, x, i, o)
+            any_order = false
+        elseif i + 3 <= N && (r >= L || r % 4 == 0)
             _add_lags!(Y, c, x, i, r, Val(4))
             i += 4
         else
@@ -697,6 +705,24 @@ function _gather_series!(Y, c, x, o)
         end
     end
     return Y
+end
+# Outputs from `i` that read every lag, four a pass, and the first output left.
+# From the oldest lag, so that the inputs are read in order.
+function _add_every_lag!(Y, c, x, i, o)
+    L, N = length(c), length(Y)
+    while i + 3 <= N
+        a₀ = a₁ = a₂ = a₃ = zero(eltype(Y))
+        @inbounds @simd for u in 1:L
+            w, j = c[L + 1 - u], o + i - L + u
+            a₀ += w * x[j]
+            a₁ += w * x[j + 1]
+            a₂ += w * x[j + 2]
+            a₃ += w * x[j + 3]
+        end
+        @inbounds Y[i], Y[i + 1], Y[i + 2], Y[i + 3] = a₀, a₁, a₂, a₃
+        i += 4
+    end
+    return i
 end
 # The `W` outputs from `i`, the first of which reads up to entry `r` of `x`:
 # the blocks of four lags they share, then what is left of each.
@@ -892,7 +918,7 @@ end
 function _shifted_back!(x̄, c̄, c, x, Ȳ, s, o, N)
     n = length(x)
     # A block of a threaded pass may hold only part of the inputs.
-    _by_output(s, N, c) && 0 <= o <= n - N &&
+    _by_output(s, N, length(c)) && 0 <= o <= n - N &&
         return _convolve_series_back!(x̄, c̄, c, x, view(Ȳ, 1:N), o, 1)
     L = min(length(c), (o + N) ÷ s)
     nb = L ÷ 4
