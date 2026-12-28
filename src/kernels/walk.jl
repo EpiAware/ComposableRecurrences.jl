@@ -168,10 +168,7 @@ the hazard there.
     η = if l < x.from
         zero(s)
     else
-        h = _walk_hazard!(sc, x.hazard, inner, k, i, τ, l)
-        # Almost every hazard is in range, so a branch keeps the test for
-        # rounding out of the chain of products.
-        0 <= _primal_value(h) <= 1 ? float(h) : _in_unit(h)
+        _in_unit(_walk_hazard!(sc, x.hazard, inner, k, i, τ, l))
     end
     s *= one(s) - η
     _record!(sc, i, s, η)
@@ -181,10 +178,17 @@ end
 @doc raw"""
 Return `x`, or NaN when its value is below 0 or above 1 by more than rounding.
 """
-@inline function _in_unit(x)
-    h = one(_primal_float(x)) / 2
-    out = abs(_primal_value(x) - h) > h + sqrt(eps(h))
-    return ifelse(out, oftype(float(x), NaN), float(x))
+@inline _in_unit(x) = x + _unit_error(_primal_value(x))
+# Almost every hazard is in range, so on floats a branch keeps the test for
+# rounding out of the chain of products. On other numbers a branch would copy
+# every partial, so only the value is tested and changed.
+@inline _in_unit(x::_IEEEFloat) = 0 <= x <= 1 ? x : x + _unit_error(x)
+@doc raw"""
+Return NaN when `p` is below 0 or above 1 by more than rounding, else zero.
+"""
+@inline function _unit_error(p)
+    h = one(_primal_float(p)) / 2
+    return ifelse(abs(p - h) > h + sqrt(eps(h)), oftype(h, NaN), zero(h))
 end
 @doc raw"""
 Return a `Survival`'s hazard at an entry, keeping its partials where `sc` holds
@@ -447,22 +451,25 @@ _tail_mirrors(ā::Tuple) = Base.tail(ā)
     _add_value!(x̄x, x.x, sc.inner, w̄ - a[1], k, i, τ, l)
     return (w̄, _walk_back(x̄x, x.x, sc.inner, a[2], k, i, τ, l))
 end
-# The mass `h_i S_{i-1}` sends its cotangent to the hazard and to the survival
-# before, whose own step back carries the rest.
+# The mass `h_i S_{i-1}` and the survival `(1 - h_i) S_{i-1}` go back in one
+# step, `c` the cotangent of the survival.
 @inline function _walk_back(x̄, x::_HazardMass, sc, a, k, i, τ, l)
     c̄, s̄ = _mass_mirrors(x̄, x)
     s, ssc = _survival_of(x), sc.inner[2]
     w̄ = @inbounds sc.W̄[i]
     @inbounds sc.W̄[i] = zero(w̄)
     c̄ === nothing || i > 1 || add_cotangent!(c̄, w̄)
-    if s̄ !== nothing && l >= s.from
+    s̄ === nothing && return a
+    h̄ = cotangent(s̄, :hazard)
+    c, inner = a[2][2]
+    if l >= s.from
         prev = i == 1 ? one(w̄) : @inbounds ssc.S[i - 1]
-        h̄ = cotangent(s̄, :hazard)
-        _add_hazard!(h̄, s.hazard, ssc, prev * w̄, k, i, τ, l)
-        i == 1 || @inbounds(ssc.P[i - 1] += w̄ * ssc.H[i])
+        _add_hazard!(h̄, s.hazard, ssc, prev * (w̄ - c), k, i, τ, l)
+        η = @inbounds ssc.H[i]
+        c = c * (one(η) - η) + w̄ * η
     end
-    inner = _walk_back(s̄, s, ssc, a[2][2], k, i, τ, l)
-    return (w̄, (a[2][1], inner))
+    inner = _walk_back(h̄, s.hazard, ssc.hazard, inner, k, i, τ, l)
+    return (a[1], (a[2][1], (c, inner)))
 end
 @inline _walk_back(::Nothing, x::_HazardMass, sc, a, k, i, τ, l) = a
 @inline function _walk_back(x̄, x::Normalised, sc, a, k, i, τ, l)
