@@ -190,6 +190,16 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence(
     [true]; coupling, modifiers
 )
 
+function Recurrence(kernel, x; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence is built from its kernel alone by position, and " *
+                "then called with the gain, as in " *
+                "`Recurrence(kernel; coupling)(gain; history)`"
+        )
+    )
+end
+
 # A coupling is strata × strata, so a bare third axis can only be time.
 @inline _as_coupling(C) = _given(C)
 @inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
@@ -483,6 +493,17 @@ function _check_kernel_shape(k)
         ArgumentError(
             "a kernel is a vector of lag weights, PerStratum, Pairwise or " *
                 "TimeVarying, got $(_describe(k))"
+        )
+    )
+end
+function _check_kernel_shape(k::Number)
+    throw(
+        ArgumentError(
+            "a kernel is a vector of lag weights or a delay distribution, " *
+                "got the number $k. A fixed delay is a vector with a 1 at " *
+                "its lag, as `[zeros(5); 1]` is for 5 steps in a " *
+                "Convolution; for one that varies pass its distribution " *
+                "and `max_delay`"
         )
     )
 end
@@ -1064,6 +1085,20 @@ Base.@constprop :aggressive @inline function _invoke(
         _record(record), r, route, args, stop, include_history, own
     )
 end
+function _call_keywords(::Recurrence)
+    return (
+        :history, :state, :add, :start, :stop, :at, :record, :include_history,
+    )
+end
+@noinline function _invoke(::Recurrence, route, gain, x, args...; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence takes only its gain by position, got " *
+                "$(2 + length(args)) inputs: give the rest by name, as in " *
+                "r(gain; history, add)"
+        )
+    )
+end
 # A recurrence with no weight on lag 0 runs as it is.
 _earlier_lags(r) = r
 @inline function _called(rec, r, route, args, stop, joined, own)
@@ -1298,6 +1333,7 @@ end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
+    _check_given(:gain, gain)
     _check_input(:add, add)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
