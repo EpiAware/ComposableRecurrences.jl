@@ -726,3 +726,115 @@ end
 @testitem "An operator beside constant arguments, Enzyme forward in its default mode" tags = [:ad, :enzyme, :enzyme_forward] setup = [MixedArguments] begin
     MixedArguments.check(MixedArguments.Enzyme.Forward)
 end
+
+# Under runtime activity an array passed with itself as its shadow is
+# constant: its rule leaves it as it is and gives the other arguments their
+# derivatives. Without it the array is a direction like any other, which gives
+# its derivative or an error, never a derivative that leaves it out.
+@testitem "Enzyme: an array that is its own shadow, in each family of rules" tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using ComposableRecurrences, Enzyme, FFTW, ForwardDiff
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using LinearAlgebra: dot
+    total(y) = sum(abs2, y) + sum(y)
+    wave(dims...) = [1 + 0.4 * sin(3i) for i in LinearIndices(dims)]
+    K = [0.8 0.1 0.1; 0.2 0.7 0.1; 0.1 0.2 0.7]
+    g, X, H = [0.4, 0.3, 0.2, 0.1], wave(3, 12), wave(3, 4)
+    cases = (
+        convolution = (
+            (g, x, h, a) -> total(
+                Convolution(g)(x; history = h, gain = a)
+            ),
+            (g, X[1, :], H[1, :], X[2, :]),
+        ),
+        moving = (
+            (g, P, X) -> total(Convolution(CR.Moving(g, P))(X)), (g, K, X),
+        ),
+        recurrence = (
+            (g, K, N, R, H) -> total(
+                Recurrence(
+                    g; coupling = K, modifiers = CR.Depletion(PerStratum(N))
+                )(R; history = H)
+            ),
+            (g, K, [60.0, 90.0, 70.0], X, H),
+        ),
+        one_lag = (
+            (k, a, h) -> total(Recurrence(k)(1.0; history = h, add = a)),
+            ([0.6], X[1, :], [0.3]),
+        ),
+        pressure = (
+            (g, K, X, H) -> total(
+                CR.pressure(Recurrence(g; coupling = K), X; history = H)
+            ),
+            (g, K, X, H),
+        ),
+        growth = (
+            (g, K, R) -> CR.growth(
+                Recurrence(g; coupling = K), PerStratum(R)
+            ).rate,
+            (g, K, [1.4, 1.1, 0.9]),
+        ),
+        table = (
+            (F, X) -> total(
+                Convolution(
+                    TimeVarying(
+                        CR.Increments(TimeVarying(F, CR.Primary())),
+                        CR.Primary()
+                    )
+                )(X)
+            ),
+            (cumsum(wave(4, 12); dims = 1) ./ 8, X),
+        ),
+    )
+    # The transform's rule takes buffers, so it is called on its own; its
+    # reference is the direct sum.
+    function transformed(g, X)
+        Y = zeros(300, 1)
+        CR._fft_convolve!(Y, g, X, 0, 1)
+        return total(Y)
+    end
+    direct(g, X) = total(Convolution(g)(vec(X)))
+    rules = (;
+        cases..., transform = (
+            transformed, (wave(40) ./ 40, wave(300, 1)), direct,
+        ),
+    )
+    # The derivatives with argument `j` its own shadow and `ds` the others'.
+    function run(mode, f, xs, ds, j)
+        args = ntuple(
+            i -> Duplicated(xs[i], i == j ? xs[i] : ds[i]), length(xs)
+        )
+        mode isa Enzyme.ReverseMode || return Enzyme.autodiff(
+            mode, Const(f), args...
+        )
+        return Enzyme.autodiff(mode, Const(f), Active, args...)
+    end
+    @testset "$name, argument $j" for (name, case) in pairs(rules),
+            j in eachindex(case[2])
+
+        f, xs = case
+        plain = last(case) isa Function ? last(case) : f
+        ref = map(eachindex(xs)) do i
+            at(x) = plain(ntuple(n -> n == i ? x : xs[n], length(xs))...)
+            ForwardDiff.gradient(at, xs[i])
+        end
+        others = filter(!=(j), eachindex(xs))
+        ys, ds = deepcopy(xs), map(zero, xs)
+        run(Enzyme.set_runtime_activity(Reverse), f, ys, ds, j)
+        @test ys == xs
+        @test all(i -> isapprox(ds[i], ref[i]; rtol = 1.0e-8), others)
+        vs = map(x -> cos.(x), xs)
+        slope = sum(i -> dot(ref[i], vs[i]), others)
+        d = only(run(Enzyme.set_runtime_activity(Forward), f, ys, vs, j))
+        @test ys == xs
+        @test d ≈ slope
+        d = try
+            only(run(Forward, f, ys, vs, j))
+        catch e
+            e isa ArgumentError || rethrow()
+            @test occursin("its own tangent", e.msg)
+            nothing
+        end
+        @test ys == xs
+        @test d === nothing || d ≈ slope + dot(ref[j], xs[j])
+    end
+end
