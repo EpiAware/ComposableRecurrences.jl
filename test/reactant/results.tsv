@@ -428,3 +428,5 @@ works	6.1e-16	42.4	26.4	2.1				Recurrence kernel with strata that move (Moving)	
 works	8.9e-15	4.2	57.9	41.8				Recurrence kernel with strata that move (Moving)	reverse	registry	cpu	12	0.0
 works	3.0e-16	14.4	35.5	3.7				Convolution kernel with strata that move (Moving)	forward	registry	cpu	12	0.0
 works	1.4e-15	1.4	35.5	133.5				Convolution kernel with strata that move (Moving)	reverse	registry	cpu	12	0.0
+works	1.3e-16	122.9	323.2	5.9				Recurrence seeded at the growth rate of its gain	forward	registry	cpu	12	0.0
+works	4.4e-15	13.8	389.6	47.2				Recurrence seeded at the growth rate of its gain	reverse	registry	cpu	12	0.0
