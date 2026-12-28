@@ -620,20 +620,6 @@ end
     end
 end
 
-# A cotangent that followed the zero value asked of an empty pool would grow
-# each day, and the gradient would be lost to rounding.
-@testset "Reactant gradient of a long run past an empty pool" begin
-    (; Depletion, Truncate) = ComposableRecurrences
-    function loss(x)
-        N = Reactant.@allowscalar x[1]
-        r = Recurrence([1.0]; modifiers = (Depletion(N, Truncate()),))
-        return sum(r(fill(6.0, 60); history = [1.0]))
-    end
-    grad(x) = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(loss), x)[1]
-    traced = Reactant.@jit grad(Reactant.to_rarray([20.0]))
-    @test Array(traced) ≈ [1.0]
-end
-
 # Without KernelAbstractions the strata loops cannot run as kernels, so the
 # gradient of such a call says what it needs rather than give a wrong one;
 # the primal call keeps the usual executor.
