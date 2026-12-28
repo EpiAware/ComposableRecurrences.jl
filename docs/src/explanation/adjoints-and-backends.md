@@ -166,6 +166,7 @@ On arrays that live on a GPU, `Serial` and `Threaded` both run as `Parallel` on 
 
 Starting and joining tasks has a fixed cost, so `Threaded` runs a loop in order when its work is below `min_work`, 500 000 multiply-adds by default.
 The [`Threaded`](@ref ComposableRecurrences.Threaded) docstring states how the work of each loop is counted.
+A task that waits for its loop's chunks carries on on the same thread, so gradients can be taken in spawned tasks, such as one for each chain.
 The threshold is set per call:
 
 ```julia
