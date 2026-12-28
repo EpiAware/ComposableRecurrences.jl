@@ -543,3 +543,73 @@ end
         CR._each!(body!, CR._current(), y, 4, 4, y)
     end
 end
+
+# A task that waits for the chunks of a loop carries on on its own thread, and
+# is free to move again after the loop, also when a chunk fails. This reads and
+# sets the field `sticky` of Julia's tasks.
+@testitem "Threaded: a waiting task keeps its thread for the loop alone" tags = [:threads] begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+    ex = CR.Threaded(; min_work = 0, ntasks = 4)
+    # The task is held inside the loop, and as it was after it.
+    function run(body)
+        before, id = current_task().sticky, Threads.threadid()
+        inside = Ref(false)
+        failed = try
+            CR.each!(ex, 8, 8, inside) do k, inside
+                k == 1 && (inside[] = current_task().sticky)
+                body(k)
+                return nothing
+            end
+            false
+        catch
+            true
+        end
+        same = Threads.threadid() == id
+        after = current_task().sticky
+        return (; before, inside = inside[], after, failed, same)
+    end
+    work(k) = sum(sin, 1:(1000k))
+    fail(k) = k == 8 ? error("a chunk failed") : work(k)
+    for (body, failed) in ((work, false), (fail, true))
+        runs = map(fetch, [Threads.@spawn(run(body)) for _ in 1:20])
+        @test all(r -> r.failed == failed && r.same && r.inside, runs)
+        @test all(r -> !r.before && !r.after, runs)
+        # A task that is held already stays so.
+        pinned = fetch(@async run(body))
+        @test pinned.before && pinned.after
+    end
+end
+
+# Enzyme before 0.13.228 could free arrays its own code was using, which needs
+# several threads, so the check does nothing on one.
+@testitem "Enzyme: gradients taken on several threads at once" tags = [:threads] begin
+    using ComposableRecurrences, Enzyme, Random
+    using ComposableRecurrences: Depletion
+    S, T = 40, 30
+    coupling = [1 / (1 + abs(i - j)) for i in 1:S, j in 1:S] ./ S
+    seed, pop = ones(S, 3), fill(500.0, S)
+    function loss(θ, coupling, seed, pop)
+        r = Recurrence(
+            [0.5, 0.3, 0.2]; coupling = exp(θ[1]) .* coupling,
+            modifiers = (Depletion(PerStratum(pop)),)
+        )
+        R = reshape(θ[2:end], size(seed, 1), :)
+        return sum(abs2, r(R; history = seed))
+    end
+    ∇(θ) = Enzyme.gradient(
+        Enzyme.Reverse, loss, θ, Enzyme.Const(coupling), Enzyme.Const(seed),
+        Enzyme.Const(pop)
+    )[1]
+    θs = [1 .+ 0.1 .* randn(Xoshiro(i), S * T + 1) for i in 1:4]
+    alone = map(∇, θs)
+    @test all(∇θ -> all(isfinite, ∇θ), alone)
+    n = Threads.nthreads() > 1 ? 200 : 0
+    tasks = map(1:4) do k
+        Threads.@spawn all(1:n) do i
+            j = mod1(i + k, 4)
+            ∇(θs[j]) == alone[j]
+        end
+    end
+    @test all(fetch, tasks)
+end

@@ -12,6 +12,7 @@ using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     _TransposedConvolution, Serial, _WindowSums, _WithState, _WithTrace,
     _kernel_args, _Owned, _ArrayStack, _ScalarStack, Survival, _KernelWeights,
     _LocalRoute, _WalkScratch, _Pressure, _ParamSlots, _RowsHistory,
+    _on_this_thread,
     NoAdjoint, _Reversed, _Scan, _SameDay, _DayRoutes, _SolvedStep,
     _SolvedStratum
 using Adapt: Adapt, adapt
@@ -34,7 +35,9 @@ function ComposableRecurrences.each!(
     n == 0 && return nothing
     work < ex.min_work &&
         return ComposableRecurrences.each!(body, Serial(), n, work, args...)
-    _launch!(ex.backend, body, _kernel_args(args), n)
+    _on_this_thread() do
+        _launch!(ex.backend, body, _kernel_args(args), n)
+    end
     return nothing
 end
 

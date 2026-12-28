@@ -15,6 +15,7 @@
             Convolution(g)(y; gain = 0.4)
             Convolution(g)(y; gain = 0.4, history)
         end
+        growth(Recurrence(g), 1.1)
         R, history, pool = strata
         Recurrence(g; coupling = K)(R; history)
         Recurrence(g; coupling = K, modifiers = pool)(R; history)
