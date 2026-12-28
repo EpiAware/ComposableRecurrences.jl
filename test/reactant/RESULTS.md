@@ -84,6 +84,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
 | Recurrence returning its state | works (3.4 s / 14.3 µs) | works (1.6 s / 15.2 µs) |
 | Recurrence seeded on a growth path | works (5.2 s / 14.5 µs) | works (1.8 s / 14.0 µs) |
+| Recurrence seeded at the growth rate of its gain | works (122.9 s / 323.2 µs) | works (13.8 s / 389.6 µs) |
 | Recurrence random walk and strata prepending a view history | works (11.3 s / 14.4 µs) | works (1.5 s / 10.8 µs) |
 | Recurrence returning its state after its seed | works (1.7 s / 9.9 µs) | works (1.7 s / 20.1 µs) |
 | Convolution delay with history | works (1.2 s / 5.3 µs) | works (1.4 s / 7.4 µs) |
@@ -662,6 +663,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence kernel with strata that move (Moving) | reverse | cpu | 12 | works | 8.9e-15 | 4.2 | 57.9 | 41.8 |  |  |
 | registry | Convolution kernel with strata that move (Moving) | forward | cpu | 12 | works | 3.0e-16 | 14.4 | 35.5 | 3.7 |  |  |
 | registry | Convolution kernel with strata that move (Moving) | reverse | cpu | 12 | works | 1.4e-15 | 1.4 | 35.5 | 133.5 |  |  |
+| registry | Recurrence seeded at the growth rate of its gain | forward | cpu | 12 | works | 1.3e-16 | 122.9 | 323.2 | 5.9 |  |  |
+| registry | Recurrence seeded at the growth rate of its gain | reverse | cpu | 12 | works | 4.4e-15 | 13.8 | 389.6 | 47.2 |  |  |
 
 ## The Reactant extension
 

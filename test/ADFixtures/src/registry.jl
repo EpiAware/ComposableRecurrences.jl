@@ -818,6 +818,19 @@ function _growth_seed(w, θ)
     return sum(WSL .* log.(y))
 end
 
+# Seeded with a total at the growth rate of the first gain, with a delay that
+# reads further back than the kernel.
+function _growth_rate_seed(w, θ)
+    g, logI0, logR, d = _unpack(θ, (L,), (1,), (S, T), (L + 2,))
+    r, R = Recurrence(g; coupling = K0), exp.(logR)
+    h = ComposableRecurrences.exponential_history(
+        exp(only(logI0)), r, R; n = L + 2
+    )
+    y = w(r)(R; history = h)
+    x = w(Convolution(d))(y; history = h)
+    return sum(WS .* log.(y)) + sum(WS .* log.(x))
+end
+
 # A history read straight from the parameters is a view, as a probabilistic
 # model hands it over: a random walk (a unit lag-1 kernel) with its seed
 # joined in front, and strata whose history is a reshaped view, joined too.
@@ -2505,6 +2518,10 @@ const _SCENARIOS = [
         () -> _flat(log.([5.0, 2.0, 1.0]), [0.1], LOGR),
     ),
     (
+        "Recurrence seeded at the growth rate of its gain", _growth_rate_seed,
+        () -> _flat(G0, [log(8.0)], LOGR, G0, [0.1, 0.05]),
+    ),
+    (
         "Recurrence random walk and strata prepending a view history",
         _joined_view,
         () -> _flat([0.2], fill(0.2, S, 2), 0.1 .* LOGR[1, :], 0.1 .* LOGR),
@@ -3817,6 +3834,7 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Convolution wide-range series by the transform" => (:FFTMethod,),
     "Convolution epidemic curve by the transform" => (:FFTMethod,),
     "Recurrence seeded on a growth path" => (:exponential_history,),
+    "Recurrence seeded at the growth rate of its gain" => (:_last_values,),
     # Coefficients from change points came with `_Piecewise`.
     "Recurrence kernel from change points" => (:_Piecewise,),
     "Recurrence Primary per-stratum kernel from change points" => (

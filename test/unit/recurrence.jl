@@ -801,6 +801,39 @@ end
     @inferred CR.exponential_history(I0, r, 3)
 end
 
+@testitem "exponential_history from a recurrence and its gain" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # Each step of the seed and of the run after it grows by one factor.
+    function steady(r, gain, h)
+        d = ndims(h)
+        logs = log.(cat(h, r(gain; history = h, stop = 5); dims = d))
+        return all(abs.(diff(diff(logs; dims = d); dims = d)) .< 1.0e-10)
+    end
+    g = [0.2, 0.5, 0.3]
+    one = Recurrence(g)
+    h = @inferred CR.exponential_history(5.0, one, 1.4; n = 6)
+    @test length(h) == 6
+    @test h[end] == 5
+    @test steady(one, 1.4, h)
+    @test h[4:6] ≈ CR.exponential_history(5.0, one, [1.4, 0.8, 0.7])
+    # A total is shared between strata that mix, as in their growth.
+    mixed = Recurrence(g; coupling = [0.9 0.1; 0.3 0.7])
+    R = PerStratum([1.8, 0.9])
+    H = @inferred CR.exponential_history(10.0, mixed, R)
+    @test size(H) == (2, 3)
+    @test sum(H[:, end]) ≈ 10
+    @test steady(mixed, R, H)
+    @test CR.exponential_history([5.0, 2.0], mixed, R)[:, end] == [5, 2]
+    @test CR.exponential_history([5.0, 2.0], mixed, 1)[:, end] == [5, 2]
+    # Strata that do not mix each grow at their own rate.
+    apart = Recurrence(PerStratum([0.2 0.5 0.3; 0.5 0.3 0.2]))
+    @test steady(apart, R, CR.exponential_history([5.0, 2.0], apart, R))
+    @test_throws "vector of 2 values, got 5.0" CR.exponential_history(
+        5.0, apart, R
+    )
+end
+
 @testitem "Recurrence: history loads the same into any buffer" begin
     import ComposableRecurrences as CR
     using Random

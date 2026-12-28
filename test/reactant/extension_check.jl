@@ -600,6 +600,26 @@ end
     @test Array(c(x)) ≈ Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(f), θ)[1]
 end
 
+# The power of an empty pool's share has no finite derivative, so the program
+# must not differentiate it, whatever the exponent.
+@testset "Reactant gradient of a depletion's exponent past an empty pool" begin
+    (; Depletion, Flow, Hazard, Truncate) = ComposableRecurrences
+    function loss(x)
+        α = Reactant.@allowscalar x[1]
+        removals = Flow(:S => 0, 1000.0; form = Truncate())
+        pool = Depletion(
+            100.0, Hazard(α), removals; pools = (S = 50.0,)
+        )
+        r = Recurrence([0.6, 0.4]; modifiers = (pool,))
+        return sum(r(fill(2.0, 4); history = [5.0, 5.0]))
+    end
+    grad(x) = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(loss), x)[1]
+    for α in (0.5, 1.5)
+        traced = Reactant.@jit grad(Reactant.to_rarray([α]))
+        @test Array(traced) ≈ ForwardDiff.gradient(loss, [α])
+    end
+end
+
 # Without KernelAbstractions the strata loops cannot run as kernels, so the
 # gradient of such a call says what it needs rather than give a wrong one;
 # the primal call keeps the usual executor.

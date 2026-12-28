@@ -371,13 +371,13 @@ A recurrence needs values before its first step, in one of two places.
   The inputs then cover the seed times too, which a [`Primary`](@ref ComposableRecurrences.Primary) kernel needs, since only times from 1 have a column.
 
 [`exponential_history`](@ref ComposableRecurrences.exponential_history) builds a seed that grows at a fixed rate, as at the start of an epidemic.
-The rate at which a recurrence grows under a gain comes from [`growth`](@ref ComposableRecurrences.growth).
-For strata that mix it also returns the profile over strata to scale the seed by.
+Given the recurrence and its gain it takes the rate the first gain implies, which [`growth`](@ref ComposableRecurrences.growth) finds, and shares a total between strata that mix.
+Its `n` makes the seed longer than the kernel, for a delay on the same series that has more lags.
 A seed drawn from a finite pool should leave the pool smaller; the `pools` keyword of [`Depletion`](@ref ComposableRecurrences.Depletion) does this.
 
 ```@example operators
-seed = exponential_history(2.0, 0.1, length(k))
 gain = fill(1.2, 13)
+seed = exponential_history(2.0, Recurrence(k), gain)
 before = Recurrence(k)(gain[4:end]; history = seed)
 after = Recurrence(k)(gain; history = seed, start = 4)
 length(before), length(after)
