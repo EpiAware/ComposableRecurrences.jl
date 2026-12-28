@@ -827,7 +827,7 @@ function _growth_rate_seed(w, θ)
         exp(only(logI0)), r, R; n = L + 2
     )
     y = w(r)(R; history = h)
-    d = w(Convolution(vcat(g, 0.1, 0.05)))(y; history = h)
+    d = w(Convolution(vcat(g, g[1:2])))(y; history = h)
     return sum(WS .* log.(y)) + sum(WS .* log.(d))
 end
 
