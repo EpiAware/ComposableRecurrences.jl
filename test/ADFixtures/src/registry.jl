@@ -821,14 +821,14 @@ end
 # Seeded with a total at the growth rate of the first gain, with a delay that
 # reads further back than the kernel.
 function _growth_rate_seed(w, θ)
-    g, logI0, logR = _unpack(θ, (L,), (1,), (S, T))
+    g, logI0, logR, d = _unpack(θ, (L,), (1,), (S, T), (L + 2,))
     r, R = Recurrence(g; coupling = K0), exp.(logR)
     h = ComposableRecurrences.exponential_history(
         exp(only(logI0)), r, R; n = L + 2
     )
     y = w(r)(R; history = h)
-    d = w(Convolution(vcat(g, g[1:2])))(y; history = h)
-    return sum(WS .* log.(y)) + sum(WS .* log.(d))
+    x = w(Convolution(d))(y; history = h)
+    return sum(WS .* log.(y)) + sum(WS .* log.(x))
 end
 
 # A history read straight from the parameters is a view, as a probabilistic
@@ -2519,7 +2519,7 @@ const _SCENARIOS = [
     ),
     (
         "Recurrence seeded at the growth rate of its gain", _growth_rate_seed,
-        () -> _flat(G0, [log(8.0)], LOGR),
+        () -> _flat(G0, [log(8.0)], LOGR, G0, [0.1, 0.05]),
     ),
     (
         "Recurrence random walk and strata prepending a view history",

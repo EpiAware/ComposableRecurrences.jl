@@ -2660,7 +2660,9 @@ round.(vcat(h, y)[2:end] ./ vcat(h, y)[1:(end - 1)]; digits = 3)
 function exponential_history(I0::Number, r::Number, L::Integer)
     return I0 .* exp.(r .* _steps_to_last(L))
 end
-function exponential_history(I0::AbstractVector, r, L::Integer)
+function exponential_history(
+        I0::AbstractVector, r::Union{Number, AbstractVector}, L::Integer
+    )
     ts = _like(I0, _steps_to_last(L))
     return I0 .* exp.(r .* transpose(ts))
 end

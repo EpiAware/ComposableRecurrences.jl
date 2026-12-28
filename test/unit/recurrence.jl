@@ -825,6 +825,7 @@ end
     @test sum(H[:, end]) ≈ 10
     @test steady(mixed, R, H)
     @test CR.exponential_history([5.0, 2.0], mixed, R)[:, end] == [5, 2]
+    @test CR.exponential_history([5.0, 2.0], mixed, 1)[:, end] == [5, 2]
     # Strata that do not mix each grow at their own rate.
     apart = Recurrence(PerStratum([0.2 0.5 0.3; 0.5 0.3 0.2]))
     @test steady(apart, R, CR.exponential_history([5.0, 2.0], apart, R))
