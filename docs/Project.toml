@@ -43,11 +43,11 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
 ADFixtures = {path = "../test/ADFixtures"}
-CensoredDistributions = {rev = "3cd1b98028d89def103056714a21d01f64252950", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
+CensoredDistributions = {rev = "ba8c290f9d9fdd039014a883c7abb2b2fa645cb5", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
 ComposableRecurrences = {path = ".."}
 ConvolvedDistributions = {rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
-EpiAwareADTools = {rev = "47c66224f70e08388ffecfef80064b6e1c9517c5", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
-EpiAwarePackageTools = {rev = "f0c0d3a398b7ee0f7f671c6525dd7221a3585f74", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+EpiAwarePackageTools = {rev = "c305d473a3c412222a0a4c5373c186d112782cd4", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 
 [compat]
 ADTypes = "1"
@@ -83,7 +83,7 @@ LowLevelParticleFilters = "3.40"
 Mooncake = "0.5.70"
 Plots = "1"
 Random = "1"
-Reactant = "0.2.290"
+Reactant = "0.2.322"
 ReparameterisedDistributions = "0.3"
 ReverseDiff = "1.18"
 SpecialFunctions = "2"
