@@ -8,7 +8,8 @@ module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
     _Current, _check_form, _checked_call, _count_lags, _count_pullback,
-    _recomputed, _check_parts, _check_secondary,
+    _recomputed, _check_movement_range, _check_parts, _check_secondary,
+    _check_values,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
@@ -223,6 +224,12 @@ EnzymeRules.inactive(::typeof(_check_form), args...) = nothing
 EnzymeRules.inactive(::typeof(_start_times), args...) = nothing
 # Nor is the `Allocate` constructor's check and flattening of its groups.
 EnzymeRules.inactive(::typeof(_flat_groups), args...) = nothing
+# Nor are the checks of a piece's values, which return nothing.
+function EnzymeRules.inactive(
+        ::Union{typeof(_check_movement_range), typeof(_check_values)}, args...
+    )
+    return nothing
+end
 
 # The executor carries no derivative. Forward mode and plain reverse mode
 # (a `NoAdjoint` route) do not differentiate tasks or the scoped value

@@ -425,7 +425,13 @@ _or_nan(ok, x::Integer) = x
 @inline _or_nan(ok, x) = ifelse(ok, x, oftype(x, NaN))
 _check_values(name, x, ok, what) = nothing
 # NaN passes, so a sampler's proposal gives a NaN output, not an error.
-_meets(ok::F, v) where {F} = ok(v) || isnan(_primal_value(v))
+_meets(ok::F, v) where {F} = ok(v) | isnan(_primal_value(v))
+# A reduction with no early exit, so a device array is not indexed and a host
+# loop vectorises. It looks for a failure, as a sparse device array reduces
+# only its stored entries.
+function _all_meet(ok::F, x) where {F}
+    return !mapreduce(v -> !_meets(ok, v), |, x; init = false)
+end
 # Each takes `ok` as a type parameter, so a trimmed build compiles the test
 # it is given.
 function _check_values(name, x::Real, ok::F, what) where {F}
@@ -437,10 +443,10 @@ function _check_values(
     ) where {F}
     return _check_values(name, x.x, ok, what)
 end
-# A reduction, so a device array is not indexed; it is read on the host only
-# to report the value outside its range.
+# A device array is read on the host only to report the value outside its
+# range.
 function _check_values(name, x::AbstractArray{<:Real}, ok::F, what) where {F}
-    all(v -> _meets(ok, v), x) || _values_error(name, collect(x), ok, what)
+    _all_meet(ok, x) || _values_error(name, collect(x), ok, what)
     return nothing
 end
 @noinline function _values_error(name, x, ok::F, what) where {F}

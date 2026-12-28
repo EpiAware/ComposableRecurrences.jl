@@ -165,6 +165,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_population), Any,
 }
+# Nor is the check of the share a movement of a kernel moves.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(ComposableRecurrences._check_movement_range), Any, Any,
+}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_pieces), Any, Any,
 }
