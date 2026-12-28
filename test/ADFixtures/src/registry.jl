@@ -1430,6 +1430,22 @@ function _conv_per_stratum(w, θ)
     return sum(WS .* w(Convolution(PerStratum(G)))(X; history = H))
 end
 
+# People who move between strata: the weights, the moves, the coupling and
+# the inputs fitted.
+function _moving(w, θ)
+    G, P, C, logh, R = _unpack(θ, (S, L), (S, S), (S, S), (S, L), (S, T))
+    r = Recurrence(
+        ComposableRecurrences.Moving(PerStratum(G), P); coupling = C
+    )
+    return sum(WS .* w(r)(R; history = exp.(logh)))
+end
+function _conv_moving(w, θ)
+    g, P, X, H, a = _unpack(θ, (L,), (S, S), (S, T), (S, 2), (T,))
+    c = Convolution(ComposableRecurrences.Moving(g, P))
+    y = w(c)(X; history = H, gain = a)
+    return sum(WS .* y) + sum(WS .* w(transpose(c))(X))
+end
+
 # Coefficients given by change points: the generation interval shortens
 # from day 6 and again from day 10, mixed by a coupling.
 function _piecewise_kernel(w, θ)
@@ -2740,6 +2756,20 @@ const _SCENARIOS = [
         "Convolution per-stratum kernel with history", _conv_per_stratum,
         () -> _flat(
             repeat([0.0; G0]', S) .* [0.9, 1.0, 1.1], 1 .+ LOGR, ones(S, L)
+        ),
+    ),
+    (
+        "Recurrence kernel with strata that move (Moving)", _moving,
+        () -> _flat(
+            repeat(G0', S), [i == j ? 0.8 : 0.1 for i in 1:S, j in 1:S], K0,
+            zeros(S, L), 1 .+ LOGR
+        ),
+    ),
+    (
+        "Convolution kernel with strata that move (Moving)", _conv_moving,
+        () -> _flat(
+            G0, [i == j ? 0.8 : 0.1 for i in 1:S, j in 1:S], 1 .+ LOGR,
+            ones(S, 2), 1 .+ LOGR[1, :]
         ),
     ),
     (
