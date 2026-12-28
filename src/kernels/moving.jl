@@ -23,6 +23,7 @@ For a handful of strata whose weights and moves are fixed, the `Pairwise` array
 built once is the faster of the two.
 ``P`` is the same at every step.
 Its columns sum to one where nobody leaves, which is not checked.
+The kernel and the inputs are arrays on the host.
 
 # Arguments
 - `k`: the weights, a vector of lag weights shared by the strata, a
