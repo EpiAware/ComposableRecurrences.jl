@@ -238,6 +238,7 @@ Return the kernel or coupling `x` with its float arrays copied.
     ) where {I}
     return TimeVarying{I}(_copied(x.x))
 end
+@inline _copied(k::Moving) = Moving(_copied(k.weights), _copied(k.moves))
 @inline _copied(k::Lags) = Lags(_Checked(), k.lags, _copied(k.x), k.depth)
 
 @doc raw"""
@@ -246,7 +247,7 @@ Return whether strata mix, as a `Val` read from the types.
 _mixes(r::Recurrence) = _mixes(r.kernel, r.coupling)
 _mixes(kernel, coupling) = Val(true)
 _mixes(kernel, ::_PointwiseCoupling) = Val(false)
-function _mixes(::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling)
+function _mixes(::_MixingKernel, ::_PointwiseCoupling)
     return Val(true)
 end
 
@@ -284,7 +285,7 @@ Return whether `x` has a row per stratum, as a `Val` read from its type.
 """
 _has_strata(x) = Val(false)
 _has_strata(::AbstractMatrix) = Val(true)
-_has_strata(::Union{PerStratum, Gather}) = Val(true)
+_has_strata(::Union{PerStratum, Gather, Moving}) = Val(true)
 _has_strata(x::TimeVarying) = _has_strata(x.x)
 @doc raw"""
 Return whether `rate` has one value per stratum, as a `Val`.
@@ -319,6 +320,7 @@ _rows_of(x::AbstractMatrix) = size(x, 1)
 _rows_of(x::AbstractArray{<:Any, 3}) = size(x, 1)
 _rows_of(x::Union{PerStratum, Pairwise}) = size(x.x, 1)
 _rows_of(x::Gather) = length(x.rows)
+_rows_of(k::Moving) = size(k.moves, 1)
 _rows_of(x::TimeVarying) = _rows_of(x.x)
 function _rows_of(R::_Routes)
     for C in R.couplings
@@ -333,6 +335,7 @@ end
 _array_of(x) = _coef_array(x)
 _array_of(x::Pairwise) = _array_of(x.x)
 _array_of(x::Gather) = _array_of(x.p)
+_array_of(k::Moving) = _array_of(k.moves)
 function _array_of(R::_Routes)
     for C in R.couplings
         a = _array_of(C)
@@ -667,6 +670,9 @@ end
 _has_negative(k::TimeVarying, at) = _has_negative(k.x, at)
 function _has_negative(k::_ComputedKernel, at)
     return _has_negative(kernel_weights(k, at - 1; stop = at), at)
+end
+function _has_negative(k::Moving, at)
+    return _has_negative(k.weights, at) || _has_negative(k.moves, at)
 end
 _has_negative(k::Gather, at) = _has_negative(k.p, at)
 _has_negative(k::_Ragged, at) = _has_negative(k.values, at)
