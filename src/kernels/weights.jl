@@ -687,8 +687,10 @@ Return the mass at lag index `i` from the hazard `η` there and the survival
 `prev` before it.
 """
 @inline function _hazard_mass(x::_HazardMass, η, prev, i)
-    w = η * prev
-    return i == 1 ? w + (first(x.x.args) - one(w)) : w
+    # Through `-η`, which the survival's step also reads: dual numbers then
+    # vectorise.
+    c = first(x.x.args)
+    return ifelse(i == 1, c - one(c), zero(c)) - (-η * prev)
 end
 @doc raw"""
 Return the mirrors of the number and of the survival in the masses' mirror `x̄`,

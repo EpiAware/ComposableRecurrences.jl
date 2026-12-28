@@ -68,8 +68,12 @@ function scenarios(;
     return map(take_slice(twins, slice)) do (name, direct, θ0, _)
         f = dynamic ? Dynamic(direct) : direct
         θ = θ0()
+        # With no rule a compiled tape keeps the branches it was recorded on,
+        # so a twin is recorded at its own point, not at zeros.
+        x = startswith(name, "NoAdjoint ") ? copy(θ) : zero(θ)
         DIT.Scenario{:gradient, :out}(
-            f, θ; name, res1 = with_reference ? _reference(f, θ, name) : nothing
+            f, θ; name, prep_args = (; x, contexts = ()),
+            res1 = with_reference ? _reference(f, θ, name) : nothing
         )
     end
 end
