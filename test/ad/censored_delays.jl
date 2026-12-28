@@ -25,6 +25,14 @@
         lags = ComposableRecurrences.delay_lags(d; cutoff = 0.2)
         return sum(W .* Convolution(d; lags)(X))
     end
+    # The longest delay given to the operators.
+    function longest(θ)
+        d = LogNormal(θ[1], exp(θ[2]))
+        y = Convolution(d; max_delay = 9, cutoff = 0.2)(X)
+        r = Recurrence(PerStratum([d, d]); max_delay = 9, cutoff = 0.2)
+        z = r(ones(2, length(W)); history = ones(2, 9))
+        return sum(W .* y) + sum(z * W)
+    end
     # A fitted delay cut off at a fixed time.
     function cut(θ)
         d = truncated_ad_safe(Gamma(θ[1], exp(θ[2])); upper = 6.0)
@@ -56,7 +64,7 @@
     end
     function check(backend)
         θ = [1.2, log(0.75)]
-        for f in (interval, double, counted, cut, own_type)
+        for f in (interval, double, counted, longest, cut, own_type)
             g = gradient(f, backend, θ)
             @test g ≈ central(f, θ) rtol = 1.0e-5
             @test all(!iszero, g)

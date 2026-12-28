@@ -194,6 +194,12 @@ in `at`.
 - `lags`: for a kernel of delays, the number of lags from lag 0; for an
   array of weights, the range of lags they sit on, such as
   `1:length(g)`, in place of the default `0:(L - 1)`.
+- `max_delay`: for a kernel of delays, in place of `lags`, the longest delay
+  to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
+  `width` of 1.
+  A delay with more than `cutoff` of it past `max_delay` is an error.
+- `cutoff`: the share of each delay that `max_delay` may leave out;
+  `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
@@ -236,8 +242,10 @@ struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
     "The kernel, lag 0 first."
     kernel::K
     @inline function Convolution(
-            kernel::K; method = Direct(), lags = nothing, width = 1
+            kernel::K; method = Direct(), lags = nothing, width = 1,
+            max_delay = nothing, cutoff = nothing
         ) where {K}
+        lags = _operator_lags(kernel, lags, max_delay, cutoff, width)
         lags isa AbstractUnitRange &&
             return Convolution(_on_lags(kernel, lags); method)
         lags === nothing ||
@@ -952,6 +960,9 @@ function _check_conv(kernel, x, gain, add, history, start, stop)
     _check_kernel_strata(kernel, S)
     _check_strata(:gain, gain, S)
     _check_strata(:add, add, S)
+    last = stop === nothing ? _extent(x) : stop
+    _check_by_time(:gain, gain, start, last)
+    _check_by_time(:add, add, start, last)
     # An explicit `stop` may pass the end of `x`, whose later inputs are
     # zero; the gain and add input must still cover it.
     stop = stop === nothing ?
@@ -965,6 +976,23 @@ function _check_conv(kernel, x, gain, add, history, start, stop)
     _check_device(x, (kernel, history, gain, add))
     Tp = float(param_eltype((kernel, x, history, gain, add)))
     return Tp, S, m, stop
+end
+
+# A gain or add input as long as the output of a call from a later `start` was
+# meant for the outputs, but it is read by time from 1.
+_check_by_time(name, x, start, last) = nothing
+function _check_by_time(name, x::AbstractArray, start, last)
+    n = _extent(x)
+    start > 1 && n == last - start + 1 || return nothing
+    by_hand = name === :gain ? "gain .* c(x; start = $start)" :
+        "c(x; start = $start) .+ add"
+    throw(
+        DimensionMismatch(
+            "$name covers $n times, as many as the output, and the call runs " *
+                "to $last: its values are read by time from 1, so pad the " *
+                "first $(start - 1), or apply it to the output, `$by_hand`"
+        )
+    )
 end
 
 # Allocates and fills the input buffer and convolves it into the output
