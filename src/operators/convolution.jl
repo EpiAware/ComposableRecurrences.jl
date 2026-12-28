@@ -1690,6 +1690,12 @@ end
         c::Convolution, route, x; gain = true, history = nothing, start = 1,
         stop = nothing, indexing::Union{Primary, Secondary} = Secondary()
     )
+    c.kernel isa Moving && throw(
+        ArgumentError(
+            "contributions has one term for each lag of a stratum's own " *
+                "series, and a Moving kernel reads every stratum's"
+        )
+    )
     op = _reroute(route, _Contributions(c, indexing))
     return adjoint_call(op, x, gain, _seed_history(history, x), start, stop)
 end

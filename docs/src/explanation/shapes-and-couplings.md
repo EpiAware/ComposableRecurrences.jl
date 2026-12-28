@@ -77,6 +77,7 @@ The others compute a coefficient from parameters or from the run:
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
 - [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter or kernel read by stratum `k` at row `rows[k]` of `p`, so strata [share the rows](@ref explanation-shared-parameters) they read.
 - [`Lags(lags, w)`](@ref ComposableRecurrences.Lags): a kernel with weights `w` on the lags `lags` alone, any dense kernel with one weight for each lag read, so each step reads only those lags.
+- [`Moving(k, P)`](@ref ComposableRecurrences.Moving): a kernel whose values move between strata by the matrix `P` at each step.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
 - [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`, whose masses sum to one less the survival through the last lag.
 - [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags, so `Normalised(Increments(1 - Survival(h)))` sums to one; it fills on the host only.
@@ -386,6 +387,29 @@ v_{t,i} = \gamma_{t,i} \sum_{r} \sum_{j=1}^{S} K^{(r)}_{ij} \sum_{l=1}^{L} k^{(r
 ```
 
 Use a coupling when one lag shape fits, `Pairwise` routes for a few shapes, and a `Pairwise` array when the shape differs by pair.
+
+### [People who move between strata](@id explanation-moving)
+
+People infected in one stratum may be in another by the time they infect others or are reported.
+[`Moving(k, P)`](@ref ComposableRecurrences.Moving) takes the delay of the stratum they were infected in and the share `P[i, j]` of stratum `j` that is in stratum `i` a step later:
+
+```math
+p_t = \sum_{l} P^l \, (k_l \odot y_{t-l}).
+```
+
+```@example shapes
+using ComposableRecurrences: Moving
+P = [0.9 0.2; 0.1 0.8]
+renewal = Recurrence(Moving(PerStratum([0.6 0.4; 0.3 0.7]), P); coupling = K)
+infections = renewal(gain; history = h)
+reports = Convolution(Moving([0.1, 0.5, 0.4], P))(infections)
+reports[:, end]
+```
+
+A value at lag `l` has moved `l` times.
+The lags of a `Recurrence` run from 1 and those of a `Convolution` from 0, so a report on the day of infection has not moved.
+The coupling of a `Recurrence` applies after the moves.
+It costs one product by `P` for each lag, where the `Pairwise` array of the same weights holds one matrix for each lag.
 
 ## [Your own coupling](@id explanation-own-coupling)
 
