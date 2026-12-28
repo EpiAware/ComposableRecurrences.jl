@@ -235,7 +235,9 @@ const _DayMatrix = Union{_DayPairs, _DayRoutes{<:Tuple{Vararg{_DayPairs}}}}
         rec, r::_SameDayRecurrence, route, args, stop, joined, own
     )
     gain, add = args[1], args[2]
-    stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
+    stop = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel.kernel
+    )
     return _day_called(
         Val(_closed(r)), rec, r, route, args, stop, joined, own
     )

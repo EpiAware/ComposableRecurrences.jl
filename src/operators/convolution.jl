@@ -162,7 +162,8 @@ call covers the absolute times `start:stop`:
     Not with a `Primary()` kernel, which has no column for them.
   - `start`: the first time; `1` by default.
   - `stop`: the last time; by default the common length of the
-    time-indexed inputs (`x`, `gain`, `add`).
+    time-indexed inputs (`x`, `gain`, `add`), and a kernel over more times
+    than that is then an error.
     It may pass the end of `x`, but `gain` and `add` must cover it.
     Only the outputs that a lag of `x` reaches are summed, so an input
     that is zero from some time on can be passed up to that time, as in
@@ -985,7 +986,8 @@ function _check_conv(kernel, x, gain, add, history, start, stop)
     stop = stop === nothing ?
         _stop(
             stop,
-            (:x => _extent(x), :gain => _extent(gain), :add => _extent(add))
+            (:x => _extent(x), :gain => _extent(gain), :add => _extent(add)),
+            kernel
         ) : _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
     _check_window(start, stop)
     _check_kernel_times(kernel, stop)
