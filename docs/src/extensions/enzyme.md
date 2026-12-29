@@ -55,6 +55,10 @@ Have each task write its result into an array instead, whose gradient is right, 
 Enzyme's reverse mode also loses gradients, with no error, when an array of pairs such as change points is joined with `vcat` or grown with `push!` in the loss.
 Join the values, then build the pairs at once, as `Pair.(starts, vcat(a, b))`.
 
+A gradient can also be wrong, with no error, when the loss copies an array whose element type allows `missing`, even if no value is missing.
+The operators convert such an input themselves, but not a copy your own code made first.
+Convert the data once, outside the loss, with `Float64.(x)`.
+
 On Julia 1.13 Enzyme's reverse mode can crash Julia on a loss that calls a closure for each series of a tuple, as `sum(ntuple(k -> sum(w .* ys[k]), 3))` does.
 Sum over the series in a loop instead:
 
