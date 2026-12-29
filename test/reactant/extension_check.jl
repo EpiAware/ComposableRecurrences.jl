@@ -5,8 +5,7 @@
 # number of strata, launches kernels from `TRACED_MIN_STRATA` strata, and
 # takes a right gradient, or says why it cannot, of a kernel per stratum
 # with a depletion.
-# Run by `runtests.jl` in its own process, as the probes are, so the runner
-# does not load Reactant.
+# Run on its own, beside `runtests.jl`, whose header has the command.
 using ComposableRecurrences, Reactant, KernelAbstractions, CUDA, Enzyme, Test
 using CensoredDistributions, Distributions, FillArrays, ForwardDiff
 using Base.ScopedValues: with
