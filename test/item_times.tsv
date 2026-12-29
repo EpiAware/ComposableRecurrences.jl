@@ -93,7 +93,6 @@
 1.4	21	Blocks: group pullbacks against a local Jacobian
 56.6	123	Blocks: one group of several strata runs in the series step
 8.2	12	Blocks: shapes, resume and mixed modifiers
-4.5	14	Blocks: tuple_blocks(m) = true routes (1, 1) through 1-tuple ABI
 0.0	5	Built-in modifiers implement the piece interface
 4.1	2	Built-in modifiers: ForwardDiff through a recurrence
 6.0	7	Built-in modifiers: a Recurrence infers its return type
