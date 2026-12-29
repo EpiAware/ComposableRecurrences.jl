@@ -704,7 +704,8 @@ end
         e
     end
     msg = err === nothing ? "" : sprint(showerror, err)
-    occursin("PerStratum", msg) && occursin("Depletion", msg) &&
+    occursin("Reactant does not compile a right gradient", msg) &&
+        occursin("PerStratum", msg) && occursin("Depletion", msg) &&
         occursin("using KernelAbstractions, CUDA", msg) ||
         error("the gradient did not name what it needs: \$msg")
     """

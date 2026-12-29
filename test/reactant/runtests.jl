@@ -9,8 +9,8 @@
 #
 # `extension_check.jl` tests the extension itself, and this file the matrix.
 #
-# Reactant is at least 0.2.322, as 0.2.318 can give wrong forward gradients
-# when it takes several tangents at once.
+# Reactant is at least 0.2.329, as earlier versions give wrong gradients of
+# `atanh` and `acosh`.
 #
 # Two suites run:
 # - `registry`: every scenario of the shared AD registry (`test/ADFixtures`),
