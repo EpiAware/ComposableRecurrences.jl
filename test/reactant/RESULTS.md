@@ -62,7 +62,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence noise on a solved value between two pools | works (66.4 s / 260.8 µs) | works (10.5 s / 690.5 µs) |
 | Recurrence delays of each pair with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence delays of each route with their lag 0 | error: MethodError | error: MethodError |
-| Recurrence delays of routes with a user's coupling and their lag 0 | not run | not run |
+| Recurrence delays of routes with a user's coupling and their lag 0 | works (115.6 s / 132.0 µs) | works (14.3 s / 402.9 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
 | Recurrence Redistribute of a time-varying movement | works (5.7 s / 47.2 µs) | works (2.6 s / 164.8 µs) |
 | Recurrence Redistribute with a leak | works (3.5 s / 48.4 µs) | works (2.7 s / 100.1 µs) |
@@ -644,6 +644,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence delays of each pair with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
+| registry | Recurrence delays of routes with a user's coupling and their lag 0 | forward | cpu | 12 | works | 3.1e-12 | 115.6 | 132.0 | 32.4 |  |  |
+| registry | Recurrence delays of routes with a user's coupling and their lag 0 | reverse | cpu | 12 | works | 1.5e-10 | 14.3 | 402.9 | 596.0 |  |  |
 | registry | Recurrence noise on the solved value of a step | forward | cpu | 12 | works | 4.6e-16 | 82.5 | 17.4 | 0.7 |  |  |
 | registry | Recurrence noise on the solved value of a step | reverse | cpu | 12 | works | 1.6e-15 | 5.6 | 15.6 | 13.9 |  |  |
 | registry | Recurrence noise on a solved value between two pools | forward | cpu | 12 | works | 2.3e-16 | 66.4 | 260.8 | 9.8 |  |  |
