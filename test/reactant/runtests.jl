@@ -1,13 +1,16 @@
 # Reactant support: what compiles and differentiates under Reactant today.
-# Not part of `Pkg.test`. Run it on Julia 1.12 from the repository root:
+# Not part of `Pkg.test`. Run both files on Julia 1.12 from the repository root:
 #
 #   julia +1.12 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
-# julia +1.12 --project=test/reactant --startup-file=no
-# test/reactant/runtests.jl
+#   julia +1.12 --project=test/reactant --startup-file=no \
+#       test/reactant/extension_check.jl
+#   julia +1.12 --project=test/reactant --startup-file=no \
+#       test/reactant/runtests.jl
 #
-# Reactant is at least 0.2.306. Mooncake 0.5.64 and later need CUDA 6.4.1 or
-# later once CUDA is loaded, which needs GPUCompiler 2, which Reactant
-# allows from 0.2.306.
+# `extension_check.jl` tests the extension itself, and this file the matrix.
+#
+# Reactant is at least 0.2.322, as 0.2.318 can give wrong forward gradients
+# when it takes several tangents at once.
 #
 # Two suites run:
 # - `registry`: every scenario of the shared AD registry (`test/ADFixtures`),
@@ -438,11 +441,6 @@ write_results(results_file("RESULTS", "md"), results, elapsed)
 @printf("Total %.1f min\n", elapsed / 60)
 
 @testset "Reactant support" begin
-    @testset "extension loads without ambiguities" begin
-        cmd = `$(Base.julia_cmd()) --project=$(@__DIR__) --startup-file=no
-            $(joinpath(@__DIR__, "extension_check.jl"))`
-        @test success(pipeline(cmd; stdout, stderr))
-    end
     # A misspelt name in the registry's Reactant lists would match nothing.
     @testset "the registry's Reactant lists name its scenarios" begin
         @test REGISTRY_BROKEN ⊆ Set(SCENARIO_NAMES)

@@ -43,9 +43,9 @@ A [`TimeVarying`](@ref) kernel reads its columns as its
 [`ComposableRecurrences.Secondary`](@ref) indexing sets, and only a kernel
 takes `Primary()`.
 
-Called as `r(gain = 1; history, state, add, start, stop, record,
-include_history)`, it covers the absolute times `start:stop` and returns
-`stop - start + 1` outputs for a single series, or `S` rows of them:
+Called as `r(gain = 1; history, state, add, start, stop, record)`, it covers
+the absolute times `start:stop` and returns `stop - start + 1` outputs for a
+single series, or `S` rows of them:
 
   - `gain`: a scalar, a length-`T` vector, `S × T` or a
     [parameter](@ref ComposableRecurrences.param), read at absolute time
@@ -61,18 +61,12 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `add`: `nothing`, or an input of the forms `gain` takes.
   - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
     when resuming, and `stop` the common length of `gain` and `add`,
-    required when neither has one.
+    required when neither has one or the kernel covers more times.
   - `record`: [`Resume()`](@ref ComposableRecurrences.Resume),
     [`Pressure()`](@ref ComposableRecurrences.Pressure) or
     [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, for
     a named tuple of `y` and those parts
     ([What a call returns](@ref explanation-returns)).
-  - `include_history`: `true` for the history followed by the run.
-  - `at`: the times to return, a vector of absolute times, or for strata one
-    vector of times for each stratum, as for a
-    [`Convolution`](@ref).
-    The run goes to the last of the times and returns the outputs at them
-    only; it is not used with `stop`, `record` or `include_history`.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -94,6 +88,15 @@ include_history)`, it covers the absolute times `start:stop` and returns
   [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
   A delay's mass on lag 0 is its `same_day` weight.
+- `max_delay`: for a kernel of delays, in place of `lags`, the longest delay
+  to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
+  `width` of 1.
+  A delay with more than `cutoff` of it past `max_delay` is an error.
+  Without `lags` or `max_delay` the delays run for their
+  [own length](@ref ComposableRecurrences.delay_lags).
+  That length moves with the delays' parameters, so give `max_delay` when they
+  are estimated.
+- `cutoff`: the share of each delay that may be left out; `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 - `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
@@ -120,7 +123,7 @@ y = r(R; history = ones(2, 3))
 # The seed followed by the run, with the seed at times 1 to 3: the seed's
 # 3 columns, then the run's 10.
 h = ones(2, 3)
-whole = r(hcat(h, R); history = h, start = 4, include_history = true)
+whole = hcat(h, r(hcat(h, R); history = h, start = 4))
 
 # Resume from the returned state over the same inputs.
 fit = r(R; history = ones(2, 3), stop = 5, record = CR.Resume())
@@ -164,8 +167,9 @@ end
 # analysis then rejects the constant kernel in the returned operator.
 @inline function Recurrence(
         kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
-        same_day = nothing
+        same_day = nothing, max_delay = nothing, cutoff = nothing
     )
+    lags = _operator_lags(kernel, lags, max_delay, cutoff, width)
     lags === nothing || return _delay_recurrence(
         kernel, _as_coupling(coupling), modifiers, lags, width, same_day
     )
@@ -183,13 +187,31 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence(
     [true]; coupling, modifiers
 )
 
+function Recurrence(kernel, x; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence is built from its kernel alone by position, and " *
+                "then called with the gain, as in " *
+                "`Recurrence(kernel; coupling)(gain; history)`"
+        )
+    )
+end
+
 # A coupling is strata × strata, so a bare third axis can only be time.
 @inline _as_coupling(C) = _given(C)
 @inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
 
-# One modifier given alone is a tuple of one.
+# One modifier given alone is a tuple of one; anything else is refused.
 @inline _as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
-@inline _as_modifiers(m) = ismodifier(m) ? (m,) : m
+@inline _as_modifiers(m) = ismodifier(m) ? (m,) : _not_modifiers(m)
+@noinline function _not_modifiers(m)
+    throw(
+        ArgumentError(
+            "modifiers is a modifier or a tuple or named tuple of them, got " *
+                _describe(m)
+        )
+    )
+end
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
@@ -476,6 +498,17 @@ function _check_kernel_shape(k)
         ArgumentError(
             "a kernel is a vector of lag weights, PerStratum, Pairwise or " *
                 "TimeVarying, got $(_describe(k))"
+        )
+    )
+end
+function _check_kernel_shape(k::Number)
+    throw(
+        ArgumentError(
+            "a kernel is a vector of lag weights or a delay distribution, " *
+                "got the number $k. A fixed delay is a vector with a 1 at " *
+                "its lag, as `[zeros(5); 1]` is for 5 steps in a " *
+                "Convolution; for one that varies pass its distribution " *
+                "and `max_delay`"
         )
     )
 end
@@ -1037,106 +1070,52 @@ end
 Base.@constprop :aggressive @inline function _invoke(
         r::Recurrence, route, gain = true; history = nothing, state = nothing,
         add = nothing, start = _start(state), stop = nothing, record = nothing,
-        include_history::Bool = false, own::Bool = false, at = nothing
-    )
-    at === nothing || return _at_run(
-        r, route, gain, at, history, state, add, start, stop, record,
-        include_history, own
+        own::Bool = false
     )
     S = _batch_strata(history, gain, add)
     S === nothing || return _batched_out(
         _invoke(
             r, route, _flat_batches(gain); history = _flat_batches(history),
-            state, add = _flat_batches(add), start, stop, record,
-            include_history, own
+            state, add = _flat_batches(add), start, stop, record, own
         ), S
     )
-    include_history && _check_joinable(state)
     args = _run_args(r, gain, history, state, add, start)
-    return _called(
-        _record(record), r, route, args, stop, include_history, own
+    return _called(_record(record), r, route, args, stop, own)
+end
+function _call_keywords(::Recurrence)
+    return (:history, :state, :add, :start, :stop, :record)
+end
+@noinline function _invoke(::Recurrence, route, gain, x, args...; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence takes only its gain by position, got " *
+                "$(2 + length(args)) inputs: give the rest by name, as in " *
+                "r(gain; history, add)"
+        )
     )
 end
 # A recurrence with no weight on lag 0 runs as it is.
 _earlier_lags(r) = r
-@inline function _called(rec, r, route, args, stop, joined, own)
-    return _routed(rec, r, route, args, stop, joined, own)
-end
-# The run to the last time of `at`, kept at the times in `at`. A recurrence
-# reads its earlier outputs, so every time up to the last is computed.
-@inline function _at_run(
-        r, route, gain, at, history, state, add, start, stop, record,
-        include_history, own
-    )
-    stop === nothing && record === nothing && !include_history || throw(
-        ArgumentError("at is not used with stop, record or include_history")
-    )
-    last = _last_time(at)
-    y = _invoke(r, route, gain; history, state, add, start, own, stop = last)
-    return _gather(y, at, start)
+@inline function _called(rec, r, route, args, stop, own)
+    return _routed(rec, r, route, args, stop, own)
 end
 # One call over the flags, so that a rule derived from types alone splits.
 # Inlined, as `_run_args` is, so a backend that differentiates the call
-# builds no shadow of the argument tuple. With `joined` the history is
-# joined in front of the output, which the scan writes there itself.
-@inline function _routed(rec, r, route, args, stop, joined, own = false)
+# builds no shadow of the argument tuple.
+@inline function _routed(rec, r, route, args, stop, own = false)
     stated = _wants(Resume, rec)
     P, Tr = _wants(Pressure, rec), _wants(Trace, rec)
     traced = _either(P, Tr)
     if _scans(traced, stated, r, args)
-        y = _scan_call(route, r, args, stop, joined)
+        y = _scan_call(route, r, args, stop)
         return _recorded(rec, stated, P, Tr, y, r)
     end
     sel = _selection(P, Tr, Val(length(r.modifiers)))
     op = _call_op(traced, stated, _linear_parts(route, r, args[3]), sel, own)
     out = adjoint_call(_reroute(route, op), args..., stop)
-    joined || return _recorded(rec, stated, P, Tr, out, r)
-    y = _joined(traced, stated, out, args[3])
-    return _recorded(rec, stated, P, Tr, y, r)
+    return _recorded(rec, stated, P, Tr, out, r)
 end
 
-# == The history in front of the output ==
-
-# A resumed call starts from a state, so it has no seed to join.
-_check_joinable(::Nothing) = nothing
-@noinline function _check_joinable(state)
-    throw(
-        ArgumentError(
-            "include_history joins the seed passed as history, and a call " *
-                "resumed from a state has none; join state.history yourself"
-        )
-    )
-end
-
-# The output with the history `h` in front, and each trace with zero columns
-# over the history, so the trace and the output share their times.
-_joined(::Val{false}, ::Val{false}, y, h) = _join_history(h, y)
-_joined(::Val{false}, ::Val{true}, (y, state), h) = (_join_history(h, y), state)
-function _joined(::Val{true}, ::Val{false}, (y, trace), h)
-    return _join_history(h, y), _pad_trace(trace, h)
-end
-function _joined(::Val{true}, ::Val{true}, ((y, state), trace), h)
-    return (_join_history(h, y), state), _pad_trace(trace, h)
-end
-# A part the call did not build stays empty.
-function _pad_trace(tr, h)
-    m = size(h, ndims(h))
-    modifiers = map(x -> _pad_part(x, m), tr.modifiers)
-    return (; modifiers, pressure = _pad_part(tr.pressure, m))
-end
-_pad_part(x, m) = size(x, ndims(x)) == 0 ? x : _pad_front(x, m)
-
-# `x` followed by `y` along time, the last axis. A host output is filled
-# by a loop, which every backend differentiates, a view `x` included;
-# other arrays are joined with `cat`.
-_join_history(x, y) = cat(x, y; dims = ndims(y))
-function _join_history(x::AbstractVecOrMat, y::Array)
-    m = size(x, ndims(x))
-    out = similar(y, _with_times(y, m + size(y, ndims(y)))...)
-    _copy_times!(out, x, 0)
-    _copy_times!(out, y, m)
-    return out
-end
 # Zeros over the first `m` times, then `x`.
 function _pad_front(x::Array, m)
     out = similar(x, _with_times(x, m + size(x, ndims(x)))...)
@@ -1291,6 +1270,7 @@ end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
+    _check_given(:gain, gain)
     _check_input(:add, add)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
@@ -1604,7 +1584,9 @@ function _checked_call(r::Recurrence, gain, add, h, s0, τ0, stop)
         )
     )
     s0 === nothing || _check_states(modifiers, s0, S, coupling)
-    stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
+    stop = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), kernel
+    )
     _check_window(τ0, stop)
     _check_kernel_times(kernel, stop)
     # The constructor has rejected `Primary()` indexing in these.
@@ -2535,6 +2517,12 @@ h_{i,l} = I_{0,i}\, e^{r_i (l - L)},
 
 oldest first, so ``h_L = I_0``.
 
+`exponential_history(I0, recurrence, gain)` takes the rate and the number of
+steps from the recurrence, so that the run it seeds carries on growing at the
+rate its first gain implies (see [`ComposableRecurrences.growth`](@ref)).
+There `I0` may be a number for strata that mix: it is the total at the last
+step, which the strata share as they do in that growth.
+
 # Arguments
 - `I0`: the value at the last step; a vector gives one per stratum.
 - `r`: the rate per step; with a vector `I0`, a scalar or one per
@@ -2542,6 +2530,14 @@ oldest first, so ``h_L = I_0``.
   [`ComposableRecurrences.growth`](@ref) gives it, and the profile over
   strata to scale `I0` by, from a recurrence and its gain.
 - `L`: the number of steps, at least 1, usually the kernel length.
+- `recurrence`: the [`Recurrence`](@ref) to seed.
+- `gain`: as in a call of the recurrence, read at its first step; one when left
+  out.
+  Where the gain changes after that step, the run leaves the seed's rate then.
+
+# Keyword Arguments
+- `n`: with a recurrence, the number of steps, `nlags(recurrence)` by default.
+  Give more where a delay on the same series has more lags than the kernel.
 
 # Examples
 ```jldoctest
@@ -2564,13 +2560,60 @@ round.(vcat(h, Recurrence(g)(fill(1.2, 6); history = h)); digits = 3)
  7.694
  8.395
 ```
+
+Seeded at the rate of its own gain, with enough days for a delay of five lags,
+the run continues the seed:
+
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+r = Recurrence([0.2, 0.5, 0.3])
+R = fill(1.2, 4)
+h = CR.exponential_history(5.0, r, R; n = 5)
+y = r(R; history = h)
+round.(vcat(h, y)[2:end] ./ vcat(h, y)[1:(end - 1)]; digits = 3)
+
+# output
+
+8-element Vector{Float64}:
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+```
 """
 function exponential_history(I0::Number, r::Number, L::Integer)
     return I0 .* exp.(r .* _steps_to_last(L))
 end
-function exponential_history(I0::AbstractVector, r, L::Integer)
+function exponential_history(
+        I0::AbstractVector, r::Union{Number, AbstractVector}, L::Integer
+    )
     ts = _like(I0, _steps_to_last(L))
     return I0 .* exp.(r .* transpose(ts))
+end
+# Inlined, as `growth` is: reverse mode can refuse a call that takes an
+# operator holding a constant array beside a fitted one.
+@inline function exponential_history(
+        I0, r::Recurrence, gain = true; n = nlags(r)
+    )
+    (; rate, profile) = growth(r, gain)
+    return exponential_history(_last_values(I0, rate, profile), rate, n)
+end
+# The values at the last step: one total is shared by the profile of strata
+# that mix, and strata that do not mix each need their own.
+_last_values(I0, rate, profile) = I0
+_last_values(I0::Number, rate::Number, profile::AbstractVector) = I0 .* profile
+function _last_values(I0::Number, rate::AbstractVector, profile)
+    throw(
+        ArgumentError(
+            "strata that do not mix each grow on their own, so I0 is a " *
+                "vector of $(length(rate)) values, got $I0"
+        )
+    )
 end
 
 # The times of an `L`-step history counted back from its last, `1 - L` to 0.
@@ -2616,13 +2659,11 @@ _one_stratum(h::AbstractMatrix) = size(h, 1) == 1
 _one_stratum(h) = false
 
 # The call through the scan, with the same checks and output as the buffer
-# run. With `joined` the history fills the output's first `o` times.
-@inline function _scan_call(route, r, (gain, add, h, s0, τ0), stop, joined)
+# run.
+@inline function _scan_call(route, r, (gain, add, h, s0, τ0), stop)
     (; stop) = _checked_call(r, gain, add, h, s0, τ0, stop)
     k, C = r.kernel, r.coupling
-    o = size(h, ndims(h))
-    joined && return _scan_route(route, k, C, gain, add, h, τ0, stop, o)
-    return _scan_route(route, k, C, gain, add, h, τ0, stop, nothing)
+    return _scan_route(route, k, C, gain, add, h, τ0, stop)
 end
 # One reverse-mode extension makes `_scan_rule` a rule primitive, the
 # operator's pullback; the other puts its rule on each stratum's `_scan!`.
@@ -2640,9 +2681,9 @@ function _scan_rule(kernel, C, args::Vararg{Any, N}) where {N}
     return _scan(_scan_coef(kernel, C), args...)
 end
 
-function _run_forward(op::_Scan, gain, add, h, τ0, stop, o)
-    y = _scan(_scan_coef(op), gain, add, h, τ0, stop, o)
-    return y, (; y = copy(y), gain = _tape(gain), h, τ0, o)
+function _run_forward(op::_Scan, gain, add, h, τ0, stop)
+    y = _scan(_scan_coef(op), gain, add, h, τ0, stop)
+    return y, (; y = copy(y), gain = _tape(gain), h, τ0)
 end
 function _primal(op::_Scan, args::Vararg{Any, N}) where {N}
     return _scan(_scan_coef(op), args...)
@@ -2663,28 +2704,18 @@ function _scan_seed(h::AbstractMatrix, ::Type{Tp}, k) where {Tp}
     return size(h, 2) == 0 ? zero(Tp) : zero(Tp) + Tp(h[k, end])
 end
 
-# The scan's output, with the history in its first `o` times when the call
-# joins it (`o` is then the history's length). Without a join `o` is
-# `nothing`, a zero known from the type, so the default call compiles as if
-# the offset were not there.
-_offset(::Nothing) = 0
-_offset(o::Integer) = o
-function _scan(c, gain, add, h::AbstractVector, τ0, stop, o′, step! = _scan!)
-    o = _offset(o′)
+function _scan(c, gain, add, h::AbstractVector, τ0, stop, step! = _scan!)
     Tp = _scan_eltype(c, gain, add, h)
-    y = Vector{Tp}(undef, o + stop - τ0 + 1)
-    o > 0 && _copy_times!(y, h, 0)
-    step!(y, c, gain, add, _scan_seed(h, Tp, 1), τ0, 1, 1, o′)
+    y = Vector{Tp}(undef, stop - τ0 + 1)
+    step!(y, c, gain, add, _scan_seed(h, Tp, 1), τ0, 1, 1)
     return y
 end
-function _scan(c, gain, add, h::AbstractMatrix, τ0, stop, o′, step! = _scan!)
-    o = _offset(o′)
+function _scan(c, gain, add, h::AbstractMatrix, τ0, stop, step! = _scan!)
     Tp = _scan_eltype(c, gain, add, h)
     S = size(h, 1)
-    y = Matrix{Tp}(undef, S, o + stop - τ0 + 1)
-    o > 0 && _copy_times!(y, h, 0)
+    y = Matrix{Tp}(undef, S, stop - τ0 + 1)
     for k in 1:S
-        step!(y, c, gain, add, _scan_seed(h, Tp, k), τ0, k, S, o′)
+        step!(y, c, gain, add, _scan_seed(h, Tp, k), τ0, k, S)
     end
     return y
 end
@@ -2695,27 +2726,24 @@ end
 # `d_t = c γ_t`, so the chain from one value to the next has one
 # multiply-add per two steps and the rest runs beside it. A backend
 # extension's rule is on `_scan!`; `_scan_steps!` is the loop itself.
-# Step `j` is at linear position `(o + j - 1) S + k`, after the `o` times
-# of a joined history.
-function _scan!(y, c, gain, add, v, τ0, k, S, o)
-    return _scan_steps!(y, c, gain, add, v, τ0, k, S, o)
+function _scan!(y, c, gain, add, v, τ0, k, S)
+    return _scan_steps!(y, c, gain, add, v, τ0, k, S)
 end
-function _scan_steps!(y, c, gain, add, v, τ0, k, S, o′)
-    o = _offset(o′)
-    n = length(y) ÷ S - o
+function _scan_steps!(y, c, gain, add, v, τ0, k, S)
+    n = length(y) ÷ S
     j = 1
     @inbounds while j < n
         t = τ0 + j - 1
         d₁, d₂ = c * _at(gain, k, t), c * _at(gain, k, t + 1)
         a₁ = _at(add, k, t)
-        y[(o + j - 1) * S + k] = muladd(d₁, v, a₁)
+        y[(j - 1) * S + k] = muladd(d₁, v, a₁)
         v = muladd(d₂ * d₁, v, muladd(d₂, a₁, _at(add, k, t + 1)))
-        y[(o + j) * S + k] = v
+        y[j * S + k] = v
         j += 2
     end
     @inbounds if j == n
         t = τ0 + j - 1
-        y[(o + j - 1) * S + k] =
+        y[(j - 1) * S + k] =
             muladd(c * _at(gain, k, t), v, _at(add, k, t))
     end
     return nothing

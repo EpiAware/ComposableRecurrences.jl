@@ -267,7 +267,7 @@ end
     c2 = Convolution(d; lags = 4, method = CR.Direct())
     @test c2(x) ≈ c(x)
     @test Convolution(d; lags = 1).kernel ≈ masses(d, 1)
-    @test_throws ArgumentError Convolution(d)
+    @test (@inferred Convolution(d)).kernel ≈ masses(d, CR.delay_lags(d))
 end
 
 @testitem "Recurrence: a delay distribution keeps its lag 0" setup = [DelayCases] begin
@@ -286,7 +286,7 @@ end
     RS, hS = fill(1.3, 2, 8), ones(2, 4)
     @test rc(RS; history = hS) ≈ own(; coupling = C)(RS; history = hS)
     @test_throws "leave same_day out" Recurrence(d; lags = 5, same_day = 0.1)
-    @test_throws ArgumentError Recurrence(d)
+    @test CR.nlags(@inferred Recurrence(d)) == CR.delay_lags(d) - 1
 end
 
 @testitem "Delay distributions: lags is checked" setup = [DelayCases] begin
@@ -408,7 +408,8 @@ end
     # A route kernel per stratum.
     ps = Recurrence(Pairwise(C1 => PerStratum([d1, d2])); lags = 3)
     @test CR._earlier_lags(ps).kernel.x[2, :] ≈ tail(d2, 3)
-    @test_throws ArgumentError Recurrence(Pairwise(C1 => d1, C2 => d2))
+    @test CR.nlags(Recurrence(Pairwise(C1 => d1, C2 => d2))) ==
+        max(CR.delay_lags(d1), CR.delay_lags(d2)) - 1
     @test_throws ArgumentError Recurrence(Pairwise(C1 => d1); lags = 1)
     # Routes of arrays alone take no `lags`.
     arrays = Pairwise(C1 => [0.5, 0.3], C2 => [0.1, 0.1, 0.2])
@@ -445,17 +446,11 @@ end
         @test_throws ArgumentError Convolution(d; lags = 3, width)
         @test_throws ArgumentError Recurrence(d; lags = 3, width)
     end
-    # A width needs a kernel of delays and `lags`.
+    # A width needs a kernel of delays.
     @test_throws ArgumentError Convolution(k; width = 7)
     @test_throws ArgumentError Recurrence(k; width = 7)
-    @test_throws ArgumentError Recurrence(d; width = 7)
     @test_throws ArgumentError Recurrence(k; lags = 3, width = 7)
-    err = try
-        Recurrence(k; width = 7)
-    catch e
-        e
-    end
-    @test occursin("lags", sprint(showerror, err))
+    @test_throws "for a kernel of delays" Recurrence(k; width = 7)
     @test Convolution(k; width = 1).kernel === k
 end
 
@@ -584,8 +579,8 @@ end
     ps = @inferred Recurrence(PerStratum([(d, e), (d2, e2)]); lags = 4)
     @test CR._earlier_lags(ps).kernel.x[2, :] ≈
         cut(full(m(d2), m(e2)), 4)[2:end]
-    @test_throws ArgumentError Convolution((a, b))
-    @test_throws ArgumentError Recurrence((a, b))
+    @test Convolution((a, b)).kernel ≈ full(a, b)
+    @test CR.nlags(Recurrence((a, b))) == length(a) + length(b) - 2
     # A tuple of anything else is no delay, so it keeps the kernel errors.
     @test_throws ArgumentError Convolution((a, :not_a_delay); lags = 3)
     @test_throws ArgumentError Convolution((0.5, 0.5))
@@ -644,15 +639,9 @@ end
     @test CR._earlier_lags(r).kernel ≈ tail(d, 4)
     x = [1.0, 3.0, 2.0, 5.0, 4.0]
     @test c(x) ≈ Convolution(masses(d, 4))(x)
-    @test_throws ArgumentError Convolution(d)
-    @test_throws ArgumentError Recurrence(d)
+    @test_throws "give `lags`" Convolution(d)
+    @test_throws "give `lags`" Recurrence(d)
     @test_throws ArgumentError Recurrence(d; lags = 1)
-    err = try
-        Convolution(d)
-    catch e
-        e
-    end
-    @test occursin("lags", sprint(showerror, err))
 end
 
 @testitem "A delay type of its own: in each wrapper" setup = [OwnDelay] begin
@@ -941,4 +930,83 @@ end
     single = CR.delay_masses(Gamma(2.0f0, 1.5f0), 10; width = 0.5f0)
     @test eltype(single) == Float32
     @test single ≈ CR.delay_masses(Gamma(2.0, 1.5), 10; width = 0.5)
+end
+
+@testitem "Operators: max_delay is the lags of the delays it keeps" setup = [DelayCases] begin
+    a, b = Poisson(1.0), Binomial(4, 0.4)
+    # Wrappers compare by identity, so a kernel is compared by the values in it.
+    values_in(x::Union{Number, Nothing, AbstractArray{<:Number}}) = x
+    values_in(x) = map(i -> values_in(getfield(x, i)), 1:nfields(x))
+    same(p, q) = values_in(p.kernel) == values_in(q.kernel)
+    for op in (Convolution, Recurrence)
+        @test same(op(a; max_delay = 6), op(a; lags = 7))
+        @test same(op(a; max_delay = 9, width = 3), op(a; lags = 4, width = 3))
+        @test same(op(a; max_delay = 2, cutoff = 0.1), op(a; lags = 3))
+        ds = [a b; b a]
+        for kernel in (
+                PerStratum([a, b]), TimeVarying([a, b, a]),
+                TimeVarying([a, b, a], CR.Primary()),
+                TimeVarying(PerStratum(ds)),
+            )
+            @test same(op(kernel; max_delay = 6), op(kernel; lags = 7))
+        end
+        # One delay of several that runs on is an error.
+        @test_throws "leaves out" op(a; max_delay = 2)
+        for kernel in (PerStratum([b, a]), TimeVarying(PerStratum(ds)))
+            @test_throws "leaves out" op(kernel; max_delay = 4)
+        end
+        moves = [0.9 0.2; 0.1 0.8]
+        moving = CR.Moving(PerStratum([a, b]), moves)
+        @test same(op(moving; max_delay = 6), op(moving; lags = 7))
+        @test_throws "leaves out" op(moving; max_delay = 4)
+        @test_throws "max_delay is a finite number" op(a; max_delay = Inf)
+        @test_throws "give `lags` alone" op(a; max_delay = 6, lags = 7)
+        @test_throws "give `lags` alone" op(a; lags = 7, cutoff = 0.1)
+        @test_throws "holds none" op([0.5, 0.5]; max_delay = 1)
+        @test_throws "holds none" op([0.5, 0.5]; cutoff = 0.1)
+        # Without a length the delays run for their own, the longest of them.
+        n, m = CR.delay_lags(a), CR.delay_lags(b)
+        @test same(op(a), op(a; lags = n))
+        @test same(op(a; cutoff = 0.1), op(a; max_delay = 2, cutoff = 0.1))
+        weekly = CR.delay_lags(a; width = 7)
+        @test same(op(a; width = 7), op(a; lags = weekly, width = 7))
+        for kernel in (
+                PerStratum([a, b]), TimeVarying([a, b, a]),
+                TimeVarying(PerStratum(ds)), moving,
+            )
+            @test same(op(kernel), op(kernel; lags = max(n, m)))
+        end
+        @test same(op((a, b)), op((a, b); lags = n + m - 1))
+        short = CR.delay_lags((a, b); cutoff = 0.1)
+        @test same(op((a, b); cutoff = 0.1), op((a, b); lags = short))
+        @test_throws "a chain of delays" op((a, b); max_delay = 9)
+    end
+    pairs = Pairwise([a b; b a])
+    routes = Pairwise([1.0 0.2; 0.2 1.0] => a, [1.0 0.0; 0.0 1.0] => b)
+    for kernel in (pairs, routes)
+        r = Recurrence(kernel; max_delay = 6)
+        by_lags = Recurrence(kernel; lags = 7)
+        x, history = fill(0.9, 2, 5), ones(2, 6)
+        @test r(x; history) == by_lags(x; history)
+        @test_throws "leaves out" Recurrence(kernel; max_delay = 4)
+    end
+end
+
+@testitem "Delays: an operator on a delay whose length is not known" begin
+    using ComposableRecurrences, Distributions
+    # A delay with masses alone, and one that keeps half its mass at infinity
+    # while its distribution function reaches one there.
+    struct MassesAlone end
+    ComposableRecurrences.delay_masses(::MassesAlone, lags; width = 1) =
+        0.5 .^ (1:lags)
+    struct NeverEnds <: DiscreteUnivariateDistribution end
+    Distributions.cdf(::NeverEnds, x::Real) = isinf(x) ? 1.0 : 0.5
+    Base.minimum(::NeverEnds) = 0
+    Base.maximum(::NeverEnds) = Inf
+    for op in (Convolution, Recurrence)
+        @test op(MassesAlone(); lags = 4) isa op
+        @test_throws "no `cdf` method" op(MassesAlone())
+        @test_throws "no `cdf` method" op(MassesAlone(); max_delay = 4)
+        @test_throws "finite number of lags" op(NeverEnds())
+    end
 end

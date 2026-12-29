@@ -5,8 +5,7 @@
 # number of strata, launches kernels from `TRACED_MIN_STRATA` strata, and
 # takes a right gradient, or says why it cannot, of a kernel per stratum
 # with a depletion.
-# Run by `runtests.jl` in its own process, as the probes are, so the runner
-# does not load Reactant.
+# Run on its own, beside `runtests.jl`, whose header has the command.
 using ComposableRecurrences, Reactant, KernelAbstractions, CUDA, Enzyme, Test
 using CensoredDistributions, Distributions, FillArrays, ForwardDiff
 using Base.ScopedValues: with
@@ -28,6 +27,66 @@ end
     @test isempty(added_ambiguities(EXT))
     @test KA_EXT !== nothing
     @test isempty(added_ambiguities(KA_EXT))
+end
+
+# The values of a traced movement are not known while tracing, so its range
+# cannot raise an error. Traced: the intensity, the kernel of moves, or both.
+@testset "Reactant movement with traced values" begin
+    K, R, h = [0.0 0.2; 0.3 0.0], fill(1.1, 2, 6), ones(2, 2)
+    function run(K, e)
+        ε = e isa AbstractVector ? PerStratum(e) : TimeVarying(PerStratum(e))
+        moves = ComposableRecurrences.Redistribute(K, ε)
+        r = Recurrence([0.6, 0.4]; modifiers = moves)
+        return sum(abs2, r(R; history = h))
+    end
+    traced = Reactant.to_rarray
+    for e in ([0.4, 0.5], 0.4 .+ 0.05 .* reshape(1:12, 2, 6))
+        @test (Reactant.@jit run(K, traced(e))) ≈ run(K, e)
+        @test (Reactant.@jit run(traced(K), e)) ≈ run(K, e)
+        @test (Reactant.@jit run(traced(K), traced(e))) ≈ run(K, e)
+    end
+    # A plain kernel is checked whatever the share is.
+    e = traced(fill(0.4, 2, 6))
+    @test_throws "K is non-negative" Reactant.@jit run(-K, e)
+    # A share outside its range gives NaN.
+    for e in (fill(9.0, 2, 6), [9.0, 0.5], [-1.0, 0.5])
+        @test isnan(Float64(Reactant.@jit run(K, traced(e))))
+    end
+end
+
+# A traced pool weight outside its range gives NaN too.
+@testset "Reactant depletion with a traced pool weight" begin
+    function run(w)
+        form = ComposableRecurrences.Floor(; weights = (S = 1, V = w))
+        pools = (S = 60.0, V = 10.0)
+        r = Recurrence(
+            [0.6, 0.4];
+            modifiers = ComposableRecurrences.Depletion(70.0, form; pools)
+        )
+        return sum(abs2, r(fill(1.1, 2, 6); history = ones(2, 2)))
+    end
+    @test (Reactant.@jit run(Reactant.ConcreteRNumber(0.4))) ≈ run(0.4)
+    @test isnan(Float64(Reactant.@jit run(Reactant.ConcreteRNumber(2.0))))
+end
+
+# A kernel with no lags, in each shape a kernel may take.
+@testset "Reactant kernels with no lags" begin
+    kernels = (
+        (identity, zeros(0)), (PerStratum, zeros(2, 0)),
+        (k -> ComposableRecurrences.Gather(PerStratum(k), [2, 1]), zeros(2, 0)),
+        (ComposableRecurrences.Pairwise, zeros(2, 2, 0)),
+    )
+    a = [1.0 2.0 3.0; 4.0 5.0 6.0]
+    for (wrap, k) in kernels
+        function loss(k, a)
+            y = Recurrence(wrap(k))(1.0; history = ones(2, 1), add = a)
+            return sum(abs2, y)
+        end
+        kt, at = Reactant.to_rarray(k), Reactant.to_rarray(a)
+        @test (Reactant.@jit loss(kt, at)) ≈ sum(abs2, a)
+        grad(k, a) = Enzyme.gradient(Enzyme.Reverse, loss, k, a)[2]
+        @test Array(Reactant.@jit grad(kt, at)) ≈ 2 .* a
+    end
 end
 
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
@@ -206,6 +265,30 @@ end
         )
         rate = (@inferred CR.growth(r, R)).rate
         @test all(isfinite, @inferred CR.growth_gain(r, rate))
+    end
+end
+
+# A kernel whose values move between strata at each step.
+@testset "Reactant calls of a Moving kernel" begin
+    P0, w0 = [0.8 0.1 0.2; 0.1 0.8 0.1; 0.1 0.1 0.7], [0.5, 0.3, 0.2]
+    X0 = [1.0 + 0.1k + 0.02t for k in 1:3, t in 1:12]
+    kernel(w, P) = ComposableRecurrences.Moving(PerStratum(w .* ones(3, 3)), P)
+    conv(w, P, x) = sum(abs2, Convolution(kernel(w', P))(x))
+    function rec(w, P, x)
+        r = Recurrence(kernel(w', P); coupling = 0.9 .* P)
+        return sum(abs2, r(x; history = ones(3, 3)))
+    end
+    args = map(Reactant.to_rarray, (w0, P0, X0))
+    # Outputs from time 3 on, whose last read times past the series.
+    function back(w, P, x)
+        c = transpose(Convolution(kernel(w', P)))
+        return sum(abs2, c(x)) + sum(abs2, c(x; start = 3))
+    end
+    @testset "$f" for f in (conv, rec, back)
+        ∇(w, P, x) = Enzyme.gradient(Enzyme.Reverse, f, w, P, x)
+        @test (Reactant.@compile f(args...))(args...) ≈ f(w0, P0, X0)
+        traced, host = (Reactant.@compile ∇(args...))(args...), ∇(w0, P0, X0)
+        @test all(map((a, b) -> Array(a) ≈ b, traced, host))
     end
 end
 
@@ -558,9 +641,9 @@ ComposableRecurrences.step(::CapMin, θ, v, s) = (min(v, θ.c), nothing)
     @test_throws TypeError Reactant.@compile f(x)
 end
 
-# Under Reactant's AD, the strata loops of a recurrence with a kernel per
-# stratum and a depletion, written out one block a stratum, give a wrong
-# gradient; they run as kernels instead, which give the right one,
+# In a gradient compiled with Reactant, the strata loops of a recurrence with
+# a kernel per stratum and a depletion, written out one block a stratum, give
+# a wrong gradient; they run as kernels instead, which give the right one,
 # while the primal call keeps the usual executor.
 @testset "Reactant gradient of a kernel per stratum with a depletion" begin
     G = [0.3 0.2 0.1; 0.5 0.1 0.1; 0.4 0.3 0.1]
@@ -574,6 +657,26 @@ end
     @test Reactant.@compile(f(x))(x) ≈ f(θ)
     c = Reactant.@compile raise = true raise_first = true grad(x)
     @test Array(c(x)) ≈ Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(f), θ)[1]
+end
+
+# The power of an empty pool's share has no finite derivative, so the program
+# must not differentiate it, whatever the exponent.
+@testset "Reactant gradient of a depletion's exponent past an empty pool" begin
+    (; Depletion, Flow, Hazard, Truncate) = ComposableRecurrences
+    function loss(x)
+        α = Reactant.@allowscalar x[1]
+        removals = Flow(:S => 0, 1000.0; form = Truncate())
+        pool = Depletion(
+            100.0, Hazard(α), removals; pools = (S = 50.0,)
+        )
+        r = Recurrence([0.6, 0.4]; modifiers = (pool,))
+        return sum(r(fill(2.0, 4); history = [5.0, 5.0]))
+    end
+    grad(x) = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(loss), x)[1]
+    for α in (0.5, 1.5)
+        traced = Reactant.@jit grad(Reactant.to_rarray([α]))
+        @test Array(traced) ≈ ForwardDiff.gradient(loss, [α])
+    end
 end
 
 # Without KernelAbstractions the strata loops cannot run as kernels, so the

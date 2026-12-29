@@ -16,6 +16,9 @@
 # It assumes you have read [Three towns, step by step](@ref tutorial-three-towns) and [Forecasting](@ref tutorial-forecasting), which introduces a [`State`](@ref ComposableRecurrences.State).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads LowLevelParticleFilters, StaticArrays, Distributions, LogExpFunctions, SpecialFunctions, Adapt, JLArrays, CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Resume, State, advance!, select
