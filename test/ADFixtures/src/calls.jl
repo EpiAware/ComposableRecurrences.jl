@@ -174,6 +174,7 @@ const COVER = [
     "Recurrence per-stratum kernel on a few lags with a coupling (Lags)",
     "Recurrence time-varying pairwise kernel on a few lags (Lags)",
     "Recurrence pairwise kernel",
+    "Recurrence kernel with strata that move (Moving)",
     "Recurrence returning its state",
     "Convolution ragged kernel of views into the parameters",
     "Convolution lag contributions",

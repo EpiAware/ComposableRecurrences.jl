@@ -520,7 +520,7 @@ function ComposableRecurrences._soft_min(
 end
 function _traced_soft_min(κ, a, b)
     a, b, κ = promote(a, b, κ)
-    takes_a = a <= b
+    takes_a = ComposableRecurrences._takes_first(a, b)
     lo, hi = ifelse(takes_a, a, b), ifelse(takes_a, b, a)
     smooth = (lo > 0) & !isinf(hi)
     r = ifelse(smooth, lo, one(lo)) / ifelse(smooth, hi, one(hi))
