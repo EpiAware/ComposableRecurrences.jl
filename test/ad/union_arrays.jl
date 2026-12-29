@@ -19,7 +19,17 @@
     x, h = maybe(1.0:n), maybe(1.0:(n ÷ 2))
     X = maybe([i + 0.1t for i in 1:3, t in 1:n])
     H = maybe([i * t / n for i in 1:3, t in 1:(n ÷ 2)])
-    x0, X0 = Float64.(x), Float64.(X)
+    x0, X0, h0, H0 = Float64.(x), Float64.(X), Float64.(h), Float64.(H)
+    # The plain data `A`, with a fitted value as its last entry, in an array
+    # that allows `missing`.
+    function fitted(A, value)
+        B = Array{Union{Missing, typeof(value)}}(undef, size(A))
+        for i in eachindex(A)
+            B[i] = A[i]
+        end
+        B[end] = value
+        return B
+    end
     K = [0.2 0.5 0.3; 0.1 0.1 0.8; 0.4 0.4 0.2]
     W = [sin(i + t) for i in 1:3, t in 1:n]
     losses = (
@@ -43,6 +53,15 @@
         sum(
             abs2, Recurrence(θ[1] .* g)(θ[2] .* one.(x0); history = h)
         ),
+        # A fitted value inside the array beside the data.
+        "fitted value in the input" => θ ->
+        sum(abs2, Convolution(θ[1] .* g)(fitted(x0, θ[2]); history = h0)),
+        "fitted value in the history" => θ ->
+        sum(abs2, Convolution(θ[1] .* g)(x0; history = fitted(h0, θ[2]))),
+        "fitted value in an input of strata" => θ ->
+        sum(W .* Convolution(θ[1] .* g)(fitted(X0, θ[2]); history = H0)),
+        "fitted value in a recurrence's history" => θ ->
+        sum(abs2, Recurrence(θ[1] .* g)(one.(x0); history = fitted(h0, θ[2]))),
     )
     backends = job_backends(
         :forwarddiff => AutoForwardDiff(),

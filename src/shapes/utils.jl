@@ -37,7 +37,7 @@ An entry that is not a number is an error.
     eltype(x) isa Union || return x
     i = findfirst(v -> !(v isa Number), x)
     i === nothing || _not_a_number(name, x, i)
-    return convert.(_number_type(eltype(x)), x)
+    return convert(Array{_number_type(eltype(x))}, x)
 end
 # Folded, as an AD backend cannot differentiate the walk over a union's types.
 Base.@assume_effects :foldable function _number_type(::Type{T}) where {T}
