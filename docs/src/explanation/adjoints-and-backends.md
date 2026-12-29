@@ -134,7 +134,7 @@ A model that does not run under Reactant runs unchanged on the other backends.
 
 A rule is kept only where it beats plain AD by about 10% in reverse mode on Mooncake or Enzyme.
 [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) wraps an operator so that its rules are turned off, which gives the plain AD time to compare with.
-The [rule timings](@ref rule-timings) give each rule's time over that of plain AD.
+[Rule timings](@ref rule-timings) says how to time a rule against plain AD.
 
 ::: details Rules that stay on under `NoAdjoint`
 
