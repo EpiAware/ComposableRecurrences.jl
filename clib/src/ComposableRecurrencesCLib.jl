@@ -1138,6 +1138,34 @@ Base.@ccallable function cr_recurrence_sizes(
     end
 end
 
+# Whether the kernel's kind is known and it covers the times to `stop_t`.
+function _check_kernel(kd::CKernelDesc, stop_t::Int)::Int32
+    kd.kind == CR_KERNEL_FIXED && return CR_OK
+    kd.kind == CR_KERNEL_TIME_SECONDARY || kd.kind == CR_KERNEL_TIME_PRIMARY ||
+        return CR_ERR_INVALID_ARG
+    return Int(kd.n_times) < stop_t ? CR_ERR_INVALID_DIM : CR_OK
+end
+# `f(kernel, args...)` for the kernel that a checked `kd` describes. Each
+# branch has its own kernel type, so a trimmed build compiles every call.
+function _with_kernel(
+        f::F, kd::CKernelDesc, L::Int, S::Int, args::Vararg{Any, N}
+    ) where {F, N}
+    d, nt = kd.data, Int(kd.n_times)
+    if kd.per_stratum == 0
+        kd.kind == CR_KERNEL_FIXED && return f(unsafe_wrap(Array, d, L), args...)
+        k = unsafe_wrap(Array, d, (L, nt))
+        kd.kind == CR_KERNEL_TIME_SECONDARY &&
+            return f(TimeVarying(k, Secondary()), args...)
+        return f(TimeVarying(k, Primary()), args...)
+    end
+    kd.kind == CR_KERNEL_FIXED &&
+        return f(PerStratum(unsafe_wrap(Array, d, (S, L))), args...)
+    ks = PerStratum(unsafe_wrap(Array, d, (S, L, nt)))
+    kd.kind == CR_KERNEL_TIME_SECONDARY &&
+        return f(TimeVarying(ks, Secondary()), args...)
+    return f(TimeVarying(ks, Primary()), args...)
+end
+
 Base.@ccallable function cr_recurrence_run(
         out_ptr::Ptr{Float64},
         state_out_ptr::Ptr{Float64},
@@ -1200,69 +1228,14 @@ Base.@ccallable function cr_recurrence_run(
         end
 
         out = unsafe_wrap(Array, out_ptr, (S, T))
-        ps = kd.per_stratum != 0
 
-        if kd.kind == CR_KERNEL_FIXED
-            if !ps
-                k = unsafe_wrap(Array, kd.data, L)
-                return _exec_pipeline(
-                    k, coup, pipe, gain_p, has_add, add_p, history_ptr, nh,
-                    state_in_ptr, start_t, S, T, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            else
-                k = PerStratum(unsafe_wrap(Array, kd.data, (S, L)))
-                return _exec_pipeline(
-                    k, coup, pipe, gain_p, has_add, add_p, history_ptr, nh,
-                    state_in_ptr, start_t, S, T, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            end
-        elseif kd.kind == CR_KERNEL_TIME_SECONDARY
-            nt = Int(kd.n_times)
-            nt < stop_t && return CR_ERR_INVALID_DIM
-            if !ps
-                raw_k = unsafe_wrap(Array, kd.data, (L, nt))
-                k = TimeVarying(raw_k, Secondary())
-                return _exec_pipeline(
-                    k, coup, pipe, gain_p, has_add, add_p, history_ptr, nh,
-                    state_in_ptr, start_t, S, T, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            else
-                k = TimeVarying(
-                    PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                    Secondary()
-                )
-                return _exec_pipeline(
-                    k, coup, pipe, gain_p, has_add, add_p, history_ptr, nh,
-                    state_in_ptr, start_t, S, T, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            end
-        elseif kd.kind == CR_KERNEL_TIME_PRIMARY
-            nt = Int(kd.n_times)
-            nt < stop_t && return CR_ERR_INVALID_DIM
-            if !ps
-                k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary())
-                return _exec_pipeline(
-                    k, coup, pipe, gain_p, has_add, add_p, history_ptr, nh,
-                    state_in_ptr, start_t, S, T, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            else
-                k = TimeVarying(
-                    PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                    Primary()
-                )
-                return _exec_pipeline(
-                    k, coup, pipe, gain_p, has_add, add_p, history_ptr, nh,
-                    state_in_ptr, start_t, S, T, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            end
-        end
-        return CR_ERR_INVALID_ARG
+        rc_t = _check_kernel(kd, stop_t)
+        rc_t != CR_OK && return rc_t
+        return _with_kernel(
+            _exec_pipeline, kd, L, S, coup, pipe, gain_p, has_add, add_p,
+            history_ptr, nh, state_in_ptr, start_t, S, T, out, state_out_ptr,
+            pressure_out_ptr, trace_out_ptr
+        )
     catch
         return CR_ERR_RUNTIME
     end
@@ -1340,70 +1313,15 @@ Base.@ccallable function cr_recurrence_step_particles(
         end
 
         out = unsafe_wrap(Array, out_ptr, (S, T, P))
-        ps = kd.per_stratum != 0
         hpp = history_ptr != C_NULL && history_per_particle != 0
 
-        if kd.kind == CR_KERNEL_FIXED
-            if !ps
-                k = unsafe_wrap(Array, kd.data, L)
-                return _exec_particles(
-                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
-                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            else
-                k = PerStratum(unsafe_wrap(Array, kd.data, (S, L)))
-                return _exec_particles(
-                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
-                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            end
-        elseif kd.kind == CR_KERNEL_TIME_SECONDARY
-            nt = Int(kd.n_times)
-            nt < stop_t && return CR_ERR_INVALID_DIM
-            if !ps
-                raw_k = unsafe_wrap(Array, kd.data, (L, nt))
-                k = TimeVarying(raw_k, Secondary())
-                return _exec_particles(
-                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
-                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            else
-                k = TimeVarying(
-                    PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                    Secondary()
-                )
-                return _exec_particles(
-                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
-                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            end
-        elseif kd.kind == CR_KERNEL_TIME_PRIMARY
-            nt = Int(kd.n_times)
-            nt < stop_t && return CR_ERR_INVALID_DIM
-            if !ps
-                k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary())
-                return _exec_particles(
-                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
-                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            else
-                k = TimeVarying(
-                    PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                    Primary()
-                )
-                return _exec_particles(
-                    k, coup, pipe, gain_bp, has_add, add_bp, history_ptr, nh,
-                    hpp, state_in_ptr, start_t, S, T, P, out, state_out_ptr,
-                    pressure_out_ptr, trace_out_ptr
-                )
-            end
-        end
-        return CR_ERR_INVALID_ARG
+        rc_t = _check_kernel(kd, stop_t)
+        rc_t != CR_OK && return rc_t
+        return _with_kernel(
+            _exec_particles, kd, L, S, coup, pipe, gain_bp, has_add, add_bp,
+            history_ptr, nh, hpp, state_in_ptr, start_t, S, T, P, out,
+            state_out_ptr, pressure_out_ptr, trace_out_ptr
+        )
     catch
         return CR_ERR_RUNTIME
     end
@@ -1574,7 +1492,7 @@ Base.@ccallable function cr_recurrence_depletion(
 end
 
 function _exec_conv(
-        out::Matrix{Float64}, kernel, X::Matrix{Float64}, gain_arg,
+        kernel, out::Matrix{Float64}, X::Matrix{Float64}, gain_arg,
         hist_ptr::Ptr{Float64}, H::Int, start_t::Int, stop_t::Int,
         S::Int, tr::Bool
     )::Int32
@@ -1599,63 +1517,6 @@ function _exec_conv(
     end
     copyto!(out, y)
     return CR_OK
-end
-
-function _dispatch_conv_kernel(
-        kd::CKernelDesc, L::Int, ps::Bool, out::Matrix{Float64},
-        X::Matrix{Float64}, g_val, history_ptr::Ptr{Float64}, H::Int,
-        start_t::Int, stop_t::Int, S::Int, tr::Bool
-    )::Int32
-    if kd.kind == CR_KERNEL_FIXED
-        if !ps
-            k = unsafe_wrap(Array, kd.data, L)
-            return _exec_conv(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, tr
-            )
-        else
-            k = PerStratum(unsafe_wrap(Array, kd.data, (S, L)))
-            return _exec_conv(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, tr
-            )
-        end
-    elseif kd.kind == CR_KERNEL_TIME_SECONDARY
-        nt = Int(kd.n_times)
-        req_t = (tr && history_ptr != C_NULL) ?
-            min(stop_t + L - 1, stop_t + H) : stop_t
-        nt < req_t && return CR_ERR_INVALID_DIM
-        if !ps
-            k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Secondary())
-            return _exec_conv(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, tr
-            )
-        else
-            k = TimeVarying(
-                PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                Secondary()
-            )
-            return _exec_conv(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, tr
-            )
-        end
-    elseif kd.kind == CR_KERNEL_TIME_PRIMARY
-        nt = Int(kd.n_times)
-        nt < stop_t && return CR_ERR_INVALID_DIM
-        if !ps
-            k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary())
-            return _exec_conv(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, tr
-            )
-        else
-            k = TimeVarying(
-                PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                Primary()
-            )
-            return _exec_conv(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, tr
-            )
-        end
-    end
-    return CR_ERR_INVALID_ARG
 end
 
 Base.@ccallable function cr_convolve(
@@ -1690,11 +1551,15 @@ Base.@ccallable function cr_convolve(
 
         out = unsafe_wrap(Array, out_ptr, (S, T))
         X = unsafe_wrap(Array, input_ptr, (S, stop_t))
-        ps = kd.per_stratum != 0
+        # A tail reads the kernels of the times it covers.
+        tail = tr && history_ptr != C_NULL && kd.kind == CR_KERNEL_TIME_SECONDARY
+        rc_t = _check_kernel(kd, tail ? stop_t + min(L - 1, H) : stop_t)
 
         if gain_ptr == C_NULL || tr
-            return _dispatch_conv_kernel(
-                kd, L, ps, out, X, true, history_ptr, H, start_t, stop_t, S, tr
+            rc_t != CR_OK && return rc_t
+            return _with_kernel(
+                _exec_conv, kd, L, S, out, X, true, history_ptr, H, start_t,
+                stop_t, S, tr
             )
         else
             gd = unsafe_load(gain_ptr)
@@ -1703,9 +1568,10 @@ Base.@ccallable function cr_convolve(
             gain_mat = [
                 t < start_t ? 0.0 : param(gp, k, t) for k in 1:S, t in 1:stop_t
             ]
-            return _dispatch_conv_kernel(
-                kd, L, ps, out, X, gain_mat, history_ptr, H, start_t, stop_t,
-                S, tr
+            rc_t != CR_OK && return rc_t
+            return _with_kernel(
+                _exec_conv, kd, L, S, out, X, gain_mat, history_ptr, H,
+                start_t, stop_t, S, tr
             )
         end
     catch
@@ -1714,7 +1580,7 @@ Base.@ccallable function cr_convolve(
 end
 
 function _exec_contrib(
-        out::Array{Float64, 3}, kernel, X::Matrix{Float64}, gain_arg,
+        kernel, out::Array{Float64, 3}, X::Matrix{Float64}, gain_arg,
         hist_ptr::Ptr{Float64}, H::Int, start_t::Int, stop_t::Int,
         S::Int, pri::Bool
     )::Int32
@@ -1748,62 +1614,6 @@ function _exec_contrib(
     end
     copyto!(out, y)
     return CR_OK
-end
-
-function _dispatch_contrib_kernel(
-        kd::CKernelDesc, L::Int, ps::Bool, out::Array{Float64, 3},
-        X::Matrix{Float64}, g_val, history_ptr::Ptr{Float64}, H::Int,
-        start_t::Int, stop_t::Int, S::Int, pri::Bool
-    )::Int32
-    if kd.kind == CR_KERNEL_FIXED
-        if !ps
-            k = unsafe_wrap(Array, kd.data, L)
-            return _exec_contrib(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
-            )
-        else
-            k = PerStratum(unsafe_wrap(Array, kd.data, (S, L)))
-            return _exec_contrib(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
-            )
-        end
-    elseif kd.kind == CR_KERNEL_TIME_SECONDARY
-        nt = Int(kd.n_times)
-        nt < stop_t && return CR_ERR_INVALID_DIM
-        if !ps
-            raw_k = unsafe_wrap(Array, kd.data, (L, nt))
-            k = TimeVarying(raw_k, Secondary())
-            return _exec_contrib(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
-            )
-        else
-            k = TimeVarying(
-                PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                Secondary()
-            )
-            return _exec_contrib(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
-            )
-        end
-    elseif kd.kind == CR_KERNEL_TIME_PRIMARY
-        nt = Int(kd.n_times)
-        nt < stop_t && return CR_ERR_INVALID_DIM
-        if !ps
-            k = TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary())
-            return _exec_contrib(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
-            )
-        else
-            k = TimeVarying(
-                PerStratum(unsafe_wrap(Array, kd.data, (S, L, nt))),
-                Primary()
-            )
-            return _exec_contrib(
-                out, k, X, g_val, history_ptr, H, start_t, stop_t, S, pri
-            )
-        end
-    end
-    return CR_ERR_INVALID_ARG
 end
 
 Base.@ccallable function cr_contributions(
@@ -1841,29 +1651,31 @@ Base.@ccallable function cr_contributions(
 
         out = unsafe_wrap(Array, out_ptr, (S, L, n_cols))
         X = unsafe_wrap(Array, input_ptr, (S, n_in))
-        ps = kd.per_stratum != 0
+        rc_t = _check_kernel(kd, stop_t)
 
         if gain_ptr == C_NULL
-            return _dispatch_contrib_kernel(
-                kd, L, ps, out, X, true, history_ptr, H, start_t, stop_t,
-                S, pri
+            rc_t != CR_OK && return rc_t
+            return _with_kernel(
+                _exec_contrib, kd, L, S, out, X, true, history_ptr, H, start_t,
+                stop_t, S, pri
             )
         else
             gd = unsafe_load(gain_ptr)
             rc_g, gp = _build_param(gd, S, stop_t)
             rc_g != CR_OK && return rc_g
+            rc_t != CR_OK && return rc_t
             if gp.kind == CR_PARAM_SCALAR
-                return _dispatch_contrib_kernel(
-                    kd, L, ps, out, X, gp.value, history_ptr, H, start_t,
-                    stop_t, S, pri
+                return _with_kernel(
+                    _exec_contrib, kd, L, S, out, X, gp.value, history_ptr, H,
+                    start_t, stop_t, S, pri
                 )
             end
             gain_mat = [
                 t < start_t ? 0.0 : param(gp, k, t) for k in 1:S, t in 1:stop_t
             ]
-            return _dispatch_contrib_kernel(
-                kd, L, ps, out, X, gain_mat, history_ptr, H, start_t, stop_t,
-                S, pri
+            return _with_kernel(
+                _exec_contrib, kd, L, S, out, X, gain_mat, history_ptr, H,
+                start_t, stop_t, S, pri
             )
         end
     catch
