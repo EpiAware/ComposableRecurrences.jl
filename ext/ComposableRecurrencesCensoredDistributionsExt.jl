@@ -28,7 +28,7 @@ using Distributions: ContinuousUnivariateDistribution,
     Discrete,
     Truncated,
     Uniform,
-    cdf,
+    logpdf,
     partype
 
 function ComposableRecurrences._continuous_masses(
@@ -47,8 +47,20 @@ end
 const _TruncatedInterval = Truncated{<:IntervalCensored, Discrete}
 _interval(d::IntervalCensored) = d
 _interval(d::_TruncatedInterval) = d.untruncated
-_cdfs(d::IntervalCensored, xs) = cdf(d, xs)
-_cdfs(d::_TruncatedInterval, xs) = map(x -> cdf(d, x), xs)
+# The log mass of the interval holding each of `xs`, the middles of lags.
+_log_masses(d::IntervalCensored, xs, w) = logpdf(d, xs)
+# A truncation keeps an interval whose start is within its bounds. A bound
+# close to a start is read as on it, as `l * width` is rounded.
+function _log_masses(d::_TruncatedInterval, xs, w)
+    logp = logpdf(d.untruncated, xs)
+    near = w / 1000
+    return map(xs, logp) do x, lp
+        start = x - w / 2
+        kept = (d.lower === nothing || start > d.lower - near) &&
+            (d.upper === nothing || start < d.upper + near)
+        return kept ? lp - d.logtp : oftype(lp - d.logtp, -Inf)
+    end
+end
 function ComposableRecurrences.delay_masses(
         d::Union{IntervalCensored, _TruncatedInterval}, lags; width = 1
     )
@@ -69,24 +81,18 @@ function ComposableRecurrences.delay_masses(
                 "width with `interval_censored(dist, $(width))`"
         )
     )
-    # One CDF for each lag and one before lag 0, and each mass the difference
-    # of two adjacent values, so CensoredDistributions evaluates each CDF
-    # once. The censored CDF at `x` is the delay's CDF at the upper end of the
-    # interval holding `x`. It is read at the middle of an interval, so
-    # rounding in `l * width` cannot move the read into a neighbouring one,
-    # and before lag 0 it is zero.
-    # The read keeps the interval's number type. CensoredDistributions'
-    # censored CDFs return `Float64` whatever the precision of the delay, so a
-    # single precision delay's masses are converted back; a number type with
-    # derivatives is left as the CDF gives it.
+    # The masses are taken from their logs, as a difference of two CDFs near
+    # one has no digits left of a mass far in the tail. CensoredDistributions
+    # evaluates each CDF once for all the lags. Each mass is read at the middle
+    # of its interval, so rounding in `l * width` cannot move the read into a
+    # neighbouring one.
+    # The read keeps the interval's number type. CensoredDistributions' log
+    # masses are `Float64` whatever the precision of the delay, so a single
+    # precision delay's masses are converted back; a number type with
+    # derivatives is left as it is.
     T = float(typeof(w))
-    xs = map(l -> (T(l) - T(1) / 2) * T(width), 0:lags)
-    F = _cdfs(d, xs)
-    # Far in the tail the CDF is flat but for rounding, which would give
-    # negative masses.
-    return map(1:lags) do i
-        _keep_precision(T, max(F[i + 1] - F[i], zero(F[i])))
-    end
+    xs = map(l -> (T(l) + T(1) / 2) * T(width), 0:(lags - 1))
+    return map(lp -> _keep_precision(T, exp(lp)), _log_masses(d, xs, w))
 end
 function _keep_precision(
         ::Type{T}, x::AbstractFloat
