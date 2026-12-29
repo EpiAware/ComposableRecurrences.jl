@@ -182,12 +182,12 @@ The executors support the backends as follows.
 | Executor | Forward run | ForwardDiff | ReverseDiff | Mooncake and Enzyme forward | Mooncake and Enzyme reverse |
 |---|---|---|---|---|---|
 | `Serial()` | yes | yes | yes | yes | yes |
-| `Threaded()` | yes | yes, threaded | – | yes, serial | the rule's passes threaded, plain AD serial |
+| `Threaded()` | yes | yes, threaded | the rule's passes threaded, plain AD serial | yes, serial | the rule's passes threaded, plain AD serial |
 | `Parallel(backend)` | yes | dual-number inputs | – | – | yes on CUDA (`CuArray`), when the call takes the device rule |
 
 ::: details Threads under reverse mode
 
-Mooncake and Enzyme do not differentiate tasks, so code they trace runs serially whatever executor is set.
+Mooncake and Enzyme do not differentiate tasks, and ReverseDiff records on one tape, so code they trace runs serially whatever executor is set.
 A rule's forward pass is not traced, so it uses the set executor, and its reverse pass splits the strata the same way.
 A coupling that mixes strata, a pairwise kernel, routes and modifiers that read across strata run their reverse steps on the calling task.
 Cotangents of parameters shared between threads are summed after the loop, so they agree with `Serial()` up to rounding.

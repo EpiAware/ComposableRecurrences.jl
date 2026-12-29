@@ -407,13 +407,14 @@ KernelAbstractions backend, such as a GPU's: thread `k` computes
 
 `backend` is a `KernelAbstractions` backend, such as `CUDABackend()`, and
 the arrays the loop reads and writes must live on it.
+On host arrays the backend is `KernelAbstractions.CPU()`, and the loop then
+runs as [`Threaded`](@ref) runs it, with no kernel.
 Kernel launches on one device run in order, so a loop reads the writes of
 the loop before it; reading the result on the host waits for them.
 A loop whose `work` is below `min_work` runs in order on the calling task,
 as [`Serial`](@ref) does.
-Set `min_work` only for a backend with arrays in host memory, such as the
-KernelAbstractions CPU backend: on a GPU that loop would read the device
-arrays one entry at a time from the host.
+Set `min_work` only for a backend with arrays in host memory: on a GPU that
+loop would read the device arrays one entry at a time from the host.
 The default `0` launches every loop.
 Needs `KernelAbstractions` to be loaded.
 Under the default [`Serial`](@ref) executor, or [`Threaded`](@ref),
@@ -472,8 +473,10 @@ _work(::_RunLoop, x, w) = w * _words(eltype(x)) ÷ 8
 _work(::_ConvLoop, x, w) = w * _words(eltype(x)) ÷ 16
 
 # The executor a call on arrays like `x` uses under `ex`; the GPU extension
-# makes a device array select its device.
-_resolve(ex::Executor, x) = ex
+# makes a device array select its device. Numbers that record on a shared tape
+# run in order, as two tasks cannot write to it at once.
+_resolve(ex::Executor, x) = _on_tape(eltype(x)) ? Serial() : ex
+_on_tape(T::Type) = false
 # The KernelAbstractions backend of a traced array, which an extension
 # loaded with KernelAbstractions defines; without it this returns `nothing`
 # and a traced loop is written out.

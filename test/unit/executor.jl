@@ -613,3 +613,27 @@ end
     end
     @test all(fetch, tasks)
 end
+
+@testitem "Executors: numbers recorded on a ReverseDiff tape run in order" tags = [:threads] begin
+    using ComposableRecurrences, KernelAbstractions, ReverseDiff
+    using Base.ScopedValues: with
+    CR = ComposableRecurrences
+    K, h = [0.6 0.2 0.1; 0.2 0.6 0.1; 0.1 0.2 0.7], ones(3, 2)
+    r = CR.NoAdjoint(Recurrence([0.5, 0.4]; coupling = K))
+    loss(R) = sum(abs2, r(R; history = h))
+    R = 1 .+ 0.1 .* reshape(sin.(1:18), 3, 6)
+    ∇ = ReverseDiff.gradient(loss, R)
+    x = ReverseDiff.track(R)
+    for ex in (
+            CR.Threaded(; min_work = 0, ntasks = 3),
+            CR.Parallel(KernelAbstractions.CPU()),
+        )
+        # Checked first: two tasks on one tape can hang.
+        serial = CR._resolve(ex, x) isa CR.Serial &&
+            CR._resolve(ex, collect(x)) isa CR.Serial
+        @test serial
+        @test CR._resolve(ex, R) === ex
+        serial || continue
+        @test with(() -> ReverseDiff.gradient(loss, R), CR.EXECUTOR => ex) == ∇
+    end
+end
