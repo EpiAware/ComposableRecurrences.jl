@@ -546,7 +546,8 @@ end
     # A weight of an integer is fixed, a float one a parameter.
     weights(d) = d.pieces[1].weights
     @test last(weights(two(0))) === 0
-    @test last(weights(two(2))) === 2
+    @test last(weights(two(1))) === 1
+    @test_throws "weight is between 0 and 1, got 2" two(2)
     @test last(weights(two(true))) === 1
     @test last(weights(two(0.5))) === 0.5
     @test last(weights(two(1.0f0))) === 1.0f0
@@ -836,9 +837,9 @@ end
     using ForwardDiff: Dual, partials
     xs = (-1.0, -0.0, 0.0, 3.0, 4.0, NaN)
     for r in xs, s in xs
-        # Float64 values match `min(r, max(s, 0))` bit for bit; a NaN
-        # in either input is returned.
-        @test isequal(CR._removal(r, s), min(r, max(s, zero(s))))
+        # Float64 values match `min(r, max(s, 0))` up to the sign of a zero,
+        # which adding `0.0` drops; a NaN in either input is returned.
+        @test isequal(CR._removal(r, s) + 0.0, min(r, max(s, zero(s))) + 0.0)
         r̄, s̄ = CR._removal_pullback(r, s, 1.0)
         for ṙ in (1.0, -1.0), ṡ in (1.0, -1.0)
             m = CR._removal(Dual(r, ṙ), Dual(s, ṡ))
@@ -858,6 +859,23 @@ end
         fill(2.0, 6); history = [5.0]
     )
     @test any(isnan, y)
+end
+
+@testitem "Depletion: an empty pool takes the cotangent of a zero value" setup = [AdjointCheck] begin
+    using ComposableRecurrences
+    function back(form, v, s)
+        θ = (; N = 9.0, κ = form.κ)
+        return CR.step_pullback(form, θ, v, s, 1.0, 0.0)
+    end
+    for form in (CR.Truncate(), CR.Truncate(0.0))
+        @test back(form, 0.0, 0.0)[1] == 0
+        # Another tie takes the value asked for.
+        @test back(form, 2.0, 2.0)[1:2] == (1.0, 0.0)
+    end
+    @test back(CR.Truncate(0.1), 0.0, 0.0)[1:2] == (0.0, 0.0)
+    # The pool is empty from the third of 120 days.
+    r = Recurrence([1.0]; modifiers = (CR.Depletion(20.0, CR.Truncate()),))
+    @test pullback_matches(r, recargs(fill(6.0, 120), nothing, [1.0])...)
 end
 
 @testitem "Depletion: removals at an empty pool, reverse against ForwardDiff" setup = [AdjointCheck] begin

@@ -13,6 +13,9 @@
 # It assumes you have read [Symptom onsets, hospital admissions and deaths as a chain of delays](@ref tutorial-clinical-outcomes).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta and SpecialFunctions.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Transform, Recent, Depletion, Flow

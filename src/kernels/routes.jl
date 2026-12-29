@@ -159,6 +159,11 @@ function _check_kernel_times(R::_Routes, stop)
     return nothing
 end
 
+function _check_kernel_ends(R::_Routes, stop)
+    foreach(g -> _check_kernel_ends(g, stop), R.kernels)
+    return nothing
+end
+
 function _check_primary_seed(R::_Routes, history, start)
     foreach(g -> _check_primary_seed(g, history, start), R.kernels)
     return nothing

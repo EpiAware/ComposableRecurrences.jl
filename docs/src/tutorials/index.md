@@ -7,6 +7,18 @@ A [`Recurrence`](@ref) computes each value of a series from its own past values,
 A [`Convolution`](@ref) computes each value from the past values of another series, as reported cases follow infections after a delay.
 The [home page](../index.md) states one model built from both and lists the related packages.
 
+## [Set up](@id setup)
+
+Each page names the packages it loads.
+The docs environment of the repository has them all, at versions that work together:
+
+```sh
+git clone https://github.com/EpiAware/ComposableRecurrences.jl
+cd ComposableRecurrences.jl
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+julia --project=docs
+```
+
 ## Reading order
 
 1. [Three towns, step by step](@ref tutorial-three-towns) builds the model of the home page one part at a time.
@@ -49,7 +61,6 @@ No extension is needed to build or run a model.
 | `Mooncake` | The rules of the operators for Mooncake | [Mooncake](@ref extension-mooncake) |
 | `ReverseDiff` | One tape node for an operator's call | [ReverseDiff](@ref extension-reversediff) |
 | `ADTypes`, `Enzyme`, `EnzymeTestUtils` | `test_adjoint` for Enzyme | [EnzymeTestUtils](@ref extension-enzyme-test-utils) |
-| `ADTypes`, `DifferentiationInterface` | `gradient_routes`, the gradient time of a recurrence by route | [DifferentiationInterface](@ref extension-differentiation-interface) |
 | `FFTW` | Lag sums of a `Convolution` by fast Fourier transform | [FFTW](@ref extension-fftw) |
 | `Functors` | `convert_floats`, such as to `Float32` | [Functors](@ref extension-functors) |
 | `LogExpFunctions` | Derivatives of `logistic`, `logit` and `log1pexp` | [LogExpFunctions](@ref extension-log-exp-functions) |
