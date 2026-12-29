@@ -401,7 +401,8 @@ function _same_day_routes(w, θ)
     y = w(r)(exp.(logR); history = ones(S, L))
     return sum(WS .* log.(y))
 end
-# A user's coupling on a route: each stratum's pressure, and a tenth of all.
+# A user's coupling on a route: a share of each stratum's own pressure, and a
+# tenth of all.
 struct SharedTenth{A}
     a::A
 end
@@ -409,9 +410,9 @@ function ComposableRecurrences.couple(::SharedTenth, θ, p, t)
     return θ.a .* p .+ sum(p) ./ 10
 end
 function _same_day_user_route(w, θ)
-    logR, logN, K, a = _unpack(θ, (S, T), (S,), (S, S), (S,))
+    logR, logN, K, a = _unpack(θ, (S, T), (S,), (S, S), (1,))
     r = Recurrence(
-        Pairwise(K => Poisson(1.5), SharedTenth(a) => Poisson(2.5));
+        Pairwise(K => Poisson(1.5), SharedTenth(only(a)) => Poisson(2.5));
         lags = L + 1,
         modifiers = (ComposableRecurrences.Depletion(PerStratum(exp.(logN))),)
     )
@@ -2410,7 +2411,7 @@ const _SCENARIOS = [
     (
         "Recurrence delays of routes with a user's coupling and their lag 0",
         _same_day_user_route,
-        () -> _flat(LOGR, log.(POP), K0, [0.3, 0.2, 0.4]),
+        () -> _flat(LOGR, log.(POP), K0, [0.3]),
     ),
     (
         "Recurrence grouped totals with empty groups and imports (Allocate)",
