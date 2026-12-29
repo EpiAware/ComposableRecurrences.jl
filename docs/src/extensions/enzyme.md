@@ -37,32 +37,23 @@ The same holds for one that returns a modifier or a coefficient made from data:
 @inline pool(N) = Depletion(PerStratum(N))
 ```
 
-Turn runtime activity on instead if that function also joins the parts of a run with `cat`, as inlining it can crash Julia.
-Enzyme's default mode also refuses some losses that read their data from globals that are not `const`, or that compute with a constant global array or wrap one, as `K .+ 0.05` and `Diagonal(d)` do.
-Pass the data to the loss as an argument, or build it inside the loss.
+Turning runtime activity on works too.
 
-Enzyme's forward mode can give a wrong gradient when data in a global that is not `const` is passed by keyword.
-Put the code in a function that takes the data as arguments, or make the operator `const`:
+Enzyme's default mode also raises an `EnzymeRuntimeActivityError` for some losses that use a global array.
+The array is in a global that is not `const`, or the loss computes with a `const` one or wraps it, as `K .+ 0.05` and `Diagonal(d)` do.
+Pass the data to the loss as an argument, or turn runtime activity on.
 
-```julia
-r = Recurrence([0.5, 0.3])
-imports = 0.4
-
-wrong(R) = sum(r(R; history = [1.0, 1.0], add = imports))
-
-right(R, r, imports) = sum(r(R; history = [1.0, 1.0], add = imports))
-gradient(right, backend, R, Constant(r), Constant(imports))
-```
-
-A call with an array in place of the number `imports` raises an error.
-With a single number the gradient is wrong with no error, and runtime activity does not help.
-A function of your own that takes data by keyword has the same fault for arrays and numbers.
-
-Enzyme forward mode can crash Julia when the loss itself makes a constant array and passes it on, as with `renewal(R, fill(5.0, 12), g)`.
+Enzyme's forward mode can crash Julia, after many gradients, when the loss itself makes a constant array, as in `r(R; history = fill(5.0, 12))`.
 Make the array once, outside the loss, or use reverse mode.
 
 Call [`convert_floats`](@ref ComposableRecurrences.convert_floats) before the loss, not inside it.
-Julia cannot infer the type it returns, and Enzyme then stops with an `EnzymeNoShadowError`.
+Julia cannot infer the type it returns, so most of Enzyme's modes stop with an error.
+
+Enzyme gives a wrong gradient, with no error, for a value read from a task with `fetch`.
+Have each task write its result into an array instead, whose gradient is right, as it is for `Threads.@threads`.
+
+Enzyme's reverse mode also loses gradients, with no error, when an array of pairs such as change points is joined with `vcat` or grown with `push!` in the loss.
+Join the values, then build the pairs at once, as `Pair.(starts, vcat(a, b))`.
 
 On Julia 1.13 Enzyme's reverse mode can crash Julia on a loss that calls a closure for each series of a tuple, as `sum(ntuple(k -> sum(w .* ys[k]), 3))` does.
 Sum over the series in a loop instead:
@@ -78,9 +69,8 @@ function loss(θ)
 end
 ```
 
-Taking gradients on several threads at once, such as one for each chain of a fit, needs Enzyme 0.13.228 or later, which the package asks for.
-Earlier versions can crash Julia or give wrong gradients with no error.
-On Julia 1.12 Enzyme can still crash there when a function builds an array and passes it to another, as `MvNormal` does, so use Julia 1.13 or [Mooncake](@ref extension-mooncake) for that.
+On Julia 1.12 Enzyme can crash Julia when gradients are taken on several threads at once, such as one for each chain of a fit.
+It happens when a function builds an array and passes it to another, as `MvNormal` does, so use Julia 1.13 or [Mooncake](@ref extension-mooncake) for that.
 
 Enzyme's place among the other backends is in [Backends](@ref adjoint-backends).
 
