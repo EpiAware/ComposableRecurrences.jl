@@ -69,6 +69,26 @@ end
     @test isnan(Float64(Reactant.@jit run(Reactant.ConcreteRNumber(2.0))))
 end
 
+# A kernel with no lags, in each shape a kernel may take.
+@testset "Reactant kernels with no lags" begin
+    kernels = (
+        (identity, zeros(0)), (PerStratum, zeros(2, 0)),
+        (k -> ComposableRecurrences.Gather(PerStratum(k), [2, 1]), zeros(2, 0)),
+        (ComposableRecurrences.Pairwise, zeros(2, 2, 0)),
+    )
+    a = [1.0 2.0 3.0; 4.0 5.0 6.0]
+    for (wrap, k) in kernels
+        function loss(k, a)
+            y = Recurrence(wrap(k))(1.0; history = ones(2, 1), add = a)
+            return sum(abs2, y)
+        end
+        kt, at = Reactant.to_rarray(k), Reactant.to_rarray(a)
+        @test (Reactant.@jit loss(kt, at)) ≈ sum(abs2, a)
+        grad(k, a) = Enzyme.gradient(Enzyme.Reverse, loss, k, a)[2]
+        @test Array(Reactant.@jit grad(kt, at)) ≈ 2 .* a
+    end
+end
+
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
 # process, as the one above has loaded KernelAbstractions. The loop over 4
 # strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would

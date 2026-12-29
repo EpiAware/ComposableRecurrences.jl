@@ -282,11 +282,9 @@ end
 # it backwards; reversing a copy leaves the caller's kernel intact. It fails
 # on an empty array, so a kernel with no lags is returned as it is.
 _reversed(x; dims...) = isempty(x) ? x : reverse(copy(x); dims...)
-function ComposableRecurrences._oldest_first(g::AnyTracedRVector)
-    return _reversed(g)
-end
-function ComposableRecurrences._oldest_first(g::PerStratum{<:AnyTracedRMatrix})
-    return PerStratum(_reversed(g.x; dims = 2))
+ComposableRecurrences._reverse_dim(x::AnyTracedRVector, d) = _reversed(x)
+function ComposableRecurrences._reverse_dim(x::AnyTracedRArray, d)
+    return _reversed(x; dims = d)
 end
 
 # The kernel window `H[t:(t + L - 1), a]` as one slice, whose start may be
