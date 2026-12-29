@@ -172,6 +172,12 @@ call covers the absolute times `start:stop`:
     that is zero from some time on can be passed up to that time, as in
     `c(x[:, 1:(t0 - 1)]; stop = T)`.
 
+An `x` or `history` whose element type allows `missing` is converted to
+plain numbers, and a missing value in it is an error.
+In a function to differentiate, convert such data before it is copied or
+filled in: one backend loses or invents derivatives in the copy, before this
+call can convert it.
+
 The output has the layout of `x` and length `stop - start + 1`.
 
 # Arguments
