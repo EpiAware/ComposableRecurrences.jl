@@ -2899,7 +2899,7 @@ end
         )
         # On Julia 1.12 Enzyme reverse doubles the cotangents read through
         # `Symmetric` of a sparse matrix, without the package
-        # (https://github.com/EpiAware/ComposableRecurrences.jl/issues/931#issuecomment-7409355615).
+        # (https://github.com/EpiAware/ComposableRecurrences.jl/issues/931).
         broken = (false, backend isa AutoEnzyme && VERSION < v"1.13")
         empty!(CR._PLAIN_NOTED)
         empty!(CR._PLAIN_SEEN)
