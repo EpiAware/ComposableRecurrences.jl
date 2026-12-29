@@ -462,7 +462,8 @@ end
     @test ReverseDiff.gradient!(big.(zeros(2)), wide, big.(x)) ≈
         ForwardDiff.gradient(pool, x)
     dual(x) = ForwardDiff.Dual{Nothing}.(x, (1.0, 0.0), (0.0, 1.0))
-    twice = ReverseDiff.compile(ReverseDiff.GradientTape(pool, dual([1.0e3, 1])))
+    ample = dual([1.0e3, 1])
+    twice = ReverseDiff.compile(ReverseDiff.GradientTape(pool, ample))
     ∇ = ReverseDiff.gradient!(dual(zeros(2)), twice, dual(x))
     @test stack(ForwardDiff.partials.(∇)) ≈ ForwardDiff.hessian(pool, x)
     # A tape of tapes is right when new, and says so when it cannot be replayed.

@@ -145,7 +145,9 @@ end
 _value_type(::Type{<:TrackedReal{V}}) where {V} = V
 # The call's operator and arguments rebuilt around the leaves' values, or around
 # those values tracked again.
-_rebuild_values(::Type{X}, vals::Tuple) where {X} = _rebuild(X, _value_leaf, vals)
+function _rebuild_values(::Type{X}, vals::Tuple) where {X}
+    return _rebuild(X, _value_leaf, vals)
+end
 @generated function _rebuild(::Type{X}, ::F, vals::Tuple) where {X, F}
     types = map(p -> _path_type(X, p), _leaf_paths(X))
     leaves = map(eachindex(types)) do i

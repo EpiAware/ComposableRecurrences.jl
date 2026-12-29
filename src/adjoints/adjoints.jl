@@ -387,8 +387,8 @@ end
     _hooked(op, args...) && _plain_hook(call...)
     return _recorded_once(_primal(call...), call)
 end
-# The output `y` of the call `call`, which may have been recorded step by step. A
-# tape holds its steps for the values they were recorded at, so a backend that
+# The output `y` of the call `call`, which may have been recorded step by step.
+# A tape holds its steps for the values they were recorded at, so a backend that
 # records on a tape adds a method that makes a replay at others an error.
 @inline _recorded_once(y, call) = y
 

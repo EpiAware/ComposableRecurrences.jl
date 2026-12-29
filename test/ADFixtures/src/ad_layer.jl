@@ -89,10 +89,18 @@ function replay_points()
     ]
     noise = "Recurrence noise on a solved value between two pools"
     single = "Recurrence protected pool in Float32"
+    tie = "Recurrence whole-step modifier branching at a tie "
     points = Dict(
         # The noise grows with a square root, which has no derivative at the
         # zero infections of an empty pool.
         noise => () -> shifted(noise, (0.4, -0.4, 1.2, -1.2)),
+        # Further from its own values the balance divides by zero, and has no
+        # finite derivative.
+        tie * "(occupancy)" =>
+            () -> moved(tie * "(occupancy)", 1:4, (0.3, -0.3)),
+        tie * "over five steps (occupancy)" => () -> moved(
+            tie * "over five steps (occupancy)", 1:4, (0.3, -0.3)
+        ),
         # The default points in the precision of the tape, which the default
         # shifts would widen.
         single => () -> [
@@ -102,7 +110,12 @@ function replay_points()
         ],
     )
     held = Set(first(t) for t in _TWINS)
-    return Dict(n => f() for (n, f) in points if n in held)
+    # A `NoAdjoint` twin takes the points of its scenario.
+    twin(n) = "NoAdjoint " * n
+    return Dict(
+        name => f() for (n, f) in points for name in (n, twin(n))
+            if name in held
+    )
 end
 
 @doc raw"""
