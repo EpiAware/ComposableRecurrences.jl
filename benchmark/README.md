@@ -37,4 +37,4 @@ It draws the figures of the performance page from `ab.tsv`.
 
 `run.jl` and `compare.jl` are managed files called by the CI workflows.
 `matrix.jl` runs the full grid once and `matrix_report.jl` tabulates it.
-`threshold.jl`, `methods.jl`, `step_pullback_ab.jl` and `step_parity.jl` are single studies.
+`threshold.jl`, `methods.jl` and `step_pullback_ab.jl` are single studies.
