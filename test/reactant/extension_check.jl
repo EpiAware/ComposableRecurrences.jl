@@ -641,9 +641,9 @@ ComposableRecurrences.step(::CapMin, θ, v, s) = (min(v, θ.c), nothing)
     @test_throws TypeError Reactant.@compile f(x)
 end
 
-# Under Reactant's AD, the strata loops of a recurrence with a kernel per
-# stratum and a depletion, written out one block a stratum, give a wrong
-# gradient; they run as kernels instead, which give the right one,
+# In a gradient compiled with Reactant, the strata loops of a recurrence with
+# a kernel per stratum and a depletion, written out one block a stratum, give
+# a wrong gradient; they run as kernels instead, which give the right one,
 # while the primal call keeps the usual executor.
 @testset "Reactant gradient of a kernel per stratum with a depletion" begin
     G = [0.3 0.2 0.1; 0.5 0.1 0.1; 0.4 0.3 0.1]

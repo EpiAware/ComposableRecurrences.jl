@@ -270,7 +270,7 @@ CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
 
 A branch on a type, a size or an integer field is known when the model is built and is unaffected.
 Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected.
-Reactant differentiates the traced program, so a `step_pullback` is not called.
+Enzyme differentiates the program that Reactant compiles, so a `step_pullback` is not called.
 Reading one entry of a traced array in the code around a model needs `Reactant.@allowscalar`.
 
 `Smooth` has no branch and compiles as written.
