@@ -60,8 +60,11 @@ A block of the whole series is one transform.
 For a series much longer than the kernel the cost is ``O(n \log L)``
 rather than ``O(T L)``.
 It runs only when asked for with `method = FFTMethod()`.
-It is faster than the direct method from about 300 lags and 1000 outputs;
-time both on the sizes of a model before choosing it.
+The outputs come faster than from the direct method from about 300 lags
+over 1000 times.
+A gradient gains later: from about 300 lags over 5000 times, or 1000 lags
+over 1000 times.
+Time both on the sizes of a model before choosing it.
 The reverse pass uses the same transforms.
 
 It runs once the weak dependency of the
