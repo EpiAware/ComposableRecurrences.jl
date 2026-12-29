@@ -184,6 +184,7 @@ const COVER = [
     "Recurrence with a weight on lag 0 and a pool",
     "Recurrence with a weight on lag 0, a coupling and a pool",
     "Recurrence delays of each route with their lag 0",
+    "Recurrence delays of routes with a user's coupling and their lag 0",
     "Recurrence noise on a solved value between two pools",
     "Recurrence capacity, beds with overflow",
     "Recurrence capacity, weekly budget with a queue",
