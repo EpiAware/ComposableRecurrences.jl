@@ -2576,7 +2576,8 @@ end
         :enzyme_reverse => AutoEnzyme(; mode = Reverse),
     )
     # The scan and the buffer run, each with a history that is a view of
-    # the parameters, as a sampled vector hands it over. The operator and
+    # the parameters, as a sampled vector hands it over. Enzyme cannot join a
+    # view to an array, so the join takes a copy. The operator and
     # weights are built inside each loss, so Enzyme sees no captured array.
     weighted(y) = sum(cos.(1:length(y)) .* y)
     for n in (1, 2)
@@ -2584,7 +2585,7 @@ end
             r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
             h = view(θ, 1:n)
             add = view(θ, (n + 1):length(θ))
-            return weighted(vcat(h, r(1.0; history = h, add)))
+            return weighted(vcat(copy(h), r(1.0; history = h, add)))
         end
         function by_hand(θ)
             r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
@@ -2606,7 +2607,7 @@ end
             r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
             h = reshape(view(θ, 1:(2 * S)), S, 2)
             add = reshape(view(θ, (2 * S + 1):length(θ)), S, T)
-            y = hcat(h, r(1.0; history = h, add))
+            y = hcat(copy(h), r(1.0; history = h, add))
             return weighted(vec(y))
         end
         function by_hand_strata(θ)
