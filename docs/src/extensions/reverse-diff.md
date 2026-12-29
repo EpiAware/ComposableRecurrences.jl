@@ -23,8 +23,9 @@ round.(ReverseDiff.gradient(loss, fill(1.1, 4)); digits = 3)
 The tracked values may be the gain, the kernel, the history or the added input.
 A call that returns several arrays, such as its state or its trace, is one node too.
 A compiled tape runs the forward pass again on each gradient and keeps the cache of its reverse pass up to date.
-A call takes plain AD when its coupling, or a modifier on the whole step, is written with `forward!` and has no `pullback!`.
-A compiled tape of such a call keeps the branches that code took where the tape was recorded, so its gradient can be wrong at other values.
-Write the [`pullback!`](@ref ComposableRecurrences.pullback!), or use a tape that is not compiled.
+A call takes plain AD when it is wrapped in [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint), or when its coupling, or a modifier on the whole step, is written with `forward!` and has no `pullback!`.
+It is one node too, whose reverse pass records the steps of the loop at the current values, so a replayed tape is right at any values and takes as long as a new one.
+Writing the [`pullback!`](@ref ComposableRecurrences.pullback!) makes the replay faster.
+The exception is a modifier or coupling of your own that is a mutable struct or has a field of abstract type: its steps are recorded on the tape itself, which keeps the choices they made there.
 A value that a call finds by a search with no derivative, such as the root of a [`growth`](@ref ComposableRecurrences.growth) solve, is recomputed on each replay and adds nothing to the reverse pass.
 The derivative stays on the Newton step that follows the root.

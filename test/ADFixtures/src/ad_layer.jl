@@ -68,12 +68,8 @@ function scenarios(;
     return map(take_slice(twins, slice)) do (name, direct, θ0, _)
         f = dynamic ? Dynamic(direct) : direct
         θ = θ0()
-        # With no rule a compiled tape keeps the branches it was recorded on,
-        # so a twin is recorded at its own point, not at zeros.
-        x = startswith(name, "NoAdjoint ") ? copy(θ) : zero(θ)
         DIT.Scenario{:gradient, :out}(
-            f, θ; name, prep_args = (; x, contexts = ()),
-            res1 = with_reference ? _reference(f, θ, name) : nothing
+            f, θ; name, res1 = with_reference ? _reference(f, θ, name) : nothing
         )
     end
 end
@@ -93,7 +89,6 @@ function replay_points()
     ]
     noise = "Recurrence noise on a solved value between two pools"
     single = "Recurrence protected pool in Float32"
-    tie = "Recurrence whole-step modifier branching at a tie "
     points = Dict(
         # The noise grows with a square root, which has no derivative at the
         # zero infections of an empty pool.
@@ -105,14 +100,6 @@ function replay_points()
             [at(single) .* m for m in (0.1f0, 0.3f0, 3, 10)];
             moved(single, 1:6, (1.5f0, -1.5f0, 0.3f0, -0.3f0))
         ],
-        # A whole-step modifier with no `pullback!` is taped number by number,
-        # so a tape holds only for the branches it was recorded on, and these
-        # points stay on them.
-        tie * "(occupancy)" =>
-            () -> moved(tie * "(occupancy)", 1:4, (0.3, -0.3)),
-        tie * "over five steps (occupancy)" => () -> moved(
-            tie * "over five steps (occupancy)", 1:4, (0.3, -0.3)
-        ),
     )
     held = Set(first(t) for t in _TWINS)
     return Dict(n => f() for (n, f) in points if n in held)

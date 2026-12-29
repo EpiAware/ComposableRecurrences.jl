@@ -387,3 +387,67 @@ end
         end
     end
 end
+
+# With no rule the steps are recorded again at each replay's own values, so the
+# choices they make there hold: here whether a pool still covers its draw, at a
+# point recorded on either side.
+@testitem "ReverseDiff tape: a call with no rule replays at any values" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ComposableRecurrences: Depletion, NoAdjoint, Trace, Truncate
+    CR = ComposableRecurrences
+    # A whole-step modifier with no `pullback!` that caps the strata's total.
+    struct CapTotal{T}
+        cap::T
+    end
+    function CR.forward!(m::CapTotal, ::CR.Step, v, s, t)
+        total = sum(v)
+        total > m.cap && (v .*= m.cap / total)
+        return nothing
+    end
+    # The same cap in a mutable struct, which may hide a tracked number.
+    mutable struct MutableCap{T}
+        cap::T
+    end
+    function CR.forward!(m::MutableCap, ::CR.Step, v, s, t)
+        return CR.forward!(CapTotal(m.cap), CR.Step(), v, s, t)
+    end
+    K = [0.8 0.3; 0.2 0.7]
+    drawn(θ) = NoAdjoint(
+        Recurrence([1.0]; modifiers = Depletion(θ[1], Truncate()))
+    )
+    pool(θ) = sum(drawn(θ)(fill(2.0, 6); history = θ[2:2]))
+    function traced(θ)
+        y, tr = drawn(θ)(fill(2.0, 6); history = θ[2:2], record = Trace())
+        return sum(abs2, y) + sum(tr[1])
+    end
+    capped(M) = θ -> sum(
+        abs2, Recurrence([1.0]; coupling = K, modifiers = M(θ[1]))(
+            fill(2.0, 2, 6); history = reshape(θ[2:3], 2, 1)
+        )
+    )
+    convolved(θ) = sum(abs2, NoAdjoint(Convolution(θ[1:2]))(θ[3:9]))
+    cases = (
+        (pool, [1000.0, 1.0], [10.0, 1.0]),
+        (traced, [1000.0, 1.0], [10.0, 1.0]),
+        (capped(CapTotal), [1.0e4, 1.0, 0.5], [9.0, 1.0, 0.5]),
+        (convolved, zeros(9), collect(1.0:9.0)),
+    )
+    for (f, a, b) in cases, (at, x) in ((a, b), (b, a))
+        ref = ForwardDiff.gradient(f, x)
+        tape = ReverseDiff.GradientTape(f, at)
+        @test ReverseDiff.gradient!(similar(x), tape, x) ≈ ref
+        @test ReverseDiff.gradient!(
+            similar(x), ReverseDiff.compile(tape), x
+        ) ≈ ref
+        single = ReverseDiff.gradient(y -> f(y), Float32.(x))
+        @test single isa Vector{Float32}
+        @test single ≈ ref rtol = 1.0e-4
+    end
+    # A second derivative, by dual numbers over the tape.
+    x = [10.0, 1.0]
+    @test ForwardDiff.jacobian(y -> ReverseDiff.gradient(traced, y), x) ≈
+        ForwardDiff.hessian(traced, x)
+    θ = [9.0, 1.0, 0.5]
+    @test ReverseDiff.gradient(capped(MutableCap), θ) ≈
+        ForwardDiff.gradient(capped(MutableCap), θ)
+end

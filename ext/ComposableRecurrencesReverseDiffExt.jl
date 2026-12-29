@@ -4,8 +4,8 @@
 # records several tracked operations for each step.
 module ComposableRecurrencesReverseDiffExt
 
-using ComposableRecurrences: ComposableRecurrences, State, _is_leaf,
-    _leaf_paths, _ok, _pack, _path_type, _rebuild_leaves, _recompute_apply,
+using ComposableRecurrences: ComposableRecurrences, NoAdjoint, State, _is_leaf,
+    _leaf_paths, _ok, _pack, _path_type, _primal, _rebuild_leaves, _recompute_apply,
     _run_forward, _run_pullback!, _tape_apply
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
@@ -94,35 +94,51 @@ function ComposableRecurrences._if_small(Δ::TrackedReal, y)
     )
 end
 
-# The type of `T` with each tracked array or number as the one it holds, the
-# type of the value the call runs on. A type that cannot be rebuilt from its
-# parameters stays as it is.
-function _primal_type(::Type{T}) where {T}
-    T <: TrackedArray && return _host_type(T.parameters[4])
-    T <: TrackedReal && return _value_type(T)
-    T <: AbstractArray{<:TrackedReal} && _is_leaf(T) &&
-        !(T <: Diagonal) &&
-        return Array{_primal_type(eltype(T)), ndims(T)}
+# The type of `T` with each tracked array or number as `leaf` gives it. A type
+# that cannot be rebuilt from its parameters stays as it is.
+function _with_leaves(leaf, ::Type{T}) where {T}
+    L = leaf(T)
+    L === nothing || return L
     (T isa DataType && isconcretetype(T) && !isempty(T.parameters)) || return T
     P = try
-        T.name.wrapper{map(_primal_parameter, T.parameters)...}
+        T.name.wrapper{
+            map(p -> p isa Type ? _with_leaves(leaf, p) : p, T.parameters)...,
+        }
     catch
         return T
     end
     return isconcretetype(P) && fieldcount(P) == fieldcount(T) ? P : T
 end
+# The value a tracked array or number holds, the type the call runs on.
+_primal_type(::Type{T}) where {T} = _with_leaves(_value_leaf, T)
+function _value_leaf(::Type{T}) where {T}
+    T <: TrackedArray && return _host_type(T.parameters[4])
+    T <: TrackedReal && return _value_type(T)
+    T <: AbstractArray{<:TrackedReal} && _is_leaf(T) &&
+        !(T <: Diagonal) &&
+        return Array{_value_type(eltype(T)), ndims(T)}
+    return nothing
+end
+# That value tracked on a tape of its own.
+function _fresh_leaf(::Type{T}) where {T}
+    V = _value_leaf(T)
+    V === nothing && return nothing
+    V <: AbstractArray || return TrackedReal{V, V, Nothing}
+    return TrackedArray{eltype(V), eltype(V), ndims(V), V, V}
+end
 # The parameters are not read by position, since an array that mixes kinds of
 # tracked number leaves the last one free.
 _value_type(::Type{<:TrackedReal{V}}) where {V} = V
-_primal_parameter(p) = p isa Type ? _primal_type(p) : p
-# The call's operator and arguments rebuilt around the leaves' values.
-@generated function _rebuild_values(::Type{X}, vals::Tuple) where {X}
+# The call's operator and arguments rebuilt around the leaves' values, or around
+# those values tracked again.
+_rebuild_values(::Type{X}, vals::Tuple) where {X} = _rebuild(X, _value_leaf, vals)
+@generated function _rebuild(::Type{X}, ::F, vals::Tuple) where {X, F}
     types = map(p -> _path_type(X, p), _leaf_paths(X))
     leaves = map(eachindex(types)) do i
         types[i] <: Diagonal{<:TrackedReal} ? :(_diagonal(vals[$i])) :
             :(vals[$i])
     end
-    return :(_rebuild_leaves($(_primal_type(X)), ($(leaves...),)))
+    return :(_rebuild_leaves($(_with_leaves(F.instance, X)), ($(leaves...),)))
 end
 # A `Diagonal` of tracked numbers is recorded as its diagonal.
 _diagonal(::Nothing) = nothing
@@ -203,7 +219,8 @@ end
 # a cotangent is cut into the mirror its reverse pass reads.
 _flat(y::AbstractArray{<:Base.IEEEFloat}) = y
 _flat(y) = reduce(vcat, _float_arrays(y))
-_float_arrays(y::AbstractArray{<:Base.IEEEFloat}) = (vec(y),)
+_float_arrays(y::AbstractArray{<:Union{Base.IEEEFloat, TrackedReal}}) =
+    (vec(y),)
 _float_arrays(y::Union{Tuple, NamedTuple}) = _joined_arrays(values(y)...)
 _float_arrays(y::State) = _float_arrays((y.history, y.states))
 _float_arrays(_) = ()
@@ -243,6 +260,36 @@ function (back::_Back{X})(ȳ, leaves) where {X}
     return _map_leaves(_cotangent, leaves, ms)
 end
 
+# A call without a rule records its steps here, on a tape of its own at the
+# leaves' current values, so a replay keeps no choice from an earlier point.
+function (back::_Back{X})(ȳ, leaves) where {X <: Tuple{NoAdjoint, Vararg}}
+    tape = ReverseDiff.InstructionTape()
+    fresh = _map_leaves(
+        (x, v) -> _fresh(x, v, tape), leaves, _map_leaves(_val, leaves)
+    )
+    args = _rebuild(X, _fresh_leaf, fresh)
+    ys = _float_arrays(_primal(first(args).op, Base.tail(args)...))
+    ends = cumsum(map(length, ys))
+    foreach(ys, ends) do y, i
+        eltype(y) <: TrackedReal || return nothing
+        part = view(ȳ, (i - length(y) + 1):i)
+        ReverseDiff.increment_deriv!(y, reshape(part, size(y)))
+    end
+    _finish!(tape)
+    ReverseDiff.reverse_pass!(tape)
+    return _map_leaves(_fresh_cotangent, leaves, fresh)
+end
+# Versions that let several tasks record on a tape reverse a finished one only.
+@static if isdefined(ReverseDiff, :finish!)
+    _finish!(tape) = ReverseDiff.finish!(tape)
+else
+    _finish!(tape) = nothing
+end
+_fresh(::Any, v, tape) = v
+_fresh(::TrackedArray, v, tape) = ReverseDiff.track(v, tape)
+_fresh(::TrackedReal, v, tape) = ReverseDiff.track(v, tape)
+_fresh_cotangent(::Any, _) = nothing
+_fresh_cotangent(::Union{TrackedArray, TrackedReal}, v) = ReverseDiff.deriv(v)
 # The reverse pass reads the arrays that are not tracked after the caller may
 # have overwritten them, so the tape keeps a copy of its own, of the same type.
 _kept(x) = x
