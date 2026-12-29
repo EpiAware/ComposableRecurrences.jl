@@ -37,9 +37,10 @@ ComposableRecurrences._on_tape(::Type{<:TrackedReal}) = true
 const _AnyTracked = Union{
     TrackedReal, TrackedArray, AbstractArray{<:TrackedReal},
 }
-function _tape_level(::Type{T}) where {T <: _AnyTracked}
-    return _held_tracked(eltype(T).parameters[1]) ? 2 : 1
-end
+_tape_level(::Type{T}) where {T <: _AnyTracked} = _number_level(eltype(T))
+_number_level(::Type{<:TrackedReal{V}}) where {V} = _held_tracked(V) ? 2 : 1
+# Numbers of several value types may include some of another tape.
+_number_level(::Type) = 2
 function _held_tracked(::Type{V}) where {V}
     return V <: Union{TrackedReal, TrackedArray} || V isa DataType &&
         any(p -> p isa Type && _held_tracked(p), V.parameters)
