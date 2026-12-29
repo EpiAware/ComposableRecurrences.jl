@@ -30,6 +30,7 @@ ComposableRecurrences._tracked_leaf(
 ComposableRecurrences._tracked_leaf(
     ::Type{<:AbstractArray{<:TrackedReal{<:Base.IEEEFloat}}}
 ) = true
+ComposableRecurrences._on_tape(::Type{<:TrackedReal}) = true
 _joined(x) = x
 _joined(x::TrackedArray) = _ok(typeof(value(x))) ? identity.(x) : x
 _joined(x::TrackedArray{<:Any, <:Any, <:Any, <:Array}) = x
