@@ -9,8 +9,6 @@
         @test r(R; history = 2.0) == r(R; history = [2.0])
         @test r(permutedims(R); history = 2.0) ==
             r(permutedims(R); history = [2.0;;])
-        @test r(R; history = 2.0, include_history = true) ==
-            r(R; history = [2.0], include_history = true)
         @test r(; history = 2.0, add = ones(3)) ==
             r(; history = [2.0], add = ones(3))
         @test r(R; history = 2.0, record = CR.Resume())[2].history ==

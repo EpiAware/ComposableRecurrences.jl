@@ -77,6 +77,7 @@ The others compute a coefficient from parameters or from the run:
 - [`Derived(f, args...)`](@ref ComposableRecurrences.Derived): a parameter computed by `f`, or a cohort kernel computed inside the operator.
 - [`Gather(p, rows)`](@ref ComposableRecurrences.Gather): a parameter or kernel read by stratum `k` at row `rows[k]` of `p`, so strata [share the rows](@ref explanation-shared-parameters) they read.
 - [`Lags(lags, w)`](@ref ComposableRecurrences.Lags): a kernel with weights `w` on the lags `lags` alone, any dense kernel with one weight for each lag read, so each step reads only those lags.
+- [`Moving(k, P)`](@ref ComposableRecurrences.Moving): a kernel whose values move between strata by the matrix `P` at each step.
 - [`Survival(h)`](@ref ComposableRecurrences.Survival): each cohort's survival against a hazard `h`, for a computed kernel.
 - [`Increments(x)`](@ref ComposableRecurrences.Increments): a computed kernel's differences along its lags, such as a delay's mass from its distribution, `Increments(1 - Survival(h))`, whose masses sum to one less the survival through the last lag.
 - [`Normalised(x)`](@ref ComposableRecurrences.Normalised): a computed kernel's weights over each cohort's total across its lags, so `Normalised(Increments(1 - Survival(h)))` sums to one; it fills on the host only.
@@ -272,8 +273,10 @@ A parameter's cotangent goes back through [`add_param!`](@ref ComposableRecurren
 
 ## [Delay distributions as kernels](@id explanation-delays)
 
-A delay distribution can stand in for a kernel, given the number of lags.
+A delay distribution can stand in for a kernel, as in `Convolution(d)`.
 The operator turns it into masses, the probability that the delay falls on each whole lag.
+It keeps the lags up to the delay's upper bound, or to its `1 - cutoff` quantile with a `cutoff` of 0.001 by default.
+That length moves with the delay's parameters, so give the longest delay to keep as `max_delay`, or the number of lags as `lags`, when the delay is estimated.
 
 ```@example shapes
 using Distributions, CensoredDistributions
@@ -286,7 +289,9 @@ Both operators keep every mass, 0.022 on lag 0 and 0.957 on lags 1 to 14, and no
 A convolution's kernel starts at lag 0.
 A recurrence's kernel [starts at lag 1](@ref explanation-lag-origin), and its mass on lag 0 counts the cases that lead to more [within the same step](@ref explanation-same-step).
 To leave lag 0 out, pass the later masses as a vector: `Recurrence(masses[2:end])`.
-[`delay_lags`](@ref ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from `max_delay` when it is given, else from the delay's upper bound or its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`.
+`max_delay = 14` keeps the delays of 0 to 14 days, as `lags = 15` does, and is an error when it leaves out more than `cutoff` of a delay.
+[`delay_lags`](@ref ComposableRecurrences.delay_lags) gives the number of lags a delay, or a chain of them, runs for.
+To know the days of infections a model needs before its first day of data, take one from the length of its chain, as in `delay_lags((incubation, shedding)) - 1`.
 The keyword `width` is the width of one lag in the delay's unit, 1 by default.
 A model with a weekly [time unit](@ref time-units) and delays in days takes `width = 7`.
 
@@ -385,6 +390,29 @@ v_{t,i} = \gamma_{t,i} \sum_{r} \sum_{j=1}^{S} K^{(r)}_{ij} \sum_{l=1}^{L} k^{(r
 ```
 
 Use a coupling when one lag shape fits, `Pairwise` routes for a few shapes, and a `Pairwise` array when the shape differs by pair.
+
+### [People who move between strata](@id explanation-moving)
+
+People infected in one stratum may be in another by the time they infect others or are reported.
+[`Moving(k, P)`](@ref ComposableRecurrences.Moving) takes the delay of the stratum they were infected in and the share `P[i, j]` of stratum `j` that is in stratum `i` a step later:
+
+```math
+p_t = \sum_{l} P^l \, (k_l \odot y_{t-l}).
+```
+
+```@example shapes
+using ComposableRecurrences: Moving
+P = [0.9 0.2; 0.1 0.8]
+renewal = Recurrence(Moving(PerStratum([0.6 0.4; 0.3 0.7]), P); coupling = K)
+infections = renewal(gain; history = h)
+reports = Convolution(Moving([0.1, 0.5, 0.4], P))(infections)
+reports[:, end]
+```
+
+A value at lag `l` has moved `l` times.
+The lags of a `Recurrence` run from 1 and those of a `Convolution` from 0, so a report on the day of infection has not moved.
+The coupling of a `Recurrence` applies after the moves.
+It costs one product by `P` for each lag, where the `Pairwise` array of the same weights holds one matrix for each lag.
 
 ## [Your own coupling](@id explanation-own-coupling)
 

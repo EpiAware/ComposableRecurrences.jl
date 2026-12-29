@@ -13,7 +13,7 @@ using ComposableRecurrences: ComposableRecurrences, Serial, _Current, _ad,
     _check_secondary, _check_unit, _convolve_masses, _convolve_masses_back!,
     _current,
     _fft_convolve!, _fft_convolve_back!, _flat_groups,
-    _join_history, _pad_front,
+    _pad_front,
     _movement, _movement_back!, _note_stopped, _plain_hook, _run_forward,
     _run_forward_restored, _run_pullback!, _Scan, _scan_rule,
     _shared_shadow, _stack_values, _start_times, _untraced
@@ -173,6 +173,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_population), Any,
 }
+# Nor is the check of the share a movement of a kernel moves.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(ComposableRecurrences._check_movement_range), Any, Any,
+}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_pieces), Any, Any,
 }
@@ -290,29 +294,9 @@ function Mooncake.rrule!!(
     return CoDual(c, c̄), _convolve_masses_pullback
 end
 
-# Primitive so a joined history, or a trace padded over it, is not traced as
-# a store per entry: each input's cotangent is its slice of the output's.
+# Primitive so a series padded with zeros in front is not traced as a store
+# per entry: its cotangent is its slice of the output's.
 const _TimeArray{P} = Union{Vector{P}, Matrix{P}}
-Mooncake.@is_primitive(
-    Mooncake.DefaultCtx, Mooncake.ReverseMode,
-    Tuple{typeof(_join_history), A, A} where {
-        P <: _IEEEFloat, A <: _TimeArray{P},
-    }
-)
-function Mooncake.rrule!!(
-        ::CoDual{typeof(_join_history)}, x::CoDual{A}, y::CoDual{A}
-    ) where {P <: _IEEEFloat, A <: _TimeArray{P}}
-    px, py = primal(x), primal(y)
-    out = _join_history(px, py)
-    ō = zero(out)
-    function _join_history_pullback(::NoRData)
-        m, d = size(px, ndims(px)), ndims(out)
-        tangent(x) .+= selectdim(ō, d, 1:m)
-        tangent(y) .+= selectdim(ō, d, (m + 1):size(out, d))
-        return NoRData(), NoRData(), NoRData()
-    end
-    return CoDual(out, ō), _join_history_pullback
-end
 Mooncake.@is_primitive(
     Mooncake.DefaultCtx, Mooncake.ReverseMode,
     Tuple{typeof(_pad_front), A, Int} where {

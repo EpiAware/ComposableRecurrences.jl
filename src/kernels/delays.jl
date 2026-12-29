@@ -134,12 +134,14 @@ A delay that may never happen has ``F(\infty) < 1``, so its quantile is that
 of the delay when it happens.
 A `max_delay` that leaves out more than `cutoff` of the delay is an error.
 With `max_delay` the length does not depend on the delay's parameters, so give
-it where the parameters are estimated and a compiled gradient is reused.
+it where the parameters are estimated.
 A compiled gradient that is reused keeps the number of lags it was recorded
 with, and is an error where those leave out more than `cutoff` of the delay.
 
 The masses on those lags sum to the mass of the delay less at most `cutoff` of
-it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
+it.
+`Convolution(d)` and `Recurrence(d)` run for this many lags, and take
+`max_delay` and `cutoff` themselves.
 
 The number of lags is read from the values of the delay's parameters and
 carries no derivative.
@@ -150,6 +152,8 @@ Where the parameters carry the numbers of an AD backend, an
 - `d`: the delay, with `cdf` and `maximum` methods from Distributions.
   A vector of masses has its own length, and a tuple of delays is a chain,
   which runs for the sum of its delays' longest lags.
+  An output after the chain needs the inputs of `delay_lags((a, b)) - 1` steps
+  before it.
 
 # Keyword Arguments
 - `max_delay`: the longest delay to keep, finite and in the delay's own unit;
@@ -168,6 +172,20 @@ delay_lags(d; width = 7), delay_lags(truncated(d; upper = 14))
 # output
 
 (25, 31, 13, 5, 15)
+```
+
+The days of infections needed before the first day of data, with an incubation
+period and then a delay to shedding:
+
+```jldoctest
+using ComposableRecurrences, Distributions
+using ComposableRecurrences: delay_lags
+incubation, shedding = LogNormal(1.6, 0.4), Gamma(2.0, 2.5)
+delay_lags((incubation, shedding)) - 1
+
+# output
+
+42
 ```
 """
 function delay_lags end
@@ -402,12 +420,78 @@ masses.
 function _check_no_delays(kernel)
     _has_delays(typeof(kernel)) && throw(
         ArgumentError(
-            "a kernel of delays needs `lags`, the number of lags from lag 0, " *
-                "to become masses; got $(_describe(kernel))"
+            "the length of $(_describe(kernel)) is found with " *
+                "Distributions loaded; load it, or give `lags`, the number " *
+                "of lags from lag 0"
         )
     )
     return nothing
 end
+
+@doc raw"""
+Return the `lags` of an operator: as given, else for a kernel of delays those
+from lag 0 to the lag that holds `max_delay`, or without it the delays' own
+length, the longest of them.
+
+# Arguments
+- `kernel`: the operator's kernel.
+- `lags`: the operator's own `lags`, or `nothing`.
+- `max_delay`, `cutoff`, `width`: as in
+  [`ComposableRecurrences.delay_lags`](@ref), with `nothing` for the default
+  `cutoff`.
+"""
+@inline function _operator_lags(kernel, lags, ::Nothing, ::Nothing, width)
+    lags === nothing && _has_delays(typeof(kernel)) || return lags
+    # Without a count of a delay's lags, `_check_no_delays` says what to load.
+    hasmethod(_count_lags, NTuple{4, Any}) || return nothing
+    return _kernel_lags(kernel, (; width))
+end
+function _operator_lags(kernel, lags, max_delay, cutoff, width)
+    lags === nothing || throw(
+        ArgumentError(
+            "`lags` sets how far the delays run, as `max_delay` and " *
+                "`cutoff` do; give `lags` alone or leave it out"
+        )
+    )
+    kernel isa Number && _check_kernel_shape(kernel)
+    _has_delays(typeof(kernel)) || throw(
+        ArgumentError(
+            "`max_delay` and `cutoff` cut delays, and " *
+                "$(_describe(kernel)) holds none; " *
+                "build the operator without them"
+        )
+    )
+    max_delay === nothing && return _kernel_lags(kernel, (; width, cutoff))
+    return cutoff === nothing ?
+        _kernel_lags(kernel, (; max_delay, width)) :
+        _kernel_lags(kernel, (; max_delay, width, cutoff))
+end
+
+@doc raw"""
+Return the number of lags the delays in kernel `x` run for with the settings
+`kw` of [`ComposableRecurrences.delay_lags`](@ref), and 0 when it holds none.
+"""
+_kernel_lags(x, kw) = _isdelay(typeof(x)) ? delay_lags(x; kw...) : 0
+function _kernel_lags(ds::Tuple{Any, Vararg{Any}}, kw)
+    haskey(kw, :max_delay) || return delay_lags(ds; kw...)
+    throw(
+        ArgumentError(
+            "`max_delay` is for one delay, and a chain of delays runs for " *
+                "their sum; give the chain's number of lags as `lags`"
+        )
+    )
+end
+function _kernel_lags(A::AbstractArray, kw)
+    n = 0
+    _isdelay(eltype(A)) || return n
+    for d in A
+        n = max(n, _kernel_lags(d, kw))
+    end
+    return n
+end
+_kernel_lags(x::Union{PerStratum, Pairwise, TimeVarying}, kw) =
+    _kernel_lags(x.x, kw)
+_kernel_lags(R::_Routes, kw) = maximum(map(g -> _kernel_lags(g, kw), R.kernels))
 
 @doc raw"""
 Throw an error unless `width`, the width of a lag in a delay's own unit, is a
@@ -429,8 +513,9 @@ turns delays into masses.
 function _check_no_step(width)
     width isa Real && isone(width) || throw(
         ArgumentError(
-            "width sets the width of a lag for a kernel of delays, so it " *
-                "needs `lags`; got width = $(repr(width)) without it"
+            "width sets the width of a lag for a kernel of delays, and " *
+                "has no meaning for one of weights; got width = " *
+                repr(width)
         )
     )
     return nothing

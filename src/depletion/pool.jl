@@ -76,8 +76,8 @@ births and deaths, leaky protection, beds, allowances and a ward.
 A draw takes these keywords on its form:
 - `weights`: each pool's weight in the draw, a named tuple such as
   `(S = 1, V = σ)`; the first pool's alone at `1` by default.
-  A weight is one value or `PerStratum`, constant over time; an integer
-  weight is fixed, a float one a parameter.
+  A weight is one value or `PerStratum`, constant over time and between 0
+  and 1; an integer weight is fixed, a float one a parameter.
   One pool is drawn with weight `1`.
 - `into`: the name of the pool the draw fills, in place of `weights`, or
   `nothing`.
@@ -367,6 +367,7 @@ function _aligned_weights(w::NamedTuple, ::NamedTuple{K}) where {K}
     length(ws) == 1 && !(only(ws) isa Integer && isone(only(ws))) && throw(
         ArgumentError("one pool is drawn with weight 1, got $(only(ws))")
     )
+    _check_weights(w)
     return ws
 end
 _aligned_weights(w, starts) = _bad_weights(w, keys(starts))
@@ -380,9 +381,11 @@ _aligned_weights(w, starts) = _bad_weights(w, keys(starts))
     )
 end
 
-# An integer weight is fixed; any other is a constant parameter.
+# An integer weight is fixed; any other is a constant parameter. A weight
+# above one would draw more than a pool holds, so each is between 0 and 1.
 _weight(w::Integer) = Int(w)
 @inline _weight(w) = _float_param(_check_constant(:weight, _given(w)))
+_check_weights(w) = _tuple_foreach(x -> _check_unit(:weight, x), values(w))
 
 # The position of a pool the draw names.
 function _drawn_place(x, names)
@@ -573,7 +576,8 @@ const _Pointwise = Union{_Depleting, _Flowing}
 const _Drawless = Depletion{<:NamedTuple, <:Tuple{_Flows}}
 
 # The population a form reads, one where the `Depletion` has none.
-_pop(N, k, t) = param(N, k, t)
+# NaN for a negative population; zero is a valid empty pool.
+_pop(N, k, t) = _nonnegative_or_nan(param(N, k, t))
 _pop(::Nothing, k, t) = true
 _add_pop!(N̄, N, x, k, t) = add_param!(N̄, N, x, k, t)
 _add_pop!(N̄, ::Nothing, x, k, t) = nothing
@@ -611,8 +615,10 @@ function _check_modifier_strata(m::Depletion, S, coupling = nothing)
     return nothing
 end
 _check_piece_groups(fs::Tuple, G) = _check_flow_groups(fs, G)
+# The weights are constant, so they are checked once per call.
 function _check_piece_groups(d::_DrawFrom, G)
     _check_param_strata(:N, d.N, G)
+    _check_weights(d.weights)
     return _check_each_strata(:weight, _by_position(d.weights), G)
 end
 _check_piece_groups(d::_DrawInto, G) = _check_param_strata(:N, d.N, G)
@@ -638,12 +644,12 @@ end
 
 # By default the first draw's `N` at the call's first time `t0` for the pool
 # it takes from first, else zero.
-_initial(x, m, i, k, t0) = param(x, k, t0)
+_initial(x, m, i, k, t0) = _nonnegative_or_nan(param(x, k, t0))
 function _initial(::Nothing, m, i, k, t0)
     j = _first_from(m.pieces)
     j == 0 && return false
     d = m.pieces[j]
-    N = d.N === nothing ? false : param(d.N, k, t0)
+    N = d.N === nothing ? false : _pop(d.N, k, t0)
     return ifelse(i == d.first, N, zero(N))
 end
 function _add_initial!(m̄, x, x̄s, m, i, x̄, k, t0)
@@ -820,10 +826,12 @@ _to_stratum(::ToStratum, b, u) = b + u
 _to_queue(o, Q, u) = Q
 _to_queue(::ToQueue, Q, u) = u
 
+# A pool's weight at a step, NaN outside 0 to 1.
+_weight_at(w, g, t) = _unit_or_nan(param(w, g, t))
 # Promoted to one type so `_take_back` indexes them without a union; a fixed
 # weight of one promotes to an exact one.
 function _weights_at(p, ::Val{n}, g, t) where {n}
-    return promote(ntuple(i -> param(p.weights[i], g, t), Val(n))...)
+    return promote(ntuple(i -> _weight_at(p.weights[i], g, t), Val(n))...)
 end
 function _weighted(w::Tuple, x::Tuple)
     return _weighted_sum(Base.tail(w), Base.tail(x), first(w) * first(x))
@@ -845,7 +853,7 @@ end
 
 # One pool: it loses the draw.
 @inline function _draw_pools(p, v, x::Tuple{Any}, t, g)
-    w = param(only(p.weights), g, t)
+    w = _weight_at(only(p.weights), g, t)
     y, _ = _draw(p.form, v, w * only(x), _pop(p.N, g, t))
     return y, (only(x) - y,)
 end
@@ -854,7 +862,7 @@ end
 # The weights keep their own types, so a fixed weight of one multiplies a
 # dual pool as a plain number.
 @inline function _draw_pools(p, v, x::NTuple{n}, t, g) where {n}
-    w = map(@inline(wi -> param(wi, g, t)), Tuple(p.weights))
+    w = map(@inline(wi -> _weight_at(wi, g, t)), Tuple(p.weights))
     P = _weighted(w, x)
     y, _ = _draw(p.form, v, P, _pop(p.N, g, t))
     # `ifelse`, not `if`, so a traced `P` needs no branch; the guarded
@@ -960,7 +968,7 @@ end
 @inline function _take_back(
         p::_DrawFrom, p̄, v, x::Tuple{Any}, y, ȳ, x̄′, t, g
     )
-    w = param(only(p.weights), g, t)
+    w = _weight_at(only(p.weights), g, t)
     N = _pop(p.N, g, t)
     v̄, P̄, N̄ = _form_pullback(
         (; piece = cotangent(p̄, :form), v = ȳ - only(x̄′), s = zero(ȳ)),

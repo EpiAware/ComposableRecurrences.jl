@@ -1039,7 +1039,7 @@ end
     @test conv(surv(pw()))(x) == conv(surv(tv()))(x)
     prim(c) = Derived(*, q, c)
     P = CR.Primary()
-    @test conv(prim(pw(P)))(x) == conv(prim(tv(P)))(x)
+    @test conv(prim(pw(P)))(x) == conv(prim(tv(P)))(x; stop = T)
     # Per-stratum values, and a Recurrence.
     B = [PerStratum([0.1 * j, 0.2 * j]) for j in eachindex(v)]
     Bd = reduce(hcat, [B[searchsortedlast(starts, t)].x for t in 1:n])

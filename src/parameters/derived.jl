@@ -62,7 +62,9 @@ with the partial derivatives in closed form for `+`, `-`, `*` and `/` in a
 kernel, and otherwise from one local forward-mode derivative of `f`.
 Values captured inside `f` (a closure, or a callable struct with float
 fields) are not arguments: an operator with such a map is differentiated by
-the AD backend instead, so they keep their gradients.
+the AD backend instead, so they keep their gradients but the call is slower.
+For the faster rule, pass each such value as an argument: `Derived(f, x, c)`
+in place of `Derived(x -> f(x, c), x)`.
 
 Arithmetic with a `Derived` on either side builds another `Derived`, so
 `κ * x`, `x + c`, `x - c`, `x / N`, `x ^ p` and `-x` all work when `x` is

@@ -9,6 +9,7 @@ Later rows run on 2026-12-20, Julia 1.12.7, Reactant 0.2.318, ReactantCore 0.1.2
 Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-22, Julia 1.13.5, Reactant 0.2.320, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-25, Julia 1.12.7, Reactant 0.2.324, ReactantCore 0.1.28, Enzyme 0.13.232.
+Later rows run on 2026-12-28, Julia 1.12.7, Reactant 0.2.326, ReactantCore 0.1.29, Enzyme 0.13.237.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -61,6 +62,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence noise on a solved value between two pools | works (66.4 s / 260.8 µs) | works (10.5 s / 690.5 µs) |
 | Recurrence delays of each pair with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence delays of each route with their lag 0 | error: MethodError | error: MethodError |
+| Recurrence delays of routes with a user's coupling and their lag 0 | works (115.6 s / 132.0 µs) | works (14.3 s / 402.9 µs) |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
 | Recurrence Redistribute of a time-varying movement | works (5.7 s / 47.2 µs) | works (2.6 s / 164.8 µs) |
 | Recurrence Redistribute with a leak | works (3.5 s / 48.4 µs) | works (2.7 s / 100.1 µs) |
@@ -70,6 +72,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence sparse coupling | works (34.8 s / 8.9 µs) | works (2.8 s / 12.5 µs) |
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence with no lags, an add input and a depletion (Lags) | works (4.4 s / 9.9 µs) | works (1.3 s / 9.1 µs) |
+| Recurrence of an autoregression with an empty moving average | works (79.1 s / 7.5 µs) | works (3.9 s / 7.4 µs) |
 | Convolution on a few lags (Lags) | works (3.5 s / 7.2 µs) | works (1.4 s / 40.0 µs) |
 | Recurrence kernel on a few lags (Lags) | works (4.7 s / 7.3 µs) | works (1.2 s / 6.5 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (2.6 s / 9.5 µs) | works (1.6 s / 29.5 µs) |
@@ -83,6 +86,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
 | Recurrence returning its state | works (3.4 s / 14.3 µs) | works (1.6 s / 15.2 µs) |
 | Recurrence seeded on a growth path | works (5.2 s / 14.5 µs) | works (1.8 s / 14.0 µs) |
+| Recurrence seeded at the growth rate of its gain | works (122.9 s / 323.2 µs) | works (13.8 s / 389.6 µs) |
 | Recurrence random walk and strata prepending a view history | works (11.3 s / 14.4 µs) | works (1.5 s / 10.8 µs) |
 | Recurrence returning its state after its seed | works (1.7 s / 9.9 µs) | works (1.7 s / 20.1 µs) |
 | Convolution delay with history | works (1.2 s / 5.3 µs) | works (1.4 s / 7.4 µs) |
@@ -136,6 +140,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence removals from recent outputs | works (5.9 s / 12.0 µs) | works (2.2 s / 80.0 µs) |
 | Recurrence feedback from recent outputs across strata | works (8.3 s / 12.9 µs) | works (2.0 s / 43.4 µs) |
 | Convolution per-stratum kernel with history | works (2.0 s / 13.8 µs) | works (1.6 s / 18.0 µs) |
+| Recurrence kernel with strata that move (Moving) | works (42.4 s / 26.4 µs) | works (4.2 s / 57.9 µs) |
+| Convolution kernel with strata that move (Moving) | works (14.4 s / 35.5 µs) | works (1.4 s / 35.5 µs) |
 | Recurrence kernel from change points | works (4.3 s / 20.0 µs) | works (2.7 s / 167.5 µs) |
 | Recurrence Primary per-stratum kernel from change points | works (4.9 s / 64.9 µs) | works (2.1 s / 81.9 µs) |
 | Convolution kernel from change points with history | works (2.7 s / 6.6 µs) | works (1.5 s / 17.2 µs) |
@@ -158,11 +164,6 @@ Total run time 49.9 min, timeout 600 s a case.
 | Convolution lag contributions of a kernel from a calendar hazard | works (6.2 s / 58.3 µs) | works (3.5 s / 58.1 µs) |
 | Recurrence kernel shortened by a survival | works (3.8 s / 9.6 µs) | works (2.3 s / 100.4 µs) |
 | Window sums of each series, either way round | works (3.5 s / 12.4 µs) | works (1.4 s / 10.1 µs) |
-| Convolution at a few times of a long series | works (42.3 s / 10.1 µs) | works (3.4 s / 52.2 µs) |
-| Convolution at shared times of each series | works (10.1 s / 4.3 µs) | works (2.1 s / 13.9 µs) |
-| Convolution at times of each stratum | works (6.0 s / 8.9 µs) | works (1.3 s / 14.9 µs) |
-| Convolution at a few times of each stratum of long series | works (1.2 s / 7.3 µs) | works (1.3 s / 55.1 µs) |
-| Recurrence at chosen times | works (9.4 s / 9.2 µs) | works (1.3 s / 7.5 µs) |
 | Window sums of a constant series times a parameter | works (22.7 s / 7.7 µs) | works (3.0 s / 3.6 µs) |
 | Incidence variance from an offspring variance | works (30.0 s / 14.7 µs) | works (2.9 s / 10.7 µs) |
 | Growth rate from a kernel built an entry at a time | works (9.0 s / 12.4 µs) | works (3.8 s / 11.8 µs) |
@@ -237,8 +238,6 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence renewal with its gain as a parameter | reverse | cpu | 12 | works | 1.7e-14 | 1.7 | 12.7 | 7.0 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | forward | cpu | 12 | works | 4.4e-16 | 2.8 | 8.3 | 0.4 |  |  |
 | registry | Recurrence one-lag scan with its gain as a parameter | reverse | cpu | 12 | works | 7.8e-15 | 1.5 | 13.0 | 3.5 |  |  |
-| registry | Recurrence AR(1) with a scalar gain, a history and innovations | forward | cpu | 12 | works | 2.8e-16 | 36.6 | 5.7 | 0.1 |  |  |
-| registry | Recurrence AR(1) with a scalar gain, a history and innovations | reverse | cpu | 12 | works | 2.8e-16 | 2.9 | 9.1 | 1.7 |  |  |
 | registry | Recurrence one-lag scan with a number as its history | forward | cpu | 12 | works | 2.2e-16 | 2.4 | 9.7 | 0.5 |  |  |
 | registry | Recurrence one-lag scan with a number as its history | reverse | cpu | 12 | works | 7.8e-15 | 1.4 | 9.3 | 4.2 |  |  |
 | registry | Convolution with a number as its history | forward | cpu | 12 | works | 0.0e+00 | 9.1 | 8.6 | 0.6 |  |  |
@@ -519,16 +518,6 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence sparse user coupling declared linear | reverse | cpu | 12 | works | 1.2e-14 | 1.3 | 13.1 | 21.7 |  |  |
 | registry | Recurrence whole-step modifier declared linear | forward | cpu | 12 | works | 1.9e-15 | 3.0 | 10.3 | 4.0 |  |  |
 | registry | Recurrence whole-step modifier declared linear | reverse | cpu | 12 | works | 6.7e-15 | 1.7 | 50.4 | 37.1 |  |  |
-| registry | Convolution at a few times of a long series | forward | cpu | 12 | works | 0.0e+00 | 42.3 | 10.1 | 3.1 |  |  |
-| registry | Convolution at a few times of a long series | reverse | cpu | 12 | works | 5.0e-16 | 3.4 | 52.2 | 226.9 |  |  |
-| registry | Convolution at shared times of each series | forward | cpu | 12 | works | 0.0e+00 | 10.1 | 4.3 | 1.9 |  |  |
-| registry | Convolution at shared times of each series | reverse | cpu | 12 | works | 2.1e-16 | 2.1 | 13.9 | 18.6 |  |  |
-| registry | Convolution at times of each stratum | forward | cpu | 12 | works | 1.5e-16 | 6.0 | 8.9 | 1.0 |  |  |
-| registry | Convolution at times of each stratum | reverse | cpu | 12 | works | 2.2e-16 | 1.3 | 14.9 | 11.3 |  |  |
-| registry | Convolution at a few times of each stratum of long series | forward | cpu | 12 | works | 0.0e+00 | 1.2 | 7.3 | 2.0 |  |  |
-| registry | Convolution at a few times of each stratum of long series | reverse | cpu | 12 | works | 2.1e-16 | 1.3 | 55.1 | 1329.3 |  |  |
-| registry | Recurrence at chosen times | forward | cpu | 12 | works | 1.8e-16 | 9.4 | 9.2 | 0.4 |  |  |
-| registry | Recurrence at chosen times | reverse | cpu | 12 | works | 5.2e-16 | 1.3 | 7.5 | 7.9 |  |  |
 | registry | Incidence variance from an offspring variance | forward | cpu | 12 | works | 1.7e-16 | 30.0 | 14.7 | 1.3 |  |  |
 | registry | Incidence variance from an offspring variance | reverse | cpu | 12 | works | 3.7e-16 | 2.9 | 10.7 | 3.6 |  |  |
 | cases | control | forward | cpu | 20 | works | 0.0e+00 | 10.3 | 4.3 | 0.1 |  |  |
@@ -593,6 +582,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Convolution on a few lags (Lags) | reverse | cpu | 12 | works | 4.4e-15 | 1.4 | 40.0 | 51.0 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | forward | cpu | 12 | works | 2.1e-16 | 4.4 | 9.9 | 0.7 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | reverse | cpu | 12 | works | 5.5e-15 | 1.3 | 9.1 | 4.0 |  |  |
+| registry | Recurrence of an autoregression with an empty moving average | forward | cpu | 12 | works | 5.5e-15 | 79.1 | 7.5 | 0.8 |  |  |
+| registry | Recurrence of an autoregression with an empty moving average | reverse | cpu | 12 | works | 1.9e-16 | 3.9 | 7.4 | 3.7 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 2.6 | 9.5 | 1.3 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 6.6e-15 | 1.6 | 29.5 | 16.0 |  |  |
 | registry | Recurrence time-varying kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 6.2e-16 | 2.4 | 6.9 | 1.7 |  |  |
@@ -651,10 +642,18 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence delays of each pair with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
+| registry | Recurrence delays of routes with a user's coupling and their lag 0 | forward | cpu | 12 | works | 3.1e-12 | 115.6 | 132.0 | 32.4 |  |  |
+| registry | Recurrence delays of routes with a user's coupling and their lag 0 | reverse | cpu | 12 | works | 1.5e-10 | 14.3 | 402.9 | 596.0 |  |  |
 | registry | Recurrence noise on the solved value of a step | forward | cpu | 12 | works | 4.6e-16 | 82.5 | 17.4 | 0.7 |  |  |
 | registry | Recurrence noise on the solved value of a step | reverse | cpu | 12 | works | 1.6e-15 | 5.6 | 15.6 | 13.9 |  |  |
 | registry | Recurrence noise on a solved value between two pools | forward | cpu | 12 | works | 2.3e-16 | 66.4 | 260.8 | 9.8 |  |  |
 | registry | Recurrence noise on a solved value between two pools | reverse | cpu | 12 | works | 4.5e-15 | 10.5 | 690.5 | 445.8 |  |  |
+| registry | Recurrence kernel with strata that move (Moving) | forward | cpu | 12 | works | 6.1e-16 | 42.4 | 26.4 | 2.1 |  |  |
+| registry | Recurrence kernel with strata that move (Moving) | reverse | cpu | 12 | works | 8.9e-15 | 4.2 | 57.9 | 41.8 |  |  |
+| registry | Convolution kernel with strata that move (Moving) | forward | cpu | 12 | works | 3.0e-16 | 14.4 | 35.5 | 3.7 |  |  |
+| registry | Convolution kernel with strata that move (Moving) | reverse | cpu | 12 | works | 1.4e-15 | 1.4 | 35.5 | 133.5 |  |  |
+| registry | Recurrence seeded at the growth rate of its gain | forward | cpu | 12 | works | 1.3e-16 | 122.9 | 323.2 | 5.9 |  |  |
+| registry | Recurrence seeded at the growth rate of its gain | reverse | cpu | 12 | works | 4.4e-15 | 13.8 | 389.6 | 47.2 |  |  |
 
 ## The Reactant extension
 

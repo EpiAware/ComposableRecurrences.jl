@@ -232,12 +232,14 @@ const _DayMatrix = Union{_DayPairs, _DayRoutes{<:Tuple{Vararg{_DayPairs}}}}
 @inline _input_param(x::AbstractMatrix) = TimeVarying(PerStratum(x))
 
 @inline function _called(
-        rec, r::_SameDayRecurrence, route, args, stop, joined, own
+        rec, r::_SameDayRecurrence, route, args, stop, own
     )
     gain, add = args[1], args[2]
-    stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
+    stop = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel.kernel
+    )
     return _day_called(
-        Val(_closed(r)), rec, r, route, args, stop, joined, own
+        Val(_closed(r)), rec, r, route, args, stop, own
     )
 end
 # Whether each stratum's own output is all its step's value reads of the
@@ -264,13 +266,13 @@ _day_coupling(C0, C) = C0
 _closed(kernel, C, ms) = false
 _closed(kernel, ::_PointwiseCoupling, ::Tuple{}) = true
 function _closed(
-        ::Union{_PairwiseKernel, _Routes}, ::_PointwiseCoupling, ::Tuple{}
+        ::_MixingKernel, ::_PointwiseCoupling, ::Tuple{}
     )
     return false
 end
 
 @inline function _day_called(
-        ::Val{true}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
+        ::Val{true}, rec, r, route, (gain, add, h, s0, τ0), stop, own
     )
     solve = (
         _input_param(_given(gain)), r.kernel.weight,
@@ -281,11 +283,11 @@ end
         _day_input(_same_day_gain, stop, solve),
         _day_add(_input_param(_given(add)), stop, solve), h, s0, τ0,
     )
-    out = _routed(rec, base, _reroute(route, base), args, stop, joined, own)
+    out = _routed(rec, base, _reroute(route, base), args, stop, own)
     # The step solves for its core, before any modifier.
     solved(q, y) = _core_of(r.modifiers, q, y, args, Int(τ0))
     return _with_day_pressure(
-        _wants(Pressure, rec), r, route, out, args, joined, solved
+        _wants(Pressure, rec), r, route, out, args, solved
     )
 end
 _core_of(::Tuple{}, q, y, args, τ0) = y
@@ -337,7 +339,7 @@ _as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
 # the cases of each step on itself make the recurrence of the earlier lags
 # give the same outputs with its state and traces.
 @inline function _day_called(
-        ::Val{false}, rec, r, route, (gain, add, h, s0, τ0), stop, joined, own
+        ::Val{false}, rec, r, route, (gain, add, h, s0, τ0), stop, own
     )
     (; kernel, coupling, modifiers) = r
     head, tail = _solve_head(modifiers), _solve_tail(modifiers)
@@ -351,17 +353,16 @@ _as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
     if rec === nothing
         by = solver((m, tail...))
         return _routed(
-            nothing, by, _reroute(route, by), (gain, add, h, start, τ0), stop,
-            joined
+            nothing, by, _reroute(route, by), (gain, add, h, start, τ0), stop
         )
     end
     v = _solved_values(solver, m, tail, route, gain, add, h, start, τ0, stop)
     base = _earlier_lags(r)
     q = _day_pressure(r, route, v, Int(τ0))
     args = (gain, _with_day_cases(add, gain, q, Int(τ0)), h, s0, τ0)
-    out = _routed(rec, base, _reroute(route, base), args, stop, joined, own)
+    out = _routed(rec, base, _reroute(route, base), args, stop, own)
     return _with_day_pressure(
-        _wants(Pressure, rec), r, route, out, args, joined, (q, y) -> v
+        _wants(Pressure, rec), r, route, out, args, (q, y) -> v
     )
 end
 # The solver's states: one for the modifiers it solves with, then the others'.
@@ -381,7 +382,7 @@ end
     )
     by = solver((m,))
     args = (gain, add, h, start, τ0)
-    return _routed(nothing, by, _reroute(route, by), args, stop, false)
+    return _routed(nothing, by, _reroute(route, by), args, stop)
 end
 @inline function _solved_values(
         solver, m, tail::Tuple, route, gain, add, h, start, τ0, stop
@@ -410,27 +411,14 @@ end
 
 # `solved(q, y)` gives the values that the outputs `y`, with the pressure `q`
 # of their earlier lags, were before the modifiers that act on them.
-_with_day_pressure(::Val{false}, r, route, out, args, joined, solved) = out
+_with_day_pressure(::Val{false}, r, route, out, args, solved) = out
 function _with_day_pressure(
-        ::Val{true}, r::_SameDayRecurrence, route, out, args, joined, solved
+        ::Val{true}, r::_SameDayRecurrence, route, out, args, solved
     )
     (; y, pressure) = out
-    τ0 = Int(args[5])
-    joined || return (;
-        out..., pressure = _add_same_day(
-            r, route, pressure, solved(pressure, y), τ0
-        ),
-    )
-    # The pressure is zero over the history in front of the run.
-    m = _seed_length(args[3])
-    n = size(y, ndims(y))
-    run = (m + 1):n
-    q = _time_slice(pressure, run)
-    q = _add_same_day(r, route, q, solved(q, _time_slice(y, run)), τ0)
-    whole = cat(_time_slice(pressure, 1:m), q; dims = ndims(y))
-    return (; out..., pressure = whole)
+    q = _add_same_day(r, route, pressure, solved(pressure, y), Int(args[5]))
+    return (; out..., pressure = q)
 end
-
 _add_same_day(r, route, q, y, τ0) = q
 function _add_same_day(r::_SameDayRecurrence, route, q, y, τ0)
     return q .+ _day_pressure(r, route, y, τ0)
@@ -453,7 +441,9 @@ end
 # given a step early.
 function _mixed_day(C, route, x, τ0)
     n = size(x, 2)
-    one_lag = Recurrence([true]; coupling = C)
+    # Not `[true]`: a reverse-mode backend may hold no derivative of a `Bool`
+    # array, and refuse one beside a number in the coupling that has one.
+    one_lag = Recurrence([one(_primal_float(x))]; coupling = C)
     early = hcat(_time_slice(x, 2:n), _time_slice(x, n:n))
     return _pressure(
         one_lag, _reroute(route, one_lag), early;
@@ -480,38 +470,44 @@ end
 @inline function growth(r::_SameDayRecurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r, gain)
     C = _day_coupling(lin)
-    return _day_growth(
-        Val(_closed(lin)), lin, C, _values_at(_input_param(gain), at), at
-    )
+    return _day_growth(Val(_closed(lin)), lin, C, _input_param(gain), at)
 end
-@inline function _day_growth(::Val{true}, r, C, R, at)
+@inline function _day_growth(::Val{true}, r, C, gain, at)
+    R = _values_at(gain, at)
     w, c = _values_at(r.kernel.weight, at), _values_at(_own_factor(C), at)
     return growth(_earlier_lags(r), _per_stratum(_same_day_gain.(R, w, c)); at)
 end
-@inline function _day_growth(::Val{false}, r, C, R, at)
-    A = I - R .* _day_matrix(r, C, at)
+@inline function _day_growth(::Val{false}, r, C, gain, at)
+    R, S = _values_at(gain, at), _growth_strata(_earlier_lags(r), gain)
+    A = I - R .* _day_matrix(r, C, at, S)
     k = _folded(r.kernel.kernel, A, R, r.coupling, at)
     return growth(k; at)
 end
-# `C w` at time `at`.
-function _day_matrix(r, C, at)
-    K = _matrix_of(C, at)
-    w = _values_at(r.kernel.weight, at)
-    return K .* transpose(w .* one.(view(K, :, 1)))
+# `C w` at time `at` over `S` strata.
+function _day_matrix(r, C, at, S)
+    return _weighted_matrix(C, r.kernel.weight, at, S)
 end
-function _day_matrix(r, R::_DayRoutes, at)
-    S = _growth_strata(_earlier_lags(r))
+function _day_matrix(r, R::_DayRoutes, at, S)
     return mapreduce(+, R.couplings, R.weights) do C, w
-        return _matrix_of(C, at, S) .*
-            transpose(_values_at(w, at) .* ones(Bool, S))
+        return _weighted_matrix(C, w, at, S)
     end
 end
-_matrix_of(C, at, S) = _matrix_of(C, at)
+function _weighted_matrix(C, w, at, S)
+    return _matrix_of(C, at, S) .*
+        transpose(_values_at(w, at) .* ones(Bool, S))
+end
+# A coupling that is not a matrix gives its columns one stratum at a time.
+function _matrix_of(C, at, S)
+    one_lag = Recurrence([one(float(param_eltype(C)))]; coupling = C)
+    ρ = zero(_growth_float(one_lag))
+    return _matrix_at(one_lag, true, at, ρ, 1, S, _no_scale(ρ))
+end
 _matrix_of(C::UniformScaling, at, S) = Matrix(C, S, S)
-_matrix_of(C::AbstractMatrix, at) = C
-_matrix_of(C::TimeVarying, at) = C.x[:, :, at]
+_matrix_of(C::AbstractMatrix, at, S) = C
+_matrix_of(C::TimeVarying, at, S) = C.x[:, :, at]
 @inline function _folded(kernel, A, R, C, at)
-    return Recurrence(kernel; coupling = A \ (R .* _matrix_of(C, at)))
+    K = _matrix_of(C, at, size(A, 1))
+    return Recurrence(kernel; coupling = A \ (R .* K))
 end
 @inline function _folded(kernel::Pairwise, A, R, C, at)
     S, _, L = size(kernel.x)
@@ -539,9 +535,9 @@ end
     lin = _earlier_lags(r)
     ρ = float(rate) * one(_growth_float(r))
     S, L = _growth_strata(lin), _nlags(lin.kernel)
-    s = _mixed_scale(lin, ρ, L, at, S)
-    M = _unscale(_matrix_at(lin, true, at, ρ, L, S, s), s) .+
-        _day_matrix(r, _day_coupling(r), at)
+    s = _scale_of(lin, ρ, L, at, S)
+    M = _matrix_at(lin, true, at, ρ, L, S, s) .* exp(s) .+
+        _day_matrix(r, _day_coupling(r), at, S)
     return inv(_largest_eigenvalue(M))
 end
 _values_at(x::Number, at) = x
@@ -563,6 +559,11 @@ trace(::_KeepValue, θ, v, s, v′, s′) = (v,)
 # every stratum. This whole-step modifier takes the core `v` of the earlier
 # lags and returns the fixed point `y` of `y = M(v + R C (w y))`, with `M` the
 # modifiers' steps from the state before the step.
+#
+# The solvers have loops of their own. A run's steps write state into arrays,
+# where a solve steps again from the same values with dual numbers, and the
+# loops over routes read kernels, not parameters. Repeating plain passes
+# in place of `_mixing` takes from 1.2 to 6 times as many.
 struct _SolvedStep{G, W, C, M <: Tuple}
     gain::G
     weight::W
@@ -595,7 +596,7 @@ function ConstructionBase.constructorof(
 end
 _solved(kernel, w, gain, C, ms) = _SolvedStep(gain, w, C, ms)
 function _solved(kernel, w, gain, C::_PointwiseCoupling, ms)
-    kernel isa Union{_PairwiseKernel, _Routes} &&
+    kernel isa _MixingKernel &&
         return _SolvedStep(gain, w, C, ms)
     return _solved_by(_stratum_states(ms), gain, w, C, ms)
 end

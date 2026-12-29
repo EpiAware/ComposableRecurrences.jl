@@ -7,7 +7,9 @@ Convert floats with [`convert_floats(Float32, r)`](@ref ComposableRecurrences.co
 A sparse coupling must be a device sparse matrix, best in CSR form, one stratum's row per kernel index.
 JLArrays stands in for a GPU here; CUDA, AMDGPU, OpenCL and Metal arrays run forward passes the same way.
 Reverse-mode automatic differentiation on GPU arrays (via Enzyme or Mooncake) is supported on CUDA (`CuArray`).
-Metal and OpenCL support forward execution and forward-mode dual numbers.
+Enzyme's reverse mode also works on Metal (`MtlArray`, from Metal 1.13) with `Float32` arrays.
+There it cannot differentiate a broadcast, such as a loss `sum(w .* y)`, so give Enzyme the cotangent of the output in place of a loss.
+OpenCL supports forward execution and forward-mode dual numbers.
 Compiled reverse-mode differentiation on CPU or CUDA via traced arrays is available through [Reactant](@ref extension-reactant).
 
 ::: details Sparse couplings on a device

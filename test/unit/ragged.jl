@@ -46,9 +46,8 @@ end
         @test ragged(X[1, :]; start, stop) ≈ dense(X[1, :]; start, stop)
     end
     # More columns than the call reads, and every column empty.
-    @test Convolution(TimeVarying([KS; KS]))(X) ≈ Convolution(
-        TimeVarying(pad(KS))
-    )(X)
+    @test Convolution(TimeVarying([KS; KS]))(X; stop = T) ≈
+        Convolution(TimeVarying(pad(KS)))(X)
     @test Convolution(TimeVarying([Float64[] for _ in 1:T]))(X) == zeros(2, T)
 end
 

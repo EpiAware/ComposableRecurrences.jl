@@ -165,7 +165,7 @@ end
             @test all(isapprox.(rates, rate; rtol = 1.0e-10))
             # The recurrence started at that rate keeps to it.
             h = CR.exponential_history(ones(S), rate, 5)
-            y = r(fill(R, S, 2); history = h)
+            y = r(fill(R, S, 2); history = h, stop = 2)
             @test y[:, 2] ./ y[:, 1] ≈ fill(exp(rate), S)
         end
     end
@@ -388,11 +388,13 @@ end
     @test !found
     # A Newton step with no logarithm to take is NaN, and counts as settled.
     @test isnan(@inferred CR._newton_step(-1.0, 2.0))
-    ρ, Δ = @inferred CR._newton_iterate([0.5, 0.5], [1.0, 0.0], [2.0, 2.0])
+    ρ, Δ = @inferred CR._newton_iterate(
+        [0.5, 0.5], [1.0, 0.0], [2.0, 2.0], 0.0
+    )
     @test ρ[1] == 0.5 && Δ[1] == 0
     @test isnan(ρ[2]) && isnan(Δ[2])
     half = exp(1.0) / 2
-    @test CR._newton_iterate(0.5, exp(1.0), 2.0) == (0.5 + half, half)
+    @test CR._newton_iterate(0.5, exp(1.0), 2.0, 0.0) == (0.5 + half, half)
     @test CR._settled((1.0, NaN))
     @test !CR._settled((1.0, 0.1))
     @test CR._settled(([1.0, 2.0], [0.0, NaN]))
@@ -773,6 +775,24 @@ end
     end
     core = CR._growth_core(Recurrence(zeros(9)), 1)
     @test CR._log_scale(core, -99.0, 1, nothing) == 0
+end
+
+@testitem "growth: derivatives at very fast and very slow rates" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # Two lags give a quadratic in `exp(-ρ)`. The lag of weight zero
+    # makes the slowest rate take the scaled sums.
+    function exact(x)
+        R = exp(x[3])
+        return log(R * (x[1] + sqrt(x[1]^2 + 4 * x[2] / R)) / 2)
+    end
+    rate(x) = CR.growth(Recurrence([x[1], x[2], 0.0]), exp(x[3])).rate
+    for logR in (-300.0, -30.0, -1.0, 0.0, 1.0, 30.0, 300.0)
+        x = [0.6, 0.4, logR]
+        @test rate(x) ≈ exact(x) atol = 1.0e-12
+        @test ForwardDiff.gradient(rate, x) ≈ ForwardDiff.gradient(exact, x)
+        @test ForwardDiff.hessian(rate, x) ≈ ForwardDiff.hessian(exact, x)
+    end
 end
 
 @testitem "growth: second derivatives of the rate and of the gain" begin

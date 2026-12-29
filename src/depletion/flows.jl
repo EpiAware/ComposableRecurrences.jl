@@ -665,8 +665,11 @@ function _removal(r, s)
     return ifelse(_takes_pool(_primal_value(r), _primal_value(c)), c, r)
 end
 
-# Whether the removal is the pool `c` rather than `r`: `r` on a tie.
-_takes_pool(r, c) = (c < r) | isnan(c)
+# Whether the removal is the pool `c` rather than `r`: `r` on a tie, but `c`
+# when both are zero. An empty pool stays empty, so its days are all such ties.
+# A cotangent that followed `r` would grow by the reproduction number on each
+# of them, and the reverse pass would lose the rest of the gradient to rounding.
+_takes_pool(r, c) = (c < r) | isnan(c) | ((c == 0) & (r == 0))
 
 # Its cotangents `(r̄, s̄)` from the removal's cotangent `m̄`, on the arm
 # `_removal` takes.

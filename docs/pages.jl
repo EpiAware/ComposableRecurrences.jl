@@ -74,7 +74,6 @@ pages = [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
         "Extensions" => [
-            "ADTypes + DifferentiationInterface" => "extensions/differentiation-interface.md",
             "ADTypes + Enzyme + EnzymeTestUtils" => "extensions/enzyme-test-utils.md",
             "ADTypes + Mooncake + Random" => "extensions/mooncake.md",
             "Adapt + KernelAbstractions" => "extensions/kernel-abstractions.md",
