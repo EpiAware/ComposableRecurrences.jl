@@ -838,11 +838,20 @@ end
     shifted(θ) = CR.Transform(shift(θ[1]), θ[2])
     scale(c) = x -> c * exp(x)
     scaled(θ) = CR.Transform(+, Derived(scale(θ[1]), TimeVarying(θ[2:9])))
+    # A composition of functions with and without a rule of their own, and one
+    # that holds a value of θ.
+    composed(θ) = CR.Transform(
+        +, Derived((x -> inv(1 + x)) ∘ exp ∘ +, θ[1], TimeVarying(θ[2:9]))
+    )
+    holding(θ) = CR.Transform(
+        +, Derived(scale(θ[1]) ∘ -, TimeVarying(θ[2:9]))
+    )
     θ1 = [0.5, 0.8, collect(range(0.2, 0.6; length = 8))...]
     θ2 = [0.5, collect(range(-0.2, 0.6; length = 8))...]
     cases = (
         (named, θ1, true), (shifted, [0.1, 0.9], false),
         (derived, θ2, true), (scaled, θ2, false),
+        (composed, θ2, true), (holding, θ2, false),
     )
     # Without the rule the map already takes plain AD, so its `NoAdjoint`
     # would repeat that call.
