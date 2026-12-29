@@ -455,7 +455,9 @@ end
 # given a step early.
 function _mixed_day(C, route, x, τ0)
     n = size(x, 2)
-    one_lag = Recurrence([true]; coupling = C)
+    # Not `[true]`: Enzyme holds no derivative of a `Bool` array, and asks for
+    # runtime activity where a number in the coupling has one.
+    one_lag = Recurrence([one(_primal_float(x))]; coupling = C)
     early = hcat(_time_slice(x, 2:n), _time_slice(x, n:n))
     return _pressure(
         one_lag, _reroute(route, one_lag), early;
@@ -510,7 +512,7 @@ function _weighted_matrix(C, w, at, S)
 end
 # A coupling that is not a matrix gives its columns one stratum at a time.
 function _matrix_of(C, at, S)
-    one_lag = Recurrence([true]; coupling = C)
+    one_lag = Recurrence([one(float(param_eltype(C)))]; coupling = C)
     ρ = zero(_growth_float(one_lag))
     return _matrix_at(one_lag, true, at, ρ, 1, S, false)
 end
