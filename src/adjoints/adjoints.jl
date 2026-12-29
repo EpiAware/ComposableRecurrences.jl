@@ -527,9 +527,14 @@ _may_hide(T) = !isconcretetype(T) ||
 @generated function _plain_tape_gate(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     leaves = map(p -> _path_type(X, p), _leaf_paths(X))
-    levels = map(T -> :(_tape_level($T)), leaves)
-    hides = (:(_tape_level($T) == 1) for T in filter(_may_hide, leaves))
-    return :(max(0, $(levels...)) == 1 && $(Expr(:&&, true, hides...)))
+    # A chain of `||` folds to `false` off a tape. A call on every level at once,
+    # such as `max`, does not for more than 32 leaves.
+    others = (:(_tape_level($T) < 2) for T in leaves)
+    seen = (:(_tape_level($T) == 1) for T in filter(_may_hide, leaves))
+    return :(
+        $(Expr(:||, (:(_tape_level($T) > 0) for T in leaves)..., false)) &&
+            $(Expr(:&&, others..., seen..., true))
+    )
 end
 @generated function _tape_call(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
