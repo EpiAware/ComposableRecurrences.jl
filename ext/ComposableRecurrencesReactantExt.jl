@@ -926,29 +926,24 @@ function ComposableRecurrences._contribute!(
     return C
 end
 
-function _contrib_sec_step!(
-        j, C::AbstractMatrix, kernel, Xp, gain, mp, start, L
-    )
+function _contrib_sec_step!(j, C, kernel, Xp, gain, mp, start, L)
     CR = ComposableRecurrences
     t = start + j - 1
-    g = CR._at(gain, 1, t)
-    vals = [
-        g * _conv_weight(kernel, 1, d, t) * Xp[mp + t - d, 1] for d in 0:(L - 1)
-    ]
-    C[:, j] = Reactant.aos_to_soa(vals)
-    return nothing
-end
-function _contrib_sec_step!(
-        j, C::AbstractArray{<:Any, 3}, kernel, Xp, gain, mp, start, L
-    )
-    CR = ComposableRecurrences
-    t = start + j - 1
-    S = size(C, 1)
     vals = [
         CR._at(gain, k, t) * _conv_weight(kernel, k, d, t) * Xp[mp + t - d, k]
-            for k in 1:S, d in 0:(L - 1)
+            for k in axes(Xp, 2), d in 0:(L - 1)
     ]
-    C[:, :, j] = reshape(Reactant.aos_to_soa(vec(vals)), S, L)
+    _write_last!(C, vals, j)
+    return nothing
+end
+# Strata × lags `vals` at index `j` of the last axis of `C`, which has no axis
+# of strata for one series.
+function _write_last!(C::AbstractMatrix, vals, j)
+    C[:, j] = Reactant.aos_to_soa(vec(vals))
+    return nothing
+end
+function _write_last!(C, vals, j)
+    C[:, :, j] = reshape(Reactant.aos_to_soa(vec(vals)), size(vals))
     return nothing
 end
 
@@ -965,28 +960,9 @@ function ComposableRecurrences._contribute!(
     return C
 end
 
-function _contrib_pri_step!(
-        col, C::AbstractMatrix, kernel, X, gain, m, start, stop, L
-    )
+function _contrib_pri_step!(col, C, kernel, X, gain, m, start, stop, L)
     CR = ComposableRecurrences
     s = start + col - 1
-    xs = X[m + s, 1]
-    vals = Vector{eltype(C)}(undef, L)
-    for d in 0:(L - 1)
-        t = s + d
-        ts = min(t, stop)
-        v = CR._at(gain, 1, ts) * _conv_weight(kernel, 1, d, ts) * xs
-        vals[d + 1] = ifelse(t <= stop, v, zero(v))
-    end
-    C[:, col] = Reactant.aos_to_soa(vals)
-    return nothing
-end
-function _contrib_pri_step!(
-        col, C::AbstractArray{<:Any, 3}, kernel, X, gain, m, start, stop, L
-    )
-    CR = ComposableRecurrences
-    s = start + col - 1
-    S = size(C, 1)
     vals = [
         begin
             t = s + d
@@ -995,9 +971,9 @@ function _contrib_pri_step!(
                 X[m + s, k]
             ifelse(t <= stop, v, zero(v))
         end
-            for k in 1:S, d in 0:(L - 1)
+            for k in axes(X, 2), d in 0:(L - 1)
     ]
-    C[:, :, col] = reshape(Reactant.aos_to_soa(vec(vals)), S, L)
+    _write_last!(C, vals, col)
     return nothing
 end
 
@@ -1020,102 +996,47 @@ function _traced_fill_kernel(::Type{Tp}, x, ns, L, n, o, last) where {Tp}
     return K
 end
 
-function _traced_fill_cohort!(
-        τ, K::AbstractMatrix, x, ::Type{Tp}, ns, L, o, last
-    ) where {Tp}
-    w = _traced_coef_vec(x, 1, τ, L, o, last, Tp)
-    masked = [
-        ifelse(τ + (i - 1 + o) <= last, w[i], zero(Tp)) for i in 1:L
-    ]
-    K[:, τ] = Reactant.aos_to_soa(masked)
-    return nothing
-end
-function _traced_fill_cohort!(
-        τ, K::AbstractArray{<:Any, 3}, x, ::Type{Tp}, ns, L, o, last
-    ) where {Tp}
-    ws = [_traced_coef_vec(x, k, τ, L, o, last, Tp) for k in 1:ns]
+function _traced_fill_cohort!(τ, K, x, ::Type{Tp}, ns, L, o, last) where {Tp}
+    S = K isa AbstractMatrix ? 1 : ns
+    ws = [_traced_coef_vec(x, k, τ, L, o, last, Tp) for k in 1:S]
     vals = [
         ifelse(τ + (i - 1 + o) <= last, ws[k][i], zero(Tp))
-            for k in 1:ns, i in 1:L
+            for k in 1:S, i in 1:L
     ]
-    K[:, :, τ] = reshape(Reactant.aos_to_soa(vec(vals)), ns, L)
+    _write_last!(K, vals, τ)
     return nothing
 end
-
 function _traced_coef_vec(x::Number, k, τ, L, o, last, ::Type{Tp}) where {Tp}
     v = zero(Tp) + x
     return [v for _ in 1:L]
 end
+# The values of a coefficient on the lags of stratum `k` from time `τ`, read at
+# their linear indices: a pair of indices whose last is traced does not read
+# the entry asked for.
 function _traced_coef_vec(
-        x::AbstractVector, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x)
-    return [zero(Tp) + A[i] for i in 1:L]
-end
-function _traced_coef_vec(
-        x::PerStratum{<:AbstractVector}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    v = zero(Tp) + _traced(x.x)[k]
-    return [v for _ in 1:L]
-end
-function _traced_coef_vec(
-        x::PerStratum{<:AbstractMatrix}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    S = size(A, 1)
-    return [zero(Tp) + vec(A)[k + (i - 1) * S] for i in 1:L]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:AbstractVector}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    v = zero(Tp) + A[min(τ, length(A))]
-    return [v for _ in 1:L]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Secondary, <:AbstractVector}, k, τ, L, o, last,
+        x::Union{AbstractVector, PerStratum, TimeVarying}, k, τ, L, o, last,
         ::Type{Tp}
     ) where {Tp}
-    A = _traced(x.x)
-    nA = length(A)
-    return [zero(Tp) + A[min(τ + i - 1 + o, nA)] for i in 1:L]
+    A = _traced(_array(x))
+    v, sz = vec(A), size(A)
+    return [zero(Tp) + v[_coef_index(x, sz, k, τ, i, o)] for i in 1:L]
 end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:PerStratum{<:AbstractMatrix}}, k, τ, L, o,
-        last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x.x)
-    S, nT = size(A)
-    v = zero(Tp) + vec(A)[k + (min(τ, nT) - 1) * S]
-    return [v for _ in 1:L]
+_coef_index(::AbstractVector, sz, k, τ, i, o) = i
+_coef_index(::PerStratum{<:AbstractVector}, sz, k, τ, i, o) = k
+_coef_index(::PerStratum, sz, k, τ, i, o) = k + (i - 1) * first(sz)
+function _coef_index(x::TimeVarying, sz, k, τ, i, o)
+    t = min(_coef_time(x, τ, i, o), last(sz))
+    return _coef_row(x, sz, k, i) + (t - 1) * prod(Base.front(sz))
 end
-function _traced_coef_vec(
-        x::TimeVarying{Secondary, <:PerStratum{<:AbstractMatrix}}, k, τ, L, o,
-        last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x.x)
-    S, nT = size(A)
-    return [
-        zero(Tp) + vec(A)[k + (min(τ + i - 1 + o, nT) - 1) * S] for i in 1:L
-    ]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:AbstractMatrix}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    nL, nT = size(A)
-    col = min(τ, nT)
-    return [zero(Tp) + vec(A)[i + (col - 1) * nL] for i in 1:L]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:AbstractArray{<:Number, 3}}, k, τ, L, o,
-        last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    S, nL, nT = size(A)
-    col = min(τ, nT)
-    base = (col - 1) * S * nL
-    return [zero(Tp) + vec(A)[k + (i - 1) * S + base] for i in 1:L]
+_coef_time(::TimeVarying{Primary}, τ, i, o) = τ
+_coef_time(::TimeVarying{Secondary}, τ, i, o) = τ + i - 1 + o
+_coef_row(::TimeVarying{<:Any, <:AbstractVector}, sz, k, i) = 1
+_coef_row(::TimeVarying{<:Any, <:PerStratum}, sz, k, i) = k
+_coef_row(::TimeVarying{Primary, <:AbstractMatrix}, sz, k, i) = i
+function _coef_row(
+        ::TimeVarying{Primary, <:AbstractArray{<:Any, 3}}, sz, k, i
+    )
+    return k + (i - 1) * first(sz)
 end
 function _traced_coef_vec(
         x::ComposableRecurrences.Derived, k, τ, L, o, last, ::Type{Tp}
@@ -1173,41 +1094,20 @@ end
 # == window_sums on traced arrays ==
 
 function ComposableRecurrences._window_sums(
-        op::ComposableRecurrences._WindowSums, (; lo, hi), x::AnyTracedRVector
+        op::ComposableRecurrences._WindowSums, (; lo, hi),
+        x::Union{AnyTracedRVector, AnyTracedRMatrix}
     )
-    CR = ComposableRecurrences
-    n = length(hi)
-    n == 0 && return CR._zeros(x, eltype(x), 0)
-    parts = Vector{Any}(undef, n)
-    for v in 1:n
-        parts[v] = lo[v] < hi[v] ? sum(x[(lo[v] + 1):hi[v]]; dims = 1) :
-            CR._zeros(x, eltype(x), 1)
-    end
-    return reduce(vcat, parts)
-end
-function ComposableRecurrences._window_sums(
-        op::ComposableRecurrences._WindowSums, (; lo, hi), x::AnyTracedRMatrix
+    d = x isa AbstractVector ? 1 : op.dims
+    along(i, n) = ntuple(a -> a == d ? i : n(a), ndims(x))
+    none(n) = ComposableRecurrences._zeros(
+        x, eltype(x), along(n, a -> size(x, a))...
     )
-    CR = ComposableRecurrences
-    n = length(hi)
-    if op.dims == 1
-        S = size(x, 2)
-        n == 0 && return CR._zeros(x, eltype(x), 0, S)
-        parts = Vector{Any}(undef, n)
-        for v in 1:n
-            parts[v] = lo[v] < hi[v] ? sum(x[(lo[v] + 1):hi[v], :]; dims = 1) :
-                CR._zeros(x, eltype(x), 1, S)
-        end
-        return reduce(vcat, parts)
-    end
-    S = size(x, 1)
-    n == 0 && return CR._zeros(x, eltype(x), S, 0)
-    parts = Vector{Any}(undef, n)
-    for v in 1:n
-        parts[v] = lo[v] < hi[v] ? sum(x[:, (lo[v] + 1):hi[v]]; dims = 2) :
-            CR._zeros(x, eltype(x), S, 1)
-    end
-    return reduce(hcat, parts)
+    isempty(hi) && return none(0)
+    parts = Any[
+        l < h ? sum(x[along((l + 1):h, a -> Colon())...]; dims = d) : none(1)
+            for (l, h) in zip(lo, hi)
+    ]
+    return d == 1 ? reduce(vcat, parts) : reduce(hcat, parts)
 end
 
 # == pressure on traced arrays ==
