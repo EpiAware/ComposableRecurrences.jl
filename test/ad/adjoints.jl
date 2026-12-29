@@ -1472,9 +1472,9 @@ end
         buf .= 0
         return sum(W .* y)
     end
-    function scan_joined(θ)
+    function scan_added(θ)
         R, a, h = θ[1:6] .* 1, θ[1:6] .* 2, θ[7:7] .* 1
-        y = Recurrence([0.3])(R; add = a, history = h, include_history = true)
+        y = Recurrence([0.3])(R; add = a, history = h)
         foreach(v -> v .= 0, (R, a, h))
         return sum(abs2, y)
     end
@@ -1528,7 +1528,7 @@ end
                 :enzyme_reverse => enzyme(Enzyme.Reverse),
             ),
             fn in (
-                f, kernel, kernel_pressure, scan, scan_view, scan_joined,
+                f, kernel, kernel_pressure, scan, scan_view, scan_added,
                 wrapped, derived, convolved, masses, route,
             )
         @test gradient(fn, backend, θ) ≈ gradient(fn, AutoForwardDiff(), θ)
@@ -2429,20 +2429,15 @@ end
     end
 end
 
-@testitem "Joined history: Mooncake's rules for the join and the padded trace" tags = [:ad, :mooncake, :mooncake_reverse] begin
+@testitem "Mooncake's rule for zeros in front of a series" tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ComposableRecurrences, Mooncake
     using Random: Xoshiro
     CR = ComposableRecurrences
     for P in (Float64, Float32)
-        h, y = P.(reshape(1:6, 2, 3)), P.(reshape(7:16, 2, 5))
-        cases = (
-            (CR._join_history, (h, y)), (CR._join_history, (vec(h), vec(y))),
-            (CR._pad_front, (y, 3)), (CR._pad_front, (vec(y), 3)),
-            (CR._join_history, (h[:, 1:0], y)), (CR._pad_front, (y, 0)),
-        )
-        for (f, args) in cases
+        y = P.(reshape(7:16, 2, 5))
+        for args in ((y, 3), (vec(y), 3), (y, 0))
             Mooncake.TestUtils.test_rule(
-                Xoshiro(1), f, args...;
+                Xoshiro(1), CR._pad_front, args...;
                 is_primitive = true,
                 perf_flag = :none,
                 mode = Mooncake.ReverseMode
@@ -2579,7 +2574,7 @@ end
     end
 end
 
-@testitem "include_history: Mooncake and Enzyme gradients against the joined run" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
+@testitem "Recurrence: Mooncake and Enzyme gradients with the history in front of the run" tags = [:ad, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [JobBackends] begin
     using ComposableRecurrences, ForwardDiff, Mooncake, Enzyme
     using DifferentiationInterface, ADTypes
     CR = ComposableRecurrences
@@ -2590,7 +2585,8 @@ end
         :enzyme_reverse => AutoEnzyme(; mode = Reverse),
     )
     # The scan and the buffer run, each with a history that is a view of
-    # the parameters, as a sampled vector hands it over. The operator and
+    # the parameters, as a sampled vector hands it over. Enzyme cannot join a
+    # view to an array, so the join takes a copy. The operator and
     # weights are built inside each loss, so Enzyme sees no captured array.
     weighted(y) = sum(cos.(1:length(y)) .* y)
     for n in (1, 2)
@@ -2598,7 +2594,7 @@ end
             r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
             h = view(θ, 1:n)
             add = view(θ, (n + 1):length(θ))
-            return weighted(r(1.0; history = h, add, include_history = true))
+            return weighted(vcat(copy(h), r(1.0; history = h, add)))
         end
         function by_hand(θ)
             r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
@@ -2620,7 +2616,7 @@ end
             r = Recurrence(n == 1 ? [0.9] : [0.6, 0.3])
             h = reshape(view(θ, 1:(2 * S)), S, 2)
             add = reshape(view(θ, (2 * S + 1):length(θ)), S, T)
-            y = r(1.0; history = h, add, include_history = true)
+            y = hcat(copy(h), r(1.0; history = h, add))
             return weighted(vec(y))
         end
         function by_hand_strata(θ)

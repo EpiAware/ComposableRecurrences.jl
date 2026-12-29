@@ -94,11 +94,6 @@ const QA_CONFIG = (
             triggers = ("GPUArrays", "KernelAbstractions"),
             prefixes = ("ComposableRecurrences",),
         ),
-        (;
-            name = :ComposableRecurrencesDifferentiationInterfaceExt,
-            triggers = ("ADTypes", "DifferentiationInterface"),
-            prefixes = ("ComposableRecurrences",),
-        ),
         # The Reactant extension is checked in test/reactant, whose
         # environment has Reactant.
     ),
