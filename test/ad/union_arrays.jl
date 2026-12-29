@@ -83,3 +83,51 @@
         end
     end
 end
+
+# Data in constant globals, for which Enzyme's default modes give no error.
+@testsnippet MissingGlobals begin
+    using ComposableRecurrences
+    using Enzyme: Enzyme, Const
+    using ForwardDiff: ForwardDiff
+    const n = parse(Int, "40")
+    const g, x0, h0 = [0.2, 0.5, 0.3], collect(1.0:n), collect(1.0:(n ÷ 2))
+    const x = Vector{Union{Missing, Float64}}(x0)
+    const h = Vector{Union{Missing, Float64}}(h0)
+    function fitted(A, value)
+        B = Vector{Union{Missing, typeof(value)}}(undef, length(A))
+        for i in eachindex(A)
+            B[i] = A[i]
+        end
+        B[end] = value
+        return B
+    end
+    function test_missing_globals(mode)
+        losses = (
+            "history" => θ ->
+            sum(Convolution(g)(θ[1] .* x0; history = h)),
+            "input" => θ ->
+            sum(Convolution(g)(x; gain = θ[1], history = h0)),
+            "outputs after the input" => θ ->
+            sum(Convolution(θ[1] .* g)(x; stop = n + 2)),
+            "fitted value in the history" => θ ->
+            sum(Convolution(g)(x0; history = fitted(h0, θ[1]))),
+            "fitted value in the input" => θ ->
+            sum(Convolution(g)(fitted(x0, θ[1]); history = h0)),
+        )
+        for (name, loss) in losses
+            @testset "$name" begin
+                G = only(Enzyme.gradient(mode, Const(loss), [0.7]))
+                @test collect(G) ≈ ForwardDiff.gradient(loss, [0.7])
+            end
+        end
+        return nothing
+    end
+end
+
+@testitem "Enzyme forward over constant globals whose element type allows missing" tags = [:ad, :enzyme, :enzyme_forward] setup = [MissingGlobals] begin
+    test_missing_globals(Enzyme.Forward)
+end
+
+@testitem "Enzyme reverse over constant globals whose element type allows missing" tags = [:ad, :enzyme, :enzyme_reverse] setup = [MissingGlobals] begin
+    test_missing_globals(Enzyme.Reverse)
+end
