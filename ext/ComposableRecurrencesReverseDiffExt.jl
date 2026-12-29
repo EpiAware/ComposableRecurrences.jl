@@ -308,7 +308,8 @@ else
 end
 @generated function _fresh_leaves(::Type{X}, vals::Tuple, tape) where {X}
     types = map(p -> _path_type(X, p), _leaf_paths(X))
-    return :(($((:(_fresh($T, vals[$i], tape)) for (i, T) in pairs(types))...),))
+    fresh = (:(_fresh($T, vals[$i], tape)) for (i, T) in pairs(types))
+    return :(($(fresh...),))
 end
 _fresh(::Type, v, tape) = v
 _fresh(::Type{<:_AnyTracked}, v, tape) = map(x -> ReverseDiff.track(x, tape), v)
