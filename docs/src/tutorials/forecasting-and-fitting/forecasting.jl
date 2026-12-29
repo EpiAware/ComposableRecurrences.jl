@@ -9,6 +9,9 @@
 # It assumes you have read [Three towns, step by step](@ref tutorial-three-towns).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Resume, State, advance!

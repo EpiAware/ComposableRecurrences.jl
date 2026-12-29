@@ -7,16 +7,15 @@
 module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
-    _Current, _check_form, _checked_call, _count_lags, _count_pullback,
-    _recomputed, _check_movement_range, _check_parts, _check_secondary,
-    _check_values,
+    _Current, _call_late, _check_form, _checked_call, _count_lags,
+    _count_pullback, _recomputed, _check_movement_range, _check_parts,
+    _check_secondary, _check_values,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
     _keep_inputs, _leaf_paths, _note_stopped, _plain_hook,
     _primal, _rebuild_leaves, _Rows, _rows_cotangent, _shadowed,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
-    _shared_shadow,
-    _spawn_blocks, _spawn_chunks, _start_times, _untraced
+    _shared_shadow, _start_times, _untraced
 using Enzyme: Enzyme, EnzymeRules, Annotation, Const, Active, BatchDuplicated,
     BatchDuplicatedNoNeed, Duplicated, DuplicatedNoNeed, MixedDuplicated
 using LinearAlgebra: Adjoint, Diagonal, Transpose
@@ -237,10 +236,9 @@ end
 # reverse rule below runs its forward pass as primal code, so it uses the
 # set executor.
 EnzymeRules.inactive_type(::Type{_Current}) = true
-# Code Enzyme traces reads `Serial()` (below) but still compiles each loop's
-# threaded branch, so the task spawners are inactive.
-EnzymeRules.inactive(::typeof(_spawn_chunks), args...) = nothing
-EnzymeRules.inactive(::typeof(_spawn_blocks), args...) = nothing
+# Code Enzyme traces reads `Serial()` (below), so it never makes the call for
+# the other executors.
+EnzymeRules.inactive(::typeof(_call_late), args...) = nothing
 function EnzymeRules.forward(
         config::EnzymeRules.FwdConfig, ::Const{typeof(_current)}, ::Type{
             <:Const,
