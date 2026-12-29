@@ -13,7 +13,9 @@ It builds a renewal model of an outbreak in three towns one part at a time:
 
 It then takes the gradient of the reports with respect to the reproduction number.
 
-You need the package installed and some familiarity with Julia arrays.
+You need some familiarity with Julia arrays.
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta, ADTypes, DifferentiationInterface and Mooncake.
+[Set up](@ref setup) shows how to get them.
 The [API overview](@ref api-overview) defines the terms used.
 
 ```@example overview

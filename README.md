@@ -10,7 +10,7 @@
 | [![cov ForwardDiff](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-forwarddiff)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-forwarddiff) | [![cov ReverseDiff](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-reversediff)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-reversediff) | [![cov ReverseDiff compiled](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-reversediff-compiled)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-reversediff-compiled) | [![cov Enzyme forward](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-enzyme-forward)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-enzyme-forward) | [![cov Enzyme reverse](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-enzyme-reverse)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-enzyme-reverse) | [![cov Mooncake reverse](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-mooncake-reverse)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-mooncake-reverse) | [![cov Mooncake forward](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-mooncake-forward)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-mooncake-forward) |
 <!-- badges:end -->
 
-Composable and differentiable recurrences and convolutions in Julia.
+Build models of infections, reporting delays and other daily series from recurrences and convolutions that you can combine and differentiate.
 
 ## Why ComposableRecurrences?
 
@@ -19,7 +19,7 @@ Composable and differentiable recurrences and convolutions in Julia.
 - We implement them as a set of composable operators.
 - The same operators take age groups, regions, a finite population or a delay that changes over time.
 - We focus on [efficiency](https://composablerecurrences.epiaware.org/stable/benchmarks/performance), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
-- We also aim to run efficiently on CPU and GPU, and to keep forward models trimmable with `JuliaC` into standalone executables and C-callable [shared libraries](https://composablerecurrences.epiaware.org/stable/developer/trimming).
+- The operators run on the CPU and on GPU arrays, and `JuliaC` can build a forward model into a standalone program or a [shared library](https://composablerecurrences.epiaware.org/stable/developer/trimming) that other languages call.
 
 ## Getting started
 
@@ -53,7 +53,9 @@ one_town = Recurrence(gi)(one_R; history = one_seed)
 one_report = delay(one_town; gain = 0.4, history = one_seed)
 ```
 
-![Daily infections and reports in a single town, rising to about day 22 and then falling](docs/src/assets/readme-one-town.png)
+Infections peak on day 23, soon after the reproduction number starts to fall, and reports peak three days later.
+
+![Daily infections and reports in a single town, rising to day 23 and then falling](docs/src/assets/readme-one-town.png)
 
 ### Three towns
 
@@ -103,6 +105,9 @@ renewal = Recurrence(
 infections = renewal(R; history = seed)
 reports = delay(infections; gain = 0.4, history = seed)
 ```
+
+Town A peaks first, on day 36, as its susceptible pool runs down.
+The outbreak reaches the other towns later, and there it peaks on day 50, when the reproduction number starts to fall.
 
 ![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](docs/src/assets/readme-example.png)
 
