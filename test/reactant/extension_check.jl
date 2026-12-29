@@ -29,8 +29,8 @@ end
     @test isempty(added_ambiguities(KA_EXT))
 end
 
-# The values of a traced movement are not known while tracing, so its range is
-# not checked there. Traced: the intensity, the kernel of moves, or both.
+# The values of a traced movement are not known while tracing, so its range
+# cannot raise an error. Traced: the intensity, the kernel of moves, or both.
 @testset "Reactant movement with traced values" begin
     K, R, h = [0.0 0.2; 0.3 0.0], fill(1.1, 2, 6), ones(2, 2)
     function run(K, e)
@@ -45,13 +45,13 @@ end
         @test (Reactant.@jit run(traced(K), e)) ≈ run(K, e)
         @test (Reactant.@jit run(traced(K), traced(e))) ≈ run(K, e)
     end
-    # The step gives NaN for a share outside its range.
+    # A share outside its range gives NaN.
     for e in (fill(9.0, 2, 6), [9.0, 0.5], [-1.0, 0.5])
         @test isnan(Float64(Reactant.@jit run(K, traced(e))))
     end
 end
 
-# The step gives NaN for a traced pool weight outside its range too.
+# A traced pool weight outside its range gives NaN too.
 @testset "Reactant depletion with a traced pool weight" begin
     function run(w)
         form = ComposableRecurrences.Floor(; weights = (S = 1, V = w))
