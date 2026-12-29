@@ -452,10 +452,8 @@ end
         ForwardDiff.gradient(capped(MutableCap), θ)
     held = ReverseDiff.GradientTape(capped(MutableCap), θ)
     for tape in (held, ReverseDiff.compile(held))
-        @test ReverseDiff.gradient!(zeros(3), tape, θ) ≈
-            ForwardDiff.gradient(capped(MutableCap), θ)
         @test_throws "cannot be replayed" ReverseDiff.gradient!(
-            zeros(3), tape, 2 .* θ
+            zeros(3), tape, θ
         )
     end
     # Numbers of other types: extended precision, and the dual numbers of a

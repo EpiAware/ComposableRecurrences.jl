@@ -5,8 +5,10 @@
 module ComposableRecurrencesReverseDiffExt
 
 using ComposableRecurrences: ComposableRecurrences, NoAdjoint, State, _is_leaf,
-    _leaf_paths, _ok, _pack, _path_type, _primal, _rebuild_leaves, _recompute_apply,
+    _leaf_paths, _may_hide, _ok, _pack, _path_expr, _path_type, _primal,
+    _rebuild_leaves, _recompute_apply,
     _run_forward, _run_pullback!, _tape_apply
+import ComposableRecurrences: _tape_level
 using LinearAlgebra: Diagonal
 using ReverseDiff: ReverseDiff,
     SpecialInstruction,
@@ -35,7 +37,7 @@ ComposableRecurrences._on_tape(::Type{<:TrackedReal}) = true
 const _AnyTracked = Union{
     TrackedReal, TrackedArray, AbstractArray{<:TrackedReal},
 }
-function ComposableRecurrences._tape_level(::Type{T}) where {T <: _AnyTracked}
+function _tape_level(::Type{T}) where {T <: _AnyTracked}
     return _held_tracked(eltype(T).parameters[1]) ? 2 : 1
 end
 function _held_tracked(::Type{V}) where {V}
@@ -413,62 +415,57 @@ function (p::_NoPullback)(ȳ)
     return (nothing, _map_leaves(_zero_cotangent, p.leaves)...)
 end
 
-# A call recorded step by step leaves a mark on each tape its inputs are on,
-# with their values there. A replay at other values stops at the mark. One at the
-# same values is right, and a Jacobian takes one of its own.
-function _once_only end
+# A call recorded step by step leaves a mark on its tape that stops a replay. On
+# the outer of two tapes the mark holds the values of the call's inputs, as a
+# Jacobian replays its own tape once, at the same values, which is right.
 @generated function ComposableRecurrences._recorded_once(
         y::Union{AbstractArray{<:TrackedReal}, Tuple, NamedTuple, State}, call
     )
-    return _held_tracked(y) ? :(_mark_tapes(call); y) : :(y)
+    _held_tracked(y) || return :(y)
+    paths = _leaf_paths(call)
+    any(
+        p -> _tape_level(_path_type(call, p)) == 0 &&
+            _may_hide(_path_type(call, p)), paths
+    ) && return :(_mark(y, nothing); y)
+    xs = (:(_outer($(_path_expr(:call, p)))) for p in paths)
+    return :(_mark(y, ($(xs...),)); y)
 end
-function _mark_tapes(call)
-    inputs = IdDict{Any, Vector{Any}}()
-    _find_tracked!(inputs, Base.IdSet{Any}(), call)
-    for (tape, xs) in inputs
-        ReverseDiff.record!(
-            tape, SpecialInstruction, _once_only, xs, nothing,
-            map(copy ∘ value, xs)
-        )
-    end
-    return nothing
-end
-# Every tracked number and array that `x` holds, by its tape.
-function _find_tracked!(inputs, seen, x)
-    (isbits(x) || x isa Union{Type, Module, Symbol, String}) && return nothing
-    x in seen && return nothing
-    push!(seen, x)
-    if x isa Union{TrackedReal, TrackedArray}
-        ReverseDiff.hastape(x) &&
-            push!(get!(inputs, ReverseDiff.tape(x), []), x)
-        _find_tracked!(inputs, seen, value(x))
-    elseif x isa AbstractArray && !isbitstype(eltype(x))
-        foreach(v -> _find_tracked!(inputs, seen, v), x)
-    elseif !(x isa Array)
-        for i in 1:nfields(x)
-            isdefined(x, i) && _find_tracked!(inputs, seen, getfield(x, i))
-        end
-    end
-    return nothing
-end
-@noinline function ReverseDiff.special_reverse_exec!(
-        ::SpecialInstruction{typeof(_once_only)}
+_mark(_, xs) = nothing
+_mark(y::Union{Tuple, NamedTuple}, xs) = foreach(v -> _mark(v, xs), values(y))
+_mark(y::State, xs) = _mark((y.history, y.states), xs)
+function _mark(y::AbstractArray{<:TrackedReal}, xs)
+    nested = _tape_level(typeof(y)) == 2
+    nested && _mark(map(value, y), xs)
+    i = findfirst(ReverseDiff.hastape, y)
+    i === nothing || ReverseDiff.record!(
+        ReverseDiff.tape(y[i]), SpecialInstruction, _mark,
+        nested ? nothing : xs, nothing, deepcopy(_outer_values(xs))
     )
     return nothing
 end
+# An input as the outer of two tapes holds it, and its values there.
+_outer(x) = _tape_level(typeof(x)) == 2 ? _values(x) : x
+_values(x) = x
+_values(x::Union{TrackedReal, TrackedArray}) = value(x)
+_values(x::AbstractArray{<:TrackedReal}) = map(value, x)
+_outer_values(::Nothing) = nothing
+_outer_values(xs) = map(_values, xs)
+@noinline ReverseDiff.special_reverse_exec!(
+    ::SpecialInstruction{typeof(_mark)}
+) = nothing
 @noinline function ReverseDiff.special_forward_exec!(
-        mark::SpecialInstruction{typeof(_once_only)}
+        mark::SpecialInstruction{typeof(_mark)}
     )
-    ReverseDiff.pull_value!.(mark.input)
-    all(isequal.(map(value, mark.input), mark.cache)) && return nothing
+    xs = mark.input
+    xs === nothing || foreach(ReverseDiff.pull_value!, xs)
+    xs !== nothing && isequal(_outer_values(xs), mark.cache) && return nothing
     throw(
         ArgumentError(
-            "a ReverseDiff tape that holds this call cannot be replayed at " *
-                "other values, as its steps hold only for those they were " *
-                "recorded at; take a new gradient. A call with no rule can " *
-                "be replayed when its coupling and modifiers are immutable " *
-                "structs with concrete fields and its numbers are on one " *
-                "tape alone"
+            "a ReverseDiff tape that holds this call cannot be replayed, as " *
+                "it has no rule and holds a mutable struct or a field of " *
+                "abstract type, or is on a tape within a tape; take a new " *
+                "gradient, or ForwardDiff over ReverseDiff for a second " *
+                "derivative"
         )
     )
 end

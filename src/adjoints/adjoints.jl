@@ -522,18 +522,14 @@ end
 # alone, and no other may hide a tracked number from the node, as a mutable
 # struct may. `_tape_level(L)` is how many tapes a leaf of type `L` is on.
 _tape_level(::Type) = 0
+_may_hide(T) = !isconcretetype(T) ||
+    ismutabletype(T) && !(T <: Union{AbstractArray, BigFloat})
 @generated function _plain_tape_gate(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     leaves = map(p -> _path_type(X, p), _leaf_paths(X))
     levels = map(T -> :(_tape_level($T)), leaves)
-    hides = filter(leaves) do T
-        !isconcretetype(T) ||
-            ismutabletype(T) && !(T <: Union{AbstractArray, BigFloat})
-    end
-    return :(
-        max(0, $(levels...)) == 1 &&
-            $(Expr(:&&, true, (:(_tape_level($T) == 1) for T in hides)...))
-    )
+    hides = (:(_tape_level($T) == 1) for T in filter(_may_hide, leaves))
+    return :(max(0, $(levels...)) == 1 && $(Expr(:&&, true, hides...)))
 end
 @generated function _tape_call(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
