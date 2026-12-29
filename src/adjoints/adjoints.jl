@@ -209,7 +209,7 @@ end
     call = _shadowed_call(n.op, args...)
     _hooked(n, args...) &&
         _plain_hook(NoAdjoint(first(call)), Base.tail(call)...)
-    return _primal(call...)
+    return _recorded_once(_primal(call...))
 end
 function _route_val(op, args::Vararg{Any, N}) where {N}
     plain = _plain_tape_gate(op, args...) ? Val(:retape) : Val(:plain)
@@ -385,8 +385,12 @@ end
 @inline function _hooked_plain(op, args::Vararg{Any, N}) where {N}
     call = _shadowed_call(op, args...)
     _hooked(op, args...) && _plain_hook(call...)
-    return _primal(call...)
+    return _recorded_once(_primal(call...))
 end
+# The output `y` of a call whose steps were recorded one by one. A tape holds
+# them for the values they were recorded at, so a backend that records on a tape
+# adds a method that makes a replay of it an error.
+@inline _recorded_once(y) = y
 
 # == Gate ==
 

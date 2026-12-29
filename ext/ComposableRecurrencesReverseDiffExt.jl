@@ -401,4 +401,48 @@ function (p::_NoPullback)(ȳ)
     return (nothing, _map_leaves(_zero_cotangent, p.leaves)...)
 end
 
+# A call recorded step by step leaves a mark on its tape. ReverseDiff runs the
+# forward pass of a recorded instruction on a replay alone.
+function _once_only end
+function ComposableRecurrences._recorded_once(
+        y::Union{AbstractArray{<:TrackedReal}, Tuple, NamedTuple, State}
+    )
+    tape = _output_tape(y)
+    tape === nothing || ReverseDiff.record!(
+        tape, SpecialInstruction, _once_only, nothing, nothing
+    )
+    return y
+end
+function _output_tape(y::AbstractArray{<:TrackedReal})
+    i = findfirst(ReverseDiff.hastape, y)
+    return i === nothing ? nothing : ReverseDiff.tape(y[i])
+end
+_output_tape(y::Union{Tuple, NamedTuple}) = _first_tape(values(y)...)
+_output_tape(y::State) = _first_tape(y.history, y.states)
+_output_tape(_) = nothing
+_first_tape() = nothing
+function _first_tape(y, ys...)
+    tape = _output_tape(y)
+    return tape === nothing ? _first_tape(ys...) : tape
+end
+@noinline function ReverseDiff.special_reverse_exec!(
+        ::SpecialInstruction{typeof(_once_only)}
+    )
+    return nothing
+end
+@noinline function ReverseDiff.special_forward_exec!(
+        ::SpecialInstruction{typeof(_once_only)}
+    )
+    throw(
+        ArgumentError(
+            "a ReverseDiff tape that holds this call cannot be replayed, as " *
+                "its steps hold only for the values they were recorded at; " *
+                "take a new gradient. A call with no rule can be replayed " *
+                "when its numbers are Float16, Float32 or Float64 and its " *
+                "coupling and modifiers are immutable structs with concrete " *
+                "fields"
+        )
+    )
+end
+
 end

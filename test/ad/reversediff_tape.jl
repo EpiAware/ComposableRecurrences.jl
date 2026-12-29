@@ -450,4 +450,10 @@ end
     θ = [9.0, 1.0, 0.5]
     @test ReverseDiff.gradient(capped(MutableCap), θ) ≈
         ForwardDiff.gradient(capped(MutableCap), θ)
+    held = ReverseDiff.GradientTape(capped(MutableCap), θ)
+    for tape in (held, ReverseDiff.compile(held))
+        @test_throws "cannot be replayed" ReverseDiff.gradient!(
+            zeros(3), tape, θ
+        )
+    end
 end
