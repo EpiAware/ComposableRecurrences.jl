@@ -222,3 +222,38 @@ end
     @test CR._inlined(g, (), BigFloat) === g
     @test CR._carried_older(g, H, 5, 20, 2) === older
 end
+
+@testitem "Eltypes: inputs whose element type allows missing" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    maybe(A) = Array{Union{Missing, eltype(A)}}(A)
+    g = [0.2, 0.5, 0.3]
+    x, h = collect(1.0:6.0), [3.0, 1.0, 2.0]
+    X, H = [i + 0.1t for i in 1:2, t in 1:6], [1.0 2.0 3.0; 3.0 4.0 5.0]
+    c, r = Convolution(g), Recurrence(g)
+    for (x, h) in ((x, h), (X, H))
+        @test @inferred(c(maybe(x))) == c(x)
+        y = @inferred c(maybe(x); history = maybe(h))
+        @test y == c(x; history = h)
+        @test y isa Array{Float64}
+        @test CR.forward(c, CR.Run(), maybe(x); history = maybe(h))[1] == y
+        @test r(x; history = maybe(h)) == r(x; history = h)
+        @test CR.pressure(r, x; history = maybe(h)) ==
+            CR.pressure(r, x; history = h)
+    end
+    @test c(X; history = PerStratum(maybe(H))) == c(X; history = H)
+    @test eltype(c(maybe(Float32.(x)))) == Float64
+    @test eltype(Convolution(Float32.(g))(maybe(Float32.(x)))) == Float32
+    # A view of a column, and a union of two number types.
+    @test c(view(maybe(X), 1, :)) == c(X[1, :])
+    @test c(Union{Int, Float64}[1, 2.0, 3]) == c([1.0, 2.0, 3.0])
+
+    gap = "history[2] is missing, not a number"
+    @test_throws "x[2] is missing, not a number" c([1.0, missing, 3.0])
+    @test_throws gap c(x; history = [1.0, missing, 2.0])
+    @test_throws gap r(x; history = [1.0, missing, 2.0])
+    HM = [1.0 missing 2.0; 3.0 4.0 5.0]
+    @test_throws "history[1, 2] is missing" c(X; history = HM)
+    @test_throws "history[1, 2] is missing" r(X; history = PerStratum(HM))
+    @test_throws "x[1] is nothing" c(Union{Nothing, Float64}[nothing, 1.0])
+end

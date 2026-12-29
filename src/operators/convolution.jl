@@ -395,6 +395,7 @@ end
 @inline function _convolved(c, route, x, gain, add, history, start, stop)
     # A number becomes an array here, before the rules, as they add a
     # history's cotangent into an array in place.
+    x = _number_array(:x, x)
     h = _seed_history(history, x)
     return adjoint_call(route, x, gain, add, h, start, stop)
 end
@@ -404,6 +405,7 @@ function forward(
         c::Convolution, ::Run, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing
     )
+    x = _number_array(:x, x)
     return _run_forward(c, x, gain, add, _seed_history(history, x), start, stop)
 end
 

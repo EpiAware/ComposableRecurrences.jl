@@ -1,0 +1,66 @@
+# Fixed inputs whose element type still allows `missing`, as a table column's
+# does. Enzyme's forward mode with runtime activity differentiates a copy
+# between two such arrays wrongly, so the arrays are longer than a length the
+# compiler could unroll and their lengths are read at run time.
+
+@testitem "Gradients over inputs whose element type allows missing" tags = [
+    :ad, :forwarddiff, :reversediff, :reversediff_compiled, :mooncake,
+    :mooncake_forward, :mooncake_reverse, :enzyme, :enzyme_forward,
+    :enzyme_reverse,
+] setup = [JobBackends, RuntimeEnzyme] begin
+    using ComposableRecurrences
+    using ADTypes: AutoForwardDiff, AutoMooncake, AutoMooncakeForward,
+        AutoReverseDiff
+    using DifferentiationInterface: gradient
+    import ForwardDiff, Mooncake, ReverseDiff
+    maybe(A) = Array{Union{Missing, Float64}}(A)
+    n = parse(Int, "40")
+    g = [0.2, 0.5, 0.3]
+    x, h = maybe(1.0:n), maybe(1.0:(n ÷ 2))
+    X = maybe([i + 0.1t for i in 1:3, t in 1:n])
+    H = maybe([i * t / n for i in 1:3, t in 1:(n ÷ 2)])
+    x0, X0 = Float64.(x), Float64.(X)
+    K = [0.2 0.5 0.3; 0.1 0.1 0.8; 0.4 0.4 0.2]
+    W = [sin(i + t) for i in 1:3, t in 1:n]
+    losses = (
+        "history" => θ ->
+        sum(abs2, Convolution(θ[1] .* g)(θ[2] .* x0; history = h)),
+        "history of strata" => θ ->
+        sum(W .* Convolution(θ[1] .* g)(θ[2] .* X0; history = H)),
+        "PerStratum history" => θ ->
+        sum(W .* Convolution(θ[1] .* g)(θ[2] .* X0; history = PerStratum(H))),
+        "input" => θ ->
+        sum(abs2, Convolution(θ[1] .* g)(x; gain = θ[2], history = h)),
+        "input of strata" => θ ->
+        sum(
+            W .* Convolution(PerStratum(θ[1] .* K))(
+                X; gain = θ[2], history = H
+            )
+        ),
+        "outputs after the input" => θ ->
+        sum(abs2, Convolution(θ[1] .* g)(x; gain = θ[2], stop = n + 2)),
+        "recurrence history" => θ ->
+        sum(
+            abs2, Recurrence(θ[1] .* g)(θ[2] .* one.(x0); history = h)
+        ),
+    )
+    backends = job_backends(
+        :forwarddiff => AutoForwardDiff(),
+        :reversediff => AutoReverseDiff(),
+        :reversediff_compiled => AutoReverseDiff(; compile = true),
+        :mooncake_forward => AutoMooncakeForward(),
+        :mooncake_reverse => AutoMooncake(),
+        :enzyme_forward => runtime_enzyme(Enzyme.Forward),
+        :enzyme_reverse => runtime_enzyme(Enzyme.Reverse),
+    )
+    θ, ε = [0.8, 1.1], 1.0e-5
+    for (name, f) in losses
+        central = map(eachindex(θ)) do i
+            e = ε .* (eachindex(θ) .== i)
+            (f(θ .+ e) - f(θ .- e)) / 2ε
+        end
+        @testset "$name, $(nameof(typeof(b)))" for b in backends
+            @test gradient(f, b, θ) ≈ central rtol = 1.0e-6
+        end
+    end
+end
