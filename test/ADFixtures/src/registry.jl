@@ -401,6 +401,30 @@ function _same_day_routes(w, θ)
     y = w(r)(exp.(logR); history = ones(S, L))
     return sum(WS .* log.(y))
 end
+# A user's coupling on a route: a share of each stratum's own pressure, and a
+# tenth of all. With delays this long a step settles in a few passes, so plain
+# AD of the passes is as exact as the checks ask.
+struct SharedTenth{A}
+    a::A
+end
+if isdefined(ComposableRecurrences, :couple)
+    function ComposableRecurrences.couple(::SharedTenth, θ, p, t)
+        return θ.a .* p .+ sum(p) ./ 10
+    end
+end
+function _same_day_user_route(w, θ)
+    logR, logN, K, a = _unpack(θ, (S, T), (S,), (S, S), (1,))
+    r = Recurrence(
+        Pairwise(K => Poisson(3.0), SharedTenth(only(a)) => Poisson(4.0));
+        lags = L + 1,
+        modifiers = (ComposableRecurrences.Depletion(PerStratum(exp.(logN))),)
+    )
+    out = w(r)(
+        exp.(logR); history = ones(S, L),
+        record = ComposableRecurrences.Pressure()
+    )
+    return sum(WS .* log.(out.y)) + sum(abs2, out.pressure)
+end
 
 # The one-lag scan, and a delay, each seeded by a number.
 function _scan_number_history(w, θ)
@@ -2388,6 +2412,11 @@ const _SCENARIOS = [
         () -> _flat([0.8, 1.0], LOGR, K0),
     ),
     (
+        "Recurrence delays of routes with a user's coupling and their lag 0",
+        _same_day_user_route,
+        () -> _flat(LOGR, log.(POP), K0, [0.3]),
+    ),
+    (
         "Recurrence grouped totals with empty groups and imports (Allocate)",
         _allocate_empty_imports,
         () -> _flat(
@@ -3718,6 +3747,8 @@ const _REQUIRES = Dict{String, Tuple{Vararg{Symbol}}}(
     "Recurrence noise on a solved value between two pools" => (:aftersolve,),
     "Recurrence delays of each pair with their lag 0" => (:same_day_parts,),
     "Recurrence delays of each route with their lag 0" => (:same_day_parts,),
+    "Recurrence delays of routes with a user's coupling and their lag 0" =>
+        (:same_day_parts,),
     "Recurrence kernel with strata that move (Moving)" => (:Moving,),
     "Convolution kernel with strata that move (Moving)" => (:Moving,),
     "Recurrence kernel on a few lags (Lags)" => (:Lags,),
