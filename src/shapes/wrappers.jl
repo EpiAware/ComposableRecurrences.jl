@@ -258,8 +258,8 @@ it.
 Values and gradients equal those of the dense array that repeats each
 value over its segment.
 Inside a differentiated function, build the pairs as
-`Pair.(starts, values)` or a comma-separated literal, not by `vcat`,
-whose derivatives one backend loses.
+`Pair.(starts, values)` or a comma-separated literal, not by `vcat` or
+`push!`, whose derivatives one backend loses.
 
 The indexing sets which time a kernel's column belongs to, and is held as
 a type parameter so nothing branches on it:

@@ -2898,8 +2898,7 @@ end
             Regex("kernel is a .*$(nameof(W))"), r"coupling is a .*Symmetric",
         )
         # On Julia 1.12 Enzyme reverse doubles the cotangents read through
-        # `Symmetric` of a sparse matrix, without the package
-        # (https://github.com/EpiAware/ComposableRecurrences.jl/issues/931).
+        # `Symmetric` of a sparse matrix, without the package.
         broken = (false, backend isa AutoEnzyme && VERSION < v"1.13")
         empty!(CR._PLAIN_NOTED)
         empty!(CR._PLAIN_SEEN)
