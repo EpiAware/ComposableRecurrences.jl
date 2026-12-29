@@ -606,8 +606,8 @@ end
     end
 end
 
-# Enzyme before 0.13.228 could free arrays its own code was using, which needs
-# several threads, so the check does nothing on one.
+# Enzyme once freed arrays its own code was using, which needs several threads,
+# so the check does nothing on one.
 @testitem "Enzyme: gradients taken on several threads at once" tags = [:threads] begin
     using ComposableRecurrences, Enzyme, Random
     using ComposableRecurrences: Depletion
