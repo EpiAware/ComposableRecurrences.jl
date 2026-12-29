@@ -7,6 +7,18 @@ A [`Recurrence`](@ref) computes each value of a series from its own past values,
 A [`Convolution`](@ref) computes each value from the past values of another series, as reported cases follow infections after a delay.
 The [home page](../index.md) states one model built from both and lists the related packages.
 
+## [Set up](@id setup)
+
+Each page names the packages it loads.
+The docs environment of the repository has them all, at versions that work together:
+
+```sh
+git clone https://github.com/EpiAware/ComposableRecurrences.jl
+cd ComposableRecurrences.jl
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+julia --project=docs
+```
+
 ## Reading order
 
 1. [Three towns, step by step](@ref tutorial-three-towns) builds the model of the home page one part at a time.

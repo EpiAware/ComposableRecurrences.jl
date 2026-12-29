@@ -492,11 +492,28 @@ end
 _current() = _Current(EXECUTOR[])
 _launches(c::_Current, x, work) = _launches(c.ex, x, work)
 
-# Callers never hold an abstractly typed executor.
+# Callers never hold an abstractly typed executor. Only the default,
+# `Serial`, is compiled with the call. A backend that compiles all it can reach
+# would otherwise compile the task code with every operator.
 @inline function _with_executor(f::F, args::Vararg{Any, N}) where {F, N}
     cur = _current()
     cur.ex isa Serial && return f(Serial(), args...)
-    return f(cur, args...)
+    T = Base.promote_op(f, Serial, map(Core.Typeof, args)...)
+    return _call_late(f, (cur, args...))::T
+end
+
+# `f(args...)`, compiled when it first runs. The runtime's own entry point, as
+# a trimmed build, which runs serially, rejects any call written in Julia that
+# it cannot resolve.
+@noinline function _call_late(@nospecialize(f), @nospecialize(args::Tuple))
+    n = nfields(args)
+    v = Vector{Any}(undef, n)
+    for i in 1:n
+        v[i] = getfield(args, i)
+    end
+    return GC.@preserve v ccall(
+        :jl_apply_generic, Any, (Any, Ptr{Any}, UInt32), f, v, n
+    )
 end
 
 # A kernel thread runs its body serially, and `_Current` is not plain data,
@@ -505,8 +522,7 @@ _kernel_args(args::Tuple) = map(_kernel_arg, args)
 _kernel_arg(::_Current) = Serial()
 _kernel_arg(x) = x
 
-# A loop that splits is reached by a dynamic call, so AD backends that compile
-# the whole call see no task code unless a loop splits.
+# A loop too small to split runs in place.
 @inline function _each!(
         body::F, c::_Current, x, n, work, args::Vararg{Any, N}
     ) where {F, N}
