@@ -50,6 +50,9 @@ Three things do not trace.
   Reactant's optimiser gives an invalid program for that gradient.
   The forward call traces, and the bug is for Reactant to fix.
 
+Reactant gives a wrong gradient for `atanh` and `acosh`, with the right value and no error, so a function of your own that calls one, such as `Derived(atanh, x)`, has a wrong gradient too.
+Write `(log1p(x) - log1p(-x)) / 2` for `atanh(x)` and `log(x + sqrt(x^2 - 1))` for `acosh(x)`, whose gradients are right.
+
 A recurrence with [a weight on lag 0](@ref explanation-same-step) and strata that mix or modifiers repeats each step up to 30 times, where other calls stop once the step settles.
 A step that has not settled by then gives `NaN`, which can happen when each case leads to more than about 0.6 others on its own day.
 
