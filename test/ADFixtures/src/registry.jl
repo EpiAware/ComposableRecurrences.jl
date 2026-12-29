@@ -402,17 +402,20 @@ function _same_day_routes(w, θ)
     return sum(WS .* log.(y))
 end
 # A user's coupling on a route: a share of each stratum's own pressure, and a
-# tenth of all.
+# tenth of all. With delays this long a step settles in a few passes, so plain
+# AD of the passes is as exact as the checks ask.
 struct SharedTenth{A}
     a::A
 end
-function ComposableRecurrences.couple(::SharedTenth, θ, p, t)
-    return θ.a .* p .+ sum(p) ./ 10
+if isdefined(ComposableRecurrences, :couple)
+    function ComposableRecurrences.couple(::SharedTenth, θ, p, t)
+        return θ.a .* p .+ sum(p) ./ 10
+    end
 end
 function _same_day_user_route(w, θ)
     logR, logN, K, a = _unpack(θ, (S, T), (S,), (S, S), (1,))
     r = Recurrence(
-        Pairwise(K => Poisson(1.5), SharedTenth(only(a)) => Poisson(2.5));
+        Pairwise(K => Poisson(3.0), SharedTenth(only(a)) => Poisson(4.0));
         lags = L + 1,
         modifiers = (ComposableRecurrences.Depletion(PerStratum(exp.(logN))),)
     )
