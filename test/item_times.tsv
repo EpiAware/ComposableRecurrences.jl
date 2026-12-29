@@ -679,10 +679,6 @@
 0.2	3	each!: serial runs every index in order
 0.2	3	each!: threaded matches serial
 0.6	8	exponential_history
-60.3	79	gradient_routes: a state started by init, over strata
-55.8	55	gradient_routes: a step_pullback adds its route
-10.3	1	gradient_routes: a wrong step_pullback reports no time
-90.0	53	gradient_routes: device rows run the rule's passes
 0.5	11	growth: a solve stops when done or at its limit
 2.2	4	growth: its derivative at a very small reproduction number
 0.8	4	growth: its derivative is the implicit one

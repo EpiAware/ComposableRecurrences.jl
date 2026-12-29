@@ -42,7 +42,6 @@ A user-written coupling, modifier or depletion form takes the rule in one of two
 | coupling or modifier written with [`forward!`](@ref ComposableRecurrences.forward!) | with a `pullback!`, or declared [`islinear`](@ref ComposableRecurrences.islinear); otherwise plain AD |
 
 The package finds a component's `pullback!` from its methods, so writing the method is enough.
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) gives the routes a recurrence can take, with the gradient time of each.
 
 ::: details Linear components, `Init` and `Derived` maps
 
