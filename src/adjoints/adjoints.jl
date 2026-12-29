@@ -209,7 +209,7 @@ end
     call = _shadowed_call(n.op, args...)
     _hooked(n, args...) &&
         _plain_hook(NoAdjoint(first(call)), Base.tail(call)...)
-    return _recorded_once(_primal(call...))
+    return _recorded_once(_primal(call...), call)
 end
 function _route_val(op, args::Vararg{Any, N}) where {N}
     plain = _plain_tape_gate(op, args...) ? Val(:retape) : Val(:plain)
@@ -331,7 +331,7 @@ function _is_leaf(T)
     # whole struct crashes its generated code on Julia 1.12.
     T <: SparseMatrixCSC && return false
     T <: Union{
-        Base.IEEEFloat, AbstractArray, Integer, Symbol, AbstractString, Char,
+        Real, AbstractArray, Symbol, AbstractString, Char,
         Type, Module, Ptr,
     } && return true
     return !isconcretetype(T) || ismutabletype(T) ||
@@ -385,12 +385,12 @@ end
 @inline function _hooked_plain(op, args::Vararg{Any, N}) where {N}
     call = _shadowed_call(op, args...)
     _hooked(op, args...) && _plain_hook(call...)
-    return _recorded_once(_primal(call...))
+    return _recorded_once(_primal(call...), call)
 end
-# The output `y` of a call whose steps were recorded one by one. A tape holds
-# them for the values they were recorded at, so a backend that records on a tape
-# adds a method that makes a replay of it an error.
-@inline _recorded_once(y) = y
+# The output `y` of the call `call`, which may have been recorded step by step. A
+# tape holds its steps for the values they were recorded at, so a backend that
+# records on a tape adds a method that makes a replay at others an error.
+@inline _recorded_once(y, call) = y
 
 # == Gate ==
 
@@ -518,17 +518,21 @@ _any_type(f, types) = Expr(:||, (:($f($T)) for T in types)..., false)
             $(Expr(:&&, true, (:(_tracked_leaf($T)) for T in others)...))
     )
 end
-# Whether a call without a rule is recorded: a leaf is tracked, and no other may
-# hide a tracked number from the node, as a mutable struct may.
+# Whether a call without a rule is recorded: a leaf is tracked, on one tape
+# alone, and no other may hide a tracked number from the node, as a mutable
+# struct may. `_tape_level(L)` is how many tapes a leaf of type `L` is on.
+_tape_level(::Type) = 0
 @generated function _plain_tape_gate(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     leaves = map(p -> _path_type(X, p), _leaf_paths(X))
+    levels = map(T -> :(_tape_level($T)), leaves)
     hides = filter(leaves) do T
-        !isconcretetype(T) || ismutabletype(T) && !(T <: AbstractArray)
+        !isconcretetype(T) ||
+            ismutabletype(T) && !(T <: Union{AbstractArray, BigFloat})
     end
     return :(
-        $(_any_type(:_tracked_leaf, leaves)) &&
-            $(Expr(:&&, true, (:(_tracked_leaf($T)) for T in hides)...))
+        max(0, $(levels...)) == 1 &&
+            $(Expr(:&&, true, (:(_tape_level($T) == 1) for T in hides)...))
     )
 end
 @generated function _tape_call(op, args::Vararg{Any, N}) where {N}

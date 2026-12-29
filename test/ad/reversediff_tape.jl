@@ -452,8 +452,25 @@ end
         ForwardDiff.gradient(capped(MutableCap), θ)
     held = ReverseDiff.GradientTape(capped(MutableCap), θ)
     for tape in (held, ReverseDiff.compile(held))
+        @test ReverseDiff.gradient!(zeros(3), tape, θ) ≈
+            ForwardDiff.gradient(capped(MutableCap), θ)
         @test_throws "cannot be replayed" ReverseDiff.gradient!(
-            zeros(3), tape, θ
+            zeros(3), tape, 2 .* θ
         )
     end
+    # Numbers of other types: extended precision, and the dual numbers of a
+    # second derivative, whose tape is recorded once and replayed.
+    wide = ReverseDiff.compile(ReverseDiff.GradientTape(pool, big.([1.0e3, 1])))
+    @test ReverseDiff.gradient!(big.(zeros(2)), wide, big.(x)) ≈
+        ForwardDiff.gradient(pool, x)
+    dual(x) = ForwardDiff.Dual{Nothing}.(x, (1.0, 0.0), (0.0, 1.0))
+    twice = ReverseDiff.compile(ReverseDiff.GradientTape(pool, dual([1.0e3, 1])))
+    ∇ = ReverseDiff.gradient!(dual(zeros(2)), twice, dual(x))
+    @test stack(ForwardDiff.partials.(∇)) ≈ ForwardDiff.hessian(pool, x)
+    # A tape of tapes is right when new, and says so when it cannot be replayed.
+    @test ReverseDiff.hessian(traced, x) ≈ ForwardDiff.hessian(traced, x)
+    nested = ReverseDiff.HessianTape(traced, [1.0e3, 1.0])
+    @test_throws "cannot be replayed" ReverseDiff.hessian!(
+        zeros(2, 2), nested, x
+    )
 end

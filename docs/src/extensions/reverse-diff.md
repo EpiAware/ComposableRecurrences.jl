@@ -26,6 +26,7 @@ A compiled tape runs the forward pass again on each gradient and keeps the cache
 A call takes plain AD when it is wrapped in [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint), or when its coupling, or a modifier on the whole step, is written with `forward!` and has no `pullback!`.
 It is one node too, whose reverse pass records the steps of the loop at the current values, so a replayed tape is right at any values and takes as long as a new one.
 Writing the [`pullback!`](@ref ComposableRecurrences.pullback!) makes the replay faster.
-The exception is a modifier or coupling of your own that is a mutable struct or has a field of abstract type: its steps are recorded on the tape itself, and replaying that tape is an error.
+The exception is a modifier or coupling of your own that is a mutable struct or has a field of abstract type: its steps are recorded on the tape itself, and replaying that tape at other values is an error.
+So is replaying a `HessianTape` at other values; for second derivatives take dual numbers over a gradient tape, as `ForwardDiff.jacobian` of a gradient does.
 A value that a call finds by a search with no derivative, such as the root of a [`growth`](@ref ComposableRecurrences.growth) solve, is recomputed on each replay and adds nothing to the reverse pass.
 The derivative stays on the Newton step that follows the root.

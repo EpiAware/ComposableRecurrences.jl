@@ -31,6 +31,17 @@ ComposableRecurrences._tracked_leaf(
     ::Type{<:AbstractArray{<:TrackedReal{<:Base.IEEEFloat}}}
 ) = true
 ComposableRecurrences._on_tape(::Type{<:TrackedReal}) = true
+# A tape may hold numbers of any type, those of another tape among them.
+const _AnyTracked = Union{
+    TrackedReal, TrackedArray, AbstractArray{<:TrackedReal},
+}
+function ComposableRecurrences._tape_level(::Type{T}) where {T <: _AnyTracked}
+    return _held_tracked(eltype(T).parameters[1]) ? 2 : 1
+end
+function _held_tracked(::Type{V}) where {V}
+    return V <: Union{TrackedReal, TrackedArray} || V isa DataType &&
+        any(p -> p isa Type && _held_tracked(p), V.parameters)
+end
 _joined(x) = x
 _joined(x::TrackedArray) = _ok(typeof(value(x))) ? identity.(x) : x
 _joined(x::TrackedArray{<:Any, <:Any, <:Any, <:Array}) = x
@@ -218,19 +229,20 @@ end
 # or a state among them, are recorded end to end in one vector. `_parts` cuts
 # such a vector into the arrays of `y`: tracked, they are the call's output, and
 # a cotangent is cut into the mirror its reverse pass reads.
-_flat(y::AbstractArray{<:Base.IEEEFloat}) = y
+_flat(y::AbstractArray{<:Real}) = y
 _flat(y) = reduce(vcat, _float_arrays(y))
-_float_arrays(y::AbstractArray{<:Union{Base.IEEEFloat, TrackedReal}}) =
-    (vec(y),)
+_float_arrays(y::AbstractArray{<:Real}) = (vec(y),)
+_float_arrays(::AbstractArray{<:Integer}) = ()
 _float_arrays(y::Union{Tuple, NamedTuple}) = _joined_arrays(values(y)...)
 _float_arrays(y::State) = _float_arrays((y.history, y.states))
 _float_arrays(_) = ()
 _joined_arrays() = ()
 _joined_arrays(y, ys...) = (_float_arrays(y)..., _joined_arrays(ys...)...)
 
-_parts(y::AbstractArray{<:Base.IEEEFloat}, Y) = Y
+_parts(y::AbstractArray{<:Real}, Y) = Y
 _parts(y, Y) = first(_cut(y, Y, 1))
-function _cut(y::AbstractArray{<:Base.IEEEFloat}, Y, i)
+_cut(y::AbstractArray{<:Integer}, Y, i) = y, i
+function _cut(y::AbstractArray{<:Real}, Y, i)
     n = length(y)
     return reshape(Y[i:(i + n - 1)], size(y)), i + n
 end
@@ -401,29 +413,43 @@ function (p::_NoPullback)(ȳ)
     return (nothing, _map_leaves(_zero_cotangent, p.leaves)...)
 end
 
-# A call recorded step by step leaves a mark on its tape. ReverseDiff runs the
-# forward pass of a recorded instruction on a replay alone.
+# A call recorded step by step leaves a mark on each tape its inputs are on,
+# with their values there. A replay at other values stops at the mark. One at the
+# same values is right, and a Jacobian takes one of its own.
 function _once_only end
-function ComposableRecurrences._recorded_once(
-        y::Union{AbstractArray{<:TrackedReal}, Tuple, NamedTuple, State}
+@generated function ComposableRecurrences._recorded_once(
+        y::Union{AbstractArray{<:TrackedReal}, Tuple, NamedTuple, State}, call
     )
-    tape = _output_tape(y)
-    tape === nothing || ReverseDiff.record!(
-        tape, SpecialInstruction, _once_only, nothing, nothing
-    )
-    return y
+    return _held_tracked(y) ? :(_mark_tapes(call); y) : :(y)
 end
-function _output_tape(y::AbstractArray{<:TrackedReal})
-    i = findfirst(ReverseDiff.hastape, y)
-    return i === nothing ? nothing : ReverseDiff.tape(y[i])
+function _mark_tapes(call)
+    inputs = IdDict{Any, Vector{Any}}()
+    _find_tracked!(inputs, Base.IdSet{Any}(), call)
+    for (tape, xs) in inputs
+        ReverseDiff.record!(
+            tape, SpecialInstruction, _once_only, xs, nothing,
+            map(copy ∘ value, xs)
+        )
+    end
+    return nothing
 end
-_output_tape(y::Union{Tuple, NamedTuple}) = _first_tape(values(y)...)
-_output_tape(y::State) = _first_tape(y.history, y.states)
-_output_tape(_) = nothing
-_first_tape() = nothing
-function _first_tape(y, ys...)
-    tape = _output_tape(y)
-    return tape === nothing ? _first_tape(ys...) : tape
+# Every tracked number and array that `x` holds, by its tape.
+function _find_tracked!(inputs, seen, x)
+    (isbits(x) || x isa Union{Type, Module, Symbol, String}) && return nothing
+    x in seen && return nothing
+    push!(seen, x)
+    if x isa Union{TrackedReal, TrackedArray}
+        ReverseDiff.hastape(x) &&
+            push!(get!(inputs, ReverseDiff.tape(x), []), x)
+        _find_tracked!(inputs, seen, value(x))
+    elseif x isa AbstractArray && !isbitstype(eltype(x))
+        foreach(v -> _find_tracked!(inputs, seen, v), x)
+    elseif !(x isa Array)
+        for i in 1:nfields(x)
+            isdefined(x, i) && _find_tracked!(inputs, seen, getfield(x, i))
+        end
+    end
+    return nothing
 end
 @noinline function ReverseDiff.special_reverse_exec!(
         ::SpecialInstruction{typeof(_once_only)}
@@ -431,16 +457,18 @@ end
     return nothing
 end
 @noinline function ReverseDiff.special_forward_exec!(
-        ::SpecialInstruction{typeof(_once_only)}
+        mark::SpecialInstruction{typeof(_once_only)}
     )
+    ReverseDiff.pull_value!.(mark.input)
+    all(isequal.(map(value, mark.input), mark.cache)) && return nothing
     throw(
         ArgumentError(
-            "a ReverseDiff tape that holds this call cannot be replayed, as " *
-                "its steps hold only for the values they were recorded at; " *
-                "take a new gradient. A call with no rule can be replayed " *
-                "when its numbers are Float16, Float32 or Float64 and its " *
-                "coupling and modifiers are immutable structs with concrete " *
-                "fields"
+            "a ReverseDiff tape that holds this call cannot be replayed at " *
+                "other values, as its steps hold only for those they were " *
+                "recorded at; take a new gradient. A call with no rule can " *
+                "be replayed when its coupling and modifiers are immutable " *
+                "structs with concrete fields and its numbers are on one " *
+                "tape alone"
         )
     )
 end
