@@ -23,8 +23,8 @@ when it holds an array.
 
 # A table column that has held missing values keeps `Missing` in its element
 # type. Copies of such an array stay unions, which are slower to sum and which
-# a forward AD backend can differentiate wrongly, so the values are copied to
-# an array of numbers before the operator reads them.
+# an AD backend can differentiate wrongly, so the values are copied to an array
+# of numbers before the operator reads them.
 @doc raw"""
 Return the argument `x` of a call, called `name` in an error, with a plain
 number type for its elements where they are a union such as

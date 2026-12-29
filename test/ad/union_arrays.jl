@@ -1,7 +1,7 @@
-# Fixed inputs whose element type still allows `missing`, as a table column's
-# does. Enzyme's forward mode with runtime activity differentiates a copy
-# between two such arrays wrongly, so the arrays are longer than a length the
-# compiler could unroll and their lengths are read at run time.
+# Inputs whose element type still allows `missing`, as a table column's does.
+# In a copy between two such arrays Enzyme loses derivatives in reverse mode and
+# uses values as derivatives in forward mode. It can hide in a short array, so
+# these are longer and their lengths are read at run time.
 
 @testitem "Gradients over inputs whose element type allows missing" tags = [
     :ad, :forwarddiff, :reversediff, :reversediff_compiled, :mooncake,
