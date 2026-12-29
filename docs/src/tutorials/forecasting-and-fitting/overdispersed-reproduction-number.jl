@@ -18,6 +18,9 @@
 # It assumes you have read [Conjugate gamma–Poisson estimation](@ref tutorial-conjugate-rt).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads Distributions, ReparameterisedDistributions, CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Transform, pressure, window_sums
