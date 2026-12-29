@@ -444,7 +444,8 @@ where ``v`` is the value asked for, ``s`` the pool before the step, ``v'``
 the value drawn and ``s'`` the pool after the step.
 The population is not read.
 The minimum has a kink at ``v = c`` and the floor one at ``s = 0``; the
-derivative takes the active branch, and the value asked for on a tie.
+derivative takes the active branch.
+On a tie it takes the value asked for, or the pool when both are zero.
 A NaN pool gives a NaN draw.
 
 `Truncate(κ)` replaces the minimum by a smooth one of softness ``\kappa``:
@@ -584,7 +585,7 @@ function _moved_back(form::_SoftTruncate, a, s, m̄)
 end
 
 # Smooth minimum `m g(m / M)` with `g(r) = (1 + r^(1/κ))^(-κ)`. The exact
-# minimum is `_removal`: it takes `a` on a tie and returns a NaN.
+# minimum is `_removal`, which also returns a NaN.
 _soft_min(::Nothing, a, b) = _removal(a, b)
 function _soft_min(κ, a, b)
     iszero(_primal_value(κ)) && return _soft_min(nothing, a, b)
@@ -595,7 +596,11 @@ function _soft_min(κ, a, b)
     r = lo / hi
     return lo * (1 + r^inv(κ))^(-κ)
 end
-_takes_first(a, b) = _primal_value(a) <= _primal_value(b)
+# `a` on a tie, but `b` when both are zero, as in `_takes_pool`.
+function _takes_first(a, b)
+    a, b = _primal_value(a), _primal_value(b)
+    return (a < b) | ((a == b) & (a != 0))
+end
 
 # Its pullback: the cotangents of `a`, `b` and `κ` from that of the result.
 function _soft_min_back(::Nothing, a, b, ȳ)
