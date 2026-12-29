@@ -571,6 +571,11 @@ trace(::_KeepValue, θ, v, s, v′, s′) = (v,)
 # every stratum. This whole-step modifier takes the core `v` of the earlier
 # lags and returns the fixed point `y` of `y = M(v + R C (w y))`, with `M` the
 # modifiers' steps from the state before the step.
+#
+# The solvers have loops of their own. A run's steps write state into arrays,
+# where a solve steps again from the same values with dual numbers, and the
+# loops over routes read kernels, not parameters. Repeating plain passes
+# in place of `_mixing` takes from 1.2 to 6 times as many.
 struct _SolvedStep{G, W, C, M <: Tuple}
     gain::G
     weight::W
