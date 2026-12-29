@@ -133,12 +133,18 @@ function _value_leaf(::Type{T}) where {T}
         return Array{_value_type(eltype(T)), ndims(T)}
     return nothing
 end
-# That value tracked on a tape of its own.
+# That value tracked on a tape of its own, in the container it came in.
 function _fresh_leaf(::Type{T}) where {T}
+    if T <: Diagonal{<:TrackedReal}
+        D = _fresh_leaf(fieldtype(T, :diag))
+        return Diagonal{eltype(D), D}
+    end
     V = _value_leaf(T)
     V === nothing && return nothing
-    V <: AbstractArray || return TrackedReal{V, V, Nothing}
-    return TrackedArray{eltype(V), eltype(V), ndims(V), V, V}
+    T <: TrackedArray &&
+        return TrackedArray{eltype(V), eltype(V), ndims(V), V, V}
+    F = TrackedReal{eltype(V), eltype(V), Nothing}
+    return V <: AbstractArray ? Array{F, ndims(V)} : F
 end
 # The parameters are not read by position, since an array that mixes kinds of
 # tracked number leaves the last one free.
@@ -281,9 +287,7 @@ end
 # leaves' current values, so a replay keeps no choice from an earlier point.
 function (back::_Back{X})(ȳ, leaves) where {X <: Tuple{NoAdjoint, Vararg}}
     tape = ReverseDiff.InstructionTape()
-    fresh = _map_leaves(
-        (x, v) -> _fresh(x, v, tape), leaves, _map_leaves(_val, leaves)
-    )
+    fresh = _fresh_leaves(X, _map_leaves(_val, leaves), tape)
     args = _rebuild(X, _fresh_leaf, fresh)
     ys = _float_arrays(_primal(first(args).op, Base.tail(args)...))
     ends = cumsum(map(length, ys))
@@ -302,11 +306,22 @@ end
 else
     _finish!(tape) = nothing
 end
-_fresh(::Any, v, tape) = v
-_fresh(::TrackedArray, v, tape) = ReverseDiff.track(v, tape)
-_fresh(::TrackedReal, v, tape) = ReverseDiff.track(v, tape)
+@generated function _fresh_leaves(::Type{X}, vals::Tuple, tape) where {X}
+    types = map(p -> _path_type(X, p), _leaf_paths(X))
+    return :(($((:(_fresh($T, vals[$i], tape)) for (i, T) in pairs(types))...),))
+end
+_fresh(::Type, v, tape) = v
+_fresh(::Type{<:_AnyTracked}, v, tape) = map(x -> ReverseDiff.track(x, tape), v)
+function _fresh(::Type{<:Union{TrackedReal, TrackedArray}}, v, tape)
+    return ReverseDiff.track(v, tape)
+end
+_fresh(::Type{T}, v, tape) where {T <: Diagonal{<:TrackedReal}} =
+    _fresh(fieldtype(T, :diag), v, tape)
 _fresh_cotangent(::Any, _) = nothing
-_fresh_cotangent(::Union{TrackedArray, TrackedReal}, v) = ReverseDiff.deriv(v)
+_fresh_cotangent(::Union{TrackedArray, TrackedReal}, v) = _derivs(v)
+_derivs(v) = ReverseDiff.deriv(v)
+_derivs(v::Array) = map(ReverseDiff.deriv, v)
+
 # The reverse pass reads the arrays that are not tracked after the caller may
 # have overwritten them, so the tape keeps a copy of its own, of the same type.
 _kept(x) = x

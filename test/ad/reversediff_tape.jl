@@ -393,6 +393,8 @@ end
 # point recorded on either side.
 @testitem "ReverseDiff tape: a call with no rule replays at any values" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using LinearAlgebra: Diagonal
+    using SparseArrays: sparse
     using ComposableRecurrences: Depletion, NoAdjoint, Trace, Truncate
     CR = ComposableRecurrences
     # A whole-step modifier with no `pullback!` that caps the strata's total.
@@ -426,11 +428,22 @@ end
         )
     )
     convolved(θ) = sum(abs2, NoAdjoint(Convolution(θ[1:2]))(θ[3:9]))
+    # Couplings that hold tracked numbers in containers of their own.
+    coupled(C) = θ -> sum(
+        abs2, NoAdjoint(Recurrence(θ[4:5]; coupling = C(θ)))(
+            fill(1.1, 3, 6); history = ones(3, 2)
+        )
+    )
+    scattered(θ) = sparse([1, 2, 3, 1], [1, 2, 3, 3], θ[1:4], 3, 3)
+    scaled(θ) = Diagonal([θ[1], 2 * θ[2], θ[3]])
     cases = (
         (pool, [1000.0, 1.0], [10.0, 1.0]),
         (traced, [1000.0, 1.0], [10.0, 1.0]),
         (capped(CapTotal), [1.0e4, 1.0, 0.5], [9.0, 1.0, 0.5]),
         (convolved, zeros(9), collect(1.0:9.0)),
+        (coupled(scattered), fill(0.3, 5), collect(0.2:0.1:0.6)),
+        (coupled(θ -> Diagonal(θ[1:3])), fill(0.3, 5), collect(0.2:0.1:0.6)),
+        (coupled(scaled), fill(0.3, 5), collect(0.2:0.1:0.6)),
     )
     for (f, a, b) in cases, (at, x) in ((a, b), (b, a))
         ref = ForwardDiff.gradient(f, x)
