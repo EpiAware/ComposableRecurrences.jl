@@ -15,7 +15,7 @@ using ComposableRecurrences: ComposableRecurrences,
     _Piecewise,
     _ComputedKernel, _MovingStep, _PointwiseCoupling, _Ragged, _array,
     _lagweight, _nlags, _seg_weights, _steps!, _weight
-using LinearAlgebra: Diagonal, Transpose, UniformScaling
+using LinearAlgebra: Diagonal, Transpose, UniformScaling, diag
 using SparseArrays: SparseMatrixCSC, findnz
 using Base: Broadcast
 using Reactant: Reactant,
@@ -220,6 +220,16 @@ end
 # A traced movement matrix's values are not known while tracing, so its
 # columns are not checked.
 ComposableRecurrences._check_columns(::AnyTracedRArray, leak) = nothing
+# A traced share out of range gives NaN, as one that varies over time does.
+function ComposableRecurrences._kernel_movement(
+        K::AbstractMatrix, ε::AnyTracedRVector
+    )
+    ComposableRecurrences._check_origins(K, ε)
+    moved = ε .* (vec(sum(K; dims = 1)) .- diag(K))
+    ok = (ε .>= 0) .& (moved .<= 1 .+ ComposableRecurrences._share_tol.(moved))
+    held = ComposableRecurrences._or_nan.(ok, ε)
+    return ComposableRecurrences._movement(K, permutedims(held))
+end
 
 # A vector of traced masses is a link in a chain of delays, as a vector of
 # real masses is.

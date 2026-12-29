@@ -23,7 +23,7 @@ An Enzyme gradient through the loop's kernels compiles once Reactant raises them
 A user modifier follows the rules for [traced values](@ref extending-traced).
 
 A traced value outside its range, such as a pool weight above 1, gives `NaN` where a plain one gives an error.
-The entries of a traced movement matrix or kernel of moves are not checked, nor is the intensity of moves that are the same at every step.
+The entries of a traced movement matrix or kernel of moves are not checked.
 Check those before the call, as impossible ones give numbers that look like a result.
 
 ::: details Executors, rules and `growth` under Reactant

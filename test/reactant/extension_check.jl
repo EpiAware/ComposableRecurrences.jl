@@ -46,7 +46,9 @@ end
         @test (Reactant.@jit run(traced(K), traced(e))) ≈ run(K, e)
     end
     # The step gives NaN for a share outside its range.
-    @test isnan(Float64(Reactant.@jit run(K, traced(fill(9.0, 2, 6)))))
+    for e in (fill(9.0, 2, 6), [9.0, 0.5], [-1.0, 0.5])
+        @test isnan(Float64(Reactant.@jit run(K, traced(e))))
+    end
 end
 
 # The step gives NaN for a traced pool weight outside its range too.
