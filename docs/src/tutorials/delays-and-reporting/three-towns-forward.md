@@ -11,6 +11,9 @@ The first is the terms of a [`Convolution`](@ref) before its sum over lags.
 The second is the transpose of a convolution, a sum over later times.
 The third is a [`Recurrence`](@ref) run backwards in time.
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+[Set up](@ref setup) shows how to get them.
+
 ## Model and notation
 
 Infections ``I_{t,i}`` in town ``i`` on day ``t`` follow a renewal equation with a coupling between towns and a finite susceptible pool.

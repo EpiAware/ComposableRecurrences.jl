@@ -10,6 +10,9 @@
 # It assumes you have read [Renewal models of places that mix](@ref tutorial-spatial-strata), which introduces `Redistribute`.
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta, ADTypes, DifferentiationInterface, Enzyme, ForwardDiff and Mooncake.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Redistribute
