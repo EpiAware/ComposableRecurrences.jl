@@ -186,7 +186,8 @@ The executors support the backends as follows.
 
 ::: details Threads under reverse mode
 
-Mooncake and Enzyme do not differentiate tasks, and ReverseDiff records on one tape, so code they trace runs serially whatever executor is set.
+Code that a backend traces runs serially whatever executor is set.
+Mooncake does not differentiate tasks, ReverseDiff records on one tape, and Enzyme gives a wrong gradient for a value [read from a task with `fetch`](@ref extension-enzyme).
 A rule's forward pass is not traced, so it uses the set executor, and its reverse pass splits the strata the same way.
 A coupling that mixes strata, a pairwise kernel, routes and modifiers that read across strata run their reverse steps on the calling task.
 Cotangents of parameters shared between threads are summed after the loop, so they agree with `Serial()` up to rounding.
