@@ -217,9 +217,10 @@ function ComposableRecurrences._load_history!(
     return H
 end
 
-# A traced movement matrix's values are not known while tracing, so its
-# columns are not checked.
+# A traced movement's values are not known while tracing, so neither its
+# columns nor the share it moves is checked.
 ComposableRecurrences._check_columns(::AnyTracedRArray, leak) = nothing
+ComposableRecurrences._has_values(::AbstractArray{<:TracedRNumber}) = false
 # A traced share out of range gives NaN, as one that varies over time does.
 function ComposableRecurrences._kernel_movement(
         K::AbstractMatrix, ε::AnyTracedRVector

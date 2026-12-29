@@ -45,6 +45,9 @@ end
         @test (Reactant.@jit run(traced(K), e)) ≈ run(K, e)
         @test (Reactant.@jit run(traced(K), traced(e))) ≈ run(K, e)
     end
+    # A plain kernel is checked whatever the share is.
+    e = traced(fill(0.4, 2, 6))
+    @test_throws "K is non-negative" Reactant.@jit run(-K, e)
     # A share outside its range gives NaN.
     for e in (fill(9.0, 2, 6), [9.0, 0.5], [-1.0, 0.5])
         @test isnan(Float64(Reactant.@jit run(K, traced(e))))

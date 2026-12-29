@@ -261,16 +261,17 @@ _check_columns(::_Movement, leak) = nothing
 # step holds it (see `_kept`).
 function _check_movement_range(K, E)
     _check_nonnegative(:K, K)
+    _has_values(K) && _has_values(E) || return nothing
     o = vec(sum(_primal_value, K; dims = 1)) .-
         _primal_value.(view(K, diagind(K)))
     _check_moved(E, o)
     return nothing
 end
+# Whether the values of an argument are known where it is built.
+_has_values(x) = true
 const _MOVED = "between 0 and 1 once multiplied by the sum of its column " *
     "of K off the diagonal"
-# As `_check_values`, nothing for values not known here, as traced ones are.
-_check_moved(E, o) = nothing
-function _check_moved(E::AbstractMatrix{<:Real}, o::AbstractVector{<:Real})
+function _check_moved(E::AbstractMatrix, o)
     # The largest column sum passes most intensities without an array.
     big = maximum(o)
     _all_meet(v -> _is_share(v * big), E) && return nothing
@@ -279,7 +280,7 @@ end
 # A parameter given as numbers is checked against the largest column sum.
 # For one computed in the run, such as a `Derived`, `_check_values` does
 # nothing: `_kept` gives NaN in the step instead.
-function _check_moved(E, o::AbstractVector{<:Real})
+function _check_moved(E, o)
     big = isempty(o) ? zero(eltype(o)) : maximum(o)
     return _check_values(:ε, E, v -> _is_share(v * big), _MOVED)
 end
