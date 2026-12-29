@@ -458,7 +458,8 @@ function _mark(y::AbstractArray{<:TrackedReal}, xs)
     i = findfirst(ReverseDiff.hastape, y)
     i === nothing || ReverseDiff.record!(
         ReverseDiff.tape(y[i]), SpecialInstruction, _mark,
-        nested ? nothing : xs, nothing, deepcopy(_outer_values(xs))
+        nested && xs !== nothing ? missing : xs, nothing,
+        deepcopy(_outer_values(xs))
     )
     return nothing
 end
@@ -476,15 +477,30 @@ _outer_values(xs) = map(_values, xs)
         mark::SpecialInstruction{typeof(_mark)}
     )
     xs = mark.input
-    xs === nothing || foreach(ReverseDiff.pull_value!, xs)
-    xs !== nothing && isequal(_outer_values(xs), mark.cache) && return nothing
+    xs === nothing && _hidden_replay_error()
+    if xs !== missing
+        foreach(ReverseDiff.pull_value!, xs)
+        isequal(_outer_values(xs), mark.cache) && return nothing
+    end
+    return _hessian_replay_error()
+end
+@noinline function _hidden_replay_error()
     throw(
         ArgumentError(
             "a ReverseDiff tape that holds this call cannot be replayed, as " *
                 "it has no rule and holds a mutable struct or a field of " *
-                "abstract type, or is on a tape within a tape; take a new " *
-                "gradient, or ForwardDiff over ReverseDiff for a second " *
-                "derivative"
+                "abstract type; take a new `ReverseDiff.gradient`"
+        )
+    )
+end
+@noinline function _hessian_replay_error()
+    throw(
+        ArgumentError(
+            "a ReverseDiff `HessianTape` that holds this call cannot be " *
+                "replayed at other values, as it keeps the choices made " *
+                "where it was recorded, such as whether a pool ran out; " *
+                "take a new `ReverseDiff.hessian(f, x)`, or " *
+                "`ForwardDiff.jacobian(x -> ReverseDiff.gradient(f, x), x)`"
         )
     )
 end

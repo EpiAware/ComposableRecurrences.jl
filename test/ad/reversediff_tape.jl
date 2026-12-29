@@ -482,7 +482,7 @@ end
     # A tape of tapes is right when new, and says so when it cannot be replayed.
     @test ReverseDiff.hessian(traced, x) ≈ ForwardDiff.hessian(traced, x)
     nested = ReverseDiff.HessianTape(traced, [1.0e3, 1.0])
-    @test_throws "cannot be replayed" ReverseDiff.hessian!(
+    @test_throws "take a new `ReverseDiff.hessian" ReverseDiff.hessian!(
         zeros(2, 2), nested, x
     )
 end
