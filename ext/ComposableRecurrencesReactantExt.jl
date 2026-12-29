@@ -603,10 +603,10 @@ function ComposableRecurrences._run(
     )
 end
 
-# Under Reactant's AD, a recurrence with a kernel per stratum and a
-# `Depletion` among its modifiers gets a wrong gradient, or one that does
-# not compile, when its strata loops are written out one block a stratum;
-# run as kernels, they give the right one. Such a call runs every
+# A gradient compiled with Reactant of a recurrence with a kernel per stratum
+# and a `Depletion` among its modifiers is wrong, or does not compile, when
+# its strata loops are written out one block a stratum; run as kernels, they
+# give the right one. Such a call runs every
 # strata loop as a kernel, and a loop that cannot run as one throws rather
 # than give a wrong gradient. The primal call is right either way, so it
 # keeps the usual executor.
@@ -628,8 +628,9 @@ end
         "this loop could not run as a kernel"
     throw(
         ArgumentError(
-            "Reactant's AD gives a wrong gradient for a Recurrence with a " *
-                "kernel per stratum (PerStratum) and a Depletion modifier " *
+            "a gradient compiled with Reactant is wrong for a Recurrence " *
+                "with a kernel per stratum (PerStratum) and a Depletion " *
+                "modifier " *
                 "when its strata loops are written out: $why. A kernel " *
                 "shared by the strata, or a gradient taken outside " *
                 "Reactant, does not need them"
