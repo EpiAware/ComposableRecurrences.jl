@@ -1484,263 +1484,75 @@ end
 # == Reactant.to_rarray and tracing of structs with host integer index vectors
 # ==
 
+# These hold index vectors that the traced loops read on the host, beside
+# fields that may be traced. The traced fields' types are the first type
+# parameters, and `_traced_fields` gives where the fields are.
+const _HostIndexed = Union{
+    _Piecewise, _Ragged, ComposableRecurrences.Gather,
+    ComposableRecurrences.Allocate, ComposableRecurrences._WindowSums,
+}
+_traced_fields(::Type) = (1,)
+_traced_fields(::Type{<:ComposableRecurrences.Allocate}) = (3, 4)
+_traced_fields(::Type{<:ComposableRecurrences._WindowSums}) = ()
+_host_field(x) = x
+_host_field(x::AbstractVector) = collect(x)
+
 Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:_Piecewise}),
+        @nospecialize(T::Type{<:_HostIndexed}),
         seen,
         @nospecialize(mode::Reactant.TraceMode),
         @nospecialize(track_numbers::Type),
         @nospecialize(ndevices),
         @nospecialize(runtime),
     )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
-        )
-    end
-    Base.isabstracttype(T) && return T
-    X, P = T.parameters[1], T.parameters[2]
-    X2 = Reactant.traced_type_inner(
+    inner(X) = Reactant.traced_type_inner(
         X, seen, mode, track_numbers, ndevices, runtime
     )
-    return X2 === X ? T : _Piecewise{X2, P}
+    T isa UnionAll && return UnionAll(T.var, inner(T.body))
+    Base.isabstracttype(T) && return T
+    n = length(_traced_fields(T))
+    before = T.parameters[1:n]
+    after = map(inner, before)
+    all(map(===, after, before)) && return T
+    return Base.typename(T).wrapper{after..., T.parameters[(n + 1):end]...}
 end
 
 Base.@nospecializeinfer function Reactant.make_tracer(
         seen,
-        @nospecialize(prev::_Piecewise),
+        @nospecialize(prev::_HostIndexed),
         @nospecialize(path),
         mode;
         @nospecialize(sharding = Reactant.Sharding.NoSharding()),
         kwargs...,
     )
-    CR = ComposableRecurrences
+    T = Core.Typeof(prev)
+    traced = _traced_fields(T)
+    fields = ntuple(i -> getfield(prev, i), fieldcount(T))
     if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        Reactant.make_tracer(seen, prev.x, path, mode; kwargs...)
-        push!(path, copy(prev.starts))
+        push!(path, T)
+        for (i, x) in enumerate(fields)
+            if i in traced
+                Reactant.make_tracer(seen, x, path, mode; kwargs...)
+            else
+                push!(path, _host_field(x))
+            end
+        end
         return nothing
     end
     if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
         return seen[prev]
     end
-    x2 = Reactant.make_tracer(
-        seen, prev.x, Reactant.append_path(path, 1), mode;
-        sharding = Base.getproperty(sharding, 1), kwargs...,
-    )
-    if x2 === prev.x
-        seen[prev] = prev
-        return prev
-    end
-    y = CR._Piecewise(CR._Flat(), x2, prev.starts)
-    seen[prev] = y
-    return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:_Ragged}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
+    new = ntuple(fieldcount(T)) do i
+        i in traced || return fields[i]
+        return Reactant.make_tracer(
+            seen, fields[i], Reactant.append_path(path, i), mode;
+            sharding = Base.getproperty(sharding, i), kwargs...,
         )
     end
-    Base.isabstracttype(T) && return T
-    V, O = T.parameters[1], T.parameters[2]
-    V2 = Reactant.traced_type_inner(
-        V, seen, mode, track_numbers, ndevices, runtime
-    )
-    return V2 === V ? T : _Ragged{V2, O}
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::_Ragged),
-        @nospecialize(path),
-        mode;
-        @nospecialize(sharding = Reactant.Sharding.NoSharding()),
-        kwargs...,
-    )
-    CR = ComposableRecurrences
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        Reactant.make_tracer(seen, prev.values, path, mode; kwargs...)
-        push!(path, copy(prev.offsets))
-        return nothing
-    end
-    if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
-        return seen[prev]
-    end
-    v2 = Reactant.make_tracer(
-        seen, prev.values, Reactant.append_path(path, 1), mode;
-        sharding = Base.getproperty(sharding, 1), kwargs...,
-    )
-    if v2 === prev.values
-        seen[prev] = prev
-        return prev
-    end
-    y = CR._Ragged(CR._Flat(), v2, prev.offsets)
+    same = all(map(===, new, fields))
+    y = same ? prev : ComposableRecurrences.constructorof(T)(new...)
     seen[prev] = y
     return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:ComposableRecurrences.Gather}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
-        )
-    end
-    Base.isabstracttype(T) && return T
-    P, R = T.parameters[1], T.parameters[2]
-    P2 = Reactant.traced_type_inner(
-        P, seen, mode, track_numbers, ndevices, runtime
-    )
-    return P2 === P ? T : ComposableRecurrences.Gather{P2, R}
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::ComposableRecurrences.Gather),
-        @nospecialize(path),
-        mode;
-        @nospecialize(sharding = Reactant.Sharding.NoSharding()),
-        kwargs...,
-    )
-    CR = ComposableRecurrences
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        Reactant.make_tracer(seen, prev.p, path, mode; kwargs...)
-        push!(path, collect(prev.rows))
-        return nothing
-    end
-    if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
-        return seen[prev]
-    end
-    p2 = Reactant.make_tracer(
-        seen, prev.p, Reactant.append_path(path, 1), mode;
-        sharding = Base.getproperty(sharding, 1), kwargs...,
-    )
-    if p2 === prev.p
-        seen[prev] = prev
-        return prev
-    end
-    y = CR.Gather(p2, prev.rows)
-    seen[prev] = y
-    return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:ComposableRecurrences.Allocate}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
-        )
-    end
-    Base.isabstracttype(T) && return T
-    Tot, Imp = T.parameters[1], T.parameters[2]
-    Tot2 = Reactant.traced_type_inner(
-        Tot, seen, mode, track_numbers, ndevices, runtime
-    )
-    Imp2 = Reactant.traced_type_inner(
-        Imp, seen, mode, track_numbers, ndevices, runtime
-    )
-    return (Tot2 === Tot && Imp2 === Imp) ? T :
-        ComposableRecurrences.Allocate{Tot2, Imp2}
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::ComposableRecurrences.Allocate),
-        @nospecialize(path),
-        mode;
-        @nospecialize(sharding = Reactant.Sharding.NoSharding()),
-        kwargs...,
-    )
-    CR = ComposableRecurrences
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        push!(path, copy(prev.strata))
-        push!(path, copy(prev.offsets))
-        Reactant.make_tracer(seen, prev.total, path, mode; kwargs...)
-        Reactant.make_tracer(seen, prev.imports, path, mode; kwargs...)
-        return nothing
-    end
-    if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
-        return seen[prev]
-    end
-    t2 = Reactant.make_tracer(
-        seen, prev.total, Reactant.append_path(path, 3), mode;
-        sharding = Base.getproperty(sharding, 3), kwargs...,
-    )
-    i2 = Reactant.make_tracer(
-        seen, prev.imports, Reactant.append_path(path, 4), mode;
-        sharding = Base.getproperty(sharding, 4), kwargs...,
-    )
-    if t2 === prev.total && i2 === prev.imports
-        seen[prev] = prev
-        return prev
-    end
-    y = CR._allocate_flat(prev.strata, prev.offsets, t2, i2)
-    seen[prev] = y
-    return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:ComposableRecurrences._WindowSums}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    return T
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::ComposableRecurrences._WindowSums),
-        @nospecialize(path),
-        mode;
-        kwargs...,
-    )
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        push!(path, collect(prev.ends))
-        push!(path, prev.n)
-        push!(path, prev.dims)
-        push!(path, prev.starts === nothing ? nothing : collect(prev.starts))
-        return nothing
-    end
-    return prev
 end
 
 # The sums of a growth solve are scaled by the largest term of their weights
