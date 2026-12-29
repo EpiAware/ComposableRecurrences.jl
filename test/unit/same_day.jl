@@ -50,7 +50,6 @@ end
     y = solved(R, g, fill(0.15, 5), h, a)
     @test (@inferred r(R; history = h, add = a)) ≈ y
     @test NoAdjoint(r)(R; history = h, add = a) ≈ y
-    @test r(R; history = h, add = a, include_history = true) ≈ vcat(h, y)
     @test r(1.1; history = h, stop = 4) ≈
         solved(fill(1.1, 4), g, fill(0.15, 4), h)
     # A weight over time, and a run resumed part way.
@@ -64,8 +63,6 @@ end
     out = rt(R; history = h, record = Pressure())
     @test out.y ./ out.pressure ≈ R
     @test pressure(rt, out.y; history = h) ≈ out.pressure
-    whole = rt(R; history = h, record = Pressure(), include_history = true)
-    @test whole.pressure ≈ vcat(zeros(3), out.pressure)
 end
 
 @testitem "same_day: strata with a weight, gain and coupling of their own" setup = [SameDaySolve] begin
@@ -230,11 +227,6 @@ end
         left = [s for (s, N) in ((s1, N1), (s2, N2)) if all(isfinite, N)]
         @test length(pools) == length(left)
         @test all(splat(isapprox), zip(pools, left))
-        joined = r(
-            R; history = h, record = Pressure(), include_history = true
-        )
-        @test joined.y ≈ hcat(h, y) rtol = rtol
-        @test joined.pressure ≈ hcat(zero(h), P) rtol = rtol
         (; state) = r(R; history = h, stop = 3, record = Resume())
         @test r(R; state) ≈ y[:, 4:end] rtol = rtol
         @test advance!(r, state, R; stop = T).y ≈ y[:, 4:end] rtol = rtol
@@ -473,6 +465,57 @@ end
             sum(W[:, :, l] .* exp(-rate * (l - 1)) for l in 1:5)
         @test M * profile ≈ profile
         @test growth_gain(r, growth(r, 1.2).rate) ≈ 1.2
+    end
+end
+
+@testitem "same_day: a user's coupling on a route against its matrix" begin
+    using ComposableRecurrences, Distributions, LinearAlgebra
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using ComposableRecurrences: Depletion, Pressure, growth, growth_gain
+
+    # Each stratum's own pressure and a tenth of the total, written both ways.
+    struct Shared{A}
+        a::A
+    end
+    CR.couple(::Shared, θ, p, t) = θ.a .* p .+ sum(p) ./ 10
+    struct SharedInPlace{A}
+        a::A
+    end
+    function CR.forward!(C::SharedInPlace, ::Pressure, q, p, t)
+        q .= C.a .* p .+ sum(p) ./ 10
+        return nothing
+    end
+
+    K, a = [0.6 0.2; 0.1 0.5], [0.5, 0.7]
+    dense = Diagonal(a) .+ 0.1
+    R, h = [1.1 1.0 0.9 1.2; 0.8 1.0 1.1 1.0], [2.0 2.0; 3.0 3.0]
+    d, e = Poisson(1.5), Poisson(2.5)
+    masses = [0.3, 0.2]
+    pool = Depletion(PerStratum([80.0, 90.0]))
+    for C in (Shared(a), SharedInPlace(a)), ms in ((), (pool,))
+        for routes in (C -> (K => d, C => e), C -> (K => masses, C => e))
+            r, by = map((C, dense)) do C
+                Recurrence(Pairwise(routes(C)...); lags = 6, modifiers = ms)
+            end
+            out = r(R; history = h, record = Pressure())
+            ref = by(R; history = h, record = Pressure())
+            @test r(R; history = h) ≈ ref.y
+            @test out.y ≈ ref.y
+            @test out.pressure ≈ ref.pressure
+            for gain in (1.0, PerStratum([0.9, 1.1]))
+                x, y = growth(r, gain), growth(by, gain)
+                @test x.rate ≈ y.rate
+                @test x.profile ≈ y.profile
+            end
+            @test growth_gain(r, 0.1) ≈ growth_gain(by, 0.1)
+        end
+        # One kernel, whose number of strata only the gain gives.
+        gain = PerStratum([0.9, 1.1])
+        r, by = map((C, dense)) do C
+            Recurrence(d; lags = 6, coupling = C, modifiers = ms)
+        end
+        @test r(R; history = h) ≈ by(R; history = h)
+        @test growth(r, gain).rate ≈ growth(by, gain).rate
     end
 end
 

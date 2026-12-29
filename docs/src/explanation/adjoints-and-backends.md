@@ -42,7 +42,6 @@ A user-written coupling, modifier or depletion form takes the rule in one of two
 | coupling or modifier written with [`forward!`](@ref ComposableRecurrences.forward!) | with a `pullback!`, or declared [`islinear`](@ref ComposableRecurrences.islinear); otherwise plain AD |
 
 The package finds a component's `pullback!` from its methods, so writing the method is enough.
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) gives the routes a recurrence can take, with the gradient time of each.
 
 ::: details Linear components, `Init` and `Derived` maps
 
@@ -134,7 +133,7 @@ A model that does not run under Reactant runs unchanged on the other backends.
 
 A rule is kept only where it beats plain AD by about 10% in reverse mode on Mooncake or Enzyme.
 [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) wraps an operator so that its rules are turned off, which gives the plain AD time to compare with.
-The [rule timings](@ref rule-timings) give each rule's time over that of plain AD.
+[Rule timings](@ref rule-timings) says how to time a rule against plain AD.
 
 ::: details Rules that stay on under `NoAdjoint`
 
