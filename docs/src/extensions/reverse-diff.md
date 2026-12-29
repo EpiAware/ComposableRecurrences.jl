@@ -28,7 +28,10 @@ It is one node too, whose reverse pass records the steps of the loop at the curr
 Writing the [`pullback!`](@ref ComposableRecurrences.pullback!) makes the replay faster.
 The exception is a modifier or coupling of your own that is a mutable struct or has a field of abstract type.
 Its steps are recorded on the tape itself, and replaying that tape is an error.
-Replaying a `HessianTape` at other values is an error too.
-For second derivatives take dual numbers over a gradient tape, as `ForwardDiff.jacobian` of a gradient does.
+
+Replaying a `HessianTape` at other values is an error too, for every model.
+It would keep the choices made where it was recorded, such as whether a pool ran out, and give a wrong Hessian where a new value changes one.
+Take a new `ReverseDiff.hessian(f, x)`, or dual numbers over a gradient with `ForwardDiff.jacobian(x -> ReverseDiff.gradient(f, x), x)`.
+
 A value that a call finds by a search with no derivative, such as the root of a [`growth`](@ref ComposableRecurrences.growth) solve, is recomputed on each replay and adds nothing to the reverse pass.
 The derivative stays on the Newton step that follows the root.
