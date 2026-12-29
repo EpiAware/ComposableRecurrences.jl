@@ -686,6 +686,14 @@ function _no_lags(w, θ)
     y = w(r)(1.0; add = exp.(loga))
     return sum(W1 .* log.(y))
 end
+# An autoregression on noise whose moving average has no lags, so the kernel
+# of the noise is an empty part of the parameters.
+function _empty_average(w, θ)
+    φ, g, loge = _unpack(θ, (1,), (0,), (T,))
+    noise = w(Recurrence(g))(1.0; add = exp.(loge))
+    y = w(Recurrence(φ))(1.0; history = [1.0], add = noise)
+    return sum(W1 .* log.(y))
+end
 # A convolution with weights on a few lags, shared with a history and per
 # stratum without one: each output reads only the lags given.
 function _conv_lags(w, θ)
@@ -2292,6 +2300,10 @@ const _SCENARIOS = [
         "Recurrence with no lags, an add input and a depletion (Lags)",
         _no_lags,
         () -> _flat(zeros(T), [log(50.0)]),
+    ),
+    (
+        "Recurrence of an autoregression with an empty moving average",
+        _empty_average, () -> _flat([0.5], LOGR[1, :]),
     ),
     (
         "Convolution on a few lags (Lags)", _conv_lags,

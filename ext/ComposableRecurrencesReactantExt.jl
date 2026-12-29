@@ -268,12 +268,14 @@ end
 
 # Traced `reverse` also reverses its argument in place, so a second call
 # with the same kernel (as when resuming from a returned state) would read
-# it backwards; reversing a copy leaves the caller's kernel intact.
+# it backwards; reversing a copy leaves the caller's kernel intact. It fails
+# on an empty array, so a kernel with no lags is returned as it is.
+_reversed(x; dims...) = isempty(x) ? x : reverse(copy(x); dims...)
 function ComposableRecurrences._oldest_first(g::AnyTracedRVector)
-    return reverse(copy(g))
+    return _reversed(g)
 end
 function ComposableRecurrences._oldest_first(g::PerStratum{<:AnyTracedRMatrix})
-    return PerStratum(reverse(copy(g.x); dims = 2))
+    return PerStratum(_reversed(g.x; dims = 2))
 end
 
 # The kernel window `H[t:(t + L - 1), a]` as one slice, whose start may be
