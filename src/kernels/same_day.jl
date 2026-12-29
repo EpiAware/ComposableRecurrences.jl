@@ -482,38 +482,44 @@ end
 @inline function growth(r::_SameDayRecurrence, gain = true; at::Integer = 1)
     lin = _growth_core(r, gain)
     C = _day_coupling(lin)
-    return _day_growth(
-        Val(_closed(lin)), lin, C, _values_at(_input_param(gain), at), at
-    )
+    return _day_growth(Val(_closed(lin)), lin, C, _input_param(gain), at)
 end
-@inline function _day_growth(::Val{true}, r, C, R, at)
+@inline function _day_growth(::Val{true}, r, C, gain, at)
+    R = _values_at(gain, at)
     w, c = _values_at(r.kernel.weight, at), _values_at(_own_factor(C), at)
     return growth(_earlier_lags(r), _per_stratum(_same_day_gain.(R, w, c)); at)
 end
-@inline function _day_growth(::Val{false}, r, C, R, at)
-    A = I - R .* _day_matrix(r, C, at)
+@inline function _day_growth(::Val{false}, r, C, gain, at)
+    R, S = _values_at(gain, at), _growth_strata(_earlier_lags(r), gain)
+    A = I - R .* _day_matrix(r, C, at, S)
     k = _folded(r.kernel.kernel, A, R, r.coupling, at)
     return growth(k; at)
 end
-# `C w` at time `at`.
-function _day_matrix(r, C, at)
-    K = _matrix_of(C, at)
-    w = _values_at(r.kernel.weight, at)
-    return K .* transpose(w .* one.(view(K, :, 1)))
+# `C w` at time `at` over `S` strata.
+function _day_matrix(r, C, at, S)
+    return _weighted_matrix(C, r.kernel.weight, at, S)
 end
-function _day_matrix(r, R::_DayRoutes, at)
-    S = _growth_strata(_earlier_lags(r))
+function _day_matrix(r, R::_DayRoutes, at, S)
     return mapreduce(+, R.couplings, R.weights) do C, w
-        return _matrix_of(C, at, S) .*
-            transpose(_values_at(w, at) .* ones(Bool, S))
+        return _weighted_matrix(C, w, at, S)
     end
 end
-_matrix_of(C, at, S) = _matrix_of(C, at)
+function _weighted_matrix(C, w, at, S)
+    return _matrix_of(C, at, S) .*
+        transpose(_values_at(w, at) .* ones(Bool, S))
+end
+# A coupling that is not a matrix gives its columns one stratum at a time.
+function _matrix_of(C, at, S)
+    one_lag = Recurrence([true]; coupling = C)
+    ρ = zero(_growth_float(one_lag))
+    return _matrix_at(one_lag, true, at, ρ, 1, S, false)
+end
 _matrix_of(C::UniformScaling, at, S) = Matrix(C, S, S)
-_matrix_of(C::AbstractMatrix, at) = C
-_matrix_of(C::TimeVarying, at) = C.x[:, :, at]
+_matrix_of(C::AbstractMatrix, at, S) = C
+_matrix_of(C::TimeVarying, at, S) = C.x[:, :, at]
 @inline function _folded(kernel, A, R, C, at)
-    return Recurrence(kernel; coupling = A \ (R .* _matrix_of(C, at)))
+    K = _matrix_of(C, at, size(A, 1))
+    return Recurrence(kernel; coupling = A \ (R .* K))
 end
 @inline function _folded(kernel::Pairwise, A, R, C, at)
     S, _, L = size(kernel.x)
@@ -543,7 +549,7 @@ end
     S, L = _growth_strata(lin), _nlags(lin.kernel)
     s = _scale_of(lin, ρ, L, at, S)
     M = _matrix_at(lin, true, at, ρ, L, S, s) .* exp(s) .+
-        _day_matrix(r, _day_coupling(r), at)
+        _day_matrix(r, _day_coupling(r), at, S)
     return inv(_largest_eigenvalue(M))
 end
 _values_at(x::Number, at) = x
