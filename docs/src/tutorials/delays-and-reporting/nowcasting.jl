@@ -20,6 +20,9 @@
 # The posterior section uses the result of [Conjugate gamma–Poisson estimation](@ref tutorial-conjugate-rt).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads Distributions, ForwardDiff, CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Derived, Increments, Normalised,

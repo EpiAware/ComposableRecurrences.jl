@@ -18,6 +18,9 @@
 # It assumes you have read [Three towns, step by step](@ref tutorial-three-towns) and [The reproduction number from a run](@ref tutorial-reproduction-number), which introduces the pressure.
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads Distributions, CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Primary, Recent, Transform, pressure,
