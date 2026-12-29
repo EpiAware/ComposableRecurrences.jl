@@ -268,6 +268,8 @@ function _check_movement_range(K, E)
 end
 const _MOVED = "between 0 and 1 once multiplied by the sum of its column " *
     "of K off the diagonal"
+# As `_check_values`, nothing for values not known here, as traced ones are.
+_check_moved(E, o) = nothing
 function _check_moved(E::AbstractMatrix{<:Real}, o::AbstractVector{<:Real})
     # The largest column sum passes most intensities without an array.
     big = maximum(o)
@@ -277,7 +279,7 @@ end
 # A parameter given as numbers is checked against the largest column sum.
 # For one computed in the run, such as a `Derived`, `_check_values` does
 # nothing: `_kept` gives NaN in the step instead.
-function _check_moved(E, o)
+function _check_moved(E, o::AbstractVector{<:Real})
     big = isempty(o) ? zero(eltype(o)) : maximum(o)
     return _check_values(:ε, E, v -> _is_share(v * big), _MOVED)
 end

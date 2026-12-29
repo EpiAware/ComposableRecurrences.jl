@@ -45,6 +45,23 @@ end
         @test (Reactant.@jit run(traced(K), e)) ≈ run(K, e)
         @test (Reactant.@jit run(traced(K), traced(e))) ≈ run(K, e)
     end
+    # The step gives NaN for a share outside its range.
+    @test isnan(Float64(Reactant.@jit run(K, traced(fill(9.0, 2, 6)))))
+end
+
+# The step gives NaN for a traced pool weight outside its range too.
+@testset "Reactant depletion with a traced pool weight" begin
+    function run(w)
+        form = ComposableRecurrences.Floor(; weights = (S = 1, V = w))
+        pools = (S = 60.0, V = 10.0)
+        r = Recurrence(
+            [0.6, 0.4];
+            modifiers = ComposableRecurrences.Depletion(70.0, form; pools)
+        )
+        return sum(abs2, r(fill(1.1, 2, 6); history = ones(2, 2)))
+    end
+    @test (Reactant.@jit run(Reactant.ConcreteRNumber(0.4))) ≈ run(0.4)
+    @test isnan(Float64(Reactant.@jit run(Reactant.ConcreteRNumber(2.0))))
 end
 
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
