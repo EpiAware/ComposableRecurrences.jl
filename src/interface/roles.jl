@@ -364,6 +364,7 @@ tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as
 The operators look for the method at the types of the arguments they pass,
 so it should accept any `Real` arguments.
 Without one the partials come from a local forward-mode derivative.
+A composition `f ∘ g` takes the chain rule over the partials of `f` and `g`.
 The package's rules for `min` and `max` give the first argument the
 cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention,
 which also varies between its versions.
@@ -440,6 +441,18 @@ end
 # The partials at `xs`, given the value `y` there.
 @inline _local_partials(f, y, xs::Tuple) = pullback!((;), f, Local(), y, xs...)
 @inline _partials(f, xs::Tuple) = last(_value_and_partials(f, xs))
+
+# A composition takes the chain rule, each function's partials from its own
+# rule or a forward-mode evaluation of it alone.
+@inline function pullback!(grads, c::ComposedFunction, ::Local, y, xs::Real...)
+    v, ∂v = _value_and_partials(c.inner, xs)
+    ∂y = only(_partials_at(Val(_has_local(c.outer, (v,))), c.outer, y, (v,)))
+    return map(d -> ∂y * d, ∂v)
+end
+@inline _partials_at(::Val{true}, f, y, xs) = _local_partials(f, y, xs)
+@inline function _partials_at(::Val{false}, f, y, xs)
+    return last(_forward_value_and_derivative(f, xs))
+end
 
 # The package's own local rules.
 pullback!(grads, ::typeof(identity), ::Local, y, a::Real) = (one(a),)
