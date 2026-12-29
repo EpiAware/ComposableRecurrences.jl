@@ -169,19 +169,7 @@ call covers the absolute times `start:stop`:
     that is zero from some time on can be passed up to that time, as in
     `c(x[:, 1:(t0 - 1)]; stop = T)`.
 
-  - `at`: the times to return, a vector of absolute times, in the order and
-    with the repeats given, in place of `start:stop`.
-    The output is the call's output at those times: a vector, or an `S × J`
-    matrix for `S × T` inputs.
-    For `S × T` inputs it may instead be a vector of `S` vectors of times, one
-    for each stratum, and the output is then a vector of `S` vectors.
-    Only the outputs asked for are summed when they are few, under a
-    sixty-fourth of the last time, and the call is otherwise one run to the
-    last time, kept at `at`.
-    It is not used with `start` or `stop`.
-
-The output has the layout of `x` and length `stop - start + 1`, or the times
-in `at`.
+The output has the layout of `x` and length `stop - start + 1`.
 
 # Arguments
 - `kernel`: the kernel, lag 0 first, or a kernel of
@@ -224,21 +212,6 @@ Convolution(delay)(ones(8); history = ones(3), gain = 0.4, add = 1.0)
  1.4
  1.4
  1.4
-```
-
-The outputs at the times of the observations alone:
-
-```jldoctest
-using ComposableRecurrences
-delay = Convolution([0.0, 0.5, 0.3, 0.2])
-delay(collect(1.0:8.0); history = ones(3), at = [8, 2, 8])
-
-# output
-
-3-element Vector{Float64}:
- 6.3
- 1.0
- 6.3
 ```
 """
 struct Convolution{K, M <: ConvolutionMethod} <: AbstractOperator
@@ -402,17 +375,11 @@ end
 # whatever `x` is, so that they are not packed for a run-time dispatch.
 @inline function _invoke(
         c::Convolution, route, x; gain = true, add = nothing, history = nothing,
-        start = 1, stop = nothing, at = nothing
+        start = 1, stop = nothing
     )
-    if at !== nothing
-        stop === nothing && isequal(start, 1) || throw(
-            ArgumentError("at is not used with start or stop")
-        )
-        return _invoke_at(c, route, x, gain, add, history, at)
-    end
     return _convolved(c, route, x, gain, add, history, start, stop)
 end
-_call_keywords(::Convolution) = (:gain, :add, :history, :start, :stop, :at)
+_call_keywords(::Convolution) = (:gain, :add, :history, :start, :stop)
 @noinline function _invoke(::Convolution, route, args...; kwargs...)
     throw(
         ArgumentError(
@@ -427,28 +394,6 @@ end
     # history's cotangent into an array in place.
     h = _seed_history(history, x)
     return adjoint_call(route, x, gain, add, h, start, stop)
-end
-
-# A call for each time of `at` over that one time, joined along the time axis,
-# when `at` is sparse; otherwise one call to the last time, kept at `at`, which
-# may repeat or reorder times. The calls are in a loop, not a `map` over a
-# closure: a closure stores a constant array beside a fitted one, which the
-# default mode of a reverse-mode backend rejects.
-@inline function _invoke_at(c, route, x, gain, add, history, at)
-    if !_is_sparse(at)
-        stop = _last_time(at)
-        y = _invoke(c, route, x; gain, add, history, stop)
-        return _gather(y, at, 1)
-    end
-    times = _times(at)
-    t = first(times)
-    ys = [_invoke(c, route, x; gain, add, history, start = t, stop = t)]
-    for t in Iterators.drop(times, 1)
-        push!(
-            ys, _invoke(c, route, x; gain, add, history, start = t, stop = t)
-        )
-    end
-    return _gather(_join_times(x, ys), _positions(at, times), 1)
 end
 
 # A Convolution has no modifiers, so its cache holds no state.

@@ -1650,7 +1650,6 @@ end
     # A gain of `nothing` would read as zeros.
     @test_throws "gain is nothing" r(nothing; history = h, stop = 4)
     @test_throws "gain is nothing" c(x; gain = nothing)
-    @test_throws "gain is nothing" c(x; gain = nothing, at = [2])
     for y in (nothing, 5, "a")
         @test_throws "reads a series" c(y; stop = 4)
     end
