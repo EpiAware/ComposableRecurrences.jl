@@ -581,7 +581,7 @@ function ComposableRecurrences._strata_mixed(K, gain, at, x, ρ::TracedRNumber)
     return _strata_at(gain, at, axes(K, 1)) .* (_traced(K) * x)
 end
 function ComposableRecurrences._scaled_sums(
-        lin::ComposableRecurrences._ScaledDense, ρ::TracedRNumber, at,
+        lin::ComposableRecurrences._DenseMixed, ρ::TracedRNumber, at,
         n::Integer, L, s
     )
     v = ones(unwrapped_eltype(ρ), n)
@@ -1181,7 +1181,7 @@ function ComposableRecurrences._window_sums(
     n == 0 && return CR._zeros(x, eltype(x), 0)
     parts = Vector{Any}(undef, n)
     for v in 1:n
-        parts[v] = lo[v] < hi[v] ? reshape(sum(x[(lo[v] + 1):hi[v]]), 1) :
+        parts[v] = lo[v] < hi[v] ? sum(x[(lo[v] + 1):hi[v]]; dims = 1) :
             CR._zeros(x, eltype(x), 1)
     end
     return reduce(vcat, parts)
