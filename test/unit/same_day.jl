@@ -476,6 +476,57 @@ end
     end
 end
 
+@testitem "same_day: a user's coupling on a route against its matrix" begin
+    using ComposableRecurrences, Distributions, LinearAlgebra
+    using ComposableRecurrences: ComposableRecurrences as CR
+    using ComposableRecurrences: Depletion, Pressure, growth, growth_gain
+
+    # Each stratum's own pressure and a tenth of the total, written both ways.
+    struct Shared{A}
+        a::A
+    end
+    CR.couple(::Shared, θ, p, t) = θ.a .* p .+ sum(p) ./ 10
+    struct SharedInPlace{A}
+        a::A
+    end
+    function CR.forward!(C::SharedInPlace, ::Pressure, q, p, t)
+        q .= C.a .* p .+ sum(p) ./ 10
+        return nothing
+    end
+
+    K, a = [0.6 0.2; 0.1 0.5], [0.5, 0.7]
+    dense = Diagonal(a) .+ 0.1
+    R, h = [1.1 1.0 0.9 1.2; 0.8 1.0 1.1 1.0], [2.0 2.0; 3.0 3.0]
+    d, e = Poisson(1.5), Poisson(2.5)
+    masses = [0.3, 0.2]
+    pool = Depletion(PerStratum([80.0, 90.0]))
+    for C in (Shared(a), SharedInPlace(a)), ms in ((), (pool,))
+        for routes in (C -> (K => d, C => e), C -> (K => masses, C => e))
+            r, by = map((C, dense)) do C
+                Recurrence(Pairwise(routes(C)...); lags = 6, modifiers = ms)
+            end
+            out = r(R; history = h, record = Pressure())
+            ref = by(R; history = h, record = Pressure())
+            @test r(R; history = h) ≈ ref.y
+            @test out.y ≈ ref.y
+            @test out.pressure ≈ ref.pressure
+            for gain in (1.0, PerStratum([0.9, 1.1]))
+                x, y = growth(r, gain), growth(by, gain)
+                @test x.rate ≈ y.rate
+                @test x.profile ≈ y.profile
+            end
+            @test growth_gain(r, 0.1) ≈ growth_gain(by, 0.1)
+        end
+        # One kernel, whose number of strata only the gain gives.
+        gain = PerStratum([0.9, 1.1])
+        r, by = map((C, dense)) do C
+            Recurrence(d; lags = 6, coupling = C, modifiers = ms)
+        end
+        @test r(R; history = h) ≈ by(R; history = h)
+        @test growth(r, gain).rate ≈ growth(by, gain).rate
+    end
+end
+
 @testitem "same_day: the parts of a kernel rebuild the recurrence" begin
     using ComposableRecurrences, Distributions
     using ComposableRecurrences: Depletion, Lags, Primary, delay_masses,

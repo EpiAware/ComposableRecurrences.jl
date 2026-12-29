@@ -419,9 +419,12 @@ end
             ),
         ),
     ]
+    # Enzyme can refuse the call itself, before the rule does.
+    refused(msg) = occursin("is its own tangent", msg) ||
+        occursin("EnzymeRuntimeActivityError", msg)
     @testset "$name" for (name, f) in cases
         loss = θ -> sum(abs2, f(θ))
-        @test_throws "is its own tangent" Enzyme.gradient(
+        @test_throws refused Enzyme.gradient(
             Enzyme.Forward, Const(loss), θ
         )
         mode = Enzyme.set_runtime_activity(Enzyme.Forward)
