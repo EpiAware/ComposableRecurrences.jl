@@ -266,6 +266,33 @@ end
     end
 end
 
+@testitem "ReverseDiff tape: a kernel that mixes kinds of tracked number" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using ReverseDiff: TrackedReal
+
+    # An entry of the input and a computed number differ in the last type
+    # parameter, so an array of both leaves it free.
+    entry(k, i, j) = i == 1 ? exp(k[1, j]) / 10 : k[i, j]
+    entries(k) = [entry(k, i, j) for i in axes(k, 1), j in axes(k, 2)]
+    function mixed(k)
+        K = TrackedReal{Float64, Float64}[
+            entry(k, i, j) for i in axes(k, 1), j in axes(k, 2)
+        ]
+        @test !isconcretetype(eltype(K))
+        return K
+    end
+    x = [1.0, 2.0, 1.5, 3.0, 2.5, 4.0]
+    K0 = [0.05 * i + 0.01 * j for i in 1:3, j in 1:6]
+    convolve(K) = sum(abs2, Convolution(TimeVarying(K))(x))
+    recur(K) = sum(abs2, Recurrence(TimeVarying(K))(x; history = ones(3)))
+    for op in (convolve, recur)
+        ref = ForwardDiff.gradient(op ∘ entries, K0)
+        @test ReverseDiff.gradient(op ∘ mixed, K0) ≈ ref
+        tape = ReverseDiff.GradientTape(op ∘ mixed, 2 .* K0)
+        @test ReverseDiff.gradient!(ReverseDiff.compile(tape), K0) ≈ ref
+    end
+end
+
 @testitem "ReverseDiff tape: the transpose of a kernel on a constant series" tags = [:ad, :reversediff, :reversediff_compiled] begin
     using ComposableRecurrences, FillArrays, ForwardDiff, ReverseDiff
     W = [cos(k + 2t) for k in 1:2, t in 1:9]
@@ -359,4 +386,103 @@ end
             @test ReverseDiff.gradient!(tape, to) ≈ ∇
         end
     end
+end
+
+# With no rule the steps are recorded again at each replay's own values, so the
+# choices they make there hold: here whether a pool still covers its draw, at a
+# point recorded on either side.
+@testitem "ReverseDiff tape: a call with no rule replays at any values" tags = [:ad, :reversediff, :reversediff_compiled] begin
+    using ComposableRecurrences, ForwardDiff, ReverseDiff
+    using LinearAlgebra: Diagonal
+    using SparseArrays: sparse
+    using ComposableRecurrences: Depletion, NoAdjoint, Trace, Truncate
+    CR = ComposableRecurrences
+    # A whole-step modifier with no `pullback!` that caps the strata's total.
+    struct CapTotal{T}
+        cap::T
+    end
+    function CR.forward!(m::CapTotal, ::CR.Step, v, s, t)
+        total = sum(v)
+        total > m.cap && (v .*= m.cap / total)
+        return nothing
+    end
+    # The same cap in a mutable struct, which may hide a tracked number.
+    mutable struct MutableCap{T}
+        cap::T
+    end
+    function CR.forward!(m::MutableCap, ::CR.Step, v, s, t)
+        return CR.forward!(CapTotal(m.cap), CR.Step(), v, s, t)
+    end
+    K = [0.8 0.3; 0.2 0.7]
+    drawn(θ) = NoAdjoint(
+        Recurrence([1.0]; modifiers = Depletion(θ[1], Truncate()))
+    )
+    pool(θ) = sum(drawn(θ)(fill(2.0, 6); history = θ[2:2]))
+    function traced(θ)
+        y, tr = drawn(θ)(fill(2.0, 6); history = θ[2:2], record = Trace())
+        return sum(abs2, y) + sum(tr[1])
+    end
+    capped(M) = θ -> sum(
+        abs2, Recurrence([1.0]; coupling = K, modifiers = M(θ[1]))(
+            fill(2.0, 2, 6); history = reshape(θ[2:3], 2, 1)
+        )
+    )
+    convolved(θ) = sum(abs2, NoAdjoint(Convolution(θ[1:2]))(θ[3:9]))
+    # Couplings that hold tracked numbers in containers of their own.
+    coupled(C) = θ -> sum(
+        abs2, NoAdjoint(Recurrence(θ[4:5]; coupling = C(θ)))(
+            fill(1.1, 3, 6); history = ones(3, 2)
+        )
+    )
+    scattered(θ) = sparse([1, 2, 3, 1], [1, 2, 3, 3], θ[1:4], 3, 3)
+    scaled(θ) = Diagonal([θ[1], 2 * θ[2], θ[3]])
+    cases = (
+        (pool, [1000.0, 1.0], [10.0, 1.0]),
+        (traced, [1000.0, 1.0], [10.0, 1.0]),
+        (capped(CapTotal), [1.0e4, 1.0, 0.5], [9.0, 1.0, 0.5]),
+        (convolved, zeros(9), collect(1.0:9.0)),
+        (coupled(scattered), fill(0.3, 5), collect(0.2:0.1:0.6)),
+        (coupled(θ -> Diagonal(θ[1:3])), fill(0.3, 5), collect(0.2:0.1:0.6)),
+        (coupled(scaled), fill(0.3, 5), collect(0.2:0.1:0.6)),
+    )
+    for (f, a, b) in cases, (at, x) in ((a, b), (b, a))
+        ref = ForwardDiff.gradient(f, x)
+        tape = ReverseDiff.GradientTape(f, at)
+        @test ReverseDiff.gradient!(similar(x), tape, x) ≈ ref
+        @test ReverseDiff.gradient!(
+            similar(x), ReverseDiff.compile(tape), x
+        ) ≈ ref
+        single = ReverseDiff.gradient(y -> f(y), Float32.(x))
+        @test single isa Vector{Float32}
+        @test single ≈ ref rtol = 1.0e-4
+    end
+    # A second derivative, by dual numbers over the tape.
+    x = [10.0, 1.0]
+    @test ForwardDiff.jacobian(y -> ReverseDiff.gradient(traced, y), x) ≈
+        ForwardDiff.hessian(traced, x)
+    θ = [9.0, 1.0, 0.5]
+    @test ReverseDiff.gradient(capped(MutableCap), θ) ≈
+        ForwardDiff.gradient(capped(MutableCap), θ)
+    held = ReverseDiff.GradientTape(capped(MutableCap), θ)
+    for tape in (held, ReverseDiff.compile(held))
+        @test_throws "cannot be replayed" ReverseDiff.gradient!(
+            zeros(3), tape, θ
+        )
+    end
+    # Numbers of other types: extended precision, and the dual numbers of a
+    # second derivative, whose tape is recorded once and replayed.
+    wide = ReverseDiff.compile(ReverseDiff.GradientTape(pool, big.([1.0e3, 1])))
+    @test ReverseDiff.gradient!(big.(zeros(2)), wide, big.(x)) ≈
+        ForwardDiff.gradient(pool, x)
+    dual(x) = ForwardDiff.Dual{Nothing}.(x, (1.0, 0.0), (0.0, 1.0))
+    ample = dual([1.0e3, 1])
+    twice = ReverseDiff.compile(ReverseDiff.GradientTape(pool, ample))
+    ∇ = ReverseDiff.gradient!(dual(zeros(2)), twice, dual(x))
+    @test stack(ForwardDiff.partials.(∇)) ≈ ForwardDiff.hessian(pool, x)
+    # A tape of tapes is right when new, and says so when it cannot be replayed.
+    @test ReverseDiff.hessian(traced, x) ≈ ForwardDiff.hessian(traced, x)
+    nested = ReverseDiff.HessianTape(traced, [1.0e3, 1.0])
+    @test_throws "take a new `ReverseDiff.hessian" ReverseDiff.hessian!(
+        zeros(2, 2), nested, x
+    )
 end

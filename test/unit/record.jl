@@ -62,16 +62,10 @@ end
         @test out.trace isa (mods isa NamedTuple ? NamedTuple : Tuple)
         @test @inferred(call(r, R, h, CR.Pressure())).pressure == out.pressure
     end
-    # Through the scan of one lag and one series, and with the history
-    # joined to the output.
+    # Through the scan of one lag and one series.
     s = Recurrence([0.9])
     @test keys(@inferred call(s, fill(1.1, 5), [1.0], rec)) ==
         (:y, :state, :pressure, :trace)
-    joined(r, R, h, record) = r(R; history = h, record, include_history = true)
-    r = Recurrence([0.6, 0.3]; modifiers = (; pool))
-    out = @inferred joined(r, R, h, rec)
-    @test size(out.y) == size(out.pressure) == (2, 8)
-    @test size(out.trace.pool) == (6, 8)
 end
 
 @testitem "Record: a recurrence without a kernel carries its value forward" setup = [ReferenceAD, AdjointCheck] begin

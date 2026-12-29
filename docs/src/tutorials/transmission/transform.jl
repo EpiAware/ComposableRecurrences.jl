@@ -15,6 +15,9 @@
 # The extinction section also writes a custom modifier, which [Closed-form derivatives of maps](@ref extending-map-derivatives) explains.
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta and ForwardDiff.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta

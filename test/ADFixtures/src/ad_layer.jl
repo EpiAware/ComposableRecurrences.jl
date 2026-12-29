@@ -94,6 +94,13 @@ function replay_points()
         # The noise grows with a square root, which has no derivative at the
         # zero infections of an empty pool.
         noise => () -> shifted(noise, (0.4, -0.4, 1.2, -1.2)),
+        # Further from its own values the balance divides by zero, and has no
+        # finite derivative.
+        tie * "(occupancy)" =>
+            () -> moved(tie * "(occupancy)", 1:4, (0.3, -0.3)),
+        tie * "over five steps (occupancy)" => () -> moved(
+            tie * "over five steps (occupancy)", 1:4, (0.3, -0.3)
+        ),
         # The default points in the precision of the tape, which the default
         # shifts would widen.
         single => () -> [
@@ -101,17 +108,14 @@ function replay_points()
             [at(single) .* m for m in (0.1f0, 0.3f0, 3, 10)];
             moved(single, 1:6, (1.5f0, -1.5f0, 0.3f0, -0.3f0))
         ],
-        # A whole-step modifier with no `pullback!` is taped number by number,
-        # so a tape holds only for the branches it was recorded on, and these
-        # points stay on them.
-        tie * "(occupancy)" =>
-            () -> moved(tie * "(occupancy)", 1:4, (0.3, -0.3)),
-        tie * "over five steps (occupancy)" => () -> moved(
-            tie * "over five steps (occupancy)", 1:4, (0.3, -0.3)
-        ),
     )
     held = Set(first(t) for t in _TWINS)
-    return Dict(n => f() for (n, f) in points if n in held)
+    # A `NoAdjoint` twin takes the points of its scenario.
+    twin(n) = "NoAdjoint " * n
+    return Dict(
+        name => f() for (n, f) in points for name in (n, twin(n))
+            if name in held
+    )
 end
 
 @doc raw"""

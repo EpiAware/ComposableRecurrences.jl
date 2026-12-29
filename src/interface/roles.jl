@@ -364,6 +364,7 @@ tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as
 The operators look for the method at the types of the arguments they pass,
 so it should accept any `Real` arguments.
 Without one the partials come from a local forward-mode derivative.
+A composition `f ∘ g` takes the chain rule over the partials of `f` and `g`.
 The package's rules for `min` and `max` give the first argument the
 cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention,
 which also varies between its versions.
@@ -440,6 +441,18 @@ end
 # The partials at `xs`, given the value `y` there.
 @inline _local_partials(f, y, xs::Tuple) = pullback!((;), f, Local(), y, xs...)
 @inline _partials(f, xs::Tuple) = last(_value_and_partials(f, xs))
+
+# A composition takes the chain rule, each function's partials from its own
+# rule or a forward-mode evaluation of it alone.
+@inline function pullback!(grads, c::ComposedFunction, ::Local, y, xs::Real...)
+    v, ∂v = _value_and_partials(c.inner, xs)
+    ∂y = only(_partials_at(Val(_has_local(c.outer, (v,))), c.outer, y, (v,)))
+    return map(d -> ∂y * d, ∂v)
+end
+@inline _partials_at(::Val{true}, f, y, xs) = _local_partials(f, y, xs)
+@inline function _partials_at(::Val{false}, f, y, xs)
+    return last(_forward_value_and_derivative(f, xs))
+end
 
 # The package's own local rules.
 pullback!(grads, ::typeof(identity), ::Local, y, a::Real) = (one(a),)
@@ -582,34 +595,6 @@ CR.blocks(leaky), CR.blocks(CR.Transform(clamp, 0.0, 1.0)), CR.blocks(nothing)
 ```
 """
 blocks(m) = _canonical(m) ? (1, 1) : nothing
-
-@doc raw"""
-Return whether a modifier with [`ComposableRecurrences.blocks`](@ref) `(1, 1)`
-receives and returns 1-tuples `(v,)` and `(s,)` in
-[`ComposableRecurrences.init`](@ref), [`ComposableRecurrences.step`](@ref),
-[`ComposableRecurrences.step_pullback`](@ref) and
-[`ComposableRecurrences.trace`](@ref), instead of scalars.
-
-The default is `false`.
-Declare `ComposableRecurrences.tuple_blocks(::MyModifier) = true` for a
-modifier type with several group shapes, so that one set of methods serves
-them all.
-
-# Arguments
-- `m`: the modifier.
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-CR.tuple_blocks(CR.Transform(clamp, 0.0, 1.0))
-
-# output
-
-false
-```
-"""
-tuple_blocks(m) = false
 
 @doc raw"""
 Return the number of state entries modifier `m` keeps for `S`
@@ -913,26 +898,16 @@ end
 # `Val((nv, ns))` runs a group kernel per group, `nothing` a step per stratum
 # or on the whole vectors; fixed by the type so it folds. A one-pool
 # `Depletion` without a step of its own runs a pointwise shape on its kernel.
-_blocks(m) = _static_blocks(blocks(m), tuple_blocks(m))
-_static_blocks(::Nothing, ::Bool) = nothing
-_static_blocks(b::Tuple, tb::Bool) = _group_shape(Val(b), Val(tb))
-@noinline function _static_blocks(b, ::Bool)
+_blocks(m) = _static_blocks(blocks(m))
+_static_blocks(::Nothing) = nothing
+_static_blocks(b::Tuple) = b === (1, 1) ? nothing : Val(b)
+@noinline function _static_blocks(b)
     throw(
         ArgumentError(
             "blocks(m) is nothing or a tuple (nv, ns), got $(repr(b))"
         )
     )
 end
-@noinline function _static_blocks(b, tb)
-    throw(
-        ArgumentError(
-            "tuple_blocks(m) must be a Bool, got $(repr(tb))"
-        )
-    )
-end
-_group_shape(::Val{(1, 1)}, ::Val{false}) = nothing
-_group_shape(::Val{(1, 1)}, ::Val{true}) = Val((1, 1))
-_group_shape(b::Val, ::Val) = b
 
 # An execution choice, not `ispointwise`: a `Depletion` filling one pool is
 # pointwise but runs a group kernel.

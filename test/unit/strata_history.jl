@@ -25,8 +25,6 @@
     )
     for r in recurrences
         @test r(R; history = PerStratum(x)) == r(R; history = column)
-        @test r(R; history = PerStratum(x), include_history = true) ==
-            r(R; history = column, include_history = true)
         @test CR.pressure(r, R; history = PerStratum(x)) ==
             CR.pressure(r, R; history = column)
         # The state of a run seeded this way resumes, and selects.

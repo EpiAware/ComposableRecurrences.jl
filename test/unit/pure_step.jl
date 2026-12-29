@@ -322,18 +322,7 @@ end
     grads = (; piece = (; a = Ref(0.0)), v = 1.0, s = nothing)
     back() = CR._step_pullback(grads, BackReads(0.9), 2.0, nothing, 1, 1)
     @test_throws misread back()
-    # The local-derivative route and a depletion form's draw too.
-    struct RouteReads{A}
-        a::A
-    end
-    CR.isstateless(::RouteReads) = true
-    CR.step(m::RouteReads, θ, v, s) = (m.a * v, nothing)
-    function CR.step_pullback(::RouteReads, θ, v, s, v̄′, s̄′)
-        return θ.a * v̄′, nothing, (; a = v * v̄′)
-    end
-    route = CR._local_route(Recurrence(g; modifiers = (RouteReads(0.9),)))
-    @test first(route.modifiers) isa CR._LocalRoute
-    @test_throws misread route(R; history = h)
+    # A depletion form's draw too.
     struct FormReads{P}
         p::P
     end

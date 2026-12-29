@@ -42,7 +42,6 @@ A user-written coupling, modifier or depletion form takes the rule in one of two
 | coupling or modifier written with [`forward!`](@ref ComposableRecurrences.forward!) | with a `pullback!`, or declared [`islinear`](@ref ComposableRecurrences.islinear); otherwise plain AD |
 
 The package finds a component's `pullback!` from its methods, so writing the method is enough.
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) gives the routes a recurrence can take, with the gradient time of each.
 
 ::: details Linear components, `Init` and `Derived` maps
 
@@ -134,7 +133,7 @@ A model that does not run under Reactant runs unchanged on the other backends.
 
 A rule is kept only where it beats plain AD by about 10% in reverse mode on Mooncake or Enzyme.
 [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) wraps an operator so that its rules are turned off, which gives the plain AD time to compare with.
-The [rule timings](@ref rule-timings) give each rule's time over that of plain AD.
+[Rule timings](@ref rule-timings) says how to time a rule against plain AD.
 
 ::: details Rules that stay on under `NoAdjoint`
 
@@ -166,6 +165,7 @@ On arrays that live on a GPU, `Serial` and `Threaded` both run as `Parallel` on 
 
 Starting and joining tasks has a fixed cost, so `Threaded` runs a loop in order when its work is below `min_work`, 500 000 multiply-adds by default.
 The [`Threaded`](@ref ComposableRecurrences.Threaded) docstring states how the work of each loop is counted.
+A task that waits for its loop's chunks carries on on the same thread, so gradients can be taken in spawned tasks, such as one for each chain.
 The threshold is set per call:
 
 ```julia
@@ -181,12 +181,12 @@ The executors support the backends as follows.
 | Executor | Forward run | ForwardDiff | ReverseDiff | Mooncake and Enzyme forward | Mooncake and Enzyme reverse |
 |---|---|---|---|---|---|
 | `Serial()` | yes | yes | yes | yes | yes |
-| `Threaded()` | yes | yes, threaded | – | yes, serial | the rule's passes threaded, plain AD serial |
+| `Threaded()` | yes | yes, threaded | the rule's passes threaded, plain AD serial | yes, serial | the rule's passes threaded, plain AD serial |
 | `Parallel(backend)` | yes | dual-number inputs | – | – | yes on CUDA (`CuArray`), when the call takes the device rule |
 
 ::: details Threads under reverse mode
 
-Mooncake and Enzyme do not differentiate tasks, so code they trace runs serially whatever executor is set.
+Mooncake and Enzyme do not differentiate tasks, and ReverseDiff records on one tape, so code they trace runs serially whatever executor is set.
 A rule's forward pass is not traced, so it uses the set executor, and its reverse pass splits the strata the same way.
 A coupling that mixes strata, a pairwise kernel, routes and modifiers that read across strata run their reverse steps on the calling task.
 Cotangents of parameters shared between threads are summed after the loop, so they agree with `Serial()` up to rounding.
@@ -247,5 +247,6 @@ These calls take plain AD on device arrays.
 :::
 
 End-to-end reverse-mode differentiation with Enzyme and Mooncake on GPU arrays is supported on CUDA (`CuArray`).
-Metal and OpenCL arrays support forward execution and forward-mode dual numbers.
+Enzyme's reverse mode works on Metal arrays too, within the limits in [Running on GPU arrays](@ref extension-gpuarrays).
+OpenCL arrays support forward execution and forward-mode dual numbers.
 For compiled reverse-mode differentiation outside CUDA arrays, use [Reactant](@ref extension-reactant), which compiles traced arrays for XLA CPU or CUDA targets.
