@@ -29,6 +29,24 @@ end
     @test isempty(added_ambiguities(KA_EXT))
 end
 
+# The values of a traced movement are not known while tracing, so its range is
+# not checked there. Traced: the intensity, the kernel of moves, or both.
+@testset "Reactant movement with traced values" begin
+    K, R, h = [0.0 0.2; 0.3 0.0], fill(1.1, 2, 6), ones(2, 2)
+    function run(K, e)
+        ε = e isa AbstractVector ? PerStratum(e) : TimeVarying(PerStratum(e))
+        moves = ComposableRecurrences.Redistribute(K, ε)
+        r = Recurrence([0.6, 0.4]; modifiers = moves)
+        return sum(abs2, r(R; history = h))
+    end
+    traced = Reactant.to_rarray
+    for e in ([0.4, 0.5], 0.4 .+ 0.05 .* reshape(1:12, 2, 6))
+        @test (Reactant.@jit run(K, traced(e))) ≈ run(K, e)
+        @test (Reactant.@jit run(traced(K), e)) ≈ run(K, e)
+        @test (Reactant.@jit run(traced(K), traced(e))) ≈ run(K, e)
+    end
+end
+
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
 # process, as the one above has loaded KernelAbstractions. The loop over 4
 # strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would

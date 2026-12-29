@@ -217,9 +217,10 @@ function ComposableRecurrences._load_history!(
     return H
 end
 
-# A traced movement matrix's values are not known while tracing, so its
-# columns are not checked.
+# A traced movement's values are not known while tracing, so neither its
+# columns nor the share it moves is checked.
 ComposableRecurrences._check_columns(::AnyTracedRArray, leak) = nothing
+ComposableRecurrences._check_moved(E, o::AnyTracedRArray) = nothing
 
 # A vector of traced masses is a link in a chain of delays, as a vector of
 # real masses is.
