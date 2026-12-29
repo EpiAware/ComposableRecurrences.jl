@@ -107,7 +107,7 @@ The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose m
 | Backend | Rule | Plain AD |
 |---|---|---|
 | ForwardDiff | never | always, on dual numbers |
-| [ReverseDiff](@ref extension-reversediff) | when the call is a `Recurrence` or `Convolution` | otherwise, on tracked values |
+| [ReverseDiff](@ref extension-reversediff) | when the call takes the rule | otherwise, on tracked values |
 | Mooncake forward | never | always |
 | Enzyme forward | never | always |
 | Mooncake reverse | when the call takes the rule | otherwise |
@@ -115,7 +115,7 @@ The same holds for a [`Transform`](@ref ComposableRecurrences.Transform) whose m
 | [Reactant](@ref extension-reactant) | never | always, on the traced program |
 
 The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and [Reactant](@ref extension-reactant) with Enzyme on compiled calls.
-ReverseDiff records a `Recurrence` or `Convolution` call with tracked values as one node on its tape, whose reverse pass is the rule, and differentiates the plain code otherwise, as a tape or a compiled tape.
+ReverseDiff records an operator's call with tracked values as one node on its tape, whose reverse pass is the rule, and differentiates the plain code otherwise, as a tape or a compiled tape.
 Forward-mode backends run the same forward code with or without the rule, so a rule only changes the cost of reverse mode.
 Forward mode costs one pass per parameter and reverse mode one pass per output.
 So forward mode is the cheaper for a model with few parameters, and reverse mode for one with many, such as a latent process with an innovation a day.
@@ -166,6 +166,7 @@ On arrays that live on a GPU, `Serial` and `Threaded` both run as `Parallel` on 
 
 Starting and joining tasks has a fixed cost, so `Threaded` runs a loop in order when its work is below `min_work`, 500 000 multiply-adds by default.
 The [`Threaded`](@ref ComposableRecurrences.Threaded) docstring states how the work of each loop is counted.
+A task that waits for its loop's chunks carries on on the same thread, so gradients can be taken in spawned tasks, such as one for each chain.
 The threshold is set per call:
 
 ```julia
@@ -247,5 +248,6 @@ These calls take plain AD on device arrays.
 :::
 
 End-to-end reverse-mode differentiation with Enzyme and Mooncake on GPU arrays is supported on CUDA (`CuArray`).
-Metal and OpenCL arrays support forward execution and forward-mode dual numbers.
+Enzyme's reverse mode works on Metal arrays too, within the limits in [Running on GPU arrays](@ref extension-gpuarrays).
+OpenCL arrays support forward execution and forward-mode dual numbers.
 For compiled reverse-mode differentiation outside CUDA arrays, use [Reactant](@ref extension-reactant), which compiles traced arrays for XLA CPU or CUDA targets.

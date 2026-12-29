@@ -159,14 +159,6 @@ lines_by(long("Infections" => hazard, "Reports" => reports); ylabel = "Count")
 
 # Reports peak at 33 on day 27, three days after infections peak.
 
-# ## Performance
-#
-# The timed model is a seeded renewal process with hazard depletion over 200 days, with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("renewal")
-
 # ## References
 #
 # ```@bibliography
@@ -179,3 +171,4 @@ performance_plot("renewal")
 # - [Imported cases](@ref tutorial-imports) adds infections from outside to this model, before and after depletion.
 # - [Vaccination](@ref tutorial-vaccination) adds a second pool of vaccinated people.
 # - [Clinical outcomes](@ref tutorial-clinical-outcomes) chains further delays after the infections.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

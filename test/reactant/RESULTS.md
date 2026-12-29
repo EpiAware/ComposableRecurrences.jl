@@ -8,6 +8,8 @@ Later rows run on 2026-12-15, Julia 1.12.7, Reactant 0.2.315, ReactantCore 0.1.2
 Later rows run on 2026-12-20, Julia 1.12.7, Reactant 0.2.318, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-22, Julia 1.13.5, Reactant 0.2.320, ReactantCore 0.1.28, Enzyme 0.13.220.
+Later rows run on 2026-12-25, Julia 1.12.7, Reactant 0.2.324, ReactantCore 0.1.28, Enzyme 0.13.232.
+Later rows run on 2026-12-28, Julia 1.12.7, Reactant 0.2.326, ReactantCore 0.1.29, Enzyme 0.13.237.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -56,6 +58,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence with a weight on lag 0 by stratum and time | works (5.9 s / 24.5 µs) | works (1.8 s / 47.9 µs) |
 | Recurrence with a weight on lag 0 and a pool | works (43.6 s / 31.1 µs) | works (3.9 s / 97.0 µs) |
 | Recurrence with a weight on lag 0, a coupling and a pool | works (26.9 s / 79.0 µs) | works (8.6 s / 304.9 µs) |
+| Recurrence noise on the solved value of a step | works (82.5 s / 17.4 µs) | works (5.6 s / 15.6 µs) |
+| Recurrence noise on a solved value between two pools | works (66.4 s / 260.8 µs) | works (10.5 s / 690.5 µs) |
 | Recurrence delays of each pair with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence delays of each route with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
@@ -80,6 +84,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence Primary time-varying kernel | works (3.3 s / 10.9 µs) | works (1.9 s / 12.2 µs) |
 | Recurrence returning its state | works (3.4 s / 14.3 µs) | works (1.6 s / 15.2 µs) |
 | Recurrence seeded on a growth path | works (5.2 s / 14.5 µs) | works (1.8 s / 14.0 µs) |
+| Recurrence seeded at the growth rate of its gain | works (122.9 s / 323.2 µs) | works (13.8 s / 389.6 µs) |
 | Recurrence random walk and strata prepending a view history | works (11.3 s / 14.4 µs) | works (1.5 s / 10.8 µs) |
 | Recurrence returning its state after its seed | works (1.7 s / 9.9 µs) | works (1.7 s / 20.1 µs) |
 | Convolution delay with history | works (1.2 s / 5.3 µs) | works (1.4 s / 7.4 µs) |
@@ -133,6 +138,8 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence removals from recent outputs | works (5.9 s / 12.0 µs) | works (2.2 s / 80.0 µs) |
 | Recurrence feedback from recent outputs across strata | works (8.3 s / 12.9 µs) | works (2.0 s / 43.4 µs) |
 | Convolution per-stratum kernel with history | works (2.0 s / 13.8 µs) | works (1.6 s / 18.0 µs) |
+| Recurrence kernel with strata that move (Moving) | works (42.4 s / 26.4 µs) | works (4.2 s / 57.9 µs) |
+| Convolution kernel with strata that move (Moving) | works (14.4 s / 35.5 µs) | works (1.4 s / 35.5 µs) |
 | Recurrence kernel from change points | works (4.3 s / 20.0 µs) | works (2.7 s / 167.5 µs) |
 | Recurrence Primary per-stratum kernel from change points | works (4.9 s / 64.9 µs) | works (2.1 s / 81.9 µs) |
 | Convolution kernel from change points with history | works (2.7 s / 6.6 µs) | works (1.5 s / 17.2 µs) |
@@ -140,7 +147,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence coupling from change points | works (3.2 s / 9.7 µs) | works (1.8 s / 14.2 µs) |
 | Recurrence parameters from change points | works (4.4 s / 10.6 µs) | works (1.8 s / 16.7 µs) |
 | Convolution long kernel by the transform | works (9.2 s / 327.1 µs) | works (19.2 s / 2821.0 µs) |
-| Convolution wide-range series by the transform | works (10.1 s / 318.0 µs) | works (18.5 s / 2359.6 µs) |
+| Convolution wide-range series by the transform | works (14.0 s / 229.6 µs) | works (11.2 s / 2472.1 µs) |
 | Convolution epidemic curve by the transform | works (9.5 s / 252.1 µs) | works (16.0 s / 2458.2 µs) |
 | Convolution Poisson delay distribution | error: MethodError | error: MethodError |
 | Convolution Poisson delay distribution on a step of two units | error: MethodError | error: MethodError |
@@ -432,8 +439,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence parameters from change points | reverse | cpu | 12 | works | 4.0e-15 | 1.8 | 16.7 | 38.6 |  |  |
 | registry | Convolution long kernel by the transform | forward | cpu | 12 | works | 1.9e-15 | 9.2 | 327.1 | 32.7 |  |  |
 | registry | Convolution long kernel by the transform | reverse | cpu | 12 | works | 1.8e-13 | 19.2 | 2821.0 | 123480.3 |  |  |
-| registry | Convolution wide-range series by the transform | forward | cpu | 12 | works | 4.1e-14 | 10.1 | 318.0 | 104.3 |  |  |
-| registry | Convolution wide-range series by the transform | reverse | cpu | 12 | works | 1.9e-12 | 18.5 | 2359.6 | 120348.0 |  |  |
+| registry | Convolution wide-range series by the transform | forward | cpu | 12 | works | 3.1e-14 | 14.0 | 229.6 | 71.0 |  |  |
+| registry | Convolution wide-range series by the transform | reverse | cpu | 12 | works | 1.2e-13 | 11.2 | 2472.1 | 105752.5 |  |  |
 | registry | Convolution epidemic curve by the transform | forward | cpu | 12 | works | 2.4e-15 | 9.5 | 252.1 | 39.5 |  |  |
 | registry | Convolution epidemic curve by the transform | reverse | cpu | 12 | works | 1.5e-14 | 16.0 | 2458.2 | 114939.5 |  |  |
 | registry | Convolution Poisson delay distribution | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
@@ -648,6 +655,16 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Recurrence delays of each pair with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | forward | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
 | registry | Recurrence delays of each route with their lag 0 | reverse | cpu | 12 | error | NaN | NaN | NaN | NaN | - | MethodError: no method matching Distributions.Poisson(::Reactant.TracedRNumber{Float64}) The type `Distributions.Poisson` exists, but no method is defined for t |
+| registry | Recurrence noise on the solved value of a step | forward | cpu | 12 | works | 4.6e-16 | 82.5 | 17.4 | 0.7 |  |  |
+| registry | Recurrence noise on the solved value of a step | reverse | cpu | 12 | works | 1.6e-15 | 5.6 | 15.6 | 13.9 |  |  |
+| registry | Recurrence noise on a solved value between two pools | forward | cpu | 12 | works | 2.3e-16 | 66.4 | 260.8 | 9.8 |  |  |
+| registry | Recurrence noise on a solved value between two pools | reverse | cpu | 12 | works | 4.5e-15 | 10.5 | 690.5 | 445.8 |  |  |
+| registry | Recurrence kernel with strata that move (Moving) | forward | cpu | 12 | works | 6.1e-16 | 42.4 | 26.4 | 2.1 |  |  |
+| registry | Recurrence kernel with strata that move (Moving) | reverse | cpu | 12 | works | 8.9e-15 | 4.2 | 57.9 | 41.8 |  |  |
+| registry | Convolution kernel with strata that move (Moving) | forward | cpu | 12 | works | 3.0e-16 | 14.4 | 35.5 | 3.7 |  |  |
+| registry | Convolution kernel with strata that move (Moving) | reverse | cpu | 12 | works | 1.4e-15 | 1.4 | 35.5 | 133.5 |  |  |
+| registry | Recurrence seeded at the growth rate of its gain | forward | cpu | 12 | works | 1.3e-16 | 122.9 | 323.2 | 5.9 |  |  |
+| registry | Recurrence seeded at the growth rate of its gain | reverse | cpu | 12 | works | 4.4e-15 | 13.8 | 389.6 | 47.2 |  |  |
 
 ## The Reactant extension
 

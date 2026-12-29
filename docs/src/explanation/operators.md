@@ -191,6 +191,12 @@ y_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot y_t) + a_t\big).
 ```
 
 A pool that runs low then limits the cases of the same step too, and the output stays finite whatever ``\gamma_t w_0`` is.
+
+An amount ``\epsilon`` that a modifier adds leads to more within the step too, so without a coupling it moves the output by ``\epsilon / (1 - \gamma_t w_0)``.
+Noise is spread wider in the same way.
+Declare [`aftersolve`](@ref ComposableRecurrences.aftersolve) for a noise modifier's type to add the noise once to the solved value instead.
+Every modifier after it then acts on the noisy value too, so a pool placed there loses what the noise made of the cases.
+
 The output is solved for at each step to a relative error of about `1e-8`.
 For one series or up to four strata that mix, a run takes about twice as long as one without ``w_0``.
 Five to eight take about 2 to 4 times as long, and more take about 4 to 10 times.
@@ -365,13 +371,13 @@ A recurrence needs values before its first step, in one of two places.
   The inputs then cover the seed times too, which a [`Primary`](@ref ComposableRecurrences.Primary) kernel needs, since only times from 1 have a column.
 
 [`exponential_history`](@ref ComposableRecurrences.exponential_history) builds a seed that grows at a fixed rate, as at the start of an epidemic.
-The rate at which a recurrence grows under a gain comes from [`growth`](@ref ComposableRecurrences.growth).
-For strata that mix it also returns the profile over strata to scale the seed by.
+Given the recurrence and its gain it takes the rate the first gain implies, which [`growth`](@ref ComposableRecurrences.growth) finds, and shares a total between strata that mix.
+Its `n` makes the seed longer than the kernel, for a delay on the same series that has more lags.
 A seed drawn from a finite pool should leave the pool smaller; the `pools` keyword of [`Depletion`](@ref ComposableRecurrences.Depletion) does this.
 
 ```@example operators
-seed = exponential_history(2.0, 0.1, length(k))
 gain = fill(1.2, 13)
+seed = exponential_history(2.0, Recurrence(k), gain)
 before = Recurrence(k)(gain[4:end]; history = seed)
 after = Recurrence(k)(gain; history = seed, start = 4)
 length(before), length(after)

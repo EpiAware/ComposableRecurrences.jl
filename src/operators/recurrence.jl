@@ -61,7 +61,7 @@ include_history)`, it covers the absolute times `start:stop` and returns
   - `add`: `nothing`, or an input of the forms `gain` takes.
   - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
     when resuming, and `stop` the common length of `gain` and `add`,
-    required when neither has one.
+    required when neither has one or the kernel covers more times.
   - `record`: [`Resume()`](@ref ComposableRecurrences.Resume),
     [`Pressure()`](@ref ComposableRecurrences.Pressure) or
     [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, for
@@ -94,6 +94,12 @@ include_history)`, it covers the absolute times `start:stop` and returns
   [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
   A delay's mass on lag 0 is its `same_day` weight.
+- `max_delay`: for a kernel of delays, in place of `lags`, the longest delay
+  to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
+  `width` of 1.
+  A delay with more than `cutoff` of it past `max_delay` is an error.
+- `cutoff`: the share of each delay that `max_delay` may leave out;
+  `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 - `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
@@ -102,6 +108,10 @@ include_history)`, it covers the absolute times `start:stop` and returns
   together hold all of a delay's masses.
   ``p_{t,i}`` then gains ``k_{i,0}(t)\, y_{t,i}``, and the step solves for
   its own output ([The same step](@ref explanation-same-step)).
+  The modifiers act inside that solve, so what one adds to the value leads
+  to more within the step, up to the first that declares
+  [`ComposableRecurrences.aftersolve`](@ref); it and those after it act once
+  on the solved value.
 
 # Examples
 ```jldoctest
@@ -160,8 +170,9 @@ end
 # analysis then rejects the constant kernel in the returned operator.
 @inline function Recurrence(
         kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
-        same_day = nothing
+        same_day = nothing, max_delay = nothing, cutoff = nothing
     )
+    lags = _operator_lags(kernel, lags, max_delay, cutoff, width)
     lags === nothing || return _delay_recurrence(
         kernel, _as_coupling(coupling), modifiers, lags, width, same_day
     )
@@ -179,13 +190,31 @@ Recurrence(; coupling = I, modifiers = ()) = Recurrence(
     [true]; coupling, modifiers
 )
 
+function Recurrence(kernel, x; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence is built from its kernel alone by position, and " *
+                "then called with the gain, as in " *
+                "`Recurrence(kernel; coupling)(gain; history)`"
+        )
+    )
+end
+
 # A coupling is strata × strata, so a bare third axis can only be time.
 @inline _as_coupling(C) = _given(C)
 @inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
 
-# One modifier given alone is a tuple of one.
+# One modifier given alone is a tuple of one; anything else is refused.
 @inline _as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
-@inline _as_modifiers(m) = ismodifier(m) ? (m,) : m
+@inline _as_modifiers(m) = ismodifier(m) ? (m,) : _not_modifiers(m)
+@noinline function _not_modifiers(m)
+    throw(
+        ArgumentError(
+            "modifiers is a modifier or a tuple or named tuple of them, got " *
+                _describe(m)
+        )
+    )
+end
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
@@ -313,8 +342,16 @@ struct State{H, M, T, W}
     widths::W
     "Whether `history` reads a buffer that `advance!` may write in."
     owned::Bool
+    function State(history, states::M, t::T, widths::W, owned) where {M, T, W}
+        kept = _kept_rows(history)
+        return new{typeof(kept), M, T, W}(kept, states, t, widths, owned)
+    end
 end
 State(history, states, t, widths) = State(history, states, t, widths, false)
+@inline function Base.getproperty(s::State, name::Symbol)
+    name === :history && return _read_rows(getfield(s, :history))
+    return getfield(s, name)
+end
 
 # == A state's history in the run's buffer ==
 
@@ -328,6 +365,32 @@ const _BufferRows{T} = SubArray{
 const _RowsMatrix{T} = Transpose{T, _BufferRows{T}}
 const _RowsVector{T} = SubArray{T, 1, Vector{T}, Tuple{UnitRange{Int}}, true}
 const _RowsHistory{T} = Union{_RowsMatrix{T}, _RowsVector{T}}
+# A state holds such a history as the buffer and its range of rows, and views
+# them when `history` is read. A view carried round a loop from state to state
+# crashes a reverse-mode backend, whose store for the loop loses the buffer
+# under it.
+struct _Rows{B <: Array}
+    buffer::B
+    from::Int
+    to::Int
+end
+_kept_rows(h) = h
+function _kept_rows(h::_RowsVector)
+    rows = only(h.indices)
+    return _Rows(parent(h), first(rows), last(rows))
+end
+function _kept_rows(h::_RowsMatrix)
+    rows = parent(h).indices[1]
+    return _Rows(parent(parent(h)), first(rows), last(rows))
+end
+_read_rows(h) = h
+_read_rows(h::_Rows{<:Vector}) = view(h.buffer, (h.from):(h.to))
+function _read_rows(h::_Rows{<:Matrix})
+    return transpose(view(h.buffer, (h.from):(h.to), axes(h.buffer, 2)))
+end
+# The cotangent of the rows `h` from that of their buffer.
+_rows_cotangent(h::_Rows, ::Nothing) = nothing
+_rows_cotangent(h::_Rows, b̄) = _read_rows(_Rows(b̄, h.from, h.to))
 # A history in host memory, by which a call allocates.
 const _HostHistory = Union{_CPUArray, _RowsMatrix}
 
@@ -438,6 +501,17 @@ function _check_kernel_shape(k)
         ArgumentError(
             "a kernel is a vector of lag weights, PerStratum, Pairwise or " *
                 "TimeVarying, got $(_describe(k))"
+        )
+    )
+end
+function _check_kernel_shape(k::Number)
+    throw(
+        ArgumentError(
+            "a kernel is a vector of lag weights or a delay distribution, " *
+                "got the number $k. A fixed delay is a vector with a 1 at " *
+                "its lag, as `[zeros(5); 1]` is for 5 steps in a " *
+                "Convolution; for one that varies pass its distribution " *
+                "and `max_delay`"
         )
     )
 end
@@ -967,8 +1041,11 @@ end
 @inline _seed_history(h, like) = _given(h)
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
-# `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
-@inline _seed_history(h::PerStratum, like) = _strata_history(_given(h.x))
+# `PerStratum(x)` seeds strata: a vector is one lag of each stratum. The copy
+# is made of the `_shadowed` array, so that a backend sees the caller's own.
+@inline function _seed_history(h::PerStratum, like)
+    return _strata_history(_given(_shadowed_leaf(h.x)))
+end
 # A copy, as a view of a caller's constant vector would hold constant memory
 # where a differentiated history is expected.
 @inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
@@ -999,7 +1076,7 @@ Base.@constprop :aggressive @inline function _invoke(
         include_history::Bool = false, own::Bool = false, at = nothing
     )
     at === nothing || return _at_run(
-        r, route, gain, at; history, state, add, start, stop, record,
+        r, route, gain, at, history, state, add, start, stop, record,
         include_history, own
     )
     S = _batch_strata(history, gain, add)
@@ -1016,6 +1093,20 @@ Base.@constprop :aggressive @inline function _invoke(
         _record(record), r, route, args, stop, include_history, own
     )
 end
+function _call_keywords(::Recurrence)
+    return (
+        :history, :state, :add, :start, :stop, :at, :record, :include_history,
+    )
+end
+@noinline function _invoke(::Recurrence, route, gain, x, args...; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence takes only its gain by position, got " *
+                "$(2 + length(args)) inputs: give the rest by name, as in " *
+                "r(gain; history, add)"
+        )
+    )
+end
 # A recurrence with no weight on lag 0 runs as it is.
 _earlier_lags(r) = r
 @inline function _called(rec, r, route, args, stop, joined, own)
@@ -1023,13 +1114,16 @@ _earlier_lags(r) = r
 end
 # The run to the last time of `at`, kept at the times in `at`. A recurrence
 # reads its earlier outputs, so every time up to the last is computed.
-function _at_run(r, route, gain, at; stop, record, include_history, kwargs...)
+@inline function _at_run(
+        r, route, gain, at, history, state, add, start, stop, record,
+        include_history, own
+    )
     stop === nothing && record === nothing && !include_history || throw(
         ArgumentError("at is not used with stop, record or include_history")
     )
     last = _last_time(at)
-    y = _invoke(r, route, gain; kwargs..., stop = last)
-    return _gather(y, at, kwargs[:start])
+    y = _invoke(r, route, gain; history, state, add, start, own, stop = last)
+    return _gather(y, at, start)
 end
 # One call over the flags, so that a rule derived from types alone splits.
 # Inlined, as `_run_args` is, so a backend that differentiates the call
@@ -1247,6 +1341,7 @@ end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
+    _check_given(:gain, gain)
     _check_input(:add, add)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
@@ -1560,11 +1655,10 @@ function _checked_call(r::Recurrence, gain, add, h, s0, τ0, stop)
         )
     )
     s0 === nothing || _check_states(modifiers, s0, S, coupling)
-    stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
-    τ0 >= 1 || throw(ArgumentError("start ($τ0) must be at least 1"))
-    stop >= τ0 - 1 || throw(
-        ArgumentError("stop ($stop) is before start ($τ0)")
+    stop = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), kernel
     )
+    _check_window(τ0, stop)
     _check_kernel_times(kernel, stop)
     # The constructor has rejected `Primary()` indexing in these.
     _check_times(:coupling, coupling, stop)
@@ -2494,6 +2588,12 @@ h_{i,l} = I_{0,i}\, e^{r_i (l - L)},
 
 oldest first, so ``h_L = I_0``.
 
+`exponential_history(I0, recurrence, gain)` takes the rate and the number of
+steps from the recurrence, so that the run it seeds carries on growing at the
+rate its first gain implies (see [`ComposableRecurrences.growth`](@ref)).
+There `I0` may be a number for strata that mix: it is the total at the last
+step, which the strata share as they do in that growth.
+
 # Arguments
 - `I0`: the value at the last step; a vector gives one per stratum.
 - `r`: the rate per step; with a vector `I0`, a scalar or one per
@@ -2501,6 +2601,14 @@ oldest first, so ``h_L = I_0``.
   [`ComposableRecurrences.growth`](@ref) gives it, and the profile over
   strata to scale `I0` by, from a recurrence and its gain.
 - `L`: the number of steps, at least 1, usually the kernel length.
+- `recurrence`: the [`Recurrence`](@ref) to seed.
+- `gain`: as in a call of the recurrence, read at its first step; one when left
+  out.
+  Where the gain changes after that step, the run leaves the seed's rate then.
+
+# Keyword Arguments
+- `n`: with a recurrence, the number of steps, `nlags(recurrence)` by default.
+  Give more where a delay on the same series has more lags than the kernel.
 
 # Examples
 ```jldoctest
@@ -2523,13 +2631,60 @@ round.(vcat(h, Recurrence(g)(fill(1.2, 6); history = h)); digits = 3)
  7.694
  8.395
 ```
+
+Seeded at the rate of its own gain, with enough days for a delay of five lags,
+the run continues the seed:
+
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+r = Recurrence([0.2, 0.5, 0.3])
+R = fill(1.2, 4)
+h = CR.exponential_history(5.0, r, R; n = 5)
+y = r(R; history = h)
+round.(vcat(h, y)[2:end] ./ vcat(h, y)[1:(end - 1)]; digits = 3)
+
+# output
+
+8-element Vector{Float64}:
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+```
 """
 function exponential_history(I0::Number, r::Number, L::Integer)
     return I0 .* exp.(r .* _steps_to_last(L))
 end
-function exponential_history(I0::AbstractVector, r, L::Integer)
+function exponential_history(
+        I0::AbstractVector, r::Union{Number, AbstractVector}, L::Integer
+    )
     ts = _like(I0, _steps_to_last(L))
     return I0 .* exp.(r .* transpose(ts))
+end
+# Inlined, as `growth` is: reverse mode can refuse a call that takes an
+# operator holding a constant array beside a fitted one.
+@inline function exponential_history(
+        I0, r::Recurrence, gain = true; n = nlags(r)
+    )
+    (; rate, profile) = growth(r, gain)
+    return exponential_history(_last_values(I0, rate, profile), rate, n)
+end
+# The values at the last step: one total is shared by the profile of strata
+# that mix, and strata that do not mix each need their own.
+_last_values(I0, rate, profile) = I0
+_last_values(I0::Number, rate::Number, profile::AbstractVector) = I0 .* profile
+function _last_values(I0::Number, rate::AbstractVector, profile)
+    throw(
+        ArgumentError(
+            "strata that do not mix each grow on their own, so I0 is a " *
+                "vector of $(length(rate)) values, got $I0"
+        )
+    )
 end
 
 # The times of an `L`-step history counted back from its last, `1 - L` to 0.

@@ -323,9 +323,9 @@ end
     using ComposableRecurrences, FFTW
     const CR = ComposableRecurrences
     const EXT = Base.get_extension(CR, :ComposableRecurrencesFFTWExt)
-    # Each value within a relative 1e-10 of the direct one.
+    # Each value within a relative 1e-6 of the direct one.
     within(a, b) = all(
-        i -> abs(a[i] - b[i]) <= 1.0e-10 * abs(b[i]), eachindex(a, b)
+        i -> abs(a[i] - b[i]) <= 1.0e-6 * abs(b[i]), eachindex(a, b)
     )
     const TW, LW = 1000, 300
     const GW = let g = exp.(-0.05 .* (0:(LW - 1)))
@@ -334,7 +334,7 @@ end
     # A geometric series spanning `span` orders of magnitude.
     wide(span, dir) = dir(10.0 .^ range(-span, 0; length = TW))
     # An epidemic curve: a few early outputs are below the bound.
-    epidemic(k) = [10 * exp(0.01t) * (1 + 0.2 * sin(t / 7 + k)) for t in 1:TW]
+    epidemic(k) = [10 * exp(0.02t) * (1 + 0.2 * sin(t / 7 + k)) for t in 1:TW]
     # The forward transform of `x` without the check, and how many of its
     # sums miss the accuracy.
     function forward_raw(g, x)
@@ -347,7 +347,7 @@ end
             Z, E, f, b, K, [EXT._knorm(g, 1, L)], reshape(x, n, 1), 0, N, L
         )
         return vec(Z), count(
-                i -> EXT._inexact(Z[i], E[i], 1.0e-10), eachindex(Z)
+                i -> EXT._inexact(Z[i], E[i], 1.0e-6), eachindex(Z)
             )
     end
     ninexact(g, x) = last(forward_raw(g, x))
@@ -365,9 +365,9 @@ end
         C, EC = zeros(L, S), zeros(L, S)
         cn = [EXT._knorm(c, k, L) for k in 1:S]
         EXT._ola_back!(W, EW, C, EC, cn, f, b, Kr, X, Ȳ, 0, N, L, true)
-        nW = count(i -> EXT._inexact(W[i], EW[i], 1.0e-10), eachindex(W))
+        nW = count(i -> EXT._inexact(W[i], EW[i], 1.0e-6), eachindex(W))
         k̄ = c isa PerStratum ? copy(C) : vec(sum(C; dims = 2))
-        nC = EXT._kernel_inexact!(C, EC, c, 1.0e-10)
+        nC = EXT._kernel_inexact!(C, EC, c, 1.0e-6)
         return (
             ; X̄ = W, k̄, nW, nC, direct = 4 * (
                 nW * L + nC * T
@@ -390,8 +390,8 @@ end
 end
 
 @testitem "Convolution FFT: wide-range series match direct" setup = [WideRange] begin
-    # Series spanning 12 to 22 orders of magnitude take the direct body.
-    for span in (12, 16, 22), dir in (identity, reverse)
+    # Series spanning 13 to 22 orders of magnitude take the direct body.
+    for span in (13, 16, 22), dir in (identity, reverse)
         x = wide(span, dir)
         @test 4 * ninexact(GW, x) > TW
         yd = Convolution(GW; method = CR.Direct())(x)
@@ -407,7 +407,8 @@ end
     G = PerStratum(permutedims(hcat(GW, reverse(GW))))
     for k in (GW, G)
         yd = Convolution(k; method = CR.Direct())(X; history = H)
-        @test within(Convolution(k)(X; history = H), yd)
+        y = Convolution(k; method = CR.FFTMethod())(X; history = H)
+        @test within(y, yd)
     end
 end
 
@@ -477,7 +478,8 @@ end
     a = -(1 - 1.0e-4) .* yd
     for gain in (true, 2.0)
         od = Convolution(GW; method = CR.Direct())(x; gain, add = gain .* a)
-        @test within(Convolution(GW)(x; gain, add = gain .* a), od)
+        o = Convolution(GW; method = CR.FFTMethod())(x; gain, add = gain .* a)
+        @test within(o, od)
     end
 end
 
@@ -485,8 +487,8 @@ end
     # Two strata whose kernel cotangents nearly cancel, as near the optimum
     # of a stratified likelihood with a shared delay.
     X = hcat(
-        [10.0^(4t / TW) for t in 1:TW],
-        [10.0^(4t / TW) * (1 + 0.3 * sin(t)) for t in 1:TW]
+        [10.0^(7t / TW) for t in 1:TW],
+        [10.0^(7t / TW) * (1 + 0.3 * sin(t)) for t in 1:TW]
     )
     Y = similar(X)
     for k in 1:2

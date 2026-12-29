@@ -65,6 +65,11 @@ const HOST_FIXTURES = Dict(
     "Recurrence whole-step modifier without a pullback" => SCALAR_INDEXING,
 )
 
+# The registry loads no Adapt, so the rule that moves its noise is here.
+function Adapt.adapt_structure(to, m::REGISTRY.SolvedNoise)
+    return REGISTRY.SolvedNoise(adapt(to, m.e))
+end
+
 # The rule's reverse pass of the call against ForwardDiff, or that the
 # call takes plain AD where its scenario does by design.
 function test_rule(c)

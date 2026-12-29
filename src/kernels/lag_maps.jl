@@ -167,22 +167,22 @@ function _check_kernel_args(x::_KernelTable)
     return nothing
 end
 Base.@propagate_inbounds function _value(
-        x::_SharedTable, sc, k, i, τ, l, b
+        x::_SharedTable, sc, k, i, τ, l
     )
     return x.x[i, τ]
 end
 Base.@propagate_inbounds function _value(
-        x::_StrataTable, sc, k, i, τ, l, b
+        x::_StrataTable, sc, k, i, τ, l
     )
     return x.x[k, i, τ]
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::_SharedTable, sc, v, k, i, τ, l, b
+        x̄, x::_SharedTable, sc, v, k, i, τ, l
     )
     return add_cotangent!(cotangent(x̄, :x), v, i, τ)
 end
 Base.@propagate_inbounds function _add_value!(
-        x̄, x::_StrataTable, sc, v, k, i, τ, l, b
+        x̄, x::_StrataTable, sc, v, k, i, τ, l
     )
     return add_cotangent!(cotangent(x̄, :x), v, k, i, τ)
 end

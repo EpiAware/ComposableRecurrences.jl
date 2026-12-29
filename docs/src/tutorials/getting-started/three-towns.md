@@ -11,7 +11,7 @@ It builds a renewal model of an outbreak in three towns one part at a time:
 - depletion of a finite population;
 - a fall in the reproduction number from day 50.
 
-It then takes the gradient of the reports with respect to the reproduction number, and compares the run time with hand-written loops.
+It then takes the gradient of the reports with respect to the reproduction number.
 
 You need the package installed and some familiarity with Julia arrays.
 The [API overview](@ref api-overview) defines the terms used.
@@ -45,13 +45,14 @@ where ``I_t`` is the number of infections on day ``t``.
 ``R_t`` is the reproduction number, the gain of the [`Recurrence`](@ref).
 ``g_l`` is the weight of the generation interval on lag ``l``, the kernel, with ``L`` lags.
 The infections before day 1 are the history.
-Here ``R_t = 1.8``, ``L = 6`` and the history is 10 infections on each of the six days before day 1.
+Here ``R_t`` falls from 1.8 to 0.8 between days 20 and 26, ``L = 6`` and the history is 10 infections on each of the six days before day 1.
 
 ```@example overview
 gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
 T = 75
+one_R = [1.8 - clamp((t - 20) / 6, 0, 1) for t in 1:T]
 one_seed = fill(10.0, 6)
-one_town = Recurrence(gi)(fill(1.8, T); history = one_seed)
+one_town = Recurrence(gi)(one_R; history = one_seed)
 
 @chain DataFrame(day = 1:T, count = one_town) begin
     data(_) * mapping(:day, :count) * visual(Lines, linewidth = 2)
@@ -59,7 +60,7 @@ one_town = Recurrence(gi)(fill(1.8, T); history = one_seed)
 end
 ```
 
-Infections grow by about 20% a day.
+Infections grow by about 20% a day up to day 20, and fall once ``R_t`` is below 1.
 
 ### A reporting delay
 
@@ -312,14 +313,4 @@ end
 The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention.
 It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 
-## [Performance](@id overview-performance)
-
-The timed model is the three-town model over 200 days, with a generation interval of 20 lags.
-The figure gives its minimum time and that of three hand-written versions of the same model: a preallocated loop, a loop that copies its window at every step, and `accumulate` over a `NamedTuple` state.
-
-```@example overview
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) # hide
-performance_plot("naive vs package")
-```
-
-[Performance](@ref benchmarks-hand-written) compares the model of every tutorial with a hand-written loop in the same way.
+[Performance](@ref benchmarks-hand-written) compares this model, and that of every tutorial, with a hand-written loop.

@@ -116,14 +116,6 @@ plot_reproduction_numbers(long("Gain" => R, "Effective" => R_eff))
 #
 # :::
 
-# ## Performance
-#
-# The timed model is the effective reproduction number of the model of [Three towns, step by step](@ref overview-build), over 200 days with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("reproduction number")
-
 # ## References
 #
 # ```@bibliography
@@ -135,3 +127,4 @@ performance_plot("reproduction number")
 #
 # - [Imported cases](@ref tutorial-imports) gives the two ways of adding imports that the dropdown on imports refers to.
 # - [Case reproduction number](@ref forward-sum) computes the reproduction number indexed by the day of infection.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

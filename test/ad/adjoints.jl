@@ -321,7 +321,9 @@
         rng = Xoshiro(21)
         S, L, T = 3, 4, 8
         g = rand(rng, L) ./ 2
-        K = [0.0 0.2 0.1; 0.1 0.0 0.3; 0.2 0.1 0.0]
+        # Off the diagonal, every share a movement built from it moves is
+        # further from zero than the rule tester's finite-difference step.
+        K = [0.0 0.3 0.4; 0.4 0.0 0.3; 0.5 0.4 0.0]
         h = 1 .+ rand(rng, S, L)
         R = 0.5 .+ rand(rng, S, T)
         ϵ = randn(rng, T)
@@ -1517,17 +1519,9 @@ end
                 :enzyme_reverse => enzyme(Enzyme.Reverse),
             ),
             fn in (
-                f, kernel, scan, scan_view, scan_joined, wrapped, derived,
-                convolved, masses,
+                f, kernel, kernel_pressure, scan, scan_view, scan_joined,
+                wrapped, derived, convolved, masses, route,
             )
-        @test gradient(fn, backend, θ) ≈ gradient(fn, AutoForwardDiff(), θ)
-    end
-    # Enzyme's default mode refuses these losses: package code outside the
-    # rules mixes constant and active arrays, which needs runtime activity.
-    for backend in job_backends(
-                :mooncake_reverse => mooncake, :enzyme_reverse => runtime
-            ),
-            fn in (kernel_pressure, route)
         @test gradient(fn, backend, θ) ≈ gradient(fn, AutoForwardDiff(), θ)
     end
 end

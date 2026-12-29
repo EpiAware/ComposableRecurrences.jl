@@ -42,7 +42,7 @@ end
     # Anything else reaching the continuous fallback gets an error that
     # names no package.
     err = try
-        CR._continuous_masses(:not_a_delay, 3)
+        CR._continuous_masses(:not_a_delay, 3, 1)
     catch e
         e
     end
@@ -941,4 +941,48 @@ end
     single = CR.delay_masses(Gamma(2.0f0, 1.5f0), 10; width = 0.5f0)
     @test eltype(single) == Float32
     @test single ≈ CR.delay_masses(Gamma(2.0, 1.5), 10; width = 0.5)
+end
+
+@testitem "Operators: max_delay is the lags of the delays it keeps" setup = [DelayCases] begin
+    a, b = Poisson(1.0), Binomial(4, 0.4)
+    # Wrappers compare by identity, so a kernel is compared by the values in it.
+    values_in(x::Union{Number, Nothing, AbstractArray{<:Number}}) = x
+    values_in(x) = map(i -> values_in(getfield(x, i)), 1:nfields(x))
+    same(p, q) = values_in(p.kernel) == values_in(q.kernel)
+    for op in (Convolution, Recurrence)
+        @test same(op(a; max_delay = 6), op(a; lags = 7))
+        @test same(op(a; max_delay = 9, width = 3), op(a; lags = 4, width = 3))
+        @test same(op(a; max_delay = 2, cutoff = 0.1), op(a; lags = 3))
+        ds = [a b; b a]
+        for kernel in (
+                PerStratum([a, b]), TimeVarying([a, b, a]),
+                TimeVarying([a, b, a], CR.Primary()),
+                TimeVarying(PerStratum(ds)),
+            )
+            @test same(op(kernel; max_delay = 6), op(kernel; lags = 7))
+        end
+        # One delay of several that runs on is an error.
+        @test_throws "leaves out" op(a; max_delay = 2)
+        for kernel in (PerStratum([b, a]), TimeVarying(PerStratum(ds)))
+            @test_throws "leaves out" op(kernel; max_delay = 4)
+        end
+        moves = [0.9 0.2; 0.1 0.8]
+        moving = CR.Moving(PerStratum([a, b]), moves)
+        @test same(op(moving; max_delay = 6), op(moving; lags = 7))
+        @test_throws "leaves out" op(moving; max_delay = 4)
+        @test_throws "max_delay is a finite number" op(a; max_delay = Inf)
+        @test_throws "give one" op(a; max_delay = 6, lags = 7)
+        @test_throws "it needs `max_delay`" op(a; lags = 7, cutoff = 0.1)
+        @test_throws "holds none" op([0.5, 0.5]; max_delay = 1)
+        @test_throws "a chain of delays" op((a, b); max_delay = 9)
+    end
+    pairs = Pairwise([a b; b a])
+    routes = Pairwise([1.0 0.2; 0.2 1.0] => a, [1.0 0.0; 0.0 1.0] => b)
+    for kernel in (pairs, routes)
+        r = Recurrence(kernel; max_delay = 6)
+        by_lags = Recurrence(kernel; lags = 7)
+        x, history = fill(0.9, 2, 5), ones(2, 6)
+        @test r(x; history) == by_lags(x; history)
+        @test_throws "leaves out" Recurrence(kernel; max_delay = 4)
+    end
 end

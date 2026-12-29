@@ -1,6 +1,6 @@
 # Calls route to the rule primitive `_ad` (the `Mooncake` and `Enzyme` rules
 # in the extensions) when the operator uses its adjoint and every float is
-# IEEE, otherwise to `_plain`, which the backend differentiates.
+# IEEE, otherwise to `_primal`, which the backend differentiates.
 
 # == Operators ==
 
@@ -76,18 +76,33 @@ end
 
 # `route` is the operator itself or its `NoAdjoint`; an operator with a
 # keyword call adds an `_invoke` method that builds the positional arguments.
-function _invoke(
+@inline function _invoke(
         op::AbstractOperator, route, args::Vararg{Any, N}
     ) where {N}
     return adjoint_call(route, args...)
 end
-# Inlined so that a backend that differentiates the call builds no shadow of
-# the keywords.
-@inline function (op::AbstractOperator)(args...; kwargs...)
-    return _invoke(op, op, args...; kwargs...)
+# Inlined, with the keywords passed on whole rather than as `kwargs...`, so
+# that a backend that differentiates the call builds no shadow of them.
+const _Callable = Union{AbstractOperator, NoAdjoint}
+@inline (c::_Callable)(args...) = _invoke(_route_op(c), c, args...)
+@inline function Core.kwcall(kw::NamedTuple, c::_Callable, args...)
+    names = _call_keywords(_route_op(c))
+    _all_known(names, keys(kw)) || _unknown_keyword(names, keys(kw))
+    return Core.kwcall(kw, _invoke, _route_op(c), c, args...)
 end
-@inline function (n::NoAdjoint)(args...; kwargs...)
-    return _invoke(n.op, n, args...; kwargs...)
+# The keywords a call takes, or `nothing` where the call itself checks them.
+_call_keywords(op) = nothing
+_all_known(::Nothing, given) = true
+Base.@assume_effects :foldable function _all_known(names::Tuple, given)
+    return all(in(names), given)
+end
+@noinline function _unknown_keyword(names, given)
+    unknown = first(setdiff(given, names))
+    throw(
+        ArgumentError(
+            "a call has no keyword `$unknown`; it takes $(join(names, ", "))"
+        )
+    )
 end
 function forward(
         n::NoAdjoint, ::Run, args::Vararg{Any, N}; kwargs...
@@ -95,6 +110,9 @@ function forward(
     return forward(n.op, Run(), args...; kwargs...)
 end
 
+# The operator of a route, itself or in `NoAdjoint`.
+_route_op(op) = op
+_route_op(n::NoAdjoint) = n.op
 # `op` with the routing of `route`: wrapped in `NoAdjoint` if `route` is.
 _reroute(route, op) = op
 _reroute(::NoAdjoint, op) = NoAdjoint(op)
@@ -179,15 +197,18 @@ end
 # == Routing ==
 
 # The route follows from the types, so it folds. `Vararg{Any, N}` makes the
-# routes specialise on the arguments.
-function adjoint_call(op, args::Vararg{Any, N}) where {N}
+# routes specialise on the arguments. They are inlined up to `_shadowed`: a
+# call that takes the operator stores its arrays, constant beside fitted.
+@inline function adjoint_call(op, args::Vararg{Any, N}) where {N}
     return _route(_route_val(op, args...), op, args...)
 end
 # The hook gets the wrapper, so a backend tells it from the operator's own
 # plain call.
-function adjoint_call(n::NoAdjoint, args::Vararg{Any, N}) where {N}
-    _hooked(n, args...) && _plain_hook(n, args...)
-    return _plain(n.op, args...)
+@inline function adjoint_call(n::NoAdjoint, args::Vararg{Any, N}) where {N}
+    call = _shadowed_call(n.op, args...)
+    _hooked(n, args...) &&
+        _plain_hook(NoAdjoint(first(call)), Base.tail(call)...)
+    return _primal(call...)
 end
 function _route_val(op, args::Vararg{Any, N}) where {N}
     _type_adjoint(op) || return Val(:plain)
@@ -239,16 +260,18 @@ const _DeviceKernel = Union{
     },
 }
 _type_adjoint(op) = uses_adjoint(op, Run())
-_route(::Val{:plain}, op, args::Vararg{Any, N}) where {N} = _hooked_plain(
-    op, args...
-)
-_route(::Val{:rule}, op, args::Vararg{Any, N}) where {N} = _ad(op, args...)
-_route(::Val{:tape}, op, args::Vararg{Any, N}) where {N} = _tape_call(
-    op, args...
-)
+@inline function _route(::Val{:plain}, op, args::Vararg{Any, N}) where {N}
+    return _hooked_plain(op, args...)
+end
+@inline function _route(::Val{:rule}, op, args::Vararg{Any, N}) where {N}
+    return _ad(op, args...)
+end
+@inline function _route(::Val{:tape}, op, args::Vararg{Any, N}) where {N}
+    return _tape_call(op, args...)
+end
 # The rule reads a range or a lazy wrapper as the `Array` of its values. The
 # copy is made here, outside the rule, so a backend differentiates it.
-function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
+@inline function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
     return _ad(_dense(op, args...)...)
 end
 
@@ -265,7 +288,21 @@ _primal(op, args::Vararg{Any, N}) where {N} = first(_run_forward(op, args...))
 # scalar.
 struct _ADLeaves{X} end
 function (::_ADLeaves{X})(leaves::Vararg{Any, N}) where {X, N}
-    return _primal(_rebuild_leaves(X, leaves)...)
+    return _primal(_rebuild_leaves(X, _shadowed_leaves(leaves))...)
+end
+
+# The body `ex` of a generated function that the compiler always inlines.
+_inlined(ex) = Expr(:block, Expr(:meta, :inline), ex)
+
+# The array `x`, a call of its own so that a backend can give a constant array
+# a shadow. A backend whose static analysis decides what is constant rejects
+# a struct that holds a constant array beside a fitted one.
+@noinline _shadowed(x) = x
+@inline _shadowed_leaf(x) = x
+@inline _shadowed_leaf(x::AbstractArray{<:AbstractFloat}) = _shadowed(x)
+@generated function _shadowed_leaves(leaves::Tuple)
+    n = fieldcount(leaves)
+    return _inlined(:(($((:(_shadowed_leaf(leaves[$i])) for i in 1:n)...),)))
 end
 
 # The field paths to the leaves of a value of type `T`: floats, arrays, other
@@ -294,12 +331,15 @@ function _path_expr(x, p)
     isempty(p) && return x
     return _path_expr(:(getfield($x, $(first(p)))), Base.tail(p))
 end
+# The leaves of a call `op(args...)` with `N` arguments, `X` their tuple type.
+function _leaf_exprs(X, N)
+    roots = (:op, (:(args[$i]) for i in 1:N)...)
+    return map(p -> _path_expr(roots[first(p)], Base.tail(p)), _leaf_paths(X))
+end
 # After its helpers: a generator sees only the methods defined before it.
 @generated function _ad(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
-    roots = (:op, (:(args[$i]) for i in 1:N)...)
-    leaves = map(p -> _path_expr(roots[first(p)], Base.tail(p)), _leaf_paths(X))
-    return :(_ADLeaves{$X}()($(leaves...)))
+    return _inlined(:(_ADLeaves{$X}()($(_leaf_exprs(X, N)...))))
 end
 
 # The value of type `X` with the given leaves, built field by field without
@@ -313,11 +353,17 @@ end
         T <: Tuple && return :(($(parts...),))
         return Expr(:new, T, parts...)
     end
-    return build(X)
+    return _inlined(build(X))
 end
 # == Plain AD ==
 
-_plain(op, args::Vararg{Any, N}) where {N} = _primal(op, args...)
+# The call `op(args...)` as a tuple, with each array a call of its own. The
+# hook boxes what it is given, so it takes these too.
+@generated function _shadowed_call(op, args::Vararg{Any, N}) where {N}
+    X = Tuple{op, args...}
+    leaves = map(l -> :(_shadowed_leaf($l)), _leaf_exprs(X, N))
+    return _inlined(:(_rebuild_leaves($X, ($(leaves...),))))
+end
 # A no-op that a backend with a rule replaces in reverse mode, to say why
 # the call takes plain AD (`_note_stopped`). Calls holding a number type no
 # backend with a rule runs (a dual number, say) skip it, as the call boxes
@@ -326,9 +372,10 @@ _plain(op, args::Vararg{Any, N}) where {N} = _primal(op, args...)
 # Julia 1.12 fails to parse the calling convention of its custom rule for the
 # specialised method (`CallingConventionMismatchError`).
 @noinline _plain_hook(op, args...) = (Base.donotdelete(op, args...); nothing)
-function _hooked_plain(op, args::Vararg{Any, N}) where {N}
-    _hooked(op, args...) && _plain_hook(op, args...)
-    return _plain(op, args...)
+@inline function _hooked_plain(op, args::Vararg{Any, N}) where {N}
+    call = _shadowed_call(op, args...)
+    _hooked(op, args...) && _plain_hook(call...)
+    return _primal(call...)
 end
 
 # == Gate ==
@@ -437,26 +484,23 @@ end
 # == Tape backends ==
 
 # A backend that records a call as one node on a tape of its own, as
-# `ReverseDiff` does, adds methods for the three hooks below. A leaf of type
-# `L` is tracked when `_tracked_leaf(L)`, an operator of type `O` may be
-# recorded when `_tape_op(O)`, and `_tape_apply(X, leaves...)` records the call
-# on the leaves of a value of type `X`, as `_ad` does for the rules.
+# `ReverseDiff` does, adds methods for the two hooks below. A leaf of type `L`
+# is tracked when `_tracked_leaf(L)`, and `_tape_apply(X, leaves...)` records
+# the call on the leaves of a value of type `X`, as `_ad` does for the rules.
 _tracked_leaf(::Type) = false
-_tape_op(::Type) = false
 function _tape_apply end
 # The code that asks hook `f` of each of the types.
 _any_type(f, types) = Expr(:||, (:($f($T)) for T in types)..., false)
-# Whether a call is recorded: the operator allows it, a leaf is tracked and
-# every other leaf is one the rules take. The hooks are called from the
-# generated code, not by the generator, which does not see methods that an
-# extension adds after it. Each is a call on one known type, so the branch
-# folds whatever compiler a backend brings.
+# Whether a call is recorded: a leaf is tracked and every other leaf is one the
+# rules take. The hook is called from the generated code, not by the generator,
+# which does not see methods that an extension adds after it. Each is a call on
+# one known type, so the branch folds whatever compiler a backend brings.
 @generated function _tape_gate(op, args::Vararg{Any, N}) where {N}
     X = Tuple{op, args...}
     leaves = map(p -> _path_type(X, p), _leaf_paths(X))
     others = filter(!_ok, collect(Any, leaves))
     return :(
-        _tape_op($op) && $(_any_type(:_tracked_leaf, leaves)) &&
+        $(_any_type(:_tracked_leaf, leaves)) &&
             $(Expr(:&&, true, (:(_tracked_leaf($T)) for T in others)...))
     )
 end

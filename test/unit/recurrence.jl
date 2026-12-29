@@ -801,6 +801,39 @@ end
     @inferred CR.exponential_history(I0, r, 3)
 end
 
+@testitem "exponential_history from a recurrence and its gain" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    # Each step of the seed and of the run after it grows by one factor.
+    function steady(r, gain, h)
+        d = ndims(h)
+        logs = log.(cat(h, r(gain; history = h, stop = 5); dims = d))
+        return all(abs.(diff(diff(logs; dims = d); dims = d)) .< 1.0e-10)
+    end
+    g = [0.2, 0.5, 0.3]
+    one = Recurrence(g)
+    h = @inferred CR.exponential_history(5.0, one, 1.4; n = 6)
+    @test length(h) == 6
+    @test h[end] == 5
+    @test steady(one, 1.4, h)
+    @test h[4:6] ≈ CR.exponential_history(5.0, one, [1.4, 0.8, 0.7])
+    # A total is shared between strata that mix, as in their growth.
+    mixed = Recurrence(g; coupling = [0.9 0.1; 0.3 0.7])
+    R = PerStratum([1.8, 0.9])
+    H = @inferred CR.exponential_history(10.0, mixed, R)
+    @test size(H) == (2, 3)
+    @test sum(H[:, end]) ≈ 10
+    @test steady(mixed, R, H)
+    @test CR.exponential_history([5.0, 2.0], mixed, R)[:, end] == [5, 2]
+    @test CR.exponential_history([5.0, 2.0], mixed, 1)[:, end] == [5, 2]
+    # Strata that do not mix each grow at their own rate.
+    apart = Recurrence(PerStratum([0.2 0.5 0.3; 0.5 0.3 0.2]))
+    @test steady(apart, R, CR.exponential_history([5.0, 2.0], apart, R))
+    @test_throws "vector of 2 values, got 5.0" CR.exponential_history(
+        5.0, apart, R
+    )
+end
+
 @testitem "Recurrence: history loads the same into any buffer" begin
     import ComposableRecurrences as CR
     using Random
@@ -1601,4 +1634,44 @@ end
         history = [0.0], add = x
     )
     @test by_kernel ≈ Recurrence([1.0])(φ; history = [0.0], add = x)
+end
+
+@testitem "Recurrence and Convolution: a stop before the start says where inputs begin" begin
+    using ComposableRecurrences
+    late = "stop (14) is before start (61); inputs are read from time 1"
+    x = ones(14)
+    @test_throws late Recurrence([0.5])(x; history = [1.0], start = 61)
+    @test_throws late Convolution([0.5])(x; start = 61)
+end
+
+@testitem "Recurrence and Convolution: mistaken arguments are named" begin
+    g, x, h = [0.5, 0.3, 0.2], fill(1.1, 6), ones(3)
+    r, c = Recurrence(g), Convolution(g)
+    # A gain of `nothing` would read as zeros.
+    @test_throws "gain is nothing" r(nothing; history = h, stop = 4)
+    @test_throws "gain is nothing" c(x; gain = nothing)
+    @test_throws "gain is nothing" c(x; gain = nothing, at = [2])
+    for y in (nothing, 5, "a")
+        @test_throws "reads a series" c(y; stop = 4)
+    end
+    @test r(x; history = h, add = nothing) == r(x; history = h)
+    for (name, t) in ((:start, 2.0), (:stop, 3.5), (:stop, "a"))
+        times = NamedTuple{(name,)}((t,))
+        @test_throws "$name is a time" r(x; history = h, times...)
+        @test_throws "$name is a time" c(x; times...)
+        @test_throws "$name is a time" transpose(c)(x; times...)
+    end
+    @test_throws "only its gain by position" r(x, h)
+    @test_throws "one series by position" c(x, h)
+    @test_throws "one series by position" c()
+    @test_throws "no keyword `seed`; it takes history" r(x; seed = h)
+    @test_throws "no keyword `histroy`" c(x; histroy = h)
+    @test_throws "no keyword `seed`" ComposableRecurrences.NoAdjoint(r)(
+        x; seed = h
+    )
+    for op in (Convolution, Recurrence)
+        @test_throws "alone by position" op(g, x)
+        @test_throws "got the number 5" op(5)
+        @test_throws "got the number 5.0" op(5.0; max_delay = 10)
+    end
 end
