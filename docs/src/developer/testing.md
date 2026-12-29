@@ -28,65 +28,12 @@ Neither arm takes a rule under ForwardDiff, so a rule is timed on a reverse-mode
 
 ## [Rule timings](@id rule-timings)
 
-These timings decide which rules are [kept](@ref rule-policy).
-The table gives the rule time over the `NoAdjoint` time, from benchmark matrix cases at `T` 200 and `L` 20 where one covers it, else from the small CI scenarios (marked ¹).
-
-| Rule switched on by | Mooncake reverse | Enzyme reverse | Decision |
-|---|---|---|---|
-| core recurrence (kernel, `I` or dense coupling) | 0.44 | 0.84 | keep |
-| `Depletion`, hazard form | 0.16 | 0.31 | keep |
-| `Depletion`, `Floor()`, dense coupling | 0.32 | 0.39 | keep |
-| `Depletion`, `Truncate()`, dense coupling | 0.20³ | 0.24³ | keep |
-| `Depletion`, `Truncate(κ)`, dense coupling | 0.20³ | 0.32³ | keep |
-| `Depletion` with two pools and a count flow | 0.28 | 0.40 | keep |
-| `Redistribute` | 0.07 | 0.35 | keep |
-| `Depletion` without a draw | 0.43 | 0.43 | keep |
-| `Depletion` with two pools and waning | 0.40 | 0.32 | keep |
-| `Allocate` | 0.32¹ | 0.23¹ | keep |
-| `Allocate` with `imports` and `spill`, 64 strata | 0.05 | 0.11 | keep |
-| `Depletion` filled up to a capacity, flows before the draw | 0.26 | 0.32 | keep |
-| `Transform` | 0.18 | 0.43 | keep |
-| `Primary()` kernel | 0.51 | 0.66 | keep |
-| `Pairwise` kernel | 0.20¹ | 0.18¹ | keep |
-| `Pairwise` routes, dense and sparse, 50 strata | 0.11 | 0.45 | keep |
-| `Diagonal` coupling | 0.34¹ | 0.48¹ | keep |
-| sparse coupling | 0.29¹ | 0.12¹ | keep |
-| `TimeVarying` kernel and coupling | 0.29¹ | 0.44¹ | keep |
-| `Convolution` | 0.48 | 0.64 | keep |
-| a sparse route coupling under plain AD | plain AD | 0.48 to 0.57⁶ | keep on Enzyme |
-
-Every rule is faster than plain AD on each backend that takes it; where the decision names one backend, the other takes plain AD.
-
-::: details Notes on the timings
-
-¹ The scenario's function and its `NoAdjoint` twin's, each called directly.
-
-³ A local timing, not a matrix case: 5 strata, a dense coupling, `T` 200 and `L` 20.
-
-⁶ A local timing, not a matrix case: a `NoAdjoint` call of the `strata_routes` routes without the depletion, at `T` 200 and `L` 20, timed with and without the rule.
-The range covers 5 and 50 strata, with the sparse route coupling constant and as a parameter.
-
-:::
+The timings that decide which rules are [kept](@ref rule-policy) come from [the benchmark matrix](@ref benchmark-matrix).
+`task matrix-rules` runs each case with and without its rule, and the report gives the plain AD time over the rule's.
 
 A [`step_pullback`](@ref ComposableRecurrences.step_pullback) is held to the same policy against the local derivative of its step.
 The script `benchmark/step_pullback_ab.jl` times a matrix case with the `step_pullback` of named types hidden, one arm per process.
-The table gives the fastest of two or three alternating runs with the local derivative over the fastest with the `step_pullback`, at `T` 200 and `L` 20.
-
-| Step | Case | Mooncake reverse | Enzyme reverse | Decision |
-|---|---|---|---|---|
-| `Hazard` | `renewal_depletion`, 1 stratum | 0.97 | 1.00 | keep, for the empty pool |
-| `Hazard` | `bvd_patch`, 5 strata | 1.02 | 1.04 | keep, for the empty pool |
-| `Floor` | `strata_mixing`, 5 strata | 0.98 | 1.03 | local derivative |
-| `Transform(clamp, lo, hi)` | `renewal_clamp`, 5 strata | 1.04 | 1.09 | local derivative |
-| `Truncate` | `capacity_beds`, 20 strata | 1.17 | 1.22 | keep the `step_pullback` |
-
-Two runs of the same arm differ by up to 1.27 on the machine that timed them, so only `Truncate` shows a gain.
-
-::: details Why `Hazard` keeps its `step_pullback`
-
-With an exponent above one, the dual numbers multiply the zero pool by an infinite slope there, and its product form stays finite.
-
-:::
+`Hazard` keeps its `step_pullback` for [the empty pool](@ref extending-form-empty), not for speed.
 
 ## Comparing two revisions
 
@@ -102,7 +49,7 @@ julia benchmark/ab.jl --base=origin/main --cand=HEAD --rounds=3 \
 The report is written to `ab-results/REPORT.md`.
 A change made for speed is kept only with such a comparison, and with a stated cause for the difference.
 
-## The benchmark matrix
+## [The benchmark matrix](@id benchmark-matrix)
 
 `benchmark/matrix.jl` times every case in `test/ADFixtures/src/matrix_cases.jl` at every size of a tier, on the primal run and each gradient backend, with and without `NoAdjoint`.
 Each backend runs in its own Julia process.
