@@ -626,9 +626,8 @@ end
         "this loop could not run as a kernel"
     throw(
         ArgumentError(
-            "Reactant does not compile a right gradient of a Recurrence " *
-                "with a kernel per stratum (PerStratum) and a Depletion " *
-                "modifier " *
+            "Enzyme under Reactant gives no gradient of a Recurrence with a " *
+                "kernel per stratum (PerStratum) and a Depletion modifier " *
                 "when its strata loops are written out: $why. A kernel " *
                 "shared by the strata, or a gradient taken outside " *
                 "Reactant, does not need them"
