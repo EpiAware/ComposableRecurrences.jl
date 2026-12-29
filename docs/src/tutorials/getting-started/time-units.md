@@ -3,6 +3,8 @@
 This page is for anyone whose delays, parameters or data are not on the same time unit as the model.
 It shows how to match them to the model's one time unit, its step.
 It assumes you have worked through [Three towns, step by step](@ref tutorial-three-towns).
+Besides ComposableRecurrences, this page loads Distributions, CensoredDistributions, CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+[Set up](@ref setup) shows how to get them.
 
 ```@example time-units
 using ComposableRecurrences, Distributions, CensoredDistributions
