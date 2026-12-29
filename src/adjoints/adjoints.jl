@@ -205,16 +205,18 @@ end
 # The hook gets the wrapper, so a backend tells it from the operator's own
 # plain call.
 @inline function adjoint_call(n::NoAdjoint, args::Vararg{Any, N}) where {N}
+    _plain_tape_gate(n, args...) && return _tape_call(n, args...)
     call = _shadowed_call(n.op, args...)
     _hooked(n, args...) &&
         _plain_hook(NoAdjoint(first(call)), Base.tail(call)...)
-    return _primal(call...)
+    return _recorded_once(_primal(call...), call)
 end
 function _route_val(op, args::Vararg{Any, N}) where {N}
-    _type_adjoint(op) || return Val(:plain)
+    plain = _plain_tape_gate(op, args...) ? Val(:retape) : Val(:plain)
+    _type_adjoint(op) || return plain
     (_gate(op, args...) || _device_gate(op, args...)) && return Val(:rule)
     _tape_gate(op, args...) && return Val(:tape)
-    return Val(_dense_gate(op, args...) ? :dense : :plain)
+    return _dense_gate(op, args...) ? Val(:dense) : plain
 end
 
 # The GPUArrays extension says which arrays live on a device
@@ -269,6 +271,11 @@ end
 @inline function _route(::Val{:tape}, op, args::Vararg{Any, N}) where {N}
     return _tape_call(op, args...)
 end
+# Plain AD on a tape keeps the choices made where the call was recorded, so the
+# call is one node that records its steps again on each reverse pass.
+@inline function _route(::Val{:retape}, op, args::Vararg{Any, N}) where {N}
+    return _tape_call(NoAdjoint(op), args...)
+end
 # The rule reads a range or a lazy wrapper as the `Array` of its values. The
 # copy is made here, outside the rule, so a backend differentiates it.
 @inline function _route(::Val{:dense}, op, args::Vararg{Any, N}) where {N}
@@ -277,6 +284,9 @@ end
 
 # An operator with a keyword `forward` adds methods for its positional form.
 _run_forward(op, args::Vararg{Any, N}) where {N} = forward(op, Run(), args...)
+function _run_forward(n::NoAdjoint, args::Vararg{Any, N}) where {N}
+    return _primal(n.op, args...), nothing
+end
 _run_pullback!(grads, op, cache) = pullback!(grads, op, Run(), cache)
 
 _primal(op, args::Vararg{Any, N}) where {N} = first(_run_forward(op, args...))
@@ -321,7 +331,7 @@ function _is_leaf(T)
     # whole struct crashes its generated code on Julia 1.12.
     T <: SparseMatrixCSC && return false
     T <: Union{
-        Base.IEEEFloat, AbstractArray, Integer, Symbol, AbstractString, Char,
+        Real, AbstractArray, Symbol, AbstractString, Char,
         Type, Module, Ptr,
     } && return true
     return !isconcretetype(T) || ismutabletype(T) ||
@@ -375,8 +385,12 @@ end
 @inline function _hooked_plain(op, args::Vararg{Any, N}) where {N}
     call = _shadowed_call(op, args...)
     _hooked(op, args...) && _plain_hook(call...)
-    return _primal(call...)
+    return _recorded_once(_primal(call...), call)
 end
+# The output `y` of the call `call`, which may have been recorded step by step.
+# A tape holds its steps for the values they were recorded at, so a backend that
+# records on a tape adds a method that makes a replay at others an error.
+@inline _recorded_once(y, call) = y
 
 # == Gate ==
 
@@ -502,6 +516,24 @@ _any_type(f, types) = Expr(:||, (:($f($T)) for T in types)..., false)
     return :(
         $(_any_type(:_tracked_leaf, leaves)) &&
             $(Expr(:&&, true, (:(_tracked_leaf($T)) for T in others)...))
+    )
+end
+# Whether a call without a rule is recorded: a leaf is tracked, on one tape
+# alone, and no other may hide a tracked number from the node, as a mutable
+# struct may. `_tape_level(L)` is how many tapes a leaf of type `L` is on.
+_tape_level(::Type) = 0
+_may_hide(T) = !isconcretetype(T) ||
+    ismutabletype(T) && !(T <: Union{AbstractArray, BigFloat})
+@generated function _plain_tape_gate(op, args::Vararg{Any, N}) where {N}
+    X = Tuple{op, args...}
+    leaves = map(p -> _path_type(X, p), _leaf_paths(X))
+    # A chain of `||` folds to `false` off a tape. One call on every level,
+    # such as `max`, does not for more than 32 leaves.
+    others = (:(_tape_level($T) < 2) for T in leaves)
+    seen = (:(_tape_level($T) == 1) for T in filter(_may_hide, leaves))
+    return :(
+        $(Expr(:||, (:(_tape_level($T) > 0) for T in leaves)..., false)) &&
+            $(Expr(:&&, others..., seen..., true))
     )
 end
 @generated function _tape_call(op, args::Vararg{Any, N}) where {N}
