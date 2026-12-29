@@ -198,8 +198,11 @@ in `at`.
   to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
   `width` of 1.
   A delay with more than `cutoff` of it past `max_delay` is an error.
-- `cutoff`: the share of each delay that `max_delay` may leave out;
-  `1e-3` by default.
+  Without `lags` or `max_delay` the delays run for their
+  [own length](@ref ComposableRecurrences.delay_lags).
+  That length moves with the delays' parameters, so give `max_delay` when they
+  are estimated.
+- `cutoff`: the share of each delay that may be left out; `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
