@@ -19,7 +19,6 @@ import Mooncake
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 using ..ADFixtures: supports,
     _TWIN_REQUIRES,
-    IN_PLACE,
     PURE_STEP,
     @in_place,
     @pointwise,
@@ -1426,65 +1425,16 @@ if LOCAL_STEP
         return CR._add_theta!(CR.cotangent(m̄, :m), w.m, θ̄, k, t)
     end
 end
-if !PURE_STEP && supports(_TWIN_REQUIRES...)
-    _inner(grads) = merge(grads, (; piece = CR.cotangent(grads.piece, :m)))
-    @pointwise LocalStep
-    # Releases that read the adjoint off `pullback!` methods differentiate
-    # a step without one locally; earlier ones needed it declared.
-    supports(:_local_pullback) || (
-        CR.uses_adjoint(::LocalStep, ::CR.Step) = true
-    )
-    @in_place CR.forward!(w::LocalStep, ::CR.Init, s, h) = CR.forward!(
-        w.m, CR.Init(), s, h
-    )
-    function CR.pullback!(grads, w::LocalStep, ::CR.Init, s, h)
-        return CR.pullback!(_inner(grads), w.m, CR.Init(), s, h)
-    end
-    if IN_PLACE
-        # The wrapped modifier's step on each stratum's scalars, which
-        # takes a built-in's kernel or a user type's `forward!`.
-        function CR.forward!(w::LocalStep, ::CR.Step, v, s, t)
-            for k in eachindex(v, s)
-                v[k], s[k] = CR._step(w.m, v[k], s[k], t, k)
-            end
-            return nothing
-        end
-    else
-        function CR.forward(w::LocalStep, ::CR.Step, v, s, t, k)
-            return CR.forward(w.m, CR.Step(), v, s, t, k)
-        end
-    end
-end
 
-@doc raw"""
-A user coupling with its hand-written `pullback!` hidden, so the rule
-differentiates its `Pressure()` step locally with `ForwardDiff`.
-"""
-struct LocalPressure{C}
-    C::C
-end
-if supports(_TWIN_REQUIRES...)
-    @in_place function CR.forward!(w::LocalPressure, ::CR.Pressure, q, p, t)
-        return CR.forward!(w.C, CR.Pressure(), q, p, t)
-    end
-end
-
-# The `local` arm's wrap: each pointwise modifier with a hand-written
-# `pullback!`, and a user coupling with one, is differentiated locally
-# instead, the rest of the rule kept.
+# The `local` arm's wrap: each modifier with a hand-written `step_pullback` is
+# differentiated locally instead, the rest of the rule kept.
 function _hide(m)
-    if PURE_STEP
-        written = CR._canonical(m) && CR._has_step_pullback(m)
-        return written ? LocalStep(m) : m
-    end
-    return CR.ispointwise(m) && CR.uses_adjoint(m, CR.Step()) ? LocalStep(m) : m
+    written = CR._canonical(m) && CR._has_step_pullback(m)
+    return written ? LocalStep(m) : m
 end
-_hide_coupling(C) = C
 function _local(r::Recurrence)
     LOCAL_ROUTE && return CR._local_route(r)
-    return Recurrence(
-        r.kernel, _hide_coupling(r.coupling), map(_hide, r.modifiers)
-    )
+    return Recurrence(r.kernel, r.coupling, map(_hide, r.modifiers))
 end
 _local(op) = op
 
@@ -3052,7 +3002,7 @@ end
 struct StrataSaturation{K}
     κ::K
 end
-if supports(:_local_pressure!)
+if supports(:step_pullback)
     @in_place function CR.forward!(C::ToFirst, ::CR.Pressure, q, p, t)
         tot = sum(view(p, 2:length(p)))
         q[1] = p[1] + C.a * tot
@@ -3073,7 +3023,6 @@ if supports(:_local_pressure!)
         CR.add_cotangent!(CR.cotangent(grads.piece, :a), ā)
         return nothing
     end
-    _hide_coupling(C::ToFirst) = LocalPressure(C)
 
     @pointwise StrataSaturation
     if PURE_STEP
@@ -3084,26 +3033,6 @@ if supports(:_local_pressure!)
         function CR.step_pullback(::StrataSaturation, θ, v, s, v̄, s̄)
             d = inv(θ.κ + v)^2
             return v̄ * θ.κ^2 * d, nothing, (; κ = v̄ * v^2 * d)
-        end
-    elseif IN_PLACE
-        function CR.forward!(m::StrataSaturation, ::CR.Step, v, s, t)
-            for k in eachindex(v, s)
-                κ = CR.param(m.κ, k, t)
-                v[k] = v[k] * κ / (κ + v[k])
-            end
-            return nothing
-        end
-        function CR.pullback!(grads, m::StrataSaturation, ::CR.Step, v, s, t)
-            for k in eachindex(v, s)
-                κ = CR.param(m.κ, k, t)
-                d = inv(κ + v[k])^2
-                v̄ = grads.v[k]
-                CR.add_param!(
-                    CR.cotangent(grads.piece, :κ), m.κ, v̄ * v[k]^2 * d, k, t
-                )
-                grads.v[k] = v̄ * κ^2 * d
-            end
-            return nothing
         end
     else
         function CR.forward(m::StrataSaturation, ::CR.Step, v, s, t, k)
@@ -3202,9 +3131,9 @@ if supports(:_local_pressure!)
             custom_modifier_strata, [3, 5, 50], false,
         ),
     )
-    REQUIRES["custom_coupling"] = (:_local_pressure!,)
-    REQUIRES["custom_coupling_dense"] = (:_local_pressure!,)
-    REQUIRES["custom_modifier_strata"] = (:_local_pressure!,)
+    REQUIRES["custom_coupling"] = (:step_pullback,)
+    REQUIRES["custom_coupling_dense"] = (:step_pullback,)
+    REQUIRES["custom_modifier_strata"] = (:step_pullback,)
     push!(LOCAL_CASES, "custom_coupling", "custom_modifier_strata")
     for tier in ("smoke", "realistic")
         append!(
@@ -3232,18 +3161,11 @@ end
 struct MatrixPressure{M}
     K::M
 end
-if supports(:_read_pullback)
+if supports(:step_pullback)
     @pointwise Seasonal
     if PURE_STEP
         CR.step(::Seasonal, θ, v, s) = (θ.a * v, s)
         CR.init(::Seasonal, θ, history) = 0
-    elseif IN_PLACE
-        function CR.forward!(m::Seasonal, ::CR.Step, v, s, t)
-            for k in eachindex(v, s)
-                v[k] = m.a[t] * v[k]
-            end
-            return nothing
-        end
     else
         CR.forward(m::Seasonal, ::CR.Step, v, s, t, k) = (m.a[t] * v, s)
     end
@@ -3300,8 +3222,8 @@ if supports(:_read_pullback)
             custom_coupling_matrix, [3, 5], false,
         ),
     )
-    REQUIRES["custom_modifier_vector"] = (:_read_pullback,)
-    REQUIRES["custom_coupling_matrix"] = (:_read_pullback,)
+    REQUIRES["custom_modifier_vector"] = (:step_pullback,)
+    REQUIRES["custom_coupling_matrix"] = (:step_pullback,)
     for tier in ("smoke", "realistic")
         append!(
             TIERS[tier].cases,
@@ -3314,7 +3236,7 @@ end
 # only and with a hand-written `pullback!`: the local derivative runs group
 # by group, its dual numbers as wide as one group's values, state and
 # parameter entry at any number of strata.
-if supports(:_block_local_back)
+if supports(:step_pullback)
     function _custom_modifier_blocks(M)
         return function (wrap, z::Size)
             (; T, L, S) = z
@@ -3349,7 +3271,7 @@ if supports(:_block_local_back)
         ),
     )
     for name in ("custom_modifier_blocks", "custom_modifier_blocks_pullback")
-        REQUIRES[name] = (:_block_local_back,)
+        REQUIRES[name] = (:step_pullback,)
         for tier in ("smoke", "realistic")
             push!(TIERS[tier].cases, name)
         end
@@ -3360,7 +3282,7 @@ end
 # total read by time from a vector, and the built-in `Allocate` doing the
 # same with one group: the local derivative seeds the one entry each step
 # reads, so its cost does not grow with the number of times.
-if supports(:_reads_fewer)
+if supports(:step_pullback)
     function _renorm_case(build)
         return function (wrap, z::Size)
             (; T, L, S) = z
@@ -3398,7 +3320,7 @@ if supports(:_reads_fewer)
         ),
     )
     for name in ("custom_modifier_renorm", "custom_modifier_renorm_allocate")
-        REQUIRES[name] = (:_reads_fewer,)
+        REQUIRES[name] = (:step_pullback,)
         for tier in ("smoke", "realistic")
             push!(TIERS[tier].cases, name)
         end
@@ -3409,7 +3331,7 @@ end
 # stratum at `N`, and the built-in `Depletion` with the same pools: the
 # `Init` derivative is taken stratum by stratum, so its cost grows with the
 # number of strata rather than its square.
-if supports(:_init_strata_back!)
+if supports(:step_pullback)
     function _pool_case(build)
         return function (wrap, z::Size)
             (; T, L, S) = z
@@ -3444,7 +3366,7 @@ if supports(:_init_strata_back!)
         ),
     )
     for name in ("custom_modifier_pool", "custom_modifier_pool_depletion")
-        REQUIRES[name] = (:_init_strata_back!,)
+        REQUIRES[name] = (:step_pullback,)
         for tier in ("smoke", "realistic")
             push!(TIERS[tier].cases, name)
         end
@@ -3460,7 +3382,7 @@ struct ZoneShare{B, A}
     b::B
     a::A
 end
-if supports(:_StepDuals)
+if supports(:step_pullback)
     @in_place function CR.forward!(m::ZoneShare, ::CR.Step, v, s, t)
         mean = sum(v) / length(v)
         for k in eachindex(v, s)
@@ -3494,7 +3416,7 @@ if supports(:_StepDuals)
             custom_modifier_whole, [3, 10, 20], false,
         ),
     )
-    REQUIRES["custom_modifier_whole"] = (:_StepDuals,)
+    REQUIRES["custom_modifier_whole"] = (:step_pullback,)
     for tier in ("smoke", "realistic")
         push!(TIERS[tier].cases, "custom_modifier_whole")
     end
@@ -3538,7 +3460,7 @@ if supports(:_StepDuals)
             custom_modifier_matrix, [5, 20, 50], false,
         ),
     )
-    REQUIRES["custom_modifier_matrix"] = (:_StepDuals,)
+    REQUIRES["custom_modifier_matrix"] = (:step_pullback,)
     for tier in ("smoke", "realistic")
         push!(TIERS[tier].cases, "custom_modifier_matrix")
     end

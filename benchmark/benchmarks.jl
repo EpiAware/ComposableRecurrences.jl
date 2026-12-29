@@ -275,8 +275,10 @@ _selected("primal") && let body = BenchmarkGroup(), T = 200, L = 20
         _bench_conv_per_lag!(_bench_native_axpy!, $y, $c, $X, $L),
         evals = 100, seconds = 1, gctrial = false
     )
-    if isdefined(ComposableRecurrences, :_convolve_shifted!)
-        x = ones(L + T)
+    x = ones(L + T)
+    # Its arguments changed after 0.2.0.
+    if isdefined(ComposableRecurrences, :_convolve_shifted!) &&
+            applicable(ComposableRecurrences._convolve_shifted!, y, c, x, 1, L)
         body["package"] = @benchmarkable(
             ComposableRecurrences._convolve_shifted!($y, $c, $x, 1, $L),
             evals = 100, seconds = 1, gctrial = false
