@@ -22,6 +22,10 @@ A loop over many strata runs as one kernel, which compiles through CUDA.jl, so l
 An Enzyme gradient through the loop's kernels compiles once Reactant raises them to array operations, so pass `raise = true raise_first = true` to `@compile`, as above.
 A user modifier follows the rules for [traced values](@ref extending-traced).
 
+A traced value outside its range, such as a pool weight above 1, gives `NaN` where a plain one gives an error.
+The entries of a traced movement matrix or kernel of moves are not checked.
+Check those before the call, as impossible ones give numbers that look like a result.
+
 ::: details Executors, rules and `growth` under Reactant
 
 A traced call ignores the set [executor](@ref executors), and Enzyme differentiates the traced program rather than the package's rules.

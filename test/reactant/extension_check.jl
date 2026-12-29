@@ -29,6 +29,46 @@ end
     @test isempty(added_ambiguities(KA_EXT))
 end
 
+# The values of a traced movement are not known while tracing, so its range
+# cannot raise an error. Traced: the intensity, the kernel of moves, or both.
+@testset "Reactant movement with traced values" begin
+    K, R, h = [0.0 0.2; 0.3 0.0], fill(1.1, 2, 6), ones(2, 2)
+    function run(K, e)
+        ε = e isa AbstractVector ? PerStratum(e) : TimeVarying(PerStratum(e))
+        moves = ComposableRecurrences.Redistribute(K, ε)
+        r = Recurrence([0.6, 0.4]; modifiers = moves)
+        return sum(abs2, r(R; history = h))
+    end
+    traced = Reactant.to_rarray
+    for e in ([0.4, 0.5], 0.4 .+ 0.05 .* reshape(1:12, 2, 6))
+        @test (Reactant.@jit run(K, traced(e))) ≈ run(K, e)
+        @test (Reactant.@jit run(traced(K), e)) ≈ run(K, e)
+        @test (Reactant.@jit run(traced(K), traced(e))) ≈ run(K, e)
+    end
+    # A plain kernel is checked whatever the share is.
+    e = traced(fill(0.4, 2, 6))
+    @test_throws "K is non-negative" Reactant.@jit run(-K, e)
+    # A share outside its range gives NaN.
+    for e in (fill(9.0, 2, 6), [9.0, 0.5], [-1.0, 0.5])
+        @test isnan(Float64(Reactant.@jit run(K, traced(e))))
+    end
+end
+
+# A traced pool weight outside its range gives NaN too.
+@testset "Reactant depletion with a traced pool weight" begin
+    function run(w)
+        form = ComposableRecurrences.Floor(; weights = (S = 1, V = w))
+        pools = (S = 60.0, V = 10.0)
+        r = Recurrence(
+            [0.6, 0.4];
+            modifiers = ComposableRecurrences.Depletion(70.0, form; pools)
+        )
+        return sum(abs2, r(fill(1.1, 2, 6); history = ones(2, 2)))
+    end
+    @test (Reactant.@jit run(Reactant.ConcreteRNumber(0.4))) ≈ run(0.4)
+    @test isnan(Float64(Reactant.@jit run(Reactant.ConcreteRNumber(2.0))))
+end
+
 # Reactant alone loads the extension and compiles a recurrence, in a fresh
 # process, as the one above has loaded KernelAbstractions. The loop over 4
 # strata reaches `TRACED_MIN_STRATA`, so with KernelAbstractions it would
