@@ -62,6 +62,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence noise on a solved value between two pools | works (66.4 s / 260.8 µs) | works (10.5 s / 690.5 µs) |
 | Recurrence delays of each pair with their lag 0 | error: MethodError | error: MethodError |
 | Recurrence delays of each route with their lag 0 | error: MethodError | error: MethodError |
+| Recurrence delays of routes with a user's coupling and their lag 0 | not run | not run |
 | Recurrence grouped totals with empty groups and imports (Allocate) | works (1.3 s / 21.0 µs) | works (3.0 s / 222.5 µs) |
 | Recurrence Redistribute of a time-varying movement | works (5.7 s / 47.2 µs) | works (2.6 s / 164.8 µs) |
 | Recurrence Redistribute with a leak | works (3.5 s / 48.4 µs) | works (2.7 s / 100.1 µs) |
@@ -71,6 +72,7 @@ Total run time 49.9 min, timeout 600 s a case.
 | Recurrence sparse coupling | works (34.8 s / 8.9 µs) | works (2.8 s / 12.5 µs) |
 | Recurrence per-stratum kernel, Diagonal coupling | works (5.5 s / 11.7 µs) | works (1.7 s / 12.1 µs) |
 | Recurrence with no lags, an add input and a depletion (Lags) | works (4.4 s / 9.9 µs) | works (1.3 s / 9.1 µs) |
+| Recurrence of an autoregression with an empty moving average | works (79.1 s / 7.5 µs) | works (3.9 s / 7.4 µs) |
 | Convolution on a few lags (Lags) | works (3.5 s / 7.2 µs) | works (1.4 s / 40.0 µs) |
 | Recurrence kernel on a few lags (Lags) | works (4.7 s / 7.3 µs) | works (1.2 s / 6.5 µs) |
 | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | works (2.6 s / 9.5 µs) | works (1.6 s / 29.5 µs) |
@@ -582,6 +584,8 @@ Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CP
 | registry | Convolution on a few lags (Lags) | reverse | cpu | 12 | works | 4.4e-15 | 1.4 | 40.0 | 51.0 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | forward | cpu | 12 | works | 2.1e-16 | 4.4 | 9.9 | 0.7 |  |  |
 | registry | Recurrence with no lags, an add input and a depletion (Lags) | reverse | cpu | 12 | works | 5.5e-15 | 1.3 | 9.1 | 4.0 |  |  |
+| registry | Recurrence of an autoregression with an empty moving average | forward | cpu | 12 | works | 5.5e-15 | 79.1 | 7.5 | 0.8 |  |  |
+| registry | Recurrence of an autoregression with an empty moving average | reverse | cpu | 12 | works | 1.9e-16 | 3.9 | 7.4 | 3.7 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 4.3e-16 | 2.6 | 9.5 | 1.3 |  |  |
 | registry | Recurrence per-stratum kernel on a few lags with a coupling (Lags) | reverse | cpu | 12 | works | 6.6e-15 | 1.6 | 29.5 | 16.0 |  |  |
 | registry | Recurrence time-varying kernel on a few lags with a coupling (Lags) | forward | cpu | 12 | works | 6.2e-16 | 2.4 | 6.9 | 1.7 |  |  |
