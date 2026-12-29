@@ -2,8 +2,7 @@ module ComposableRecurrencesKernelAbstractionsExt
 
 using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     Convolution, Depletion, Derived, Flow, Gather, Increments, Lags,
-    Normalised,
-    Pairwise, Parallel, PerStratum,
+    Moving, Normalised, Pairwise, Parallel, PerStratum,
     Recent, Recurrence, Redistribute, State, TimeVarying, Transform,
     _AllocateImports, _BoundRecent, _Columns, _Contributions,
     _DrawFrom, _DrawInto, _Flat, _InKernel, _RowAt, _Movement,
@@ -11,13 +10,13 @@ using ComposableRecurrences: ComposableRecurrences, Allocate, Batched,
     _Piecewise, _Ragged, _RouteKernels, _Routes, _SplitRows, _StackRows,
     _TransposedConvolution, Serial, _WindowSums, _WithState, _WithTrace,
     _kernel_args, _Owned, _ArrayStack, _ScalarStack, Survival, _KernelWeights,
-    _LocalRoute, _WalkScratch, _Pressure, _ParamSlots, _RowsHistory,
+    Threaded, _WalkScratch, _Pressure, _ParamSlots, _RowsHistory,
     _on_this_thread,
     NoAdjoint, _Reversed, _Scan, _SameDay, _DayRoutes, _SolvedStep,
     _SolvedStratum
 using Adapt: Adapt, adapt
 using ConstructionBase: constructorof, getfields
-using KernelAbstractions: @index, @kernel
+using KernelAbstractions: @index, @kernel, CPU
 
 # One kernel for every per-index body: thread `k` runs `body(k, args...)`.
 # A number argument is read as its value, as a traced one reaches a kernel
@@ -46,6 +45,18 @@ function _launch!(backend, body::F, args, n) where {F}
     _each_kernel!(backend)(body, args; ndrange = n)
     return nothing
 end
+# Host arrays need no kernel, so the loop runs as ordinary code, as `Threaded`
+# runs it. The CPU backend may compile kernels as device code, which refuses
+# what host code may hold, such as tracked numbers and sparse matrices.
+function ComposableRecurrences.each!(
+        body::F, ex::Parallel{<:CPU}, n, work, args::Vararg{Any, N}
+    ) where {F, N}
+    threaded = Threaded(; min_work = max(ex.min_work, Threaded().min_work))
+    ComposableRecurrences.each!(
+        body, threaded, n, work, _kernel_args(args)...
+    )
+    return nothing
+end
 
 # A kernel launch adapts its arguments to the backend, so every array they
 # hold must be reachable by Adapt.jl. Coefficient wrappers and built-in
@@ -57,10 +68,10 @@ const _Adapted = Union{
     Redistribute, Transform, Recurrence, _AllocateImports,
     _Movement, Convolution, _Contributions, Flow, _DrawFrom, _DrawInto,
     _Routes, _RouteKernels, _TransposedConvolution, Recent,
-    Survival, _KernelWeights, _WalkScratch, _Pressure, _LocalRoute, Gather,
+    Survival, _KernelWeights, _WalkScratch, _Pressure, Gather,
     Increments, Normalised, Batched, _WithState, _WithTrace, _WindowSums,
     _StackRows, _SplitRows, Lags, NoAdjoint, _Reversed, _Scan, _SameDay,
-    _DayRoutes, _SolvedStep, _SolvedStratum,
+    _DayRoutes, _SolvedStep, _SolvedStratum, Moving,
 }
 function Adapt.adapt_structure(to, x::_Adapted)
     return constructorof(typeof(x))(
@@ -87,6 +98,7 @@ function Adapt.adapt_structure(to, b::_BoundRecent)
 end
 _launch_row(::Nothing) = nothing
 _launch_row(row::Base.RefValue{Int}) = _RowAt(row[])
+_launch_row(row::_RowAt) = row
 
 # The wrappers a reverse pass hands its kernels: mirrors each stratum
 # writes at its own slots, and the stacked copies of shared ones.

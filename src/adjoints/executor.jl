@@ -407,13 +407,14 @@ KernelAbstractions backend, such as a GPU's: thread `k` computes
 
 `backend` is a `KernelAbstractions` backend, such as `CUDABackend()`, and
 the arrays the loop reads and writes must live on it.
+On host arrays the backend is `KernelAbstractions.CPU()`, and the loop then
+runs as [`Threaded`](@ref) runs it, with no kernel.
 Kernel launches on one device run in order, so a loop reads the writes of
 the loop before it; reading the result on the host waits for them.
 A loop whose `work` is below `min_work` runs in order on the calling task,
 as [`Serial`](@ref) does.
-Set `min_work` only for a backend with arrays in host memory, such as the
-KernelAbstractions CPU backend: on a GPU that loop would read the device
-arrays one entry at a time from the host.
+Set `min_work` only for a backend with arrays in host memory: on a GPU that
+loop would read the device arrays one entry at a time from the host.
 The default `0` launches every loop.
 Needs `KernelAbstractions` to be loaded.
 Under the default [`Serial`](@ref) executor, or [`Threaded`](@ref),
@@ -472,8 +473,10 @@ _work(::_RunLoop, x, w) = w * _words(eltype(x)) ÷ 8
 _work(::_ConvLoop, x, w) = w * _words(eltype(x)) ÷ 16
 
 # The executor a call on arrays like `x` uses under `ex`; the GPU extension
-# makes a device array select its device.
-_resolve(ex::Executor, x) = ex
+# makes a device array select its device. Numbers that record on a shared tape
+# run in order, as two tasks cannot write to it at once.
+_resolve(ex::Executor, x) = _on_tape(eltype(x)) ? Serial() : ex
+_on_tape(T::Type) = false
 # The KernelAbstractions backend of a traced array, which an extension
 # loaded with KernelAbstractions defines; without it this returns `nothing`
 # and a traced loop is written out.
@@ -492,11 +495,28 @@ end
 _current() = _Current(EXECUTOR[])
 _launches(c::_Current, x, work) = _launches(c.ex, x, work)
 
-# Callers never hold an abstractly typed executor.
+# Callers never hold an abstractly typed executor. Only the default,
+# `Serial`, is compiled with the call. A backend that compiles all it can reach
+# would otherwise compile the task code with every operator.
 @inline function _with_executor(f::F, args::Vararg{Any, N}) where {F, N}
     cur = _current()
     cur.ex isa Serial && return f(Serial(), args...)
-    return f(cur, args...)
+    T = Base.promote_op(f, Serial, map(Core.Typeof, args)...)
+    return _call_late(f, (cur, args...))::T
+end
+
+# `f(args...)`, compiled when it first runs. The runtime's own entry point, as
+# a trimmed build, which runs serially, rejects any call written in Julia that
+# it cannot resolve.
+@noinline function _call_late(@nospecialize(f), @nospecialize(args::Tuple))
+    n = nfields(args)
+    v = Vector{Any}(undef, n)
+    for i in 1:n
+        v[i] = getfield(args, i)
+    end
+    return GC.@preserve v ccall(
+        :jl_apply_generic, Any, (Any, Ptr{Any}, UInt32), f, v, n
+    )
 end
 
 # A kernel thread runs its body serially, and `_Current` is not plain data,
@@ -505,8 +525,7 @@ _kernel_args(args::Tuple) = map(_kernel_arg, args)
 _kernel_arg(::_Current) = Serial()
 _kernel_arg(x) = x
 
-# A loop that splits is reached by a dynamic call, so AD backends that compile
-# the whole call see no task code unless a loop splits.
+# A loop too small to split runs in place.
 @inline function _each!(
         body::F, c::_Current, x, n, work, args::Vararg{Any, N}
     ) where {F, N}

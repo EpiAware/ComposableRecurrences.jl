@@ -75,7 +75,7 @@ The [API overview](@ref api-overview) defines the terms used.
 |:--|:--|:--|
 | Seed on an exponential growth path | [`exponential_history`](@ref ComposableRecurrences.exponential_history) | [Renewal then delay](@ref tutorial-renewal-delay) |
 | Growth rate from a reproduction number, and the reverse | [`growth`](@ref ComposableRecurrences.growth), [`growth_gain`](@ref ComposableRecurrences.growth_gain) | [Seeding](@ref explanation-seeding) |
-| Seed days returned with the run | `include_history` | [What a call returns](@ref explanation-returns) |
+| Seed days returned with the run | `vcat(copy(seed), y)`, or `hcat` for strata | [What a call returns](@ref explanation-returns) |
 | Case reproduction number | the transpose of a `Convolution` | [Case reproduction number](@ref forward-sum) |
 | Expected descendants of one infection | the reverse of a `Recurrence` | [Expected descendants](@ref forward-recurrence) |
 | Forecast that continues a run | [`Resume`](@ref ComposableRecurrences.Resume) | [Forecasting](@ref tutorial-forecasting) |

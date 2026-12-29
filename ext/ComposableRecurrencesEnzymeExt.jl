@@ -7,16 +7,15 @@
 module ComposableRecurrencesEnzymeExt
 
 using ComposableRecurrences: PerStratum, Pressure, Serial, pullback!, _ADLeaves,
-    _Current, _check_form, _checked_call, _count_lags, _count_pullback,
-    _recomputed, _check_movement_range, _check_parts, _check_secondary,
-    _check_values,
+    _Current, _call_late, _check_form, _checked_call, _count_lags,
+    _count_pullback, _recomputed, _check_movement_range, _check_parts,
+    _check_secondary, _check_values,
     _convolve_masses!, _convolve_masses_back!, _current, _fft_convolve!,
     _fft_convolve_back!, _fft_convolve_terms!, _flat_groups, _is_leaf,
-    _keep_inputs, _leaf_paths, _note_stopped, _offset, _plain_hook,
+    _keep_inputs, _leaf_paths, _note_stopped, _plain_hook,
     _primal, _rebuild_leaves, _Rows, _rows_cotangent, _shadowed,
     _route_forward!, _run_forward, _run_pullback!, _scan!, _scan_back!,
-    _shared_shadow,
-    _spawn_blocks, _spawn_chunks, _start_times, _untraced
+    _shared_shadow, _start_times, _untraced
 using Enzyme: Enzyme, EnzymeRules, Annotation, Const, Active, BatchDuplicated,
     BatchDuplicatedNoNeed, Duplicated, DuplicatedNoNeed, MixedDuplicated
 using LinearAlgebra: Adjoint, Diagonal, Transpose
@@ -237,10 +236,9 @@ end
 # reverse rule below runs its forward pass as primal code, so it uses the
 # set executor.
 EnzymeRules.inactive_type(::Type{_Current}) = true
-# Code Enzyme traces reads `Serial()` (below) but still compiles each loop's
-# threaded branch, so the task spawners are inactive.
-EnzymeRules.inactive(::typeof(_spawn_chunks), args...) = nothing
-EnzymeRules.inactive(::typeof(_spawn_blocks), args...) = nothing
+# Code Enzyme traces reads `Serial()` (below), so it never makes the call for
+# the other executors.
+EnzymeRules.inactive(::typeof(_call_late), args...) = nothing
 function EnzymeRules.forward(
         config::EnzymeRules.FwdConfig, ::Const{typeof(_current)}, ::Type{
             <:Const,
@@ -472,20 +470,16 @@ const _ScanOut = Annotation{<:Array{<:_IEEEFloat}}
 function EnzymeRules.augmented_primal(
         config::EnzymeRules.RevConfig, ::Const{typeof(_scan!)},
         ::Type{<:Const}, y::_ScanOut, c::Annotation, gain::Annotation,
-        add::Annotation, v::Annotation, τ0::Const, k::Const, S::Const,
-        o::Const
+        add::Annotation, v::Annotation, τ0::Const, k::Const, S::Const
     )
-    _scan!(
-        y.val, c.val, gain.val, add.val, v.val, τ0.val, k.val, S.val, o.val
-    )
+    _scan!(y.val, c.val, gain.val, add.val, v.val, τ0.val, k.val, S.val)
     tape = (copy(y.val), copy(gain.val))
     return EnzymeRules.AugmentedReturn(nothing, nothing, tape)
 end
 function EnzymeRules.reverse(
         config::EnzymeRules.RevConfig, ::Const{typeof(_scan!)},
         ::Type{<:Const}, tape, y::_ScanOut, c::Annotation, gain::Annotation,
-        add::Annotation, v::Annotation, τ0::Const, k::Const, S::Const,
-        o::Const
+        add::Annotation, v::Annotation, τ0::Const, k::Const, S::Const
     )
     _count_pullback()
     yv, gv = tape
@@ -495,15 +489,15 @@ function EnzymeRules.reverse(
         ȳ === nothing && return nothing
         out = _scan_back!(
             _scan_slots(config, gain, i), _scan_slots(config, add, i), ȳ, yv,
-            c.val, gv, v.val, τ0.val, k.val, S.val, o.val
+            c.val, gv, v.val, τ0.val, k.val, S.val
         )
-        _scan_zero!(ȳ, k.val, S.val, o.val)
+        _scan_zero!(ȳ, k.val, S.val)
         return out
     end
     return (
         nothing, _scan_active(c, sums, :c̄), _scan_active(gain, sums, :ḡ),
         _scan_active(add, sums, :ā), _scan_active(v, sums, :v̄),
-        nothing, nothing, nothing, nothing,
+        nothing, nothing, nothing,
     )
 end
 # An array input's cotangent lane, or `nothing` for a scalar or a constant.
@@ -519,11 +513,9 @@ function _scan_active(x::Active, sums::Tuple, name)
 end
 _scan_sum(x, ::Nothing, name) = zero(x.val)
 _scan_sum(x, s, name) = convert(typeof(x.val), getfield(s, name))
-# The overwritten outputs of stratum `k`, after a joined history's `o`
-# times, pass no cotangent on.
-function _scan_zero!(ȳ, k, S, o′)
-    o = _offset(o′)
-    @inbounds for j in (o * S + k):S:length(ȳ)
+# The overwritten outputs of stratum `k` pass no cotangent on.
+function _scan_zero!(ȳ, k, S)
+    @inbounds for j in k:S:length(ȳ)
         ȳ[j] = zero(eltype(ȳ))
     end
     return nothing

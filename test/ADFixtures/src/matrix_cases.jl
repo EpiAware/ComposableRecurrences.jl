@@ -303,7 +303,8 @@ function bvd_patch(wrap, z::Size)
         y = wrap(Recurrence(g; modifiers = mods))(exp.(logR); history = seeds)
         return sum(W .* log.(y))
     end
-    K0 = 0.05 .* (ones(S, S) .- I(S))
+    # Each column sums to 0.2 at any number of patches, so no share is negative.
+    K0 = 0.2 / max(S - 1, 1) .* (ones(S, S) .- I(S))
     return f, _flat(
             _gi(L), K0, fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T), [
                 0.5,
@@ -1244,7 +1245,7 @@ The `NoAdjoint` and `local` arms also need the analytic adjoint
 (`uses_adjoint`).
 """
 function available(c::Case, arm::AbstractString = "rule")
-    arm == "local" && PURE_STEP && !LOCAL_ROUTE && return false
+    arm == "local" && PURE_STEP && !LOCAL_ROUTE && !LOCAL_STEP && return false
     extra = arm in ("NoAdjoint", "local") ? _TWIN_REQUIRES : ()
     return supports(get(REQUIRES, c.name, ())..., extra...)
 end
@@ -1396,10 +1397,35 @@ differentiates its step locally with `ForwardDiff` in its place.
 struct LocalStep{M}
     m::M
 end
-# The package hides a pure step's `step_pullback` itself (`_local_route`);
-# releases before the pure step hide a `pullback!` with the wrapper here.
-# Older releases, which the history workflow loads, have no adjoints.
+# Releases that hide a pure step's `step_pullback` themselves have
+# `_local_route`, and releases before the pure step hide a `pullback!`. Older
+# releases, which the history workflow loads, have no adjoints.
 const LOCAL_ROUTE = isdefined(CR, :_local_route)
+const LOCAL_STEP = PURE_STEP && !LOCAL_ROUTE && isdefined(CR, :_in_step)
+if LOCAL_STEP
+    # The wrapper has no `step_pullback`, so the rule takes the local
+    # derivative, and it reads and adds the wrapped modifier's parameters. The
+    # step and the init are inlined, so it adds no call per step.
+    @inline CR.step(w::LocalStep, θ, v, s) = @inline CR.step(w.m, θ, v, s)
+    @inline CR.init(w::LocalStep, θ, h) = @inline CR.init(w.m, θ, h)
+    @inline function CR.trace(w::LocalStep, θ, v, s, v′, s′)
+        return @inline CR.trace(w.m, θ, v, s, v′, s′)
+    end
+    CR._in_step(w::LocalStep) = LocalStep(CR._in_step(w.m))
+    CR._has_init(w::LocalStep) = CR._has_init(w.m)
+    CR._has_trace(w::LocalStep) = CR._has_trace(w.m)
+    CR._no_method(w::LocalStep, f::Symbol) = CR._no_method(w.m, f)
+    CR.isstateless(w::LocalStep) = CR.isstateless(w.m)
+    CR.blocks(w::LocalStep) = CR.blocks(w.m)
+    CR._step_rule(w::LocalStep) = CR._step_rule(w.m)
+    Base.@propagate_inbounds CR._theta(w::LocalStep, k, t) =
+        CR._theta(w.m, k, t)
+    Base.@propagate_inbounds function CR._add_theta!(
+            m̄, w::LocalStep, θ̄::NamedTuple, k, t
+        )
+        return CR._add_theta!(CR.cotangent(m̄, :m), w.m, θ̄, k, t)
+    end
+end
 if !PURE_STEP && supports(_TWIN_REQUIRES...)
     _inner(grads) = merge(grads, (; piece = CR.cotangent(grads.piece, :m)))
     @pointwise LocalStep
@@ -1447,6 +1473,10 @@ end
 # `pullback!`, and a user coupling with one, is differentiated locally
 # instead, the rest of the rule kept.
 function _hide(m)
+    if PURE_STEP
+        written = CR._canonical(m) && CR._has_step_pullback(m)
+        return written ? LocalStep(m) : m
+    end
     return CR.ispointwise(m) && CR.uses_adjoint(m, CR.Step()) ? LocalStep(m) : m
 end
 _hide_coupling(C) = C

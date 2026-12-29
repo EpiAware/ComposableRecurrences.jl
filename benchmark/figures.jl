@@ -2,12 +2,10 @@
 # Draw the performance figures for the docs from the benchmark results.
 #
 #   julia --project=docs benchmark/figures.jl AB_DIR [OUT_DIR]
-#       [--routes=benchmark/results/routes.tsv] [--format=svg|png]
+#       [--format=svg|png]
 #
 # `AB_DIR` is a result directory of `ab.jl`, whose `ab.tsv` gives
 # `revisions.svg`, `hand_written.svg` and `rule_gain.svg`.
-# The routes file, written by `routes/run.jl`, gives `routes.svg` and
-# `devices.svg`.
 # `OUT_DIR` defaults to `docs/src/assets/benchmarks`.
 #
 # The Performance page of the docs includes this file and calls
@@ -416,90 +414,11 @@ function tracked_figure(times)
     return fig
 end
 
-# ---- routes and devices ---------------------------------------------------
-
-const ROUTES = ["step_pullback", "local derivative", "plain AD"]
-
-@doc raw"""
-    routes_figure(rows; S = "1")
-
-The gradient time of the user-written modifier by route, a panel a backend,
-at `S` strata on host arrays.
-"""
-function routes_figure(rows; S = "1")
-    rows = filter(rows) do r
-        r.S == S && r.array == "Array" && r.via != "rule passes"
-    end
-    backends = unique(r.backend for r in rows)
-    fig = Figure(; size = (330 * length(backends), 190))
-    for (i, b) in enumerate(backends)
-        mine = filter(r -> r.backend == b, rows)
-        times = map(ROUTES) do route
-            _f(only(r for r in mine if r.route == route).time_ns) / 1.0e3
-        end
-        ax = Axis(
-            fig[1, i]; title = b, xlabel = "gradient time (µs)",
-            yticks = (1:3, reverse(ROUTES)), yticklabelsvisible = i == 1,
-            yticksvisible = false,
-            limits = ((0, 1.25 * maximum(times)), (0.4, 3.6)),
-        )
-        barplot!(
-            ax, 3:-1:1, times; direction = :x, color = SERIES[1], width = 0.45
-        )
-        text!(
-            ax, times, 3:-1:1;
-            text = [string(round(t; sigdigits = 3)) for t in times],
-            align = (:left, :center), offset = (5, 0), color = INK,
-            fontsize = 11
-        )
-    end
-    return fig
-end
-
-@doc raw"""
-    devices_figure(rows; backend)
-
-The time of the rule's forward and reverse pass against the number of
-strata, a line an array type and a panel a route.
-"""
-function devices_figure(rows; backend = first(rows).backend)
-    rows = filter(r -> r.backend == backend && r.via == "rule passes", rows)
-    arrays = unique(r.array for r in rows)
-    routes = filter(x -> any(r -> r.route == x, rows), ROUTES)
-    fig = Figure(; size = (360 * length(routes), 300))
-    strata = sort!(unique(_f(r.S) for r in rows))
-    decades = 10.0 .^ (0:6)
-    for (i, route) in enumerate(routes)
-        ax = Axis(
-            fig[1, i]; title = "rule passes, $route", xlabel = "strata",
-            ylabel = i == 1 ? "time (µs)" : "", xscale = log10, yscale = log10,
-            ygridvisible = true, ygridcolor = GRID,
-            xticks = (strata, string.(round.(Int, strata))),
-            yticks = (decades, string.(round.(Int, decades))),
-        )
-        for (k, a) in enumerate(arrays)
-            mine = filter(r -> r.route == route && r.array == a, rows)
-            sort!(mine; by = r -> _f(r.S))
-            scatterlines!(
-                ax, [_f(r.S) for r in mine],
-                [_f(r.time_ns) / 1.0e3 for r in mine]; color = SERIES[k],
-                linewidth = 2, markersize = 9, strokecolor = :white,
-                strokewidth = 1.5, label = a
-            )
-        end
-        i == length(routes) && axislegend(ax; position = :rb)
-    end
-    return fig
-end
-
 # ---- main -----------------------------------------------------------------
 
 function figures_main(args)
     pos = filter(a -> !startswith(a, "--"), args)
-    k = findfirst(startswith("--routes="), args)
     here = @__DIR__
-    routes = k === nothing ? joinpath(here, "results", "routes.tsv") :
-        args[k][10:end]
     out = mkpath(
         get(pos, 2, joinpath(here, "..", "docs", "src", "assets", "benchmarks"))
     )
@@ -517,13 +436,6 @@ function figures_main(args)
                 xlabel = "rule time / time without it",
                 targets = ["Mooncake reverse", "Enzyme reverse"]
             ),
-        )
-    end
-    if isfile(routes)
-        rows = read_tsv(routes)
-        push!(
-            figures, "routes" => routes_figure(rows),
-            "devices" => devices_figure(rows),
         )
     end
     f = findfirst(startswith("--format="), args)

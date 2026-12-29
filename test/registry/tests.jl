@@ -17,6 +17,13 @@ const DEVICE_PLAIN = Set(
         "Recurrence routes in a buffer deeper than the kernels",
         "Recurrence routes on a few lags (Lags)",
         "Recurrence delays of each route with their lag 0",
+        "Recurrence delays of routes with a user's coupling and their lag 0",
+        "Recurrence delays of routes with a user's coupling and their lag 0" *
+            " (call 3)",
+        "Recurrence delays of routes with a user's coupling and their lag 0" *
+            " (call 4)",
+        "Recurrence delays of routes with a user's coupling and their lag 0" *
+            " (call 6)",
         # A device call runs the direct method whatever was asked, so these
         # `FFTMethod()` scenarios keep plain AD there and say why.
         "Convolution long kernel by the transform",
@@ -26,7 +33,10 @@ const DEVICE_PLAIN = Set(
 )
 # These refuse a device with the message given.
 const LAG_MAPS = "Increments or Normalised fills on the host"
+const MOVING = "a Moving kernel has no loops for device arrays"
 const DEVICE_REFUSED = Dict(
+    "Recurrence kernel with strata that move (Moving)" => MOVING,
+    "Convolution kernel with strata that move (Moving)" => MOVING,
     "Convolution increments of a table per stratum" => LAG_MAPS,
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         LAG_MAPS,
