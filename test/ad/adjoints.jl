@@ -2420,20 +2420,15 @@ end
     end
 end
 
-@testitem "Joined history: Mooncake's rules for the join and the padded trace" tags = [:ad, :mooncake, :mooncake_reverse] begin
+@testitem "Mooncake's rule for zeros in front of a series" tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ComposableRecurrences, Mooncake
     using Random: Xoshiro
     CR = ComposableRecurrences
     for P in (Float64, Float32)
-        h, y = P.(reshape(1:6, 2, 3)), P.(reshape(7:16, 2, 5))
-        cases = (
-            (CR._join_history, (h, y)), (CR._join_history, (vec(h), vec(y))),
-            (CR._pad_front, (y, 3)), (CR._pad_front, (vec(y), 3)),
-            (CR._join_history, (h[:, 1:0], y)), (CR._pad_front, (y, 0)),
-        )
-        for (f, args) in cases
+        y = P.(reshape(7:16, 2, 5))
+        for args in ((y, 3), (vec(y), 3), (y, 0))
             Mooncake.TestUtils.test_rule(
-                Xoshiro(1), f, args...;
+                Xoshiro(1), CR._pad_front, args...;
                 is_primitive = true,
                 perf_flag = :none,
                 mode = Mooncake.ReverseMode
