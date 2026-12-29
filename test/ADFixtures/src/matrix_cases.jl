@@ -303,7 +303,8 @@ function bvd_patch(wrap, z::Size)
         y = wrap(Recurrence(g; modifiers = mods))(exp.(logR); history = seeds)
         return sum(W .* log.(y))
     end
-    K0 = 0.05 .* (ones(S, S) .- I(S))
+    # Each column sums to 0.2 at any number of patches, so no share is negative.
+    K0 = 0.2 / max(S - 1, 1) .* (ones(S, S) .- I(S))
     return f, _flat(
             _gi(L), K0, fill(log(5.0), S, L), 0.1 .+ 0.05 .* _weights(S, T), [
                 0.5,
