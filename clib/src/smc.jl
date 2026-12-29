@@ -613,15 +613,11 @@ end
 function _validate_kernel(kd::CKernelDesc, stop_t::Int, S::Int)::Int32
     Int(kd.n_lags) < 1 && return CR_ERR_INVALID_DIM
     kd.data == C_NULL && return CR_ERR_NULL_PTR
-    if kd.kind == CR_KERNEL_FIXED
-        return CR_OK
-    elseif kd.kind == CR_KERNEL_TIME_SECONDARY || kd.kind == CR_KERNEL_TIME_PRIMARY
-        Int(kd.n_times) < stop_t && return CR_ERR_INVALID_DIM
-        !_fits_int32(S, Int(kd.n_lags), Int(kd.n_times)) &&
-            return CR_ERR_INVALID_DIM
-        return CR_OK
-    end
-    return CR_ERR_INVALID_ARG
+    rc = _check_kernel(kd, stop_t)
+    rc != CR_OK && return rc
+    kd.kind == CR_KERNEL_FIXED && return CR_OK
+    return _fits_int32(S, Int(kd.n_lags), Int(kd.n_times)) ? CR_OK :
+        CR_ERR_INVALID_DIM
 end
 
 function _validate_out_ptrs(o::CSmcOut, n_nowcast::Int)::Int32
@@ -1160,81 +1156,20 @@ function _eval_pf_dispatch!(
         rt_bp::_BatchParam,
         record_out::Bool,
     )::Float64
-    L = Int(kd.n_lags)
-    ps = kd.per_stratum != 0
-    if kd.kind == CR_KERNEL_FIXED
-        if !ps
-            rec = NoAdjoint(Recurrence(unsafe_wrap(Array, kd.data, L); coupling = coup, modifiers = (pipe = pipe,)))
-            return _pf_eval_concrete!(
-                rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
-                dow_active, init_sd, add_bp, rt_bp, record_out
-            )
-        else
-            rec = NoAdjoint(
-                Recurrence(
-                    PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L)));
-                    coupling = coup, modifiers = (pipe = pipe,)
-                )
-            )
-            return _pf_eval_concrete!(
-                rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
-                dow_active, init_sd, add_bp, rt_bp, record_out
-            )
-        end
-    elseif kd.kind == CR_KERNEL_TIME_SECONDARY
-        nt = Int(kd.n_times)
-        nt < (sd.start_t + sd.T - 1) && return -Inf
-        if !ps
-            rec = NoAdjoint(
-                Recurrence(
-                    TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Secondary());
-                    coupling = coup, modifiers = (pipe = pipe,)
-                )
-            )
-            return _pf_eval_concrete!(
-                rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
-                dow_active, init_sd, add_bp, rt_bp, record_out
-            )
-        else
-            rec = NoAdjoint(
-                Recurrence(
-                    TimeVarying(PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L, nt))), Secondary());
-                    coupling = coup, modifiers = (pipe = pipe,)
-                )
-            )
-            return _pf_eval_concrete!(
-                rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
-                dow_active, init_sd, add_bp, rt_bp, record_out
-            )
-        end
-    elseif kd.kind == CR_KERNEL_TIME_PRIMARY
-        nt = Int(kd.n_times)
-        nt < (sd.start_t + sd.T - 1) && return -Inf
-        if !ps
-            rec = NoAdjoint(
-                Recurrence(
-                    TimeVarying(unsafe_wrap(Array, kd.data, (L, nt)), Primary());
-                    coupling = coup, modifiers = (pipe = pipe,)
-                )
-            )
-            return _pf_eval_concrete!(
-                rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
-                dow_active, init_sd, add_bp, rt_bp, record_out
-            )
-        else
-            rec = NoAdjoint(
-                Recurrence(
-                    TimeVarying(PerStratum(unsafe_wrap(Array, kd.data, (sd.S, L, nt))), Primary());
-                    coupling = coup, modifiers = (pipe = pipe,)
-                )
-            )
-            return _pf_eval_concrete!(
-                rec, rng, sd, wk, P, sigma_global, sigma_local, phi, disp,
-                dow_active, init_sd, add_bp, rt_bp, record_out
-            )
-        end
-    end
-    return -Inf
+    _check_kernel(kd, sd.start_t + sd.T - 1) == CR_OK || return -Inf
+    return _with_kernel(
+        _pf_eval_kernel!, kd, Int(kd.n_lags), sd.S, coup, pipe, rng, sd, wk, P,
+        sigma_global, sigma_local, phi, disp, dow_active, init_sd, add_bp,
+        rt_bp, record_out
+    )
+end
+function _pf_eval_kernel!(
+        kernel, coup, pipe, args::Vararg{Any, N}
+    )::Float64 where {N}
+    rec = NoAdjoint(
+        Recurrence(kernel; coupling = coup, modifiers = (pipe = pipe,))
+    )
+    return _pf_eval_concrete!(rec, args...)
 end
 
 # Write ancestor-traced trajectories, untruncated expected reports, nowcasts,

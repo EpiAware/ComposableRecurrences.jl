@@ -180,10 +180,12 @@ They also hold a user's pure step, and change points and a sparse coupling built
 A scenario Reactant cannot run is listed in the registry under the `Reactant` backend, with the cause.
 One whose traced call alone does not compile is listed under `Reactant forward`, and one whose gradient alone is wrong or does not compile under `Reactant reverse`.
 On pull requests that change `src/` or `ext/`, a smoke run checks a few cases and scenarios against the same file.
-After a change, rerun it on Julia 1.12 from the repository root:
+`extension_check.jl` tests what the matrix does not, such as method ambiguities, error messages and program size.
+After a change, run both on Julia 1.12 from the repository root:
 
 ```bash
 julia +1.12 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
+julia +1.12 --project=test/reactant --startup-file=no test/reactant/extension_check.jl
 julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
 ```
 

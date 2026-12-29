@@ -392,6 +392,31 @@ end
     @test y == ones(4)
 end
 
+@testitem "Operators: only a set executor compiles its route" tags = [:threads] begin
+    using ComposableRecurrences
+    using Base.ScopedValues: with
+    const CR = ComposableRecurrences
+    seen(ex, x) = (x[1] = ex isa CR.Serial ? 1.0 : 2.0; sum(x))
+    routes(f) = [
+        fieldtype(m.specTypes, 2)
+            for m in Base.specializations(only(methods(f)))
+    ]
+    x = zeros(2)
+    call(x) = CR._with_executor(seen, x)
+    @test (@inferred call(x)) == 1.0
+    @test all(==(CR.Serial), routes(seen))
+    threaded = CR.EXECUTOR => CR.Threaded()
+    @test with(() -> (@inferred call(x)), threaded) == 2.0
+    @test CR._Current in routes(seen)
+
+    # An error in the route reaches the caller as it was thrown.
+    fails(ex, x) = ex isa CR.Serial ? sum(x) : throw(ArgumentError("route"))
+    @test CR._with_executor(fails, x) == 2.0
+    @test_throws ArgumentError("route") with(
+        () -> CR._with_executor(fails, x), threaded
+    )
+end
+
 @testitem "Operators: GPU arrays run their strata loops on the device" tags = [:threads] begin
     using ComposableRecurrences, JLArrays, KernelAbstractions
     using Base.ScopedValues: with
@@ -612,4 +637,28 @@ end
         end
     end
     @test all(fetch, tasks)
+end
+
+@testitem "Executors: numbers recorded on a ReverseDiff tape run in order" tags = [:threads] begin
+    using ComposableRecurrences, KernelAbstractions, ReverseDiff
+    using Base.ScopedValues: with
+    CR = ComposableRecurrences
+    K, h = [0.6 0.2 0.1; 0.2 0.6 0.1; 0.1 0.2 0.7], ones(3, 2)
+    r = CR.NoAdjoint(Recurrence([0.5, 0.4]; coupling = K))
+    loss(R) = sum(abs2, r(R; history = h))
+    R = 1 .+ 0.1 .* reshape(sin.(1:18), 3, 6)
+    ∇ = ReverseDiff.gradient(loss, R)
+    x = ReverseDiff.track(R)
+    for ex in (
+            CR.Threaded(; min_work = 0, ntasks = 3),
+            CR.Parallel(KernelAbstractions.CPU()),
+        )
+        # Checked first: two tasks on one tape can hang.
+        serial = CR._resolve(ex, x) isa CR.Serial &&
+            CR._resolve(ex, collect(x)) isa CR.Serial
+        @test serial
+        @test CR._resolve(ex, R) === ex
+        serial || continue
+        @test with(() -> ReverseDiff.gradient(loss, R), CR.EXECUTOR => ex) == ∇
+    end
 end
