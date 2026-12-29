@@ -387,10 +387,23 @@ end
 
 # On a device a thread per destination sums its arrivals into `s`, then a
 # second kernel updates `v`, as every arrival reads the old `v`.
-function _device_movement_step!(K, E::AbstractMatrix, v, s, t)
-    S = length(v)
-    _each!(_movement_arrivals!, Serial(), v, S, typemax(Int), s, K, E, v, t)
-    _each!(_movement_keep!, Serial(), v, S, typemax(Int), v, s, K, E, t)
+function _device_movement_step!(K, E, v, s, t)
+    S, e = length(v), _read_once(E, v, t)
+    _each!(_movement_arrivals!, Serial(), v, S, typemax(Int), s, K, e, v, t)
+    _each!(_movement_keep!, Serial(), v, S, typemax(Int), v, s, K, e, t)
+    return nothing
+end
+# A parameter intensity can cost a pass over the strata per read, such as
+# recent outputs read through a coupling, so a thread per origin reads it
+# once per step into a vector.
+_read_once(E::AbstractMatrix, v, t) = E
+function _read_once(E, v, t)
+    e = similar(v)
+    _each!(_movement_intensity!, Serial(), v, length(v), typemax(Int), e, E, t)
+    return PerStratum(e)
+end
+function _movement_intensity!(b, e, E, t)
+    @inbounds e[b] = _intensity(E, b, t)
     return nothing
 end
 function _movement_arrivals!(a, s, K, E, v, t)
@@ -406,36 +419,6 @@ function _movement_keep!(a, v, s, K, E, t)
     e = _intensity(E, a, t)
     @inbounds k = _kept(e, _colsum(K, a), K[a, a])
     @inbounds v[a] = k * v[a] + K[a, a] * (e * v[a]) + s[a]
-    return nothing
-end
-# A parameter intensity can cost a pass over the strata per read, such as
-# recent outputs read through a coupling, so a thread per origin reads it
-# once per step into `e`, and the arrivals and the update read that.
-function _device_movement_step!(K, E, v, s, t)
-    S = length(v)
-    e = similar(v)
-    _each!(_movement_intensity!, Serial(), v, S, typemax(Int), e, E, t)
-    _each!(_movement_arrivals!, Serial(), v, S, typemax(Int), s, K, e, v)
-    _each!(_movement_keep!, Serial(), v, S, typemax(Int), v, s, K, e)
-    return nothing
-end
-function _movement_intensity!(b, e, E, t)
-    @inbounds e[b] = _intensity(E, b, t)
-    return nothing
-end
-function _movement_arrivals!(a, s, K, e::AbstractVector, v)
-    acc = zero(eltype(s))
-    @inbounds for b in axes(K, 2)
-        b == a && continue
-        acc += K[a, b] * (e[b] * v[b])
-    end
-    @inbounds s[a] = acc
-    return nothing
-end
-function _movement_keep!(a, v, s, K, e::AbstractVector)
-    @inbounds ea = e[a]
-    @inbounds k = _kept(ea, _colsum(K, a), K[a, a])
-    @inbounds v[a] = k * v[a] + K[a, a] * (ea * v[a]) + s[a]
     return nothing
 end
 
@@ -500,19 +483,11 @@ end
 # A share moved is never negative, so neither is an entry of `M`, up to the
 # rounding of a diagonal computed as what is left.
 function _check_entries(A)
-    xs, tol = _entries(A), _share_tol_of(eltype(A))
-    _all_meet(x -> _primal_value(x) >= -tol, xs) ||
-        _entries_error(first(_range_but_nan(xs)))
-    return nothing
+    tol = _share_tol_of(eltype(A))
+    ok(x) = _primal_value(x) >= -tol
+    return _check_values(_ENTRY, _entries(A), ok, "non-negative")
 end
-@noinline function _entries_error(lo)
-    throw(
-        ArgumentError(
-            "every entry of M, a share of an origin moved to a " *
-                "destination, is non-negative, got $lo"
-        )
-    )
-end
+const _ENTRY = "every entry of M, a share of an origin moved to a destination,"
 _entries(A) = A
 _entries(A::Diagonal) = A.diag
 # The smallest and largest column sums over every column (and time), but
