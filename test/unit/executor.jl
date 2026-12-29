@@ -392,7 +392,7 @@ end
     @test y == ones(4)
 end
 
-@testitem "Operators: only a set executor compiles its route" begin
+@testitem "Operators: only a set executor compiles its route" tags = [:threads] begin
     using ComposableRecurrences
     using Base.ScopedValues: with
     const CR = ComposableRecurrences

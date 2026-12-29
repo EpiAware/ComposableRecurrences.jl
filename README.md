@@ -19,8 +19,7 @@ Build models of infections, reporting delays and other daily series from recurre
 - We implement them as a set of composable operators.
 - The same operators take age groups, regions, a finite population or a delay that changes over time.
 - We focus on [efficiency](https://composablerecurrences.epiaware.org/stable/benchmarks/performance), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
-- The operators run on the CPU and on GPU arrays.
-- `JuliaC` can build a forward model into a standalone program or a [shared library](https://composablerecurrences.epiaware.org/stable/developer/trimming) that other languages call.
+- The operators run on the CPU and on GPU arrays, and `JuliaC` can build a forward model into a standalone program or a [shared library](https://composablerecurrences.epiaware.org/stable/developer/trimming) that other languages call.
 
 ## Getting started
 
