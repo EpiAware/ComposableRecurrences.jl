@@ -35,7 +35,6 @@ end
     end
     y = stack(t -> by_hand(B, x, h, t), 1:T)
     @test c(x; history = h, start = 3, stop = 9) ≈ y[:, 3:9]
-    @test c(x; history = h, at = [8, 2, 8]) ≈ y[:, [8, 2, 8]]
     @test c(x; history = h, gain = x, add = 0.5) ≈ x .* y .+ 0.5
     shared = Convolution(Moving(w[1, :], P))
     each = PerStratum(repeat(w[1:1, :], S))

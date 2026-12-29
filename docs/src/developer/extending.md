@@ -121,7 +121,7 @@ It returns the cotangents of the value and state before the step, and a named tu
 
 A typed `step_pullback` is not called.
 The forward-mode pass is used in its place, so the gradient is unchanged and only the speed differs.
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) and the `:step` check below report which of the two a modifier takes.
+The `:step` check below fails such a method.
 
 :::
 
@@ -239,16 +239,6 @@ typeof(y), Array(y) ≈ host(x; history = h)
 ```
 
 The output stays a `JLArray` and matches the host run.
-
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) with `devices` checks a modifier on a device.
-It runs the rule's forward and reverse pass on the host and on each device, and throws unless the cotangents agree.
-The rows with `rule passes` time those two passes.
-
-```@example extending
-devices = (; JLArray = a -> adapt(JLArray, a))
-CR.gradient_routes(backend, host, x; history = h, devices)
-nothing # hide
-```
 
 ::: details Limits of the device support
 

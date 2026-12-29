@@ -314,10 +314,6 @@ end
             θ -> Recurrence(kernel(θ))(x(); history = h(), add = Data.a),
         ),
         (
-            "chosen times",
-            θ -> Recurrence(kernel(θ))(x(); history = Data.h, at = [2, 7]),
-        ),
-        (
             "a weight on lag 0",
             θ -> Recurrence(kernel(θ); same_day = Data.w)(
                 x(); history = h()
@@ -633,8 +629,6 @@ end
     on_series(k, x, h) = convolve(k, x, h)
     on_strata(K, X, H) = convolve(PerStratum(K), X, H)
     late(k, x, h) = convolve(k, x, h; start = 3, stop = 5)
-    at_times(k, x, h) = convolve(k, x, h; at = [4, 2])
-    sparse_times(k, x, h) = convolve(k, x, h; at = [70, 130])
     # Inlined, as Enzyme's default mode refuses a call that takes an operator
     # with constant arrays beside fitted ones.
     @inline recur(r, h) = sum(abs2, r(fill(1.1, 2, 6); history = h))
@@ -704,8 +698,6 @@ end
             ),
             ("a kernel per stratum", on_strata, K, X, (ones(2, 0), ones(2, 1))),
             ("later times", late, k, x, (zeros(0), [1.0])),
-            ("at times", at_times, k, x, ([1.0],)),
-            ("at a few late times", sparse_times, k, sin.(1:130), ([1.0],)),
             ("coupling", coupled, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),
             ("population", pooled, k, [60.0, 80.0], (ones(2, 2),)),
             ("routes", routed, k, [0.8 0.2; 0.3 0.7], (ones(2, 2),)),

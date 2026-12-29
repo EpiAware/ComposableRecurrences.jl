@@ -115,7 +115,7 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     isstateless, aftersolve, window_sums, contributions, Trace, Resume,
     ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
-    growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
+    growth_gain, step, init, step_pullback, trace, ismodifier,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
     advance!, couple, couple_pullback, Executor, ConvolutionMethod, LagMap,
     ExponentForm, AbstractOperator, second_moment, tuple_blocks, Lags,
@@ -186,7 +186,6 @@ include("depletion/pool.jl")
 
 # operators: `Recurrence` and `Convolution`, their loops and reverse passes.
 # The recurrence operator and its buffer loop.
-include("operators/at.jl")
 include("operators/recurrence.jl")
 # Strata of a state or of a parameter: reorder, repeat or drop them.
 include("operators/select.jl")

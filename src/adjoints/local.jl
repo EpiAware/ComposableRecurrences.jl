@@ -376,38 +376,3 @@ function _mirror_params!(θ̄, x̄, x)
     end
     return θ̄
 end
-
-# == The local route of a step with a `step_pullback` ==
-
-# A pure step with its `step_pullback` hidden: the wrapper has none, so the
-# rule takes the local derivative, and it reads and adds the wrapped
-# modifier's parameters. `gradient_routes` and the benchmark fixtures time a
-# step this way against the same step as written. The step and the init
-# are inlined so the wrapper adds no call per step.
-struct _LocalRoute{M}
-    m::M
-end
-@inline step(w::_LocalRoute, θ, v, s) = @inline step(w.m, θ, v, s)
-@inline init(w::_LocalRoute, θ, h) = @inline init(w.m, θ, h)
-@inline function trace(w::_LocalRoute, θ, v, s, v′, s′)
-    return @inline trace(w.m, θ, v, s, v′, s′)
-end
-_in_step(w::_LocalRoute) = _LocalRoute(_in_step(w.m))
-_has_init(w::_LocalRoute) = _has_init(w.m)
-_has_trace(w::_LocalRoute) = _has_trace(w.m)
-_no_method(w::_LocalRoute, f::Symbol) = _no_method(w.m, f)
-isstateless(w::_LocalRoute) = isstateless(w.m)
-blocks(w::_LocalRoute) = blocks(w.m)
-_step_rule(w::_LocalRoute) = _step_rule(w.m)
-Base.@propagate_inbounds _theta(w::_LocalRoute, k, t) = _theta(w.m, k, t)
-Base.@propagate_inbounds function _add_theta!(
-        m̄, w::_LocalRoute, θ̄::NamedTuple, k, t
-    )
-    return _add_theta!(cotangent(m̄, :m), w.m, θ̄, k, t)
-end
-
-_has_written_pullback(m) = _canonical(m) && _has_step_pullback(m)
-_local_route(m) = _has_written_pullback(m) ? _LocalRoute(m) : m
-function _local_route(r::Recurrence)
-    return Recurrence(r.kernel, r.coupling, map(_local_route, r.modifiers))
-end

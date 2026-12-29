@@ -25,22 +25,13 @@ The revisions are checked out as worktrees of commits, with this checkout's `ben
 `ab-results/REPORT.md` holds the report and `ab-results/ab.tsv` its rows.
 A rerun with the same `--out` resumes the run with the same commits.
 
-## Time a modifier's gradient routes: `routes/run.jl`
-
-```sh
-julia --project=benchmark/routes benchmark/routes/run.jl
-```
-
-It calls `ComposableRecurrences.gradient_routes` on the modifier of `docs_modifier.jl` at 1 to 1000 strata, on host arrays, JLArrays and OpenCL arrays run by pocl, and writes `results/routes.tsv`.
-JLArrays and pocl both execute on the CPU.
-
 ## Figures: `figures.jl`
 
 ```sh
 julia --project=docs benchmark/figures.jl ab-results docs/src/assets/benchmarks
 ```
 
-It draws the figures of the performance page from `ab.tsv` and `results/routes.tsv`.
+It draws the figures of the performance page from `ab.tsv`.
 
 ## Other scripts
 
