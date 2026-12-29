@@ -87,7 +87,8 @@ end
 @inline function step(::Hazard, θ, v, s)
     x = _hazard(v, s, _some_people(θ.N), _alpha_value(θ.α))
     e, em = _exp_neg(x)
-    return -s * em, s * e
+    ok = _has_people(θ.N, s)
+    return _or_nan(ok, -s * em), _or_nan(ok, s * e)
 end
 
 # Kept beside the local derivative for the empty pool: with an exponent
@@ -103,7 +104,9 @@ end
     s̄ = -ȳ * em + s̄′ * e
     α == 1 || (s̄ += e * (ȳ - s̄′) * (α - 1) * x)
     ᾱ = _primal_value(r) <= 0 ? zero(x̄ * x) : _times_log(α, r, x̄ * x)
-    return x̄ * h / N, s̄, (; α = ᾱ, N = -x̄ * α * x / N)
+    ok = _has_people(θ.N, s)
+    v̄, N̄ = _or_nan(ok, x̄ * h / N), _or_nan(ok, -x̄ * α * x / N)
+    return v̄, _or_nan(ok, s̄), (; α = ᾱ, N = N̄)
 end
 
 @implements PieceInterface{(:pullback,)} Hazard [
@@ -382,6 +385,13 @@ _times_log(::Bool, r, c) = zero(c)
 # The pool of a population of zero is empty, so any other divisor gives the
 # share left, zero, where `0 / 0` is NaN.
 _some_people(N) = ifelse(_primal_value(N) <= 0, one(N), N)
+# A pool left in a population of zero, or a negative population, has no
+# hazard, so the draw is NaN; the result is replaced, not the divisor, so
+# the step's arithmetic is the same.
+@inline function _has_people(N, s)
+    n, z = _primal_value(N), _primal_value(s)
+    return (n > 0) | (iszero(n) & (z <= 0))
+end
 # The hazard's rate, `v / N` scaled by the share power. An exponent of `true`
 # scales by one, which dual numbers would still multiply out. The rate is held
 # where `exp(-x)` is already zero, so a large one has finite derivatives.
@@ -407,11 +417,13 @@ end
 # `r^e` for the share `r` of the pool left. An empty pool takes the limit of
 # the power with no derivative, as those of `0^e` are not finite, and an
 # infinite limit is held at the largest float, so a value of zero draws
-# nothing, where `0 * Inf` is NaN.
+# nothing, where `0 * Inf` is NaN. The `max` changes no value: a compiler of
+# traced code may move the power into both arms of the `ifelse`, and with it
+# still never differentiates `0^e`.
 @inline function _pool_power(r, e)
     F, a = _primal_float(r), _primal_value(e)
     empty = _primal_value(r) < floatmin(F)
-    p = ifelse(empty, one(r), r)^e
+    p = ifelse(empty, one(r), max(r, floatmin(F)))^e
     limit = ifelse(a < 0, floatmax(F), ifelse(a > 0, zero(F), one(F) + a))
     return ifelse(empty, oftype(p, limit), p)
 end
@@ -432,7 +444,8 @@ where ``v`` is the value asked for, ``s`` the pool before the step, ``v'``
 the value drawn and ``s'`` the pool after the step.
 The population is not read.
 The minimum has a kink at ``v = c`` and the floor one at ``s = 0``; the
-derivative takes the active branch, and the value asked for on a tie.
+derivative takes the active branch.
+On a tie it takes the value asked for, or the pool when both are zero.
 A NaN pool gives a NaN draw.
 
 `Truncate(κ)` replaces the minimum by a smooth one of softness ``\kappa``:
@@ -572,7 +585,7 @@ function _moved_back(form::_SoftTruncate, a, s, m̄)
 end
 
 # Smooth minimum `m g(m / M)` with `g(r) = (1 + r^(1/κ))^(-κ)`. The exact
-# minimum is `_removal`: it takes `a` on a tie and returns a NaN.
+# minimum is `_removal`, which also returns a NaN.
 _soft_min(::Nothing, a, b) = _removal(a, b)
 function _soft_min(κ, a, b)
     iszero(_primal_value(κ)) && return _soft_min(nothing, a, b)
@@ -583,7 +596,11 @@ function _soft_min(κ, a, b)
     r = lo / hi
     return lo * (1 + r^inv(κ))^(-κ)
 end
-_takes_first(a, b) = _primal_value(a) <= _primal_value(b)
+# `a` on a tie, but `b` when both are zero, as in `_takes_pool`.
+function _takes_first(a, b)
+    a, b = _primal_value(a), _primal_value(b)
+    return (a < b) | ((a == b) & (a != 0))
+end
 
 # Its pullback: the cotangents of `a`, `b` and `κ` from that of the result.
 function _soft_min_back(::Nothing, a, b, ȳ)

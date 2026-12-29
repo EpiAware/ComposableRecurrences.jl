@@ -3,6 +3,7 @@ module ComposableRecurrencesReactantExt
 using ComposableRecurrences: ComposableRecurrences,
     Depletion,
     Executor,
+    Moving,
     Parallel,
     PerStratum, Primary, Recurrence,
     Secondary,
@@ -12,9 +13,9 @@ using ComposableRecurrences: ComposableRecurrences,
     _CPUArray,
     _OldestFirstPiecewise,
     _Piecewise,
-    _ComputedKernel, _PointwiseCoupling, _Ragged, _array, _lagweight, _nlags,
-    _seg_weights, _steps!, _weight
-using LinearAlgebra: Diagonal, Transpose, UniformScaling
+    _ComputedKernel, _MovingStep, _PointwiseCoupling, _Ragged, _array,
+    _lagweight, _nlags, _seg_weights, _steps!, _weight
+using LinearAlgebra: Diagonal, Transpose, UniformScaling, diag
 using SparseArrays: SparseMatrixCSC, findnz
 using Base: Broadcast
 using Reactant: Reactant,
@@ -216,9 +217,20 @@ function ComposableRecurrences._load_history!(
     return H
 end
 
-# A traced movement matrix's values are not known while tracing, so its
-# columns are not checked.
+# A traced movement's values are not known while tracing, so neither its
+# columns nor the share it moves is checked.
 ComposableRecurrences._check_columns(::AnyTracedRArray, leak) = nothing
+ComposableRecurrences._has_values(::AbstractArray{<:TracedRNumber}) = false
+# A traced share out of range gives NaN, as one that varies over time does.
+function ComposableRecurrences._kernel_movement(
+        K::AbstractMatrix, ε::AnyTracedRVector
+    )
+    ComposableRecurrences._check_origins(K, ε)
+    moved = ε .* (vec(sum(K; dims = 1)) .- diag(K))
+    ok = (ε .>= 0) .& (moved .<= 1 .+ ComposableRecurrences._share_tol.(moved))
+    held = ComposableRecurrences._or_nan.(ok, ε)
+    return ComposableRecurrences._movement(K, permutedims(held))
+end
 
 # A vector of traced masses is a link in a chain of delays, as a vector of
 # real masses is.
@@ -267,12 +279,12 @@ end
 
 # Traced `reverse` also reverses its argument in place, so a second call
 # with the same kernel (as when resuming from a returned state) would read
-# it backwards; reversing a copy leaves the caller's kernel intact.
-function ComposableRecurrences._oldest_first(g::AnyTracedRVector)
-    return reverse(copy(g))
-end
-function ComposableRecurrences._oldest_first(g::PerStratum{<:AnyTracedRMatrix})
-    return PerStratum(reverse(copy(g.x); dims = 2))
+# it backwards; reversing a copy leaves the caller's kernel intact. It fails
+# on an empty array, so a kernel with no lags is returned as it is.
+_reversed(x; dims...) = isempty(x) ? x : reverse(copy(x); dims...)
+ComposableRecurrences._reverse_dim(x::AnyTracedRVector, d) = _reversed(x)
+function ComposableRecurrences._reverse_dim(x::AnyTracedRArray, d)
+    return _reversed(x; dims = d)
 end
 
 # The kernel window `H[t:(t + L - 1), a]` as one slice, whose start may be
@@ -519,7 +531,7 @@ function ComposableRecurrences._soft_min(
 end
 function _traced_soft_min(κ, a, b)
     a, b, κ = promote(a, b, κ)
-    takes_a = a <= b
+    takes_a = ComposableRecurrences._takes_first(a, b)
     lo, hi = ifelse(takes_a, a, b), ifelse(takes_a, b, a)
     smooth = (lo > 0) & !isinf(hi)
     r = ifelse(smooth, lo, one(lo)) / ifelse(smooth, hi, one(hi))
@@ -591,10 +603,10 @@ function ComposableRecurrences._run(
     )
 end
 
-# Under Reactant's AD, a recurrence with a kernel per stratum and a
-# `Depletion` among its modifiers gets a wrong gradient, or one that does
-# not compile, when its strata loops are written out one block a stratum;
-# run as kernels, they give the right one. Such a call runs every
+# A gradient compiled with Reactant of a recurrence with a kernel per stratum
+# and a `Depletion` among its modifiers is wrong, or does not compile, when
+# its strata loops are written out one block a stratum; run as kernels, they
+# give the right one. Such a call runs every
 # strata loop as a kernel, and a loop that cannot run as one throws rather
 # than give a wrong gradient. The primal call is right either way, so it
 # keeps the usual executor.
@@ -616,8 +628,9 @@ end
         "this loop could not run as a kernel"
     throw(
         ArgumentError(
-            "Reactant's AD gives a wrong gradient for a Recurrence with a " *
-                "kernel per stratum (PerStratum) and a Depletion modifier " *
+            "a gradient compiled with Reactant is wrong for a Recurrence " *
+                "with a kernel per stratum (PerStratum) and a Depletion " *
+                "modifier " *
                 "when its strata loops are written out: $why. A kernel " *
                 "shared by the strata, or a gradient taken outside " *
                 "Reactant, does not need them"
@@ -664,6 +677,36 @@ function ComposableRecurrences._convolve!(ex::Traced, Y, c, X, m, start)
     _steps!(_conv_step!, ex, size(Y, 1), ex, Y, c, Xp, m + D - 1, start, D)
     return Y
 end
+
+# The nested sums of a `Moving` kernel, as whole-array products lag by lag:
+# over all the times of a convolution, below rows of zeros as above, and at
+# one step of a recurrence.
+function ComposableRecurrences._convolve!(ex::Traced, Y, k::Moving, X, m, start)
+    L = _nlags(k)
+    T, S = size(Y)
+    z = zero(unwrapped_eltype(eltype(X)))
+    Xp = vcat(Reactant.Ops.fill(z, (L - 1, S)), X)
+    Z = zero(Y)
+    for l in L:-1:1
+        o = m + start - 1 + L - l
+        l == L || (Z = Z * transpose(k.moves))
+        Z = Z .+ transpose(_weights_at(k.weights, l)) .* Xp[(o + 1):(o + T), :]
+    end
+    Y .= Z
+    return Y
+end
+function ComposableRecurrences._kernel_pressure!(
+        ex, p, g::_MovingStep{<:Moving, <:AnyTracedRArray}, H, t, τ, L
+    )
+    z = zero(p)
+    for l in L:-1:1
+        z = g.k.moves * (z .+ _weights_at(g.k.weights, l) .* H[t + L - l, :])
+    end
+    p .= z
+    return p
+end
+_weights_at(w::AbstractVector, l) = w[l:l]
+_weights_at(w::PerStratum, l) = w.x[:, l]
 
 # A computed kernel is filled as a dense `Primary()` kernel, as on any
 # executor without its own loops; this method settles which of this
@@ -895,29 +938,24 @@ function ComposableRecurrences._contribute!(
     return C
 end
 
-function _contrib_sec_step!(
-        j, C::AbstractMatrix, kernel, Xp, gain, mp, start, L
-    )
+function _contrib_sec_step!(j, C, kernel, Xp, gain, mp, start, L)
     CR = ComposableRecurrences
     t = start + j - 1
-    g = CR._at(gain, 1, t)
-    vals = [
-        g * _conv_weight(kernel, 1, d, t) * Xp[mp + t - d, 1] for d in 0:(L - 1)
-    ]
-    C[:, j] = Reactant.aos_to_soa(vals)
-    return nothing
-end
-function _contrib_sec_step!(
-        j, C::AbstractArray{<:Any, 3}, kernel, Xp, gain, mp, start, L
-    )
-    CR = ComposableRecurrences
-    t = start + j - 1
-    S = size(C, 1)
     vals = [
         CR._at(gain, k, t) * _conv_weight(kernel, k, d, t) * Xp[mp + t - d, k]
-            for k in 1:S, d in 0:(L - 1)
+            for k in axes(Xp, 2), d in 0:(L - 1)
     ]
-    C[:, :, j] = reshape(Reactant.aos_to_soa(vec(vals)), S, L)
+    _write_last!(C, vals, j)
+    return nothing
+end
+# Strata × lags `vals` at index `j` of the last axis of `C`, which has no axis
+# of strata for one series.
+function _write_last!(C::AbstractMatrix, vals, j)
+    C[:, j] = Reactant.aos_to_soa(vec(vals))
+    return nothing
+end
+function _write_last!(C, vals, j)
+    C[:, :, j] = reshape(Reactant.aos_to_soa(vec(vals)), size(vals))
     return nothing
 end
 
@@ -934,28 +972,9 @@ function ComposableRecurrences._contribute!(
     return C
 end
 
-function _contrib_pri_step!(
-        col, C::AbstractMatrix, kernel, X, gain, m, start, stop, L
-    )
+function _contrib_pri_step!(col, C, kernel, X, gain, m, start, stop, L)
     CR = ComposableRecurrences
     s = start + col - 1
-    xs = X[m + s, 1]
-    vals = Vector{eltype(C)}(undef, L)
-    for d in 0:(L - 1)
-        t = s + d
-        ts = min(t, stop)
-        v = CR._at(gain, 1, ts) * _conv_weight(kernel, 1, d, ts) * xs
-        vals[d + 1] = ifelse(t <= stop, v, zero(v))
-    end
-    C[:, col] = Reactant.aos_to_soa(vals)
-    return nothing
-end
-function _contrib_pri_step!(
-        col, C::AbstractArray{<:Any, 3}, kernel, X, gain, m, start, stop, L
-    )
-    CR = ComposableRecurrences
-    s = start + col - 1
-    S = size(C, 1)
     vals = [
         begin
             t = s + d
@@ -964,9 +983,9 @@ function _contrib_pri_step!(
                 X[m + s, k]
             ifelse(t <= stop, v, zero(v))
         end
-            for k in 1:S, d in 0:(L - 1)
+            for k in axes(X, 2), d in 0:(L - 1)
     ]
-    C[:, :, col] = reshape(Reactant.aos_to_soa(vec(vals)), S, L)
+    _write_last!(C, vals, col)
     return nothing
 end
 
@@ -989,102 +1008,47 @@ function _traced_fill_kernel(::Type{Tp}, x, ns, L, n, o, last) where {Tp}
     return K
 end
 
-function _traced_fill_cohort!(
-        τ, K::AbstractMatrix, x, ::Type{Tp}, ns, L, o, last
-    ) where {Tp}
-    w = _traced_coef_vec(x, 1, τ, L, o, last, Tp)
-    masked = [
-        ifelse(τ + (i - 1 + o) <= last, w[i], zero(Tp)) for i in 1:L
-    ]
-    K[:, τ] = Reactant.aos_to_soa(masked)
-    return nothing
-end
-function _traced_fill_cohort!(
-        τ, K::AbstractArray{<:Any, 3}, x, ::Type{Tp}, ns, L, o, last
-    ) where {Tp}
-    ws = [_traced_coef_vec(x, k, τ, L, o, last, Tp) for k in 1:ns]
+function _traced_fill_cohort!(τ, K, x, ::Type{Tp}, ns, L, o, last) where {Tp}
+    S = K isa AbstractMatrix ? 1 : ns
+    ws = [_traced_coef_vec(x, k, τ, L, o, last, Tp) for k in 1:S]
     vals = [
         ifelse(τ + (i - 1 + o) <= last, ws[k][i], zero(Tp))
-            for k in 1:ns, i in 1:L
+            for k in 1:S, i in 1:L
     ]
-    K[:, :, τ] = reshape(Reactant.aos_to_soa(vec(vals)), ns, L)
+    _write_last!(K, vals, τ)
     return nothing
 end
-
 function _traced_coef_vec(x::Number, k, τ, L, o, last, ::Type{Tp}) where {Tp}
     v = zero(Tp) + x
     return [v for _ in 1:L]
 end
+# The values of a coefficient on the lags of stratum `k` from time `τ`, read at
+# their linear indices: a pair of indices whose last is traced does not read
+# the entry asked for.
 function _traced_coef_vec(
-        x::AbstractVector, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x)
-    return [zero(Tp) + A[i] for i in 1:L]
-end
-function _traced_coef_vec(
-        x::PerStratum{<:AbstractVector}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    v = zero(Tp) + _traced(x.x)[k]
-    return [v for _ in 1:L]
-end
-function _traced_coef_vec(
-        x::PerStratum{<:AbstractMatrix}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    S = size(A, 1)
-    return [zero(Tp) + vec(A)[k + (i - 1) * S] for i in 1:L]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:AbstractVector}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    v = zero(Tp) + A[min(τ, length(A))]
-    return [v for _ in 1:L]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Secondary, <:AbstractVector}, k, τ, L, o, last,
+        x::Union{AbstractVector, PerStratum, TimeVarying}, k, τ, L, o, last,
         ::Type{Tp}
     ) where {Tp}
-    A = _traced(x.x)
-    nA = length(A)
-    return [zero(Tp) + A[min(τ + i - 1 + o, nA)] for i in 1:L]
+    A = _traced(_array(x))
+    v, sz = vec(A), size(A)
+    return [zero(Tp) + v[_coef_index(x, sz, k, τ, i, o)] for i in 1:L]
 end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:PerStratum{<:AbstractMatrix}}, k, τ, L, o,
-        last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x.x)
-    S, nT = size(A)
-    v = zero(Tp) + vec(A)[k + (min(τ, nT) - 1) * S]
-    return [v for _ in 1:L]
+_coef_index(::AbstractVector, sz, k, τ, i, o) = i
+_coef_index(::PerStratum{<:AbstractVector}, sz, k, τ, i, o) = k
+_coef_index(::PerStratum, sz, k, τ, i, o) = k + (i - 1) * first(sz)
+function _coef_index(x::TimeVarying, sz, k, τ, i, o)
+    t = min(_coef_time(x, τ, i, o), last(sz))
+    return _coef_row(x, sz, k, i) + (t - 1) * prod(Base.front(sz))
 end
-function _traced_coef_vec(
-        x::TimeVarying{Secondary, <:PerStratum{<:AbstractMatrix}}, k, τ, L, o,
-        last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x.x)
-    S, nT = size(A)
-    return [
-        zero(Tp) + vec(A)[k + (min(τ + i - 1 + o, nT) - 1) * S] for i in 1:L
-    ]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:AbstractMatrix}, k, τ, L, o, last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    nL, nT = size(A)
-    col = min(τ, nT)
-    return [zero(Tp) + vec(A)[i + (col - 1) * nL] for i in 1:L]
-end
-function _traced_coef_vec(
-        x::TimeVarying{Primary, <:AbstractArray{<:Number, 3}}, k, τ, L, o,
-        last, ::Type{Tp}
-    ) where {Tp}
-    A = _traced(x.x)
-    S, nL, nT = size(A)
-    col = min(τ, nT)
-    base = (col - 1) * S * nL
-    return [zero(Tp) + vec(A)[k + (i - 1) * S + base] for i in 1:L]
+_coef_time(::TimeVarying{Primary}, τ, i, o) = τ
+_coef_time(::TimeVarying{Secondary}, τ, i, o) = τ + i - 1 + o
+_coef_row(::TimeVarying{<:Any, <:AbstractVector}, sz, k, i) = 1
+_coef_row(::TimeVarying{<:Any, <:PerStratum}, sz, k, i) = k
+_coef_row(::TimeVarying{Primary, <:AbstractMatrix}, sz, k, i) = i
+function _coef_row(
+        ::TimeVarying{Primary, <:AbstractArray{<:Any, 3}}, sz, k, i
+    )
+    return k + (i - 1) * first(sz)
 end
 function _traced_coef_vec(
         x::ComposableRecurrences.Derived, k, τ, L, o, last, ::Type{Tp}
@@ -1142,41 +1106,20 @@ end
 # == window_sums on traced arrays ==
 
 function ComposableRecurrences._window_sums(
-        op::ComposableRecurrences._WindowSums, (; lo, hi), x::AnyTracedRVector
+        op::ComposableRecurrences._WindowSums, (; lo, hi),
+        x::Union{AnyTracedRVector, AnyTracedRMatrix}
     )
-    CR = ComposableRecurrences
-    n = length(hi)
-    n == 0 && return CR._zeros(x, eltype(x), 0)
-    parts = Vector{Any}(undef, n)
-    for v in 1:n
-        parts[v] = lo[v] < hi[v] ? reshape(sum(x[(lo[v] + 1):hi[v]]), 1) :
-            CR._zeros(x, eltype(x), 1)
-    end
-    return reduce(vcat, parts)
-end
-function ComposableRecurrences._window_sums(
-        op::ComposableRecurrences._WindowSums, (; lo, hi), x::AnyTracedRMatrix
+    d = x isa AbstractVector ? 1 : op.dims
+    along(i, n) = ntuple(a -> a == d ? i : n(a), ndims(x))
+    none(n) = ComposableRecurrences._zeros(
+        x, eltype(x), along(n, a -> size(x, a))...
     )
-    CR = ComposableRecurrences
-    n = length(hi)
-    if op.dims == 1
-        S = size(x, 2)
-        n == 0 && return CR._zeros(x, eltype(x), 0, S)
-        parts = Vector{Any}(undef, n)
-        for v in 1:n
-            parts[v] = lo[v] < hi[v] ? sum(x[(lo[v] + 1):hi[v], :]; dims = 1) :
-                CR._zeros(x, eltype(x), 1, S)
-        end
-        return reduce(vcat, parts)
-    end
-    S = size(x, 1)
-    n == 0 && return CR._zeros(x, eltype(x), S, 0)
-    parts = Vector{Any}(undef, n)
-    for v in 1:n
-        parts[v] = lo[v] < hi[v] ? sum(x[:, (lo[v] + 1):hi[v]]; dims = 2) :
-            CR._zeros(x, eltype(x), S, 1)
-    end
-    return reduce(hcat, parts)
+    isempty(hi) && return none(0)
+    parts = Any[
+        l < h ? sum(x[along((l + 1):h, a -> Colon())...]; dims = d) : none(1)
+            for (l, h) in zip(lo, hi)
+    ]
+    return d == 1 ? reduce(vcat, parts) : reduce(hcat, parts)
 end
 
 # == pressure on traced arrays ==
@@ -1285,6 +1228,25 @@ function _traced_transpose_convolve!(
         _traced_transpose_step!, Traced(), n_out, Z, kernel, Ap, o, start, D,
         max_col
     )
+    return Z
+end
+
+# The transposed sums of a `Moving` kernel, as whole-array products lag by lag:
+# each lag's values are moved back once for each step of that lag, and take the
+# weights of the stratum they come back to.
+function _traced_transpose_convolve!(
+        ::Type{Tp}, Z, k::Moving, A, o, start, stop = size(Z, 1) - o
+    ) where {Tp}
+    L, S, n = _nlags(k), size(Z, 2), stop - start + 1
+    (n <= 0 || L <= 0 || S <= 0) && return Z
+    z = zero(unwrapped_eltype(eltype(A)))
+    B = vcat(A, Reactant.Ops.fill(z, (max(n + L - 1 - size(A, 1), 0), S)))
+    Y = transpose(_weights_at(k.weights, 1)) .* B[1:n, :]
+    for l in 2:L
+        B = B * k.moves
+        Y = Y .+ transpose(_weights_at(k.weights, l)) .* B[l:(l + n - 1), :]
+    end
+    Z[(o + start):(o + stop), :] = Y
     return Z
 end
 
@@ -1434,263 +1396,75 @@ end
 # == Reactant.to_rarray and tracing of structs with host integer index vectors
 # ==
 
+# These hold index vectors that the traced loops read on the host, beside
+# fields that may be traced. The traced fields' types are the first type
+# parameters, and `_traced_fields` gives where the fields are.
+const _HostIndexed = Union{
+    _Piecewise, _Ragged, ComposableRecurrences.Gather,
+    ComposableRecurrences.Allocate, ComposableRecurrences._WindowSums,
+}
+_traced_fields(::Type) = (1,)
+_traced_fields(::Type{<:ComposableRecurrences.Allocate}) = (3, 4)
+_traced_fields(::Type{<:ComposableRecurrences._WindowSums}) = ()
+_host_field(x) = x
+_host_field(x::AbstractVector) = collect(x)
+
 Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:_Piecewise}),
+        @nospecialize(T::Type{<:_HostIndexed}),
         seen,
         @nospecialize(mode::Reactant.TraceMode),
         @nospecialize(track_numbers::Type),
         @nospecialize(ndevices),
         @nospecialize(runtime),
     )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
-        )
-    end
-    Base.isabstracttype(T) && return T
-    X, P = T.parameters[1], T.parameters[2]
-    X2 = Reactant.traced_type_inner(
+    inner(X) = Reactant.traced_type_inner(
         X, seen, mode, track_numbers, ndevices, runtime
     )
-    return X2 === X ? T : _Piecewise{X2, P}
+    T isa UnionAll && return UnionAll(T.var, inner(T.body))
+    Base.isabstracttype(T) && return T
+    n = length(_traced_fields(T))
+    before = T.parameters[1:n]
+    after = map(inner, before)
+    all(map(===, after, before)) && return T
+    return Base.typename(T).wrapper{after..., T.parameters[(n + 1):end]...}
 end
 
 Base.@nospecializeinfer function Reactant.make_tracer(
         seen,
-        @nospecialize(prev::_Piecewise),
+        @nospecialize(prev::_HostIndexed),
         @nospecialize(path),
         mode;
         @nospecialize(sharding = Reactant.Sharding.NoSharding()),
         kwargs...,
     )
-    CR = ComposableRecurrences
+    T = Core.Typeof(prev)
+    traced = _traced_fields(T)
+    fields = ntuple(i -> getfield(prev, i), fieldcount(T))
     if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        Reactant.make_tracer(seen, prev.x, path, mode; kwargs...)
-        push!(path, copy(prev.starts))
+        push!(path, T)
+        for (i, x) in enumerate(fields)
+            if i in traced
+                Reactant.make_tracer(seen, x, path, mode; kwargs...)
+            else
+                push!(path, _host_field(x))
+            end
+        end
         return nothing
     end
     if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
         return seen[prev]
     end
-    x2 = Reactant.make_tracer(
-        seen, prev.x, Reactant.append_path(path, 1), mode;
-        sharding = Base.getproperty(sharding, 1), kwargs...,
-    )
-    if x2 === prev.x
-        seen[prev] = prev
-        return prev
-    end
-    y = CR._Piecewise(CR._Flat(), x2, prev.starts)
-    seen[prev] = y
-    return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:_Ragged}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
+    new = ntuple(fieldcount(T)) do i
+        i in traced || return fields[i]
+        return Reactant.make_tracer(
+            seen, fields[i], Reactant.append_path(path, i), mode;
+            sharding = Base.getproperty(sharding, i), kwargs...,
         )
     end
-    Base.isabstracttype(T) && return T
-    V, O = T.parameters[1], T.parameters[2]
-    V2 = Reactant.traced_type_inner(
-        V, seen, mode, track_numbers, ndevices, runtime
-    )
-    return V2 === V ? T : _Ragged{V2, O}
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::_Ragged),
-        @nospecialize(path),
-        mode;
-        @nospecialize(sharding = Reactant.Sharding.NoSharding()),
-        kwargs...,
-    )
-    CR = ComposableRecurrences
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        Reactant.make_tracer(seen, prev.values, path, mode; kwargs...)
-        push!(path, copy(prev.offsets))
-        return nothing
-    end
-    if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
-        return seen[prev]
-    end
-    v2 = Reactant.make_tracer(
-        seen, prev.values, Reactant.append_path(path, 1), mode;
-        sharding = Base.getproperty(sharding, 1), kwargs...,
-    )
-    if v2 === prev.values
-        seen[prev] = prev
-        return prev
-    end
-    y = CR._Ragged(CR._Flat(), v2, prev.offsets)
+    same = all(map(===, new, fields))
+    y = same ? prev : ComposableRecurrences.constructorof(T)(new...)
     seen[prev] = y
     return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:ComposableRecurrences.Gather}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
-        )
-    end
-    Base.isabstracttype(T) && return T
-    P, R = T.parameters[1], T.parameters[2]
-    P2 = Reactant.traced_type_inner(
-        P, seen, mode, track_numbers, ndevices, runtime
-    )
-    return P2 === P ? T : ComposableRecurrences.Gather{P2, R}
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::ComposableRecurrences.Gather),
-        @nospecialize(path),
-        mode;
-        @nospecialize(sharding = Reactant.Sharding.NoSharding()),
-        kwargs...,
-    )
-    CR = ComposableRecurrences
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        Reactant.make_tracer(seen, prev.p, path, mode; kwargs...)
-        push!(path, collect(prev.rows))
-        return nothing
-    end
-    if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
-        return seen[prev]
-    end
-    p2 = Reactant.make_tracer(
-        seen, prev.p, Reactant.append_path(path, 1), mode;
-        sharding = Base.getproperty(sharding, 1), kwargs...,
-    )
-    if p2 === prev.p
-        seen[prev] = prev
-        return prev
-    end
-    y = CR.Gather(p2, prev.rows)
-    seen[prev] = y
-    return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:ComposableRecurrences.Allocate}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    if T isa UnionAll
-        return UnionAll(
-            T.var,
-            Reactant.traced_type_inner(
-                T.body, seen, mode, track_numbers, ndevices, runtime
-            ),
-        )
-    end
-    Base.isabstracttype(T) && return T
-    Tot, Imp = T.parameters[1], T.parameters[2]
-    Tot2 = Reactant.traced_type_inner(
-        Tot, seen, mode, track_numbers, ndevices, runtime
-    )
-    Imp2 = Reactant.traced_type_inner(
-        Imp, seen, mode, track_numbers, ndevices, runtime
-    )
-    return (Tot2 === Tot && Imp2 === Imp) ? T :
-        ComposableRecurrences.Allocate{Tot2, Imp2}
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::ComposableRecurrences.Allocate),
-        @nospecialize(path),
-        mode;
-        @nospecialize(sharding = Reactant.Sharding.NoSharding()),
-        kwargs...,
-    )
-    CR = ComposableRecurrences
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        push!(path, copy(prev.strata))
-        push!(path, copy(prev.offsets))
-        Reactant.make_tracer(seen, prev.total, path, mode; kwargs...)
-        Reactant.make_tracer(seen, prev.imports, path, mode; kwargs...)
-        return nothing
-    end
-    if mode != Reactant.NoStopTracedTrack && haskey(seen, prev)
-        return seen[prev]
-    end
-    t2 = Reactant.make_tracer(
-        seen, prev.total, Reactant.append_path(path, 3), mode;
-        sharding = Base.getproperty(sharding, 3), kwargs...,
-    )
-    i2 = Reactant.make_tracer(
-        seen, prev.imports, Reactant.append_path(path, 4), mode;
-        sharding = Base.getproperty(sharding, 4), kwargs...,
-    )
-    if t2 === prev.total && i2 === prev.imports
-        seen[prev] = prev
-        return prev
-    end
-    y = CR._allocate_flat(prev.strata, prev.offsets, t2, i2)
-    seen[prev] = y
-    return y
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:ComposableRecurrences._WindowSums}),
-        seen,
-        @nospecialize(mode::Reactant.TraceMode),
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime),
-    )
-    return T
-end
-
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::ComposableRecurrences._WindowSums),
-        @nospecialize(path),
-        mode;
-        kwargs...,
-    )
-    if mode == Reactant.TracedToTypes
-        push!(path, Core.Typeof(prev))
-        push!(path, collect(prev.ends))
-        push!(path, prev.n)
-        push!(path, prev.dims)
-        push!(path, prev.starts === nothing ? nothing : collect(prev.starts))
-        return nothing
-    end
-    return prev
 end
 
 # The sums of a growth solve are scaled by the largest term of their weights

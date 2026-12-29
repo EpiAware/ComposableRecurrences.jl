@@ -92,6 +92,12 @@ end
 
 function ComposableRecurrences._count_lags(d, max_delay, cutoff, width)
     p = _at_values(identity, d)
+    applicable(cdf, p, 1.0) || throw(
+        ArgumentError(
+            "$(_describe(p)) has no `cdf` method, so its length is not " *
+                "known; give `lags`, the number of lags from lag 0"
+        )
+    )
     _check_no_mass_below_zero(p)
     n = _lags_kept(p, max_delay, cutoff, width)
     _on_replay(q -> _check_left_out(q, n, max_delay, cutoff, width), d)
@@ -158,7 +164,7 @@ function _quantile_lag(reached, d)
         hi > 2^40 && throw(
             ArgumentError(
                 "$(_describe(d)) does not reach its cutoff quantile in a " *
-                    "finite number of lags; give a truncated delay"
+                    "finite number of lags; give `lags` or a truncated delay"
             )
         )
         lo, hi = hi, 2 * hi

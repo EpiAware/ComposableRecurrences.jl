@@ -162,3 +162,36 @@ end
         @test all(CR._partials(f, xs) .≈ CR._forward_derivative(f, xs))
     end
 end
+
+@testitem "Derived and Transform: a composition takes its functions' partials" begin
+    using ComposableRecurrences, ForwardDiff, LogExpFunctions, ReverseDiff
+    CR = ComposableRecurrences
+    plus(a, b) = a + b
+    maps = (
+        logistic ∘ +, exp ∘ (-) ∘ (+), logistic ∘ plus, (x -> 1 - x) ∘ +,
+        (x -> 1 - x) ∘ ((a, b) -> a^2 * b), inv ∘ max,
+    )
+    for f in maps, xs in ((0.3, -1.2), (2.0, 0.5), (1.0f0, 0.25))
+        y, ∂ = @inferred CR._value_and_partials(f, xs)
+        @test y === f(xs...)
+        @test collect(∂) ≈ ForwardDiff.gradient(x -> f(x...), collect(xs))
+        @test CR._has_local(f, xs)
+    end
+    # A map of a tuple parameter, or through a value that is not a number, has
+    # no rule and takes one forward-mode evaluation.
+    affine = exp ∘ ((v, θ) -> θ[1] * v + θ[2])
+    @test !CR._has_local(affine, (0.5, (0.2, 0.1)))
+    ∂v, ∂θ = CR._derivative(affine, 0.5, (0.2, 0.1))
+    @test collect((∂v, ∂θ...)) ≈
+        ForwardDiff.gradient(x -> exp(x[2] * x[1] + x[3]), [0.5, 0.2, 0.1])
+    pair = sum ∘ ((a, b) -> (a * b, b))
+    @test !CR._has_local(pair, (0.5, 2.0))
+    @test collect(CR._partials(pair, (0.5, 2.0))) ≈ [2.0, 1.5]
+    # A value one of the functions captures keeps its gradient.
+    function loss(x)
+        m = CR.Transform((y -> x[1] * y) ∘ exp)
+        return sum(Recurrence([0.5]; modifiers = m)(x; history = [0.1]))
+    end
+    x = [0.3, 0.2, 0.4]
+    @test ReverseDiff.gradient(loss, x) ≈ ForwardDiff.gradient(loss, x)
+end

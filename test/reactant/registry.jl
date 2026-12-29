@@ -4,8 +4,8 @@
 #   julia --project=test/reactant test/reactant/registry.jl results.tsv
 #
 # The check exits with status 1 when a registry row's status disagrees with
-# the lists, or a scenario has no row, so a list edited without a fresh full
-# run fails a pull request's smoke job too.
+# the lists, a scenario has no row or a row has no scenario, so a list edited
+# without a fresh full run fails a pull request's smoke job too.
 using ADFixtures: ADFixtures
 
 const SCENARIO_NAMES = [
@@ -37,7 +37,7 @@ function registry_works(name, mode)
 end
 
 # The registry rows of a results file whose status disagrees with the
-# lists, and the CPU cells with no row, as messages.
+# lists, the CPU cells with no row and the rows with no scenario, as messages.
 function registry_mismatches(path)
     lines = readlines(path)
     keys = split(lines[2], '\t')
@@ -59,6 +59,9 @@ function registry_mismatches(path)
             want = registry_works(name, mode) ? "works" : "broken"
             push!(out, "$name $mode is $s, the registry expects $want")
         end
+    end
+    for (name, mode) in sort!(collect(Base.keys(status)))
+        name in SCENARIO_NAMES || push!(out, "no scenario: $name $mode")
     end
     return out
 end

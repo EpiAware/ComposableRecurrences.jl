@@ -17,7 +17,6 @@ It decides from the type of the modifier alone whether a method exists, so a met
 | `step_pullback` | not called: the forward-mode pass is used, with the same gradient |
 
 A typed `step_pullback` therefore costs speed and not correctness.
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) times the gradient by each route a model can take, and so shows a `step_pullback` that is not used.
 The `:step` check of [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) fails a typed method of any of the four.
 
 In `forward!` and `pullback!`, `grads` and the arguments after the role are untyped, so that the rule finds the method.

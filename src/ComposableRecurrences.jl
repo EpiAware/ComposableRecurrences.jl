@@ -37,6 +37,7 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
 | shared across strata | `Gather(p, rows)` |
+| moves between strata | `Moving(kernel, P)` |
 | batches of strata | `Batched(K)`, an `S × B × h` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
@@ -93,7 +94,7 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
 using ForwardDiff: ForwardDiff
 using Interfaces: Interfaces, Arguments, @interface, @implements
 using LinearAlgebra: Adjoint, Diagonal, Hermitian, I, Symmetric, Transpose,
-    UniformScaling, dot, issuccess, lu, mul!
+    UniformScaling, diagind, dot, issuccess, lu, mul!
 using PrecompileTools: @compile_workload, @setup_workload
 using SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, nonzeros, nzrange,
     rowvals
@@ -114,10 +115,10 @@ public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
     isstateless, aftersolve, window_sums, contributions, Trace, Resume,
     ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
-    growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
+    growth_gain, step, init, step_pullback, trace, ismodifier,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
     advance!, couple, couple_pullback, Executor, ConvolutionMethod, LagMap,
-    ExponentForm, AbstractOperator, second_moment, tuple_blocks, Lags
+    ExponentForm, AbstractOperator, second_moment, Lags, Moving
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -184,7 +185,6 @@ include("depletion/pool.jl")
 
 # operators: `Recurrence` and `Convolution`, their loops and reverse passes.
 # The recurrence operator and its buffer loop.
-include("operators/at.jl")
 include("operators/recurrence.jl")
 # Strata of a state or of a parameter: reorder, repeat or drop them.
 include("operators/select.jl")
@@ -230,6 +230,8 @@ include("kernels/computed.jl")
 include("kernels/gathered.jl")
 # A kernel with weights on a few lags, each step reading only those.
 include("kernels/lags.jl")
+# A kernel whose values move between strata at each step.
+include("kernels/moving.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")

@@ -121,7 +121,7 @@ It returns the cotangents of the value and state before the step, and a named tu
 
 A typed `step_pullback` is not called.
 The forward-mode pass is used in its place, so the gradient is unchanged and only the speed differs.
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) and the `:step` check below report which of the two a modifier takes.
+The `:step` check below fails such a method.
 
 :::
 
@@ -240,16 +240,6 @@ typeof(y), Array(y) ≈ host(x; history = h)
 
 The output stays a `JLArray` and matches the host run.
 
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) with `devices` checks a modifier on a device.
-It runs the rule's forward and reverse pass on the host and on each device, and throws unless the cotangents agree.
-The rows with `rule passes` time those two passes.
-
-```@example extending
-devices = (; JLArray = a -> adapt(JLArray, a))
-CR.gradient_routes(backend, host, x; history = h, devices)
-nothing # hide
-```
-
 ::: details Limits of the device support
 
 The device support has these limits.
@@ -280,7 +270,7 @@ CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
 
 A branch on a type, a size or an integer field is known when the model is built and is unaffected.
 Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected.
-Reactant differentiates the traced program, so a `step_pullback` is not called.
+Enzyme differentiates the program that Reactant compiles, so a `step_pullback` is not called.
 Reading one entry of a traced array in the code around a model needs `Reactant.@allowscalar`.
 
 `Smooth` has no branch and compiles as written.

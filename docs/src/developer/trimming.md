@@ -9,7 +9,7 @@ The build fails on any call that the compiler cannot resolve from the argument t
 - The forward path of the public API trims on Julia 1.12 and later, including [`Recurrence`](@ref), [`Convolution`](@ref), couplings, modifiers, [`State`](@ref ComposableRecurrences.State) resumption, traces, computed kernels, [`window_sums`](@ref ComposableRecurrences.window_sums) and [`growth`](@ref ComposableRecurrences.growth).
 - User-defined modifiers, couplings and parameters trim when every struct field has a concrete type and every method call resolves from its argument types.
 - Build a sparse coupling matrix as a module `const` or from `SparseMatrixCSC` column pointers, because `SparseArrays.sparse` triplet assembly does not trim on Julia 1.12.
-- Operator calls run serially on Julia 1.12, because setting [`EXECUTOR`](@ref ComposableRecurrences.EXECUTOR) with `ScopedValues.with` does not trim.
+- Operator calls run serially on Julia 1.12 and 1.13, because setting [`EXECUTOR`](@ref ComposableRecurrences.EXECUTOR) with `ScopedValues.with` does not trim.
 - Automatic differentiation backends and optional package extensions are not trim-tested.
 
 ## [Building a shared library](@id trimming-shared-library)
