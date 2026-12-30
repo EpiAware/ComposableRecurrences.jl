@@ -202,16 +202,18 @@ function _count_lags end
 # `f` of the delay with the values of its parameters, where they carry
 # derivatives. An extension adds the method for a `Function`, here and below.
 _at_values(f, d) = f(d)
+# The same, but only for a delay on a reverse tape: any other is read as it is,
+# so its type needs no method that rebuilds it.
+_off_tape(f, d) = f(d)
 # Run `check` on the plain delay again whenever a tape that holds `d` is
 # replayed.
 _on_replay(check, d) = nothing
 
-# The bound is read from the plain values of the parameters. The bound of a
-# scaled law can be the scale times infinity, and on a reverse tape that leaves
-# an infinite slope, which makes the gradient `NaN` although only this check
-# reads the bound.
+# The bound is read off the tape. The bound of a scaled law can be the scale
+# times infinity, and on a reverse tape that leaves an infinite slope, which
+# makes the gradient `NaN` although only this check reads the bound.
 function _check_no_mass_below_zero(d)
-    lowest = _at_values(minimum, d)
+    lowest = _off_tape(minimum, d)
     lowest < 0 && throw(
         ArgumentError(
             "a delay has no mass below zero, and $(_describe(d)) starts at " *

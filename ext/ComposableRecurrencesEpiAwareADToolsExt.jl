@@ -12,6 +12,11 @@ function ComposableRecurrences._at_values(f::F, d) where {F <: Function}
     return f(primal_distribution(d))
 end
 
+function ComposableRecurrences._off_tape(f::F, d) where {F <: Function}
+    ComposableRecurrences._on_tape(safe_partype(d)) || return f(d)
+    return ComposableRecurrences._at_values(f, d)
+end
+
 # Only a tape is replayed, so other numbers skip the check.
 function ComposableRecurrences._on_replay(check::F, d) where {F <: Function}
     ComposableRecurrences._tracked_leaf(safe_partype(d)) || return nothing
