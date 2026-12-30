@@ -31,12 +31,14 @@ const DEVICE_PLAIN = Set(
         "Convolution epidemic curve by the transform",
     ]
 )
-# These refuse a device with the message given.
+# These refuse a device with the message given. Each call is listed by its own
+# name, as one call of a scenario can run where another is refused.
 const LAG_MAPS = "Increments or Normalised fills on the host"
 const MOVING = "a Moving kernel has no loops for device arrays"
 const DEVICE_REFUSED = Dict(
     "Recurrence kernel with strata that move (Moving)" => MOVING,
     "Convolution kernel with strata that move (Moving)" => MOVING,
+    "Convolution kernel with strata that move (Moving) (call 2)" => MOVING,
     "Convolution increments of a table per stratum" => LAG_MAPS,
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         LAG_MAPS,
@@ -104,13 +106,11 @@ end
 # takes the rule there, the same cotangents; a recurrence also stops
 # with the host's state, held on the device, and resumes from it.
 function test_device(to, c)
-    # A scenario with several calls is listed once.
-    name = scenario(c.name)
-    if haskey(DEVICE_REFUSED, name)
-        @test_throws DEVICE_REFUSED[name] device_run(to, c.op, c.args)
+    if haskey(DEVICE_REFUSED, c.name)
+        @test_throws DEVICE_REFUSED[c.name] device_run(to, c.op, c.args)
         return nothing
-    elseif haskey(HOST_FIXTURES, name)
-        @test_throws HOST_FIXTURES[name] device_run(to, c.op, c.args)
+    elseif haskey(HOST_FIXTURES, c.name)
+        @test_throws HOST_FIXTURES[c.name] device_run(to, c.op, c.args)
         return nothing
     end
     rtol = c.single ? REGISTRY.FLOAT32_RTOL : REGISTRY.RULE_RTOL
