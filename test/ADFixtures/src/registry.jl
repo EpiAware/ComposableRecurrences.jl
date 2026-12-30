@@ -4403,9 +4403,6 @@ function _by_name(causes)
         name => cause for (cause, names) in causes for name in names
     )
 end
-# Whether this process runs with code coverage, read at each call: a
-# precompiled constant would hold the flag of the process that compiled it.
-_coverage() = Base.JLOptions().code_coverage != 0
 
 # The scenarios that do not compile under Reactant, forward and reverse, by
 # cause (see test/reactant/RESULTS.md). Each fails before any code of the

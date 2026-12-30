@@ -10,6 +10,7 @@ Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.2
 Later rows run on 2026-12-22, Julia 1.13.5, Reactant 0.2.320, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-25, Julia 1.12.7, Reactant 0.2.324, ReactantCore 0.1.28, Enzyme 0.13.232.
 Later rows run on 2026-12-28, Julia 1.12.7, Reactant 0.2.326, ReactantCore 0.1.29, Enzyme 0.13.237.
+Re-verified on Reactant 0.2.329, ReactantCore 0.1.29, Enzyme 0.13.242, Julia 1.12.7, CPU, at commit `066cfa1e`, 2026-12-30 UTC: 422 result cells, 405 work, 17 error, none skipped. No status, error type or frame changed; one message gained trailing "note: see ..." text.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.
@@ -688,16 +689,12 @@ Each method below is needed to trace the cases in this folder.
 7. A traced convolution (`_convolve!`).
    Each output time is a step of the traced loop.
    The input buffer gains `D - 1` zero rows on top, so every lag reads inside it, and a `Primary()` kernel's column before time 1 is read clamped to the first, where it meets a zero input.
-8. Traced `reverse` mutates its argument (`_oldest_first`).
-   Reactant's traced `reverse(g)` also reverses `g` in place.
-   One call is right, but a second call with the same kernel, as when resuming from a returned state, would read it the wrong way round.
-   The extension reverses a copy, for vector and `PerStratum` kernels.
-9. Per-stratum parameters at a traced time (`param`).
+8. Per-stratum parameters at a traced time (`param`).
    Inside the traced loop, `x[k, t]` with a traced `t` reads stratum 1 for every `k`.
    A `TimeVarying(PerStratum(...))` parameter, and one given by change points with per-stratum values, is read at its linear index instead, as the kernel weights from change points are.
    The registry's grouped-totals (`Allocate`) scenarios cover the dense parameter, `rec_cp_strata_const` the change points held as host constants, and "Recurrence parameters from change points" traced ones.
 
-10. The solves of `growth` (`_iterate_until`, `_newton_step`, `_fixed`, `_inverse`, `_growth`).
+9. The solves of `growth` (`_iterate_until`, `_newton_step`, `_fixed`, `_inverse`, `_growth`).
     `growth` finds its root with loops that stop on a comparison of values.
     The package writes each loop once, as `_iterate_until(step, done, x, n, args...)`.
     The Newton step returns early where the value has no logarithm, which the host runs without taking that logarithm, and the extension adds a method that chooses with `ifelse` for a traced value.

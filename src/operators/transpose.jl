@@ -72,6 +72,7 @@ Base.adjoint(t::_TransposedConvolution) = t.c
     return _transposed(t, route, x, tail, start, stop)
 end
 @inline function _transposed(t, route, x, tail, start, stop)
+    x, tail = _number_array(:x, x), _number_array(:tail, tail)
     return adjoint_call(route, x, tail, start, stop)
 end
 
@@ -79,6 +80,7 @@ function forward(
         t::_TransposedConvolution, ::Run, x; tail = nothing, start = 1,
         stop = nothing
     )
+    x, tail = _number_array(:x, x), _number_array(:tail, tail)
     return _run_forward(t, x, tail, start, stop)
 end
 

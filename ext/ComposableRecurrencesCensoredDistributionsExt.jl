@@ -6,8 +6,9 @@
 # primary event is uniform over one lag and the delay is read on lags of the
 # same width.
 # The censoring arithmetic stays in CensoredDistributions.
-# The masses are read from one CDF for each lag boundary, an approach from
-# primarycensored and from Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
+# The masses are read from one CDF and one survival for each lag boundary, an
+# approach from primarycensored and from Jessica Cox's WrenOpt
+# (JuliaBayes/Wren.jl).
 #
 # A delay that is already censored is not censored again. A regular
 # `IntervalCensored` delay has its own masses, read at the lag midpoints when
@@ -28,6 +29,7 @@ using Distributions: ContinuousUnivariateDistribution,
     Discrete,
     Truncated,
     Uniform,
+    ccdf,
     cdf,
     partype
 
@@ -47,8 +49,20 @@ end
 const _TruncatedInterval = Truncated{<:IntervalCensored, Discrete}
 _interval(d::IntervalCensored) = d
 _interval(d::_TruncatedInterval) = d.untruncated
-_cdfs(d::IntervalCensored, xs) = cdf(d, xs)
-_cdfs(d::_TruncatedInterval, xs) = map(x -> cdf(d, x), xs)
+# The share of each lag's mass that is kept, for lags with middles `mids`.
+_kept(d::IntervalCensored, mids, w) = map(one, mids)
+# A truncation keeps an interval that ends after its lower bound and starts at
+# or before its upper one, as its total mass `tp` does. A bound close to a start
+# is read as on it, as `l * width` is rounded.
+function _kept(d::_TruncatedInterval, mids, w)
+    near = w / 1000
+    return map(mids) do x
+        start = x - w / 2
+        inside = (d.lower === nothing || start > d.lower - w + near) &&
+            (d.upper === nothing || start < d.upper + near)
+        return inside / d.tp
+    end
+end
 function ComposableRecurrences.delay_masses(
         d::Union{IntervalCensored, _TruncatedInterval}, lags; width = 1
     )
@@ -69,23 +83,26 @@ function ComposableRecurrences.delay_masses(
                 "width with `interval_censored(dist, $(width))`"
         )
     )
-    # One CDF for each lag and one before lag 0, and each mass the difference
-    # of two adjacent values, so CensoredDistributions evaluates each CDF
-    # once. The censored CDF at `x` is the delay's CDF at the upper end of the
+    # One CDF and one survival for each lag, and one before lag 0, where the
+    # CDF is zero. A mass between `a` and `b` is `F(b) S(a) - F(a) S(b)`, with
+    # `S = 1 - F`. It equals `F(b) - F(a)`, which has no digits left of a small
+    # mass once both CDFs are near one.
+    # The censored CDF at `x` is the delay's CDF at the upper end of the
     # interval holding `x`. It is read at the middle of an interval, so
-    # rounding in `l * width` cannot move the read into a neighbouring one,
-    # and before lag 0 it is zero.
+    # rounding in `l * width` cannot move the read into a neighbouring one.
     # The read keeps the interval's number type. CensoredDistributions'
     # censored CDFs return `Float64` whatever the precision of the delay, so a
     # single precision delay's masses are converted back; a number type with
     # derivatives is left as the CDF gives it.
     T = float(typeof(w))
     xs = map(l -> (T(l) - T(1) / 2) * T(width), 0:lags)
-    F = _cdfs(d, xs)
-    # Far in the tail the CDF is flat but for rounding, which would give
-    # negative masses.
+    # While tracing, `map` would trace the lags, which are plain numbers.
+    F, S = cdf(c, xs), [ccdf(c, x) for x in xs]
+    kept = _kept(d, view(xs, 2:(lags + 1)), w)
+    # Rounding could leave a mass of nearly zero just below it.
     return map(1:lags) do i
-        _keep_precision(T, max(F[i + 1] - F[i], zero(F[i])))
+        m = F[i + 1] * S[i] - F[i] * S[i + 1]
+        _keep_precision(T, max(m, zero(m)) * kept[i])
     end
 end
 function _keep_precision(

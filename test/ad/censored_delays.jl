@@ -54,6 +54,22 @@
         lags = ComposableRecurrences.delay_lags(OwnDelay(d); cutoff = 0.1)
         return sum(W .* Convolution(d; lags)(X))
     end
+    # Counts scored against the masses of a short delay, the last of them where
+    # its CDF is one to rounding.
+    function scored(θ)
+        d = LogNormal(θ[1] - 1.2, 0.45 * exp(θ[2]))
+        m = ComposableRecurrences.delay_masses(d, 19)
+        return sum(log, m) / 100
+    end
+    # Scaled laws whose own bound is the scale times infinity, cut off below at
+    # zero and either left open or cut off above.
+    scaled(θ) = 3.0 + exp(θ[2]) * Logistic(0.0, θ[1])
+    masses_of(d) = sum(W .* ComposableRecurrences.delay_masses(d, 8))
+    open_ended(θ) = masses_of(truncated(scaled(θ); lower = 0.0))
+    closed(θ) = masses_of(truncated(scaled(θ), 0.0, 20.0))
+    intervals(θ) = masses_of(
+        interval_censored(truncated(scaled(θ); lower = 0.0), 1.0)
+    )
     function central(f, θ; ε = 1.0e-6)
         return map(
             i -> (
@@ -64,7 +80,10 @@
     end
     function check(backend)
         θ = [1.2, log(0.75)]
-        for f in (interval, double, counted, longest, cut, own_type)
+        for f in (
+                interval, double, counted, longest, cut, own_type, scored,
+                open_ended, closed, intervals,
+            )
             g = gradient(f, backend, θ)
             @test g ≈ central(f, θ) rtol = 1.0e-5
             @test all(!iszero, g)
@@ -107,6 +126,28 @@ end
 @testitem "Censored delays, Enzyme reverse: gradients reach the delay's parameters" tags = [:ad, :enzyme, :enzyme_reverse] setup = [CensoredDelayAD] begin
     using Enzyme
     check(AutoEnzyme(; mode = Enzyme.Reverse))
+end
+
+@testitem "Censored delays, ReverseDiff: the check of the bound leaves no gradient" tags = [:ad, :reversediff] setup = [CensoredDelayAD] begin
+    using ReverseDiff
+    checked(θ) = (
+        ComposableRecurrences._check_no_mass_below_zero(
+            truncated(scaled(θ); lower = 0.0)
+        );
+        θ[1]
+    )
+    @test ReverseDiff.gradient(checked, [1.2, 0.2]) == [1.0, 0.0]
+end
+
+@testitem "Censored delays, ReverseDiff compiled: a replay keeps the tail" tags = [:ad, :reversediff_compiled] setup = [CensoredDelayAD] begin
+    using ForwardDiff, ReverseDiff
+    # Recorded where every mass is large, and where the last ones are small.
+    wide, narrow = [2.5, log(2.0)], [1.2, log(0.75)]
+    for (from, to) in ((wide, narrow), (narrow, wide))
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(scored, from))
+        @test ReverseDiff.gradient!(zeros(2), tape, to) ≈
+            ForwardDiff.gradient(scored, to)
+    end
 end
 
 @testitem "Censored delays, ReverseDiff compiled: a replay recounts the lags" tags = [:ad, :reversediff_compiled] setup = [CensoredDelayAD] begin

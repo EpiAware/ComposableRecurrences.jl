@@ -291,6 +291,7 @@ end
 ## Gradients
 
 The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day.
+The operators and the history are passed to the loss as constants, so the function reads no globals.
 Mooncake takes it here, and runs the [rule](@ref adjoint-routing) of each operator rather than differentiating its loop.
 [Differentiation and AD backends](@ref adjoint-backends) covers the other backends.
 
@@ -299,9 +300,15 @@ using ADTypes: AutoMooncake
 import DifferentiationInterface as DI
 import Mooncake
 
-reports_of(R) = delay(renewal(R; history = seed); gain = 0.4, history = seed)
-loss(R) = sum(reports_of(R))
-∂R = DI.gradient(loss, AutoMooncake(; config = nothing), R)
+function loss(R, model)
+    (; renewal, delay, seed) = model
+    infections = renewal(R; history = seed)
+    return sum(delay(infections; gain = 0.4, history = seed))
+end
+model = (; renewal, delay, seed)
+∂R = DI.gradient(
+    loss, AutoMooncake(; config = nothing), R, DI.Constant(model)
+)
 nothing # hide
 ```
 

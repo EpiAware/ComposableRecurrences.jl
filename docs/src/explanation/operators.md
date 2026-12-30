@@ -389,7 +389,7 @@ The two placements give the same run whenever the inputs over the seed times are
 
 A recurrence returns the run alone, from `start` to `stop`.
 Join a copy of the seed in front for the whole series: `vcat` for one series, `hcat` for strata.
-The copy is for Enzyme, which cannot differentiate the join of a view and an array.
+The copy is for Enzyme, which raises an error for `vcat` or `hcat` of a view and an array.
 
 ```@example operators
 whole = vcat(copy(seed), Recurrence(k)(gain; history = seed))

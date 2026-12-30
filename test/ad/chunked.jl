@@ -185,10 +185,10 @@ end
             named(name)
         rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8
         whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)
-        parts() = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
-        @test parts() ≈ whole rtol = rtol
+        parts = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
+        @test parts ≈ whole rtol = rtol
         through = stepped(; between = flat)
-        steps() = gradient(θ -> s.loss(through, θ), backend, s.θ)
-        @test steps() ≈ whole rtol = rtol
+        steps = gradient(θ -> s.loss(through, θ), backend, s.θ)
+        @test steps ≈ whole rtol = rtol
     end
 end
