@@ -94,6 +94,54 @@ function _zeros(
     return zeros(T, dims...)
 end
 
+# A table column that has held missing values keeps `Missing` in its element
+# type. Copies of such an array stay unions, which are slower to sum and which
+# an AD backend can differentiate wrongly, so the values are copied to an array
+# of numbers before the operator reads them.
+@doc raw"""
+Return the argument `x` of a call, called `name` in an error, with a plain
+number type for its elements where they are a union such as
+`Union{Missing, Float64}`.
+
+An entry that is not a number is an error.
+"""
+@inline _number_array(name, x) = x
+@inline function _number_array(name, x::AbstractArray)
+    eltype(x) isa Union || return x
+    i = findfirst(v -> !(v isa Number), x)
+    i === nothing || _not_a_number(name, x, i)
+    return convert(Array{_number_type(eltype(x))}, x)
+end
+# Folded, as an AD backend cannot differentiate the walk over a union's types.
+Base.@assume_effects :foldable function _number_type(::Type{T}) where {T}
+    T isa Union && return promote_type(_number_type(T.a), _number_type(T.b))
+    return T <: Number ? T : Union{}
+end
+@doc raw"""
+Return an input that is copied beside another, called `name` in an error, as
+[`_number_array`](@ref) does, and with the one type its values promote to
+where its element type is abstract, such as `Real`.
+"""
+@inline _copied_input(name, x) = _number_array(name, x)
+@inline function _copied_input(name, x::AbstractArray)
+    T = eltype(x)
+    # An abstract type that holds no plain number is one backend's own.
+    (isconcretetype(T) || T isa Union || !(Float64 <: T) || isempty(x)) &&
+        return _number_array(name, x)
+    i = findfirst(v -> !(v isa Number), x)
+    i === nothing || _not_a_number(name, x, i)
+    return convert(Array{mapreduce(typeof, promote_type, x)}, x)
+end
+@noinline function _not_a_number(name, x, i)
+    at = join(Tuple(i), ", ")
+    throw(
+        ArgumentError(
+            "$name[$at] is $(repr(x[i])), not a number; replace it with a " *
+                "value before the call"
+        )
+    )
+end
+
 # An array like `x` of eltype `T` and size `dims` whose entries a run
 # writes before it reads them, so they start unset. An extension whose
 # numbers a host array cannot hold adds a method.

@@ -222,3 +222,64 @@ end
     @test CR._inlined(g, (), BigFloat) === g
     @test CR._carried_older(g, H, 5, 20, 2) === older
 end
+
+@testitem "Eltypes: inputs whose element type allows missing" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    maybe(A) = Array{Union{Missing, eltype(A)}}(A)
+    g = [0.2, 0.5, 0.3]
+    x, h = collect(1.0:6.0), [3.0, 1.0, 2.0]
+    X, H = [i + 0.1t for i in 1:2, t in 1:6], [1.0 2.0 3.0; 3.0 4.0 5.0]
+    c, r = Convolution(g), Recurrence(g)
+    for (x, h) in ((x, h), (X, H))
+        @test @inferred(c(maybe(x))) == c(x)
+        y = @inferred c(maybe(x); history = maybe(h))
+        @test y == c(x; history = h)
+        @test y isa Array{Float64}
+        @test CR.forward(c, CR.Run(), maybe(x); history = maybe(h))[1] == y
+        @test r(x; history = maybe(h)) == r(x; history = h)
+        @test CR.pressure(r, x; history = maybe(h)) ==
+            CR.pressure(r, x; history = h)
+    end
+    @test c(X; history = PerStratum(maybe(H))) == c(X; history = H)
+    @test c((maybe(x), 2x)) == c((x, 2x))
+    @test c((maybe(x), 2x); history = maybe(H)) == c((x, 2x); history = H)
+    w = 1 ./ x
+    @test c(x; gain = maybe(w), add = maybe(x)) == c(x; gain = w, add = x)
+    @test r(maybe(w); history = h, add = maybe(x)) ==
+        r(w; history = h, add = x)
+    @test CR.pressure(r, maybe(x); history = h) ==
+        CR.pressure(r, x; history = h)
+    @test CR.contributions(c, maybe(x); gain = maybe(w)) ==
+        CR.contributions(c, x; gain = w)
+    @test transpose(c)(maybe(x); tail = maybe(h)) == transpose(c)(x; tail = h)
+    @test eltype(c(maybe(Float32.(x)))) == Float64
+    @test eltype(Convolution(Float32.(g))(maybe(Float32.(x)))) == Float32
+    # An abstract element type.
+    y = c(Vector{Real}(x); history = Vector{Any}(h))
+    @test y == c(x; history = h)
+    @test y isa Vector{Float64}
+    # A view of a column, and a union of two number types.
+    @test c(view(maybe(X), 1, :)) == c(X[1, :])
+    @test c(Union{Int, Float64}[1, 2.0, 3]) == c([1.0, 2.0, 3.0])
+
+    gap = "history[2] is missing, not a number"
+    @test_throws "x[2] is missing, not a number" c([1.0, missing, 3.0])
+    @test_throws gap c(x; history = [1.0, missing, 2.0])
+    @test_throws gap r(x; history = [1.0, missing, 2.0])
+    holed = [1.0, missing, 3.0, 4.0, 5.0, 6.0]
+    @test_throws "x[2] is missing" c((x, holed))
+    @test_throws "gain[2] is missing" c(x; gain = holed)
+    @test_throws "add[2] is missing" c(x; add = holed)
+    @test_throws "gain[2] is missing" r(holed; history = h)
+    @test_throws "add[2] is missing" r(x; history = h, add = holed)
+    @test_throws "y[2] is missing" CR.pressure(r, holed; history = h)
+    @test_throws "x[2] is missing" CR.contributions(c, holed)
+    @test_throws "x[2] is missing" transpose(c)(holed)
+    @test_throws "tail[2] is missing" transpose(c)(x; tail = holed)
+    @test_throws "x[2] is nothing" c(Any[1.0, nothing])
+    HM = [1.0 missing 2.0; 3.0 4.0 5.0]
+    @test_throws "history[1, 2] is missing" c(X; history = HM)
+    @test_throws "history[1, 2] is missing" r(X; history = PerStratum(HM))
+    @test_throws "x[1] is nothing" c(Union{Nothing, Float64}[nothing, 1.0])
+end

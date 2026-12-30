@@ -291,8 +291,7 @@ end
     import ComposableRecurrences as CR
 
     # Data in globals that are not constant, as at the REPL. The types of the
-    # arguments are found as the loss runs, and Enzyme's default mode refuses
-    # an array in a call that packs its keywords there.
+    # arguments are found as the loss runs.
     module Data
     x, h, tail = fill(1.1, 8), [2.0, 3.0], [0.4, 0.2]
     a, w, width = 0.3, 0.1, 1.0
@@ -389,7 +388,8 @@ end
 
 @testitem "Enzyme forward refuses arrays given to an untyped operator" tags = [:ad, :enzyme, :enzyme_forward] setup = [UntypedGlobals] begin
     # The type of an operator in such a global is found as the loss runs too,
-    # so its call packs its keywords.
+    # so its call packs its keywords, and Enzyme's default mode refuses an array
+    # among them. A number is taken.
     module Operators
     using ComposableRecurrences
     r = Recurrence([0.5, 0.3])
@@ -422,6 +422,11 @@ end
         )
         mode = Enzyme.set_runtime_activity(Enzyme.Forward)
         G = only(Enzyme.gradient(mode, Const(loss), θ))
+        @test collect(G) ≈ ForwardDiff.gradient(loss, θ)
+    end
+    @testset "a number as imports" begin
+        loss = θ -> sum(abs2, Operators.r(θ; history = h(), add = Data.a))
+        G = only(Enzyme.gradient(Enzyme.Forward, Const(loss), θ))
         @test collect(G) ≈ ForwardDiff.gradient(loss, θ)
     end
 end

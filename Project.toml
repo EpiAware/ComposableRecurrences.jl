@@ -35,6 +35,11 @@ Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
+# Needed until CensoredDistributions and ConvolvedDistributions pin the same
+# commit of EpiAwareADTools.
+[sources]
+EpiAwareADTools = {rev = "518dae5df248aa7c5f870db09f801ce42f79052d", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+
 [extensions]
 ComposableRecurrencesCensoredDistributionsExt = ["CensoredDistributions", "Distributions"]
 ComposableRecurrencesDistributionsExt = "Distributions"
@@ -79,3 +84,6 @@ Reactant = "0.2.329"
 ReverseDiff = "1.18"
 SparseArrays = "1"
 julia = "1.12"
+
+[extras]
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"

@@ -73,6 +73,7 @@ the rule as `route` does.
         whole::Recurrence, route, y; history = nothing, start::Integer = 1
     )
     r = _earlier_lags(whole)
+    y = _number_array(:y, y)
     h = history === nothing ? _empty_history(y) : _seed_history(history, y)
     S = _nstrata(h)
     _nstrata(y) == S && ndims(y) == ndims(h) || throw(
