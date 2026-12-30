@@ -1,0 +1,94 @@
+# Performance
+
+This page is for a reader who has a working new type and wants it fast. For compiling a model into a native executable or C-callable shared library, see [Trimmed builds and shared libraries](/developer/trimming#trimming). The speed of a new type depends on its methods allocating nothing and on its field types being concrete.
+
+## Fast methods
+- A `step` allocates nothing and writes nothing, so that it is a pure function of its arguments.
+
+- A `forward!` or `pullback!` of a coupling or whole-step modifier allocates nothing: it loops with `eachindex` over the arrays it indexes, writes in place, and uses `@inbounds` only in such loops.
+
+- Field types are concrete through type parameters, so that every call is type stable.
+
+## The cost of a gradient by route
+
+A route is the way the gradient of an operator with a user's modifier is computed. There are three.
+- Plain AD: the backend differentiates the code of the whole operator, which [`NoAdjoint`](/lib/public#ComposableRecurrences.NoAdjoint) selects.
+
+- `step` only: the operator's rule runs, and differentiates `step` with its [local derivative](/explanation/adjoints-and-backends#adjoint-local-step), one forward-mode pass per stratum and time.
+
+- `step_pullback`: the rule runs, and calls the modifier's [`step_pullback`](/lib/public#ComposableRecurrences.step_pullback) in place of the local derivative.
+
+The example is a user's copy of the built-in hazard depletion, a step with state that calls `exp` and `expm1`,
+
+$$y_t = s_{t-1} \big(1 - e^{-v_t / N}\big), \qquad s_t = s_{t-1} \, e^{-v_t / N},$$
+
+where $v_t$ is the value asked for, $y_t$ the value drawn and $s_t$ the pool, with population $N$. The same computation is a `Depletion(N)` with its default `Hazard` form, which has a rule of its own in the package, so the user's routes are compared with it.
+
+The model is a seeded renewal with this depletion, the case `renewal_depletion` of the [benchmark matrix](/developer/testing#testing) and its two copies `user_depletion` and `user_depletion_pullback`. The table gives the minimum time of one call in microseconds: the forward run, and the gradient with respect to the kernel, the seed and the gain on each backend. The hand loop is the same model written as one loop without the package, differentiated by plain AD, and the hand rule is a hand-written Mooncake rule for that loop.
+
+The local derivative of a step costs one evaluation of the step on dual numbers, so a `step_pullback` saves time only where its closed form costs less than that evaluation. The ForwardDiff column has no rule: forward-mode differentiation runs the same code by every route.
+
+The second example is a step of a few operations. The saturation $v \kappa / (\kappa + v)$ in `benchmark/docs_modifier.jl` keeps no state and calls no special function.
+
+A `step_pullback` is therefore added only where a benchmark shows a gain, or where the local derivative fails ([A form at an empty pool](/developer/extending-forms#extending-form-empty)). [`gradient_routes`](/lib/public#ComposableRecurrences.gradient_routes) times the routes of a user's own model in one call. The cases above are in the tier the benchmark workflow times on each change, so a change in the cost of any route is reported there.
+
+## Parity with a built-in
+
+The user's copy of the hazard depletion, with its `step_pullback`, a `trace` and an `Adapt.adapt_structure` method, is run beside the built-in `Depletion` on each way a model is run. The model has per-stratum populations and starting pools, a kernel of 20 lags and 200 steps, on 5 strata where the row does not say. The column `Agree` says whether the two give the same output, trace or gradient to a relative `1e-8`. The times are the fastest call in microseconds, the ratio is the user copy's time over the built-in's, and the band is the largest ratio between the built-in's own two times in a round. A ratio is told apart from one when it lies outside its band and outside 0.9 to 1.1.
+
+A gradient through the trace is the row where a user's step differs most from the built-in, by the ratio in the table.
+
+>
+> The reverse pass differentiates a user's `trace` by one pass of dual numbers, and adds the cotangent of each parameter whether or not the trace reads it. The built-in's trace has a closed-form derivative.
+>
+> The tests in `test/unit/parity.jl` hold the agreement, and the cases `renewal_depletion` and `user_depletion_pullback` of the benchmark matrix hold the times. JLArrays runs each kernel on the CPU, so the two device rows compare the kernels' overhead and not times on a GPU.
+>
+
+## Specialising for speed
+
+Every call of an operator has one form, and the work behind it is chosen by dispatch on the types of its kernel, coupling, modifiers and numbers. A method for a narrower type replaces the general one for that type alone, so a faster path for one combination needs no new interface and no change to any call.
+
+|                                           To speed up |                                                                              Add a method |
+| -----------------------------------------------------:| -----------------------------------------------------------------------------------------:|
+| a coupling with structure, such as low rank or banded | `forward!(C::MyCoupling, Pressure(), q, p, t)`, and its `pullback!`, in place of `couple` |
+|    the derivative of a coupling written with `couple` |                                             `couple_pullback(C::MyCoupling, θ, p, t, q̄)` |
+|    a modifier or depletion form at one parameter form |                  `step(m::MyModifier{<:PerStratum}, θ, v, s)`, typed in the modifier only |
+|                         the derivative of a pure step |        `step_pullback(m::MyModifier, θ, v, s, v̄′, s̄′)`, where timing shows it is faster |
+
+A rank-one coupling $K = u w^\top$ mixes the strata in $2S$ operations, where a dense matrix takes $S^2$:
+
+$$q_a = u_a \sum_{b=1}^{S} w_b \, p_b,$$
+
+where $p_b$ is stratum $b$'s kernel-weighted past and $q_a$ the mixed value of stratum $a$.
+
+```julia
+struct RankOne{V}
+    u::V
+    w::V
+end
+function CR.forward!(C::RankOne, ::CR.Pressure, q, p, t)
+    c = zero(eltype(q))
+    for b in eachindex(p)
+        c += C.w[b] * p[b]
+    end
+    for a in eachindex(q)
+        q[a] = C.u[a] * c
+    end
+    return nothing
+end
+
+u, w = [0.9, 0.1, 0.4], [0.5, 0.3, 0.2]
+R = fill(1.2, 3, 6)
+h = ones(3, 2)
+low = Recurrence([0.5, 0.5]; coupling = RankOne(u, w))(R; history = h)
+dense = Recurrence([0.5, 0.5]; coupling = u * w')(R; history = h)
+low ≈ dense
+```
+
+```ansi
+true
+```
+
+The rank-one coupling gives the same run as the dense matrix `u * w'`.
+
+The package specialises its own internal code the same way, in `_kdot`, `_independent`, `_series_body!`, `_convolve_series!` and `_public`, which may change without notice.
