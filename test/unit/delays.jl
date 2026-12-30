@@ -909,6 +909,40 @@ end
     @test m ≈ [cdf(pc, l + 1) - cdf(pc, l) for l in 0:(L - 1)] atol = 1.0e-12
 end
 
+@testitem "delay_masses: a mass far in the tail keeps its digits" begin
+    using ComposableRecurrences, CensoredDistributions, Distributions
+    CR = ComposableRecurrences
+    # The masses as differences of the CDF in 2048 bits.
+    function exact(d, lags)
+        return setprecision(BigFloat, 2048) do
+            b = typeof(d).name.wrapper(big.(params(d))...)
+            q = primary_censored(b, Uniform(big(0.0), big(1.0)))
+            F = [l == 0 ? big(0.0) : cdf(q, big(float(l))) for l in 0:lags]
+            Float64.(diff(F))
+        end
+    end
+    # Delays across the priors of a nowcast, a mean log delay of `Normal(1, 1)`
+    # and a half normal spread, and the Weibull delays with the same ranges.
+    ps = (0.1, 0.3, 0.5, 0.7, 0.9)
+    μs = quantile.(Normal(1, 1), ps)
+    σs = quantile.(truncated(Normal(); lower = 0), ps)
+    for μ in μs, σ in σs, d in (LogNormal(μ, σ), Weibull(1 / σ, exp(μ)))
+        m, truth = CR.delay_masses(d, 20), exact(d, 20)
+        held = truth .> 1.0e-300
+        @test m[held] ≈ truth[held] rtol = 1.0e-12
+        @test all(abs.(m[held] ./ truth[held] .- 1) .< 1.0e-5)
+    end
+    # A truncation far out scales the masses it keeps.
+    d = LogNormal(0.0, 0.34)
+    c = double_interval_censored(d, Uniform(0.0, 1.0); interval = 1.0)
+    m = CR.delay_masses(truncated(c; upper = 25), 30)
+    @test m[1:26] ./ exact(d, 26) ≈ ones(26) rtol = 1.0e-5
+    @test all(iszero, m[27:30])
+    # A discrete delay off the integers.
+    m = CR.delay_masses(0.5 * Poisson(1.0), 14)
+    @test m[14] ≈ pdf(Poisson(1.0), 26) + pdf(Poisson(1.0), 27) rtol = 1.0e-10
+end
+
 @testitem "delay_masses: censored delays are differences of the CDF" begin
     using ComposableRecurrences, CensoredDistributions, Distributions
     CR = ComposableRecurrences
