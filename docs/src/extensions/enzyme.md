@@ -52,12 +52,13 @@ Julia cannot infer the type it returns, so most of Enzyme's modes stop with an e
 Enzyme gives a wrong gradient, with no error, for a value read from a task with `fetch`.
 Have each task write its result into an array instead, whose gradient is right, as it is for `Threads.@threads`.
 
+Enzyme gives a wrong gradient, with no error, when the loss copies an array whose element type allows `missing` or `nothing`, as `copy(x)`, `x[1:end]` and `vcat(x, y)` do.
+It does so in both modes, even when no value is missing.
+Its forward mode does the same for a constant array of `Real` or `Any`, unless runtime activity is on.
+Convert the data with `Float64.(x)` outside the loss.
+
 Enzyme's reverse mode also loses gradients, with no error, when an array of pairs such as change points is joined with `vcat` or grown with `push!` in the loss.
 Join the values, then build the pairs at once, as `Pair.(starts, vcat(a, b))`.
-
-A gradient can also be wrong, with no error, when the loss copies an array whose element type allows `missing`, even if no value is missing.
-The operators convert such an input themselves, but not a copy your own code made first.
-Convert the data once, outside the loss, with `Float64.(x)`.
 
 On Julia 1.13 Enzyme's reverse mode can crash Julia on a loss that calls a closure for each series of a tuple, as `sum(ntuple(k -> sum(w .* ys[k]), 3))` does.
 Sum over the series in a loop instead:
