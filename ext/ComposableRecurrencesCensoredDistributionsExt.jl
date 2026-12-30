@@ -6,8 +6,9 @@
 # primary event is uniform over one lag and the delay is read on lags of the
 # same width.
 # The censoring arithmetic stays in CensoredDistributions.
-# The masses are read from one CDF for each lag boundary, an approach from
-# primarycensored and from Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
+# The masses are read from one CDF and one survival for each lag boundary, an
+# approach from primarycensored and from Jessica Cox's WrenOpt
+# (JuliaBayes/Wren.jl).
 #
 # A delay that is already censored is not censored again. A regular
 # `IntervalCensored` delay has its own masses, read at the lag midpoints when
@@ -28,7 +29,8 @@ using Distributions: ContinuousUnivariateDistribution,
     Discrete,
     Truncated,
     Uniform,
-    logpdf,
+    ccdf,
+    cdf,
     partype
 
 function ComposableRecurrences._continuous_masses(
@@ -47,18 +49,18 @@ end
 const _TruncatedInterval = Truncated{<:IntervalCensored, Discrete}
 _interval(d::IntervalCensored) = d
 _interval(d::_TruncatedInterval) = d.untruncated
-# The log mass of the interval holding each of `xs`, the middles of lags.
-_log_masses(d::IntervalCensored, xs, w) = logpdf(d, xs)
-# A truncation keeps an interval whose start is within its bounds. A bound
-# close to a start is read as on it, as `l * width` is rounded.
-function _log_masses(d::_TruncatedInterval, xs, w)
-    logp = logpdf(d.untruncated, xs)
+# The share of each lag's mass that is kept, for lags with middles `mids`.
+_kept(d::IntervalCensored, mids, w) = map(one, mids)
+# A truncation keeps an interval that ends after its lower bound and starts at
+# or before its upper one, as its total mass `tp` does. A bound close to a start
+# is read as on it, as `l * width` is rounded.
+function _kept(d::_TruncatedInterval, mids, w)
     near = w / 1000
-    return map(xs, logp) do x, lp
+    return map(mids) do x
         start = x - w / 2
-        kept = (d.lower === nothing || start > d.lower - near) &&
+        inside = (d.lower === nothing || start > d.lower - w + near) &&
             (d.upper === nothing || start < d.upper + near)
-        return kept ? lp - d.logtp : oftype(lp - d.logtp, -Inf)
+        return inside / d.tp
     end
 end
 function ComposableRecurrences.delay_masses(
@@ -81,18 +83,26 @@ function ComposableRecurrences.delay_masses(
                 "width with `interval_censored(dist, $(width))`"
         )
     )
-    # The masses are taken from their logs, as a difference of two CDFs near
-    # one has no digits left of a mass far in the tail. CensoredDistributions
-    # evaluates each CDF once for all the lags. Each mass is read at the middle
-    # of its interval, so rounding in `l * width` cannot move the read into a
-    # neighbouring one.
-    # The read keeps the interval's number type. CensoredDistributions' log
-    # masses are `Float64` whatever the precision of the delay, so a single
-    # precision delay's masses are converted back; a number type with
-    # derivatives is left as it is.
+    # One CDF and one survival for each lag, and one before lag 0, where the
+    # CDF is zero. A mass between `a` and `b` is `F(b) S(a) - F(a) S(b)`, with
+    # `S = 1 - F`. It equals `F(b) - F(a)`, which has no digits left of a small
+    # mass once both CDFs are near one.
+    # The censored CDF at `x` is the delay's CDF at the upper end of the
+    # interval holding `x`. It is read at the middle of an interval, so
+    # rounding in `l * width` cannot move the read into a neighbouring one.
+    # The read keeps the interval's number type. CensoredDistributions'
+    # censored CDFs return `Float64` whatever the precision of the delay, so a
+    # single precision delay's masses are converted back; a number type with
+    # derivatives is left as the CDF gives it.
     T = float(typeof(w))
-    xs = map(l -> (T(l) + T(1) / 2) * T(width), 0:(lags - 1))
-    return map(lp -> _keep_precision(T, exp(lp)), _log_masses(d, xs, w))
+    xs = map(l -> (T(l) - T(1) / 2) * T(width), 0:lags)
+    F, S = cdf(c, xs), map(x -> ccdf(c, x), xs)
+    kept = _kept(d, view(xs, 2:(lags + 1)), w)
+    # Rounding could leave a mass of nearly zero just below it.
+    return map(1:lags) do i
+        m = F[i + 1] * S[i] - F[i] * S[i + 1]
+        _keep_precision(T, max(m, zero(m)) * kept[i])
+    end
 end
 function _keep_precision(
         ::Type{T}, x::AbstractFloat

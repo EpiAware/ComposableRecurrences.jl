@@ -938,6 +938,16 @@ end
     m = CR.delay_masses(truncated(c; upper = 25), 30)
     @test m[1:26] ./ exact(d, 26) ≈ ones(26) rtol = 1.0e-5
     @test all(iszero, m[27:30])
+    # Bounds on the start of an interval and inside one, against the CDF.
+    c = interval_censored(Gamma(2.0, 3.0), 1.0)
+    for d in (
+            truncated(c; lower = 0.5), truncated(c; lower = 1.0),
+            truncated(c, 1.5, 6.5), truncated(c, 2.0, 6.0),
+        )
+        m = CR.delay_masses(d, 60)
+        @test m ≈ diff([0.0; cdf.(d, 0.5:59.5)])
+        @test sum(m) ≈ 1 rtol = 1.0e-6
+    end
     # A discrete delay off the integers.
     m = CR.delay_masses(0.5 * Poisson(1.0), 14)
     @test m[14] ≈ pdf(Poisson(1.0), 26) + pdf(Poisson(1.0), 27) rtol = 1.0e-10
