@@ -953,6 +953,10 @@ end
         @test all(>=(0), m)
         @test maximum(abs, m .- exact(d, 20)) < 1.0e-13
     end
+    # The number type is known when the call compiles, in single precision too.
+    for d in (LogNormal(1.0, 0.5), LogNormal(1.0f0, 0.5f0))
+        @test @inferred(CR.delay_masses(d, 5)) isa Vector{partype(d)}
+    end
     # Bounds on the start of an interval and inside one, against the CDF.
     c = interval_censored(Gamma(2.0, 3.0), 1.0)
     for d in (
