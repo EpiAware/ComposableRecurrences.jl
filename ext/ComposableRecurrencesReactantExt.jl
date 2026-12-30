@@ -277,11 +277,9 @@ end
     )
 end
 
-# Traced `reverse` also reverses its argument in place, so a second call
-# with the same kernel (as when resuming from a returned state) would read
-# it backwards; reversing a copy leaves the caller's kernel intact. It fails
-# on an empty array, so a kernel with no lags is returned as it is.
-_reversed(x; dims...) = isempty(x) ? x : reverse(copy(x); dims...)
+# Traced `reverse` fails on an empty array, so a kernel with no lags is
+# returned as it is.
+_reversed(x; dims...) = isempty(x) ? x : reverse(x; dims...)
 ComposableRecurrences._reverse_dim(x::AnyTracedRVector, d) = _reversed(x)
 function ComposableRecurrences._reverse_dim(x::AnyTracedRArray, d)
     return _reversed(x; dims = d)
@@ -303,7 +301,7 @@ end
 # `i`, oldest first, against the weights reversed.
 function ComposableRecurrences._recent_window(w, H::AnyTracedRArray, i, j)
     W = length(w)
-    return sum(reverse(copy(w)) .* _window(H, i - W, W, j))
+    return sum(reverse(w) .* _window(H, i - W, W, j))
 end
 
 # Column `τ` of a lags × time kernel at the traced step, read as one
@@ -628,9 +626,8 @@ end
         "this loop could not run as a kernel"
     throw(
         ArgumentError(
-            "a gradient compiled with Reactant is wrong for a Recurrence " *
-                "with a kernel per stratum (PerStratum) and a Depletion " *
-                "modifier " *
+            "Enzyme under Reactant gives no gradient of a Recurrence with a " *
+                "kernel per stratum (PerStratum) and a Depletion modifier " *
                 "when its strata loops are written out: $why. A kernel " *
                 "shared by the strata, or a gradient taken outside " *
                 "Reactant, does not need them"

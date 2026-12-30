@@ -767,6 +767,28 @@ end
     @test g != 0
 end
 
+# The law has no `params`, so nothing can rebuild it with plain values.
+@testitem "Continuous delays: gradients of a law without `params`" setup = [ReferenceAD, CensoredDelays] begin
+    struct OwnExponential{T} <: ContinuousUnivariateDistribution
+        rate::T
+    end
+    Distributions.partype(::OwnExponential{T}) where {T} = T
+    Distributions.minimum(::OwnExponential) = 0.0
+    Distributions.maximum(::OwnExponential) = Inf
+    Distributions.pdf(d::OwnExponential, x::Real) = d.rate * exp(-d.rate * x)
+    Distributions.logpdf(d::OwnExponential, x::Real) = log(d.rate) - d.rate * x
+    Distributions.cdf(d::OwnExponential, x::Real) = -expm1(-d.rate * x)
+    Distributions.logcdf(d::OwnExponential, x::Real) = log(cdf(d, x))
+    Distributions.ccdf(d::OwnExponential, x::Real) = exp(-d.rate * x)
+    Distributions.logccdf(d::OwnExponential, x::Real) = -d.rate * x
+    Distributions.quantile(d::OwnExponential, p::Real) = -log1p(-p) / d.rate
+    scored(law) = r -> sum(sin.(1:8) .* CR.delay_masses(law(r), 8))
+    named(r) = Exponential(inv(r))
+    @test scored(OwnExponential)(0.3) ≈ scored(named)(0.3)
+    @test ReferenceAD.derivative(scored(OwnExponential), 0.3) ≈
+        ReferenceAD.derivative(scored(named), 0.3)
+end
+
 @testitem "Continuous delays: a weekly width on a daily delay" setup = [CensoredDelays] begin
     d = Gamma(2.0, 3.0)
     m = @inferred CR.delay_masses(d, 5; width = 7)
@@ -907,6 +929,50 @@ end
     @test sum(m) ≈ cdf(pc, L) atol = 1.0e-12
     @test sum(m) <= 1
     @test m ≈ [cdf(pc, l + 1) - cdf(pc, l) for l in 0:(L - 1)] atol = 1.0e-12
+end
+
+@testitem "delay_masses: a mass far in the tail keeps its digits" begin
+    using ComposableRecurrences, CensoredDistributions, Distributions
+    CR = ComposableRecurrences
+    # The masses as differences of the CDF in 2048 bits.
+    function exact(d, lags)
+        return setprecision(BigFloat, 2048) do
+            b = typeof(d).name.wrapper(big.(params(d))...)
+            q = primary_censored(b, Uniform(big(0.0), big(1.0)))
+            F = [l == 0 ? big(0.0) : cdf(q, big(float(l))) for l in 0:lags]
+            Float64.(diff(F))
+        end
+    end
+    # Delays across the priors of a nowcast, a mean log delay of `Normal(1, 1)`
+    # and a half normal spread, and the Weibull delays with the same ranges.
+    ps = (0.1, 0.3, 0.5, 0.7, 0.9)
+    μs = quantile.(Normal(1, 1), ps)
+    σs = quantile.(truncated(Normal(); lower = 0), ps)
+    for μ in μs, σ in σs, d in (LogNormal(μ, σ), Weibull(1 / σ, exp(μ)))
+        m, truth = CR.delay_masses(d, 20), exact(d, 20)
+        held = truth .> 1.0e-300
+        @test m[held] ≈ truth[held] rtol = 1.0e-12
+        @test all(abs.(m[held] ./ truth[held] .- 1) .< 1.0e-5)
+    end
+    # A truncation far out scales the masses it keeps.
+    d = LogNormal(0.0, 0.34)
+    c = double_interval_censored(d, Uniform(0.0, 1.0); interval = 1.0)
+    m = CR.delay_masses(truncated(c; upper = 25), 30)
+    @test m[1:26] ./ exact(d, 26) ≈ ones(26) rtol = 1.0e-5
+    @test all(iszero, m[27:30])
+    # Bounds on the start of an interval and inside one, against the CDF.
+    c = interval_censored(Gamma(2.0, 3.0), 1.0)
+    for d in (
+            truncated(c; lower = 0.5), truncated(c; lower = 1.0),
+            truncated(c, 1.5, 6.5), truncated(c, 2.0, 6.0),
+        )
+        m = CR.delay_masses(d, 60)
+        @test m ≈ diff([0.0; cdf.(d, 0.5:59.5)])
+        @test sum(m) ≈ 1 rtol = 1.0e-6
+    end
+    # A discrete delay off the integers.
+    m = CR.delay_masses(0.5 * Poisson(1.0), 14)
+    @test m[14] ≈ pdf(Poisson(1.0), 26) + pdf(Poisson(1.0), 27) rtol = 1.0e-10
 end
 
 @testitem "delay_masses: censored delays are differences of the CDF" begin

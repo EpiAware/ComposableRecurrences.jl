@@ -53,6 +53,8 @@ censors the delay.
 A censored delay's extension reads its CDF once for each lag and takes the
 masses as the differences, an approach from primarycensored and Jessica Cox's
 WrenOpt (JuliaBayes/Wren.jl).
+The difference is taken from both tails, so that a small mass keeps its digits
+where the CDF rounds to one.
 
 # Arguments
 - `k`: the delay, or a vector of masses.
@@ -200,15 +202,22 @@ function _count_lags end
 # `f` of the delay with the values of its parameters, where they carry
 # derivatives. An extension adds the method for a `Function`, here and below.
 _at_values(f, d) = f(d)
+# The same, but only for a delay on a reverse tape: any other is read as it is,
+# so its type needs no method that rebuilds it.
+_off_tape(f, d) = f(d)
 # Run `check` on the plain delay again whenever a tape that holds `d` is
 # replayed.
 _on_replay(check, d) = nothing
 
+# The bound is read off the tape. The bound of a scaled law can be the scale
+# times infinity, and on a reverse tape that leaves an infinite slope, which
+# makes the gradient `NaN` although only this check reads the bound.
 function _check_no_mass_below_zero(d)
-    minimum(d) < 0 && throw(
+    lowest = _off_tape(minimum, d)
+    lowest < 0 && throw(
         ArgumentError(
             "a delay has no mass below zero, and $(_describe(d)) starts at " *
-                "$(minimum(d)); truncate it at zero, and for a generation " *
+                "$lowest; truncate it at zero, and for a generation " *
                 "time give the time between infections, not a serial interval"
         )
     )
