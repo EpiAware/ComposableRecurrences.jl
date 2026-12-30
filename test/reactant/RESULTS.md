@@ -10,6 +10,7 @@ Later rows run on 2026-12-21, Julia 1.13.5, Reactant 0.2.319, ReactantCore 0.1.2
 Later rows run on 2026-12-22, Julia 1.13.5, Reactant 0.2.320, ReactantCore 0.1.28, Enzyme 0.13.220.
 Later rows run on 2026-12-25, Julia 1.12.7, Reactant 0.2.324, ReactantCore 0.1.28, Enzyme 0.13.232.
 Later rows run on 2026-12-28, Julia 1.12.7, Reactant 0.2.326, ReactantCore 0.1.29, Enzyme 0.13.237.
+Re-verified on Reactant 0.2.329, ReactantCore 0.1.29, Enzyme 0.13.242, Julia 1.12.7, CPU, at commit `066cfa1e`, 2026-12-30 UTC: 422 result cells, 405 work, 17 error, none skipped. No status, error type or frame changed; one message gained trailing "note: see ..." text.
 Total run time 49.9 min, timeout 600 s a case.
 
 - `forward`: `Reactant.@compile` of the call against plain Julia.

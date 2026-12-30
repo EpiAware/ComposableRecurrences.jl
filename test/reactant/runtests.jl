@@ -235,14 +235,18 @@ const SUITE_TITLES = Dict(
 # keeps the lines already in RESULTS.md, as most of its rows come from those
 # runs, and adds a line for this machine when it is not one of them, on the
 # view that rows added to results.tsv since were recorded here. A rebuild
-# elsewhere that adds no rows adds the line all the same.
+# elsewhere that adds no rows adds the line all the same. A full run that found
+# the same results is recorded by hand, in a line that starts "Re-verified on".
 function run_lines(path, vs)
     env = "$(Dates.today()), Julia $(VERSION), Reactant $(vs.Reactant), " *
         "ReactantCore $(vs.ReactantCore), Enzyme $(vs.Enzyme)."
     get(ENV, "REACTANT_REUSE", "") == "1" && isfile(path) ||
         return ["Run on $env"]
     lines = filter(readlines(path)) do l
-        startswith(l, "Run on ") || startswith(l, "Later rows run on ")
+        any(
+            startswith(l, start) for start in
+                ("Run on ", "Later rows run on ", "Re-verified on ")
+        )
     end
     isempty(lines) && return ["Run on $env"]
     # Compare without the date, so a rebuild on another day adds no line.
