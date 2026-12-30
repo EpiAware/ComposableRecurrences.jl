@@ -679,6 +679,31 @@ end
     end
 end
 
+@testset "Reactant gradient of a gain from $f" for (f, x0) in (
+        (atanh, [0.1, 0.4, 0.7]), (acosh, [1.2, 1.5, 2.5]),
+    )
+    function loss(x)
+        gain = ComposableRecurrences.Derived(f, TimeVarying(x))
+        return sum(
+            Recurrence([0.6, 0.4])(gain; history = [1.0, 2.0], stop = 3)
+        )
+    end
+    grad(x) = Enzyme.gradient(Enzyme.Reverse, Enzyme.Const(loss), x)[1]
+    traced = Reactant.@jit grad(Reactant.to_rarray(x0))
+    @test Array(traced) ≈ ForwardDiff.gradient(loss, x0)
+end
+
+@testset "Reactant gradient of a history of one value per stratum" begin
+    R = Reactant.to_rarray([1.0 + 0.1 * k + 0.02 * t for k in 1:3, t in 1:8])
+    loss(h, R) = sum(abs2, Recurrence([0.9])(R; history = PerStratum(h)))
+    grad(h, R) = Enzyme.gradient(
+        Enzyme.Reverse, Enzyme.Const(loss), h, Enzyme.Const(R)
+    )[1]
+    h0 = [1.0, 2.0, 3.0]
+    traced = Reactant.@jit grad(Reactant.to_rarray(h0), R)
+    @test Array(traced) ≈ ForwardDiff.gradient(h -> loss(h, Array(R)), h0)
+end
+
 # Without KernelAbstractions the strata loops cannot run as kernels, so the
 # gradient of such a call says what it needs rather than give a wrong one;
 # the primal call keeps the usual executor.
