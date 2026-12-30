@@ -1,4 +1,5 @@
-# The value of a delay whose parameters carry derivatives, for `delay_lags`.
+# The value of a delay whose parameters carry derivatives, for `delay_lags` and
+# the check of a delay's lower bound.
 module ComposableRecurrencesEpiAwareADToolsExt
 
 using ComposableRecurrences: ComposableRecurrences
