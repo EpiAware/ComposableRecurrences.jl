@@ -3,23 +3,7 @@
 # uses values as derivatives in forward mode. It can hide in a short array, so
 # these are longer and their lengths are read at run time.
 
-@testitem "Gradients over inputs whose element type allows missing" tags = [
-    :ad, :forwarddiff, :reversediff, :reversediff_compiled, :mooncake,
-    :mooncake_forward, :mooncake_reverse, :enzyme, :enzyme_forward,
-    :enzyme_reverse,
-] setup = [JobBackends, RuntimeEnzyme] begin
-    using ComposableRecurrences
-    using ADTypes: AutoForwardDiff, AutoMooncake, AutoMooncakeForward,
-        AutoReverseDiff
-    using DifferentiationInterface: gradient
-    import ForwardDiff, Mooncake, ReverseDiff
-    maybe(A) = Array{Union{Missing, Float64}}(A)
-    n = parse(Int, "40")
-    g = [0.2, 0.5, 0.3]
-    x, h = maybe(1.0:n), maybe(1.0:(n ÷ 2))
-    X = maybe([i + 0.1t for i in 1:3, t in 1:n])
-    H = maybe([i * t / n for i in 1:3, t in 1:(n ÷ 2)])
-    x0, X0, h0, H0 = Float64.(x), Float64.(X), Float64.(h), Float64.(H)
+@testsnippet FittedArray begin
     # The plain data `A`, with a fitted value as its last entry, in an array
     # that allows `missing`.
     function fitted(A, value)
@@ -30,8 +14,29 @@
         B[end] = value
         return B
     end
-    K = [0.2 0.5 0.3; 0.1 0.1 0.8; 0.4 0.4 0.2]
-    W = [sin(i + t) for i in 1:3, t in 1:n]
+end
+
+@testitem "Gradients over inputs whose element type allows missing" tags = [
+    :ad, :forwarddiff, :reversediff, :reversediff_compiled, :mooncake,
+    :mooncake_forward, :mooncake_reverse, :enzyme, :enzyme_forward,
+    :enzyme_reverse,
+] setup = [FittedArray, JobBackends, RuntimeEnzyme] begin
+    using ComposableRecurrences
+    using ADTypes: AutoForwardDiff, AutoMooncake, AutoMooncakeForward,
+        AutoReverseDiff
+    using DifferentiationInterface: gradient
+    import ForwardDiff, Mooncake, ReverseDiff
+    maybe(A) = Array{Union{Missing, Float64}}(A)
+    const n = parse(Int, "40")
+    const g = [0.2, 0.5, 0.3]
+    const x, h = maybe(1.0:n), maybe(1.0:(n ÷ 2))
+    const X = maybe([i + 0.1t for i in 1:3, t in 1:n])
+    const H = maybe([i * t / n for i in 1:3, t in 1:(n ÷ 2)])
+    const x0, X0, h0, H0 = Float64.(x), Float64.(X), Float64.(h), Float64.(H)
+    const real_x, real_h = Vector{Real}(x0), Vector{Real}(h0)
+    const H2 = H[1:2, :]
+    const K = [0.2 0.5 0.3; 0.1 0.1 0.8; 0.4 0.4 0.2]
+    const W = [sin(i + t) for i in 1:3, t in 1:n]
     losses = (
         "history" => θ ->
         sum(abs2, Convolution(θ[1] .* g)(θ[2] .* x0; history = h)),
@@ -40,7 +45,7 @@
         "PerStratum history" => θ ->
         sum(W .* Convolution(θ[1] .* g)(θ[2] .* X0; history = PerStratum(H))),
         "input" => θ ->
-        sum(abs2, Convolution(θ[1] .* g)(x; gain = θ[2], history = h)),
+        sum(abs2, Convolution(θ[1] .* g)(x; gain = θ[2], history = h0)),
         "input of strata" => θ ->
         sum(
             W .* Convolution(PerStratum(θ[1] .* K))(
@@ -52,6 +57,27 @@
         "recurrence history" => θ ->
         sum(
             abs2, Recurrence(θ[1] .* g)(θ[2] .* one.(x0); history = h)
+        ),
+        "input and history" => θ ->
+        sum(abs2, Convolution(θ[1] .* g)(x; gain = θ[2], history = h)),
+        "Real history" => θ ->
+        sum(abs2, Convolution(θ[1] .* g)(θ[2] .* x0; history = real_h)),
+        "Real input and history" => θ ->
+        sum(
+            abs2, Convolution(θ[1] .* g)(
+                real_x; gain = θ[2], history = real_h
+            )
+        ),
+        "a tuple of series" => θ ->
+        sum(
+            y -> sum(abs2, y),
+            Convolution(θ[1] .* g)((x, x); gain = θ[2], history = H2)
+        ),
+        "a tuple of series without the rule" => θ ->
+        sum(
+            y -> sum(abs2, y), ComposableRecurrences.NoAdjoint(
+                Convolution(θ[1] .* g)
+            )((x, x); gain = θ[2])
         ),
         # A fitted value inside the array beside the data.
         "fitted value in the input" => θ ->
@@ -93,20 +119,14 @@ end
     const g, x0, h0 = [0.2, 0.5, 0.3], collect(1.0:n), collect(1.0:(n ÷ 2))
     const x = Vector{Union{Missing, Float64}}(x0)
     const h = Vector{Union{Missing, Float64}}(h0)
-    function fitted(A, value)
-        B = Vector{Union{Missing, typeof(value)}}(undef, length(A))
-        for i in eachindex(A)
-            B[i] = A[i]
-        end
-        B[end] = value
-        return B
-    end
     function test_missing_globals(mode)
         losses = (
             "history" => θ ->
             sum(Convolution(g)(θ[1] .* x0; history = h)),
             "input" => θ ->
             sum(Convolution(g)(x; gain = θ[1], history = h0)),
+            "input and history" => θ ->
+            sum(Convolution(g)(x; gain = θ[1], history = h)),
             "outputs after the input" => θ ->
             sum(Convolution(θ[1] .* g)(x; stop = n + 2)),
             "fitted value in the history" => θ ->
@@ -120,14 +140,23 @@ end
                 @test collect(G) ≈ ForwardDiff.gradient(loss, [0.7])
             end
         end
+        # With the number type read from the values, these modes stop with an
+        # error of Enzyme's. The other test covers runtime activity.
+        real_x, real_h = Vector{Real}(x0), Vector{Real}(h0)
+        for (x, h) in ((x0, real_h), (real_x, h0), (real_x, real_h))
+            loss = (θ, x, h) -> sum(Convolution(g)(θ[1] .* x; history = h))
+            @test_throws Exception Enzyme.gradient(
+                mode, Const(loss), [0.7], Const(x), Const(h)
+            )
+        end
         return nothing
     end
 end
 
-@testitem "Enzyme forward over constant globals whose element type allows missing" tags = [:ad, :enzyme, :enzyme_forward] setup = [MissingGlobals] begin
+@testitem "Enzyme forward over constant globals whose element type allows missing" tags = [:ad, :enzyme, :enzyme_forward] setup = [FittedArray, MissingGlobals] begin
     test_missing_globals(Enzyme.Forward)
 end
 
-@testitem "Enzyme reverse over constant globals whose element type allows missing" tags = [:ad, :enzyme, :enzyme_reverse] setup = [MissingGlobals] begin
+@testitem "Enzyme reverse over constant globals whose element type allows missing" tags = [:ad, :enzyme, :enzyme_reverse] setup = [FittedArray, MissingGlobals] begin
     test_missing_globals(Enzyme.Reverse)
 end

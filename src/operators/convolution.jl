@@ -172,11 +172,11 @@ call covers the absolute times `start:stop`:
     that is zero from some time on can be passed up to that time, as in
     `c(x[:, 1:(t0 - 1)]; stop = T)`.
 
-An `x` or `history` whose element type allows `missing` is converted to
-plain numbers, and a missing value in it is an error.
-In a function to differentiate, convert such data before it is copied or
-filled in: one backend loses or invents derivatives in the copy, before this
-call can convert it.
+An input whose element type allows `missing` is converted to plain numbers,
+and a missing value in it is an error.
+Enzyme can differentiate a copy of such an array wrongly, so in a function to
+differentiate do not copy one before this call: convert it to plain numbers
+first.
 
 The output has the layout of `x` and length `stop - start + 1`.
 
@@ -401,7 +401,9 @@ end
 @inline function _convolved(c, route, x, gain, add, history, start, stop)
     # A number becomes an array here, before the rules, as they add a
     # history's cotangent into an array in place.
-    x = _number_array(:x, x)
+    x = _copied_input(:x, x)
+    gain = _number_array(:gain, gain)
+    add = _number_array(:add, add)
     h = _seed_history(history, x)
     return adjoint_call(route, x, gain, add, h, start, stop)
 end
@@ -411,7 +413,9 @@ function forward(
         c::Convolution, ::Run, x; gain = true, add = nothing, history = nothing,
         start = 1, stop = nothing
     )
-    x = _number_array(:x, x)
+    x = _copied_input(:x, x)
+    gain = _number_array(:gain, gain)
+    add = _number_array(:add, add)
     return _run_forward(c, x, gain, add, _seed_history(history, x), start, stop)
 end
 
@@ -1770,6 +1774,7 @@ end
                 "series, and a Moving kernel reads every stratum's"
         )
     )
+    x, gain = _number_array(:x, x), _number_array(:gain, gain)
     op = _reroute(route, _Contributions(c, indexing))
     return adjoint_call(op, x, gain, _seed_history(history, x), start, stop)
 end

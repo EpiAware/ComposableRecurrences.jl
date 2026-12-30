@@ -52,13 +52,14 @@ single series, or `S` rows of them:
     `t`; one when left out.
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
-    for [batches](@ref explanation-batches); zeros stand for any that are
-    missing, and a call with no history needs an `add` input or a modifier
+    for [batches](@ref explanation-batches); zeros stand for any before its
+    start, and a call with no history needs an `add` input or a modifier
     ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.
   - `add`: `nothing`, or an input of the forms `gain` takes.
+    A `missing` value in the `gain`, the `history` or `add` is an error.
   - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
     when resuming, and `stop` the common length of `gain` and `add`,
     required when neither has one or the kernel covers more times.
@@ -1035,13 +1036,13 @@ end
 
 # A number seeds one lag of one stratum: a length-one history, with a row
 # when the inputs have a row per stratum.
-@inline _seed_history(h, like) = _given(_number_array(:history, h))
+@inline _seed_history(h, like) = _given(_copied_input(:history, h))
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
 # `PerStratum(x)` seeds strata: a vector is one lag of each stratum. The copy
 # is made of the `_shadowed` array, so that a backend sees the caller's own.
 @inline function _seed_history(h::PerStratum, like)
-    x = _number_array(:history, _shadowed_leaf(h.x))
+    x = _copied_input(:history, _shadowed_leaf(h.x))
     return _strata_history(_given(x))
 end
 # A copy, as a view of a caller's constant vector would hold constant memory
@@ -1277,6 +1278,7 @@ end
     _require_one_based(gain)
     _require_one_based(add)
     state === nothing && _check_started(r, :history, history, add)
+    gain, add = _number_array(:gain, gain), _number_array(:add, add)
     h, s0, τ0 = _resume(history, state, start, gain, add, r.modifiers)
     _check_primary_seed(r.kernel, history, start)
     return gain, add, h, s0, τ0

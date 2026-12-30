@@ -242,8 +242,23 @@ end
             CR.pressure(r, x; history = h)
     end
     @test c(X; history = PerStratum(maybe(H))) == c(X; history = H)
+    @test c((maybe(x), 2x)) == c((x, 2x))
+    @test c((maybe(x), 2x); history = maybe(H)) == c((x, 2x); history = H)
+    w = 1 ./ x
+    @test c(x; gain = maybe(w), add = maybe(x)) == c(x; gain = w, add = x)
+    @test r(maybe(w); history = h, add = maybe(x)) ==
+        r(w; history = h, add = x)
+    @test CR.pressure(r, maybe(x); history = h) ==
+        CR.pressure(r, x; history = h)
+    @test CR.contributions(c, maybe(x); gain = maybe(w)) ==
+        CR.contributions(c, x; gain = w)
+    @test transpose(c)(maybe(x); tail = maybe(h)) == transpose(c)(x; tail = h)
     @test eltype(c(maybe(Float32.(x)))) == Float64
     @test eltype(Convolution(Float32.(g))(maybe(Float32.(x)))) == Float32
+    # An abstract element type.
+    y = c(Vector{Real}(x); history = Vector{Any}(h))
+    @test y == c(x; history = h)
+    @test y isa Vector{Float64}
     # A view of a column, and a union of two number types.
     @test c(view(maybe(X), 1, :)) == c(X[1, :])
     @test c(Union{Int, Float64}[1, 2.0, 3]) == c([1.0, 2.0, 3.0])
@@ -252,6 +267,17 @@ end
     @test_throws "x[2] is missing, not a number" c([1.0, missing, 3.0])
     @test_throws gap c(x; history = [1.0, missing, 2.0])
     @test_throws gap r(x; history = [1.0, missing, 2.0])
+    holed = [1.0, missing, 3.0, 4.0, 5.0, 6.0]
+    @test_throws "x[2] is missing" c((x, holed))
+    @test_throws "gain[2] is missing" c(x; gain = holed)
+    @test_throws "add[2] is missing" c(x; add = holed)
+    @test_throws "gain[2] is missing" r(holed; history = h)
+    @test_throws "add[2] is missing" r(x; history = h, add = holed)
+    @test_throws "y[2] is missing" CR.pressure(r, holed; history = h)
+    @test_throws "x[2] is missing" CR.contributions(c, holed)
+    @test_throws "x[2] is missing" transpose(c)(holed)
+    @test_throws "tail[2] is missing" transpose(c)(x; tail = holed)
+    @test_throws "x[2] is nothing" c(Any[1.0, nothing])
     HM = [1.0 missing 2.0; 3.0 4.0 5.0]
     @test_throws "history[1, 2] is missing" c(X; history = HM)
     @test_throws "history[1, 2] is missing" r(X; history = PerStratum(HM))
