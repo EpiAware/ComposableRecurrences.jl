@@ -41,6 +41,7 @@ const BANNED_EXTRA = (
 
 # Package names that docstrings and src comments must not use: sibling
 # packages and automatic differentiation backends. Matched case-sensitively.
+# A docstring that has to point at one links to its function or docs page.
 # Tests and the docs tutorials may name them.
 const OTHER_PACKAGES = (
     "EpiAware", "EpiAwareADTools", "EpiAwarePackageTools", "EpiNow2",

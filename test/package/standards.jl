@@ -88,7 +88,15 @@ end
         !any(f -> startswith(label, f * ":"), PACKAGE_NAME_SKIP)
     end
     sources = vcat(docstring_sources(mod), comments)
-    @test violations(package_hits, sources) == String[]
+    found = violations(package_hits, sources)
+    isempty(found) || @error(
+        "A docstring or source comment names another package. Keep the " *
+            "advice: in a docstring, link to the function or page it is " *
+            "about, as in [`name`](https://its.docs/page) or [one backend]" *
+            "(@ref page-id). It is a URL as these docs have no links set " *
+            "up between packages."
+    )
+    @test found == String[]
 end
 
 @testitem "Standards: one sentence per line" tags = [:quality] begin
@@ -200,6 +208,7 @@ end
     @test isempty(banned_hits("`piece` and `PieceInterface` are names."))
     @test package_hits("As in Mooncake.") == ["Mooncake"]
     @test isempty(package_hits("Use `Mooncake` here."))
+    @test isempty(package_hits("Use [`f`](https://a.org/Mooncake/f) here."))
     @test several_sentences("One sentence. Two sentences.")
     @test !several_sentences("One sentence, e.g. with an aside.")
     @test !several_sentences("Want more? See the API.")
