@@ -96,7 +96,8 @@ function ComposableRecurrences.delay_masses(
     # derivatives is left as the CDF gives it.
     T = float(typeof(w))
     xs = map(l -> (T(l) - T(1) / 2) * T(width), 0:lags)
-    F, S = cdf(c, xs), map(x -> ccdf(c, x), xs)
+    # While tracing, `map` would trace the lags, which are plain numbers.
+    F, S = cdf(c, xs), [ccdf(c, x) for x in xs]
     kept = _kept(d, view(xs, 2:(lags + 1)), w)
     # Rounding could leave a mass of nearly zero just below it.
     return map(1:lags) do i
