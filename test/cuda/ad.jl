@@ -14,7 +14,7 @@ using DifferentiationInterface: gradient
 using Enzyme: Enzyme
 using ForwardDiff: ForwardDiff
 using Mooncake: Mooncake
-using LinearAlgebra: I
+using LinearAlgebra: Diagonal, I
 using SparseArrays: sparse
 
 CUDA.functional() || error("no functional CUDA GPU")
@@ -35,6 +35,7 @@ function cases(A, sp)
     Cs[abs.(Cs) .< 0.1] .= 0
     G = pmf .* (1 .+ 0.1 .* sin.((1:L) .+ (1:T)'))
     hz = 0.1 .+ 0.05 .* sin.(1:T)
+    day = 0.1 .+ 0.05 .* cos.(1:S)
     # `kernel_weights` reads the hazard up to `n + L - 1`.
     n = T - L + 1
     loss(y) = sum(W .* y)
@@ -50,6 +51,28 @@ function cases(A, sp)
             (θ -> rec(θ; coupling = A(C)), pmf),
         "Recurrence, CSR coupling" =>
             (θ -> rec(θ; coupling = Csp), pmf),
+        # A weight on lag 0 per stratum, constant and fitted, then beside
+        # couplings: a diagonal one is solved for at once, a dense one step by
+        # step.
+        "Recurrence, lag 0 weight per stratum" =>
+            (θ -> rec(θ; same_day = PerStratum(A(day))), pmf),
+        "Recurrence, fitted lag 0 weight per stratum" => (
+            θ -> loss(
+                Recurrence(A(pmf); same_day = PerStratum(θ))(R; history = h)
+            ), day,
+        ),
+        "Recurrence, lag 0 weight, diagonal coupling" => (
+            θ -> rec(
+                θ; same_day = PerStratum(A(day)),
+                coupling = Diagonal(A(fill(0.9, S)))
+            ), pmf,
+        ),
+        "Recurrence, lag 0 weight, dense coupling" => (
+            θ -> rec(θ; same_day = PerStratum(A(day)), coupling = A(C)), pmf,
+        ),
+        # Enzyme stops with an error for a number beside device arrays.
+        "Recurrence, lag 0 weight, a number" =>
+            (θ -> rec(θ; same_day = 0.1), pmf),
         "Convolution, fixed kernel" =>
             (θ -> loss(Convolution(θ)(R)), pmf),
         "Convolution, computed kernel" => (
