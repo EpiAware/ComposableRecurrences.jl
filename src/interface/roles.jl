@@ -318,6 +318,8 @@ the role are untyped, as only such a method sets
 [`ComposableRecurrences.uses_adjoint`](@ref).
 Without one, the whole operator takes plain AD, unless the object is
 declared [linear](@ref ComposableRecurrences.islinear).
+[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) says how close that is for
+a recurrence with a weight on lag 0.
 A modifier written as a pure [`ComposableRecurrences.step`](@ref) needs no
 `pullback!`: the rule takes its
 [local derivative](@ref adjoint-local-step).
