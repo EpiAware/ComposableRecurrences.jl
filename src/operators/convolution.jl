@@ -174,9 +174,9 @@ call covers the absolute times `start:stop`:
 
 An input whose element type allows `missing` is converted to plain numbers,
 and a missing value in it is an error.
-Enzyme can differentiate a copy of such an array wrongly, so in a function to
-differentiate do not copy one before this call: convert it to plain numbers
-first.
+In a function to differentiate, do not copy such an array before this call:
+convert it to plain numbers first, as one AD backend can differentiate the
+copy wrongly.
 
 The output has the layout of `x` and length `stop - start + 1`.
 
