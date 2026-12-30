@@ -234,7 +234,9 @@ const _DayMatrix = Union{_DayPairs, _DayRoutes{<:Tuple{Vararg{_DayPairs}}}}
 @inline function _called(
         rec, r::_SameDayRecurrence, route, args, stop, own
     )
-    gain, add = args[1], args[2]
+    gain, add, h = args
+    # The weight joins the inputs before the checks of the run they go to.
+    _check_device(h, r.kernel.weight)
     stop = _stop(
         stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel.kernel
     )

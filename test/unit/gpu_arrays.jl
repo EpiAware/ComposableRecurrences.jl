@@ -608,6 +608,25 @@ end
     @test_throws ArgumentError Recurrence(g)(1.0; history = h, add = ones(2, 5))
     @test_throws ArgumentError Convolution([0.5, 0.5])(x)
     @test_throws ArgumentError Convolution(g)(x; gain = ones(2, 5))
+    # Weights that are integers are refused as well.
+    C = [1 0; 0 1]
+    for r in (
+            Recurrence([1]), Recurrence(PerStratum([1 0; 0 1])),
+            Recurrence(TimeVarying(ones(Int, 2, 5))),
+            Recurrence(ComposableRecurrences.Lags([2], [1])),
+            Recurrence(g; coupling = C), Recurrence(g; coupling = sparse(C)),
+            Recurrence(g; same_day = PerStratum([0, 0])),
+            Recurrence(g; same_day = PerStratum([0.0, 0.5])),
+            Recurrence(Pairwise(JLArray(1.0 .* C) => g, C => g)),
+            Recurrence(g; modifiers = (Depletion(PerStratum([50, 60])),)),
+        )
+        @test_throws "is a host array" r(x; history = h)
+    end
+    @test_throws "is a host array" Convolution([1, -1])(x)
+    @test_throws "is a host array" Convolution(g)(x; gain = ones(Int, 2, 5))
+    # Integers that are indices are copied to the device by the call.
+    lags = Recurrence(ComposableRecurrences.Lags([1, 2], g))
+    @test lags(x; history = h) isa JLArray
     # The opposite mix, host inputs with a device kernel, is refused too.
     @test_throws "lives on a device" Recurrence(g)(
         ones(2, 5); history = ones(2, 2)

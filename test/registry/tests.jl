@@ -31,12 +31,14 @@ const DEVICE_PLAIN = Set(
         "Convolution epidemic curve by the transform",
     ]
 )
-# These refuse a device with the message given.
+# These refuse a device with the message given. Each call is listed by its own
+# name, as one call of a scenario can run where another is refused.
 const LAG_MAPS = "Increments or Normalised fills on the host"
 const MOVING = "a Moving kernel has no loops for device arrays"
 const DEVICE_REFUSED = Dict(
     "Recurrence kernel with strata that move (Moving)" => MOVING,
     "Convolution kernel with strata that move (Moving)" => MOVING,
+    "Convolution kernel with strata that move (Moving) (call 2)" => MOVING,
     "Convolution increments of a table per stratum" => LAG_MAPS,
     "Convolution lag contributions of a kernel from a calendar hazard" =>
         LAG_MAPS,
