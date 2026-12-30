@@ -292,9 +292,9 @@ end
     end
 end
 
-# A delay with a traced rate, with its own closed form for the CDF of a delay
-# from a uniform primary event: a numeric one reads quantiles of the delay,
-# which a traced number does not have while tracing.
+# A delay with a traced rate, with its own closed forms for both tails of a
+# delay from a uniform primary event: a numeric one reads quantiles of the
+# delay, which a traced number does not have while tracing.
 struct TracedExponential{T} <: ContinuousUnivariateDistribution
     rate::T
 end
@@ -311,7 +311,14 @@ function ConvolvedDistributions.convolved_cdf(
     u = clamp(x, 0, w)
     return (u - (exp(-r * (x - u)) - exp(-r * x)) / r) / w
 end
-# The masses ask for every lag's value in one call.
+function ConvolvedDistributions.convolved_logccdf(
+        d::ConvolvedDistributions.Convolved,
+        pair::Tuple{Uniform, TracedExponential}, x::Real,
+        method::ConvolvedDistributions.AnalyticalSolver
+    )
+    return log1p(-ConvolvedDistributions.convolved_cdf(d, pair, x, method))
+end
+# The masses ask for the CDF at every lag in one call.
 function ConvolvedDistributions.convolved_cdf(
         d::ConvolvedDistributions.Convolved,
         pair::Tuple{Uniform, TracedExponential}, xs::AbstractVector{<:Real},

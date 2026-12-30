@@ -767,6 +767,28 @@ end
     @test g != 0
 end
 
+# The law has no `params`, so nothing can rebuild it with plain values.
+@testitem "Continuous delays: gradients of a law without `params`" setup = [ReferenceAD, CensoredDelays] begin
+    struct OwnExponential{T} <: ContinuousUnivariateDistribution
+        rate::T
+    end
+    Distributions.partype(::OwnExponential{T}) where {T} = T
+    Distributions.minimum(::OwnExponential) = 0.0
+    Distributions.maximum(::OwnExponential) = Inf
+    Distributions.pdf(d::OwnExponential, x::Real) = d.rate * exp(-d.rate * x)
+    Distributions.logpdf(d::OwnExponential, x::Real) = log(d.rate) - d.rate * x
+    Distributions.cdf(d::OwnExponential, x::Real) = -expm1(-d.rate * x)
+    Distributions.logcdf(d::OwnExponential, x::Real) = log(cdf(d, x))
+    Distributions.ccdf(d::OwnExponential, x::Real) = exp(-d.rate * x)
+    Distributions.logccdf(d::OwnExponential, x::Real) = -d.rate * x
+    Distributions.quantile(d::OwnExponential, p::Real) = -log1p(-p) / d.rate
+    scored(law) = r -> sum(sin.(1:8) .* CR.delay_masses(law(r), 8))
+    named(r) = Exponential(inv(r))
+    @test scored(OwnExponential)(0.3) ≈ scored(named)(0.3)
+    @test ReferenceAD.derivative(scored(OwnExponential), 0.3) ≈
+        ReferenceAD.derivative(scored(named), 0.3)
+end
+
 @testitem "Continuous delays: a weekly width on a daily delay" setup = [CensoredDelays] begin
     d = Gamma(2.0, 3.0)
     m = @inferred CR.delay_masses(d, 5; width = 7)

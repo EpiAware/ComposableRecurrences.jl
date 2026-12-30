@@ -1,4 +1,5 @@
-# The value of a delay whose parameters carry derivatives, for `delay_lags`.
+# The value of a delay whose parameters carry derivatives, for `delay_lags` and
+# the check of a delay's lower bound.
 module ComposableRecurrencesEpiAwareADToolsExt
 
 using ComposableRecurrences: ComposableRecurrences
@@ -9,6 +10,11 @@ using EpiAwareADTools: nondifferentiable, primal_distribution, safe_partype
 function ComposableRecurrences._at_values(f::F, d) where {F <: Function}
     safe_partype(d) <: Union{AbstractFloat, Integer} && return f(d)
     return f(primal_distribution(d))
+end
+
+function ComposableRecurrences._off_tape(f::F, d) where {F <: Function}
+    ComposableRecurrences._on_tape(safe_partype(d)) || return f(d)
+    return ComposableRecurrences._at_values(f, d)
 end
 
 # Only a tape is replayed, so other numbers skip the check.
