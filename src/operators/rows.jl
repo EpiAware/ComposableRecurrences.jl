@@ -10,9 +10,15 @@ function _convolved(
         c, route, x::Tuple{AbstractVector, Vararg{AbstractVector}}, gain, add,
         history, start, stop
     )
-    X = _row_route(route, _StackRows())(x)
-    Y = adjoint_call(route, X, gain, add, history, start, stop)
+    X = _row_route(route, _StackRows())(_copied_series(x))
+    Y = _convolved(c, route, X, gain, add, history, start, stop)
     return _row_route(route, _SplitRows{length(x)}())(Y)
+end
+# Series that need no conversion stay in the caller's own tuple, as a call that
+# returns constant arrays is refused by a reverse AD backend.
+@inline function _copied_series(xs::Tuple)
+    all(x -> isconcretetype(eltype(x)), xs) && return xs
+    return map(x -> _copied_input(:x, x), xs)
 end
 # Under `NoAdjoint` the backend differentiates the copies too.
 @doc raw"""
