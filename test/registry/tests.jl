@@ -104,11 +104,13 @@ end
 # takes the rule there, the same cotangents; a recurrence also stops
 # with the host's state, held on the device, and resumes from it.
 function test_device(to, c)
-    if haskey(DEVICE_REFUSED, c.name)
-        @test_throws DEVICE_REFUSED[c.name] device_run(to, c.op, c.args)
+    # A scenario with several calls is listed once.
+    name = scenario(c.name)
+    if haskey(DEVICE_REFUSED, name)
+        @test_throws DEVICE_REFUSED[name] device_run(to, c.op, c.args)
         return nothing
-    elseif haskey(HOST_FIXTURES, c.name)
-        @test_throws HOST_FIXTURES[c.name] device_run(to, c.op, c.args)
+    elseif haskey(HOST_FIXTURES, name)
+        @test_throws HOST_FIXTURES[name] device_run(to, c.op, c.args)
         return nothing
     end
     rtol = c.single ? REGISTRY.FLOAT32_RTOL : REGISTRY.RULE_RTOL
