@@ -32,7 +32,7 @@ A new operator, modifier or coupling adds a use case when it replaces code in a 
 
 ## Documentation
 
-Pages, tutorials and docstrings follow the [style sheet](/developer/contributing#contributing-style). Docstrings describe the maths and name no other package. Tutorials are Literate scripts under `docs/src/tutorials/`, registered in `docs/docs_config.jl`. A heavy tutorial runs on its own with `julia --project=docs docs/run_literate_tutorial.jl <tutorial.jl> <outdir>`. Navigation is generated into `docs/pages.jl`, which is not edited by hand.
+Pages, tutorials and docstrings follow the [style sheet](/developer/contributing#contributing-style). Docstrings describe the maths and name no other package. One that must point at another package links to its function, or to the docs page here that names it. Tutorials are Literate scripts under `docs/src/tutorials/`, registered in `docs/docs_config.jl`. A heavy tutorial runs on its own with `julia --project=docs docs/run_literate_tutorial.jl <tutorial.jl> <outdir>`. Navigation is generated into `docs/pages.jl`, which is not edited by hand.
 
 ### Style
 

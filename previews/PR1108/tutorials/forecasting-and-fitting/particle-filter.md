@@ -346,7 +346,7 @@ end
 ```
 
 ```
-(by_particle = 19.7, by_stratum = 6.9)
+(by_particle = 12.2, by_stratum = 4.3)
 ```
 
 ### On a device array

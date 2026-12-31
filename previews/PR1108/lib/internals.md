@@ -572,7 +572,7 @@ Check that no coefficient in `x` indexed by cohort covers a cohort after `stop`.
 ComposableRecurrences._check_coef_times
 
 ```julia
-_check_coef_times(x, n, last) -> Any
+_check_coef_times(x, n, last)
 
 ```
 
@@ -2712,7 +2712,7 @@ Return whether `rate` has one value per stratum, as a `Val`.
 ComposableRecurrences._stratified_type
 
 ```julia
-_stratified_type(_::Type) -> Bool
+_stratified_type(_::Type) -> Union{Missing, Bool}
 
 ```
 

@@ -42,7 +42,7 @@ masses = ComposableRecurrences.delay_masses(gi, 15)
 end
 ```
 
-![](fchugtr.png){width=600px height=280px}
+![](sqemgds.png){width=600px height=280px}
 
 A `Recurrence` built from this delay takes the masses from lag 1 as its kernel, and the mass on lag 0 as the infections that lead to more [within the same step](/explanation/operators#explanation-same-step).
 
@@ -84,7 +84,7 @@ summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
 end
 ```
 
-![](nvgjejt.png){width=600px height=280px}
+![](bjpfqbt.png){width=600px height=280px}
 
 The two are close. The tuple is a little wider, from the rounding that each separately censored delay carries.
 
