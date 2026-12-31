@@ -701,3 +701,14 @@ end
             Recurrence
     end
 end
+
+@testitem "Hazard: a subnormal population draws nothing from no infections" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    for T in (Float64, Float32)
+        N = nextfloat(zero(T))
+        θ = (; α = nothing, N)
+        @test CR.step(CR.Hazard(), θ, zero(T), N) === (zero(T), N)
+        @test CR.step(CR.Hazard(), θ, one(T), N) == (N, zero(T))
+    end
+end

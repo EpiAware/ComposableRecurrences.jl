@@ -152,9 +152,10 @@ end
 end
 _map_args(v, ::Nothing) = (v,)
 _map_args(v, θ) = (v, θ)
-# Whether a modifier's step pullback reads its output, `grads.out`: a
-# `Transform` whose map has a local rule.
-_wants_output(m) = false
+# Whether a modifier's step pullback reads its output, `grads.out`: a pure
+# step whose `step_pullback` has a method that takes it, or a `Transform`
+# whose map has a local rule.
+_wants_output(m) = _has_output_pullback(m)
 _wants_output(m::Transform) = _has_local(m.f, _probe(m.θ))
 # `clamp` takes its bounds as two arguments, and has no local rule.
 _wants_output(::Transform{typeof(clamp)}) = false
