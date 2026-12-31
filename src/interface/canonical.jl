@@ -21,7 +21,7 @@ field is passed as it is.
 Read parameters from `θ`, where the derivative is taken: inside the step a
 float parameter field of `m` holds no value, and arithmetic on it is an
 `ArgumentError`.
-Two kinds of modifier cannot hold that marker.
+Two kinds of modifier are not caught this way.
 A float field declared with a concrete type, such as `a::Float64`, reads
 as `NaN`, so a misread gives `NaN` output.
 A mutable modifier is passed as it is, and a misread there is not caught.
@@ -189,7 +189,8 @@ pullback!(grads, ::_NoModifier, ::Init, s, history) = nothing
 
 # Whether `m` is a pure step, has an `init`, has its own step pullback and
 # has a `trace`: read from the method tables with `_hasmethod`, so each
-# folds at compile time and a new method invalidates it. A method counts when its
+# folds at compile time and a new method invalidates it. A method counts when
+# its
 # arguments after the modifier are untyped.
 function _canonical(m)
     return _hasmethod(step, Tuple{typeof(m), Any, Any, Any})
@@ -242,7 +243,11 @@ end
 @generated function _add_theta!(m̄, m, θ̄::NamedTuple{K}, k, t) where {K}
     adds = map(filter(n -> hasfield(m, n), K)) do n
         q = QuoteNode(n)
-        :(_add_leaf!(cotangent(m̄, $q), getfield(m, $q), getfield(θ̄, $q), k, t))
+        :(
+            _add_leaf!(
+                cotangent(m̄, $q), getfield(m, $q), getfield(θ̄, $q), k, t
+            )
+        )
     end
     return :(Base.@_propagate_inbounds_meta; $(adds...); nothing)
 end
@@ -432,14 +437,26 @@ end
 Base.@propagate_inbounds Base.getindex(r::_Row, i::Int) = r.h[r.k, i]
 @inline _history_row(h::AbstractVector, k) = h
 @inline _history_row(h::AbstractMatrix, k) = _Row(h, Int(k))
-@generated function _history_rows(h, ::Val{n}, G, g) where {n}
+@generated function _history_rows(h, ::Val{n}, G::Int, g) where {n}
     return Expr(:tuple, (:(_history_row(h, $(i - 1) * G + g)) for i in 1:n)...)
+end
+@generated function _history_rows(h, ::Val{n}, L::_BatchedLayout, k) where {n}
+    rows = Expr(
+        :tuple, (:(_history_row(h, base + $(i - 1) * L.Gb)) for i in 1:n)...
+    )
+    return quote
+        Base.@_propagate_inbounds_meta
+        b = (k - 1) ÷ L.Gb
+        g = k - b * L.Gb
+        base = b * L.Sb + g
+        $rows
+    end
 end
 
 # A pure step's states from its `init`, per stratum or per group, with its
 # parameters read at the call's first time `t0`; a number starts every
 # entry of a group's state.
-function _init_states!(::Nothing, m, s, history, t0)
+function _init_states!(::Nothing, m, s, history, t0, coupling = nothing)
     n = length(s)
     _each!(_init_body!, Serial(), s, n, n, s, m, history, t0)
     return nothing
@@ -449,16 +466,22 @@ function _init_body!(k, s, m, history, t0)
     @inbounds s[k] = init(_in_step(m), θ, _history_row(history, k))
     return nothing
 end
-function _init_states!(::Val{B}, m, s, history, t0) where {B}
+function _init_states!(
+        ::Val{B}, m, s, history, t0, coupling = nothing
+    ) where {B}
     nv, ns = B
     ns == 0 && return nothing
     G = length(s) ÷ ns
-    _each!(_init_group_body!, Serial(), s, G, G, s, m, history, Val(B), G, t0)
+    layout = _group_layout(Val(B), nv * G, coupling)
+    _each!(
+        _init_group_body!, Serial(), s, G, G, s, m, history, Val(B), G, layout,
+        t0
+    )
     return nothing
 end
-function _init_group_body!(g, s, m, history, ::Val{B}, G, t0) where {B}
+function _init_group_body!(g, s, m, history, ::Val{B}, G, layout, t0) where {B}
     nv, ns = B
-    rows = _history_rows(history, Val(nv), G, g)
+    rows = _history_rows(history, Val(nv), layout, g)
     x = init(_in_step(m), _theta(m, g, t0), rows)
     _scatter!(s, _init_entries(x, Val(ns)), G, g)
     return nothing

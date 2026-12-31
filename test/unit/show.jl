@@ -7,13 +7,21 @@
     pop = [6.0e4, 2.5e4, 1.0e4]
     K = [0.9 0.05 0.05; 0.1 0.8 0.1; 0.0 0.1 0.9]
 
+    imports = CR.Flow(0 => :B, 2.0; form = CR.Truncate())
+    @test plain(CR.Depletion(imports, CR.Truncate(); pools = (:B,))) ==
+        "Depletion(pools (:B,), flows (0 => B), draw Truncate())"
     @test plain(Recurrence(ones(6))) == "Recurrence(6 lags)"
     @test plain(Recurrence([1.0])) == "Recurrence(1 lag)"
+    @test plain(Recurrence([1.0]; same_day = 0.2)) ==
+        "Recurrence(1 lag, same_day 0.2)"
     @test plain(
         Recurrence(
             ones(6); coupling = K, modifiers = (CR.Depletion(PerStratum(pop)),)
         )
-    ) == "Recurrence(6 lags, coupling 3×3 Matrix{Float64}, modifiers (Depletion))"
+    ) == (
+        "Recurrence(6 lags, coupling 3×3 Matrix{Float64}, modifiers " *
+            "(Depletion))"
+    )
     @test plain(Recurrence(PerStratum(ones(3, 6)))) ==
         "Recurrence(6 lags, kernel PerStratum(3 strata, 3×6 Matrix{Float64}))"
     @test plain(Recurrence(Pairwise(ones(3, 3, 6)))) ==
@@ -97,7 +105,9 @@
         "Depletion(pools (:S,), draw Truncate() with overflow = ToStratum(), " *
         "population 10.0)"
     @test plain(
-        CR.Depletion(10.0, CR.Truncate(; into = :B); pools = (A = 10.0, B = 0.0))
+        CR.Depletion(
+            10.0, CR.Truncate(; into = :B); pools = (A = 10.0, B = 0.0)
+        )
     ) == "Depletion(pools (:A, :B), draw Truncate() with into = :B, " *
         "population 10.0)"
     @test plain(CR.Derived(max, CR.Recent(w), 1.0)) ==
@@ -116,7 +126,9 @@
         "Recurrence(3 lags, coupling 2I)"
 
     r = Recurrence(ones(3) / 3; modifiers = (CR.Depletion(10.0),))
-    (; state) = r(fill(1.1, 6); history = ones(3), stop = 3, record = CR.Resume())
+    (; state) = r(
+        fill(1.1, 6); history = ones(3), stop = 3, record = CR.Resume()
+    )
     @test plain(state) ==
         "State(t = 4, history 3-element Vector{Float64}, 1 modifier state)"
 end
@@ -124,11 +136,15 @@ end
 @testitem "Show: each summary is inferred as a String" begin
     using ComposableRecurrences: ComposableRecurrences as CR
     r = Recurrence(ones(3) / 3; modifiers = (CR.Depletion(10.0),))
-    (; state) = r(fill(1.1, 6); history = ones(3), stop = 3, record = CR.Resume())
+    (; state) = r(
+        fill(1.1, 6); history = ones(3), stop = 3, record = CR.Resume()
+    )
     xs = (
         Recurrence(ones(6); coupling = ones(3, 3) / 3), r,
         Convolution(ones(7)), PerStratum(ones(3)), Pairwise(ones(3, 3, 5)),
-        TimeVarying(ones(20)), CR.Depletion(10.0), CR.Flow(:S, :R, 0.1, CR.Hazard()),
+        TimeVarying(ones(20)), CR.Depletion(10.0), CR.Flow(
+            :S, :R, 0.1, CR.Hazard()
+        ),
         CR.Transform(clamp, 0.0, 1.0), CR.Redistribute(ones(3, 3) / 3),
         CR.Recent(ones(3)), CR.Allocate([[1, 2], [3]], PerStratum([10.0, 5.0])),
         state, CR.Derived(exp, -0.5 * CR.Recent(ones(3))),

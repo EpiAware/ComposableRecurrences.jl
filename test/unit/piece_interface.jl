@@ -25,7 +25,9 @@
         CR.PieceInterface{(:pullback,)}, typeof(K), (obj,); show = false
     )
     # A built-in form's pullback check takes the population as any real.
-    for form in (CR.Hazard(1.5), CR.Floor(1.5), CR.Truncate(), CR.Truncate(0.1)),
+    for form in (
+                CR.Hazard(1.5), CR.Floor(1.5), CR.Truncate(), CR.Truncate(0.1),
+            ),
             N in (100, 100.0)
         obj = Interfaces.Arguments(;
             piece = form, role = CR.Step(), args = ([2.0, 3.0], [80.0, 60.0], N)
@@ -146,7 +148,9 @@ end
     )
     objs = (
         Interfaces.Arguments(;
-            piece = Scale(2.0), role = CR.Step(), args = ([1.0, 2.0], [0.0, 0.0], 1)
+            piece = Scale(2.0), role = CR.Step(), args = (
+                [1.0, 2.0], [0.0, 0.0], 1,
+            )
         ),
     )
     @test Interfaces.test(CR.PieceInterface, Scale, objs; show = false)
@@ -158,13 +162,17 @@ end
     end
     objs = (
         Interfaces.Arguments(;
-            piece = Twice(), role = CR.Pressure(), args = (zeros(2), [1.0, 2.0], 1)
+            piece = Twice(), role = CR.Pressure(), args = (
+                zeros(2), [1.0, 2.0], 1,
+            )
         ),
     )
     @test Interfaces.test(CR.PieceInterface, Twice, objs; show = false)
     g = [0.5, 0.5]
     @test Recurrence(g; coupling = Twice())(ones(2, 4); history = ones(2, 2)) ≈
-        Recurrence(g; coupling = [2.0 0.0; 0.0 2.0])(ones(2, 4); history = ones(2, 2))
+        Recurrence(g; coupling = [2.0 0.0; 0.0 2.0])(
+        ones(2, 4); history = ones(2, 2)
+    )
 end
 
 @testitem "Interfaces: a pullback! the rule cannot find fails" begin
@@ -177,7 +185,9 @@ end
         end
         return nothing
     end
-    obj = Interfaces.Arguments(; piece = Halving(), role = CR.Step(), args = ([2.0], [0.0], 1))
+    obj = Interfaces.Arguments(
+        ; piece = Halving(), role = CR.Step(), args = ([2.0], [0.0], 1)
+    )
     @test Interfaces.test(CR.PieceInterface, Halving, (obj,); show = false)
     # A typed method is missed by `uses_adjoint`, so the rule would drop it.
     function CR.pullback!(
@@ -206,7 +216,9 @@ end
         end
         return nothing
     end
-    obj = Interfaces.Arguments(; piece = Third(), role = CR.Step(), args = ([3.0], [0.0], 1))
+    obj = Interfaces.Arguments(
+        ; piece = Third(), role = CR.Step(), args = ([3.0], [0.0], 1)
+    )
     @test CR.uses_adjoint(Third(), CR.Step())
     @test Interfaces.test(CR.PieceInterface, Third, (obj,); show = false)
 end
@@ -225,7 +237,9 @@ end
         e
     end
     @test occursin("return nothing", err.msg)
-    obj = Interfaces.Arguments(; piece = Returning(), role = CR.Step(), args = ([2.0], [0.0], 1))
+    obj = Interfaces.Arguments(
+        ; piece = Returning(), role = CR.Step(), args = ([2.0], [0.0], 1)
+    )
     @test !Interfaces.test(CR.PieceInterface, Returning, (obj,); show = false)
 end
 
@@ -240,7 +254,9 @@ end
     CR.ntrace(::Gap, S) = S
     CR.trace(::Gap, θ, v, s, v′, s′) = (v - v′,)
     pointwise = (zeros(2), [2.0, 3.0], [0.0, 0.0], [1.5, 2.25], [0.0, 0.0], 1)
-    obj = Interfaces.Arguments(; piece = Gap(), role = CR.Trace(), args = pointwise)
+    obj = Interfaces.Arguments(
+        ; piece = Gap(), role = CR.Trace(), args = pointwise
+    )
     @test Interfaces.test(CR.PieceInterface, Gap, (obj,); show = false)
     r = zeros(2)
     CR._trace!(r, Gap(), pointwise[2:end]...)
@@ -257,7 +273,9 @@ end
         zeros(2), [2.0, 3.0, 1.0, 4.0], [0.0, 0.0], [1.0, 1.5, 1.0, 4.0],
         [0.0, 0.0], 1,
     )
-    obj = Interfaces.Arguments(; piece = GroupGap(), role = CR.Trace(), args = group)
+    obj = Interfaces.Arguments(
+        ; piece = GroupGap(), role = CR.Trace(), args = group
+    )
     @test Interfaces.test(CR.PieceInterface, GroupGap, (obj,); show = false)
     r = zeros(2)
     CR._trace!(r, GroupGap(), group[2:end]...)
@@ -266,7 +284,9 @@ end
     struct ReturnedGap end
     CR.forward!(::ReturnedGap, ::CR.Trace, r, v, s, v′, s′, t) = v .- v′
     whole = (zeros(2), [2.0, 3.0], [0.0, 0.0], [1.5, 2.0], [0.0, 0.0], 1)
-    obj = Interfaces.Arguments(; piece = ReturnedGap(), role = CR.Trace(), args = whole)
+    obj = Interfaces.Arguments(
+        ; piece = ReturnedGap(), role = CR.Trace(), args = whole
+    )
     @test !Interfaces.test(CR.PieceInterface, ReturnedGap, (obj,); show = false)
     # A trace that writes into the step's values fails.
     struct WritingGap end
@@ -275,7 +295,9 @@ end
         v′ .= v
         return nothing
     end
-    obj = Interfaces.Arguments(; piece = WritingGap(), role = CR.Trace(), args = whole)
+    obj = Interfaces.Arguments(
+        ; piece = WritingGap(), role = CR.Trace(), args = whole
+    )
     @test !Interfaces.test(CR.PieceInterface, WritingGap, (obj,); show = false)
     # A trace that is the state after the step passes, and the trace is
     # empty for a modifier whose state never changes.
@@ -313,8 +335,14 @@ end
             CR.Flow(:A => :B, 0.1), CR.Flow(:B => 0, 2.0; form = CR.Truncate());
             pools = (:A, :B)
         ),
-        CR.Depletion(5.0, CR.Truncate(; into = :O, overflow = CR.ToQueue()); pools = (:O,)),
-        CR.Depletion(5.0, CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)),
+        CR.Depletion(
+            5.0,
+            CR.Truncate(; into = :O, overflow = CR.ToQueue()); pools = (:O,)
+        ),
+        CR.Depletion(
+            5.0,
+            CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
+        ),
         CR.Depletion(
             100.0, CR.Hazard(; weights = (S = 1, V = 0.3)),
             CR.Flow(:S => :V, 2.0; form = CR.Truncate()); pools = (:S, :V)
@@ -345,19 +373,27 @@ end
         CR.Flow(1 => 2, 1.0; form = CR.Truncate()); pools = (:S, :V)
     )
     objs = (
-        Interfaces.Arguments(; piece = d, role = CR.Init(), args = (zeros(4), ones(2, 3))),
+        Interfaces.Arguments(
+            ; piece = d, role = CR.Init(), args = (zeros(4), ones(2, 3))
+        ),
         Interfaces.Arguments(;
-            piece = d, role = CR.Step(), args = ([1.0, 2.0], [90.0, 80.0, 5.0, 6.0], 1)
+            piece = d, role = CR.Step(), args = (
+                [1.0, 2.0], [90.0, 80.0, 5.0, 6.0], 1,
+            )
         ),
     )
-    @test Interfaces.test(CR.PieceInterface{(:nstate,)}, CR.Depletion, objs; show = false)
+    @test Interfaces.test(
+        CR.PieceInterface{(:nstate,)}, CR.Depletion, objs; show = false
+    )
     # A pointwise modifier that claims more than one entry per stratum fails.
     struct DoubleState end
     CR.nstate(::DoubleState, S) = 2S
     CR.step(::DoubleState, θ, v, s) = (v, s)
     CR.init(::DoubleState, θ, history) = 0
     obj = Interfaces.Arguments(;
-        piece = DoubleState(), role = CR.Step(), args = ([1.0, 2.0], zeros(4), 1)
+        piece = DoubleState(), role = CR.Step(), args = (
+            [1.0, 2.0], zeros(4), 1,
+        )
     )
     @test !Interfaces.test(
         CR.PieceInterface{(:nstate,)}, DoubleState, (obj,); show = false
@@ -409,8 +445,12 @@ end
     @test (@inferred CR.param_eltype(x)) == Float64
     @test (@inferred CR.param_eltype(Outer(Leaf()))) == Bool
     # A tuple wider than a variadic `promote_type` infers.
-    @test (@inferred CR.param_eltype(ntuple(i -> Float32(i), Val(40)))) == Float32
-    @test (@inferred CR.param_eltype((ntuple(Float32, Val(39))..., 1.0))) == Float64
+    @test (
+        @inferred CR.param_eltype(ntuple(i -> Float32(i), Val(40)))
+    ) == Float32
+    @test (
+        @inferred CR.param_eltype((ntuple(Float32, Val(39))..., 1.0))
+    ) == Float64
 end
 
 @testitem "NoAdjoint forwards to the operator" begin
@@ -430,7 +470,9 @@ end
     # stratum when the operators step the whole vectors, as a user's pure
     # step does.
     pool = CR.Depletion(
-        100.0, CR.Hazard(), CR.Flow(0 => 1, 2.0; form = CR.Truncate()); pools = (:S,)
+        100.0, CR.Hazard(), CR.Flow(
+            0 => 1, 2.0; form = CR.Truncate()
+        ); pools = (:S,)
     )
     for m in (CR.Depletion(PerStratum([100.0, 80.0])), pool)
         v, s = [2.0, 3.0], [70.0, 60.0]
@@ -443,10 +485,14 @@ end
         )
     end
     grads = (; piece = (; θ = Ref(0.0)), v = 1.0, s = 0.5)
-    @test CR._step_pullback(grads, CR.Transform(+, 1.0), 2.0, 0.0, 1, 1) == (1.0, 0.5)
+    @test CR._step_pullback(grads, CR.Transform(+, 1.0), 2.0, 0.0, 1, 1) == (
+        1.0, 0.5,
+    )
     @test grads.piece.θ[] == 1.0
     grads = (; piece = (; θ = (Ref(0.0), Ref(0.0))), v = 1.0, s = 0.0)
-    @test CR._step_pullback(grads, CR.Transform(clamp, 0.0, 1.0), 2.0, 0.0, 1, 1) == (0.0, 0.0)
+    @test CR._step_pullback(
+        grads, CR.Transform(clamp, 0.0, 1.0), 2.0, 0.0, 1, 1
+    ) == (0.0, 0.0)
     @test grads.piece.θ[2][] == 1.0
     @test grads.piece.θ[1][] == 0.0
     # A form's draw is its pure step with the population as `θ.N` beside
@@ -489,7 +535,9 @@ end
     CR.step_pullback(::Swap, θ, v, s, v̄′, s̄′) = ((v̄′[2], v̄′[1]), (), (;))
     @test CR._block_step(Swap(), (1.0, 2.0), (), 1, 2) == ((2.0, 1.0), ())
     blockwise = (; piece = nothing, v = (3.0, 4.0), s = ())
-    @test CR._block_back(blockwise, Swap(), (1.0, 2.0), (), 1, 2) == ((4.0, 3.0), ())
+    @test CR._block_back(blockwise, Swap(), (1.0, 2.0), (), 1, 2) == (
+        (4.0, 3.0), (),
+    )
     struct Half end
     CR.step(::Half, θ, v, s) = (v / 2, s - v / 2)
     CR.step_pullback(::Half, θ, v, s, v̄′, s̄′) = ((v̄′ - s̄′) / 2, s̄′, (;))

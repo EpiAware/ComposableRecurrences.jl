@@ -72,7 +72,9 @@ end
     # Entries are flat.
     @test_throws ArgumentError CR.Transform(*, (; a = (1.0, 2.0)))
     @test_throws ArgumentError CR.Transform(*, (1.0, nothing))
-    r = Recurrence([0.5]; modifiers = (CR.Transform(*, PerStratum([1.0, 2.0])),))
+    r = Recurrence(
+        [0.5]; modifiers = (CR.Transform(*, PerStratum([1.0, 2.0])),)
+    )
     @test_throws DimensionMismatch r(ones(3, 4); history = ones(3, 1))
 end
 
@@ -81,7 +83,9 @@ end
     CR = ComposableRecurrences
     v, s = [0.3, 0.6, 0.9], [0.1, 0.2, 0.3]
     nb(v, θ) = (θ.p / (1 - (1 - θ.p) * v))^θ.r
-    c = ModifierChecks.check_pullback(θ -> CR.Transform(log1p), Float64[], v, s, 1)
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(log1p), Float64[], v, s, 1
+    )
     @test c.v && c.s && c.θ
     c = ModifierChecks.check_pullback(
         θ -> CR.Transform((v, a) -> a * v^2, θ[1]), [1.5], v, s, 1
@@ -115,7 +119,9 @@ end
             (θ -> PerStratum(θ), [0.5, 0.8, 1.2], 1),
             (θ -> TimeVarying(θ), [0.5, 2.0], 2),
         )
-        c = ModifierChecks.check_pullback(θ -> CR.Transform(+, b(θ)), θ, v, s, t)
+        c = ModifierChecks.check_pullback(
+            θ -> CR.Transform(+, b(θ)), θ, v, s, t
+        )
         @test c.v && c.s && c.θ
         @test any(!iszero, c.θ̄)
     end
@@ -134,7 +140,9 @@ end
         return θ.a * θ.b * e, (; a = e, b = θ.a * v * e)
     end
     c = ModifierChecks.check_pullback(
-        θ -> CR.Transform(ScaledExp(), (; a = θ[1], b = θ[2])), [1.5, 0.7], v, s, 1
+        θ -> CR.Transform(
+            ScaledExp(), (; a = θ[1], b = θ[2])
+        ), [1.5, 0.7], v, s, 1
     )
     @test c.v && c.s && c.θ
     @test calls[] == length(v)
@@ -144,7 +152,9 @@ end
     struct Exp1 end
     (::Exp1)(v) = exp(v)
     CR.pullback!(grads, ::Exp1, ::CR.Local, y, v) = (calls[] += 1; (y,))
-    c = ModifierChecks.check_pullback(θ -> CR.Transform(Exp1()), Float64[], v, s, 1)
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(Exp1()), Float64[], v, s, 1
+    )
     @test c.v && c.s && c.θ
     @test calls[] == length(v)
 end
@@ -196,7 +206,11 @@ end
     @test calls[] == 1
     @test wrong[] == 0
     m0 = CR.Transform(nb, θ)
-    @test all(out .≈ CR._step_pullback((; piece = m̄0, v = 1.0, s = 0.0), m0, 0.3, 0.0, 1, 2))
+    @test all(
+        out .≈ CR._step_pullback(
+            (; piece = m̄0, v = 1.0, s = 0.0), m0, 0.3, 0.0, 1, 2
+        )
+    )
     @test m̄.θ.r.x ≈ m̄0.θ.r.x && m̄.θ.p.x ≈ m̄0.θ.p.x
 end
 
@@ -214,7 +228,9 @@ end
     @test m̄.θ.r[] isa Float32 && m̄.θ.r[] != 0
     # `CR` is a non-constant global here, so call through the module.
     function alloc(grads, m)
-        pb(grads, m) = ComposableRecurrences._step_pullback(grads, m, 0.3f0, 0.0f0, 1, 1)
+        pb(grads, m) = ComposableRecurrences._step_pullback(
+            grads, m, 0.3f0, 0.0f0, 1, 1
+        )
         pb(grads, m)
         return @allocated pb(grads, m)
     end
@@ -259,7 +275,11 @@ end
     w = range(0.5, 2.0; length = 8)
     function loss(θ)
         m = CR.Transform(nb, (; r = θ[1], p = θ[2]))
-        return sum(w .* Recurrence([1.0]; modifiers = (m,))(; history = [0.0], stop = 8))
+        return sum(
+            w .* Recurrence([1.0]; modifiers = (m,))(
+                ; history = [0.0], stop = 8
+            )
+        )
     end
     θ = [0.5, 0.4]
     ∇ = ReferenceAD.gradient(loss, θ)
@@ -357,7 +377,13 @@ end
     # Scalars, per-stratum vectors, time-varying and named tuples of them.
     for (f, θ) in (
             (*, 0.5), (*, PerStratum([0.5, 0.7])), (*, TimeVarying([0.5, 0.6])),
-            (nb, (; r = PerStratum([0.5, 0.7]), p = TimeVarying(PerStratum(ones(2, 3))))),
+            (
+                nb,
+                (
+                    ; r = PerStratum([0.5, 0.7]),
+                    p = TimeVarying(PerStratum(ones(2, 3))),
+                ),
+            ),
         )
         m = CR.Transform(f, θ)
         @test CR.uses_adjoint(m, CR.Step())
@@ -386,7 +412,9 @@ end
             (θ -> TimeVarying(PerStratum(reshape(θ, 3, 2))), 0.5:0.1:1.0, 2),
         )
         m = CR.Transform(*, γ(θ))
-        c = ModifierChecks.check_pullback(θ -> CR.Transform(*, γ(θ)), θ, v, s, t)
+        c = ModifierChecks.check_pullback(
+            θ -> CR.Transform(*, γ(θ)), θ, v, s, t
+        )
         @test c.v && c.s && c.θ
         @test any(!iszero, c.θ̄)
     end
@@ -406,7 +434,9 @@ end
     function loss(op, x)
         γx, ax = reshape(x[1:(2T)], 2, T), reshape(x[(2T + 1):end], 2, T)
         r = Recurrence(
-            [0.5, 0.3]; modifiers = (CR.Transform(*, TimeVarying(PerStratum(γx))),)
+            [0.5, 0.3]; modifiers = (
+                CR.Transform(*, TimeVarying(PerStratum(γx))),
+            )
         )
         return sum(W .* op(r)(1.0; history = h, add = ax, stop = T))
     end
@@ -441,12 +471,16 @@ end
     # and the values must cover stop.
     @test_throws ArgumentError CR.Transform(+, b[1, :])
     @test r(b)(1.1; history = h, stop = 4) ≈ base(b)
-    @test_throws ArgumentError CR.Transform(+, TimeVarying(b[1, :], CR.Primary()))
+    @test_throws ArgumentError CR.Transform(
+        +, TimeVarying(b[1, :], CR.Primary())
+    )
     @test_throws "only meaningful for a kernel; got TimeVarying(" CR.Transform(
         +,
         TimeVarying(b[1, :], CR.Primary())
     )
-    @test_throws DimensionMismatch r(TimeVarying(b[1, :]))(1.1; history = h, stop = 5)
+    @test_throws DimensionMismatch r(TimeVarying(b[1, :]))(
+        1.1; history = h, stop = 5
+    )
     @test_throws DimensionMismatch r(PerStratum([1.0, 2.0, 3.0]))(
         1.1; history = h, stop = 4
     )
@@ -481,7 +515,9 @@ end
     @test v == [0.0, 0.5, 1.0]
     v = [-1.0, 0.5, 3.0]
     CR._stage!(
-        CR.Transform(clamp, PerStratum([-2.0, 0.6, 0.0]), PerStratum([0.0, 1.0, 2.0])),
+        CR.Transform(
+            clamp, PerStratum([-2.0, 0.6, 0.0]), PerStratum([0.0, 1.0, 2.0])
+        ),
         v, s, 1
     )
     @test v == [-1.0, 0.6, 2.0]
@@ -518,7 +554,9 @@ end
     @test_throws "Transform(clamp, lo, hi)" CR.Transform(clamp, (0.0, 1.0))
     @test_throws "Transform(clamp, lo, hi)" CR.Transform(clamp)
     @inferred CR.Transform(clamp, 0.0, 1.0)
-    @inferred CR.Transform(clamp, TimeVarying([0.0, 1.0]), PerStratum([1.0, 2.0]))
+    @inferred CR.Transform(
+        clamp, TimeVarying([0.0, 1.0]), PerStratum([1.0, 2.0])
+    )
     @inferred CR.Transform(+, PerStratum([1.0, 2.0]))
     @test_throws "lo is" CR.Transform(clamp, [0.0, 1.0], 2.0)
     @test_throws "hi is" CR.Transform(clamp, 0.0, [1.0, 2.0])
@@ -556,7 +594,9 @@ end
     using ComposableRecurrences
     CR = ComposableRecurrences
     v, s = [1.0, 2.0], [0.3, 0.4]
-    c = ModifierChecks.check_pullback(θ -> CR.Transform(+, θ[1]), [0.7], v, s, 2)
+    c = ModifierChecks.check_pullback(
+        θ -> CR.Transform(+, θ[1]), [0.7], v, s, 2
+    )
     @test c.v && c.s && c.θ
     @test c.θ̄[1] != 0
     c = ModifierChecks.check_pullback(
@@ -602,7 +642,53 @@ end
     )
     @test c.v && c.s && c.θ
     c = ModifierChecks.check_pullback(
-        θ -> CR.Transform(clamp, TimeVarying(θ[1:2]), θ[3]), [0.0, 0.7, 2.0], v, s, 2
+        θ -> CR.Transform(
+            clamp, TimeVarying(θ[1:2]), θ[3]
+        ), [0.0, 0.7, 2.0], v, s, 2
     )
     @test c.v && c.s && c.θ
+end
+
+@testitem "Transform(max/min/clamp) preserves NaN and ForwardDiff gradients" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    _relu(v) = max(v, zero(v))
+    h = ones(4, 1)
+    add = [-1.0 2.0 -0.5; 0.5 -3.0 1.5; NaN 1.0 -2.0; 2.0 NaN 0.0]
+    r_max = Recurrence([1.0]; modifiers = (CR.Transform(max, 0.0),))
+    r_relu = Recurrence([1.0]; modifiers = (CR.Transform(_relu),))
+    @test isequal(r_max(; history = h, add), r_relu(; history = h, add))
+    @test isequal(
+        CR._step(CR.Transform(max, NaN), 1.0, nothing, 1, 1),
+        (NaN, nothing)
+    )
+    @test isequal(
+        CR._step(CR.Transform(min, NaN), 1.0, nothing, 1, 1),
+        (NaN, nothing)
+    )
+    @test isequal(
+        CR._step(CR.Transform(clamp, 0.0, 2.0), NaN, nothing, 1, 1),
+        (NaN, nothing)
+    )
+    @test CR._step(CR.Transform(max, 0), -1.0f0, nothing, 1, 1) ===
+        (0.0f0, nothing)
+    add_fin = [0.2 -0.5 1.5; -1.0 0.8 -0.2]
+    h_fin = ones(2, 1)
+    g1 = ForwardDiff.gradient(
+        θ -> sum(
+            Recurrence([1.0]; modifiers = (CR.Transform(max, θ[1]),))(;
+                history = h_fin, add = add_fin
+            )
+        ),
+        [0.0]
+    )
+    g2 = ForwardDiff.gradient(
+        θ -> sum(
+            Recurrence([1.0]; modifiers = (CR.Transform(v -> max(v, θ[1])),))(;
+                history = h_fin, add = add_fin
+            )
+        ),
+        [0.0]
+    )
+    @test g1 ≈ g2
 end

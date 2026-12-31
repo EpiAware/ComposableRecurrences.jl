@@ -157,3 +157,18 @@ end
         @test Array(device) == G
     end
 end
+
+@testitem "Gather(PerStratum, rows) does not materialise dense kernel matrix" begin
+    using ComposableRecurrences
+    using ComposableRecurrences: Gather
+    G = PerStratum(hcat(zeros(3, 51), [1.0; 1.0; 1.0]))
+    rows = repeat(1:3, 1000)
+    r_gather = Recurrence(Gather(G, rows))
+    r_direct = Recurrence(PerStratum(G.x[rows, :]))
+    h = ones(3000, 52)
+    @test r_gather(; history = h, stop = 12) ==
+        r_direct(; history = h, stop = 12)
+    alloc_gather = @allocated r_gather(; history = h, stop = 12)
+    alloc_direct = @allocated r_direct(; history = h, stop = 12)
+    @test alloc_gather < alloc_direct
+end

@@ -1,12 +1,16 @@
 # Reactant support: what compiles and differentiates under Reactant today.
-# Not part of `Pkg.test`. Run it on Julia 1.12 from the repository root:
+# Not part of `Pkg.test`. Run both files on Julia 1.12 from the repository root:
 #
 #   julia +1.12 --project=test/reactant -e 'using Pkg; Pkg.instantiate()'
-#   julia +1.12 --project=test/reactant --startup-file=no test/reactant/runtests.jl
+#   julia +1.12 --project=test/reactant --startup-file=no \
+#       test/reactant/extension_check.jl
+#   julia +1.12 --project=test/reactant --startup-file=no \
+#       test/reactant/runtests.jl
 #
-# Reactant is at least 0.2.306. Mooncake 0.5.64 and later need CUDA 6.4.1 or
-# later once CUDA is loaded, which needs GPUCompiler 2, which Reactant
-# allows from 0.2.306.
+# `extension_check.jl` tests the extension itself, and this file the matrix.
+#
+# Reactant is at least 0.2.329, as earlier versions give wrong gradients of
+# `atanh` and `acosh`.
 #
 # Two suites run:
 # - `registry`: every scenario of the shared AD registry (`test/ADFixtures`),
@@ -47,7 +51,9 @@ include(joinpath(@__DIR__, "cases.jl"))
 using .ReactantCases
 include(joinpath(@__DIR__, "expected.jl"))
 
-envlist(key, default, sep = ',') = filter(!isempty, split(get(ENV, key, default), sep))
+envlist(key, default, sep = ',') = filter(
+    !isempty, split(get(ENV, key, default), sep)
+)
 const TIMEOUT = parse(Float64, get(ENV, "REACTANT_TIMEOUT", "600"))
 const SUITES = envlist("REACTANT_SUITES", "registry,cases")
 const BACKENDS = envlist("REACTANT_BACKENDS", "cpu,gpu")
@@ -87,7 +93,9 @@ end
 
 # A cell the registry skips on Reactant: too unstable to run at all.
 const SKIPPED_CELL = merge(
-    blank_result(), (; status = "skipped", message = "skipped in the AD registry")
+    blank_result(), (
+        ; status = "skipped", message = "skipped in the AD registry",
+    )
 )
 
 # The rows written so far to a batch's result file, by case name.
@@ -97,7 +105,9 @@ function read_rows(out)
     for l in readlines(out)
         v = split(l, '\t')
         fields = padfields(v[3:end], length(FIELDS), "")
-        get!(done, v[1], Dict{String, Any}())[v[2]] = NamedTuple{FIELDS}(Tuple(fields))
+        get!(done, v[1], Dict{String, Any}())[v[2]] = NamedTuple{FIELDS}(
+            Tuple(fields)
+        )
     end
     return done
 end
@@ -145,7 +155,9 @@ function run_batch(suite, names, backend, steps, dir)
             else
                 (;
                     status = "error", error = "Crash",
-                    message = first("exit code $(p.exitcode): " * log_tail(log), 300),
+                    message = first(
+                        "exit code $(p.exitcode): " * log_tail(log), 300
+                    ),
                 )
             end
             for mode in MODES
@@ -156,7 +168,13 @@ function run_batch(suite, names, backend, steps, dir)
             open(out, "a") do io
                 for mode in MODES
                     r = done[stuck][mode]
-                    println(io, join((stuck, mode, (getfield(r, k) for k in FIELDS)...), '\t'))
+                    println(
+                        io,
+                        join(
+                            (stuck, mode, (getfield(r, k) for k in FIELDS)...),
+                            '\t'
+                        )
+                    )
                 end
             end
         end
@@ -172,7 +190,17 @@ function run_batch(suite, names, backend, steps, dir)
         )
         push!(
             results,
-            merge(r, (; name, mode, suite, backend, steps = string(steps), wall = 0.0))
+            merge(
+                r,
+                (
+                    ; name,
+                    mode,
+                    suite,
+                    backend,
+                    steps = string(steps),
+                    wall = 0.0,
+                )
+            )
         )
     end
     flush(stdout)
@@ -207,14 +235,18 @@ const SUITE_TITLES = Dict(
 # keeps the lines already in RESULTS.md, as most of its rows come from those
 # runs, and adds a line for this machine when it is not one of them, on the
 # view that rows added to results.tsv since were recorded here. A rebuild
-# elsewhere that adds no rows adds the line all the same.
+# elsewhere that adds no rows adds the line all the same. A full run that found
+# the same results is recorded by hand, in a line that starts "Re-verified on".
 function run_lines(path, vs)
     env = "$(Dates.today()), Julia $(VERSION), Reactant $(vs.Reactant), " *
         "ReactantCore $(vs.ReactantCore), Enzyme $(vs.Enzyme)."
     get(ENV, "REACTANT_REUSE", "") == "1" && isfile(path) ||
         return ["Run on $env"]
     lines = filter(readlines(path)) do l
-        startswith(l, "Run on ") || startswith(l, "Later rows run on ")
+        any(
+            startswith(l, start) for start in
+                ("Run on ", "Later rows run on ", "Re-verified on ")
+        )
     end
     isempty(lines) && return ["Run on $env"]
     # Compare without the date, so a rebuild on another day adds no line.
@@ -239,23 +271,66 @@ function write_results(path, results, elapsed)
     backends = filter(ran, ["cpu", "gpu"])
     io = IOBuffer()
     println(io, "# Reactant support\n")
-    println(io, "Generated by `test/reactant/runtests.jl`; do not edit by hand.")
+    println(
+        io, "Generated by `test/reactant/runtests.jl`; do not edit by hand."
+    )
     for line in run_lines(path, vs)
         println(io, line)
     end
-    println(io, "Total run time $(round(elapsed / 60; digits = 1)) min, timeout $(Int(TIMEOUT)) s a case.\n")
-    println(io, "- `forward`: `Reactant.@compile` of the call against plain Julia.")
-    println(io, "- `reverse`: `Enzyme.gradient` inside `@compile` of the loss, against ForwardDiff.")
-    println(io, "- AD registry scenarios (`test/ADFixtures`) are at the registry's size and are checked as the AD tests check them: entry by entry, at the scenario's tolerance (`1e-8`, or `1e-4` with single-precision parameters). Scenarios Reactant cannot run are listed in the registry with the reason.")
-    println(io, "- Hand-written cases (`cases.jl`) cover what the registry cannot: the harness control, a resumed call, a joined traced history, a check at the call, a user's pure steps, change points and a sparse coupling from traced values, calls across $(ReactantCases.SW) strata, independent and through a dense coupling with a depletion, and how compile and run time grow with the number of steps (L = $(ReactantCases.L) lags, S = $(ReactantCases.S) strata in the others). Their loss is a weighted sum of the output, checked to a relative error below `1e-8`.")
-    println(io, "- `works` cells give compile time (s) / median run time (µs); `wrong` means the check failed.")
-    println(io, "- Each suite runs in one process, so the first row's forward compile time includes Reactant's fixed first-compile cost; the control row of the hand-written cases measures it.")
+    println(
+        io,
+        "Total run time $(round(elapsed / 60; digits = 1)) min, timeout " *
+            "$(Int(TIMEOUT)) s a case.\n"
+    )
+    println(
+        io, "- `forward`: `Reactant.@compile` of the call against plain Julia."
+    )
+    println(
+        io,
+        "- `reverse`: `Enzyme.gradient` inside `@compile` of the loss, " *
+            "against ForwardDiff."
+    )
+    println(
+        io,
+        "- AD registry scenarios (`test/ADFixtures`) are at the " *
+            "registry's size and are checked as the AD tests check them: " *
+            "entry by entry, at the scenario's tolerance (`1e-8`, or `1e-4` " *
+            "with single-precision parameters). Scenarios Reactant cannot " *
+            "run are listed in the registry with the reason."
+    )
+    println(
+        io,
+        "- Hand-written cases (`cases.jl`) cover what the registry " *
+            "cannot: the harness control, a resumed call, a joined traced " *
+            "history, a check at the call, a user's pure steps, the " *
+            "pressure of a series alone, change " *
+            "points and a sparse coupling from traced values, calls across " *
+            "$(ReactantCases.SW) strata, independent and through a dense " *
+            "coupling with a depletion, and how compile and run time grow " *
+            "with the number of steps (L = $(ReactantCases.L) lags, S = " *
+            "$(ReactantCases.S) strata in the others). Their loss is a " *
+            "weighted sum of the output, checked to a relative error below " *
+            "`1e-8`."
+    )
+    println(
+        io,
+        "- `works` cells give compile time (s) / median run time (µs); " *
+            "`wrong` means the check failed."
+    )
+    println(
+        io,
+        "- Each suite runs in one process, so the first row's forward " *
+            "compile time includes Reactant's fixed first-compile cost; the " *
+            "control row of the hand-written cases measures it."
+    )
     for b in setdiff(["cpu", "gpu"], backends)
         println(io, "- No $(uppercase(b)) cell was run.")
     end
     for suite in ("registry", "cases")
         suite in SUITES || continue
-        steps = sort!(unique(parse(Int, r.steps) for r in results if r.suite == suite))
+        steps = sort!(
+            unique(parse(Int, r.steps) for r in results if r.suite == suite)
+        )
         cols = [(m, b, T) for b in backends for m in MODES for T in steps]
         println(io, "\n## $(SUITE_TITLES[suite])\n")
         heads = [
@@ -266,12 +341,27 @@ function write_results(path, results, elapsed)
         println(io, "|---", "|---"^length(cols), "|")
         for name in SUITE_CASES[suite]
             cells = [cell(find(suite, name, m, b, T)) for (m, b, T) in cols]
-            println(io, "| ", description(suite, name), " | ", join(cells, " | "), " |")
+            println(
+                io,
+                "| ",
+                description(suite, name),
+                " | ",
+                join(cells, " | "),
+                " |"
+            )
         end
     end
     println(io, "\n## Details\n")
-    println(io, "Plain Julia is the call (forward) or `ForwardDiff.gradient` (reverse), on the CPU.\n")
-    println(io, "| Suite | Case | Mode | Backend | T | Status | Rel. error | Compile (s) | Run (µs) | Plain Julia (µs) | Where | Message |")
+    println(
+        io,
+        "Plain Julia is the call (forward) or `ForwardDiff.gradient` " *
+            "(reverse), on the CPU.\n"
+    )
+    println(
+        io,
+        "| Suite | Case | Mode | Backend | T | Status | Rel. error | Compile " *
+            "(s) | Run (µs) | Plain Julia (µs) | Where | Message |"
+    )
     println(io, "|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in results
         row = (
@@ -314,7 +404,9 @@ end
 # `expected.jl`), and every registry scenario and mode the registry does not
 # list as broken on Reactant (`registry.jl`).
 function expected(r)
-    r.suite == "cases" && return get(EXPECTED, (r.name, r.mode, r.backend), false)
+    r.suite == "cases" && return get(
+        EXPECTED, (r.name, r.mode, r.backend), false
+    )
     return registry_works(r.name, r.mode)
 end
 
@@ -353,11 +445,6 @@ write_results(results_file("RESULTS", "md"), results, elapsed)
 @printf("Total %.1f min\n", elapsed / 60)
 
 @testset "Reactant support" begin
-    @testset "extension loads without ambiguities" begin
-        cmd = `$(Base.julia_cmd()) --project=$(@__DIR__) --startup-file=no
-            $(joinpath(@__DIR__, "extension_check.jl"))`
-        @test success(pipeline(cmd; stdout, stderr))
-    end
     # A misspelt name in the registry's Reactant lists would match nothing.
     @testset "the registry's Reactant lists name its scenarios" begin
         @test REGISTRY_BROKEN ⊆ Set(SCENARIO_NAMES)

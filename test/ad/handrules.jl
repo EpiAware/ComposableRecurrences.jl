@@ -81,7 +81,9 @@ end
 
     for (q, r, p) in ((0.0, 0.5, 0.3), (0.4, 1.7, 0.6), (0.9, 0.2, 0.8))
         ∂q, ∂θ = MC._nb_pgf_derivative(q, (; r, p), MC._nb_pgf(q, (; r, p)))
-        ref = ForwardDiff.gradient(x -> MC._nb_pgf(x[1], (; r = x[2], p = x[3])), [q, r, p])
+        ref = ForwardDiff.gradient(
+            x -> MC._nb_pgf(x[1], (; r = x[2], p = x[3])), [q, r, p]
+        )
         @test [∂q, ∂θ.r, ∂θ.p] ≈ ref rtol = 1.0e-12
     end
     c = only(x for x in MC.CASES if x.name == "transform")
@@ -92,7 +94,9 @@ end
         @test θ == θloop
         @test f(θ) ≈ loop(θ)
         prep = DI.prepare_gradient(f, backend, copy(θ))
-        @test DI.gradient(f, prep, backend, θ) ≈ ForwardDiff.gradient(loop, θ) rtol = 1.0e-10
+        @test DI.gradient(
+            f, prep, backend, θ
+        ) ≈ ForwardDiff.gradient(loop, θ) rtol = 1.0e-10
     end
 end
 
@@ -198,7 +202,9 @@ end
     for T in (200, 400)
         z = MC.Size(; T, L = 1)
         loop, θ = MC.build(c, z, "loop")
-        demand, O_bvd, raw, κ, offset = MC._split_blocks(θ, MC._census_blocks(T))
+        demand, O_bvd, raw, κ, offset = MC._split_blocks(
+            θ, MC._census_blocks(T)
+        )
         _, _, flags = R._incare_census(
             Val(true), demand, O_bvd, raw, κ[1], offset
         )

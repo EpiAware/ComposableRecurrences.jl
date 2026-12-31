@@ -258,8 +258,8 @@ it.
 Values and gradients equal those of the dense array that repeats each
 value over its segment.
 Inside a differentiated function, build the pairs as
-`Pair.(starts, values)` or a comma-separated literal, not by `vcat`,
-whose derivatives one backend loses.
+`Pair.(starts, values)` or a comma-separated literal, not by `vcat` or
+`push!`, whose derivatives [one backend](@ref extension-enzyme) loses.
 
 The indexing sets which time a kernel's column belongs to, and is held as
 a type parameter so nothing branches on it:
@@ -363,6 +363,9 @@ struct _Ragged{V <: AbstractVector, O <: AbstractVector{Int}}
         o = _like(values, host)
         return new{V, typeof(o)}(values, o)
     end
+end
+function ConstructionBase.constructorof(::Type{<:_Ragged})
+    return (values, offsets) -> _Ragged(_Flat(), values, offsets)
 end
 
 # Stacks the columns with one `copyto!` each, which AD backends
@@ -493,7 +496,7 @@ struct _Piecewise{X, P <: AbstractVector{Int}}
         ok || throw(
             ArgumentError(
                 "change points start at time 1 and rise, got the starts " *
-                    repr(s)
+                    _show_ints(s)
             )
         )
         n = _extent(_array(x))
@@ -503,6 +506,13 @@ struct _Piecewise{X, P <: AbstractVector{Int}}
         return new{X, Vector{Int}}(x, s)
     end
 end
+function ConstructionBase.constructorof(::Type{<:_Piecewise})
+    return (x, starts) -> _Piecewise(_Flat(), x, starts)
+end
+
+# Format an integer vector without `Base.show` on arrays, which pulls
+# `Core.invoke_in_world` into trimmed builds.
+_show_ints(s::AbstractVector{<:Integer}) = string('[', join(s, ", "), ']')
 
 _array(p::_Piecewise) = _array(p.x)
 param_eltype(p::_Piecewise) = param_eltype(p.x)

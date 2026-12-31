@@ -35,6 +35,7 @@ Run the [use-case tests](@ref testing) with `julia --project=test test/runtests.
 
 Pages, tutorials and docstrings follow the [style sheet](@ref contributing-style).
 Docstrings describe the maths and name no other package.
+One that must point at another package links to its function, or to the docs page here that names it.
 Tutorials are Literate scripts under `docs/src/tutorials/`, registered in `docs/docs_config.jl`.
 A heavy tutorial runs on its own with `julia --project=docs docs/run_literate_tutorial.jl <tutorial.jl> <outdir>`.
 Navigation is generated into `docs/pages.jl`, which is not edited by hand.
@@ -96,7 +97,7 @@ Each term has one meaning.
 - pressure: the coupled weighted sum, not `force`.
 - value before the modifiers (``v_t``): "new infections before depletion" in infection models, not `renewal value`.
 - pool: what a `Depletion` carries, not `compartment` or `stock`.
-- depletion form: `Hazard`, `Floor`, `Truncate` or `Share`, not `variant`.
+- depletion form: `Hazard`, `Floor` or `Truncate`, not `variant`.
 - part: a draw or flow of a `Depletion` only.
 - component: a coupling, modifier or form.
 - rule: the package's reverse pass.

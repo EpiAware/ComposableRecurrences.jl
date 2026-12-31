@@ -18,7 +18,9 @@
         0.9 1.0 1.1 1.2 1.3 1.4 1.3 1.2
     ]
     S, T = size(Rt)
-    ref_renewal(K, Rt) = C.renewal(C.ConstantRenewalStep(reverse(g), K), g, I₀, r, Rt)
+    ref_renewal(K, Rt) = C.renewal(
+        C.ConstantRenewalStep(reverse(g), K), g, I₀, r, Rt
+    )
     ref = ref_renewal(K, Rt)
     w = reshape(range(0.5, 2.0; length = S * T), S, T)
     unpack(θ) = (reshape(θ[1:9], 3, 3), reshape(θ[10:end], S, T))
@@ -177,7 +179,9 @@ end
         return r(Rt; history = window)
     end
     @test per_pair(K) ≈ ref
-    @test ReferenceAD.gradient(θ -> sum(w .* per_pair(reshape(θ, 3, 3))), vec(K)) ≈
+    @test ReferenceAD.gradient(
+        θ -> sum(w .* per_pair(reshape(θ, 3, 3))), vec(K)
+    ) ≈
         ∇ref
 end
 
@@ -210,7 +214,9 @@ end
         return r(Rt; history = window)
     end
     @test tv(Ks) ≈ ref
-    @test ReferenceAD.gradient(θ -> sum(w .* tv(reshape(θ, 3, 3, T))), vec(Ks)) ≈
+    @test ReferenceAD.gradient(
+        θ -> sum(w .* tv(reshape(θ, 3, 3, T))), vec(Ks)
+    ) ≈
         ∇ref
 end
 
@@ -253,7 +259,9 @@ end
             K, ε
         )
         pool0 = PerStratum(max.(N .- vec(sum(seeds; dims = 2)), 0))
-        depletion = ComposableRecurrences.Depletion(PerStratum(N); pools = (S = pool0,))
+        depletion = ComposableRecurrences.Depletion(
+            PerStratum(N); pools = (S = pool0,)
+        )
         return Recurrence(g; modifiers = (importation, depletion))
     end
     function patch(K, ε, N)
@@ -298,7 +306,9 @@ end
         K, ε, N = unpack(θ)
         return sum(w .* B.patch_infections(Rt, g, seeds, K, ε, N).importation)
     end
-    @test ReferenceAD.gradient(import_loss, θ0) ≈ ReferenceAD.gradient(ref_import_loss, θ0)
+    @test ReferenceAD.gradient(import_loss, θ0) ≈ ReferenceAD.gradient(
+        ref_import_loss, θ0
+    )
 end
 
 @testitem "Use case: stratified renewal with imports, depletion and mixing" tags = [:usecase] setup = [ReferenceAD, UseCaseReferences] begin
@@ -334,7 +344,8 @@ end
     ∇ref_before = ReferenceAD.gradient(loss(ref_before), θ0)
 
     # The mixing is the coupling, the pool is per stratum, and the imports
-    # are per stratum and day: `Transform(+, ι)` after the depletion, or `add` before it.
+    # are per stratum and day: `Transform(+, ι)` after the depletion, or `add`
+    # before it.
     window = ComposableRecurrences.exponential_history(I₀, r, length(g))
     function after(K, N, ι)
         depletion = ComposableRecurrences.Depletion(
@@ -425,7 +436,9 @@ end
         c = innovations(z_drift, σ_δ)
         ar = Recurrence([φ])
         fitted, state = ar(
-            1.0; history = reshape(δ1, :, 1), add = c, stop = 3, record = ComposableRecurrences.Resume()
+            1.0; history = reshape(
+                δ1, :, 1
+            ), add = c, stop = 3, record = ComposableRecurrences.Resume()
         )
         return hcat(δ1, fitted, ar(1.0; state, add = c))
     end

@@ -9,6 +9,9 @@
 # It assumes you have read [Three towns, step by step](@ref tutorial-three-towns).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Resume, State, advance!
@@ -26,7 +29,8 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # R_t = \begin{cases} 1.4, & t \le 30, \\ 0.9, & 30 < t \le 50, \\ 1.2, & t > 50, \end{cases}
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``, with ``L = 5`` lags.
+# where ``I_t`` is the number of infections on day ``t`` and ``R_t`` the reproduction number.
+# The weight of the generation interval on lag ``l`` is ``g_l``, with ``L = 5`` lags.
 # Day ``\tau = 50`` is the last day with data.
 #
 # Day ``t`` depends on the past only through ``I_{t-L}, \dots, I_{t-1}``.
@@ -60,16 +64,7 @@ round(observed[end])
 # A call with `state` returns the infections from day ``\tau + 1``.
 # It takes the whole of ``R``, as every call reads its inputs at the day of the model, counted from 1.
 
-## The run of `renewal` to day `τ` and its continuation to the end of `R`.
-function run_then_forecast(renewal, R, history, τ)
-    observed, state = renewal(R; history, stop = τ, record = Resume())
-    return observed, renewal(R; state)
-end
-
-observed, forecast = run_then_forecast(renewal, R, [5.0], τ)
-vcat(observed, forecast) ≈ renewal(R; history = [5.0])
-
-# The two calls together equal one call over all 80 days to rounding error.
+forecast = renewal(R; state)
 
 table = DataFrame(
     day = 1:T, value = vcat(observed, forecast),
@@ -83,6 +78,7 @@ draw(
 )
 
 # The forecast rises from 34 on day 51 to 203 on day 80.
+# The two calls together give the infections of one call over all 80 days.
 
 # ## Sample paths from the state
 #
@@ -118,15 +114,8 @@ draw(
 # The same function steps a state one day at a time as new data arrive.
 # Without `stop`, `advance!` runs one step and returns `(; y, state)`, and the loop keeps the returned state for the next day.
 
-# ## Performance
-#
-# The timed model is a renewal process run to day 100 and continued from its state to day 200, with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("forecasting")
-
 # ## Learning more
 #
 # - [History and state](@ref explanation-history-state) lists what a `State` holds when the recurrence has modifiers.
 # - [Particle filtering of a renewal model](@ref tutorial-particle-filter) steps a state one day at a time with `advance!` inside a filter.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

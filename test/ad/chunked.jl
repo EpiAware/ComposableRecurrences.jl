@@ -81,7 +81,7 @@
     function (c::Chunked)(
             gain = true; history = nothing, state = nothing, add = nothing,
             start = state === nothing ? 1 : state.t, stop = nothing,
-            record = nothing, include_history = false
+            record = nothing
         )
         r = c.to(c.r)
         gain, add, history = c.to(gain), c.to(add), c.to(history)
@@ -90,8 +90,7 @@
         last_time = something(stop, horizon(gain, add))
         stops = chunk_stops(start, last_time, c.n)
         out = r(
-            gain; history, state, add, start, stop = first(stops),
-            record = rec, include_history
+            gain; history, state, add, start, stop = first(stops), record = rec
         )
         for t in stops[2:end]
             state = c.between(out.state)
@@ -117,7 +116,14 @@ end
 @testitem "A run in chunks, or advanced a step at a time, equals the single run, on the host and on a device, for every scenario" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ChunkedRuns] begin
     using JLArrays: JLArrays
     JLArrays.allowscalar(false)
-    tol(θ) = eltype(θ) == Float32 ? 1.0f-5 : 1.0e-10
+    # A chunk and a whole run each stop within the solver's tolerance.
+    solved = (
+        "Recurrence with a weight on lag 0 and a pool",
+        "Recurrence with a weight on lag 0, a coupling and a pool",
+    )
+    @test solved ⊆ [s.name for s in losses()]
+    tol(s) = eltype(s.θ) == Float32 ? 1.0f-5 :
+        s.name in solved ? 1.0e-8 : 1.0e-10
     device_tol(θ) = eltype(θ) == Float32 ? 1.0f-4 : 1.0e-8
     attempt(f) =
     try
@@ -129,10 +135,10 @@ end
     @testset "$(s.name)" for s in losses()
         whole = s.loss(identity, s.θ)
         # Three chunks, with every stratum selected in place between them.
-        @test s.loss(chunked(3), s.θ) ≈ whole rtol = tol(s.θ)
+        @test s.loss(chunked(3), s.θ) ≈ whole rtol = tol(s)
         # A step at a time in the state's own buffer, and with the state
         # selected in place and passed through its vector between steps.
-        rtol = tol(s.θ)
+        rtol = tol(s)
         @test s.loss(stepped(; between = identity), s.θ) ≈ whole rtol = rtol
         through = stepped(; between = flat ∘ reselected)
         @test s.loss(through, s.θ) ≈ whole rtol = rtol
@@ -144,9 +150,9 @@ end
         else
             on_a_device[] += 1
             @test one ≈ whole rtol = device_tol(s.θ)
-            @test three ≈ one rtol = tol(s.θ)
+            @test three ≈ one rtol = tol(s)
             steps = on_device(3; resume = advanced, between = flat)
-            @test s.loss(steps, s.θ) ≈ one rtol = tol(s.θ)
+            @test s.loss(steps, s.θ) ≈ one rtol = tol(s)
         end
     end
     # Most of the registry runs on a device, so the device arm is not empty.
@@ -156,7 +162,7 @@ end
 # A gradient of each scenario compiles the wrapper and the rule for it, so
 # the gradient is checked on every `stride`-th scenario on each backend;
 # `CR_CHUNKED_GRADIENT_STRIDE=1` checks them all.
-@testitem "The gradient of a run in chunks, or advanced a step at a time, equals that of the single run" tags = [:ad, :forwarddiff, :reversediff, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [ChunkedRuns, JobBackends] begin
+@testitem "The gradient of a run in chunks, or advanced a step at a time, equals that of the single run" tags = [:ad, :forwarddiff, :reversediff, :mooncake, :mooncake_reverse, :enzyme, :enzyme_reverse] setup = [ChunkedRuns, JobBackends, RuntimeEnzyme] begin
     using DifferentiationInterface: gradient
     import Enzyme, ForwardDiff, Mooncake, ReverseDiff
     named(name) =
@@ -167,26 +173,22 @@ end
         :enzyme_reverse => "Enzyme reverse",
     )
     stride = parse(Int, get(ENV, "CR_CHUNKED_GRADIENT_STRIDE", "6"))
-    # With code coverage on Julia 1.13, Enzyme fails type analysis on the
-    # chunked and stepped runs of this scenario: item 7 of #931, as for
-    # its NoAdjoint twin in `ADFixtures.backend_broken_scenarios` (#1042).
-    coverage_broken(name, s) = name == "Enzyme reverse" &&
-        s.name == "Recurrence two draws on one pool with a flow between" &&
-        ADFixtures._coverage() && VERSION >= v"1.13"
     # A job split by `AD_SHARD` runs its part of the scenarios.
-    picked = ADFixtures.take_slice(losses()[1:stride:end], ADFixtures.ad_shard())
+    picked = ADFixtures.take_slice(
+        losses()[1:stride:end], ADFixtures.ad_shard()
+    )
     @testset "$name: $(s.name)" for name in backends, s in picked
 
-        backend = named(name)
+        # `Chunked` takes an operator and is not inlined, which Enzyme refuses
+        # without runtime activity.
+        backend = name == "Enzyme reverse" ? runtime_enzyme(Enzyme.Reverse) :
+            named(name)
         rtol = eltype(s.θ) == Float32 ? 1.0f-3 : 1.0e-8
-        broken = coverage_broken(name, s)
         whole = gradient(θ -> s.loss(identity, θ), backend, s.θ)
-        # Each gradient is taken inside its test, so an error counts as
-        # broken where that is expected.
-        parts() = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
-        @test parts() ≈ whole rtol = rtol broken = broken
+        parts = gradient(θ -> s.loss(chunked(3), θ), backend, s.θ)
+        @test parts ≈ whole rtol = rtol
         through = stepped(; between = flat)
-        steps() = gradient(θ -> s.loss(through, θ), backend, s.θ)
-        @test steps() ≈ whole rtol = rtol broken = broken
+        steps = gradient(θ -> s.loss(through, θ), backend, s.θ)
+        @test steps ≈ whole rtol = rtol
     end
 end

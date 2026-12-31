@@ -12,6 +12,9 @@
 # It assumes you have read [A renewal process with susceptible depletion and a reporting delay](@ref tutorial-renewal-delay).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Flow, Hazard, Truncate
@@ -46,8 +49,10 @@ nothing #hide
 # \end{aligned}
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``.
-# ``v_t`` is the number of new infections before depletion, ``\sigma`` the susceptibility of the protected pool relative to the susceptible pool, ``d_t`` the doses offered on day ``t`` and ``q_t`` the doses given.
+# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight on lag ``l`` of the generation interval.
+# Here ``v_t`` is the number of new infections before depletion.
+# In addition, ``\sigma`` is the susceptibility of the protected pool relative to the susceptible pool.
+# Finally, ``d_t`` is the doses offered on day ``t`` and ``q_t`` the doses given.
 # The doses given are at most the people left in ``S``.
 #
 # A [`Depletion`](@ref ComposableRecurrences.Depletion) holds both pools, `:S` and `:V`.
@@ -137,15 +142,8 @@ plot_infections("Leaky" => leaky, "Leaky, waning" => waning)
 
 # With waning the total is 1145 infections against 1058 without, 8% more, and the peak is 67 against 66.
 
-# ## Performance
-#
-# The timed model is leaky vaccination with waning protection over 200 days, with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("vaccination")
-
 # ## Learning more
 #
 # - [Depletion forms](@ref explanation-depletion-forms) gives the equation of each draw from a pool.
 # - [Depletion in practice](@ref explanation-depletion-examples) builds births, budgets and bed capacity from the same parts.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

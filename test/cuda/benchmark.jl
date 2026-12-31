@@ -1,6 +1,7 @@
 # GPU timings of a renewal, a coupled renewal, a depletion and a delay
 # convolution, against one CPU thread, and a profile of a renewal at 1,000
-# strata. Prints a markdown table, minimum of a few runs in ms. Not part of `Pkg.test`. From the repository root:
+# strata. Prints a markdown table, minimum of a few runs in ms. Not part of
+# `Pkg.test`. From the repository root:
 #
 #   julia --project=test/cuda --startup-file=no test/cuda/benchmark.jl
 #

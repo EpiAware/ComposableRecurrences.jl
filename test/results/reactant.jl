@@ -19,7 +19,11 @@
     keys = Symbol.(split(lines[2], '\t'))
     rows = map(lines[3:end]) do l
         v = split(l, '\t')
-        Dict(k => (i <= length(v) ? String(v[i]) : "") for (i, k) in enumerate(keys))
+        Dict(
+            k => (i <= length(v) ? String(v[i]) : "") for (i, k) in enumerate(
+                    keys
+                )
+        )
     end
     cases = filter(r -> r[:suite] == "cases", rows)
     registry = filter(r -> r[:suite] == "registry", rows)
@@ -37,12 +41,20 @@
     steps = unique(r[:steps] for r in cases)
     for n in names, m in ("forward", "reverse"), T in steps
         @test any(
-            r -> (r[:name], r[:mode], r[:backend], r[:steps]) == (n, m, "cpu", T),
+            r -> (r[:name], r[:mode], r[:backend], r[:steps]) == (
+                n, m, "cpu", T,
+            ),
             cases
         )
     end
     for n in unique(r[:name] for r in registry)
-        @test sort([r[:mode] for r in registry if r[:name] == n && r[:backend] == "cpu"]) ==
+        @test sort(
+            [
+                r[
+                    :mode,
+                ] for r in registry if r[:name] == n && r[:backend] == "cpu"
+            ]
+        ) ==
             ["forward", "reverse"]
     end
     # RESULTS.md is generated from the same run.

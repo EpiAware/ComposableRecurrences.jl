@@ -200,6 +200,7 @@ _transform_value(y::Real) = y
 # The primal value of a dual number, through any nesting, and its type.
 _primal_value(x::Dual) = _primal_value(value(x))
 _primal_type(::Type{<:Dual{<:Any, V}}) where {V} = _primal_type(V)
+_dual_levels(::Type{<:Dual{<:Any, V}}) where {V} = 1 + _dual_levels(V)
 
 # The Jacobian `PieceInterface`'s pullback check compares with. One tag and
 # chunk for every part, so the dual type is compiled once.

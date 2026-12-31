@@ -1,7 +1,7 @@
 ## The Reactant extension
 
 `ext/ComposableRecurrencesReactantExt.jl` loads with Reactant.
-Each method below was found by tracing the cases in this folder one failure at a time, first as a shim here and now in the extension.
+Each method below is needed to trace the cases in this folder.
 
 1. `param_eltype` for traced arrays.
    A traced array's eltype is `TracedRNumber{T}`, which is not a `Real`, so the generic array method runs `mapreduce(param_eltype, promote_type, x; init = Bool)`.
@@ -31,16 +31,12 @@ Each method below was found by tracing the cases in this folder one failure at a
 7. A traced convolution (`_convolve!`).
    Each output time is a step of the traced loop.
    The input buffer gains `D - 1` zero rows on top, so every lag reads inside it, and a `Primary()` kernel's column before time 1 is read clamped to the first, where it meets a zero input.
-8. Traced `reverse` mutates its argument (`_oldest_first`).
-   Reactant's traced `reverse(g)` also reverses `g` in place.
-   One call is right, but a second call with the same kernel, as when resuming from a returned state, would read it the wrong way round.
-   The extension reverses a copy, for vector and `PerStratum` kernels.
-9. Per-stratum parameters at a traced time (`param`).
+8. Per-stratum parameters at a traced time (`param`).
    Inside the traced loop, `x[k, t]` with a traced `t` reads stratum 1 for every `k`.
    A `TimeVarying(PerStratum(...))` parameter, and one given by change points with per-stratum values, is read at its linear index instead, as the kernel weights from change points are.
    The registry's grouped-totals (`Allocate`) scenarios cover the dense parameter, `rec_cp_strata_const` the change points held as host constants, and "Recurrence parameters from change points" traced ones.
 
-10. The solves of `growth` (`_iterate_until`, `_newton_step`, `_fixed`, `_inverse`, `_growth`).
+9. The solves of `growth` (`_iterate_until`, `_newton_step`, `_fixed`, `_inverse`, `_growth`).
     `growth` finds its root with loops that stop on a comparison of values.
     The package writes each loop once, as `_iterate_until(step, done, x, n, args...)`.
     The Newton step returns early where the value has no logarithm, which the host runs without taking that logarithm, and the extension adds a method that chooses with `ifelse` for a traced value.
@@ -57,5 +53,5 @@ The soft minimum of `Truncate(κ)` (`_soft_min`) keeps its early returns in the 
 
 Things to keep in mind when reading the tables.
 The control row's compile time is Reactant's fixed first-compile cost; the rest of a cell's compile time does not grow with `T`.
-Custom adjoints through the `pullback!` seam are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
+The `pullback!` methods are not used under Reactant: Enzyme-MLIR differentiates the traced primal.
 A `Recent` read without a coupling, with a window longer than the kernel, runs about ten times slower than plain Julia per step on CPU.

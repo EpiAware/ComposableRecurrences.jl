@@ -23,6 +23,7 @@ function _check_kernel_strata(k::_GatheredKernel, S)
     return _check_nrows(:kernel, k.rows, S, "strata")
 end
 _check_kernel_times(k::_GatheredKernel, stop) = _check_kernel_times(k.p, stop)
+_check_kernel_ends(k::_GatheredKernel, stop) = _check_kernel_ends(k.p, stop)
 function _check_primary_seed(k::_GatheredKernel, history, start)
     return _check_primary_seed(k.p, history, start)
 end
@@ -40,7 +41,9 @@ end
 function _device_ready(r::Recurrence{<:_GatheredKernel})
     return _device_coupling(r.coupling) && _device_modifiers(r.modifiers)
 end
-_pressure_kernel(r::Recurrence{<:_GatheredKernel}, stop) = _with_rows(r)
+function _pressure_kernel(r::Recurrence{<:_GatheredKernel}, stop)
+    return r.kernel isa Gather{<:PerStratum} ? r : _with_rows(r)
+end
 
 # The rows the call's kernel was read at, kept in the cache for the reverse
 # pass.
@@ -48,7 +51,7 @@ struct _GatheredRows{R}
     rows::R
 end
 function _recur(
-        r::Recurrence{<:_GatheredKernel}, gain, add, h, s0, τ0, stop,
+        r::Recurrence{<:Gather{<:_TVPerStratum}}, gain, add, h, s0, τ0, stop,
         cache::Val; kwargs...
     )
     Y, H, states, inner, rows = _recur(
@@ -57,7 +60,7 @@ function _recur(
     return Y, H, states, _with_gathered(inner, r.kernel.rows), rows
 end
 function _recur(
-        r::Recurrence{<:_GatheredKernel}, gain, add, h, s0, τ0, stop,
+        r::Recurrence{<:Gather{<:_TVPerStratum}}, gain, add, h, s0, τ0, stop,
         cache::Union{Val{:primal}, Val{:trace}}; kwargs...
     )
     return _recur(_with_rows(r), gain, add, h, s0, τ0, stop, cache; kwargs...)

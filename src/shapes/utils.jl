@@ -8,6 +8,19 @@ struct _Checked end
 _nstrata(x::AbstractVector) = 1
 _nstrata(x::AbstractMatrix) = size(x, 1)
 
+# The compiler evaluates a helper called on a constant global, and leaves a
+# call in the code when the result is an array. The static activity analysis of
+# a reverse AD backend rejects a call that returns constant memory. An argument
+# not inferred as a constant is inlined like any other. The helpers it passes
+# through are marked `@inline`, as coverage counters stop the compiler inlining
+# them by itself. A plain value such as `I` has no such call, and keeps being
+# read as a constant, so the checks on it are settled at compile time.
+@doc raw"""
+Return the argument `x` of a constructor or call, not inferred as a constant
+when it holds an array.
+"""
+@inline _given(x) = isbits(x) ? x : Base.compilerbarrier(:const, x)
+
 # On device inputs `x`, every float array in `parts` (the parameters, other
 # inputs and states) must live on the device too; the GPU extension checks it.
 _check_device(x, parts) = nothing
@@ -49,6 +62,16 @@ function _check_unwrapped(name, x)
     )
     return nothing
 end
+# `nothing` reads as zero, which is right for an add input alone.
+_check_given(name, x) = nothing
+@noinline function _check_given(name, ::Nothing)
+    throw(
+        ArgumentError(
+            "$name is nothing, which has no values: pass a number or an " *
+                "array, or leave it out for 1"
+        )
+    )
+end
 
 # == Allocation ==
 
@@ -69,6 +92,54 @@ function _zeros(
         ::Transpose{<:Any, <:SubArray{<:Any, 2, <:Array}}, ::Type{T}, dims...
     ) where {T}
     return zeros(T, dims...)
+end
+
+# A table column that has held missing values keeps `Missing` in its element
+# type. Copies of such an array stay unions, which are slower to sum and which
+# an AD backend can differentiate wrongly, so the values are copied to an array
+# of numbers before the operator reads them.
+@doc raw"""
+Return the argument `x` of a call, called `name` in an error, with a plain
+number type for its elements where they are a union such as
+`Union{Missing, Float64}`.
+
+An entry that is not a number is an error.
+"""
+@inline _number_array(name, x) = x
+@inline function _number_array(name, x::AbstractArray)
+    eltype(x) isa Union || return x
+    i = findfirst(v -> !(v isa Number), x)
+    i === nothing || _not_a_number(name, x, i)
+    return convert(Array{_number_type(eltype(x))}, x)
+end
+# Folded, as an AD backend cannot differentiate the walk over a union's types.
+Base.@assume_effects :foldable function _number_type(::Type{T}) where {T}
+    T isa Union && return promote_type(_number_type(T.a), _number_type(T.b))
+    return T <: Number ? T : Union{}
+end
+@doc raw"""
+Return an input that is copied beside another, called `name` in an error, as
+[`_number_array`](@ref) does, and with the one type its values promote to
+where its element type is abstract, such as `Real`.
+"""
+@inline _copied_input(name, x) = _number_array(name, x)
+@inline function _copied_input(name, x::AbstractArray)
+    T = eltype(x)
+    # An abstract type that holds no plain number is one backend's own.
+    (isconcretetype(T) || T isa Union || !(Float64 <: T) || isempty(x)) &&
+        return _number_array(name, x)
+    i = findfirst(v -> !(v isa Number), x)
+    i === nothing || _not_a_number(name, x, i)
+    return convert(Array{mapreduce(typeof, promote_type, x)}, x)
+end
+@noinline function _not_a_number(name, x, i)
+    at = join(Tuple(i), ", ")
+    throw(
+        ArgumentError(
+            "$name[$at] is $(repr(x[i])), not a number; replace it with a " *
+                "value before the call"
+        )
+    )
 end
 
 # An array like `x` of eltype `T` and size `dims` whose entries a run
@@ -93,6 +164,9 @@ _primal_value(x) = x
 
 # The type `_primal_value` returns for a number of type `T`.
 _primal_type(::Type{T}) where {T} = T
+
+# How many dual numbers are nested in a number of type `T`.
+_dual_levels(::Type{T}) where {T} = 0
 
 # `@simd` on a loop whose sum has type `T` only when `T` is an IEEE float:
 # on other numbers, such as dual numbers, it slows the loop. The form
@@ -183,11 +257,21 @@ function _stop(::Nothing, inputs::Tuple)
     return stop
 end
 function _stop(stop, inputs::Tuple)
+    _check_whole(:stop, stop)
     foreach(inputs) do p
         p.second === nothing || _check_covers(p.first, p.second, stop)
     end
     return stop
 end
+
+# The last time of a call with `kernel`. Without `stop` a kernel over more
+# times than the inputs is an error, since its later columns would be dropped.
+function _stop(::Nothing, inputs::Tuple, kernel)
+    last = _stop(nothing, inputs)
+    _check_kernel_ends(kernel, last)
+    return last
+end
+_stop(stop, inputs::Tuple, kernel) = _stop(stop, inputs)
 
 _common_extent(stop) = stop
 function _common_extent(stop, p::Pair, rest::Vararg{Pair, N}) where {N}
@@ -200,7 +284,7 @@ function _agree(stop, name, n)
     n == stop || throw(
         DimensionMismatch(
             "$name covers $n times but an earlier input covers $stop: " *
-                "pass stop"
+                "give both the same length, or pass stop, the last time"
         )
     )
     return stop
@@ -223,6 +307,26 @@ function _check_kernel_times(k::TimeVarying{<:Any, <:_AnyRagged}, stop)
 end
 # The last value between change points holds for every later time.
 _check_kernel_times(k::TimeVarying{<:Any, <:_Piecewise}, stop) = nothing
+
+# A kernel covers no time after `stop`, for a call that was given no `stop`.
+_check_kernel_ends(k, stop) = nothing
+function _check_kernel_ends(k::TimeVarying, stop)
+    return _check_ends(_extent(_array(k)), stop)
+end
+function _check_kernel_ends(k::TimeVarying{<:Any, <:_AnyRagged}, stop)
+    return _check_ends(_ncols(k.x), stop)
+end
+_check_kernel_ends(k::TimeVarying{<:Any, <:_Piecewise}, stop) = nothing
+function _check_ends(n, stop)
+    n <= stop || throw(
+        DimensionMismatch(
+            "the kernel covers $n times but the inputs cover $stop: pass " *
+                "inputs over all $n times, or stop if only the first " *
+                "$stop are wanted"
+        )
+    )
+    return nothing
+end
 
 # Every time-varying coefficient in a coupling or modifier covers times up
 # to `stop`. Outside a kernel only `Secondary()` indexing has a meaning,
@@ -274,7 +378,10 @@ function _describe(x::_AnyRagged)
     )
 end
 function _describe(x::_Piecewise)
-    return string(_describe(x.x), " from the change points ", repr(x.starts))
+    return string(
+        _describe(x.x), " from the change points ",
+        _show_ints(_host_ints(x.starts))
+    )
 end
 _wrapped(name, x) = string(name, "(", _describe(x), ")")
 _wrapped(name, x, i) = string(name, "(", _describe(x), ", ", i, "())")
@@ -349,20 +456,50 @@ end
 function _check_nonnegative(name, x)
     return _check_values(name, x, v -> _primal_value(v) >= 0, "non-negative")
 end
+function _check_population(N)
+    ok = v -> 0 <= _primal_value(v) < Inf
+    return _check_values(:N, N, ok, "finite and non-negative")
+end
+
+# The same ranges inside a run, where a value outside its range gives NaN,
+# not a plausible number. A value computed in the run is not checked where
+# it is given, a run on a device or in the C library cannot throw, and a
+# reused tape replays without the checks made where it was recorded. A
+# fixed integer was checked where it was given.
+# `&`, not `&&`, so a traced value needs no branch.
+_unit_or_nan(x) = _or_nan((_primal_value(x) >= 0) & (_primal_value(x) <= 1), x)
+_nonnegative_or_nan(x) = _or_nan(_primal_value(x) >= 0, x)
+_or_nan(ok, x::Integer) = x
+@inline _or_nan(ok, x) = ifelse(ok, x, oftype(x, NaN))
 _check_values(name, x, ok, what) = nothing
 # NaN passes, so a sampler's proposal gives a NaN output, not an error.
-_meets(ok, v) = ok(v) || isnan(_primal_value(v))
-function _check_values(name, x::Real, ok, what)
+_meets(ok::F, v) where {F} = ok(v) | isnan(_primal_value(v))
+# A reduction with no early exit, so a device array is not indexed and a host
+# loop vectorises. It looks for a failure, as a sparse device array reduces
+# only its stored entries.
+function _all_meet(ok::F, x) where {F}
+    return !mapreduce(v -> !_meets(ok, v), |, x; init = false)
+end
+# Each takes `ok` as a type parameter, so a trimmed build compiles the test
+# it is given.
+function _check_values(name, x::Real, ok::F, what) where {F}
     _meets(ok, x) || throw(ArgumentError("$name is $what, got $x"))
     return nothing
 end
-function _check_values(name, x::Union{PerStratum, TimeVarying}, ok, what)
+function _check_values(
+        name, x::Union{PerStratum, TimeVarying}, ok::F, what
+    ) where {F}
     return _check_values(name, x.x, ok, what)
 end
-function _check_values(name, x::AbstractArray{<:Real}, ok, what)
-    i = findfirst(v -> !_meets(ok, v), x)
-    i === nothing || throw(ArgumentError("$name is $what, got $(x[i])"))
+# A device array is read on the host only to report the value outside its
+# range.
+function _check_values(name, x::AbstractArray{<:Real}, ok::F, what) where {F}
+    _all_meet(ok, x) || _values_error(name, collect(x), ok, what)
     return nothing
+end
+@noinline function _values_error(name, x, ok::F, what) where {F}
+    i = findfirst(v -> !_meets(ok, v), x)
+    throw(ArgumentError("$name is $what, got $(x[i])"))
 end
 
 # == Unrolled tuple helpers ==
@@ -372,7 +509,8 @@ end
 # whose length is not in its type, as static analysis may pass.
 @generated function _tuple_map(f, xs::Tuple{Vararg{Any, N}}) where {N}
     N isa Int || return :(map(f, xs))
-    return :(($((:(f(xs[$i])) for i in 1:N)...),))
+    ex = Expr(:tuple, (:(f(xs[$i])) for i in 1:N)...)
+    return Expr(:block, Expr(:meta, :inline), ex)
 end
 
 # `foreach` over a tuple, unrolled so each call is static at any length.
@@ -478,9 +616,22 @@ end
 
 # The times `start:stop` of a call that reads a series forward: from time 1,
 # and empty at most.
+_check_whole(name, t::Integer) = nothing
+function _check_whole(name, t)
+    throw(
+        ArgumentError("$name is a time, a whole number, got $(_describe(t))")
+    )
+end
 function _check_window(start, stop)
+    _check_whole(:start, start)
+    _check_whole(:stop, stop)
     start >= 1 || throw(ArgumentError("start ($start) must be at least 1"))
-    stop >= start - 1 ||
-        throw(ArgumentError("stop ($stop) is before start ($start)"))
+    stop >= start - 1 || throw(
+        ArgumentError(
+            "stop ($stop) is before start ($start); inputs are read from " *
+                "time 1, not from `start`, so one that varies over time " *
+                "needs a value for each time from 1 to the last one run"
+        )
+    )
     return nothing
 end

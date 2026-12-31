@@ -115,7 +115,9 @@ end
     flat(::Nothing) = Float64[]
     flat(x::Base.RefValue) = [x[]]
     flat(x::AbstractArray) = vec(copy(x))
-    flat(x::Union{Tuple, NamedTuple}) = reduce(vcat, map(flat, values(x)); init = Float64[])
+    flat(x::Union{Tuple, NamedTuple}) = reduce(
+        vcat, map(flat, values(x)); init = Float64[]
+    )
 
     # A `Depletion`'s mirror leaves in the order `N`, the form's, `pools`,
     # the weights, then the flows', for one with at most one draw; `pad`
@@ -128,12 +130,15 @@ end
         form = flat(d.form)
         pad && isempty(form) && (form = [0.0])
         return vcat(
-            flat(d.N), form, flat(m̄.pools), flat(get(d, :weights, nothing)), flat(runs)
+            flat(
+                d.N
+            ), form, flat(m̄.pools), flat(get(d, :weights, nothing)), flat(runs)
         )
     end
 
     # Compare the step's pullback with the transposed Jacobian of the step
-    # on the whole vectors in `[v; s; θ]`, for a modifier `build(θ)` whose mirror
+    # on the whole vectors in `[v; s; θ]`, for a modifier `build(θ)` whose
+    # mirror
     # flattens in the order of `θ`; `mirror_of` and `flatten` replace
     # `mirror` and `flat` for a modifier whose mirror needs another order.
     # The state may be longer than `v`. Returns the parameter cotangent for
@@ -153,13 +158,17 @@ end
         # The tag and chunk `ReferenceAD` uses, so the dual code is shared.
         x0 = vcat(v, s, θ)
         tag = ForwardDiff.Tag(CR._run_forward, eltype(x0))
-        cfg = ForwardDiff.JacobianConfig(stage, x0, ForwardDiff.Chunk{min(8, length(x0))}(), tag)
+        cfg = ForwardDiff.JacobianConfig(
+            stage, x0, ForwardDiff.Chunk{min(8, length(x0))}(), tag
+        )
         J = ForwardDiff.jacobian(stage, x0, cfg, Val(false))
         expected = transpose(J) * vcat(v̄′, s̄′)
         m = build(θ)
         m̄ = mirror_of(m)
         gv, gs = copy(v̄′), copy(s̄′)
-        CR._vector_pullback!((; piece = m̄, v = gv, s = gs), m, copy(v), copy(s), t)
+        CR._vector_pullback!(
+            (; piece = m̄, v = gv, s = gs), m, copy(v), copy(s), t
+        )
         return (;
             v = gv ≈ expected[1:S],
             s = gs ≈ expected[(S + 1):(S + n)],
@@ -178,7 +187,9 @@ end
 @testmodule ReferenceAD begin
     using ComposableRecurrences, ForwardDiff
 
-    _tag(::Type{V}) where {V} = ForwardDiff.Tag(ComposableRecurrences._run_forward, V)
+    _tag(::Type{V}) where {V} = ForwardDiff.Tag(
+        ComposableRecurrences._run_forward, V
+    )
     _chunk(x) = ForwardDiff.Chunk{min(8, length(x))}()
 
     function gradient(f, x)
@@ -191,6 +202,8 @@ end
     end
     function derivative(f, x::Real)
         T = typeof(_tag(typeof(x)))
-        return ForwardDiff.extract_derivative(T, f(ForwardDiff.Dual{T}(x, one(x))))
+        return ForwardDiff.extract_derivative(
+            T, f(ForwardDiff.Dual{T}(x, one(x)))
+        )
     end
 end

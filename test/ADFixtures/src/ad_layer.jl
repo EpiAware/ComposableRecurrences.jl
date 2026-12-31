@@ -13,7 +13,7 @@ function _reference(f, θ, name)
     return copy(ref)
 end
 
-"""
+@doc raw"""
     scenarios(;
         with_reference = false, category = :marginal, precision = :all,
         backend = nothing, slice = nothing, dynamic = false
@@ -47,12 +47,14 @@ function scenarios(;
     )
     category in _CATEGORIES || throw(
         ArgumentError(
-            "unknown category $(repr(category)); choose one of $(join(_CATEGORIES, ", "))"
+            "unknown category $(repr(category)); choose one of " *
+                "$(join(_CATEGORIES, ", "))"
         )
     )
     precision in _PRECISIONS || throw(
         ArgumentError(
-            "unknown precision $(repr(precision)); choose one of $(join(_PRECISIONS, ", "))"
+            "unknown precision $(repr(precision)); choose one of " *
+                "$(join(_PRECISIONS, ", "))"
         )
     )
     plain = isnothing(backend) ? Set{String}() :
@@ -72,7 +74,51 @@ function scenarios(;
     end
 end
 
+@doc raw"""
+    replay_points()
+
+The points a compiled ReverseDiff tape is replayed at, for the scenarios whose
+default points do not suit them, by scenario name.
 """
+function replay_points()
+    at(name) = only(θ0() for (n, _, θ0, _) in _TWINS if n == name)
+    shifted(name, shifts) = (x = at(name); [x .+ d for d in shifts])
+    # One entry of `x` moved by `d`.
+    moved(name, is, ds) = [
+        (x = at(name); x[i] += d; x) for i in is for d in ds
+    ]
+    noise = "Recurrence noise on a solved value between two pools"
+    single = "Recurrence protected pool in Float32"
+    tie = "Recurrence whole-step modifier branching at a tie "
+    points = Dict(
+        # The noise grows with a square root, which has no derivative at the
+        # zero infections of an empty pool.
+        noise => () -> shifted(noise, (0.4, -0.4, 1.2, -1.2)),
+        # Further from its own values the balance divides by zero, and has no
+        # finite derivative.
+        tie * "(occupancy)" =>
+            () -> moved(tie * "(occupancy)", 1:4, (0.3, -0.3)),
+        tie * "over five steps (occupancy)" => () -> moved(
+            tie * "over five steps (occupancy)", 1:4, (0.3, -0.3)
+        ),
+        # The default points in the precision of the tape, which the default
+        # shifts would widen.
+        single => () -> [
+            shifted(single, (0.4f0, -0.4f0, 1.2f0, -1.2f0, 2.5f0, -2.5f0));
+            [at(single) .* m for m in (0.1f0, 0.3f0, 3, 10)];
+            moved(single, 1:6, (1.5f0, -1.5f0, 0.3f0, -0.3f0))
+        ],
+    )
+    held = Set(first(t) for t in _TWINS)
+    # A `NoAdjoint` twin takes the points of its scenario.
+    twin(n) = "NoAdjoint " * n
+    return Dict(
+        name => f() for (n, f) in points for name in (n, twin(n))
+            if name in held
+    )
+end
+
+@doc raw"""
     backends()
 
 The AD backends to test, as `(; name, backend)` named tuples.
@@ -92,8 +138,14 @@ jobs and the benchmark suite do not load Reactant and so never see it.
 function backends()
     list = [
         (name = "ForwardDiff", backend = AutoForwardDiff()),
-        (name = "ReverseDiff (tape)", backend = AutoReverseDiff(compile = false)),
-        (name = "ReverseDiff (compiled)", backend = AutoReverseDiff(compile = true)),
+        (
+            name = "ReverseDiff (tape)",
+            backend = AutoReverseDiff(compile = false),
+        ),
+        (
+            name = "ReverseDiff (compiled)",
+            backend = AutoReverseDiff(compile = true),
+        ),
         (name = "Enzyme forward", backend = _enzyme(Enzyme.Forward)),
         (name = "Enzyme reverse", backend = _enzyme(Enzyme.Reverse)),
         (name = "Mooncake reverse", backend = AutoMooncake(config = nothing)),
@@ -103,7 +155,9 @@ function backends()
         push!(
             list, (
                 name = "Reactant",
-                backend = AutoReactant(; mode = AutoEnzyme(; mode = Enzyme.Reverse)),
+                backend = AutoReactant(;
+                    mode = AutoEnzyme(; mode = Enzyme.Reverse)
+                ),
             )
         )
     end
@@ -116,7 +170,7 @@ function reactant_loaded()
     return Base.get_extension(ComposableRecurrences, ext) !== nothing
 end
 
-"""
+@doc raw"""
     backend_names()
 
 The names of every backend `backends` can list, Reactant included whether
@@ -130,12 +184,7 @@ function backend_names()
     )
 end
 
-function _enzyme(mode)
-    return AutoEnzyme(;
-        mode = Enzyme.set_runtime_activity(mode),
-        function_annotation = Enzyme.Const
-    )
-end
+_enzyme(mode) = AutoEnzyme(; mode, function_annotation = Enzyme.Const)
 
 @doc raw"""
     benchmarked_backends()

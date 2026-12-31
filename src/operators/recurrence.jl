@@ -43,30 +43,31 @@ A [`TimeVarying`](@ref) kernel reads its columns as its
 [`ComposableRecurrences.Secondary`](@ref) indexing sets, and only a kernel
 takes `Primary()`.
 
-Called as `r(gain = 1; history, state, add, start, stop, record,
-include_history)`, it covers the absolute times `start:stop` and returns
-`stop - start + 1` outputs for a single series, or `S` rows of them:
+Called as `r(gain = 1; history, state, add, start, stop, record)`, it covers
+the absolute times `start:stop` and returns `stop - start + 1` outputs for a
+single series, or `S` rows of them:
 
   - `gain`: a scalar, a length-`T` vector, `S × T` or a
     [parameter](@ref ComposableRecurrences.param), read at absolute time
     `t`; one when left out.
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
-    for [batches](@ref explanation-batches); zeros when left out
+    for [batches](@ref explanation-batches); zeros stand for any before its
+    start, and a call with no history needs an `add` input or a modifier
     ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.
   - `add`: `nothing`, or an input of the forms `gain` takes.
+    A `missing` value in the `gain`, the `history` or `add` is an error.
   - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
     when resuming, and `stop` the common length of `gain` and `add`,
-    required when neither has one.
+    required when neither has one or the kernel covers more times.
   - `record`: [`Resume()`](@ref ComposableRecurrences.Resume),
     [`Pressure()`](@ref ComposableRecurrences.Pressure) or
     [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, for
     a named tuple of `y` and those parts
     ([What a call returns](@ref explanation-returns)).
-  - `include_history`: `true` for the history followed by the run.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -87,8 +88,28 @@ include_history)`, it covers the absolute times `start:stop` and returns
   [`ComposableRecurrences.step`](@ref), or with `forward!` on
   [`ComposableRecurrences.Step`](@ref) for a step on every stratum.
 - `lags`: for a kernel of delays only, the number of lags from lag 0.
+  A delay's mass on lag 0 is its `same_day` weight.
+- `max_delay`: for a kernel of delays, in place of `lags`, the longest delay
+  to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
+  `width` of 1.
+  A delay with more than `cutoff` of it past `max_delay` is an error.
+  Without `lags` or `max_delay` the delays run for their
+  [own length](@ref ComposableRecurrences.delay_lags).
+  That length moves with the delays' parameters, so give `max_delay` when they
+  are estimated.
+- `cutoff`: the share of each delay that may be left out; `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
+- `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
+  [parameter](@ref ComposableRecurrences.param); `nothing` for none.
+  `kernel` still starts at lag 1 and nothing is rescaled, so the two
+  together hold all of a delay's masses.
+  ``p_{t,i}`` then gains ``k_{i,0}(t)\, y_{t,i}``, and the step solves for
+  its own output ([The same step](@ref explanation-same-step)).
+  The modifiers act inside that solve, so what one adds to the value leads
+  to more within the step, up to the first that declares
+  [`ComposableRecurrences.aftersolve`](@ref); it and those after it act once
+  on the solved value.
 
 # Examples
 ```jldoctest
@@ -103,7 +124,7 @@ y = r(R; history = ones(2, 3))
 # The seed followed by the run, with the seed at times 1 to 3: the seed's
 # 3 columns, then the run's 10.
 h = ones(2, 3)
-whole = r(hcat(h, R); history = h, start = 4, include_history = true)
+whole = hcat(h, r(hcat(h, R); history = h, start = 4))
 
 # Resume from the returned state over the same inputs.
 fit = r(R; history = ones(2, 3), stop = 5, record = CR.Resume())
@@ -121,10 +142,11 @@ struct Recurrence{K, C, M <: Tuple, N} <: AbstractOperator
     coupling::C
     "The modifiers, applied in order after the core of each step."
     modifiers::M
-    function Recurrence(
+    @inline function Recurrence(
             kernel::K, coupling::C, modifiers::M, names::Val = Val(nothing)
         ) where {K, C, M <: Tuple}
         _check_kernel_shape(kernel)
+        _check_from_lag_one(kernel)
         _check_coupling_shape(coupling)
         _check_pairwise_coupling(kernel, coupling)
         _check_secondary(coupling, modifiers)
@@ -145,28 +167,52 @@ end
 # compiler inlining it by itself, and a reverse AD backend's static activity
 # analysis then rejects the constant kernel in the returned operator.
 @inline function Recurrence(
-        kernel; coupling = I, modifiers = (), lags = nothing, width = 1
+        kernel; coupling = I, modifiers = (), lags = nothing, width = 1,
+        same_day = nothing, max_delay = nothing, cutoff = nothing
     )
-    lags === nothing || return Recurrence(
-        _delay_kernel(kernel, lags, 1, width); coupling, modifiers
+    lags = _operator_lags(kernel, lags, max_delay, cutoff, width)
+    lags === nothing || return _delay_recurrence(
+        kernel, _as_coupling(coupling), modifiers, lags, width, same_day
     )
     _check_no_step(width)
     _check_no_delays(kernel)
-    k, C = _fold(kernel, _as_coupling(coupling))
+    k, C = _fold(_given(kernel), _as_coupling(coupling))
     ms = _as_modifiers(modifiers)
-    return Recurrence(k, C, Tuple(ms), _modifier_names(ms))
+    return Recurrence(
+        _with_same_day(k, same_day), C, Tuple(ms), _modifier_names(ms)
+    )
 end
 
 # Without a kernel each stratum carries its previous value forward.
-Recurrence(; coupling = I, modifiers = ()) = Recurrence([true]; coupling, modifiers)
+Recurrence(; coupling = I, modifiers = ()) = Recurrence(
+    [true]; coupling, modifiers
+)
+
+function Recurrence(kernel, x; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence is built from its kernel alone by position, and " *
+                "then called with the gain, as in " *
+                "`Recurrence(kernel; coupling)(gain; history)`"
+        )
+    )
+end
 
 # A coupling is strata × strata, so a bare third axis can only be time.
-_as_coupling(C) = C
-_as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(C)
+@inline _as_coupling(C) = _given(C)
+@inline _as_coupling(C::AbstractArray{<:Real, 3}) = TimeVarying(_given(C))
 
-# One modifier given alone is a tuple of one.
-_as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
-_as_modifiers(m) = ismodifier(m) ? (m,) : m
+# One modifier given alone is a tuple of one; anything else is refused.
+@inline _as_modifiers(ms::Union{Tuple, NamedTuple}) = ms
+@inline _as_modifiers(m) = ismodifier(m) ? (m,) : _not_modifiers(m)
+@noinline function _not_modifiers(m)
+    throw(
+        ArgumentError(
+            "modifiers is a modifier or a tuple or named tuple of them, got " *
+                _describe(m)
+        )
+    )
+end
 
 # The modifiers' names, the keys of a named tuple of modifiers; a tuple
 # names none.
@@ -180,7 +226,7 @@ _names(::Recurrence{K, C, M, N}) where {K, C, M, N} = Val(N)
 # a coupling in the form its kernels take. Route couplings in a `Pairwise`
 # kernel are stored as given.
 _stored_coupling(J::UniformScaling{Bool}) = UniformScaling(Int(J.λ))
-_stored_coupling(C) = C
+@inline _stored_coupling(C) = C
 
 # Only a kernel takes `Primary()` indexing: the coupling and modifiers are
 # walked once here, so the walk at each call checks only that they cover
@@ -221,7 +267,7 @@ end
 
 # A kernel and coupling with a cheaper equivalent form, such as routes that
 # fold into one kernel, are replaced by it.
-_fold(kernel, coupling) = (kernel, coupling)
+@inline _fold(kernel, coupling) = (kernel, coupling)
 
 @implements PieceInterface Recurrence [
     Arguments(;
@@ -294,8 +340,16 @@ struct State{H, M, T, W}
     widths::W
     "Whether `history` reads a buffer that `advance!` may write in."
     owned::Bool
+    function State(history, states::M, t::T, widths::W, owned) where {M, T, W}
+        kept = _kept_rows(history)
+        return new{typeof(kept), M, T, W}(kept, states, t, widths, owned)
+    end
 end
 State(history, states, t, widths) = State(history, states, t, widths, false)
+@inline function Base.getproperty(s::State, name::Symbol)
+    name === :history && return _read_rows(getfield(s, :history))
+    return getfield(s, name)
+end
 
 # == A state's history in the run's buffer ==
 
@@ -309,6 +363,32 @@ const _BufferRows{T} = SubArray{
 const _RowsMatrix{T} = Transpose{T, _BufferRows{T}}
 const _RowsVector{T} = SubArray{T, 1, Vector{T}, Tuple{UnitRange{Int}}, true}
 const _RowsHistory{T} = Union{_RowsMatrix{T}, _RowsVector{T}}
+# A state holds such a history as the buffer and its range of rows, and views
+# them when `history` is read. A view carried round a loop from state to state
+# crashes a reverse-mode backend, whose store for the loop loses the buffer
+# under it.
+struct _Rows{B <: Array}
+    buffer::B
+    from::Int
+    to::Int
+end
+_kept_rows(h) = h
+function _kept_rows(h::_RowsVector)
+    rows = only(h.indices)
+    return _Rows(parent(h), first(rows), last(rows))
+end
+function _kept_rows(h::_RowsMatrix)
+    rows = parent(h).indices[1]
+    return _Rows(parent(parent(h)), first(rows), last(rows))
+end
+_read_rows(h) = h
+_read_rows(h::_Rows{<:Vector}) = view(h.buffer, (h.from):(h.to))
+function _read_rows(h::_Rows{<:Matrix})
+    return transpose(view(h.buffer, (h.from):(h.to), axes(h.buffer, 2)))
+end
+# The cotangent of the rows `h` from that of their buffer.
+_rows_cotangent(h::_Rows, ::Nothing) = nothing
+_rows_cotangent(h::_Rows, b̄) = _read_rows(_Rows(b̄, h.from, h.to))
 # A history in host memory, by which a call allocates.
 const _HostHistory = Union{_CPUArray, _RowsMatrix}
 
@@ -379,7 +459,8 @@ _check_primary_seed(::TimeVarying{Primary}, ::Nothing, start) = nothing
     start > m || throw(
         ArgumentError(
             "a Primary() kernel reads the column of each value's own time, " *
-                "so a seed of length $m needs start > $m, not start = $(repr(start))"
+                "so a seed of length $m needs start > $m, not start = " *
+                "$(repr(start))"
         )
     )
     return nothing
@@ -418,6 +499,17 @@ function _check_kernel_shape(k)
         ArgumentError(
             "a kernel is a vector of lag weights, PerStratum, Pairwise or " *
                 "TimeVarying, got $(_describe(k))"
+        )
+    )
+end
+function _check_kernel_shape(k::Number)
+    throw(
+        ArgumentError(
+            "a kernel is a vector of lag weights or a delay distribution, " *
+                "got the number $k. A fixed delay is a vector with a 1 at " *
+                "its lag, as `[zeros(5); 1]` is for 5 steps in a " *
+                "Convolution; for one that varies pass its distribution " *
+                "and `max_delay`"
         )
     )
 end
@@ -494,6 +586,9 @@ end
 # the kernel with a contiguous, oldest-first window.
 _oldest_first(g::AbstractVector) = _reverse_dim(g, 1)
 _oldest_first(g::PerStratum) = PerStratum(_reverse_dim(g.x, 2))
+function _oldest_first(g::Gather{<:PerStratum})
+    return Gather(PerStratum(_reverse_dim(g.p.x, 2)), g.rows)
+end
 function _oldest_first(g::Pairwise)
     return _OldestFirstPairwise(_reverse_dim(permutedims(g.x, (3, 2, 1)), 1))
 end
@@ -518,7 +613,9 @@ _kept_kernel(::Val{true}, k::SubArray{<:Any, 1, <:Vector}) = copy(k)
 
 # Kernels that do not mix strata read only `b = a`. The call checks the
 # kernel's strata and times, so loops reading weights skip bounds checks.
-Base.@propagate_inbounds _weight(g::TimeVarying{<:Any, <:AbstractMatrix}, a, b, i, τ) = g.x[i, τ]
+Base.@propagate_inbounds _weight(
+    g::TimeVarying{<:Any, <:AbstractMatrix}, a, b, i, τ
+) = g.x[i, τ]
 Base.@propagate_inbounds function _weight(
         g::TimeVarying{<:Any, <:PerStratum}, a, b, i, τ
     )
@@ -558,64 +655,47 @@ _mirror_view(x, I...) = view(x, I...)
 _add_at!(::Nothing, v, i) = nothing
 Base.@propagate_inbounds _add_at!(x̄, v, i) = (x̄[i] += v; nothing)
 
-# A native loop: at these lengths a BLAS call costs more than the arithmetic.
-_kdot(g::AbstractVector, H, t, τ, L, a) = _window_sum(g, H, t, L, a)
-_kdot(g::PerStratum, H, t, τ, L, a) = _window_sum(view(g.x, a, :), H, t, L, a)
-# A run of independent strata with no modifiers. One stratum carries its last
-# value in a register; more interleave. Other number types keep one
-# out-of-line loop, where the split gains nothing and costs `Enzyme` more.
-struct _Chained{G}
-    g::G
-end
-_chain(g, ms, ::Type) = g
-function _chain(g::Union{AbstractVector, PerStratum}, ::Tuple{}, ::Type{<:_IEEEFloat})
-    return _Chained(g)
-end
 # Stratum `k`'s weights, oldest lag first.
 _stratum_weights(g::AbstractVector, k) = g
 _stratum_weights(g::PerStratum, k) = view(g.x, k, :)
-# Both sums start from `+0.0`, so they agree on signed zeros with the
-# general step.
-@inline function _kdot(c::_Chained, H, t, τ, L, a)
-    return _window_dot(_stratum_weights(c.g, a), H, t, L, a)
+function _stratum_weights(g::Gather{<:PerStratum}, k)
+    return @inbounds view(g.p.x, g.rows[k], :)
 end
-# The window from row `t`, its newest lag added last; that lag is read from
-# the buffer, or is `y` when a run carries its last value.
-@inline _window_dot(g, H, t, L, a) = _window_dot(g, H, t, L, a, H)
-@inline function _window_dot(g, H, t, L, a, y)
-    L >= 1 || return zero(promote_type(eltype(g), eltype(H)))
-    # One lag has no older ones: the test costs less than an empty loop.
-    acc = L > 1 ? _span_dot(g, H, t, 1, L - 1, a) :
-        zero(promote_type(eltype(g), eltype(H)))
-    return @inbounds muladd(g[L], _newest(y, t + L - 1, a), acc)
+# Weights fixed in time, shared or for each stratum.
+const _FixedWeights = Union{AbstractVector, PerStratum, Gather{<:PerStratum}}
+# A native loop: at these lengths a BLAS call costs more than the arithmetic.
+function _kdot(g::_FixedWeights, H, t, τ, L, a)
+    return _window_sum(_stratum_weights(g, a), H, t, L, a)
 end
-# A carried run's window; a number type may keep it behind a call (see the
-# dual-number method).
-@inline _carried_dot(w, H, r, L, k, y) = _window_dot(w, H, r, L, k, y)
-@inline _newest(H::AbstractMatrix, r, a) = @inbounds H[r, a]
-@inline _newest(y, r, a) = y
-# The gain, coefficient and `newest` scale `y` together, so a step waits on
-# one fused multiply-add; this rounds differently from the interleaved step,
-# so the two agree to round-off.
-@inline function _chained_step!(
-        w, newest, H, pr, gain, add, C, y, t, τ, L, D, k
+# With no modifiers a step does little else, so the sum is compiled into it,
+# and adds the newest lag last: only that addition waits on the step before.
+# Numbers other than floats and dual numbers keep their own sum.
+struct _Inlined{G}
+    g::G
+end
+_inlined(g, ms, ::Type) = g
+function _inlined(
+        g::_FixedWeights, ::Tuple{}, ::Type{<:Union{_IEEEFloat, Dual}}
     )
-    # Its own loop rather than `_span_dot`: with the shared body, plain
-    # reverse-mode AD of a renewal took about a tenth longer.
-    o = t + D - L - 1
-    older = zero(promote_type(eltype(w), eltype(H)))
-    if L > 1
-        @inbounds @_float_simd typeof(older) for i in 1:(L - 1)
-            older += w[i] * H[o + i, k]
-        end
-    end
-    pk = muladd(newest, y, older)
-    _record_pressure!(pr, pk, _coef(C, k) * pk, t, k)
-    γ = @inbounds _at(gain, k, τ) * _coef(C, k)
-    v = muladd(γ * newest, y, muladd(γ, older, @inbounds(_at(add, k, τ))))
-    @inbounds H[D + t, k] = v
-    return v
+    return _Inlined(g)
 end
+@inline function _kdot(g::_Inlined, H, t, τ, L, a)
+    return _window_dot(_stratum_weights(g.g, a), H, t, L, a)
+end
+# The window from row `t`, its newest lag added last.
+@inline function _window_dot(g, H, t, L, a)
+    L >= 1 || return zero(promote_type(eltype(g), eltype(H)))
+    older = _older_dot(g, H, t, L, a)
+    return @inbounds muladd(g[L], H[t + L - 1, a], older)
+end
+# One lag has no older ones: the test costs less than an empty loop.
+@inline function _older_dot(g, H, t, L, a)
+    L > 1 && return _span_dot(g, H, t, 1, L - 1, a)
+    return zero(promote_type(eltype(g), eltype(H)))
+end
+# A carried run's; a number type may keep it behind a call (see the
+# dual-number method).
+@inline _carried_older(g, H, t, L, a) = _older_dot(g, H, t, L, a)
 # A window's convolution in one loop over the lags.
 _window_sum(g, H, t, L, a) = _span_dot(g, H, t, 1, L, a)
 # Column `τ`'s weights, lag 0 first, against the window ending at row
@@ -632,7 +712,9 @@ function _kdot(g::_TVPerStratum{Secondary}, H, t, τ, L, a)
     end
     return acc
 end
-function _kdot(g::Union{_TVColumns{Primary}, _TVPerStratum{Primary}}, H, t, τ, L, a)
+function _kdot(
+        g::Union{_TVColumns{Primary}, _TVPerStratum{Primary}}, H, t, τ, L, a
+    )
     acc = zero(eltype(H))
     @inbounds @_float_simd typeof(acc) for i in _lags(g, τ, L)
         acc += _weight(g, a, a, i, _column(g, τ, i)) * H[t + L - i, a]
@@ -663,7 +745,9 @@ _column(g, τ, i) = τ
 _column(::TimeVarying{Primary}, τ, i) = τ - i
 _lags(g, τ, L) = 1:L
 _lags(::TimeVarying{Primary}, τ, L) = 1:min(L, τ - 1)
-_lags(g::TimeVarying{Secondary, <:_AnyRagged}, τ, L) = 1:length(_colview(g.x, τ))
+_lags(g::TimeVarying{Secondary, <:_AnyRagged}, τ, L) = 1:length(
+    _colview(g.x, τ)
+)
 
 # Stratum `k`'s kernel convolution at step `t`, written to `p[k]`.
 function _pressure_body!(k, p, g, H, t, τ, L)
@@ -838,14 +922,18 @@ end
 # than the cycle walk for 72- and 104-byte duals; 8-byte floats lose.
 const _INPLACE_BYTES = 64
 
-# Wide numbers are transposed in place so the output takes over the buffer.
+# Wide numbers are transposed in place so the output takes over the buffer,
+# as does one series whose buffer holds its run alone, already in the
+# output's layout.
 function _output(H::Matrix{Tp}, D, T, h::AbstractMatrix) where {Tp}
-    (isbitstype(Tp) && sizeof(Tp) > _INPLACE_BYTES) ||
+    isbitstype(Tp) && (sizeof(Tp) > _INPLACE_BYTES || _one_run(H, D, T)) ||
         return _public(H, (D + 1):(D + T), h)
     S = size(H, 2)
     x = _transpose!(vec(H), D + T, S)
     return reshape(deleteat!(x, 1:(D * S)), S, T)
 end
+
+_one_run(H, D, T) = size(H, 2) == 1 && size(H, 1) == D + T
 
 # Cycle-following in-place transpose of the `m × n` matrix in `x[1:(m * n)]`;
 # the division by `n` is by multiplication.
@@ -880,14 +968,24 @@ end
 function _empty_history(gain, add, ms)
     x = _layout_like(gain, add)
     x isa AbstractMatrix && return _empty_history(x)
-    return _fixed_history(_fixed_strata(ms))
+    return _fixed_history(x, _fixed_strata(ms))
 end
 # The input whose layout, a vector or strata × time, a history takes.
-_layout_like(gain, add) = gain isa AbstractMatrix ? gain : add
+function _layout_like(gain, add)
+    gain isa AbstractMatrix && return gain
+    add isa AbstractMatrix && return add
+    gain isa AbstractVector && return gain
+    return add
+end
 _empty_history(x::AbstractMatrix) = similar(x, Bool, size(x, 1), 0)
+_empty_history(x::AbstractVector) = similar(x, Bool, 0)
 _empty_history(x) = zeros(Bool, 0)
 _fixed_history(::Nothing) = zeros(Bool, 0)
 _fixed_history(::Val{n}) where {n} = zeros(Bool, n, 0)
+_fixed_history(x, ::Nothing) = _empty_history(x)
+function _fixed_history(x, ::Val{n}) where {n}
+    return x isa AbstractArray ? similar(x, Bool, n, 0) : zeros(Bool, n, 0)
+end
 # The strata of one group of the first modifier whose groups hold more than
 # one value, such as a `Depletion` whose flows move between named pools, as
 # a `Val`; `nothing` when no modifier fixes them.
@@ -938,13 +1036,19 @@ end
 
 # A number seeds one lag of one stratum: a length-one history, with a row
 # when the inputs have a row per stratum.
-_seed_history(h, like) = h
+@inline _seed_history(h, like) = _given(_copied_input(:history, h))
 _seed_history(h::Number, like) = fill(h, 1)
 _seed_history(h::Number, like::AbstractMatrix) = fill(h, 1, 1)
-# `PerStratum(x)` seeds strata: a vector is one lag of each stratum.
-_seed_history(h::PerStratum, like) = _strata_history(h.x)
-_strata_history(x::AbstractVector) = reshape(x, length(x), 1)
-_strata_history(x::AbstractMatrix) = x
+# `PerStratum(x)` seeds strata: a vector is one lag of each stratum. The copy
+# is made of the `_shadowed` array, so that a backend sees the caller's own.
+@inline function _seed_history(h::PerStratum, like)
+    x = _copied_input(:history, _shadowed_leaf(h.x))
+    return _strata_history(_given(x))
+end
+# A copy, as a view of a caller's constant vector would hold constant memory
+# where a differentiated history is expected.
+@inline _strata_history(x::AbstractVector) = reshape(copy(x), length(x), 1)
+@inline _strata_history(x::AbstractMatrix) = x
 _strata_history(x) = _bad_strata_history(x)
 @noinline function _bad_strata_history(x)
     throw(
@@ -968,83 +1072,52 @@ end
 Base.@constprop :aggressive @inline function _invoke(
         r::Recurrence, route, gain = true; history = nothing, state = nothing,
         add = nothing, start = _start(state), stop = nothing, record = nothing,
-        include_history::Bool = false, own::Bool = false
+        own::Bool = false
     )
     S = _batch_strata(history, gain, add)
     S === nothing || return _batched_out(
         _invoke(
             r, route, _flat_batches(gain); history = _flat_batches(history),
-            state, add = _flat_batches(add), start, stop, record,
-            include_history, own
+            state, add = _flat_batches(add), start, stop, record, own
         ), S
     )
-    include_history && _check_joinable(state)
     args = _run_args(r, gain, history, state, add, start)
-    rec = _record(record)
-    return _routed(rec, r, route, args, stop, include_history, own)
+    return _called(_record(record), r, route, args, stop, own)
+end
+function _call_keywords(::Recurrence)
+    return (:history, :state, :add, :start, :stop, :record)
+end
+@noinline function _invoke(::Recurrence, route, gain, x, args...; kwargs...)
+    throw(
+        ArgumentError(
+            "a Recurrence takes only its gain by position, got " *
+                "$(2 + length(args)) inputs: give the rest by name, as in " *
+                "r(gain; history, add)"
+        )
+    )
+end
+# A recurrence with no weight on lag 0 runs as it is.
+_earlier_lags(r) = r
+@inline function _called(rec, r, route, args, stop, own)
+    return _routed(rec, r, route, args, stop, own)
 end
 # One call over the flags, so that a rule derived from types alone splits.
 # Inlined, as `_run_args` is, so a backend that differentiates the call
-# builds no shadow of the argument tuple. With `joined` the history is
-# joined in front of the output, which the scan writes there itself.
-@inline function _routed(rec, r, route, args, stop, joined, own = false)
+# builds no shadow of the argument tuple.
+@inline function _routed(rec, r, route, args, stop, own = false)
     stated = _wants(Resume, rec)
     P, Tr = _wants(Pressure, rec), _wants(Trace, rec)
     traced = _either(P, Tr)
     if _scans(traced, stated, r, args)
-        y = _scan_call(route, r, args, stop, joined)
+        y = _scan_call(route, r, args, stop)
         return _recorded(rec, stated, P, Tr, y, r)
     end
     sel = _selection(P, Tr, Val(length(r.modifiers)))
     op = _call_op(traced, stated, _linear_parts(route, r, args[3]), sel, own)
     out = adjoint_call(_reroute(route, op), args..., stop)
-    joined || return _recorded(rec, stated, P, Tr, out, r)
-    y = _joined(traced, stated, out, args[3])
-    return _recorded(rec, stated, P, Tr, y, r)
+    return _recorded(rec, stated, P, Tr, out, r)
 end
 
-# == The history in front of the output ==
-
-# A resumed call starts from a state, so it has no seed to join.
-_check_joinable(::Nothing) = nothing
-@noinline function _check_joinable(state)
-    throw(
-        ArgumentError(
-            "include_history joins the seed passed as history, and a call " *
-                "resumed from a state has none; join state.history yourself"
-        )
-    )
-end
-
-# The output with the history `h` in front, and each trace with zero columns
-# over the history, so the trace and the output share their times.
-_joined(::Val{false}, ::Val{false}, y, h) = _join_history(h, y)
-_joined(::Val{false}, ::Val{true}, (y, state), h) = (_join_history(h, y), state)
-function _joined(::Val{true}, ::Val{false}, (y, trace), h)
-    return _join_history(h, y), _pad_trace(trace, h)
-end
-function _joined(::Val{true}, ::Val{true}, ((y, state), trace), h)
-    return (_join_history(h, y), state), _pad_trace(trace, h)
-end
-# A part the call did not build stays empty.
-function _pad_trace(tr, h)
-    m = size(h, ndims(h))
-    modifiers = map(x -> _pad_part(x, m), tr.modifiers)
-    return (; modifiers, pressure = _pad_part(tr.pressure, m))
-end
-_pad_part(x, m) = size(x, ndims(x)) == 0 ? x : _pad_front(x, m)
-
-# `x` followed by `y` along time, the last axis. A host output is filled
-# by a loop, which every backend differentiates, a view `x` included;
-# other arrays are joined with `cat`.
-_join_history(x, y) = cat(x, y; dims = ndims(y))
-function _join_history(x::AbstractVecOrMat, y::Array)
-    m = size(x, ndims(x))
-    out = similar(y, _with_times(y, m + size(y, ndims(y)))...)
-    _copy_times!(out, x, 0)
-    _copy_times!(out, y, m)
-    return out
-end
 # Zeros over the first `m` times, then `x`.
 function _pad_front(x::Array, m)
     out = similar(x, _with_times(x, m + size(x, ndims(x)))...)
@@ -1141,21 +1214,33 @@ _trace_part(::Val{true}, tr, y, r) = (; trace = _user_trace(tr, y, r))
 # only those of modifiers whose state changes, the ones that record.
 function _user_trace(tr, y, r)
     S = _nstrata(y)
-    rows = map((m, x) -> _named_rows(m, x, S), r.modifiers, tr.modifiers)
-    return _kept_traces(_names(r), r.modifiers, rows)
+    ms = r.modifiers
+    idxs = _tuple_indices(ms)
+    rows = _tuple_map(i -> _named_rows(ms[i], tr.modifiers[i], S), idxs)
+    return _kept_traces(_names(r), ms, rows)
 end
-_kept_traces(::Val{nothing}, ms, xs) = _kept_tuple(ms, xs)
-_kept_traces(names::Val, ms, xs) = _kept_named(names, ms, xs)
-_kept_tuple(::Tuple{}, ::Tuple{}) = ()
-function _kept_tuple(ms::Tuple, xs::Tuple)
-    rest = _kept_tuple(Base.tail(ms), Base.tail(xs))
-    return isstateless(first(ms)) ? rest : (first(xs), rest...)
+@generated function _tuple_indices(xs::Tuple{Vararg{Any, N}}) where {N}
+    N isa Int || return :(ntuple(identity, length(xs)))
+    return :(($(1:N...),))
 end
-_kept_named(::Val{()}, ::Tuple{}, ::Tuple{}) = (;)
-function _kept_named(::Val{N}, ms::Tuple, xs::Tuple) where {N}
-    rest = _kept_named(Val(Base.tail(N)), Base.tail(ms), Base.tail(xs))
-    isstateless(first(ms)) && return rest
-    return (; NamedTuple{(first(N),)}((first(xs),))..., rest...)
+function _kept_traces(::Val{nothing}, ms::Tuple, xs::Tuple)
+    return _pack_tuple(_tuple_map(m -> Val(isstateless(m)), ms), xs)
+end
+function _kept_traces(names::Val, ms::Tuple, xs::Tuple)
+    return _pack_named(names, _tuple_map(m -> Val(isstateless(m)), ms), xs)
+end
+@generated function _pack_tuple(flags::Tuple, xs::Tuple)
+    ft = fieldtypes(flags)
+    kept = [:(xs[$i]) for i in eachindex(ft) if ft[i] === Val{false}]
+    return :(($(kept...),))
+end
+@generated function _pack_named(::Val{N}, flags::Tuple, xs::Tuple) where {N}
+    ft = fieldtypes(flags)
+    idxs = [i for i in eachindex(ft) if ft[i] === Val{false}]
+    isempty(idxs) && return :((;))
+    names = Tuple(N[i] for i in idxs)
+    vals = [:(xs[$i]) for i in idxs]
+    return :(NamedTuple{$names}(($(vals...),)))
 end
 
 # A gain or add given as a parameter, read at each stratum and absolute
@@ -1168,13 +1253,32 @@ _check_strata(name, x::_ParamInput, S) = _check_param_strata(name, x, S)
 _check_input_times(name, x, stop) = nothing
 _check_input_times(name, x::_ParamInput, stop) = _check_times(name, x, stop)
 
+# With no history and no add input a run stays at zero, unless a modifier or a
+# coupling of the user's own adds to it. `name` is what the call names its
+# history.
+_check_started(r::Recurrence, name, history, add) = nothing
+function _check_started(
+        ::Recurrence{
+            <:Any, <:Union{UniformScaling, AbstractMatrix}, Tuple{},
+        }, name, ::Nothing, ::Nothing
+    )
+    throw(
+        ArgumentError(
+            "without $name or add every output is zero: pass $name, the " *
+                "values to start from, or add, an input added at each step"
+        )
+    )
+end
 @inline function _run_args(r, gain, history, state, add, start)
     _check_start(start)
     _check_input(:gain, gain)
+    _check_given(:gain, gain)
     _check_input(:add, add)
     # The step loop reads them without bounds checks.
     _require_one_based(gain)
     _require_one_based(add)
+    state === nothing && _check_started(r, :history, history, add)
+    gain, add = _number_array(:gain, gain), _number_array(:add, add)
     h, s0, τ0 = _resume(history, state, start, gain, add, r.modifiers)
     _check_primary_seed(r.kernel, history, start)
     return gain, add, h, s0, τ0
@@ -1184,7 +1288,9 @@ function forward(
         r::Recurrence, ::Run, gain = true; history = nothing, state = nothing,
         add = nothing, start = _start(state), stop = nothing
     )
-    return _run_forward(r, _run_args(r, gain, history, state, add, start)..., stop)
+    return _run_forward(
+        r, _run_args(r, gain, history, state, add, start)..., stop
+    )
 end
 
 # == Rule or plain AD: routing ==
@@ -1203,6 +1309,7 @@ uses_adjoint(r::Recurrence, ::Run) = _type_adjoint(r)
 uses_adjoint(w::_WithState, ::Run) = uses_adjoint(w.r, Run())
 _type_adjoint(r::Recurrence) = _parts_adjoint(r.kernel, r.coupling, r.modifiers)
 _type_adjoint(w::_WithState) = _type_adjoint(w.r)
+_device_ready(w::_WithState) = _device_ready(w.r)
 function _parts_adjoint(kernel, C, ms)
     return _kernel_adjoint(kernel) && _primary_adjoint(C) !== :none &&
         _all_modifiers_adjoint(ms)
@@ -1236,10 +1343,17 @@ end
 # A linear coupling is replaced by its matrix per call; routes keep theirs.
 _primary_adjoint(C) = _linear_coupling(C) ? :linear : _coupling_adjoint(C)
 
-# Says once why a `Recurrence` whose types keep it from the rule takes plain
-# AD.
+# Records at debug level why a `Recurrence` whose types keep it from the rule
+# takes plain AD. A construction is not a differentiation, so it says nothing
+# at the default level: a reverse-mode backend that has a rule says it once,
+# when the call is differentiated (`_note_stopped`).
 function _check_parts(kernel, C, ms::Tuple)
-    _parts_adjoint(kernel, C, ms) || _note_plain(_parts_whys(kernel, C, ms))
+    _parts_adjoint(kernel, C, ms) || @debug(
+        string(
+            "Recurrence gradients use plain AD of the whole operator: ",
+            join(unique(_parts_whys(kernel, C, ms)), "; ")
+        )
+    )
     return nothing
 end
 function _parts_whys(kernel, C, ms::Tuple)
@@ -1272,7 +1386,9 @@ _form_why(f, fs...) = _form_adjoint(f) ? _form_why(fs...) : _part_why(f)
 # Whether a type holds a float, or a field of unknown type that may. A
 # plain function or a callable singleton has no fields, so holds none.
 function _has_float(::Type{T}) where {T}
-    T <: Union{Integer, Nothing, Symbol, AbstractString, Type, Module} && return false
+    T <: Union{
+        Integer, Nothing, Symbol, AbstractString, Type, Module,
+    } && return false
     T <: Real && return true
     T <: AbstractArray && return _has_float(eltype(T))
     isconcretetype(T) || return true
@@ -1313,7 +1429,9 @@ _as_step(::Val{false}, m, S) = m
 _as_step(::Val{true}, m, S) = _LinearStep(_step_matrix(m, S))
 
 # `_WithState` builds the state to resume from; a plain call does not need it.
-function _run_forward(r::Recurrence, gain, add, h, s0, τ0, stop, cache = Val(true))
+function _run_forward(
+        r::Recurrence, gain, add, h, s0, τ0, stop, cache = Val(:cache)
+    )
     Y, _, _, cache = _recur(r, gain, add, h, s0, τ0, stop, cache)
     return Y, cache
 end
@@ -1325,12 +1443,14 @@ _primal(r::Recurrence, args...) = first(_recur(r, args..., Val(:primal)))
 _run_forward_restored(op, args...) = _run_forward(op, args...)
 function _run_forward_restored(r::Recurrence, gain, add, h, s0, τ0, stop)
     Y, _, _, cache = _recur(
-        r, gain, add, h, s0, τ0, stop, Val(true); share = Val(true)
+        r, gain, add, h, s0, τ0, stop, Val(:cache); share = Val(true)
     )
     return Y, cache
 end
 
-function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(true))
+function _run_forward(
+        w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(:cache)
+    )
     Y, H, states, cache, rows = _recur(
         w.r, gain, add, h, s0, τ0, stop, cache; stated = true
     )
@@ -1341,7 +1461,7 @@ function _run_forward(w::_WithState, gain, add, h, s0, τ0, stop, cache = Val(tr
 end
 function _primal(w::_WithState, gain, add, h, s0, τ0, stop)
     Y, H, states, _, rows = _recur(
-        w.r, gain, add, h, s0, τ0, stop, Val(false); stated = true,
+        w.r, gain, add, h, s0, τ0, stop, Val(:none); stated = true,
         own = w.own
     )
     return Y, _state(w.r, Y, H, states, h, τ0, rows)
@@ -1408,15 +1528,17 @@ _tape(x) = x
 
 # A resumed call skips `Init`, so it runs the checks `Init` would: each
 # modifier's `nstate` entries, and its fields and parts against the strata.
-function _check_states(modifiers, s0, S)
+function _check_states(modifiers, s0, S, coupling = nothing)
     ms = Tuple(modifiers)
     at = ntuple(identity, Val(length(ms)))
-    _tuples_foreach((m, s, i) -> _check_state(m, s, S, i), ms, Tuple(s0), at)
+    _tuples_foreach(
+        (m, s, i) -> _check_state(m, s, S, i, coupling), ms, Tuple(s0), at
+    )
     return nothing
 end
-function _check_state(m, s, S, i)
+function _check_state(m, s, S, i, coupling = nothing)
     _check_modifier_params(m, S)
-    _check_modifier_strata(m, S)
+    _check_modifier_strata(m, S, coupling)
     n = nstate(m, S)
     length(s) == n || _bad_state(m, s, S, n, i)
     return nothing
@@ -1464,12 +1586,11 @@ function _checked_call(r::Recurrence, gain, add, h, s0, τ0, stop)
                 "$(length(modifiers)) modifiers"
         )
     )
-    s0 === nothing || _check_states(modifiers, s0, S)
-    stop = _stop(stop, (:gain => _extent(gain), :add => _extent(add)))
-    τ0 >= 1 || throw(ArgumentError("start ($τ0) must be at least 1"))
-    stop >= τ0 - 1 || throw(
-        ArgumentError("stop ($stop) is before start ($τ0)")
+    s0 === nothing || _check_states(modifiers, s0, S, coupling)
+    stop = _stop(
+        stop, (:gain => _extent(gain), :add => _extent(add)), kernel
     )
+    _check_window(τ0, stop)
     _check_kernel_times(kernel, stop)
     # The constructor has rejected `Primary()` indexing in these.
     _check_times(:coupling, coupling, stop)
@@ -1502,7 +1623,9 @@ function _prepare!(ex, p, q, C, kernel, H, t, τ, L)
 end
 
 # Stratum `k`'s kernel convolution and coupled pressure at step `t`.
-@inline function _pressure_at(C::_PointwiseCoupling, kernel, p, q, H, t, τ, L, k)
+@inline function _pressure_at(
+        C::_PointwiseCoupling, kernel, p, q, H, t, τ, L, k
+    )
     pk = _kdot(kernel, H, t, τ, L, k)
     return pk, _coef(C, k) * pk
 end
@@ -1518,7 +1641,9 @@ end
 end
 
 _all_pointwise(::Tuple{}) = true
-_all_pointwise(ms::Tuple) = _strata_loop(first(ms)) && _all_pointwise(Base.tail(ms))
+_all_pointwise(ms::Tuple) = _strata_loop(first(ms)) && _all_pointwise(
+    Base.tail(ms)
+)
 
 # Group `g` of `G`: the `n` strata `g, G + g, …` that a blockwise modifier
 # with `n` values per group steps together.
@@ -1674,9 +1799,9 @@ end
 # A modifier whose state never changes keeps only its starting state; one
 # that asks with `_keeps_after` also keeps its states after each step. Every
 # step writes its column of each record, so they start unset.
-function _records(h, ::Type{Tp}, m, s, S, T, TV = T) where {Tp}
+function _records(h, ::Type{Tp}, m, s, S, T) where {Tp}
     A = _keeps_after(m) ? _unset(h, Tp, length(s), T) : nothing
-    return (; V = _unset(h, Tp, S, TV), S = _state_record(h, Tp, m, s, T), A)
+    return (; V = _unset(h, Tp, S, T), S = _state_record(h, Tp, m, s, T), A)
 end
 # Whether a vector modifier's pullback reads its state after each step,
 # so the forward pass records it (see `_pass_buffer`).
@@ -1728,26 +1853,34 @@ _states_at(R::AbstractVector, t) = R
 
 # Run vector-level modifiers in tuple order, recording their inputs, or
 # writing their traces into trace sinks.
-_stages_rec!(::Tuple{}, ::Tuple{}, ::Tuple{}, v, τ, t) = nothing
-function _stages_rec!(ms::Tuple, states::Tuple, rec::Tuple, v, τ, t)
-    _stage_rec!(first(rec), first(ms), v, first(states), τ, t)
-    return _stages_rec!(Base.tail(ms), Base.tail(states), Base.tail(rec), v, τ, t)
+function _stages_rec!(
+        ::Tuple{}, ::Tuple{}, ::Tuple{}, v, τ, t, coupling = nothing
+    )
+    return nothing
 end
-function _stage_rec!(R, m, v, s, τ, t)
+function _stages_rec!(
+        ms::Tuple, states::Tuple, rec::Tuple, v, τ, t, coupling = nothing
+    )
+    _stage_rec!(first(rec), first(ms), v, first(states), τ, t, coupling)
+    return _stages_rec!(
+        Base.tail(ms), Base.tail(states), Base.tail(rec), v, τ, t, coupling
+    )
+end
+function _stage_rec!(R, m, v, s, τ, t, coupling = nothing)
     _copy_column!(R.V, v, t)
     _record_states!(R.S, s, t)
-    _stage!(m, v, s, τ)
+    _stage!(m, v, s, τ, coupling)
     _record_states!(R.A, s, t)
     return nothing
 end
 
 # Each modifier's starting state before the call's first time `τ0`, in a
 # vector at the buffer eltype.
-function _init_state(::Type{Tp}, m, h, S, τ0) where {Tp}
+function _init_state(::Type{Tp}, m, h, S, τ0, coupling = nothing) where {Tp}
     _check_modifier_params(m, S)
-    _check_modifier_strata(m, S)
+    _check_modifier_strata(m, S, coupling)
     s = _zeros(h, Tp, nstate(m, S))
-    _init!(m, s, h, τ0)
+    _init!(m, s, h, τ0, coupling)
     return s
 end
 
@@ -1756,19 +1889,25 @@ _independent(coupling, kernel, modifiers, rec, H) = false
 function _independent(
         ::_PointwiseCoupling, kernel, modifiers::Tuple, rec, H
     )
-    return !(kernel isa _PairwiseKernel) && _all_series(modifiers, rec, H) &&
+    return !_reads_strata(kernel) && _all_series(modifiers, rec, H) &&
         !_reads_across(modifiers)
 end
 
-@inline function _value!(pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, k)
+@inline function _value!(
+        pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, k
+    )
     pk, xk = _step_pressure(coupling, kernel, p, q, H, t, τ, L, D, k)
     _record_pressure!(pr, pk, xk, t, k)
     return @inbounds _core(coupling, gain, add, k, τ, pk, xk)
 end
 # A pointwise coupling's coefficient joins the gain, so each step waits on one
 # fused multiply-add rather than two products and a sum.
-Base.@propagate_inbounds _core(C, gain, add, k, τ, pk, xk) = _affine(gain, add, k, τ, xk)
-Base.@propagate_inbounds function _core(C::_PointwiseCoupling, gain, add, k, τ, pk, xk)
+Base.@propagate_inbounds _core(C, gain, add, k, τ, pk, xk) = _affine(
+    gain, add, k, τ, xk
+)
+Base.@propagate_inbounds function _core(
+        C::_PointwiseCoupling, gain, add, k, τ, pk, xk
+    )
     return muladd(_at(gain, k, τ) * _coef(C, k), pk, _at(add, k, τ))
 end
 # A pointwise coupling records no `X`, and none at all with an integer gain
@@ -1814,17 +1953,25 @@ _output_layout(q, h) = q
 # Time outermost, so the strata overlap their waits on their own last
 # values.
 function _series_body!(
-        ks, ex, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec, τ0, L,
+        ks,
+        ex,
+        H,
+        pr,
+        gain,
+        add,
+        coupling,
+        kernel,
+        p,
+        q,
+        ms,
+        states,
+        rec,
+        τ0,
+        L,
         D, T
     )
     for (ts, g, _) in _kernel_runs(kernel, τ0, T)
-        c = _chain(g, ms, eltype(H))
-        if c isa _Chained && size(H, 2) == 1
-            _carried_run!(
-                c, _run_steps(ts, T), first(ks), H, pr, gain, add, coupling,
-                τ0, L, D
-            )
-        elseif _one_unit(ms, H) && _carries(g, H)
+        if _one_unit(ms, H) && _carries(g, ms, H)
             _carried_run!(
                 g, _run_steps(ts, T), _unit(ms, size(H, 2), first(ks)), H, pr,
                 gain, add, coupling, ms, states, rec, τ0, L, D
@@ -1832,40 +1979,19 @@ function _series_body!(
         else
             _steps_in!(
                 _series_step!, ex, ts, T,
-                ks, H, pr, gain, add, coupling, c, p, q, ms,
-                states, rec, τ0, L, D
+                ks, H, pr, gain, add, coupling,
+                _inlined(g, ms, eltype(H)), p, q, ms, states, rec, τ0, L, D
             )
         end
     end
     return nothing
 end
 
-# A threaded block of one stratum among several still interleaves, so it
-# rounds as the serial run does. The row before the run is the history's, or
-# none for a run with no lags.
-function _carried_run!(c, steps, k, H, pr, gain, add, coupling, τ0, L, D)
-    row = D + first(steps) - 1
-    y = row >= 1 ? @inbounds(H[row, k]) : zero(eltype(H))
-    w = _stratum_weights(c.g, k)
-    newest = L >= 1 ? @inbounds(w[L]) : zero(eltype(w))
-    for t in steps
-        y = _chained_step!(
-            w, newest, H, pr, gain, add, coupling, y, t, τ0 + t - 1, L, D, k
-        )
-    end
-    return nothing
-end
-
 # Only a buffer in host memory, as it is read without bounds checks, and a
 # fixed or per-stratum kernel.
-_carries(g, H) = false
-_carries(::Union{AbstractVector, PerStratum}, ::Array) = true
-function _carries(
-        ::Union{AbstractVector, PerStratum},
-        ::Transpose{<:_IEEEFloat, <:Matrix}
-    )
-    return true
-end
+_carries(g, ms, H) = false
+_carries(::_FixedWeights, ms, ::Array) = true
+_carries(::_FixedWeights, ms, ::Transpose{<:_IEEEFloat, <:Matrix}) = true
 # Whether the buffer `H` holds one unit: one stratum, or on hardware floats
 # one group of a blockwise modifier. Other numbers, such as dual numbers,
 # step a group through the series step.
@@ -1883,17 +2009,6 @@ function _carried_run!(
     )
     w = _unit_weights(g, u)
     y = _unit_row(H, D + first(steps) - 1, u)
-    _valueless(rec) && return _carried_steps!(
-        w, y, steps, u, H, pr, gain, add, coupling, ms, states,
-        _given(rec, nothing), τ0, L, D
-    )
-    return _carried_steps!(
-        w, y, steps, u, H, pr, gain, add, coupling, ms, states, rec, τ0, L, D
-    )
-end
-function _carried_steps!(
-        w, y, steps, u, H, pr, gain, add, coupling, ms, states, rec, τ0, L, D
-    )
     for t in steps
         τ = τ0 + t - 1
         x = _carried_value(w, u, H, pr, gain, add, coupling, y, t, τ, L, D)
@@ -1902,62 +2017,15 @@ function _carried_steps!(
     end
     return nothing
 end
-# With one lag and no add series a carried run's first values are one
-# multiply-add of its last outputs, so its first modifier records none: the
-# reverse pass takes them again from the buffer (`_given`), which costs less
-# than writing and reading them. A run whose cache is traced keeps them.
-function _retakes(add, coupling, kernel, modifiers, H, L)
-    return L == 1 && add isa Union{Nothing, Real} && _one_unit(modifiers, H) &&
-        _carries(kernel, H) &&
-        _independent(coupling, kernel, modifiers, nothing, H)
+
+# Each modifier's records for a run of `T` steps.
+function _run_records(h, ::Type{Tp}, ms, init, S, T) where {Tp}
+    return map((m, s) -> _records(h, Tp, m, s, S, T), ms, init)
 end
-# Each modifier's records for a run of `T` steps, the first without values
-# when the run takes them again.
-_run_records(h, ::Type, ::Tuple{}, ::Tuple{}, S, T, retake) = ()
-function _run_records(
-        h, ::Type{Tp}, ms::Tuple, init::Tuple, S, T, retake
-    ) where {Tp}
-    R = _records(h, Tp, first(ms), first(init), S, T, retake ? 0 : T)
-    rest = map(
-        (m, s) -> _records(h, Tp, m, s, S, T), Base.tail(ms), Base.tail(init)
-    )
-    return (R, rest...)
-end
-# Whether the first modifier's records hold no values, for a run with steps.
-_valueless(rec) = false
-function _valueless(rec::Tuple{NamedTuple{(:V, :S, :A)}, Vararg})
-    return size(first(rec).V, 2) == 0
-end
-# A modifier's records with its values given, `x` at the step in hand, or
-# `nothing` in the forward run, which records only its state.
-struct _Given{R, X}
-    rec::R
-    x::X
-end
-_given(rec::Tuple, x) = (_Given(first(rec), x), Base.tail(rec)...)
-_plain_record(R::_Given) = _plain_record(R.rec)
-Base.@propagate_inbounds function _record!(R::_Given, v, s, t, k)
-    _record_state!(R.rec.S, s, t, k)
-    return nothing
-end
-Base.@propagate_inbounds function _record_group!(
-        R::_Given, v, s, t, u::_Group
-    )
-    _record_group_state!(R.rec.S, s, t, u)
-    return nothing
-end
-@inline _trace_step!(::_Given, m, v, s, v′, s′, τ, t, k) = nothing
-# A modifier's recorded value entering step `t`, of stratum `k` and of
-# group `u`, and its state records.
-Base.@propagate_inbounds _value_at(R, k, t) = R.V[k, t]
-@inline _value_at(R::_Given, k, t) = R.x
-Base.@propagate_inbounds _value_at(R::_Given{<:Any, <:Tuple}, k, t) = R.x[k]
+# A modifier's recorded values entering step `t`, of group `u`.
 Base.@propagate_inbounds function _group_value_at(R, n::Val, u::_Group, t)
     return _gather_column(R.V, t, n, u.G, u.g)
 end
-@inline _group_value_at(R::_Given, n::Val, u::_Group, t) = R.x
-@inline _state_records(R) = R.S
-@inline _state_records(R::_Given) = R.rec.S
 
 # Each stratum of unit `u`'s weights, oldest lag first.
 @inline _unit_weights(g, k::Integer) = _stratum_weights(g, k)
@@ -1978,14 +2046,18 @@ end
     @inbounds _scatter_row!(H, row, y, u.G, u.g)
     return nothing
 end
-# Unit `u`'s values at step `t` from its carried last values `y`.
+# Unit `u`'s values at step `t` from its carried last values `y`. The gain
+# and coefficient scale the newest weight, so a step waits on one
+# multiply-add of `y`, and agrees with the general step to rounding.
 @inline function _carried_value(
         w, k::Integer, H, pr, gain, add, coupling, y, t, τ, L, D
     )
-    pk = _carried_dot(w, H, t + D - L, L, k, y)
-    xk = _coef(coupling, k) * pk
-    _record_pressure!(pr, pk, xk, t, k)
-    return @inbounds _core(coupling, gain, add, k, τ, pk, xk)
+    older = _carried_older(w, H, t + D - L, L, k)
+    newest = L >= 1 ? @inbounds(w[L]) : zero(eltype(w))
+    pk = muladd(newest, y, older)
+    _record_pressure!(pr, pk, _coef(coupling, k) * pk, t, k)
+    γ = @inbounds _at(gain, k, τ) * _coef(coupling, k)
+    return muladd(γ * newest, y, muladd(γ, older, @inbounds(_at(add, k, τ))))
 end
 @inline function _carried_value(
         w::Tuple, u::_Group{n}, H, pr, gain, add, coupling, y::Tuple, t, τ, L,
@@ -2008,7 +2080,9 @@ _run_steps(ts::AbstractUnitRange, T) = ts
 _run_buffer(kbuf, kernel, j) = kbuf
 
 # `_steps!` over the steps `ts` of a call of `T` steps.
-@inline function _steps_in!(body::F, ex, ::Nothing, T, args::Vararg{Any, N}) where {F, N}
+@inline function _steps_in!(
+        body::F, ex, ::Nothing, T, args::Vararg{Any, N}
+    ) where {F, N}
     return _steps!(body, ex, T, args...)
 end
 @inline function _steps_in!(
@@ -2025,7 +2099,22 @@ end
 
 # Step `t` of the independent strata `ks`.
 @inline function _series_step!(
-        t, ks, H, pr, gain, add, coupling, kernel, p, q, ms, states, rec, τ0, L, D
+        t,
+        ks,
+        H,
+        pr,
+        gain,
+        add,
+        coupling,
+        kernel,
+        p,
+        q,
+        ms,
+        states,
+        rec,
+        τ0,
+        L,
+        D
     )
     τ = τ0 + t - 1
     for k in ks
@@ -2064,7 +2153,9 @@ end
 end
 
 # Stratum `k` at step `t`, collected for the modifiers' vector Step.
-function _value_body!(k, v, pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D)
+function _value_body!(
+        k, v, pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D
+    )
     v[k] = _value!(pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D, k)
     return nothing
 end
@@ -2096,9 +2187,9 @@ end
             v, pr, gain, add, coupling, kernel, p, q, H, t, τ, L, D
         )
         if rec === nothing
-            _stages!(modifiers, states, v, τ)
+            _stages!(modifiers, states, v, τ, coupling)
         else
-            _stages_rec!(modifiers, states, rec, v, τ, t)
+            _stages_rec!(modifiers, states, rec, v, τ, t, coupling)
         end
         _each!(_store_body!, Serial(), H, S, S, H, v, D + t)
     end
@@ -2110,8 +2201,15 @@ function _sink_trace(rec, pr, h)
     return (; modifiers = _sink_traces(rec), pressure = _output_layout(pr.X, h))
 end
 
-# `cache`: `Val(true)` the reverse cache, `Val(:traced)` plus pressures,
-# `Val(:trace)` traces only, `Val(false)` nothing. Row `D + t` holds time
+# Whether a cache flag keeps what the reverse pass reads: the reverse cache
+# and a traced run do.
+_keeps(::Val) = false
+_keeps(::Val{:cache}) = true
+_keeps(::Val{:traced}) = true
+
+# `cache`: `Val(:cache)` the reverse cache, `Val(:traced)` plus pressures,
+# `Val(:trace)` traces only, `Val(:primal)` the output of a plain call (which
+# may run strata-major), `Val(:none)` nothing. Row `D + t` holds time
 # `τ0 + t - 1`; a threaded run splits independent strata once per call.
 function _run(
         ::Type{Tp}, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val;
@@ -2136,7 +2234,7 @@ function _run(
     if _strata_major(Tp, ex, r, gain, add, h, s0, L, S) && _untraced()
         return (_strata_major_run(Tp, r, gain, add, h, τ0, L, D, S, T),)
     end
-    y, = _run(Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, Val(false))
+    y, = _run(Tp, ex, r, gain, add, h, s0, τ0, L, D, S, T, Val(:none))
     return (y,)
 end
 
@@ -2224,7 +2322,7 @@ function _strata_major_steps!(Hs, r, ms::Tuple, gain, add, h, τ0, L, D, S, T)
     Tp = eltype(Hs)
     H = transpose(Hs)
     kernel = _run_kernel(Tp, r.kernel, h, S)
-    states = map(m -> _init_state(Tp, m, h, S, τ0), ms)
+    states = map(m -> _init_state(Tp, m, h, S, τ0, r.coupling), ms)
     _series_body!(
         1:_nunits(ms, S), Serial(), H, nothing, gain, add, r.coupling, kernel,
         nothing, nothing, ms, states, nothing, τ0, L, D, T
@@ -2241,8 +2339,8 @@ function _run(
         ::Type{Tp}, ex, r, gain, add, h, s0, τ0, L, D, S, T, cache::Val{C};
         picks = nothing, share = Val(false), stated = false, own = false
     ) where {Tp, C}
-    keep = C === true || C === :traced
-    if C === true && _strata_major(Tp, ex, r, gain, add, h, s0, L, S)
+    keep = _keeps(Val(C))
+    if C === :cache && _strata_major(Tp, ex, r, gain, add, h, s0, L, S)
         P, Y = _major_buffers(Tp, h, D, T, S, share)
         return _run_on(
             transpose(P), D, Y, false, ex, r, gain, add, h, s0, τ0, L, D, S,
@@ -2306,13 +2404,13 @@ function _run_on(
         H::AbstractMatrix{Tp}, o, out, taken, ex, r, gain, add, h, s0, τ0, L,
         D, S, T, ::Val{C}, picks, stated
     ) where {Tp, C}
-    keep = C === true || C === :traced
+    keep = _keeps(Val(C))
     coupling = r.coupling
     kernel = _kept_kernel(Val(keep), _run_kernel(Tp, r.kernel, h, S))
     # Parameters that read the outputs are bound to this call's buffer.
     modifiers = _bind(r.modifiers, H, nothing, o - τ0 + 1)
     states = if s0 === nothing
-        map(m -> _init_state(Tp, m, h, S, τ0), modifiers)
+        map(m -> _init_state(Tp, m, h, S, τ0, coupling), modifiers)
     else
         map(s -> _run_state(taken, Tp, s), s0)
     end
@@ -2325,8 +2423,7 @@ function _run_on(
     else
         C === :trace ? _trace_pressures(h, Tp, S, T) : nothing
     end
-    retake = C === true && _retakes(add, coupling, kernel, modifiers, H, L)
-    rec = keep ? _run_records(h, Tp, modifiers, init, S, T, retake) :
+    rec = keep ? _run_records(h, Tp, modifiers, init, S, T) :
         _sinks(Val(C), h, Tp, modifiers, states, S, T, picks)
     work = S * _kwork(kernel, S, L)
     if _independent(coupling, kernel, modifiers, rec, H)
@@ -2423,6 +2520,12 @@ h_{i,l} = I_{0,i}\, e^{r_i (l - L)},
 
 oldest first, so ``h_L = I_0``.
 
+`exponential_history(I0, recurrence, gain)` takes the rate and the number of
+steps from the recurrence, so that the run it seeds carries on growing at the
+rate its first gain implies (see [`ComposableRecurrences.growth`](@ref)).
+There `I0` may be a number for strata that mix: it is the total at the last
+step, which the strata share as they do in that growth.
+
 # Arguments
 - `I0`: the value at the last step; a vector gives one per stratum.
 - `r`: the rate per step; with a vector `I0`, a scalar or one per
@@ -2430,6 +2533,14 @@ oldest first, so ``h_L = I_0``.
   [`ComposableRecurrences.growth`](@ref) gives it, and the profile over
   strata to scale `I0` by, from a recurrence and its gain.
 - `L`: the number of steps, at least 1, usually the kernel length.
+- `recurrence`: the [`Recurrence`](@ref) to seed.
+- `gain`: as in a call of the recurrence, read at its first step; one when left
+  out.
+  Where the gain changes after that step, the run leaves the seed's rate then.
+
+# Keyword Arguments
+- `n`: with a recurrence, the number of steps, `nlags(recurrence)` by default.
+  Give more where a delay on the same series has more lags than the kernel.
 
 # Examples
 ```jldoctest
@@ -2452,12 +2563,60 @@ round.(vcat(h, Recurrence(g)(fill(1.2, 6); history = h)); digits = 3)
  7.694
  8.395
 ```
+
+Seeded at the rate of its own gain, with enough days for a delay of five lags,
+the run continues the seed:
+
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+r = Recurrence([0.2, 0.5, 0.3])
+R = fill(1.2, 4)
+h = CR.exponential_history(5.0, r, R; n = 5)
+y = r(R; history = h)
+round.(vcat(h, y)[2:end] ./ vcat(h, y)[1:(end - 1)]; digits = 3)
+
+# output
+
+8-element Vector{Float64}:
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+ 1.092
+```
 """
 function exponential_history(I0::Number, r::Number, L::Integer)
     return I0 .* exp.(r .* _steps_to_last(L))
 end
-function exponential_history(I0::AbstractVector, r, L::Integer)
-    return I0 .* exp.(r .* transpose(_steps_to_last(L)))
+function exponential_history(
+        I0::AbstractVector, r::Union{Number, AbstractVector}, L::Integer
+    )
+    ts = _like(I0, _steps_to_last(L))
+    return I0 .* exp.(r .* transpose(ts))
+end
+# Inlined, as `growth` is: reverse mode can refuse a call that takes an
+# operator holding a constant array beside a fitted one.
+@inline function exponential_history(
+        I0, r::Recurrence, gain = true; n = nlags(r)
+    )
+    (; rate, profile) = growth(r, gain)
+    return exponential_history(_last_values(I0, rate, profile), rate, n)
+end
+# The values at the last step: one total is shared by the profile of strata
+# that mix, and strata that do not mix each need their own.
+_last_values(I0, rate, profile) = I0
+_last_values(I0::Number, rate::Number, profile::AbstractVector) = I0 .* profile
+function _last_values(I0::Number, rate::AbstractVector, profile)
+    throw(
+        ArgumentError(
+            "strata that do not mix each grow on their own, so I0 is a " *
+                "vector of $(length(rate)) values, got $I0"
+        )
+    )
 end
 
 # The times of an `L`-step history counted back from its last, `1 - L` to 0.
@@ -2503,13 +2662,11 @@ _one_stratum(h::AbstractMatrix) = size(h, 1) == 1
 _one_stratum(h) = false
 
 # The call through the scan, with the same checks and output as the buffer
-# run. With `joined` the history fills the output's first `o` times.
-@inline function _scan_call(route, r, (gain, add, h, s0, τ0), stop, joined)
+# run.
+@inline function _scan_call(route, r, (gain, add, h, s0, τ0), stop)
     (; stop) = _checked_call(r, gain, add, h, s0, τ0, stop)
     k, C = r.kernel, r.coupling
-    o = size(h, ndims(h))
-    joined && return _scan_route(route, k, C, gain, add, h, τ0, stop, o)
-    return _scan_route(route, k, C, gain, add, h, τ0, stop, nothing)
+    return _scan_route(route, k, C, gain, add, h, τ0, stop)
 end
 # One reverse-mode extension makes `_scan_rule` a rule primitive, the
 # operator's pullback; the other puts its rule on each stratum's `_scan!`.
@@ -2527,9 +2684,9 @@ function _scan_rule(kernel, C, args::Vararg{Any, N}) where {N}
     return _scan(_scan_coef(kernel, C), args...)
 end
 
-function _run_forward(op::_Scan, gain, add, h, τ0, stop, o)
-    y = _scan(_scan_coef(op), gain, add, h, τ0, stop, o)
-    return y, (; y = copy(y), gain = _tape(gain), h, τ0, o)
+function _run_forward(op::_Scan, gain, add, h, τ0, stop)
+    y = _scan(_scan_coef(op), gain, add, h, τ0, stop)
+    return y, (; y = copy(y), gain = _tape(gain), h, τ0)
 end
 function _primal(op::_Scan, args::Vararg{Any, N}) where {N}
     return _scan(_scan_coef(op), args...)
@@ -2550,28 +2707,18 @@ function _scan_seed(h::AbstractMatrix, ::Type{Tp}, k) where {Tp}
     return size(h, 2) == 0 ? zero(Tp) : zero(Tp) + Tp(h[k, end])
 end
 
-# The scan's output, with the history in its first `o` times when the call
-# joins it (`o` is then the history's length). Without a join `o` is
-# `nothing`, a zero known from the type, so the default call compiles as if
-# the offset were not there.
-_offset(::Nothing) = 0
-_offset(o::Integer) = o
-function _scan(c, gain, add, h::AbstractVector, τ0, stop, o′, step! = _scan!)
-    o = _offset(o′)
+function _scan(c, gain, add, h::AbstractVector, τ0, stop, step! = _scan!)
     Tp = _scan_eltype(c, gain, add, h)
-    y = Vector{Tp}(undef, o + stop - τ0 + 1)
-    o > 0 && _copy_times!(y, h, 0)
-    step!(y, c, gain, add, _scan_seed(h, Tp, 1), τ0, 1, 1, o′)
+    y = Vector{Tp}(undef, stop - τ0 + 1)
+    step!(y, c, gain, add, _scan_seed(h, Tp, 1), τ0, 1, 1)
     return y
 end
-function _scan(c, gain, add, h::AbstractMatrix, τ0, stop, o′, step! = _scan!)
-    o = _offset(o′)
+function _scan(c, gain, add, h::AbstractMatrix, τ0, stop, step! = _scan!)
     Tp = _scan_eltype(c, gain, add, h)
     S = size(h, 1)
-    y = Matrix{Tp}(undef, S, o + stop - τ0 + 1)
-    o > 0 && _copy_times!(y, h, 0)
+    y = Matrix{Tp}(undef, S, stop - τ0 + 1)
     for k in 1:S
-        step!(y, c, gain, add, _scan_seed(h, Tp, k), τ0, k, S, o′)
+        step!(y, c, gain, add, _scan_seed(h, Tp, k), τ0, k, S)
     end
     return y
 end
@@ -2582,27 +2729,24 @@ end
 # `d_t = c γ_t`, so the chain from one value to the next has one
 # multiply-add per two steps and the rest runs beside it. A backend
 # extension's rule is on `_scan!`; `_scan_steps!` is the loop itself.
-# Step `j` is at linear position `(o + j - 1) S + k`, after the `o` times
-# of a joined history.
-function _scan!(y, c, gain, add, v, τ0, k, S, o)
-    return _scan_steps!(y, c, gain, add, v, τ0, k, S, o)
+function _scan!(y, c, gain, add, v, τ0, k, S)
+    return _scan_steps!(y, c, gain, add, v, τ0, k, S)
 end
-function _scan_steps!(y, c, gain, add, v, τ0, k, S, o′)
-    o = _offset(o′)
-    n = length(y) ÷ S - o
+function _scan_steps!(y, c, gain, add, v, τ0, k, S)
+    n = length(y) ÷ S
     j = 1
     @inbounds while j < n
         t = τ0 + j - 1
         d₁, d₂ = c * _at(gain, k, t), c * _at(gain, k, t + 1)
         a₁ = _at(add, k, t)
-        y[(o + j - 1) * S + k] = muladd(d₁, v, a₁)
+        y[(j - 1) * S + k] = muladd(d₁, v, a₁)
         v = muladd(d₂ * d₁, v, muladd(d₂, a₁, _at(add, k, t + 1)))
-        y[(o + j) * S + k] = v
+        y[j * S + k] = v
         j += 2
     end
     @inbounds if j == n
         t = τ0 + j - 1
-        y[(o + j - 1) * S + k] =
+        y[(j - 1) * S + k] =
             muladd(c * _at(gain, k, t), v, _at(add, k, t))
     end
     return nothing

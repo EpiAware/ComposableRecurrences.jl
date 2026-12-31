@@ -42,7 +42,9 @@ end
     p = zeros(S)
     function allocs(p, g, H, S, L)
         CR.each!(window_dot!, CR.Serial(), S, S * L, p, g, H, 3, L)
-        return @allocated CR.each!(window_dot!, CR.Serial(), S, S * L, p, g, H, 3, L)
+        return @allocated CR.each!(
+            window_dot!, CR.Serial(), S, S * L, p, g, H, 3, L
+        )
     end
     allocs(p, g, H, S, L)
     # Coverage instrumentation allocates, so the count is checked only
@@ -78,7 +80,9 @@ end
     using ComposableRecurrences, JLArrays, KernelAbstractions
     const CR = ComposableRecurrences
     x = JLArray(rand(3))
-    @test CR._resolve(CR.Serial(), x) == CR.Parallel(KernelAbstractions.get_backend(x))
+    @test CR._resolve(CR.Serial(), x) == CR.Parallel(
+        KernelAbstractions.get_backend(x)
+    )
     @test CR._resolve(CR.Serial(), rand(3)) === CR.Serial()
     ex = CR.Threaded()
     @test CR._resolve(ex, x) == CR.Parallel(KernelAbstractions.get_backend(x))
@@ -168,7 +172,9 @@ end
     end
     n = 10
     for ex in (CR.Serial(), CR.Threaded(; min_work = 0, ntasks = 3))
-        acc = (; r = Ref(0.0), v = zeros(2), o = CR._Owned(zeros(n)), z = nothing)
+        acc = (
+            ; r = Ref(0.0), v = zeros(2), o = CR._Owned(zeros(n)), z = nothing,
+        )
         c = ex isa CR.Serial ? ex : CR._Current(ex)
         accs = CR._accumulators(c, nothing, n, n, acc)
         @test length(accs[2]) == (ex isa CR.Serial ? 0 : 2)
@@ -186,7 +192,9 @@ end
     # A view's copy is an array of its own.
     v = view(zeros(4), 2:3)
     acc, copies = CR._accumulators(
-        CR._Current(CR.Threaded(; min_work = 0, ntasks = 2)), nothing, 2, 2, (; v)
+        CR._Current(CR.Threaded(; min_work = 0, ntasks = 2)), nothing, 2, 2, (
+            ; v,
+        )
     )
     CR._reduce_blocks!((ks, a) -> (a.v[ks] .+= 1.0; nothing), (acc, copies), 2)
     @test copies[1].v isa Vector
@@ -201,9 +209,13 @@ end
         @test !CR._copyable((; r = Ref(0.0), leaf))
         @test isempty(CR._accumulators(cur, nothing, 4, 4, (; leaf))[2])
     end
-    @test CR._copyable((; r = Ref(0.0), v = zeros(2), o = CR._Owned(1), z = nothing))
+    @test CR._copyable(
+        (; r = Ref(0.0), v = zeros(2), o = CR._Owned(1), z = nothing)
+    )
     # A loop too small to split runs as one block on the shared mirrors.
-    small = CR._accumulators(CR._Current(CR.Threaded()), nothing, 4, 4, (; r = Ref(0.0)))
+    small = CR._accumulators(
+        CR._Current(CR.Threaded()), nothing, 4, 4, (; r = Ref(0.0))
+    )
     @test isempty(small[2])
 end
 
@@ -211,7 +223,9 @@ end
     using ComposableRecurrences
     const CR = ComposableRecurrences
     @test_throws "ntasks must be at least 0, got -1" CR.Threaded(; ntasks = -1)
-    @test_throws "min_work must be at least 0, got -5" CR.Threaded(; min_work = -5)
+    @test_throws "min_work must be at least 0, got -5" CR.Threaded(
+        ; min_work = -5
+    )
     @test CR.Threaded(0, 0) === CR.Threaded(; min_work = 0)
     # Loops below the default threshold run in order, whatever the threads.
     @test CR.Threaded() === CR.Threaded(500_000, 0)
@@ -283,14 +297,18 @@ end
             g; modifiers = (
                 CR.Depletion(
                     1.0e3, CR.Hazard(; weights = (S = 1, V = 0.3)),
-                    CR.Flow(1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate());
+                    CR.Flow(
+                        1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate()
+                    );
                     pools = (:S, :V)
                 ),
             )
         ),
         Recurrence(
             g; modifiers = (
-                CR.Allocate([1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))),
+                CR.Allocate(
+                    [1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))
+                ),
             )
         ),
         # An empty group between the groups.
@@ -306,13 +324,19 @@ end
             g; modifiers = (
                 CR.Depletion(
                     1.0e3, CR.Hazard(; weights = (S = 1, V = 0.3)),
-                    CR.Flow(1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate());
+                    CR.Flow(
+                        1 => 2, TimeVarying(fill(2.0, T)); form = CR.Truncate()
+                    );
                     pools = (:S, :V)
                 ),
-                CR.Allocate([1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))),
+                CR.Allocate(
+                    [1:3, 4:7], TimeVarying(PerStratum(fill(5.0, 2, T)))
+                ),
             )
         ),
-        Recurrence(g; modifiers = (CR.Transform((v, c) -> c * v / (c + v), 20.0),)),
+        Recurrence(
+            g; modifiers = (CR.Transform((v, c) -> c * v / (c + v), 20.0),)
+        ),
     )
     convolutions = (
         Convolution(g),
@@ -335,7 +359,9 @@ end
             end
             @test yt == yr == y
             @test cachet.pr == cache.pr
-            @test map(x -> (x.V, x.S), cachet.rec) == map(x -> (x.V, x.S), cache.rec)
+            @test map(x -> (x.V, x.S), cachet.rec) == map(
+                x -> (x.V, x.S), cache.rec
+            )
             @test cachet.states == cache.states
         end
         for c in convolutions
@@ -366,6 +392,31 @@ end
     @test y == ones(4)
 end
 
+@testitem "Operators: only a set executor compiles its route" tags = [:threads] begin
+    using ComposableRecurrences
+    using Base.ScopedValues: with
+    const CR = ComposableRecurrences
+    seen(ex, x) = (x[1] = ex isa CR.Serial ? 1.0 : 2.0; sum(x))
+    routes(f) = [
+        fieldtype(m.specTypes, 2)
+            for m in Base.specializations(only(methods(f)))
+    ]
+    x = zeros(2)
+    call(x) = CR._with_executor(seen, x)
+    @test (@inferred call(x)) == 1.0
+    @test all(==(CR.Serial), routes(seen))
+    threaded = CR.EXECUTOR => CR.Threaded()
+    @test with(() -> (@inferred call(x)), threaded) == 2.0
+    @test CR._Current in routes(seen)
+
+    # An error in the route reaches the caller as it was thrown.
+    fails(ex, x) = ex isa CR.Serial ? sum(x) : throw(ArgumentError("route"))
+    @test CR._with_executor(fails, x) == 2.0
+    @test_throws ArgumentError("route") with(
+        () -> CR._with_executor(fails, x), threaded
+    )
+end
+
 @testitem "Operators: GPU arrays run their strata loops on the device" tags = [:threads] begin
     using ComposableRecurrences, JLArrays, KernelAbstractions
     using Base.ScopedValues: with
@@ -381,9 +432,15 @@ end
             (Recurrence(g), Recurrence(gd)),
             (Recurrence(PerStratum(G)), Recurrence(PerStratum(Gd))),
             (
-                Recurrence(g; modifiers = (CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0))),
                 Recurrence(
-                    gd; modifiers = (CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0))
+                    g; modifiers = (
+                        CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0),
+                    )
+                ),
+                Recurrence(
+                    gd; modifiers = (
+                        CR.Transform(+, 0.1), CR.Transform(clamp, 0.0, 50.0),
+                    )
                 ),
             ),
         )
@@ -489,7 +546,9 @@ end
             met[k] = arrived[] == m
             return nothing
         end
-        CR.each!(wait_all!, CR.Threaded(; min_work = 0), m, m, arrived, ids, met, m)
+        CR.each!(
+            wait_all!, CR.Threaded(; min_work = 0), m, m, arrived, ids, met, m
+        )
         @test all(met)
         @test length(unique(ids)) == m
     else
@@ -507,5 +566,99 @@ end
     body!(k, y) = (y[k] = k; nothing)
     @test_throws ArgumentError with(CR.EXECUTOR => OtherExecutor()) do
         CR._each!(body!, CR._current(), y, 4, 4, y)
+    end
+end
+
+# A task that waits for the chunks of a loop carries on on its own thread, and
+# is free to move again after the loop, also when a chunk fails. This reads and
+# sets the field `sticky` of Julia's tasks.
+@testitem "Threaded: a waiting task keeps its thread for the loop alone" tags = [:threads] begin
+    using ComposableRecurrences
+    const CR = ComposableRecurrences
+    ex = CR.Threaded(; min_work = 0, ntasks = 4)
+    # The task is held inside the loop, and as it was after it.
+    function run(body)
+        before, id = current_task().sticky, Threads.threadid()
+        inside = Ref(false)
+        failed = try
+            CR.each!(ex, 8, 8, inside) do k, inside
+                k == 1 && (inside[] = current_task().sticky)
+                body(k)
+                return nothing
+            end
+            false
+        catch
+            true
+        end
+        same = Threads.threadid() == id
+        after = current_task().sticky
+        return (; before, inside = inside[], after, failed, same)
+    end
+    work(k) = sum(sin, 1:(1000k))
+    fail(k) = k == 8 ? error("a chunk failed") : work(k)
+    for (body, failed) in ((work, false), (fail, true))
+        runs = map(fetch, [Threads.@spawn(run(body)) for _ in 1:20])
+        @test all(r -> r.failed == failed && r.same && r.inside, runs)
+        @test all(r -> !r.before && !r.after, runs)
+        # A task that is held already stays so.
+        pinned = fetch(@async run(body))
+        @test pinned.before && pinned.after
+    end
+end
+
+# An array freed while Enzyme's code still uses it shows only on several
+# threads, so the check does nothing on one.
+@testitem "Enzyme: gradients taken on several threads at once" tags = [:threads] begin
+    using ComposableRecurrences, Enzyme, Random
+    using ComposableRecurrences: Depletion
+    S, T = 40, 30
+    coupling = [1 / (1 + abs(i - j)) for i in 1:S, j in 1:S] ./ S
+    seed, pop = ones(S, 3), fill(500.0, S)
+    function loss(θ, coupling, seed, pop)
+        r = Recurrence(
+            [0.5, 0.3, 0.2]; coupling = exp(θ[1]) .* coupling,
+            modifiers = (Depletion(PerStratum(pop)),)
+        )
+        R = reshape(θ[2:end], size(seed, 1), :)
+        return sum(abs2, r(R; history = seed))
+    end
+    ∇(θ) = Enzyme.gradient(
+        Enzyme.Reverse, loss, θ, Enzyme.Const(coupling), Enzyme.Const(seed),
+        Enzyme.Const(pop)
+    )[1]
+    θs = [1 .+ 0.1 .* randn(Xoshiro(i), S * T + 1) for i in 1:4]
+    alone = map(∇, θs)
+    @test all(∇θ -> all(isfinite, ∇θ), alone)
+    n = Threads.nthreads() > 1 ? 200 : 0
+    tasks = map(1:4) do k
+        Threads.@spawn all(1:n) do i
+            j = mod1(i + k, 4)
+            ∇(θs[j]) == alone[j]
+        end
+    end
+    @test all(fetch, tasks)
+end
+
+@testitem "Executors: numbers recorded on a ReverseDiff tape run in order" tags = [:threads] begin
+    using ComposableRecurrences, KernelAbstractions, ReverseDiff
+    using Base.ScopedValues: with
+    CR = ComposableRecurrences
+    K, h = [0.6 0.2 0.1; 0.2 0.6 0.1; 0.1 0.2 0.7], ones(3, 2)
+    r = CR.NoAdjoint(Recurrence([0.5, 0.4]; coupling = K))
+    loss(R) = sum(abs2, r(R; history = h))
+    R = 1 .+ 0.1 .* reshape(sin.(1:18), 3, 6)
+    ∇ = ReverseDiff.gradient(loss, R)
+    x = ReverseDiff.track(R)
+    for ex in (
+            CR.Threaded(; min_work = 0, ntasks = 3),
+            CR.Parallel(KernelAbstractions.CPU()),
+        )
+        # Checked first: two tasks on one tape can hang.
+        serial = CR._resolve(ex, x) isa CR.Serial &&
+            CR._resolve(ex, collect(x)) isa CR.Serial
+        @test serial
+        @test CR._resolve(ex, R) === ex
+        serial || continue
+        @test with(() -> ReverseDiff.gradient(loss, R), CR.EXECUTOR => ex) == ∇
     end
 end

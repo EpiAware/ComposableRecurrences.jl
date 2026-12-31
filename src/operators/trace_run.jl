@@ -33,8 +33,14 @@ _traced_recurrence(r::Recurrence) = r
 _traced_recurrence(w::_WithState) = w.r
 # On host arrays a call writes each modifier's trace in its step
 # (`_TraceSink`); elsewhere it runs the traced rule's forward pass.
-_primal(w::_WithTrace, args...) = first(_run_forward(w, args...))
+_primal(w::_WithTrace, args::Vararg{Any, N}) where {N} = first(
+    _run_forward(w, args...)
+)
 function _primal(w::_WithTrace, gain, add, h::_HostHistory, s0, τ0, stop)
+    Tp = float(param_eltype((_traced_recurrence(w.op), gain, add, h, s0)))
+    return _host_trace_primal(Tp, w, gain, add, h, s0, τ0, stop)
+end
+function _host_trace_primal(::Type, w::_WithTrace, gain, add, h, s0, τ0, stop)
     y, tr = _traced_primal(w.op, gain, add, h, s0, τ0, stop, w.sel.modifiers)
     return y, _selected_trace(tr, w.sel)
 end
@@ -70,7 +76,7 @@ struct _NoTrace{O}
     out::O
 end
 function _sinks(
-        ::Val{false}, h, ::Type{Tp}, ms, states, S, T, picks = nothing
+        ::Val, h, ::Type{Tp}, ms, states, S, T, picks = nothing
     ) where {Tp}
     return nothing
 end
@@ -92,7 +98,9 @@ _sink_traces(rec::Tuple) = map(R -> R.out, rec)
 # A trace sink keeps no records.
 _record!(::Union{_TraceSink, _NoTrace}, v, s, t, k) = nothing
 @inline _trace_step!(::_NoTrace, m, v, s, v′, s′, τ, t, k) = nothing
-_stage_rec!(::_NoTrace, m, v, s, τ, t) = _stage!(m, v, s, τ)
+_stage_rec!(::_NoTrace, m, v, s, τ, t, coupling = nothing) = _stage!(
+    m, v, s, τ, coupling
+)
 # Stratum `k`'s trace of a pointwise modifier at step `t`, into its rows of
 # the step's column.
 @inline function _trace_step!(R::_TraceSink, m, v, s, v′, s′, τ, t, k)
@@ -104,10 +112,10 @@ _stage_rec!(::_NoTrace, m, v, s, τ, t) = _stage!(m, v, s, τ)
 end
 # A pointwise modifier's step runs and writes its trace stratum by stratum,
 # as `_thread` does; any other keeps its inputs, then writes its trace.
-function _stage_rec!(R::_TraceSink, m, v, s, τ, t)
-    return _stage_trace!(Val(_strata_loop(m)), R, m, v, s, τ, t)
+function _stage_rec!(R::_TraceSink, m, v, s, τ, t, coupling = nothing)
+    return _stage_trace!(Val(_strata_loop(m)), R, m, v, s, τ, t, coupling)
 end
-function _stage_trace!(::Val{true}, R, m, v, s, τ, t)
+function _stage_trace!(::Val{true}, R, m, v, s, τ, t, coupling = nothing)
     for k in eachindex(v, s)
         vk, sk = v[k], s[k]
         v′, s′ = _step(m, vk, sk, τ, k)
@@ -116,20 +124,20 @@ function _stage_trace!(::Val{true}, R, m, v, s, τ, t)
     end
     return nothing
 end
-function _stage_trace!(::Val{false}, R, m, v, s, τ, t)
-    R.on || return _stage!(m, v, s, τ)
+function _stage_trace!(::Val{false}, R, m, v, s, τ, t, coupling = nothing)
+    R.on || return _stage!(m, v, s, τ, coupling)
     _copy_trace!(R.v, v)
     _copy_trace!(R.s, s)
-    _stage!(m, v, s, τ)
-    _trace_column!(R, m, v, s, τ, t)
+    _stage!(m, v, s, τ, coupling)
+    _trace_column!(R, m, v, s, τ, t, coupling)
     return nothing
 end
 # Step `t`'s column of a whole-step trace, from the inputs kept in `R` and
 # the outputs `v` and `s`.
-function _trace_column!(R, m, v, s, τ, t)
+function _trace_column!(R, m, v, s, τ, t, coupling = nothing)
     col = view(R.out, :, t)
     fill!(col, zero(eltype(col)))
-    _trace!(col, m, R.v, R.s, v, s, τ)
+    _trace!(col, m, R.v, R.s, v, s, τ, coupling)
     return nothing
 end
 
@@ -140,7 +148,9 @@ function _traces(r, c, sel)
     (; rec, D, S, T, τ0) = c
     H = _cache_buffer(c)
     ms = _bind(r.modifiers, H, nothing, D - τ0 + 1)
-    modifiers = _traces(ms, rec, c.states, sel.modifiers, H, D, S, T, τ0)
+    modifiers = _traces(
+        ms, rec, c.states, sel.modifiers, H, D, S, T, τ0, r.coupling
+    )
     pressure = _pressure_trace(sel.pressure, r, c)
     return (; modifiers, pressure)
 end
@@ -158,29 +168,36 @@ _no_times(::Nothing) = nothing
 _no_parts(x::AbstractMatrix) = similar(x, 0, 0)
 # A step's outputs are the next modifier's inputs, or the buffer's row for the
 # last.
-_traces(::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, H, D, S, T, τ0) = ()
 function _traces(
-        ms::Tuple, rec::Tuple, finals::Tuple, picks::Tuple, H, D, S, T, τ0
+        ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, H, D, S, T, τ0, coupling
+    )
+    return ()
+end
+function _traces(
+        ms::Tuple, rec::Tuple, finals::Tuple, picks::Tuple, H, D, S, T, τ0,
+        coupling
     )
     rest = Base.tail(rec)
     out = _trace_of(
         first(picks), first(ms), first(rec), rest, first(finals), H, D, S,
-        T, τ0
+        T, τ0, coupling
     )
     others = _traces(
         Base.tail(ms), rest, Base.tail(finals), Base.tail(picks), H, D, S, T,
-        τ0
+        τ0, coupling
     )
     return (out, others...)
 end
-function _trace_of(keep::Bool, m, R, rest, final, H, D, S, T, τ0)
+function _trace_of(keep::Bool, m, R, rest, final, H, D, S, T, τ0, coupling)
     out = _zeros(H, eltype(H), keep ? ntrace(m, S) : 0, keep ? T : 0)
     if keep && !isstateless(m)
         for t in 1:(T - 1)
-            _trace_at!(out, m, R, rest, _states_at(R.S, t + 1), H, D, t, τ0)
+            _trace_at!(
+                out, m, R, rest, _states_at(R.S, t + 1), H, D, t, τ0, coupling
+            )
         end
         # The final state on its own, so each call sees one type.
-        _trace_at!(out, m, R, rest, final, H, D, T, τ0)
+        _trace_at!(out, m, R, rest, final, H, D, T, τ0, coupling)
     end
     return out
 end
@@ -194,10 +211,12 @@ function _selected_trace(tr, sel)
     return (; modifiers, pressure)
 end
 
-function _trace_at!(out, m, R, rest, s′, H, D, t, τ0)
+function _trace_at!(
+        out, m, R, rest, s′, H, D, t, τ0, coupling = nothing
+    )
     v, s = view(R.V, :, t), _states_at(R.S, t)
     v′ = _outputs_at(rest, H, D, t)
-    _trace!(view(out, :, t), m, v, s, v′, s′, τ0 + t - 1)
+    _trace!(view(out, :, t), m, v, s, v′, s′, τ0 + t - 1, coupling)
     return nothing
 end
 _outputs_at(::Tuple{}, H, D, t) = view(H, D + t, :)
@@ -259,18 +278,20 @@ _trace_in(a, x̄) = x̄ + a
 # The same for a vector-level step, with the inputs' share in the record's
 # buffers. A trace that is the state after the step (`_trace_is_state`) is
 # added into `s̄` alone.
-_trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t, rest, y) = nothing
+_trace_out!(R, m, m̄, v̄, s̄, v, s, τ, t, rest, y, coupling = nothing) = nothing
 _trace_is_state(m) = _whole_step(m) && !_has_whole_trace(m)
-function _trace_out!(R::_TracedRecord, m, m̄, v̄, s̄, v, s, τ, t, rest, y)
+function _trace_out!(
+        R::_TracedRecord, m, m̄, v̄, s̄, v, s, τ, t, rest, y, coupling = nothing
+    )
     (isstateless(m) || !R.live) && return nothing
     _trace_is_state(m) && return _add_trace_column!(s̄, R.T̄, t)
     r̄, v′ = view(R.T̄, :, t), _output_at(rest, y, t, :)
     # The final state on its own, so each call sees one type.
     if t < size(R.V, 2)
         s′ = _states_at(R.S, t + 1)
-        _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ)
+        _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ, nothing, coupling)
     else
-        _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, R.F, τ)
+        _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, R.F, τ, nothing, coupling)
     end
     return nothing
 end
@@ -279,7 +300,8 @@ end
 # cotangent, as a state trace does, and its buffers stay zero for
 # `_trace_in!`.
 function _trace_out!(
-        R::_TracedRecord, m::_TracedImports, m̄, v̄, s̄, v, s, τ, t, rest, y
+        R::_TracedRecord, m::_TracedImports, m̄, v̄, s̄, v, s, τ, t, rest, y,
+        coupling = nothing
     )
     R.live || return nothing
     n, col = length(s̄), view(R.T̄, :, t)
@@ -289,7 +311,10 @@ function _trace_out!(
         R.S̄ .= zero(eltype(R.S̄))
         return nothing
     end
-    _trace_back!(R, m, m̄, v̄, s̄, col, v, s, nothing, nothing, τ, _column(R.A, t))
+    _trace_back!(
+        R, m, m̄, v̄, s̄, col, v, s, nothing, nothing, τ, _column(R.A, t),
+        coupling
+    )
     return nothing
 end
 _trace_in!(R, m, v̄, s̄) = nothing
@@ -321,7 +346,10 @@ end
 # where the run kept it (`_keeps_after`), so a whole-step pullback need not
 # compute it again. `v′` and `s′` are the step's outputs from the records,
 # which a stratum's or group's pullback reads.
-function _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ, after = nothing)
+function _trace_back!(
+        R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ, after = nothing,
+        coupling = nothing
+    )
     R.V̄ .= zero(eltype(R.V̄))
     R.S̄ .= zero(eltype(R.S̄))
     if _whole_step(m)
@@ -332,17 +360,19 @@ function _trace_back!(R, m, m̄, v̄, s̄, r̄, v, s, v′, s′, τ, after = no
         return nothing
     end
     B = _blocks(m)
-    G = _trace_groups(B, length(v))
+    layout = _trace_layout(B, length(v), coupling)
+    G = _ngroups_of(layout)
     accs = _accumulators(Serial(), v, G, G, _param_slots(m̄, m))
     R̄ = (; V̄ = R.V̄, S̄ = R.S̄)
     _reduce_blocks!(
-        _trace_back_blocks!, accs, G, R̄, v̄, s̄, r̄, v, s, v′, s′, τ, m, B, G
+        _trace_back_blocks!, accs, G, R̄, v̄, s̄, r̄, v, s, v′, s′, τ, m, B, G,
+        layout
     )
     _reduce!(accs)
     return nothing
 end
 function _trace_back_blocks!(
-        gs, acc, R̄, v̄, s̄, r̄, v, s, v′, s′, τ, m, B, G
+        gs, acc, R̄, v̄, s̄, r̄, v, s, v′, s′, τ, m, B, G, layout
     )
     m̄ = _unown(acc)
     nv, ns = _trace_shape(B)
@@ -350,12 +380,12 @@ function _trace_back_blocks!(
     for g in gs
         r̄g = _gather(r̄, Val(ntrace(m, nv)), G, g)
         a, b, c, d = @inline _unit_trace_back(
-            m̄, m, r̄g, _unit_of(B, v, V, G, g), _unit_of(B, s, Σ, G, g),
-            _unit_of(B, v′, V, G, g), _unit_of(B, s′, Σ, G, g), τ, g
+            m̄, m, r̄g, _unit_of(B, v, V, layout, g), _unit_of(B, s, Σ, G, g),
+            _unit_of(B, v′, V, layout, g), _unit_of(B, s′, Σ, G, g), τ, g
         )
-        _add_unit!(B, R̄.V̄, a, V, G, g)
+        _add_unit!(B, R̄.V̄, a, V, layout, g)
         _add_unit!(B, R̄.S̄, b, Σ, G, g)
-        _add_unit!(B, v̄, c, V, G, g)
+        _add_unit!(B, v̄, c, V, layout, g)
         _add_unit!(B, s̄, d, Σ, G, g)
     end
     return nothing

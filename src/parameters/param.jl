@@ -97,10 +97,12 @@ function add_param! end
 # A matrix has one reading as a parameter, strata × time, so it is wrapped
 # here; a vector has two, so `_check_param` rejects it.
 # Only the top-level entries of a tuple are wrapped.
-_as_param(x) = x
-_as_param(x::AbstractMatrix{<:Real}) = TimeVarying(PerStratum(x))
-_as_params(θ::Union{Tuple, NamedTuple}) = map(_as_param, θ)
-_as_params(θ) = _as_param(θ)
+@inline _as_param(x) = _given(x)
+@inline function _as_param(x::AbstractMatrix{<:Real})
+    return TimeVarying(PerStratum(_given(x)))
+end
+@inline _as_params(θ::Union{Tuple, NamedTuple}) = map(_as_param, θ)
+@inline _as_params(θ) = _as_param(θ)
 
 param(x::Real, k, t) = x
 param(x::PerStratum, k, t) = x.x[k]
@@ -128,8 +130,8 @@ end
 
 # Check a parameter's shape at construction.
 _check_param(name, x::Real) = x
-_check_param(name, x::PerStratum{<:AbstractVector}) = x
-_check_param(name, x::TimeVarying{Secondary, <:AbstractVector}) = x
+@inline _check_param(name, x::PerStratum{<:AbstractVector}) = x
+@inline _check_param(name, x::TimeVarying{Secondary, <:AbstractVector}) = x
 function _check_param(
         name, x::TimeVarying{Secondary, <:PerStratum{<:AbstractMatrix}}
     )
@@ -195,11 +197,15 @@ end
 end
 
 _float_param(x::Real) = float(x)
-_float_param(x::PerStratum) = PerStratum(float(x.x))
-function _float_param(x::TimeVarying{I, <:AbstractArray}) where {I}
-    return TimeVarying{I}(float(x.x))
+# `float` of a float array returns the same array, which an AD
+# backend can take for a new active one.
+@inline _float_array(x::AbstractArray{<:AbstractFloat}) = x
+_float_array(x::AbstractArray) = float(x)
+@inline _float_param(x::PerStratum) = PerStratum(_float_array(x.x))
+@inline function _float_param(x::TimeVarying{I, <:AbstractArray}) where {I}
+    return TimeVarying{I}(_float_array(x.x))
 end
-function _float_param(x::TimeVarying{I, <:PerStratum}) where {I}
+@inline function _float_param(x::TimeVarying{I, <:PerStratum}) where {I}
     return TimeVarying{I}(_float_param(x.x))
 end
 
@@ -242,5 +248,5 @@ round.(CR.param.(Ref(2 * Ramp(0.1)), 1, 1:3); digits = 2)
 abstract type AbstractParameter end
 
 _isparam_type(::Type{<:AbstractParameter}) = true
-_check_param(name, x::AbstractParameter) = x
-_float_param(x::AbstractParameter) = x
+@inline _check_param(name, x::AbstractParameter) = x
+@inline _float_param(x::AbstractParameter) = x

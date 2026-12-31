@@ -1,7 +1,7 @@
 # == Modifier traces ==
 
 # A step's trace is read from the records the rule keeps, so a call that
-# does not ask for one runs as before.
+# does not ask for one keeps no more records.
 
 @doc raw"""
 The role of a modifier's trace: the series a call with `record = Trace()`
@@ -257,12 +257,15 @@ end
 # A modifier's trace at one step into its column `col`: per stratum, per
 # group, or a whole-step modifier's own `forward!`, which defaults to its
 # state after the step. A modifier whose state never changes records nothing.
-function _trace!(col, m, v, s, v′, s′, t)
+function _trace!(col, m, v, s, v′, s′, t, coupling = nothing)
     isstateless(m) && return nothing
     _whole_step(m) && return _whole_trace!(col, m, v, s, v′, s′, t)
     B = _blocks(m)
-    G = _trace_groups(B, length(v))
-    _each!(_trace_body!, Serial(), v, G, G, col, m, v, s, v′, s′, t, B, G)
+    layout = _trace_layout(B, length(v), coupling)
+    G = _ngroups_of(layout)
+    _each!(
+        _trace_body!, Serial(), v, G, G, col, m, v, s, v′, s′, t, B, G, layout
+    )
     return nothing
 end
 function _whole_trace!(col, m, v, s, v′, s′, t)
@@ -285,21 +288,26 @@ function _add_trace!(s̄′, r̄::AbstractVector)
     end
     return nothing
 end
-_trace_groups(::Nothing, S) = S
-_trace_groups(::Val{B}, S) where {B} = _ngroups(Val(B), S)
+_trace_layout(::Nothing, S, coupling = nothing) = S
+_trace_layout(::Val{B}, S, coupling = nothing) where {B} = _group_layout(
+    Val(B), S, coupling
+)
 _trace_shape(::Nothing) = (1, 1)
 _trace_shape(::Val{B}) where {B} = B
 # Stratum or group `g`'s trace, written into its own rows of the column:
 # value `j` in row `(j - 1) * G + g`.
-function _trace_body!(g, col, m, v, s, v′, s′, t, B, G)
+function _trace_body!(g, col, m, v, s, v′, s′, t, B, G, layout)
     nv, ns = _trace_shape(B)
     r = @inline _unit_trace(
-        m, _unit_of(B, v, Val(nv), G, g), _unit_of(B, s, Val(ns), G, g),
-        _unit_of(B, v′, Val(nv), G, g), _unit_of(B, s′, Val(ns), G, g), t, g
+        m, _unit_of(B, v, Val(nv), layout, g), _unit_of(B, s, Val(ns), G, g),
+        _unit_of(B, v′, Val(nv), layout, g), _unit_of(B, s′, Val(ns), G, g), t,
+        g
     )
     _scatter!(col, _trace_values(m, r, Val(ntrace(m, nv))), G, g)
     return nothing
 end
 # Stratum `g`'s entry of `x`, or group `g`'s entries as a tuple.
-Base.@propagate_inbounds _unit_of(::Nothing, x, n, G, g) = x[g]
-Base.@propagate_inbounds _unit_of(::Val, x, n, G, g) = _gather(x, n, G, g)
+Base.@propagate_inbounds _unit_of(::Nothing, x, n, layout, g) = x[g]
+Base.@propagate_inbounds _unit_of(::Val, x, n, layout, g) = _gather(
+    x, n, layout, g
+)

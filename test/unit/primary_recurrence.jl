@@ -29,7 +29,9 @@
     const m = 3
     const S = 2
     const Kv = [0.6 / i * (1 + 0.05 * c) for i in 1:3, c in 1:T]
-    const Ks = [0.5 / i * (1 + 0.04 * c + 0.1 * a) for a in 1:S, i in 1:3, c in 1:T]
+    const Ks = [
+        0.5 / i * (1 + 0.04 * c + 0.1 * a) for a in 1:S, i in 1:3, c in 1:T
+    ]
     const Kp = [
         (a == b ? 0.4 : 0.1) / i * (1 + 0.03 * c)
             for a in 1:S, b in 1:S, i in 1:3, c in 1:T
@@ -53,11 +55,15 @@ end
     CR = ComposableRecurrences
     (; reindex, shapes, m) = PrimaryChecks
     for (wrap, K, R, h, C) in values(shapes)
-        joined(r, R, h) = cat(h, r(R; history = h, start = m + 1); dims = ndims(h))
+        joined(r, R, h) = cat(
+            h, r(R; history = h, start = m + 1); dims = ndims(h)
+        )
         prim(K, R, h) = joined(
             Recurrence(TimeVarying(wrap(K), CR.Primary()); coupling = C), R, h
         )
-        sec(K, R, h) = joined(Recurrence(TimeVarying(wrap(reindex(K))); coupling = C), R, h)
+        sec(K, R, h) = joined(
+            Recurrence(TimeVarying(wrap(reindex(K))); coupling = C), R, h
+        )
         @test prim(K, R, h) ≈ sec(K, R, h)
         W = reshape(range(0.3, 1.2; length = length(R)), size(R))
         f(g) = (K, R, h) -> sum(W .* g(K, R, h))
@@ -77,7 +83,9 @@ end
     K = repeat(g, 1, 10)
     R = fill(1.3, 10)
     seed = (; history = [1.0, 2.0], start = 3)
-    @test Recurrence(TimeVarying(K, CR.Primary()))(R; seed...) ≈ Recurrence(g)(R; seed...)
+    @test Recurrence(TimeVarying(K, CR.Primary()))(R; seed...) ≈ Recurrence(g)(
+        R; seed...
+    )
 end
 
 @testitem "Primary Recurrence: a cohort's onward weight is its column sum" setup = [ReferenceAD, PrimaryChecks] begin
@@ -106,7 +114,9 @@ end
     for (wrap, K, R, h, C) in values(shapes)
         r = Recurrence(TimeVarying(wrap(K), CR.Primary()); coupling = C)
         long = r(R; history = h, start = m + 1)
-        y1, st = r(R; history = h, start = m + 1, stop = 7, record = CR.Resume())
+        y1, st = r(
+            R; history = h, start = m + 1, stop = 7, record = CR.Resume()
+        )
         y2 = r(R; state = st)
         @test cat(y1, y2; dims = ndims(h)) ≈ long
     end
@@ -121,10 +131,12 @@ end
     @test_throws "not start = 2" r(ones(6); history = ones(2), start = 2)
     @test length(r(ones(6); history = ones(2), start = 3)) == 4
     # Both a seed and a state is refused as such, before the seed check.
-    _, st = r(ones(6); history = ones(2), start = 3, stop = 4, record = CR.Resume())
+    _, st = r(
+        ones(6); history = ones(2), start = 3, stop = 4, record = CR.Resume()
+    )
     @test_throws "not both" r(ones(6); history = ones(2), state = st)
     # Without a seed there is nothing earlier to read.
-    @test r(ones(6)) == zeros(6)
+    @test r(ones(6); add = [1.0; zeros(5)])[1:3] == [1.0, 1.0, 2.0]
     # A short seed is zero-padded; the padding has no column and is skipped.
     @test r(ones(6); history = [1.0], start = 2) ≈ [1.0, 2.0, 3.0, 5.0, 8.0]
 end
@@ -137,6 +149,8 @@ end
         TimeVarying{CR.Primary}
     @test ConstructionBase.setproperties(tv; x = zeros(2, 4)) isa
         TimeVarying{CR.Primary}
-    @test ConstructionBase.constructorof(typeof(TimeVarying(ones(2, 4))))(tv.x) isa
+    @test ConstructionBase.constructorof(
+        typeof(TimeVarying(ones(2, 4)))
+    )(tv.x) isa
         TimeVarying{CR.Secondary}
 end

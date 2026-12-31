@@ -20,7 +20,9 @@
     unpack(θ) = (θ[1:3], θ[4], θ[5:end])
     function ref_loss(θ)
         g, I₀, Rt = unpack(θ)
-        return sum(w .* C.renewal(C.ConstantRenewalStep(reverse(g)), g, I₀, r, Rt))
+        return sum(
+            w .* C.renewal(C.ConstantRenewalStep(reverse(g)), g, I₀, r, Rt)
+        )
     end
     ∇ref = ReferenceAD.gradient(ref_loss, θ0)
 

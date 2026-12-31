@@ -83,7 +83,8 @@ Interfaces.test(
 ## [A form at an empty pool](@id extending-form-empty)
 
 Without a `step_pullback`, the derivative of a form is taken with dual numbers, which carry the derivative through each operation of the step.
-A product of the pool with a power of the pool, such as ``s \, (s / N)^{\alpha - 1}`` with ``1 < \alpha < 2``, is zero at an empty pool, ``s = 0``.
+Take a product of the pool with a power of the pool, such as ``s \, (s / N)^{\alpha - 1}`` with ``1 < \alpha < 2``.
+It is zero at an empty pool, ``s = 0``.
 The derivative of the power is infinite there, so the dual number multiplies zero by infinity and returns `NaN`.
 A branch on the value avoids the power at the empty pool: `s > 0 || return zero(s), s` returns before it is taken.
 The built-in [`Hazard`](@ref ComposableRecurrences.Hazard) has a `step_pullback` for the same reason.

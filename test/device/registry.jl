@@ -21,7 +21,9 @@ function device_registry_tests(title, to::ToDevice; sparse_only::Bool = false)
     sparse(c) = "SparseMatrixCSC" in ADFixtures.pieces(c)
     if to.sparse === nothing
         left_out = [c.name for c in calls if sparse(c)]
-        @info "No device sparse type: leaving out $(length(left_out)) calls" left_out
+        @info (
+            "No device sparse type: leaving out $(length(left_out)) calls"
+        ) left_out
         calls = filter(!sparse, calls)
     elseif sparse_only
         calls = filter(sparse, calls)

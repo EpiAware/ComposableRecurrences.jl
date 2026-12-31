@@ -14,6 +14,9 @@
 # It assumes you have read [Three towns, step by step](@ref tutorial-three-towns).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Floor, exponential_history
@@ -47,7 +50,8 @@ nothing #hide
 # R_t = \begin{cases} 1.4, & t \le 30, \\ 0.9, & 30 < t \le 50, \\ 1.2, & t > 50, \end{cases}
 # ```
 #
-# where ``I_t`` is the number of infections on day ``t``, ``R_t`` the reproduction number and ``g_l`` the weight of the generation interval on lag ``l``, with ``L = 5`` lags.
+# where ``I_t`` is the number of infections on day ``t`` and ``R_t`` the reproduction number.
+# The weight of the generation interval on lag ``l`` is ``g_l``, with ``L = 5`` lags.
 # ``R_t`` is the gain of the [`Recurrence`](@ref) and ``g`` its kernel.
 # The history is 5 infections on the day before day 1, and the run covers ``T = 80`` days.
 
@@ -158,14 +162,6 @@ lines_by(long("Infections" => hazard, "Reports" => reports); ylabel = "Count")
 
 # Reports peak at 33 on day 27, three days after infections peak.
 
-# ## Performance
-#
-# The timed model is a seeded renewal process with hazard depletion over 200 days, with a generation interval of 20 lags.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("renewal")
-
 # ## References
 #
 # ```@bibliography
@@ -178,3 +174,4 @@ performance_plot("renewal")
 # - [Imported cases](@ref tutorial-imports) adds infections from outside to this model, before and after depletion.
 # - [Vaccination](@ref tutorial-vaccination) adds a second pool of vaccinated people.
 # - [Clinical outcomes](@ref tutorial-clinical-outcomes) chains further delays after the infections.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

@@ -3,7 +3,6 @@
 This page is for a reader who wants a modifier the package does not ship.
 It assumes the [operators](@ref explanation-operators) and [modifiers](@ref explanation-modifiers) pages are familiar.
 A modifier is a type with a [`step`](@ref ComposableRecurrences.step) method: a pure function that maps the value and state of one stratum at one time to the new value and state.
-One modifier is defined below, run in a model, differentiated and checked.
 Steps on groups of strata, traces, depletion forms, couplings and parameters each have [a page of their own](@ref extending-next).
 
 ```@setup extending
@@ -122,7 +121,7 @@ It returns the cotangents of the value and state before the step, and a named tu
 
 A typed `step_pullback` is not called.
 The forward-mode pass is used in its place, so the gradient is unchanged and only the speed differs.
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) and the `:step` check below report which of the two a modifier takes.
+The `:step` check below fails such a method.
 
 :::
 
@@ -241,23 +240,12 @@ typeof(y), Array(y) ≈ host(x; history = h)
 
 The output stays a `JLArray` and matches the host run.
 
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) with `devices` checks a modifier on a device.
-It runs the rule's forward and reverse pass on the host and on each device, and throws unless the cotangents agree.
-The rows with `rule passes` time those two passes.
-
-```@example extending
-devices = (; JLArray = a -> adapt(JLArray, a))
-CR.gradient_routes(backend, host, x; history = h, devices)
-nothing # hide
-```
-
 ::: details Limits of the device support
 
 The device support has these limits.
 
 - JLArrays runs each kernel as Julia code on the CPU, so it checks the kernel's result and not the conditions a device compiler sets.
   The OpenCL workflow compiles the pure steps of `test/device/rules.jl` as device code, on the CPU device of pocl.
-  No user modifier has been run on a physical GPU.
 - A user's whole-step modifier does not take the rule on a device: the operator takes plain AD there.
 - [`PieceInterface`](@ref ComposableRecurrences.PieceInterface) checks a modifier on host arrays.
 
@@ -278,17 +266,15 @@ CR.step(::Cap, θ, v, s) = (ifelse(v > θ.c, θ.c, v), nothing)
 CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
 ```
 
-::: details Branches, ties and untested paths under Reactant
+::: details Branches and ties under Reactant
 
 A branch on a type, a size or an integer field is known when the model is built and is unaffected.
 Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected.
-Reactant differentiates the traced program, so a `step_pullback` is not called.
+Enzyme differentiates the program that Reactant compiles, so a `step_pullback` is not called.
 Reading one entry of a traced array in the code around a model needs `Reactant.@allowscalar`.
 
 `Smooth` has no branch and compiles as written.
-The test "Reactant traces a user's pure step without a branch" in `test/reactant/extension_check.jl` compiles these steps and compares the forward run and the reverse-mode gradient with the host.
 At an exact tie, where both arguments of `min` are equal, the reverse-mode gradient under Reactant is that of the first argument and the gradient of the host run is that of the second.
-A user's `trace` method and a user's blockwise step have not been run under Reactant.
 The Reactant support matrix in `test/reactant` lists what else runs ([Testing and benchmarking](@ref testing)).
 
 :::
@@ -305,5 +291,6 @@ A modifier whose step reads every stratum at once, such as a mean over strata, h
 - [Couplings](@ref extending-coupling): the mixing of strata.
 - [Parameters and gradients](@ref extending-parameters): parameter forms, the gradient mirror and local rules for maps.
 - [Rules for every type](@ref extending-rules): untyped arguments, number types and threads.
-- [Performance and trimming](@ref extending-performance): timings, trimmed executables and specialised methods.
+- [Performance](@ref extending-performance): timings and specialised methods.
+- [Trimmed builds and shared libraries](@ref trimming): standalone executables and C-callable shared libraries with `JuliaC`.
 - [Extension API](@ref overview-extending): every function, role and check.

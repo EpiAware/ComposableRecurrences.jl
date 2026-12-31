@@ -64,6 +64,7 @@ The type does its work in a [`forward!`](@ref ComposableRecurrences.forward!) me
 | [`nstate(m, S)`](@ref ComposableRecurrences.nstate) | the number of state entries a modifier keeps for `S` strata | `Int` |
 | [`param_rows(m, S)`](@ref ComposableRecurrences.param_rows) | how many rows a whole-step modifier's parameters have, or `nothing` to skip the check | an `Int` or `nothing` |
 | [`isstateless(m)`](@ref ComposableRecurrences.isstateless) | whether a modifier leaves its state unchanged, so it records no trace | `Bool` |
+| [`aftersolve(m)`](@ref ComposableRecurrences.aftersolve) | whether a modifier acts on the solved value of a step with `same_day`, not inside the solve | `Bool` |
 | [`islinear(x)`](@ref ComposableRecurrences.islinear) | whether a coupling or whole-step modifier is a matrix, so a call runs that matrix in its place | `Bool` |
 | [`param(x, k, t)`](@ref ComposableRecurrences.param) | reads a parameter for stratum `k` at time `t` | a value |
 | [`add_param!(x̄, x, v, k, t)`](@ref ComposableRecurrences.add_param!) | adds to a parameter's cotangent | `nothing` |
@@ -97,12 +98,10 @@ It also requires that the step's result type is inferred and that the step reads
 [`NoAdjoint(op)`](@ref ComposableRecurrences.NoAdjoint) is the same operator differentiated by plain automatic differentiation and not by its [rule](@ref adjoints-backends).
 Its gradient is the reference for the rule's gradient, and the ratio of the two times is the gain from the rule.
 
-The names below check a rule and say which route a call takes.
+The name below checks a rule.
 
 | Name | What it does | Returns |
 |:--|:--|:--|
-| [`ComposableRecurrences.gradient_routes(backend, r, x; history)`](@ref ComposableRecurrences.gradient_routes) | times the gradient by each route a recurrence can take, after checking that the routes agree | a vector of rows |
 | [`ComposableRecurrences.test_adjoint(backend, op, args...)`](@ref ComposableRecurrences.test_adjoint) | runs the rule tester of an automatic differentiation package on an operator's rule at its positional arguments | a test result |
 
-`gradient_routes` needs ADTypes and DifferentiationInterface loaded.
 `test_adjoint` needs Mooncake, or Enzyme with EnzymeTestUtils, loaded.

@@ -76,7 +76,8 @@ end
 
 function get_state(acc_step::MAStep, initial_state, state)
     # `initial_state.state` is stored newest-first (see `MA.jl`); the first `q`
-    # outputs are the raw warm-up innovations in natural (oldest-first) order, so
+    # outputs are the raw warm-up innovations in natural (oldest-first) order,
+    # so
     # reverse the seed back before prepending it.
     init_vals = reverse(initial_state.state)
     new_vals = state .|> x -> x.val
@@ -132,7 +133,9 @@ end
 # A mixing matrix redistributes the convolved histories, whichever generation
 # interval produced them.
 function renewal_pressure(K::AbstractMatrix, g, window::AbstractMatrix)
-    return vec(sum(K .* reshape(renewal_pressure(I, g, window), 1, :); dims = 2))
+    return vec(
+        sum(K .* reshape(renewal_pressure(I, g, window), 1, :); dims = 2)
+    )
 end
 
 # A per-pair generation interval, `K[g, h, i]` being the weight stratum `h`
@@ -242,7 +245,9 @@ function modifier_init_state(mod::SusceptibleDepletion, window)
 end
 
 _match_strata(pop_size, ::AbstractVector) = pop_size
-_match_strata(pop_size::Real, window::AbstractMatrix) = fill(pop_size, size(window, 1))
+_match_strata(pop_size::Real, window::AbstractMatrix) = fill(
+    pop_size, size(window, 1)
+)
 function _match_strata(pop_size::AbstractVector, window::AbstractMatrix)
     @assert length(pop_size) == size(window, 1) "`pop_size` has " *
         "$(length(pop_size)) entries " *
@@ -304,7 +309,9 @@ function (step::RenewalStep)(state, Rt)
         step.modifiers, foi, state.substates
     )
     new_window = _advance(state.window, new_incidence)
-    return (; val = new_incidence, window = new_window, substates = new_substates)
+    return (
+        ; val = new_incidence, window = new_window, substates = new_substates,
+    )
 end
 
 function renewal_init_state(step::RenewalStep, I₀, r_approx, len_gen_int)

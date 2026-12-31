@@ -77,14 +77,13 @@ total(floored)
 | [`Hazard(α)`](@ref ComposableRecurrences.Hazard) | draws the value as a hazard, so the pool never goes negative; the default |
 | [`Floor(α)`](@ref ComposableRecurrences.Floor) | scales the value by the share of the pool left, with a floor |
 | [`Truncate(κ)`](@ref ComposableRecurrences.Truncate) | draws what is asked for, up to what is left; `κ` in [0, 1) smooths the cap |
-| [`Share()`](@ref ComposableRecurrences.Share) | a flow that moves a share of its pool at each step |
-| [`Split()`](@ref ComposableRecurrences.Split) | a flow that draws one count from several pools, in proportion to the pools the step starts from |
 
 - `α` in `Hazard(α)` and `Floor(α)` is the heterogeneity exponent, one by default.
   Above one, infections slow sooner as the pool shrinks, as when the most susceptible are infected first.
 - A flow's form is `Hazard()` by default, a rate that competes with the pool's other flows.
   With `Truncate()` or `Truncate(κ)` a flow is a count, capped by what remains.
-  With `Split()` a flow from a tuple of pools, `(:a, :b) => to`, is one count split between them.
+  With [`Share()`](@ref ComposableRecurrences.Share) a flow moves a share of its pool at each step.
+  With [`Split()`](@ref ComposableRecurrences.Split) a flow from a tuple of pools, `(:a, :b) => to`, is one count split between them in proportion to what they hold.
 - The docstring of each form gives its formula, and [A depletion form](@ref extending-form) shows how to write a new one.
 
 ## [Pools, draws and flows](@id explanation-depletion-pools)
@@ -264,16 +263,16 @@ The imports of the first group are its fifth of the total, 2, split by the patte
 ::: details How the imports are placed
 
 A group's imports sum to ``\phi_{t,p} T_{t,p}``.
-The pattern places ``r_p`` of them and, while the pattern sums to less than ``\epsilon``, the spilled values place the rest:
+The pattern places them all when it places anything, ``r_p = 1``, and otherwise the spilled values place them, ``r_p = 0``:
 
 ```math
 \text{imports}_i = \phi_{t,p} T_{t,p} \Big(\frac{h_i}{\sigma^h_p}
-    + (1 - r_p) \frac{u_i}{\sigma^u_p}\Big), \quad i \in G_p .
+    + (1 - r_p) \frac{u_i}{\sigma^u_p}\Big), \quad i \in G_p ,
 ```
 
-Below ``\epsilon`` the pattern places the share ``\phi_{t,p} r_p`` of the total, so the split changes continuously.
-A group whose pattern sums to zero takes all of its total by ``u``.
-An `Allocate` is meant for non-negative values: a group sum at or below zero is floored to ``\epsilon``.
+with the pattern's term zero when ``\sigma^h_p = 0``.
+Each sum is divided by as it is, however small.
+An `Allocate` is meant for non-negative values: a group whose values sum to zero or less cannot carry a total, and gives `NaN` unless its total is zero.
 
 :::
 

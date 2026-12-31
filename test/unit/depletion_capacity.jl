@@ -1,4 +1,5 @@
-# A `Depletion` as a capacity: a pool of beds filled by the draw and emptied by a
+# A `Depletion` as a capacity: a pool of beds filled by the draw and emptied by
+# a
 # share flow first, or an allowance drawn from and granted by flows first.
 # Values and ForwardDiff gradients against a naive loop for each with the
 # overflow in a stratum, a queue or nowhere, the budget's period semantics,
@@ -29,7 +30,11 @@
         pool = Tp[initial(p) for p in 1:P]
         queue = zeros(Tp, P)
         for t in 1:T
-            v = [R[k, t] * sum(G[k, i] * Y[k, L + t - i] for i in 1:L) for k in 1:S]
+            v = [
+                R[
+                    k, t,
+                ] * sum(G[k, i] * Y[k, L + t - i] for i in 1:L) for k in 1:S
+            ]
             for (p, pr) in enumerate(pairs)
                 a = hold || drop ? pr : pr.first
                 d = v[a] + queue[p]
@@ -74,7 +79,12 @@
 
     # Beds: the pool is the occupancy, a share `δ` leaves before the draw
     # and the admissions fill it up to `C`.
-    function beds(C, δ; overflow = CR.ToStratum(), form = CR.Truncate(), initial = nothing)
+    function beds(
+            C,
+            δ; overflow = CR.ToStratum(),
+            form = CR.Truncate(),
+            initial = nothing
+        )
         return CR.Depletion(
             C, CR.Flow(:O => 0, δ; form = CR.Share()),
             drawn(form; into = :O, overflow); pools = (O = initial,)
@@ -90,12 +100,20 @@
             form = CR.Truncate(), initial = nothing
         )
         starts = TimeVarying(
-            [(period === nothing ? t == 1 : rem(t - 1, period) == 0) ? 1.0 : 0.0 for t in 1:T]
+            [
+                (
+                        period === nothing ? t == 1 : rem(t - 1, period) == 0
+                    ) ? 1.0 : 0.0 for t in 1:T
+            ]
         )
-        grant = CR.Flow(0 => :B, Derived(granted, C, starts); form = CR.Truncate())
+        grant = CR.Flow(
+            0 => :B, Derived(granted, C, starts); form = CR.Truncate()
+        )
         flows = carry_over ? (grant,) :
             (CR.Flow(:B => 0, starts; form = CR.Share()), grant)
-        return CR.Depletion(flows..., drawn(form; overflow); pools = (B = initial,))
+        return CR.Depletion(
+            flows..., drawn(form; overflow); pools = (B = initial,)
+        )
     end
 end
 
@@ -140,7 +158,12 @@ end
         ),
         weekly_reset = (
             θ -> budget(TimeVarying(θ), 4, 12; carry_over = false),
-            θ -> (; mode = :budget, cap = (p, t) -> θ[t], period = 4, carry = false),
+            θ -> (
+                ; mode = :budget,
+                cap = (p, t) -> θ[t],
+                period = 4,
+                carry = false,
+            ),
             collect(range(6.0, 12.0; length = 12)),
         ),
         lifetime_hold = (
@@ -150,7 +173,9 @@ end
         ),
         weekly_drop = (
             θ -> budget(θ[1], 4, 12; overflow = nothing),
-            θ -> (; mode = :budget, cap = (p, t) -> θ[1], period = 4, drop = true),
+            θ -> (
+                ; mode = :budget, cap = (p, t) -> θ[1], period = 4, drop = true,
+            ),
             [9.0],
         ),
         beds_drop = (
@@ -163,7 +188,9 @@ end
         ),
     )
     for (build, kw, θ) in values(cases)
-        r(θ, R) = Recurrence(PerStratum(G); modifiers = (build(θ),))(R; history = h)
+        r(θ, R) = Recurrence(PerStratum(G); modifiers = (build(θ),))(
+            R; history = h
+        )
         pairs = CR._stratum_of(build(θ)) isa CR.ToStratum ? ROUTE : collect(1:4)
         ref(θ, R) = first(naive(G, R, h, pairs; kw(θ)...))
         @test r(θ, R) ≈ ref(θ, R)
@@ -182,7 +209,9 @@ end
     (; G, R, h, beds, budget) = CapacityChecks
     free = Recurrence(PerStratum(G))(R; history = h)
     for m in (
-            beds(Inf, 0.1), budget(Inf, 3, 12), beds(Inf, false; overflow = CR.ToQueue()),
+            beds(Inf, 0.1), budget(Inf, 3, 12), beds(
+                Inf, false; overflow = CR.ToQueue()
+            ),
             budget(Inf, nothing, 12; overflow = nothing),
             beds(Inf, 0.1; form = CR.Truncate(0.1)),
         )
@@ -202,11 +231,17 @@ end
     )
     for mode in modes
         m = mode(CR.ToStratum())
-        y = Recurrence([0.0]; modifiers = (m,))(; history = zeros(2, 1), add = demand)
+        y = Recurrence([0.0]; modifiers = (m,))(
+            ; history = zeros(2, 1), add = demand
+        )
         @test vec(sum(y; dims = 1)) ≈ d
         @test all(>=(0), y)
         r = Recurrence([0.0]; modifiers = (mode(CR.ToQueue()),))
-        y, st = r(; history = zeros(1, 1), add = reshape(d, 1, :), record = CR.Resume())
+        y, st = r(
+            ; history = zeros(1, 1),
+            add = reshape(d, 1, :),
+            record = CR.Resume()
+        )
         queue = st.states[1][2]
         @test sum(y) + queue ≈ sum(d)
         @test queue > 0
@@ -214,7 +249,9 @@ end
         # admissions of the routed pool.
         r = Recurrence([0.0]; modifiers = (mode(nothing),))
         y = r(; history = zeros(1, 1), add = reshape(d, 1, :))
-        z = Recurrence([0.0]; modifiers = (m,))(; history = zeros(2, 1), add = demand)
+        z = Recurrence([0.0]; modifiers = (m,))(
+            ; history = zeros(2, 1), add = demand
+        )
         @test vec(y) ≈ z[1, :]
         @test sum(y) < sum(d)
     end
@@ -227,7 +264,9 @@ end
     function run(period, d; kw...)
         m = budget(4.0, period, length(d); kw...)
         add = [d'; zeros(1, length(d))]
-        return Recurrence([0.0]; modifiers = (m,))(; history = zeros(2, 1), add)[1, :]
+        return Recurrence([0.0]; modifiers = (m,))(
+            ; history = zeros(2, 1), add
+        )[1, :]
     end
     d = [1.0, 1.0, 1.0, 5.0, 5.0, 5.0, 0.0, 0.0, 0.0, 9.0]
     # Carry over: 1 unused in the first period, so 5 in the second; then 4
@@ -244,7 +283,9 @@ end
     @test run(nothing, d; initial = 2.0, carry_over = false) == run(nothing, d)
     # A lifetime budget is also a starting allowance alone.
     lifetime = CR.Depletion(CR.Truncate(); pools = (B = 4.0,))
-    @test Recurrence([0.0]; modifiers = (lifetime,))(; history = [0.0], add = d) ==
+    @test Recurrence([0.0]; modifiers = (lifetime,))(
+        ; history = [0.0], add = d
+    ) ==
         run(nothing, d)
     # The demand left goes to the second stratum: it never returns to the
     # first.
@@ -291,7 +332,12 @@ end
     # mirror's parameters in the order of `θ`: `N`, the softness, `pools`,
     # the flows'.
     builds = (
-        (x -> beds(x[1], x[3]; initial = x[2]), [4.0, 0.0, 0.2], [2.0, 3.5], (3, 4)),
+        (
+            x -> beds(x[1], x[3]; initial = x[2]),
+            [4.0, 0.0, 0.2],
+            [2.0, 3.5],
+            (3, 4),
+        ),
         (
             x -> beds(
                 PerStratum(x[1:2]), PerStratum(x[5:6]);
@@ -311,7 +357,9 @@ end
             x -> CR.Depletion(
                 CR.Flow(:B => 0, TimeVarying(x[3:5]); form = CR.Share()),
                 CR.Flow(0 => :B, x[6]; form = CR.Truncate()),
-                CR.Truncate(x[1]; overflow = CR.ToStratum()); pools = (B = x[2],)
+                CR.Truncate(x[1]; overflow = CR.ToStratum()); pools = (
+                    B = x[2],
+                )
             ),
             [0.1, 0.0, 1.0, 0.0, 1.0, 2.5], [1.0, 0.4], (1, 2),
         ),
@@ -335,7 +383,12 @@ end
         ),
         # A tie, demand 2 against 2 free beds: the demand takes it, as with
         # dual numbers.
-        (x -> beds(x[1], x[3]; initial = x[2]), [3.0, 0.0, 0.5], [2.0, 2.0], (1,)),
+        (
+            x -> beds(x[1], x[3]; initial = x[2]),
+            [3.0, 0.0, 0.5],
+            [2.0, 2.0],
+            (1,),
+        ),
         # Infinite capacity with the smooth form: the softness takes nothing.
         (
             x -> beds(x[1], x[4]; form = CR.Truncate(x[2]), initial = x[3]),
@@ -354,7 +407,12 @@ end
     )
     for (build, θ, s, ts) in builds, t in ts
         c = ModifierChecks.check_pullback(
-            build, θ, v, s, t; s̄ = 0.7 .* s .- 0.9, flatten = ModifierChecks.flat_pool
+            build,
+            θ,
+            v,
+            s,
+            t; s̄ = 0.7 .* s .- 0.9,
+            flatten = ModifierChecks.flat_pool
         )
         @test c.v
         @test c.s
@@ -367,7 +425,9 @@ end
     CR = ComposableRecurrences
     # Wards 1 and 2 overflow into strata 3 and 4, and the Redistribute moves
     # all of stratum 4 into stratum 3, as two pairs `1 => 3, 2 => 3` did.
-    beds = CR.Depletion(1.0, CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,))
+    beds = CR.Depletion(
+        1.0, CR.Truncate(; into = :O, overflow = CR.ToStratum()); pools = (:O,)
+    )
     K = zeros(4, 4)
     K[3, 4] = 1.0
     shared = CR.Redistribute(K, PerStratum([0.0, 0.0, 0.0, 1.0]))
@@ -382,17 +442,27 @@ end
     using ComposableRecurrences
     CR = ComposableRecurrences
     function fill_into(o; pools = (:O,), overflow = nothing, flows = ())
-        return CR.Depletion(1.0, CR.Truncate(; into = o, overflow), flows...; pools)
+        return CR.Depletion(
+            1.0, CR.Truncate(; into = o, overflow), flows...; pools
+        )
     end
-    @test_throws "overflow is nothing, ToStratum() or ToQueue(), got :hold" fill_into(
+    @test_throws (
+        "overflow is nothing, ToStratum() or ToQueue(), got :hold"
+    ) fill_into(
         :O; overflow = :hold
     )
-    @test_throws "overflow is nothing, ToStratum() or ToQueue(), got 2" fill_into(
+    @test_throws (
+        "overflow is nothing, ToStratum() or ToQueue(), got 2"
+    ) fill_into(
         :O; overflow = 2
     )
     @test_throws "the draw names pool :X, but the pools are (:O,)" fill_into(:X)
-    @test_throws "the draw names pool \"O\", but the pools are (:O,)" fill_into("O")
-    @test fill_into(1).pieces[1] === CR._DrawInto(CR.Truncate(), 1.0, 1, CR._Drop())
+    @test_throws (
+        "the draw names pool \"O\", but the pools are (:O,)"
+    ) fill_into("O")
+    @test fill_into(1).pieces[1] === CR._DrawInto(
+        CR.Truncate(), 1.0, 1, CR._Drop()
+    )
     # A draw into a pool is truncated, from a capacity that is not negative.
     @test_throws "a draw into a pool is Truncate() or Truncate(κ)" CR.Depletion(
         1.0, CR.Hazard(; into = :O); pools = (:O,)
@@ -400,7 +470,9 @@ end
     @test_throws "N is non-negative, got -1.0" CR.Depletion(
         PerStratum([1.0, -1.0]), CR.Truncate(; into = :O); pools = (:O,)
     )
-    @test_throws "pools is non-negative, got -2.0" fill_into(:O; pools = (O = -2.0,))
+    @test_throws "pools is non-negative, got -2.0" fill_into(
+        :O; pools = (O = -2.0,)
+    )
     # Every pool starts from a level that is not negative, filled or not.
     @test_throws "pools is non-negative, got -1.0" CR.Depletion(
         CR.Truncate(); pools = (B = -1.0,)
@@ -418,16 +490,22 @@ end
     @test_throws "a draw's arguments, which a flow does not take" CR.Flow(
         :S => 0, 0.1; form = CR.Truncate(; overflow = CR.ToQueue())
     )
-    @test_throws "from is a pool from 1, or 0 for outside the Depletion, got from = -1" CR.Flow(
+    @test_throws (
+        "from is a pool from 1, or 0 for outside the Depletion, got from = -1"
+    ) CR.Flow(
         -1 => 1, 0.1
     )
     @test_throws "two different pools, got 0 => 0" CR.Flow(0 => 0, 0.1)
     m = fill_into(:O; overflow = CR.ToStratum())
-    @test_throws "multiple of 2 strata, got 3" Recurrence([0.5]; modifiers = (m,))(
+    @test_throws "multiple of 2 strata, got 3" Recurrence(
+        [0.5]; modifiers = (m,)
+    )(
         ones(3, 3); history = ones(3, 1)
     )
     @test_throws DimensionMismatch Recurrence(
-        [0.5]; modifiers = (fill_into(:O; pools = (O = PerStratum([1.0, 2.0, 3.0]),)),)
+        [0.5]; modifiers = (
+            fill_into(:O; pools = (O = PerStratum([1.0, 2.0, 3.0]),)),
+        )
     )(
         ones(2, 3); history = ones(2, 1)
     )
@@ -443,10 +521,14 @@ end
     @test CR.ispointwise(dropped)
     @test !CR._strata_loop(dropped)
     @test CR.nstate(dropped, 5) == 5
-    @test CR.param_eltype(fill_into(:O; flows = (CR.Flow(:O => 0, 0.1f0),))) == Float64
+    @test CR.param_eltype(
+        fill_into(:O; flows = (CR.Flow(:O => 0, 0.1f0),))
+    ) == Float64
     @test CR.param_eltype(
         CR.Depletion(
-            1.0f0, CR.Truncate(; into = :O), CR.Flow(:O => 0, 0.1f0; form = CR.Share());
+            1.0f0, CR.Truncate(; into = :O), CR.Flow(
+                :O => 0, 0.1f0; form = CR.Share()
+            );
             pools = (:O,)
         )
     ) == Float32

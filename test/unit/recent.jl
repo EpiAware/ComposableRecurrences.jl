@@ -12,7 +12,9 @@
         K::K
         ε::E
     end
-    CR.forward!(::Spill, ::CR.Init, s, history) = (fill!(s, zero(eltype(s))); nothing)
+    CR.forward!(::Spill, ::CR.Init, s, history) = (
+        fill!(s, zero(eltype(s))); nothing
+    )
     CR.pullback!(grads, ::Spill, ::CR.Init, s, history) = nothing
     function CR.forward!(m::Spill, ::CR.Step, v, s, t)
         u = copy(v)
@@ -132,7 +134,9 @@ end
         ) ≈ vec(naive(src)[1, :])
     end
     # A history shorter than the window reads zeros before it.
-    r = Recurrence(g; modifiers = (CR.Transform(*, Derived(exp, -κ * Recent(W))),))
+    r = Recurrence(
+        g; modifiers = (CR.Transform(*, Derived(exp, -κ * Recent(W))),)
+    )
     h2 = h[:, (end - 1):end]
     y = hcat(zeros(S, W - 2), h2, zeros(S, T))
     for t in 1:T, k in 1:S
@@ -156,7 +160,10 @@ end
     # The source's value at each time, from the outputs `y` of a run.
     function read_back(f, y, w)
         Y = hcat(h, y)
-        return [f(sum(w[l] * Y[k, W + t - l] for l in eachindex(w))) for k in 1:S, t in 1:T]
+        return [
+            f(sum(w[l] * Y[k, W + t - l] for l in eachindex(w))) for k in 1:S,
+                t in 1:T
+        ]
     end
     cases = (
         # Ring vaccination: removals scale with recent cases.
@@ -184,7 +191,9 @@ end
         r = Recurrence(g; coupling = C, modifiers = (build(src(Recent(w))),))
         y = r(R; history = h)
         u = TimeVarying(PerStratum(read_back(f, y, w)))
-        ref = Recurrence(g; coupling = C, modifiers = (build(u),))(R; history = h)
+        ref = Recurrence(g; coupling = C, modifiers = (build(u),))(
+            R; history = h
+        )
         @test y ≈ ref
     end
 end
@@ -194,7 +203,9 @@ end
     using ComposableRecurrences: Derived, Recent
     const CR = ComposableRecurrences
     g = [0.3, 0.4]
-    r = Recurrence(g; modifiers = (CR.Transform(*, Derived(exp, -0.02 * Recent(6))),))
+    r = Recurrence(
+        g; modifiers = (CR.Transform(*, Derived(exp, -0.02 * Recent(6))),)
+    )
     R = fill(1.4, 2, 12)
     h = ones(2, 6)
     y = r(R; history = h)
@@ -222,7 +233,10 @@ end
                 CR.Flow(:S => 0, 0.2 * Recent(w); form = CR.Truncate())
             ),
         ),
-        (CR.Transform(+, -0.01 * Recent(w)), CR.Transform(clamp, 0.0, 10.0 - Recent(3))),
+        (
+            CR.Transform(+, -0.01 * Recent(w)),
+            CR.Transform(clamp, 0.0, 10.0 - Recent(3)),
+        ),
         (RecentSpill.Spill(K, Derived(tanh, 0.1 * Recent(w))),),
         (CR.Redistribute(K, Derived(tanh, 0.1 * Recent(w))),),
     )
@@ -243,13 +257,17 @@ end
     end
     CR.step(::Scale, θ, v, s) = (v * θ.u, s)
     CR.init(::Scale, θ, history) = 0
-    r = Recurrence([0.5, 0.3]; modifiers = (Scale(Derived(exp, -0.1 * Recent(4))),))
+    r = Recurrence(
+        [0.5, 0.3]; modifiers = (Scale(Derived(exp, -0.1 * Recent(4))),)
+    )
     @test CR.uses_adjoint(r, CR.Run())
     r0 = Recurrence([0.5, 0.3]; modifiers = (Scale(1.0),))
     @test CR.uses_adjoint(r0, CR.Run())
     y = r(fill(1.5, 6); history = ones(4))
     @test y ≈ Recurrence(
-        [0.5, 0.3]; modifiers = (CR.Transform(*, Derived(exp, -0.1 * Recent(4))),)
+        [0.5, 0.3]; modifiers = (
+            CR.Transform(*, Derived(exp, -0.1 * Recent(4))),
+        )
     )(fill(1.5, 6); history = ones(4))
 end
 
@@ -262,7 +280,9 @@ end
         [0.5, 0.4]; modifiers = (CR.Depletion(100.0, CR.Hazard(), removal(u)),)
     )
     R = fill(1.5, 10)
-    @test r(Derived(identity, 2.0))(R; history = ones(2)) ≈ r(2.0)(R; history = ones(2))
+    @test r(Derived(identity, 2.0))(R; history = ones(2)) ≈ r(2.0)(
+        R; history = ones(2)
+    )
     @test !(r(2.0)(R; history = ones(2)) ≈ r(0.0)(R; history = ones(2)))
     # Every parameter form takes the removal path.
     u = collect(range(0.5, 3.0; length = 10))
@@ -272,7 +292,9 @@ end
     R2 = fill(1.5, 2, 10)
     rs(u) = Recurrence(
         [0.5, 0.4];
-        modifiers = (CR.Depletion(PerStratum([80.0, 120.0]), CR.Hazard(), removal(u)),)
+        modifiers = (
+            CR.Depletion(PerStratum([80.0, 120.0]), CR.Hazard(), removal(u)),
+        )
     )
     @test rs(Derived(sqrt, PerStratum([4.0, 9.0])))(R2; history = h) ≈
         rs(PerStratum([2.0, 3.0]))(R2; history = h)
@@ -282,7 +304,9 @@ end
     using ComposableRecurrences
     using ComposableRecurrences: Recent
     const CR = ComposableRecurrences
-    @test_throws "inside a Recurrence" CR.add_param!(nothing, Recent(2), 1.0, 1, 1)
+    @test_throws "inside a Recurrence" CR.add_param!(
+        nothing, Recent(2), 1.0, 1, 1
+    )
     b = CR._bind(Recent(2), zeros(4, 1), nothing, 1)
     @test CR._bind(b, ones(4, 1), nothing, 2).H == ones(4, 1)
     @test !CR._reads_outputs((Float64, Base))
@@ -340,7 +364,9 @@ end
         (
             CR.Depletion(
                 100.0 + 10 * Recent(3), CR.Hazard(; weights = (S = 1, V = 0.3)),
-                CR.Flow(1 => 2, 0.1 * Recent(2); form = CR.Truncate()); pools = (:S, :V)
+                CR.Flow(
+                    1 => 2, 0.1 * Recent(2); form = CR.Truncate()
+                ); pools = (:S, :V)
             ),
         ),
     )
@@ -395,9 +421,15 @@ end
         end
         return y[:, (W + 1):end]
     end
-    for C in (rand(rng, S, S), ones(S, S), sparse([1.0 0.0 0.5; 0.0 1.0 0.0; 0.2 0.0 1.0]))
+    for C in (
+            rand(rng, S, S),
+            ones(S, S),
+            sparse([1.0 0.0 0.5; 0.0 1.0 0.0; 0.2 0.0 1.0]),
+        )
         r = Recurrence(
-            g; modifiers = (CR.Transform(*, Derived(exp, -κ * Recent(w; coupling = C))),)
+            g; modifiers = (
+                CR.Transform(*, Derived(exp, -κ * Recent(w; coupling = C))),
+            )
         )
         @test r(R; history = h) ≈ naive(C)
         # Threaded, the strata no longer run on their own.
@@ -405,15 +437,25 @@ end
         @test !CR._independent(I, g, r.modifiers, nothing, zeros(2, S))
         # Split into one task per stratum, so a stratum run on its own
         # would read the others' outputs before they are written.
-        y = Base.ScopedValues.with(CR.EXECUTOR => CR.Threaded(; min_work = 0, ntasks = S)) do
+        y = Base.ScopedValues.with(
+            CR.EXECUTOR => CR.Threaded(; min_work = 0, ntasks = S)
+        ) do
             r(R; history = h)
         end
         @test y ≈ naive(C)
     end
     @test !CR._reads_across((CR.Transform(*, Derived(exp, Recent(3))),))
     # The identity coupling reads each stratum's own outputs.
-    rI = Recurrence(g; modifiers = (CR.Transform(*, Derived(exp, -κ * Recent(w; coupling = Matrix(1.0I, S, S)))),))
-    r0 = Recurrence(g; modifiers = (CR.Transform(*, Derived(exp, -κ * Recent(w))),))
+    rI = Recurrence(
+        g; modifiers = (
+            CR.Transform(
+                *, Derived(exp, -κ * Recent(w; coupling = Matrix(1.0I, S, S)))
+            ),
+        )
+    )
+    r0 = Recurrence(
+        g; modifiers = (CR.Transform(*, Derived(exp, -κ * Recent(w))),)
+    )
     @test rI(R; history = h) ≈ r0(R; history = h)
 end
 
@@ -451,7 +493,10 @@ end
             (
                 CR.Depletion(
                     PerStratum([50.0, 80.0, 60.0]), CR.Hazard(),
-                    CR.Flow(:S => 0, 0.1 * Recent(W; coupling = C); form = CR.Truncate())
+                    CR.Flow(
+                        :S => 0,
+                        0.1 * Recent(W; coupling = C); form = CR.Truncate()
+                    )
                 ),
             ),
             # Init reads the population at the call's first time, the first
@@ -492,10 +537,14 @@ end
     # The shared windows read what separate ones would.
     own = Derived(
         f, Recent([1.0, 1.0]; coupling = C1), Recent([1.0, 1.0]; coupling = C2),
-        Recent([1.0, 1.0, 1.0]; coupling = C1), Recent([1.0, 1.0]; coupling = C2),
+        Recent([1.0, 1.0, 1.0]; coupling = C1), Recent(
+            [1.0, 1.0]; coupling = C2
+        ),
     )
     r = Recurrence(g; modifiers = ms)
-    @test r(R; history = h) ≈ Recurrence(g; modifiers = (CR.Transform(*, own),))(R; history = h)
+    @test r(R; history = h) ≈ Recurrence(
+        g; modifiers = (CR.Transform(*, own),)
+    )(R; history = h)
     @test pullback_matches(r, recargs(R, nothing, h)...)
     @test pullback_matches(CR._WithState(r), recargs(R, nothing, h)...)
     flows = (
@@ -505,7 +554,9 @@ end
             CR.Flow(:S => 0, 0.05 * last2(C2); form = CR.Truncate()),
         ),
     )
-    @test pullback_matches(Recurrence(g; modifiers = flows), recargs(R, nothing, h)...)
+    @test pullback_matches(
+        Recurrence(g; modifiers = flows), recargs(R, nothing, h)...
+    )
     # Init reads the shared windows at the first step's row, before any step
     # fills them, and a flow reads them again at each step.
     init = (
@@ -517,11 +568,16 @@ end
     init_own = (
         CR.Depletion(
             100.0 + 5 * Recent([1.0, 1.0]; coupling = C1), CR.Hazard(),
-            CR.Flow(:S => 0, 0.1 * Recent([1.0, 1.0]; coupling = C2); form = CR.Truncate()),
+            CR.Flow(
+                :S => 0,
+                0.1 * Recent([1.0, 1.0]; coupling = C2); form = CR.Truncate()
+            ),
         ),
     )
     r = Recurrence(g; modifiers = init)
-    @test r(R; history = h) ≈ Recurrence(g; modifiers = init_own)(R; history = h)
+    @test r(R; history = h) ≈ Recurrence(g; modifiers = init_own)(
+        R; history = h
+    )
     @test pullback_matches(r, recargs(R, nothing, h)...)
 end
 

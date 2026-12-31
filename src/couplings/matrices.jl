@@ -91,6 +91,10 @@ end
 
 function forward!(J::UniformScaling, ::Pressure, q, p, t)
     λ = J.λ
+    if _on_gpu(q)
+        q .= λ .* p
+        return nothing
+    end
     for a in eachindex(q, p)
         q[a] = λ * p[a]
     end
@@ -287,7 +291,7 @@ end
 
 function forward!(C::_TVCoupling, ::Pressure, q, p, t)
     X = C.x
-    checkbounds(X, :, :, t)
+    checkbounds(X, axes(X, 1), axes(X, 2), t)
     _check_pressure(X, q, p)
     fill!(q, zero(eltype(q)))
     @inbounds for b in axes(X, 2)
@@ -315,7 +319,7 @@ function pullback!(
     X̄ isa Array && size(X̄) != size(X) && throw(
         DimensionMismatch("mirror is $(size(X̄)), coupling is $(size(X))")
     )
-    checkbounds(X, :, :, t)
+    checkbounds(X, axes(X, 1), axes(X, 2), t)
     _check_pressure(X, q̄, p, p̄)
     X̄t = X̄ isa Array ? view(X̄, :, :, t) : X̄
     _dense_coupling_back!(p̄, X̄t, view(X, :, :, t), q̄, p)
@@ -330,7 +334,7 @@ function _device_tv_coupling_back!(grads, C, p, t)
     X̄ isa AbstractArray && size(X̄) != size(X) && throw(
         DimensionMismatch("mirror is $(size(X̄)), coupling is $(size(X))")
     )
-    checkbounds(X, :, :, t)
+    checkbounds(X, axes(X, 1), axes(X, 2), t)
     X̄t = X̄ isa AbstractArray ? view(X̄, :, :, t) : X̄
     _device_coupling_back!(grads.p, X̄t, view(X, :, :, t), grads.q, p)
     return nothing

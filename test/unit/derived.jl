@@ -82,7 +82,9 @@ end
     )
     @test_throws ArgumentError CR.Transform(+, 2.0 * Derived(exp, [1.0, 2.0]))
     # A population may vary over time; a starting pool is constant.
-    @test CR.Depletion(Derived(exp, TimeVarying([1.0, 2.0]))).pieces[1].N isa Derived
+    @test CR.Depletion(
+        Derived(exp, TimeVarying([1.0, 2.0]))
+    ).pieces[1].N isa Derived
     @test_throws ArgumentError CR.Depletion(
         10.0; pools = (S = 2.0 * Derived(exp, TimeVarying([1.0])),)
     )
@@ -91,10 +93,14 @@ end
     run(b) = Recurrence(g; modifiers = (CR.Transform(+, b),))(R; history = h)
     @test_throws DimensionMismatch run(Derived(exp, TimeVarying([1.0, 2.0])))
     @test_throws DimensionMismatch Recurrence(
-        g; modifiers = (CR.Depletion(Derived(exp, PerStratum([1.0, 2.0, 3.0]))),)
+        g; modifiers = (
+            CR.Depletion(Derived(exp, PerStratum([1.0, 2.0, 3.0]))),
+        )
     )(R; history = h)
     # The element type promotes through the arguments.
-    @test CR.param_eltype(Derived(*, 1.0f0, TimeVarying(Float32[1, 2]))) == Float32
+    @test CR.param_eltype(
+        Derived(*, 1.0f0, TimeVarying(Float32[1, 2]))
+    ) == Float32
     @test CR.param_eltype(Derived(*, 1.0f0, 2.0)) == Float64
     # The rule gate accepts IEEE arguments, and a map with float fields of
     # its own leaves the rule.
@@ -102,7 +108,9 @@ end
     @test CR._gate(Recurrence(g; modifiers = (CR.Transform(+, b),)))
     scaled(c) = x -> c * x
     closure = Derived(scaled(2.0), TimeVarying([1.0, 2.0, 3.0]))
-    route(b) = CR.uses_adjoint(Recurrence(g; modifiers = (CR.Transform(+, b),)), CR.Run())
+    route(b) = CR.uses_adjoint(
+        Recurrence(g; modifiers = (CR.Transform(+, b),)), CR.Run()
+    )
     @test route(b)
     @test !route(closure)
     @test !route(1.0 + closure)
@@ -130,7 +138,10 @@ end
         mirror = (;
             f = nothing,
             args = (
-                (; f = nothing, args = ((; x = zeros(2)), (; x = zeros(3)), Ref(0.0))),
+                (
+                    ; f = nothing,
+                    args = ((; x = zeros(2)), (; x = zeros(3)), Ref(0.0)),
+                ),
                 Ref(0.0),
             ),
         )
@@ -150,4 +161,37 @@ end
         )
         @test all(CR._partials(f, xs) .≈ CR._forward_derivative(f, xs))
     end
+end
+
+@testitem "Derived and Transform: a composition takes its functions' partials" begin
+    using ComposableRecurrences, ForwardDiff, LogExpFunctions, ReverseDiff
+    CR = ComposableRecurrences
+    plus(a, b) = a + b
+    maps = (
+        logistic ∘ +, exp ∘ (-) ∘ (+), logistic ∘ plus, (x -> 1 - x) ∘ +,
+        (x -> 1 - x) ∘ ((a, b) -> a^2 * b), inv ∘ max,
+    )
+    for f in maps, xs in ((0.3, -1.2), (2.0, 0.5), (1.0f0, 0.25))
+        y, ∂ = @inferred CR._value_and_partials(f, xs)
+        @test y === f(xs...)
+        @test collect(∂) ≈ ForwardDiff.gradient(x -> f(x...), collect(xs))
+        @test CR._has_local(f, xs)
+    end
+    # A map of a tuple parameter, or through a value that is not a number, has
+    # no rule and takes one forward-mode evaluation.
+    affine = exp ∘ ((v, θ) -> θ[1] * v + θ[2])
+    @test !CR._has_local(affine, (0.5, (0.2, 0.1)))
+    ∂v, ∂θ = CR._derivative(affine, 0.5, (0.2, 0.1))
+    @test collect((∂v, ∂θ...)) ≈
+        ForwardDiff.gradient(x -> exp(x[2] * x[1] + x[3]), [0.5, 0.2, 0.1])
+    pair = sum ∘ ((a, b) -> (a * b, b))
+    @test !CR._has_local(pair, (0.5, 2.0))
+    @test collect(CR._partials(pair, (0.5, 2.0))) ≈ [2.0, 1.5]
+    # A value one of the functions captures keeps its gradient.
+    function loss(x)
+        m = CR.Transform((y -> x[1] * y) ∘ exp)
+        return sum(Recurrence([0.5]; modifiers = m)(x; history = [0.1]))
+    end
+    x = [0.3, 0.2, 0.4]
+    @test ReverseDiff.gradient(loss, x) ≈ ForwardDiff.gradient(loss, x)
 end

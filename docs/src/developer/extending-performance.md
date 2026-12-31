@@ -1,6 +1,7 @@
-# [Performance and trimming](@id extending-performance)
+# [Performance](@id extending-performance)
 
-This page is for a reader who has a working new type and wants it fast, or wants it in a trimmed executable.
+This page is for a reader who has a working new type and wants it fast.
+For compiling a model into a native executable or C-callable shared library, see [Trimmed builds and shared libraries](@ref trimming).
 The speed of a new type depends on its methods allocating nothing and on its field types being concrete.
 
 ```@setup extending-performance
@@ -70,7 +71,7 @@ saturation_summary() # hide
 ```
 
 A `step_pullback` is therefore added only where a benchmark shows a gain, or where the local derivative fails ([A form at an empty pool](@ref extending-form-empty)).
-[`gradient_routes`](@ref ComposableRecurrences.gradient_routes) times the routes of a user's own model in one call.
+To time a user's own model, time its gradient with the method defined and without it, and with [`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) for plain AD.
 The cases above are in the tier the benchmark workflow times on each change, so a change in the cost of any route is reported there.
 
 ## [Parity with a built-in](@id extending-parity)
@@ -100,28 +101,6 @@ The tests in `test/unit/parity.jl` hold the agreement, and the cases `renewal_de
 JLArrays runs each kernel on the CPU, so the two device rows compare the kernels' overhead and not times on a GPU.
 
 :::
-
-## [Trimmed executables](@id trimming)
-
-`juliac --trim=safe` compiles an app into an executable that holds only the code the app can reach.
-The build fails on any call the compiler cannot resolve from the argument types.
-A build can pass and the executable still fail, for example on a call the runtime makes, so the check runs the app as well as building it.
-
-The app in `test/trim` checks the forward path of each operator, a depletion with flows, a derived parameter and a [`Threaded`](@ref ComposableRecurrences.Threaded) loop.
-The Trim workflow builds and runs it when `src` or the app changes.
-Its operator calls run serially, as a trimmed app cannot set [`EXECUTOR`](@ref ComposableRecurrences.EXECUTOR) with `with` on Julia 1.12, and gradients and the extensions are not trim-tested.
-A new type used in a trimmed app needs concrete field types, and methods whose calls resolve from the argument types.
-
-To run the check locally, with JuliaC installed in a shared environment:
-
-```bash
-julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
-cd test/trim
-julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia --project=@juliac -e 'using JuliaC; JuliaC.main(ARGS)' -- \
-    --output-exe trimapp --bundle build --trim=safe --experimental .
-build/bin/trimapp
-```
 
 ## [Specialising for speed](@id specialising)
 
@@ -168,5 +147,3 @@ low ≈ dense
 ```
 
 The rank-one coupling gives the same run as the dense matrix `u * w'`.
-
-The package specialises its own internal code the same way, in `_kdot`, `_independent`, `_series_body!`, `_convolve_series!` and `_public`, which may change without notice.

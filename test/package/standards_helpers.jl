@@ -154,7 +154,9 @@ end
 
 src_files() = sort!(
     [
-        joinpath(dir, f) for (dir, _, fs) in walkdir(joinpath(STANDARDS_ROOT, "src"))
+        joinpath(dir, f) for (dir, _, fs) in walkdir(
+                joinpath(STANDARDS_ROOT, "src")
+            )
             for f in fs if endswith(f, ".jl")
     ]
 )
@@ -195,10 +197,7 @@ function banned_word_regex(word::AbstractString)
 end
 
 const BANNED_PATTERNS = [
-    banned_word_regex(w) for w in vcat(
-            filter(!in(BANNED_SHARED_SKIP), BANNED_README_WORDS),
-            collect(BANNED_EXTRA)
-        )
+    banned_word_regex(w) for w in (BANNED_README_WORDS..., BANNED_EXTRA...)
 ]
 
 function banned_hits(line)

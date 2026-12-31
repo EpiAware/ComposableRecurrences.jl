@@ -15,6 +15,9 @@
 # The extinction section also writes a custom modifier, which [Closed-form derivatives of maps](@ref extending-map-derivatives) explains.
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta and ForwardDiff.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
@@ -277,14 +280,6 @@ round(dq30_dκ; digits = 2)
 
 # The derivative at ``\kappa = 0.5`` is negative, so the probability of extinction falls as ``\kappa`` rises.
 
-# ## Performance
-#
-# The timed model is extinction by generation for five types that mix, with a generation interval of 20 lags, over 200 steps.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("transform")
-
 # ## References
 #
 # ```@bibliography
@@ -296,3 +291,4 @@ performance_plot("transform")
 #
 # - [Closed-form derivatives of maps](@ref extending-map-derivatives) describes the `step_pullback` that `OffspringPGF` uses.
 # - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) models isolation that starts on a set day.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

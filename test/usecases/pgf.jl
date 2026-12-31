@@ -69,7 +69,9 @@ end
     # q_j = G_j(Σ_i a_ij q_i): the coupling sums over the allocation column,
     # and each type has its own offspring law.
     nb(s, θ) = (θ.p / (1 - (1 - θ.p) * s))^θ.r
-    m = CR.Transform(nb, (; r = PerStratum(E.MT_NB_R), p = PerStratum(E.MT_NB_P)))
+    m = CR.Transform(
+        nb, (; r = PerStratum(E.MT_NB_R), p = PerStratum(E.MT_NB_P))
+    )
     r = Recurrence([1.0]; coupling = permutedims(E.MT_ALLOC), modifiers = (m,))
     q = r(; history = zeros(2, 1), stop = 500)
     @test q[:, end] ≈ E.MT_VALUE atol = 1.0e-8

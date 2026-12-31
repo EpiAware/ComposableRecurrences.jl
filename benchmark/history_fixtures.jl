@@ -103,12 +103,15 @@ function stage(tag, dir)
     cp(FIXTURES, fixtures)
     rm(joinpath(fixtures, "Manifest.toml"); force = true)
     project = joinpath(fixtures, "Project.toml")
-    toml = replace(read(project, String), "path = \"../..\"" => "path = $(repr(worktree))")
+    toml = replace(
+        read(project, String), "path = \"../..\"" => "path = $(repr(worktree))"
+    )
     write(project, toml)
     # The benchmark harness is not needed to build the suite.
     bench = TOML.parsefile(joinpath(ROOT, "benchmark", "Project.toml"))
     delete!(bench["deps"], "EpiAwarePackageTools")
     delete!(get(bench, "compat", Dict()), "EpiAwarePackageTools")
+    delete!(get(bench, "sources", Dict()), "EpiAwarePackageTools")
     bench["sources"]["ComposableRecurrences"] = Dict("path" => worktree)
     staged = joinpath(dir, "benchmark")
     mkpath(staged)
@@ -127,7 +130,8 @@ function check(tag)
         cmd = addenv(`$julia -e $CHECK`, "HISTORY_SCRIPT" => script)
         return success(pipeline(cmd; stdout, stderr))
     finally
-        run(ignorestatus(`git -C $ROOT worktree remove --force $(joinpath(dir, "package"))`))
+        package = joinpath(dir, "package")
+        run(ignorestatus(`git -C $ROOT worktree remove --force $package`))
     end
 end
 

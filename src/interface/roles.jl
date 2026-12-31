@@ -318,6 +318,8 @@ the role are untyped, as only such a method sets
 [`ComposableRecurrences.uses_adjoint`](@ref).
 Without one, the whole operator takes plain AD, unless the object is
 declared [linear](@ref ComposableRecurrences.islinear).
+[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) says how close that is for
+a recurrence with a weight on lag 0.
 A modifier written as a pure [`ComposableRecurrences.step`](@ref) needs no
 `pullback!`: the rule takes its
 [local derivative](@ref adjoint-local-step).
@@ -364,6 +366,7 @@ tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as
 The operators look for the method at the types of the arguments they pass,
 so it should accept any `Real` arguments.
 Without one the partials come from a local forward-mode derivative.
+A composition `f ∘ g` takes the chain rule over the partials of `f` and `g`.
 The package's rules for `min` and `max` give the first argument the
 cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention,
 which also varies between its versions.
@@ -441,6 +444,18 @@ end
 @inline _local_partials(f, y, xs::Tuple) = pullback!((;), f, Local(), y, xs...)
 @inline _partials(f, xs::Tuple) = last(_value_and_partials(f, xs))
 
+# A composition takes the chain rule, each function's partials from its own
+# rule or a forward-mode evaluation of it alone.
+@inline function pullback!(grads, c::ComposedFunction, ::Local, y, xs::Real...)
+    v, ∂v = _value_and_partials(c.inner, xs)
+    ∂y = only(_partials_at(Val(_has_local(c.outer, (v,))), c.outer, y, (v,)))
+    return map(d -> ∂y * d, ∂v)
+end
+@inline _partials_at(::Val{true}, f, y, xs) = _local_partials(f, y, xs)
+@inline function _partials_at(::Val{false}, f, y, xs)
+    return last(_forward_value_and_derivative(f, xs))
+end
+
 # The package's own local rules.
 pullback!(grads, ::typeof(identity), ::Local, y, a::Real) = (one(a),)
 pullback!(grads, ::typeof(+), ::Local, y, a::Real, b::Real) = (one(a), one(b))
@@ -504,7 +519,7 @@ It is `true` for the built-in modifiers, for a type with a
     \big[\, m \text{ has a step } (v, s) \mapsto (v', s') \,\big],
 ```
 
-and `false` for anything else, a depletion form among them, which is a draw
+and `false` for anything else, such as a depletion form, which is a draw
 inside a [`ComposableRecurrences.Depletion`](@ref).
 It follows from the type of `m`, so it costs nothing per call, and a caller
 can accept a user's own modifier without listing types.
@@ -768,6 +783,49 @@ CR.isstateless(CR.Transform(clamp, 0.0, 1.0)), CR.isstateless(CR.Depletion(9.0))
 isstateless(m) = false
 
 @doc raw"""
+Return whether modifier `m` acts on the solved value of a step with
+`same_day`.
+
+Such a step solves for its own output ``x``, with the modifiers before `m`,
+``M``, inside the solve.
+`m` and every modifier after it, ``M'``, then act once on the value it finds,
+
+```math
+x_t = M\big(\gamma_t \odot K_t (p_t + w_0 \odot x_t) + a_t\big), \qquad
+y_t = M'(x_t),
+```
+
+and later steps read ``y_t``.
+The default is `false`, where a modifier acts inside the solve.
+Noise around a day's expected cases declares it for its type, so that the
+noise is not spread wider by the cases it leads to on the same day.
+Without `same_day` it changes nothing.
+
+# Arguments
+- `m`: the modifier.
+
+# Examples
+```jldoctest
+using ComposableRecurrences
+CR = ComposableRecurrences
+struct Noise{E}
+    e::E
+end
+CR.isstateless(::Noise) = true
+CR.step(::Noise, θ, v, s) = (v + θ.e, nothing)
+CR.aftersolve(::Noise) = true
+r = Recurrence([0.5]; same_day = 0.5, modifiers = (Noise(0.1),))
+r(1.0; history = [1.0], stop = 1)     # 0.5 / (1 - 0.5) + 0.1
+
+# output
+
+1-element Vector{Float64}:
+ 1.1
+```
+"""
+aftersolve(m) = false
+
+@doc raw"""
 Return the number of past outputs `x` reads from a recurrence's buffer,
 before the current step.
 
@@ -844,7 +902,7 @@ end
 # `Depletion` without a step of its own runs a pointwise shape on its kernel.
 _blocks(m) = _static_blocks(blocks(m))
 _static_blocks(::Nothing) = nothing
-_static_blocks(b::Tuple) = _group_shape(Val(b))
+_static_blocks(b::Tuple) = b === (1, 1) ? nothing : Val(b)
 @noinline function _static_blocks(b)
     throw(
         ArgumentError(
@@ -852,24 +910,49 @@ _static_blocks(b::Tuple) = _group_shape(Val(b))
         )
     )
 end
-_group_shape(::Val{(1, 1)}) = nothing
-_group_shape(b::Val) = b
 
 # An execution choice, not `ispointwise`: a `Depletion` filling one pool is
 # pointwise but runs a group kernel.
 _strata_loop(m) = blocks(m) === (1, 1) && _blocks(m) === nothing
 
-# The number of groups of a blockwise modifier over `S` strata.
+# The number of groups of a blockwise modifier over `S` strata, and the
+# stratum layout (`Int` when unbatched, `_BatchedLayout` under `Batched`).
+_batch_size(C) = nothing
+struct _BatchedLayout
+    G::Int
+    Gb::Int
+    Sb::Int
+end
+_ngroups_of(G::Int) = G
+_ngroups_of(L::_BatchedLayout) = L.G
 function _ngroups(::Val{B}, S) where {B}
     nv = _check_blocks(Val(B))
     rem(S, nv) == 0 || _strata_mismatch(nv, S)
     return S ÷ nv
+end
+function _group_layout(::Val{B}, S, coupling = nothing) where {B}
+    nv = _check_blocks(Val(B))
+    Sb = _batch_size(coupling)
+    Sb === nothing && return _ngroups(Val(B), S)
+    rem(Sb, nv) == 0 || _batch_strata_mismatch(nv, Sb)
+    rem(S, Sb) == 0 || _strata_mismatch(Sb, S)
+    Gb = Sb ÷ nv
+    G = (S ÷ Sb) * Gb
+    return _BatchedLayout(G, Gb, Sb)
 end
 @noinline function _strata_mismatch(nv, S)
     throw(
         DimensionMismatch(
             "a blockwise modifier with $nv value compartments needs a " *
                 "multiple of $nv strata, got $S"
+        )
+    )
+end
+@noinline function _batch_strata_mismatch(nv, Sb)
+    throw(
+        DimensionMismatch(
+            "a blockwise modifier with $nv value compartments needs a " *
+                "multiple of $nv strata per batch, got $Sb"
         )
     )
 end
@@ -903,7 +986,11 @@ end
 
 # A modifier's shape checks against `S` strata, run once per call before its
 # starting state and on a resumed state.
-_check_modifier_strata(m, S) = nothing
+function _check_modifier_strata(m, S, coupling = nothing)
+    B = _blocks(m)
+    B === nothing || _group_layout(B, S, coupling)
+    return nothing
+end
 
 # Whether a whole-step modifier has `forward!` and `pullback!` methods for a
 # role, read from the method tables, so each folds at compile time and a new
@@ -928,16 +1015,16 @@ end
 # A modifier's starting state before the first step, at absolute time `t0`:
 # a pure step's `init`, or a whole-step modifier's `forward!` for `Init()`
 # and zero without one.
-function _init!(m, s, history, t0)
-    _canonical(m) && return _pure_init!(m, s, history, t0)
+function _init!(m, s, history, t0, coupling = nothing)
+    _canonical(m) && return _pure_init!(m, s, history, t0, coupling)
     _has_whole_init(m) || return _zero!(s)
     _written(m, forward!(m, Init(), s, history))
     return nothing
 end
-function _pure_init!(m, s, history, t0)
+function _pure_init!(m, s, history, t0, coupling = nothing)
     _keeps_state(m) || return _zero!(s)
     _has_init(m) || _no_method(m, :init)
-    return _init_states!(_blocks(m), m, s, history, t0)
+    return _init_states!(_blocks(m), m, s, history, t0, coupling)
 end
 function _zero!(s)
     fill!(s, zero(eltype(s)))
@@ -983,7 +1070,7 @@ Base.@propagate_inbounds function _step_pullback(grads, m, v, s, t, k)
 end
 
 # A step writes its outputs in place and returns `nothing`; a returned
-# value is an error, not a silent no-op.
+# value is an error.
 @inline _written(m, ::Nothing) = nothing
 @noinline function _written(m, x)
     throw(
@@ -1031,14 +1118,38 @@ _typed_method(f, sig) = !hasmethod(f, sig) && !isempty(methods(f, sig))
 # The group `g` entries of `x`, compartment by compartment, as a tuple, and
 # their write-back. Generated as straight-line indexing, which AD backends
 # differentiate more cheaply than a closure or a recursion over the tuple.
-@generated function _gather(x, ::Val{n}, G, g) where {n}
+@generated function _gather(x, ::Val{n}, G::Int, g) where {n}
     vals = Expr(:tuple, (:(x[$(i - 1) * G + g]) for i in 1:n)...)
     return :(Base.@_propagate_inbounds_meta; $vals)
 end
-@generated function _scatter!(x, xs::Tuple, G, g)
+@generated function _gather(x, ::Val{n}, L::_BatchedLayout, k) where {n}
+    vals = Expr(:tuple, (:(x[base + $(i - 1) * L.Gb]) for i in 1:n)...)
+    return quote
+        Base.@_propagate_inbounds_meta
+        b = (k - 1) ÷ L.Gb
+        g = k - b * L.Gb
+        base = b * L.Sb + g
+        $vals
+    end
+end
+@generated function _scatter!(x, xs::Tuple, G::Int, g)
     body = (:(x[$(i - 1) * G + g] = xs[$i]) for i in 1:fieldcount(xs))
     return Expr(
         :block, :(Base.@_propagate_inbounds_meta), body..., :(return x)
+    )
+end
+@generated function _scatter!(x, xs::Tuple, L::_BatchedLayout, k)
+    body = (
+        :(x[base + $(i - 1) * L.Gb] = xs[$i]) for i in 1:fieldcount(xs)
+    )
+    return Expr(
+        :block,
+        :(Base.@_propagate_inbounds_meta),
+        :(b = (k - 1) ÷ L.Gb),
+        :(g = k - b * L.Gb),
+        :(base = b * L.Sb + g),
+        body...,
+        :(return x),
     )
 end
 # The same along column `t` of a strata × time matrix, and along row `r` of
@@ -1085,31 +1196,36 @@ end
 # are inlined at their calls: across a call boundary, plain reverse AD of
 # the returned tuples was markedly slower, and the rule's reverse pass
 # slightly slower.
-_stage!(m, v, s, t) = _stage!(Val(_strata_loop(m)), m, v, s, t)
-function _stage!(::Val{true}, m, v, s, t)
+_stage!(m, v, s, t, coupling = nothing) = _stage!(
+    Val(_strata_loop(m)), m, v, s, t, coupling
+)
+function _stage!(::Val{true}, m, v, s, t, coupling = nothing)
     n = length(eachindex(v, s))
     _each!(_pointwise_body!, Serial(), v, n, n, v, s, m, t)
     return nothing
 end
-_stage!(::Val{false}, m, v, s, t) = _vector_step!(_blocks(m), m, v, s, t)
+_stage!(::Val{false}, m, v, s, t, coupling = nothing) = _vector_step!(
+    _blocks(m), m, v, s, t, coupling
+)
 function _pointwise_body!(k, v, s, m, t)
     v[k], s[k] = _step(m, v[k], s[k], t, k)
     return nothing
 end
-function _vector_step!(::Val{B}, m, v, s, t) where {B}
-    G = _ngroups(Val(B), length(v))
-    _each!(_group_body!, Serial(), v, G, G, v, s, m, t, Val(B), G)
+function _vector_step!(::Val{B}, m, v, s, t, coupling = nothing) where {B}
+    layout = _group_layout(Val(B), length(v), coupling)
+    G = _ngroups_of(layout)
+    _each!(_group_body!, Serial(), v, G, G, v, s, m, t, Val(B), G, layout)
     return nothing
 end
-function _group_body!(g, v, s, m, t, ::Val{B}, G) where {B}
+function _group_body!(g, v, s, m, t, ::Val{B}, G, layout) where {B}
     nv, ns = B
-    vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
+    vg, sg = _gather(v, Val(nv), layout, g), _gather(s, Val(ns), G, g)
     v′, s′ = @inline _block_step(m, vg, sg, t, g)
-    _scatter!(v, v′, G, g)
+    _scatter!(v, v′, layout, g)
     _scatter!(s, s′, G, g)
     return nothing
 end
-function _vector_step!(::Nothing, m, v, s, t)
+function _vector_step!(::Nothing, m, v, s, t, coupling = nothing)
     _has_whole_step(m) || _no_step(m)
     _written(m, forward!(m, Step(), v, s, t))
     return nothing
@@ -1118,34 +1234,39 @@ end
 # The step's pullback on the whole vectors, by the same scopes. Strata or
 # groups that share a parameter add into stacked copies of its cotangent,
 # which `_reduce!` sums.
-function _vector_pullback!(grads, m, v, s, t)
+function _vector_pullback!(grads, m, v, s, t, coupling = nothing)
     _strata_loop(m) && return _strata_pullback!(grads, m, v, s, t)
-    return _split_pullback!(_blocks(m), grads, m, v, s, t)
+    return _split_pullback!(_blocks(m), grads, m, v, s, t, coupling)
 end
-function _split_pullback!(::Nothing, grads, m, v, s, t)
+function _split_pullback!(::Nothing, grads, m, v, s, t, coupling = nothing)
     _written(m, pullback!(grads, m, Step(), v, s, t))
     return nothing
 end
-function _split_pullback!(::Val{B}, grads, m, v, s, t) where {B}
-    G = _ngroups(Val(B), length(v))
+function _split_pullback!(
+        ::Val{B}, grads, m, v, s, t, coupling = nothing
+    ) where {B}
+    layout = _group_layout(Val(B), length(v), coupling)
+    G = _ngroups_of(layout)
     accs = _accumulators(Serial(), v, G, G, _param_slots(grads.piece, m))
     _reduce_blocks!(
-        _group_back!, accs, G, grads.v, grads.s, m, v, s, t, Val(B), G
+        _group_back!, accs, G, grads.v, grads.s, m, v, s, t, Val(B), G, layout
     )
     _reduce!(accs)
     return nothing
 end
-function _group_back!(gs, acc, v̄, s̄, m, v, s, t, ::Val{B}, G) where {B}
+function _group_back!(
+        gs, acc, v̄, s̄, m, v, s, t, ::Val{B}, G, layout
+    ) where {B}
     nv, ns = B
     m̄ = _unown(acc)
     for g in gs
         gl = (;
-            piece = m̄, v = _gather(v̄, Val(nv), G, g),
+            piece = m̄, v = _gather(v̄, Val(nv), layout, g),
             s = _gather(s̄, Val(ns), G, g),
         )
-        vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
+        vg, sg = _gather(v, Val(nv), layout, g), _gather(s, Val(ns), G, g)
         v̄g, s̄g = @inline _block_back(gl, m, vg, sg, t, g)
-        _scatter!(v̄, v̄g, G, g)
+        _scatter!(v̄, v̄g, layout, g)
         _scatter!(s̄, s̄g, G, g)
     end
     return nothing
@@ -1176,8 +1297,8 @@ end
 # == Modifier stages ==
 
 # Run the modifiers in tuple order on the step's values, in place.
-_stages!(::Tuple{}, ::Tuple{}, v, t) = nothing
-function _stages!(ms::Tuple, states::Tuple, v, t)
-    _stage!(first(ms), v, first(states), t)
-    return _stages!(Base.tail(ms), Base.tail(states), v, t)
+_stages!(::Tuple{}, ::Tuple{}, v, t, coupling = nothing) = nothing
+function _stages!(ms::Tuple, states::Tuple, v, t, coupling = nothing)
+    _stage!(first(ms), v, first(states), t, coupling)
+    return _stages!(Base.tail(ms), Base.tail(states), v, t, coupling)
 end

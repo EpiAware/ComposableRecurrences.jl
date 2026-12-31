@@ -97,7 +97,9 @@ end
     CR.step(::Kept, θ, v, s) = (θ.a * v, s + v)
     CR.init(::Kept, θ, history) = 0
     CR.trace(::Kept, θ, v, s, v′, s′) = (s′,)
-    @test CR._unit_trace_back(nothing, Kept(0.3), r̄, 1.0, 0.5, 0.3, 1.5, 1, 1) ==
+    @test CR._unit_trace_back(
+        nothing, Kept(0.3), r̄, 1.0, 0.5, 0.3, 1.5, 1, 1
+    ) ==
         (0.0, 0.0, 0.0, 0.7)
     # Through a call: the gradient of a loss on the trace.
     function loss(a)
@@ -138,8 +140,6 @@ end
     x = [1.0, 2.0, 3.0, 0.5]
     @test Recurrence()(; history = [0.0], add = x) == cumsum(x)
     @test Recurrence()(; history = [2.0], add = x) == 2 .+ cumsum(x)
-    @test Recurrence()(; history = [2.0], add = x, include_history = true) ==
-        [2.0; 2 .+ cumsum(x)]
     X = [1.0 2.0 3.0; 0.5 0.5 0.5]
     @test Recurrence()(; history = zeros(2, 1), add = X) == cumsum(X; dims = 2)
     # An autoregressive path of order one.

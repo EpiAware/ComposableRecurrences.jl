@@ -1,8 +1,11 @@
-# `benchmark/full_latest.jl`: the per-backend runs merged into one loadable group.
+# `benchmark/full_latest.jl`: the per-backend runs merged into one loadable
+# group.
 
 @testitem "Full benchmarks: the per-backend runs merge into one loadable group" tags = [:quality] begin
     using BenchmarkTools, ComposableRecurrences
-    script = joinpath(pkgdir(ComposableRecurrences), "benchmark", "full_latest.jl")
+    script = joinpath(
+        pkgdir(ComposableRecurrences), "benchmark", "full_latest.jl"
+    )
     mod = Module(:FullLatest)
     Base.include(mod, script)
 
@@ -79,7 +82,9 @@
     @test !occursin("results for X", text)
     @test haskey(first(BenchmarkTools.load(out2)), "AD gradients")
     @test_throws ErrorException mod.main(
-        [joinpath(dir, "none", "latest.json"), joinpath(dir, "none.json")]; jobs = jobs
+        [
+            joinpath(dir, "none", "latest.json"), joinpath(dir, "none.json"),
+        ]; jobs = jobs
     )
     @test_throws ErrorException mod.main([out2]; jobs = jobs)
 end

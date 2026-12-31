@@ -1,4 +1,4 @@
-# ComposableRecurrences <img src="docs/src/assets/logo.svg" width="150" alt="ComposableRecurrences logo" align="right">
+# ComposableRecurrences <picture><source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/logo-dark.svg"><img src="docs/src/assets/logo.svg" width="150" alt="ComposableRecurrences logo" align="right"></picture>
 
 <!-- badges:start -->
 | **Documentation** | **Build Status** | **Code Quality** | **License & DOI** | **Downloads** |
@@ -10,20 +10,56 @@
 | [![cov ForwardDiff](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-forwarddiff)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-forwarddiff) | [![cov ReverseDiff](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-reversediff)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-reversediff) | [![cov ReverseDiff compiled](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-reversediff-compiled)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-reversediff-compiled) | [![cov Enzyme forward](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-enzyme-forward)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-enzyme-forward) | [![cov Enzyme reverse](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-enzyme-reverse)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-enzyme-reverse) | [![cov Mooncake reverse](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-mooncake-reverse)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-mooncake-reverse) | [![cov Mooncake forward](https://codecov.io/gh/EpiAware/ComposableRecurrences.jl/graph/badge.svg?flag=ad-mooncake-forward)](https://app.codecov.io/gh/EpiAware/ComposableRecurrences.jl?flags%5B0%5D=ad-mooncake-forward) |
 <!-- badges:end -->
 
-Composable and differentiable recurrences and convolutions in Julia.
+Build models of infections, reporting delays and other daily series from recurrences and convolutions that you can combine and differentiate.
 
 ## Why ComposableRecurrences?
 
 - Many models can be expressed as discrete-time recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
 - For example, a renewal process for infectious disease transmission is a recurrence, and the delay from infection to report is a convolution.
-- Instead of writing these by hand, we implement them as a set of composable operators.
-- These allow easy extension to age groups, regions, a finite population or a delay that changes over time.
+- We implement them as a set of composable operators.
+- The same operators take age groups, regions, a finite population or a delay that changes over time.
 - We focus on [efficiency](https://composablerecurrences.epiaware.org/stable/benchmarks/performance), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
-- We also aim to enable efficient computation on both CPU and GPU in a range of contexts.
+- The operators run on the CPU and on GPU arrays, and `JuliaC` can build a forward model into a standalone program or a [shared library](https://composablerecurrences.epiaware.org/stable/developer/trimming) that other languages call.
 
 ## Getting started
 
-The example is a renewal model of an outbreak in three towns.
+Install the package from the Julia registry.
+
+```
+pkg> add ComposableRecurrences
+```
+
+The first example is an outbreak in a single town.
+The infections $I_t$ on day $t$ come from the infections of the last six days, and 40% of infections are reported after a delay:
+
+```math
+I_t = R_t \sum_{l=1}^{6} g_l \, I_{t-l}, \qquad
+C_t = 0.4 \sum_{l=0}^{6} w_l \, I_{t-l}.
+```
+
+The generation interval has weight $g_l$ on lag $l$, the delay has weight $w_l$, and $C_t$ is the number of reports.
+The reproduction number $R_t$ falls from 1.8 to 0.8 between days 20 and 26.
+
+```julia
+using ComposableRecurrences
+
+T = 75
+gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
+one_R = [1.8 - clamp((t - 20) / 6, 0, 1) for t in 1:T]
+one_seed = fill(10.0, 6)
+delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
+
+one_town = Recurrence(gi)(one_R; history = one_seed)
+one_report = delay(one_town; gain = 0.4, history = one_seed)
+```
+
+Infections peak on day 23, soon after the reproduction number starts to fall, and reports peak three days later.
+
+![Daily infections and reports in a single town, rising to day 23 and then falling](docs/src/assets/readme-one-town.png)
+
+### Three towns
+
+The same operators take three towns.
 Infections in each town arise from earlier infections in that town and, through travel, in the other two.
 Each town has a finite population.
 A share of infections is reported after a delay.
@@ -47,37 +83,42 @@ The gravity coupling $K_{ij}$ comes from the populations and the distances $d_{i
 The term $\delta_{ij}$ is 1 when $i = j$ and 0 otherwise.
 Town A has 10 infections on each of the six days before day 1, and the other towns none.
 The renewal and the delay both read these as their `history`, so the reports from day 1 include them.
+The generation interval and the delay are those above.
 In the code, `PerStratum(pop)` gives each town its own population, and the run covers $T = 75$ days.
 
 <!-- INDEX_REWRITES in docs/docs_config.jl matches the last line of this block to hide its output on the docs home page; keep the two in step. -->
 ```julia
-using ComposableRecurrences
 using ComposableRecurrences: Depletion
 
-gi = [0.05, 0.2, 0.3, 0.25, 0.12, 0.08]
-T = 75
 towns = ["A", "B", "C"]
 pop = [60_000.0, 25_000.0, 10_000.0]
 dist = [0.0 20.0 45.0; 20.0 0.0 30.0; 45.0 30.0 0.0]
 gravity = [a == b ? 0.0 : pop[b] / dist[a, b]^2 for a in 1:3, b in 1:3]
-K = 0.998 * [a == b for a in 1:3, b in 1:3] + 0.002 * gravity ./ sum(gravity; dims = 2)
+K = 0.998 * [a == b for a in 1:3, b in 1:3] +
+    0.002 * gravity ./ sum(gravity; dims = 2)
 seed = [fill(10.0, 1, 6); zeros(2, 6)]
 R = [1.8 - clamp((t - 50) / 6, 0, 1) for _ in towns, t in 1:T]
 
-renewal = Recurrence(gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),))
-delay = Convolution([0.0, 0.1, 0.25, 0.3, 0.2, 0.1, 0.05])
+renewal = Recurrence(
+    gi; coupling = K, modifiers = (Depletion(PerStratum(pop)),)
+)
 infections = renewal(R; history = seed)
 reports = delay(infections; gain = 0.4, history = seed)
 ```
 
+Town A peaks first, on day 36, as its susceptible pool runs down.
+The outbreak reaches the other towns later, and there it peaks on day 50, when the reproduction number starts to fall.
+
 ![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](docs/src/assets/readme-example.png)
 
-[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns) builds this model one part at a time.
+[Three towns, step by step](https://composablerecurrences.epiaware.org/stable/tutorials/getting-started/three-towns) builds this model one part at a time, starting from the single town above.
 
 ## Related packages
 
 - [ComposableTuringIDModels.jl](https://composableturingidmodels.epiaware.org/stable/) builds infectious disease models from renewal, delay and latent process components.
 - [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/stable/) builds convolutions of distributions, such as the total of two independent delays.
+- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) provides a verb grammar for n-ary composition over any Distributions.jl distribution.
+- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) wraps univariate distributions so that each changes one behaviour, such as rescaling or a forward transform.
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) discretises delay distributions into the probability mass functions these operators take as kernels.
 
 ## Where to learn more
@@ -95,17 +136,22 @@ reports = delay(infections; gain = 0.4, history = seed)
 
 ## Part of the EpiAware ecosystem
 
-ComposableRecurrences is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling. See the [other packages](https://github.com/EpiAware) in the ecosystem.
+ComposableRecurrences is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling.
+See the [other packages](https://github.com/EpiAware) in the ecosystem.
 
 ## Contributing
 
-We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ComposableRecurrences.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+We welcome contributions and new contributors!
+Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ComposableRecurrences.jl).
+This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
 ## How to cite
 
-If you use ComposableRecurrences in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/ComposableRecurrences.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
+If you use ComposableRecurrences in your work, please cite it.
+Citation metadata lives in `CITATION.cff` in the repository root, which GitHub renders as a "Cite this repository" button on the [repository page](https://github.com/EpiAware/ComposableRecurrences.jl).
 
 ## Code of conduct
 
-Please note that the ComposableRecurrences project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md). By contributing, you agree to abide by its terms.
+Please note that the ComposableRecurrences project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md).
+By contributing, you agree to abide by its terms.
 <!-- standard-sections:end -->

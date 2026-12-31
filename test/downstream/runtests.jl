@@ -28,7 +28,9 @@ const DEFAULTS = Dict(
 # The options, each `--name value`, over the defaults.
 function options(args)
     opts = copy(DEFAULTS)
-    iseven(length(args)) || error("each option takes a value: $(join(args, ' '))")
+    iseven(length(args)) || error(
+        "each option takes a value: $(join(args, ' '))"
+    )
     for (name, value) in Iterators.partition(args, 2)
         haskey(opts, name) || error("unknown option $name")
         opts[name] = value

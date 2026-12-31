@@ -14,7 +14,10 @@
             a -> _stateless_ok(a.piece, a.role, a.args),
         pullback = "the step's pullback matches its `ForwardDiff` Jacobian" =>
             a -> !_checks_pullback(a) || _pullback_ok(a.piece, a.role, a.args),
-        step = "a pure step has untyped methods, infers and matches its step_pullback" =>
+        step = (
+            "a pure step has untyped methods, infers and matches its " *
+                "step_pullback"
+        ) =>
             a -> _step_ok(a.piece, a.role, a.args),
     ),
 ) "An operator, coupling, modifier or depletion form in one of its roles.
@@ -249,7 +252,9 @@ function _units_ok(::Val{B}, m, v, s, t) where {B}
     v̄, s̄ = Tuple(w[1:nv]), Tuple(w[(nv + 1):end])
     return all(1:G) do g
         vg, sg = _gather(v, Val(nv), G, g), _gather(s, Val(ns), G, g)
-        isstateless(m) && return _unit_ok(m, _theta(m, g, t), vg, nothing, v̄, nothing)
+        isstateless(m) && return _unit_ok(
+            m, _theta(m, g, t), vg, nothing, v̄, nothing
+        )
         _unit_ok(m, _theta(m, g, t), vg, sg, v̄, s̄)
     end
 end
@@ -309,7 +314,7 @@ _all_zero(x::Union{Tuple, NamedTuple}) = all(_all_zero, values(x))
 # == The adjoint component ==
 
 # A type that declares its own `uses_adjoint` passes. Without this check the
-# rule would drop a `pullback!` the folded lookup misses without a word.
+# rule would drop a `pullback!` the folded lookup misses, with no error.
 function _adjoint_found(x, role)
     role isa Union{Run, Step, Pressure} || return true
     sig = Tuple{Any, typeof(x), typeof(role), Vararg{Any}}

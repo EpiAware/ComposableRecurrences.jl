@@ -35,7 +35,9 @@
         return y
     end
     function model(K, R)
-        y = Recurrence(TimeVarying(K, CR.Primary()))(R; history = seed, start = 4)
+        y = Recurrence(TimeVarying(K, CR.Primary()))(
+            R; history = seed, start = 4
+        )
         return vcat(seed, y)
     end
     K = kernel(p, b)
@@ -48,5 +50,7 @@
     # infected from t0 on see the thinned kernel g(τ)(1 - p b P(D ≤ τ)).
     F(τ) = sum(d[1:(min(τ, 3) + 1)])
     @test K[:, 1:(t0 - 5)] ≈ repeat(g, 1, t0 - 5)
-    @test K[:, t0:end] ≈ repeat([g[τ] * (1 - p * b * F(τ)) for τ in 1:L], 1, T - t0 + 1)
+    @test K[:, t0:end] ≈ repeat(
+        [g[τ] * (1 - p * b * F(τ)) for τ in 1:L], 1, T - t0 + 1
+    )
 end

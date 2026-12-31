@@ -1,7 +1,8 @@
 @testitem "Split flows: a pool short of its share passes the rest on" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
-    # The two count drains a split replaces, written out by hand as the reference.
+    # The two count drains a split replaces, written out by hand as the
+    # reference.
     share_c(b, u, c) = u + c > 0 ? b * c / (u + c) : zero(b)
     left_u(u, A, h, κ, o) = u * (1 - κ - h) + A - o
     left_c(u, c, h, o) = c + h * u - o
@@ -48,7 +49,9 @@ end
     @test collect(step((4.0, 1.0, 3.0), out, split(4.0))) ≈ [0.0, 0.1, 0.3]
     # Sources 2 and 3 start empty, so the first other source takes it all.
     into2 = CR.Flow(0 => 2, 5.0; form = CR.Truncate())
-    @test collect(step((4.0, 0.0, 0.0), out, into2, split(4.0))) ≈ [0.0, 1.4, 0.0]
+    @test collect(step((4.0, 0.0, 0.0), out, into2, split(4.0))) ≈ [
+        0.0, 1.4, 0.0,
+    ]
     # Into a fourth pool, which gains what the sources lose; a negative count
     # adds to the sources in proportion and moves nothing.
     y, a = CR._flow_group((split(3.0, 4),), (2.0, 4.0, 6.0, 1.0), 1, 1)
@@ -116,7 +119,9 @@ end
         d = CR.Depletion(
             CR.Flow(:u => :c, 0.3; form = CR.Share()),
             CR.Flow(0 => :u, TimeVarying(fill(1.0, n)); form = CR.Truncate()),
-            CR.Flow((:u, :c) => 0, TimeVarying(repeat(b, n ÷ 8)); form = CR.Split());
+            CR.Flow(
+                (:u, :c) => 0, TimeVarying(repeat(b, n ÷ 8)); form = CR.Split()
+            );
             pools = (:u, :c)
         )
         return Recurrence([0.6, 0.3]; modifiers = (d,))
@@ -130,20 +135,28 @@ end
     # A call over four times the steps allocates as often.
     rl, long = build(32), repeat(R, 1, 4)
     rl(long; history = h)
-    @test (@allocations r(R; history = h)) == (@allocations rl(long; history = h))
+    @test (@allocations r(R; history = h)) == (
+        @allocations rl(long; history = h)
+    )
 end
 
 @testitem "Split flows: check their options" begin
     using ComposableRecurrences
     CR = ComposableRecurrences
     f = CR.Flow((:u, :c) => 0, 1.0; form = CR.Split())
-    @test_throws "has form Split()" CR.Flow((:u, :c) => 0, 1.0; form = CR.Truncate())
+    @test_throws "has form Split()" CR.Flow(
+        (:u, :c) => 0, 1.0; form = CR.Truncate()
+    )
     @test_throws "a tuple of pools" CR.Flow(:u => 0, 1.0; form = CR.Split())
     @test_throws "two or more" CR.Flow((:u,) => 0, 1.0; form = CR.Split())
     @test_throws "not 0" CR.Flow((0, 1) => 2, 1.0; form = CR.Split())
     @test_throws "different pools" CR.Flow((1, 1) => 0, 1.0; form = CR.Split())
-    @test_throws "does not draw from" CR.Flow((1, 2) => 2, 1.0; form = CR.Split())
-    @test_throws "enters one pool" CR.Flow((1, 2) => (3, 4), 1.0; form = CR.Split())
+    @test_throws "does not draw from" CR.Flow(
+        (1, 2) => 2, 1.0; form = CR.Split()
+    )
+    @test_throws "enters one pool" CR.Flow(
+        (1, 2) => (3, 4), 1.0; form = CR.Split()
+    )
     # A name and a position for one pool are found once the pools are known.
     @test_throws "names one pool twice" CR.Depletion(
         CR.Flow((:u, 1) => 0, 1.0; form = CR.Split()); pools = (:u, :c)

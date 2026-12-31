@@ -17,7 +17,9 @@
             # A header must end its line with `begin`; one that does not
             # is reported, so the item is not skipped unchecked.
             stop = findfirst(r"\bbegin\s*$"m, chunk)
-            stop === nothing && (push!(names, m.captures[1] * " (no begin)"); continue)
+            stop === nothing && (
+                push!(names, m.captures[1] * " (no begin)"); continue
+            )
             header = chunk[1:last(stop)]
             # Code only: comments may name the executors without using them,
             # and setting `EXECUTOR` to a `Parallel` does not use
@@ -62,7 +64,10 @@
         for (root, _, files) in walkdir(joinpath(@__DIR__, "..", dir))
             for file in files
                 endswith(file, ".jl") || continue
-                append!(untagged, untagged_threading(read(joinpath(root, file), String)))
+                append!(
+                    untagged,
+                    untagged_threading(read(joinpath(root, file), String))
+                )
             end
         end
     end

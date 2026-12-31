@@ -3,7 +3,7 @@
 # and ForwardDiff gradient to round-off, at each of the tier's sizes, so the
 # arms the docs compare compute the same model.
 #
-#   julia --project=benchmark benchmark/baselines.jl [--tier=docs] [--rtol=1e-10]
+# julia --project=benchmark benchmark/baselines.jl [--tier=docs] [--rtol=1e-10]
 
 using ADFixtures: MatrixCases
 using ForwardDiff: ForwardDiff

@@ -15,7 +15,12 @@
 # extension, which runs its loops as kernels that Reactant compiles through
 # CUDA.jl, on the CPU too.
 # `gpu` writes `skipped` when Reactant finds no GPU.
-using ComposableRecurrences, Reactant, KernelAbstractions, CUDA, Enzyme, ForwardDiff
+using ComposableRecurrences,
+    Reactant,
+    KernelAbstractions,
+    CUDA,
+    Enzyme,
+    ForwardDiff
 using Base.ScopedValues: with
 using Printf: @sprintf
 
@@ -33,7 +38,8 @@ const NAMES = readlines(ARGS[2])
 const MODES = ("forward", "reverse")
 
 # What a probe runs: `fwd(θ)` is the traced call, `loss(y)` the scalar the
-# gradient is taken of, and `rtol` the tolerance of both modes. `entrywise` checks
+# gradient is taken of, and `rtol` the tolerance of both modes. `entrywise`
+# checks
 # the gradient entry by entry, as the AD tests do, rather than by the
 # largest error relative to the largest entry.
 struct Problem{F, L}
@@ -77,8 +83,12 @@ function write_results(name, rows)
                 io, join(
                     (
                         name, mode, r.status, @sprintf("%.1e", r.relerr),
-                        @sprintf("%.1f", r.compile_s), @sprintf("%.1f", r.run_us),
-                        @sprintf("%.1f", r.plain_us), r.error, r.frame, r.message,
+                        @sprintf("%.1f", r.compile_s), @sprintf(
+                            "%.1f", r.run_us
+                        ),
+                        @sprintf(
+                            "%.1f", r.plain_us
+                        ), r.error, r.frame, r.message,
                     ), '\t'
                 )
             )
@@ -143,7 +153,8 @@ function probe(p::Problem, mode)
     θ0 = p.θ
     θr = Reactant.to_rarray(θ0)
     # A scenario may index its parameters as scalars, as a user's model
-    # does; the package's own loops allow it already.
+    # does; the package's own loops allow it already, and
+    # `extension_check.jl` covers the operators without `@allowscalar`.
     traced(θ) = Reactant.@allowscalar p.fwd(θ)
     traced_loss(θ) = p.loss(traced(θ))
     plain_loss(θ) = p.loss(p.fwd(θ))

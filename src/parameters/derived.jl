@@ -47,8 +47,8 @@ The arguments with a lag axis, and those with `Primary()` indexing, make a
 `Derived` a kernel only: as a modifier parameter it is an error.
 
 A call with a kernel computes the weights it reads inside its own call, a
-block of cohorts at a time, and runs as with the dense kernel of those
-weights, on the calling task and on host arrays.
+cohort at a time, and runs as with the dense kernel of those weights, on the
+calling task and on host arrays.
 [`ComposableRecurrences.kernel_weights`](@ref) returns them as an array.
 
 The reverse pass, for the cotangent ``\bar u`` of a value read, is
@@ -62,7 +62,9 @@ with the partial derivatives in closed form for `+`, `-`, `*` and `/` in a
 kernel, and otherwise from one local forward-mode derivative of `f`.
 Values captured inside `f` (a closure, or a callable struct with float
 fields) are not arguments: an operator with such a map is differentiated by
-the AD backend instead, so they keep their gradients.
+the AD backend instead, so they keep their gradients but the call is slower.
+For the faster rule, pass each such value as an argument: `Derived(f, x, c)`
+in place of `Derived(x -> f(x, c), x)`.
 
 Arithmetic with a `Derived` on either side builds another `Derived`, so
 `κ * x`, `x + c`, `x - c`, `x / N`, `x ^ p` and `-x` all work when `x` is
@@ -120,6 +122,9 @@ struct Derived{F, A <: Tuple} <: AbstractParameter
     function Derived(f::F, args::A, ::_Checked) where {F, A <: Tuple}
         return new{F, A}(f, args)
     end
+end
+function ConstructionBase.constructorof(::Type{<:Derived})
+    return (f, args) -> Derived(f, args, _Checked())
 end
 
 Derived(f, args...) = Derived(f, args)

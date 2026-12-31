@@ -10,6 +10,9 @@
 # It assumes you have read [A renewal process with susceptible depletion and a reporting delay](@ref tutorial-renewal-delay).
 
 # ## Packages used
+#
+# Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+# [Set up](@ref setup) shows how to get them.
 
 using ComposableRecurrences
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
@@ -96,19 +99,29 @@ draw(
 
 onset_to_death = Convolution((wA, wD); lags = 8)
 deaths_direct = onset_to_death(onsets; gain = h * f)
-deaths_direct ≈ deaths
 
-# The one delay returns the deaths of the two delays in sequence.
+weights = [
+    "Onset to admission" => wA, "Admission to death" => wD,
+    "Onset to death" => onset_to_death.kernel,
+]
+delays = reduce(
+    vcat, [
+        DataFrame(lag = eachindex(w) .- 1, weight = w, delay = name)
+            for (name, w) in weights
+    ]
+)
+draw(
+    data(delays) *
+        mapping(:lag, :weight, col = :delay => sorter(first.(weights))) *
+        visual(BarPlot);
+    axis = (xlabel = "Delay (days)", ylabel = "Probability")
+)
 
-# ## Performance
-#
-# The timed model is onsets, admissions and deaths as a chain of three delays of 20 lags over 200 days.
-# The figure gives its minimum time and that of a preallocated hand-written loop of the same model.
-
-include(pkgdir(ComposableRecurrences, "docs/helpers/performance.jl")) #hide
-performance_plot("clinical outcomes")
+# The mean delay from onset to death is 3.1 days, the sum of 1.1 days to admission and 2.0 days from admission to death.
+# The one delay gives the same deaths as the two in sequence.
 
 # ## Learning more
 #
 # - [Time-varying delays and kernels](@ref tutorial-time-varying-kernels) changes a delay over time.
 # - [Occupancy and capacity](@ref tutorial-occupancy) computes bed occupancy from the admissions.
+# - [Performance](@ref benchmarks-hand-written) compares this model with a hand-written loop.

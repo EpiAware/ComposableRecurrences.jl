@@ -75,7 +75,9 @@ end
     # Each comparison with whether it holds between equal values, so the
     # tie is checked against the branch the plain numbers take.
     for (p, holds) in (
-            (<, false), (<=, true), (isless, false), (==, true), (isequal, true),
+            (<, false), (<=, true), (isless, false), (==, true), (
+                isequal, true,
+            ),
         )
         @testset "$p" begin
             @test p(1.0, 1.0) == holds

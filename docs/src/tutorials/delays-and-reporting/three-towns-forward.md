@@ -11,6 +11,9 @@ The first is the terms of a [`Convolution`](@ref) before its sum over lags.
 The second is the transpose of a convolution, a sum over later times.
 The third is a [`Recurrence`](@ref) run backwards in time.
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+[Set up](@ref setup) shows how to get them.
+
 ## Model and notation
 
 Infections ``I_{t,i}`` in town ``i`` on day ``t`` follow a renewal equation with a coupling between towns and a finite susceptible pool.
@@ -41,7 +44,6 @@ include(
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Pressure, Primary, contributions
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta
-using ForwardDiff
 
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 
@@ -101,18 +103,11 @@ function reporting_triangle(delay, infections, ρ; stop = size(infections, 2))
     )
 end
 
-# The sum of a triangle over delays: reports by stratum and infection day.
-reported(triangle) = dropdims(sum(triangle; dims = 2); dims = 2)
-
 triangle = reporting_triangle(delay, infections, ρ; stop = T + 6)
 size(triangle)
 ```
 
 With `stop = T + 6` every delay of every infection day is included, so each infection day's reports sum to ``\rho I_{s,i}``.
-
-```@example forward
-reported(triangle) ≈ ρ .* infections
-```
 
 ```@example forward
 cells = DataFrame(
@@ -148,7 +143,7 @@ A call with `record = Pressure()` returns ``p_{t,i}`` beside the infections.
 
 ```@example forward
 instantaneous = run.y ./ run.pressure
-round.(instantaneous[:, [1, 36, 50, 75]]; digits = 2)
+nothing # hide
 ```
 
 The case reproduction number is the expected number of infections caused by one infection on day ``s`` [Wallinga2004, Fraser2007](@cite).
@@ -158,7 +153,8 @@ An infection in town ``j`` on day ``s`` causes ``K_{ij} \, g_l \, e_{s+l,i}`` in
 R^c_{s,j} = \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, e_{s+l,i}.
 ```
 
-The sum over ``i`` is the matrix product ``K^\top e``, and the sum over ``l`` reads later days, so it is the transpose of the convolution with ``g`` on lags ``1, \dots, L``.
+The sum over ``i`` is the matrix product ``K^\top e``.
+The sum over ``l`` reads later days, so it is the transpose of the convolution with ``g`` on lags ``1, \dots, L``.
 The days after ``T`` are not in the run.
 `tail` supplies them, here as the values of day ``T``.
 
@@ -175,10 +171,7 @@ function case_reproduction_number(g, K, instantaneous)
 end
 
 case = case_reproduction_number(gi, K, instantaneous)
-round.(case[:, [1, 36, 50, 75]]; digits = 2)
-```
 
-```@example forward
 # A long table of `x` by town, labelled as the series `label`.
 by_town(x, label) = @transform(long(x, towns; name = :town), :series = label)
 
@@ -214,7 +207,8 @@ W_{s,i} = e_{s,i} \sum_{m=1}^{3} K_{mi} \sum_{l=1}^{L} g_l \, W_{s+l,m} + e_{s,i
 Z_{s,j} = 1 + \sum_{l=1}^{L} g_l \sum_{i=1}^{3} K_{ij} \, W_{s+l,i},
 ```
 
-which is the form of a [`Recurrence`](@ref) with kernel ``g``, coupling ``K^\top``, gain ``e`` and add input ``e``, read at times ``s + l`` in place of ``s - l``.
+which is the form of a [`Recurrence`](@ref) with kernel ``g``, coupling ``K^\top``, gain ``e`` and add input ``e``.
+It reads at times ``s + l`` in place of ``s - l``.
 `reverse` of a recurrence is that run.
 Its `tail`, the values after the last day, is zero by default, which is the terminal condition above.
 
@@ -229,10 +223,7 @@ function expected_descendants(g, K, instantaneous)
 end
 
 descendants = expected_descendants(gi, K, instantaneous)
-round.(descendants[:, [1, 20, 40, 60, 75]]; digits = 1)
-```
 
-```@example forward
 lines_by(
     long(descendants, towns), :series;
     xlabel = "Infection day", ylabel = "Expected descendants by day 75",
@@ -245,13 +236,6 @@ An infection on day 75 has 1, itself.
 
 The expected number of descendants is also a sensitivity.
 With ``e`` held fixed the renewal equation is linear in an added infection ``a_{s,j}``, and ``Z_{s,j}`` is the derivative of the total number of infections with respect to ``a_{s,j}``.
-The two computations agree.
-
-```@example forward
-linear = Recurrence(gi; coupling = K)
-total(a) = sum(linear(instantaneous; history = seed, add = reshape(a, 3, T)))
-reshape(ForwardDiff.gradient(total, zeros(3 * T)), 3, T) ≈ descendants
-```
 
 ## References
 

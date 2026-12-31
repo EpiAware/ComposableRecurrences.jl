@@ -1,9 +1,10 @@
 module ComposableRecurrencesGPUArraysExt
 
-using ComposableRecurrences: ComposableRecurrences, Allocate, Pairwise,
-    Parallel, Pressure, Secondary, Serial, Step, Threaded, TimeVarying,
-    _AllocateImports, _FixedKernel, _OldestFirstPairwise, _Ragged, _Piecewise,
-    _PIECEWISE_DEVICE, cotangent
+using ComposableRecurrences: ComposableRecurrences, Allocate, Derived,
+    LagMap, Lags, Moving, Pairwise, Parallel, PerStratum, Pressure, Secondary,
+    Serial, Step, Survival, Threaded, TimeVarying, _AllocateImports,
+    _DayRoutes, _FixedKernel, _OldestFirstPairwise, _Piecewise, _Ragged,
+    _Routes, _SameDay, cotangent
 using GPUArrays: AbstractGPUArray, AbstractGPUSparseMatrix,
     AbstractGPUSparseMatrixCSR, AnyGPUArray, csr_type
 using KernelAbstractions: get_backend
@@ -21,6 +22,22 @@ function CR._resolve(
 end
 CR._on_gpu(::AnyGPUArray) = true
 
+# The array itself where every time is read, and a copy otherwise. One backend
+# frees the array of a view once too often, so the next use of it fails.
+@inline function CR._at_times(x::AbstractGPUArray{<:Any, 1}, ts)
+    return ts == axes(x, 1) ? x : x[ts]
+end
+@inline function CR._at_times(x::AbstractGPUArray{<:Any, 2}, ts)
+    return ts == axes(x, 2) ? x : x[:, ts]
+end
+
+function CR._seed_history(h::Number, like::AnyGPUArray{<:Any, 1})
+    return fill!(similar(like, typeof(h), 1), h)
+end
+function CR._seed_history(h::Number, like::AnyGPUArray{<:Any, 2})
+    return fill!(similar(like, typeof(h), 1, 1), h)
+end
+
 # Transpose a view of the rows, so they are copied once.
 function CR._public(H::AnyGPUArray, rows, h::AbstractMatrix)
     return permutedims(view(H, rows, :))
@@ -29,7 +46,7 @@ end
 # == pressure on device arrays ==
 
 CR._device_ready(op::CR._Pressure) = CR._device_ready(op.r)
-function CR._pressure_run(
+function CR._device_pressure_run(
         ::Type{Tp}, r, y::AnyGPUArray, h, τ0, L, D, S, T, keep::Val
     ) where {Tp}
     coupling = r.coupling
@@ -58,9 +75,13 @@ function _pressure_out!(k, out, P, coupling, g, p, q, H, t, τ, L, D)
     return nothing
 end
 const _DevicePressureCache = NamedTuple{
-    (:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:Tuple{AnyGPUArray, Vararg{Any}},
+    (:H, :P, :kernel, :h, :τ0, :L, :D, :S, :T), <:Tuple{
+        AnyGPUArray, Vararg{Any},
+    },
 }
-function CR.pullback!(grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache)
+function CR.pullback!(
+        grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache
+    )
     CR._count_pullback()
     (; H, P, kernel, h, τ0, L, D, S, T) = c
     coupling = op.r.coupling
@@ -70,10 +91,13 @@ function CR.pullback!(grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache
     Tp = eltype(H)
     H̄ = CR._zeros(H, Tp, size(H)...)
     kbuf = CR._kernel_buffer(ḡ, kernel, H, S, L)
-    pbufs = CR._pressure_buffers(C̄, coupling, Tp)
     pr = (; P)
     p̄, q̄ = CR._zeros(H, Tp, S), CR._zeros(H, Tp, S)
-    acc = (; C̄ = CR._coupling_slots(C̄, coupling), ḡ = CR._kernel_slots(ḡ, kernel))
+    acc = (
+        ; C̄ = CR._coupling_slots(C̄, coupling), ḡ = CR._kernel_slots(
+            ḡ, kernel
+        ),
+    )
     work = CR._work(CR._StepLoop(), H, S * CR._kwork(kernel, S, L))
     accs = CR._accumulators(Serial(), H, S, work, acc)
     for (ts, g, j) in CR._kernel_runs(kernel, τ0, T)
@@ -81,12 +105,12 @@ function CR.pullback!(grads, op::CR._Pressure, ::CR.Run, c::_DevicePressureCache
         for t in CR._run_steps(ts, T)
             τ = τ0 + t - 1
             q̄ .= view(grads.y, :, t)
-            CR._step_coupling_back!(accs, p̄, coupling, q̄, pr, t, τ, pbufs)
+            CR._step_coupling_back!(accs, p̄, coupling, q̄, pr, t, τ)
             CR._kernels_back!(accs, kb, g, p̄, H, H̄, t + D - L, τ, L)
         end
     end
     CR._reduce!(accs)
-    CR._kernel_finish!(ḡ, kbuf)
+    CR._kernel_finish!(ḡ, kbuf, kernel)
     CR._gather_outputs!(ȳ, H̄, D)
     CR._scatter_history!(h̄, H̄, h, D)
     return nothing
@@ -113,11 +137,26 @@ end
 # A fixed kernel's pullback over every stratum on device arrays, as a
 # route's kernel runs it; the host loop cannot index them.
 function CR._kernel_back!(
-        kbuf, ḡ, g::_FixedKernel, p̄::AnyGPUArray, H, H̄, t, τ, L
+        kbuf, ḡ, g::Union{_FixedKernel, CR.Gather{<:CR.PerStratum}},
+        p̄::AnyGPUArray, H, H̄, t, τ, L
     )
     return CR._device_kernel_back!(
         kbuf, ḡ, g, p̄, H, H̄, t, τ, L
     )
+end
+
+# A kernel on a few lags: one stratum per kernel index, or for weights that
+# mix strata one sender per kernel index.
+function CR._kernel_back!(
+        kbuf, ḡ, g::CR.Lags, p̄::AnyGPUArray, H, H̄, t, τ, L
+    )
+    return CR._device_kernel_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
+end
+function CR._kernel_back!(
+        kbuf, ḡ, g::CR._LagsOf{CR._LagPairwise}, p̄::AnyGPUArray, H, H̄, t,
+        τ, L
+    )
+    return CR._device_pairwise_back!(kbuf, ḡ, g, p̄, H, H̄, t, τ, L)
 end
 
 # A pairwise kernel's pullback on device arrays, one sender per kernel
@@ -168,20 +207,23 @@ end
 # Device arrays reverse by indexing with a reversed range, one gather,
 # where `reverse` would index each entry from the host.
 function CR._reverse_dim(x::AnyGPUArray, d)
-    return x[ntuple(i -> i == d ? (size(x, i):-1:1) : Colon(), Val(ndims(x)))...]
+    return x[
+        ntuple(i -> i == d ? (size(x, i):-1:1) : Colon(), Val(ndims(x)))...,
+    ]
 end
 
 # A call on device inputs reads its kernel, coupling, modifiers, other
 # inputs and states inside kernels, so a float array among them must live on
-# the device too. Integer arrays, such as `Allocate`'s groups, are copied
-# where a loop needs them.
+# the device too, and so must an integer array of weights. Integer arrays of
+# indices, such as `Allocate`'s groups, are copied where a loop needs them.
 function CR._check_device(::AnyGPUArray, parts)
-    _piecewise_leaf(parts) && throw(ArgumentError(_PIECEWISE_DEVICE))
-    _host_leaf(parts) && throw(
+    _host_weight(parts) && throw(
         ArgumentError(
             "the inputs live on a device but a kernel, coupling, modifier " *
                 "parameter, gain, add input or state is a host array; move " *
-                "every array a call reads to the device of the inputs"
+                "every array a call reads to the device of the inputs; " *
+                "`adapt` moves those of a type of your own once it has an " *
+                "`Adapt.adapt_structure` method"
         )
     )
     return nothing
@@ -211,6 +253,10 @@ end
 # After its helper: a generator sees only the methods defined before it.
 @generated _device_leaf(parts) = _device_type(parts)
 
+const _HoldsWeights = Union{
+    PerStratum, Pairwise, TimeVarying, _Ragged, _Piecewise, Lags, Moving,
+    _Routes, _SameDay, _DayRoutes, Derived, Survival, LagMap,
+}
 _host_leaf(::Array) = true
 _host_leaf(::Array{<:Integer}) = false
 _host_leaf(::AbstractGPUArray) = false
@@ -220,15 +266,20 @@ function _host_leaf(x::T) where {T}
     isstructtype(T) || return false
     return any(i -> _host_leaf(getfield(x, i)), 1:fieldcount(T))
 end
+_host_leaf(x::_HoldsWeights) = _host_weight(x)
 
-_piecewise_leaf(::_Piecewise) = true
-const _NoPiecewise = Union{AbstractArray, Number, Symbol, Nothing, Function, Type, Module}
-_piecewise_leaf(::_NoPiecewise) = false
-_piecewise_leaf(x::Tuple) = any(_piecewise_leaf, x)
-function _piecewise_leaf(x::T) where {T}
-    isstructtype(T) || return false
-    return any(i -> _piecewise_leaf(getfield(x, i)), 1:fieldcount(T))
+# Whether a coefficient holds a host array, of any numbers. An array of
+# integers is one of weights here, except for the offsets of a ragged kernel,
+# the starts of change points and the lags of `Lags`.
+_host_weight(x) = _host_leaf(x)
+_host_weight(::Array) = true
+_host_weight(x::Tuple) = any(_host_weight, x)
+function _host_weight(x::Union{AbstractArray, _HoldsWeights})
+    x isa AnyGPUArray && return false
+    return any(i -> _host_weight(getfield(x, i)), 1:fieldcount(typeof(x)))
 end
+_host_weight(x::_Ragged) = _host_weight(x.values)
+_host_weight(x::Union{_Piecewise, Lags}) = _host_weight(x.x)
 
 # The longest column of a ragged kernel whose offsets live on a device, as
 # one reduction there.
@@ -269,7 +320,7 @@ function CR._coupling_steps_done!(C̄, pr, f::_FusedSteps)
     return nothing
 end
 function CR._coupling_kernels_back!(
-        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, pbufs, f::_FusedSteps
+        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, f::_FusedSteps
     )
     CR._reduce_blocks!(
         _fused_back!, accs, length(p̄), kb, g, p̄, f.Cᵀ, f.Q̄, q̄, H, H̄, t,
@@ -366,7 +417,6 @@ CR._device_coupling(::AbstractGPUSparseMatrixCSR) = true
 function CR._zero_mirror(C::AbstractGPUSparseMatrixCSR{<:AbstractFloat})
     return (; nzVal = zero(C.nzVal))
 end
-CR._pressure_buffers(C̄, ::AbstractGPUSparseMatrixCSR, Tp) = nothing
 struct _SparseSteps{I, V, Q}
     tptr::I
     tcol::I
@@ -378,7 +428,9 @@ end
 function CR._coupling_steps(
         C̄, C::AbstractGPUSparseMatrixCSR, kernel, H::AnyGPUArray, pr
     )
-    tptr, tcol, perm, rows = _csr_transpose(Array(C.rowPtr), Array(C.colVal), size(C))
+    tptr, tcol, perm, rows = _csr_transpose(
+        Array(C.rowPtr), Array(C.colVal), size(C)
+    )
     dev(x) = copyto!(similar(C.colVal, length(x)), x)
     Q̄ = CR.cotangent(C̄, :nzVal) === nothing ? nothing :
         fill!(similar(pr.P), false)
@@ -428,7 +480,7 @@ function _sparse_entry_back!(e, C̄nz, rows, cols, Q̄, P)
     return nothing
 end
 function CR._coupling_kernels_back!(
-        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, pbufs, f::_SparseSteps
+        accs, kb, g, p̄, C, q̄, pr, H, H̄, t, τ, D, L, f::_SparseSteps
     )
     CR._reduce_blocks!(
         _sparse_back!, accs, length(p̄), kb, g, p̄, f.tptr, f.tcol, f.tnz, f.Q̄,

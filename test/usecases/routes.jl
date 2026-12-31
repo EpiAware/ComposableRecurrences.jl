@@ -17,7 +17,9 @@
     S, T = 3, 40
     contact = [0.1, 0.25, 0.25, 0.2, 0.1, 0.05, 0.05]
     isolated = [0.0, 0.1, 0.3, 0.5, 0.7, 0.8, 0.9]  # P(isolated by lag τ)
-    onset = [0.0, 0.3, 0.5, 0.2]                    # infection to onset, lag 0 first
+    onset = [
+        0.0, 0.3, 0.5, 0.2,
+    ]                    # infection to onset, lag 0 first
     death = [0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.3, 0.2, 0.1, 0.1]
     days = [0.6, 0.4]                               # funeral contact days
     cfr = 0.4
@@ -52,7 +54,9 @@
         y[:, 1:size(seed, 2)] .= seed
         s = Tp.(pop)
         m = size(seed, 2)
-        Ks = (β[1] .* K_community, β[2] * Matrix(I(S)), β[3] .* Matrix(K_funeral))
+        Ks = (
+            β[1] .* K_community, β[2] * Matrix(I(S)), β[3] .* Matrix(K_funeral),
+        )
         gs = (community, household, funeral)
         for t in 1:T
             v = zeros(Tp, S)
@@ -76,19 +80,27 @@
     # The same model as one Pairwise kernel, which loses the sparsity.
     L = maximum(length, (community, household, funeral))
     function pairwise(β)
-        Ks = (β[1] .* K_community, β[2] * Matrix(I(S)), β[3] .* Matrix(K_funeral))
+        Ks = (
+            β[1] .* K_community, β[2] * Matrix(I(S)), β[3] .* Matrix(K_funeral),
+        )
         A = zeros(eltype(β), S, S, L)
-        for (K, g) in zip(Ks, (community, household, funeral)), l in eachindex(g)
+        for (K, g) in zip(Ks, (community, household, funeral)), l in eachindex(
+                    g
+                )
             A[:, :, l] .+= K .* g[l]
         end
         depletion = CR.Depletion(PerStratum(pop), CR.Floor())
-        return Recurrence(Pairwise(A); modifiers = (depletion,))(R; history = seed)
+        return Recurrence(Pairwise(A); modifiers = (depletion,))(
+            R; history = seed
+        )
     end
     @test run(β) ≈ pairwise(β)
 
     # Gradients in the route scales, for the attack rates per place.
     attack(f) = β -> sum(f(β); dims = 2) ./ pop
-    @test ReferenceAD.jacobian(attack(run), β) ≈ ReferenceAD.jacobian(attack(naive), β)
+    @test ReferenceAD.jacobian(attack(run), β) ≈ ReferenceAD.jacobian(
+        attack(naive), β
+    )
 
     # Per-route incidence is recomputed after the run as each route's
     # coupling applied to a Convolution of the infections with its kernel.
@@ -99,5 +111,8 @@
         K * Convolution(vcat(0.0, g))(hcat(seed, y))[:, (m + 1):end]
     end
     @test force .* R' ≈ model(β)(R; history = seed, stop = T) ./
-        max.(1 .- cumsum(hcat(zeros(S), y[:, 1:(end - 1)]); dims = 2) ./ pop, 1.0e-6)
+        max.(
+        1 .- cumsum(hcat(zeros(S), y[:, 1:(end - 1)]); dims = 2) ./ pop,
+        1.0e-6
+    )
 end

@@ -124,7 +124,9 @@ function _has_pressure_pullback(C)
 end
 # Whether the gradient of a coupling comes from a method the author wrote,
 # rather than from the dual pass or a declared matrix.
-_written_coupling_pullback(C) = _has_pressure_pullback(C) || _has_couple_pullback(C)
+_written_coupling_pullback(
+    C
+) = _has_pressure_pullback(C) || _has_couple_pullback(C)
 
 # == The forward pass ==
 
@@ -168,7 +170,9 @@ end
 
 _read_at(x, t, S) = _isparam(x) ? _param_at(x, t, S) : x
 _read_at(x::Tuple, t, S) = map(y -> _read_at(y, t, S), x)
-_read_at(x::NamedTuple{K}, t, S) where {K} = NamedTuple{K}(_read_at(values(x), t, S))
+_read_at(x::NamedTuple{K}, t, S) where {K} = NamedTuple{K}(
+    _read_at(values(x), t, S)
+)
 
 # A parameter over strata is read as the vector of its values; any other as
 # its one value at `t`.
@@ -202,7 +206,9 @@ function _add_at!(x̄, x, g::AbstractVector{<:Real}, t)
     end
     return nothing
 end
-function _add_at!(x̄, x::Union{Tuple, NamedTuple}, g::Union{Tuple, NamedTuple}, t)
+function _add_at!(
+        x̄, x::Union{Tuple, NamedTuple}, g::Union{Tuple, NamedTuple}, t
+    )
     ā = _arg_mirrors(x̄, x)
     ā === nothing && return nothing
     _add_each_at!(_by_position(ā), values(x), values(g), t)
@@ -294,7 +300,9 @@ end
 # The cotangents of `θ` from the gradient `g`, shaped as `θ`; a leaf that
 # holds no float has none (`false`).
 _unflat_cotangents(x, g, o) = (false, o)
-function _unflat_cotangents(x::Union{AbstractFloat, AbstractArray{<:AbstractFloat}}, g, o)
+function _unflat_cotangents(
+        x::Union{AbstractFloat, AbstractArray{<:AbstractFloat}}, g, o
+    )
     y, o = _unflat(x, g, o)
     return (y isa AbstractArray ? collect(y) : y), o
 end

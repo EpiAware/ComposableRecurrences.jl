@@ -27,7 +27,7 @@ It is `r` on the time axis ``\tau = t_1 + 1 - s``, called as
   length `h` or `S × h`; zeros when left out.
   A `Primary()` kernel has no column for those times and takes none.
 - `start`, `stop`: the first and last times; `stop` defaults to the length
-  of `gain` or `add`.
+  of `gain` or `add`, where a kernel over more times is an error.
 - `record`: [`ComposableRecurrences.Pressure()`](@ref
   ComposableRecurrences.Pressure) and
   [`ComposableRecurrences.Trace()`](@ref ComposableRecurrences.Trace), with
@@ -73,11 +73,13 @@ end
         stop::Union{Nothing, Integer} = nothing, record = nothing
     )
     _check_reversed_record(_wants(Resume, _record(record)))
-    stop = _reversed_stop(stop, gain, add)
+    stop = _reversed_stop(stop, gain, add, _route_op(v.r).kernel)
     _check_window(start, stop)
     _check_reversed_tail(_route_op(v.r).kernel, tail)
     w = start:stop
-    out = _flip(v.r, w)(
+    flipped = _flip(v.r, w)
+    _check_started(_route_op(v.r), :tail, tail, add)
+    out = flipped(
         _flip_input(gain, w); history = _flip_tail(tail),
         add = _flip_input(add, w), stop = length(w), record
     )
@@ -96,12 +98,6 @@ _check_reversed_record(::Val{false}) = nothing
         )
     )
 end
-
-@doc raw"""
-Return the recurrence a `NoAdjoint` wraps, or the recurrence itself.
-"""
-_route_op(r::Recurrence) = r
-_route_op(n::NoAdjoint) = n.op
 
 # A `Primary()` kernel reads the column of each value's own time, and has
 # none for the times of a tail.
@@ -124,8 +120,8 @@ end
 Return the last time of a reversed call: `stop` when given, else the length
 over time of `gain` or `add`.
 """
-_reversed_stop(stop::Integer, gain, add) = Int(stop)
-function _reversed_stop(::Nothing, gain, add)
+_reversed_stop(stop::Integer, gain, add, kernel) = Int(stop)
+function _reversed_stop(::Nothing, gain, add, kernel)
     n = _time_length(gain)
     n === nothing && (n = _time_length(add))
     n === nothing && throw(
@@ -133,6 +129,7 @@ function _reversed_stop(::Nothing, gain, add)
             "pass stop: neither gain nor add is an array over time"
         )
     )
+    _check_kernel_ends(kernel, n)
     return n
 end
 @doc raw"""

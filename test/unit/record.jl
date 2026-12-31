@@ -52,7 +52,9 @@ end
     clip = CR.Transform(clamp, 0.0, 9.0)
     R, h = fill(1.1, 2, 6), ones(2, 2)
     rec = (CR.Resume(), CR.Pressure(), CR.Trace())
-    for (mods, n) in (((; pool, clip), 1), ((pool, clip), 1), ((; clip), 0), ((), 0))
+    for (mods, n) in (
+            ((; pool, clip), 1), ((pool, clip), 1), ((; clip), 0), ((), 0),
+        )
         r = Recurrence([0.6, 0.3]; modifiers = mods)
         out = @inferred call(r, R, h, rec)
         @test keys(out) == (:y, :state, :pressure, :trace)
@@ -60,16 +62,10 @@ end
         @test out.trace isa (mods isa NamedTuple ? NamedTuple : Tuple)
         @test @inferred(call(r, R, h, CR.Pressure())).pressure == out.pressure
     end
-    # Through the scan of one lag and one series, and with the history
-    # joined to the output.
+    # Through the scan of one lag and one series.
     s = Recurrence([0.9])
     @test keys(@inferred call(s, fill(1.1, 5), [1.0], rec)) ==
         (:y, :state, :pressure, :trace)
-    joined(r, R, h, record) = r(R; history = h, record, include_history = true)
-    r = Recurrence([0.6, 0.3]; modifiers = (; pool))
-    out = @inferred joined(r, R, h, rec)
-    @test size(out.y) == size(out.pressure) == (2, 8)
-    @test size(out.trace.pool) == (6, 8)
 end
 
 @testitem "Record: a recurrence without a kernel carries its value forward" setup = [ReferenceAD, AdjointCheck] begin
@@ -117,7 +113,9 @@ end
     @test repr(CR.Share(; bounded = false)) ==
         "ComposableRecurrences.Share(bounded = false)"
     @test_throws "between 0 and 1" CR.Flow(:u => 0, 1.5; form = CR.Share())
-    @test CR.Flow(:u => 0, 1.5; form = CR.Share(; bounded = false)).demand == 1.5
+    @test CR.Flow(
+        :u => 0, 1.5; form = CR.Share(; bounded = false)
+    ).demand == 1.5
     # The module by a local name, so a model built per draw infers.
     function unbounded(a, κ)
         M = ComposableRecurrences

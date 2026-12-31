@@ -81,7 +81,9 @@ end
     for F in (CR.Hazard, CR.Floor)
         fixed = Recurrence(g; modifiers = (CR.Depletion(60.0, F()),))
         float = Recurrence(g; modifiers = (CR.Depletion(60.0, F(1.0)),))
-        @test fixed(fill(3.0, 12); history = h) ≈ float(fill(3.0, 12); history = h)
+        @test fixed(fill(3.0, 12); history = h) ≈ float(
+            fill(3.0, 12); history = h
+        )
     end
     # With removals and with a protected pool.
     R = fill(3.0, 12)
@@ -104,7 +106,9 @@ end
     # A dual population differentiates as with a float exponent.
     using ForwardDiff
     total(N, α) = sum(
-        Recurrence(g; modifiers = (CR.Depletion(N, CR.Hazard(α)),))(R; history = h)
+        Recurrence(g; modifiers = (CR.Depletion(N, CR.Hazard(α)),))(
+            R; history = h
+        )
     )
     @test ReferenceAD.derivative(N -> total(N, true), 60.0) ≈
         ReferenceAD.derivative(N -> total(N, 1.0), 60.0)
@@ -112,7 +116,9 @@ end
     @test CR.Depletion(60.0, CR.Hazard(false)).pieces[1].form.α === false
     for F in (CR.Hazard, CR.Floor)
         @test all(
-            CR._draw(F(false), 2.0, 80.0, 100.0) .≈ CR._draw(F(0.0), 2.0, 80.0, 100.0)
+            CR._draw(F(false), 2.0, 80.0, 100.0) .≈ CR._draw(
+                F(0.0), 2.0, 80.0, 100.0
+            )
         )
     end
     # Other forms hold no exponent, so a form is drawn as it is.
@@ -140,6 +146,102 @@ end
     end
 end
 
+@testitem "Depletion: an exponent below one at an empty pool" begin
+    using ComposableRecurrences, ForwardDiff
+    CR = ComposableRecurrences
+    # The hazard `v / N * (s / N)^(α - 1)` is infinite at an empty pool, or
+    # `0 * Inf` with nothing asked for: nothing is drawn, and the pullback
+    # is finite there and just above it.
+    form = CR.Hazard()
+    for α in (false, 0.0, 0.5), v in (0.0, 2.0), s in (0.0, 1.0e-320)
+        θ = (; α, N = 100.0)
+        @test CR.step(form, θ, v, s) == (iszero(v) ? (0.0, s) : (s, 0.0))
+        v̄, s̄, θ̄ = CR.step_pullback(form, θ, v, s, 0.3, 0.7)
+        @test all(isfinite, (v̄, s̄, θ̄...))
+        # All of the pool is drawn, or all of it is left.
+        @test s̄ == (iszero(v) ? 0.7 : 0.3)
+    end
+    # An epidemic that empties its population, with values and gradients.
+    function total((R, N), α)
+        pool = CR.Depletion(N, CR.Hazard(α))
+        r = Recurrence([0.5, 0.5]; modifiers = (pool,))
+        return sum(r(fill(R, 40); history = [1.0, 1.0]))
+    end
+    for α in (false, 0.0, 0.5)
+        @test total([30.0, 100.0], α) ≈ 100
+        ∇ = ForwardDiff.gradient(θ -> total(θ, α), [30.0, 100.0])
+        @test ∇ ≈ [0.0, 1.0] atol = 1.0e-10
+    end
+end
+
+@testitem "Depletion: the population is finite and not negative" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    for form in (CR.Hazard(), CR.Floor()),
+            N in (-5.0, Inf, PerStratum([10.0, -1.0]), TimeVarying([5.0, Inf]))
+        @test_throws "N is finite and non-negative" CR.Depletion(N, form)
+    end
+    # NaN passes, so that a sampler's proposal gives a NaN output.
+    r = Recurrence([1.0]; modifiers = (CR.Depletion(NaN),))
+    @test all(isnan, r([2.0, 2.0]; history = [1.0]))
+    # A capacity that is never reached is one way to have no cap.
+    m = CR.Depletion(Inf, CR.Truncate(; into = :O); pools = (O = 0.0,))
+    @test Recurrence([1.0]; modifiers = (m,))([2.0]; history = [1.0]) == [2.0]
+end
+
+@testitem "Depletion: a population of zero has no infections" setup = [ReferenceAD] begin
+    using ComposableRecurrences, ReverseDiff
+    CR = ComposableRecurrences
+    R, h = [1.5, 1.4, 1.2, 1.1], [1.0, 1.0]
+    for form in (
+            CR.Hazard(), CR.Hazard(false), CR.Hazard(0.5), CR.Hazard(2.0),
+            CR.Floor(), CR.Floor(0.5), CR.Truncate(), CR.Truncate(0.1),
+        )
+        alone(θ) = Recurrence(
+            [0.5, 0.5]; modifiers = (CR.Depletion(θ[1], form),)
+        )(θ[2:5]; history = h)
+        # An empty group beside one with people.
+        beside(θ) = Recurrence(
+            [0.5, 0.5]; modifiers = (CR.Depletion(PerStratum(θ[1:2]), form),)
+        )(repeat(θ[3:6]', 2); history = ones(2, 2))
+        @test alone([0.0; R]) == zeros(4)
+        y = beside([0.0; 100.0; R])
+        @test y[1, :] == zeros(4)
+        @test y[2, :] ≈ alone([100.0; R])
+        for (f, θ) in ((alone, [0.0; R]), (beside, [0.0; 100.0; R]))
+            loss(θ) = sum(abs2, f(θ) .+ 1)
+            ∇ = ReferenceAD.gradient(loss, θ)
+            @test all(isfinite, ∇)
+            @test ReverseDiff.gradient(loss, θ) ≈ ∇
+        end
+    end
+end
+
+@testitem "Truncate: a NaN pool, and a softness's slope where the ratio underflows" begin
+    using ComposableRecurrences
+    CR = ComposableRecurrences
+    for κ in (nothing, 0.1), pool in (NaN, -NaN)
+        @test all(isnan, CR.step(CR.Truncate(κ), (; κ), 2.0, pool))
+    end
+    back = CR.step_pullback(
+        CR.Truncate(0.1), (; κ = 0.1), 1.0e-200, 1.0e200, 1.0, 0.0
+    )
+    @test back == (1.0, 0.0, (; κ = 0.0))
+end
+
+@testitem "Depletion: a Bool exponent infers" begin
+    using ComposableRecurrences
+    # Imported by name: a global alias of the module would not infer.
+    using ComposableRecurrences: Depletion, Hazard, Floor
+    function run(form, R)
+        pool = Depletion(60.0, form)
+        return Recurrence([0.3, 0.5]; modifiers = (pool,))(R; history = [1.0])
+    end
+    for form in (Hazard(false), Floor(false), Hazard(true))
+        @test @inferred(run(form, fill(1.2, 5))) isa Vector{Float64}
+    end
+end
+
 @testitem "Depletion: one population per stratum" begin
     using ComposableRecurrences
     using ComposableRecurrences: Derived
@@ -147,7 +249,9 @@ end
     h = [1.0 2.0; 3.0 1.0]
     N = [100.0, 50.0]
     init(m, h) = (s = zeros(size(h, 1)); CR._init!(m, s, h, 1); s)
-    m = CR.Depletion(PerStratum(N); pools = (S = PerStratum(N .- vec(sum(h; dims = 2))),))
+    m = CR.Depletion(
+        PerStratum(N); pools = (S = PerStratum(N .- vec(sum(h; dims = 2))),)
+    )
     @test init(m, h) ≈ [97.0, 46.0]
     @test init(CR.Depletion(80.0), h) == [80.0, 80.0]
     @test init(CR.Depletion(PerStratum(N)), h) == N
@@ -175,7 +279,9 @@ end
         PerStratum([80.0, 80.0]); pools = (S = PerStratum([1.0, -2.0]),)
     )
     # A share is a form for flows only.
-    @test_throws "Share() is not a draw or a Flow" CR.Depletion(80.0, CR.Share())
+    @test_throws "Share() is not a draw or a Flow" CR.Depletion(
+        80.0, CR.Share()
+    )
     r = Recurrence([0.4, 0.6]; coupling = [0.9 0.1; 0.2 0.8], modifiers = (m,))
     y = r(fill(1.5, 2, 6); history = h)
     @test size(y) == (2, 6)
@@ -231,7 +337,9 @@ end
         y = copy(h)
         pool = copy(pool0)
         for t in (size(h, 2) + 1):T
-            v = R[:, t] .* [sum(g[i] * y[k, end - i + 1] for i in 1:3) for k in 1:2]
+            v = R[:, t] .* [
+                sum(g[i] * y[k, end - i + 1] for i in 1:3) for k in 1:2
+            ]
             x = v ./ N[:, t]
             y = hcat(y, pool .* (1 .- exp.(-x)))
             pool .*= exp.(-x)
@@ -242,19 +350,27 @@ end
     run(m) = Recurrence(g; modifiers = (m,))(R; history = h, start)
     pool0 = [90.0, 95.0]
     @test run(
-        CR.Depletion(TimeVarying(PerStratum(Nt)); pools = (S = PerStratum(pool0),))
+        CR.Depletion(
+            TimeVarying(PerStratum(Nt)); pools = (S = PerStratum(pool0),)
+        )
     ) ≈ naive(Nt, pool0)
     @test run(CR.Depletion(TimeVarying(Nt[1, :]); pools = (S = 90.0,))) ≈
         naive(repeat(Nt[1:1, :], 2), [90.0, 90.0])
     # A Derived population, and the default pool is the population at the
     # call's first time.
-    grow = Derived((a, b) -> a + b, PerStratum([105.0, 110.0]), TimeVarying(2.0 .* (1:T)))
+    grow = Derived(
+        (a, b) -> a + b, PerStratum([105.0, 110.0]), TimeVarying(2.0 .* (1:T))
+    )
     @test run(CR.Depletion(grow)) ≈ naive(Nt, Nt[:, start])
     # An integer population is stored as floats.
     @test CR.Depletion(TimeVarying(1:T)).pieces[1].N.x == float.(1:T)
-    @test CR.Depletion(TimeVarying(PerStratum(round.(Int, Nt)))).pieces[1].N.x.x == Nt
+    @test CR.Depletion(
+        TimeVarying(PerStratum(round.(Int, Nt)))
+    ).pieces[1].N.x.x == Nt
     # Shapes are checked against the strata and the times.
-    @test_throws DimensionMismatch run(CR.Depletion(TimeVarying(PerStratum(Nt[1:1, :]))))
+    @test_throws DimensionMismatch run(
+        CR.Depletion(TimeVarying(PerStratum(Nt[1:1, :])))
+    )
     @test_throws DimensionMismatch run(CR.Depletion(TimeVarying(Nt[1, 1:4])))
     @test_throws ArgumentError CR.Depletion(TimeVarying(Nt[1, :], CR.Primary()))
 end
@@ -285,7 +401,9 @@ end
             CR.Flow(:S => 0, TimeVarying(-births); form = CR.Truncate());
             pools = (S = 40.0,)
         )
-        return Recurrence(g; modifiers = (d,))(R; history = h, start = length(h) + 1)
+        return Recurrence(g; modifiers = (d,))(
+            R; history = h, start = length(h) + 1
+        )
     end
     @test run(R, births) ≈ naive(R, births)
     W = collect(range(0.5, 1.5; length = length(b)))
@@ -406,7 +524,9 @@ end
     CR = ComposableRecurrences
     for form in (CR.Hazard(), CR.Floor(), CR.Truncate(), CR.Truncate(0.1))
         m = CR.Depletion(100.0, form)
-        @test m isa CR.Depletion{<:Any, <:Tuple{CR._DrawFrom{typeof(form), Float64}}}
+        @test m isa CR.Depletion{
+            <:Any, <:Tuple{CR._DrawFrom{typeof(form), Float64}},
+        }
         # The built-in maths is the form's Step.
         @test CR._step(m, 2.0, 80.0, 1, 1) == CR._draw(form, 2.0, 80.0, 100.0)
         # A step compiles to one path: no dispatch on the form at run time.
@@ -461,7 +581,9 @@ end
         @test y ≈ naive(R, 100.0)
         # The pool runs out, so both branches of the form are used.
         @test y[end] < R[end] * (0.5 * y[end - 1] + 0.5 * y[end - 2])
-        run(θ) = Recurrence([0.5, 0.5]; modifiers = (CR.Depletion(θ[1], form),))(
+        run(θ) = Recurrence(
+            [0.5, 0.5]; modifiers = (CR.Depletion(θ[1], form),)
+        )(
             θ[2:end]; history = h
         )
         @test ReferenceAD.gradient(θ -> sum(run(θ)), vcat(100.0, R)) ≈ ∇ref
@@ -480,8 +602,12 @@ end
     using ForwardDiff: Dual
     exponent_of(m) = m.pieces[1].form.α
     @test exponent_of(CR.Depletion(Dual(100.0, 1.0), CR.Hazard(1))) === 1.0
-    @test exponent_of(CR.Depletion(Dual(100.0f0, 1.0f0), CR.Hazard(2))) === 2.0f0
-    @test exponent_of(CR.Depletion(Dual(Dual(100.0, 1.0), 1.0), CR.Hazard(1))) === 1.0
+    @test exponent_of(
+        CR.Depletion(Dual(100.0f0, 1.0f0), CR.Hazard(2))
+    ) === 2.0f0
+    @test exponent_of(
+        CR.Depletion(Dual(Dual(100.0, 1.0), 1.0), CR.Hazard(1))
+    ) === 1.0
     @test exponent_of(CR.Depletion(100.0f0, CR.Hazard(1))) === 1.0f0
     # The built-in forms default to a fixed exponent of one, held as
     # `nothing` so the form stores no byte for it.
@@ -515,7 +641,9 @@ end
     pools = (
         (θ, F, α) -> CR.Depletion(θ[1], F(α); pools = (S = θ[2],)),
         (θ, F, α) -> CR.Depletion(
-            θ[1], F(α; weights = (S = 1, V = 0.3)); pools = (S = θ[2], V = nothing)
+            θ[1], F(α; weights = (S = 1, V = 0.3)); pools = (
+                S = θ[2], V = nothing,
+            )
         ),
     )
     for F in (CR.Hazard, CR.Floor), α in (1, 2), pool in pools
@@ -542,7 +670,9 @@ end
         @test typeof(e) === typeof(x) && typeof(em) === typeof(x)
         d = ForwardDiff.Dual(x, one(x))
         de, dem = CR._exp_neg(d)
-        @test ForwardDiff.value(de) ≈ exp(-x) && ForwardDiff.value(dem) ≈ expm1(-x)
+        @test ForwardDiff.value(
+            de
+        ) ≈ exp(-x) && ForwardDiff.value(dem) ≈ expm1(-x)
         @test ForwardDiff.partials(de)[1] ≈ -exp(-x)
         @test ForwardDiff.partials(dem)[1] ≈ -exp(-x)
     end

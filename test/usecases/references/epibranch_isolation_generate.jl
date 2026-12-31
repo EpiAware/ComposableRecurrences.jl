@@ -20,7 +20,9 @@
 # DELAY_SCALE == INC_SCALE.
 using Pkg
 Pkg.activate(; temp = true)
-const COMMIT = "444077377957029e004380ca87f69df76aacb1bb"  # pragma: allowlist secret
+const COMMIT = (
+    "444077377957029e004380ca87f69df76aacb1bb"  # pragma: allowlist secret
+)
 Pkg.add(; url = "https://github.com/epiforecasts/EpiBranch.jl", rev = COMMIT, io = devnull)
 Pkg.add(["Distributions", "StableRNGs"]; io = devnull)
 using EpiBranch, Distributions, StableRNGs

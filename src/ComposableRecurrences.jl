@@ -29,7 +29,7 @@ Inputs, histories and outputs are strata × time arrays, or a vector for a
 single series.
 Time is absolute, counted from 1, and a call covers the times `start:stop`.
 
-| concept | one way |
+| concept | how to write it |
 | :-- | :-- |
 | feedback recursion | `Recurrence(kernel; coupling, modifiers)`, lag 1 first |
 | convolution | `Convolution(kernel)`, lag 0 first |
@@ -37,6 +37,7 @@ Time is absolute, counted from 1, and a call covers the times `start:stop`.
 | time variation | `TimeVarying(x)`, `TimeVarying(x, Primary())` |
 | strata and time | `TimeVarying(PerStratum(x))`, `TimeVarying(Pairwise(x))` |
 | shared across strata | `Gather(p, rows)` |
+| moves between strata | `Moving(kernel, P)` |
 | batches of strata | `Batched(K)`, an `S × B × h` history |
 | multiplicative input | `r(gain; ...)` |
 | additive input | `add =`, before the modifiers |
@@ -87,15 +88,13 @@ round.(y; digits = 3)
 """
 module ComposableRecurrences
 
-# All genuine module-scope `using`/`import` statements live here, in
-# the main module file, rather than scattered across included files.
 using ConstructionBase: ConstructionBase, constructorof
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
     TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 using ForwardDiff: ForwardDiff
 using Interfaces: Interfaces, Arguments, @interface, @implements
 using LinearAlgebra: Adjoint, Diagonal, Hermitian, I, Symmetric, Transpose,
-    UniformScaling, dot, mul!
+    UniformScaling, diagind, dot, issuccess, lu, mul!
 using PrecompileTools: @compile_workload, @setup_workload
 using SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, nonzeros, nzrange,
     rowvals
@@ -108,16 +107,18 @@ include("docstrings.jl")
 export Recurrence, Convolution, TimeVarying, PerStratum, Pairwise
 
 public Derived, Recent, Gather, Depletion, Flow, Share, Split, Redistribute,
-    Allocate, Transform, Hazard, Floor, Truncate, ToStratum, ToQueue,
-    Primary, exponential_history, forward!, pullback!, Step, Init, Pressure,
-    blocks, nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded,
-    Parallel, EXECUTOR, param, add_param!, Direct, FFTMethod,
-    delay_masses, pressure, Survival, convert_floats, islinear, isstateless,
-    window_sums, contributions, Trace, Resume, ntrace, trace_rows,
+    Allocate, Transform, Hazard, Floor, Truncate, ToStratum, ToQueue, Primary,
+    exponential_history, forward!, pullback!, Step, Init, Pressure, blocks,
+    nstate, NoAdjoint, PieceInterface, cotangent, Serial, Threaded, Parallel,
+    EXECUTOR, param, add_param!, Direct, FFTMethod, delay_masses, delay_lags,
+    nlags, kernel_parts, pressure, Survival, convert_floats, islinear,
+    isstateless, aftersolve, window_sums, contributions, Trace, Resume,
+    ntrace, trace_rows,
     add_cotangent!, param_rows, kernel_weights, Increments, Normalised, growth,
-    growth_gain, step, init, step_pullback, trace, ismodifier, gradient_routes,
+    growth_gain, step, init, step_pullback, trace, ismodifier,
     State, Secondary, test_adjoint, select, Batched, AbstractParameter,
-    advance!, couple, couple_pullback
+    advance!, couple, couple_pullback, Executor, ConvolutionMethod, LagMap,
+    ExponentForm, AbstractOperator, second_moment, Lags, Moving
 
 # shapes: slot wrappers and shape and eltype helpers.
 # Time-varying, per-stratum and pairwise coefficients.
@@ -195,6 +196,8 @@ include("operators/advance.jl")
 include("operators/trace_run.jl")
 # The analytic reverse pass of the recurrence.
 include("operators/recurrence_adjoint.jl")
+# The mean and variance of incidence from an offspring law.
+include("operators/second_moment.jl")
 # One coupling within each batch of strata, and a history with a batch axis.
 include("couplings/batched.jl")
 # The convolution operator and its reverse pass.
@@ -225,9 +228,14 @@ include("kernels/walk.jl")
 include("kernels/computed.jl")
 # A kernel shared by strata, read at each stratum's row of a smaller one.
 include("kernels/gathered.jl")
+# A kernel with weights on a few lags, each step reading only those.
+include("kernels/lags.jl")
+# A kernel whose values move between strata at each step.
+include("kernels/moving.jl")
 
 # The growth of a recurrence: the rate and profile its step continues.
 include("operators/growth.jl")
+include("kernels/same_day.jl")
 
 # One-line summaries of the public types for the REPL and the docs.
 include("interface/show.jl")
