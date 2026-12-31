@@ -831,11 +831,12 @@ end
 
 # An array kernel with a matrix coupling gives `M(ρ)` entry by entry,
 # `γ_i K_ij Σ_l k_{j,l} exp(-ρ l)`, without a step of the recurrence.
+# Its numbers may be other than `Real`, as traced ones are.
 const _ArrayKernel = Union{
-    AbstractVector{<:Real}, PerStratum{<:AbstractMatrix{<:Real}},
+    AbstractVector{<:Number}, PerStratum{<:AbstractMatrix{<:Number}},
 }
 const _DenseMixed = Recurrence{
-    <:_ArrayKernel, <:AbstractMatrix{<:Real}, Tuple{},
+    <:_ArrayKernel, <:AbstractMatrix{<:Number}, Tuple{},
 }
 @doc raw"""
 Return the sum of stratum `j`'s kernel discounted at `ρ`, and the same
@@ -879,22 +880,38 @@ _is_zero(s) = false
 _is_zero(s::Union{Bool, AbstractFloat}) = iszero(s)
 _is_zero(s::AbstractVector{<:AbstractFloat}) = all(iszero, s)
 function _matrix_at(lin::_DenseMixed, gain, at, ρ, L, S, s)
-    K = lin.coupling
-    w = [first(_lag_sums(lin.kernel, ρ, j, s)) for j in 1:S]
-    a = [_at(gain, i, at) for i in 1:S]
+    w, _ = _strata_lag_sums(lin.kernel, ρ, S, s)
     # As an outer product, which a traced program takes where a matrix of
     # scalars joined entry by entry is a concatenation of equal parts.
-    return (a .* K) .* transpose(w)
+    return (_strata_gain(gain, at, ρ, S) .* lin.coupling) .* transpose(w)
 end
 function _lagged_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
-    K = lin.coupling
-    d = [_lag_sums(lin.kernel, ρ, j, s)[2] * v[j] for j in eachindex(v)]
-    return [_at(gain, i, at) * _row_dot(K, i, d) for i in eachindex(v)]
+    _, d = _strata_lag_sums(lin.kernel, ρ, length(v), s)
+    return _strata_mixed(lin.coupling, gain, at, d .* v, ρ)
 end
 function _applied_at(lin::_DenseMixed, gain, at, v, ρ, L, s)
-    K = lin.coupling
-    w = [first(_lag_sums(lin.kernel, ρ, j, s)) * v[j] for j in eachindex(v)]
-    return [_at(gain, i, at) * _row_dot(K, i, w) for i in eachindex(v)]
+    w, _ = _strata_lag_sums(lin.kernel, ρ, length(v), s)
+    return _strata_mixed(lin.coupling, gain, at, w .* v, ρ)
+end
+# These three read the strata one at a time. A tracing backend adds methods
+# for a traced `ρ` that read them as whole arrays, so that its program does
+# not grow with the strata.
+@doc raw"""
+Return the first two `_lag_sums` of the kernel of each of `S` strata.
+"""
+function _strata_lag_sums(k, ρ, S, s)
+    sums = [_lag_sums(k, ρ, j, s) for j in 1:S]
+    return first.(sums), getindex.(sums, 2)
+end
+@doc raw"""
+Return the gain of each of `S` strata at step `at`.
+"""
+_strata_gain(gain, at, ρ, S) = [_at(gain, i, at) for i in 1:S]
+@doc raw"""
+Return the gain of each stratum times the coupling `K` applied to `x`.
+"""
+function _strata_mixed(K, gain, at, x, ρ)
+    return [_at(gain, i, at) * _row_dot(K, i, x) for i in eachindex(x)]
 end
 @doc raw"""
 Return the dot product of row `i` of `K` with `x`.
