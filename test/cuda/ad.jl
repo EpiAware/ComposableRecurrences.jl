@@ -39,6 +39,7 @@ function cases(A, sp)
     day = 0.1 .+ 0.05 .* cos.(1:S)
     # `kernel_weights` reads the hazard up to `n + L - 1`.
     n = T - L + 1
+    half = T ÷ 2
     loss(y) = sum(W .* y)
     # Built once: the backends differentiate the run, not the sparse type's
     # construction.
@@ -74,16 +75,27 @@ function cases(A, sp)
         "Recurrence, lag 0 weight over time" => (
             θ -> rec(θ; same_day = TimeVarying(A(hz))), pmf,
         ),
+        # Not `sum(abs2, y)`, which Enzyme refuses on `CuArray`s whatever `y`
+        # comes from.
         "Recurrence, lag 0 weight, stopped early" => (
             θ -> sum(
-                abs2, Recurrence(θ; same_day = PerStratum(A(day)))(
-                    R; history = h, stop = T ÷ 2
+                A(cos.(0.37 .* reshape(1:(S * half), S, half))) .*
+                    Recurrence(θ; same_day = PerStratum(A(day)))(
+                    R; history = h, stop = half
                 )
             ), pmf,
         ),
-        # Enzyme stops with an error for a number beside device arrays.
         "Recurrence, lag 0 weight, a number" =>
             (θ -> rec(θ; same_day = 0.1), pmf),
+        "Recurrence, lag 0 weight, a number, one series" => (
+            θ -> sum(
+                A(hz) .* Recurrence(θ; same_day = 0.1)(
+                    A(1 .+ hz); history = A(ones(L))
+                )
+            ), pmf,
+        ),
+        "Recurrence, lag 0 weight, a number, coupling 0.9I" =>
+            (θ -> rec(θ; same_day = 0.1, coupling = 0.9I), pmf),
         "Convolution, fixed kernel" =>
             (θ -> loss(Convolution(θ)(R)), pmf),
         "Convolution, computed kernel" => (
@@ -204,7 +216,7 @@ function run_all()
             second_call = result_of(fd, b, θd, ref)
             push!(rows, (name, bname, first_call, second_call))
             println(
-                rpad(name, 48), rpad(bname, 24), first_call,
+                rpad(name, 52), rpad(bname, 24), first_call,
                 "; second call: ", second_call
             )
             flush(stdout)
