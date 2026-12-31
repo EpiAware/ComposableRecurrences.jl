@@ -5,7 +5,7 @@ JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 
 [sources]
 ComposableRecurrences = {path = "../.."}
-EpiAwarePackageTools = {rev = "427a84fa000aad72335d4bb46633ca71ce94a8d3", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+EpiAwarePackageTools = {rev = "f90f6e769bfb5fd8035956096f26f4243714eab3", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 
 [compat]
 EpiAwarePackageTools = "0.6"

@@ -1,9 +1,10 @@
 module ComposableRecurrencesGPUArraysExt
 
-using ComposableRecurrences: ComposableRecurrences, Allocate, Pairwise,
-    Parallel, Pressure, Secondary, Serial, Step, Threaded, TimeVarying,
-    _AllocateImports, _FixedKernel, _OldestFirstPairwise, _Ragged, _Piecewise,
-    cotangent
+using ComposableRecurrences: ComposableRecurrences, Allocate, Derived,
+    LagMap, Lags, Moving, Pairwise, Parallel, PerStratum, Pressure, Secondary,
+    Serial, Step, Survival, Threaded, TimeVarying, _AllocateImports,
+    _DayRoutes, _FixedKernel, _OldestFirstPairwise, _Piecewise, _Ragged,
+    _Routes, _SameDay, cotangent
 using GPUArrays: AbstractGPUArray, AbstractGPUSparseMatrix,
     AbstractGPUSparseMatrixCSR, AnyGPUArray, csr_type
 using KernelAbstractions: get_backend
@@ -20,6 +21,15 @@ function CR._resolve(
     return Parallel(get_backend(x))
 end
 CR._on_gpu(::AnyGPUArray) = true
+
+# The array itself where every time is read, and a copy otherwise. One backend
+# frees the array of a view once too often, so the next use of it fails.
+@inline function CR._at_times(x::AbstractGPUArray{<:Any, 1}, ts)
+    return ts == axes(x, 1) ? x : x[ts]
+end
+@inline function CR._at_times(x::AbstractGPUArray{<:Any, 2}, ts)
+    return ts == axes(x, 2) ? x : x[:, ts]
+end
 
 function CR._seed_history(h::Number, like::AnyGPUArray{<:Any, 1})
     return fill!(similar(like, typeof(h), 1), h)
@@ -204,10 +214,10 @@ end
 
 # A call on device inputs reads its kernel, coupling, modifiers, other
 # inputs and states inside kernels, so a float array among them must live on
-# the device too. Integer arrays, such as `Allocate`'s groups, are copied
-# where a loop needs them.
+# the device too, and so must an integer array of weights. Integer arrays of
+# indices, such as `Allocate`'s groups, are copied where a loop needs them.
 function CR._check_device(::AnyGPUArray, parts)
-    _host_leaf(parts) && throw(
+    _host_weight(parts) && throw(
         ArgumentError(
             "the inputs live on a device but a kernel, coupling, modifier " *
                 "parameter, gain, add input or state is a host array; move " *
@@ -243,6 +253,10 @@ end
 # After its helper: a generator sees only the methods defined before it.
 @generated _device_leaf(parts) = _device_type(parts)
 
+const _HoldsWeights = Union{
+    PerStratum, Pairwise, TimeVarying, _Ragged, _Piecewise, Lags, Moving,
+    _Routes, _SameDay, _DayRoutes, Derived, Survival, LagMap,
+}
 _host_leaf(::Array) = true
 _host_leaf(::Array{<:Integer}) = false
 _host_leaf(::AbstractGPUArray) = false
@@ -252,6 +266,20 @@ function _host_leaf(x::T) where {T}
     isstructtype(T) || return false
     return any(i -> _host_leaf(getfield(x, i)), 1:fieldcount(T))
 end
+_host_leaf(x::_HoldsWeights) = _host_weight(x)
+
+# Whether a coefficient holds a host array, of any numbers. An array of
+# integers is one of weights here, except for the offsets of a ragged kernel,
+# the starts of change points and the lags of `Lags`.
+_host_weight(x) = _host_leaf(x)
+_host_weight(::Array) = true
+_host_weight(x::Tuple) = any(_host_weight, x)
+function _host_weight(x::Union{AbstractArray, _HoldsWeights})
+    x isa AnyGPUArray && return false
+    return any(i -> _host_weight(getfield(x, i)), 1:fieldcount(typeof(x)))
+end
+_host_weight(x::_Ragged) = _host_weight(x.values)
+_host_weight(x::Union{_Piecewise, Lags}) = _host_weight(x.x)
 
 # The longest column of a ragged kernel whose offsets live on a device, as
 # one reduction there.

@@ -6,9 +6,8 @@
 # primary event is uniform over one lag and the delay is read on lags of the
 # same width.
 # The censoring arithmetic stays in CensoredDistributions.
-# The masses are read from one CDF and one survival for each lag boundary, an
-# approach from primarycensored and from Jessica Cox's WrenOpt
-# (JuliaBayes/Wren.jl).
+# The masses are read from one CDF for each lag boundary, an approach from
+# primarycensored and from Jessica Cox's WrenOpt (JuliaBayes/Wren.jl).
 #
 # A delay that is already censored is not censored again. A regular
 # `IntervalCensored` delay has its own masses, read at the lag midpoints when
@@ -29,7 +28,6 @@ using Distributions: ContinuousUnivariateDistribution,
     Discrete,
     Truncated,
     Uniform,
-    ccdf,
     cdf,
     partype
 
@@ -83,10 +81,10 @@ function ComposableRecurrences.delay_masses(
                 "width with `interval_censored(dist, $(width))`"
         )
     )
-    # One CDF and one survival for each lag, and one before lag 0, where the
-    # CDF is zero. A mass between `a` and `b` is `F(b) S(a) - F(a) S(b)`, with
-    # `S = 1 - F`. It equals `F(b) - F(a)`, which has no digits left of a small
-    # mass once both CDFs are near one.
+    # One CDF for each lag, all in one call, and one before lag 0, where it is
+    # zero. Each mass is the difference of two adjacent values. A small mass
+    # loses its digits where the CDF is near one. Keeping them takes a survival
+    # for each lag as well, which makes the gradient about three times slower.
     # The censored CDF at `x` is the delay's CDF at the upper end of the
     # interval holding `x`. It is read at the middle of an interval, so
     # rounding in `l * width` cannot move the read into a neighbouring one.
@@ -96,12 +94,12 @@ function ComposableRecurrences.delay_masses(
     # derivatives is left as the CDF gives it.
     T = float(typeof(w))
     xs = map(l -> (T(l) - T(1) / 2) * T(width), 0:lags)
-    # While tracing, `map` would trace the lags, which are plain numbers.
-    F, S = cdf(c, xs), [ccdf(c, x) for x in xs]
+    F = cdf(c, xs)
     kept = _kept(d, view(xs, 2:(lags + 1)), w)
-    # Rounding could leave a mass of nearly zero just below it.
+    # Far in the tail the CDF is flat but for rounding, which would give
+    # negative masses.
     return map(1:lags) do i
-        m = F[i + 1] * S[i] - F[i] * S[i + 1]
+        m = F[i + 1] - F[i]
         _keep_precision(T, max(m, zero(m)) * kept[i])
     end
 end

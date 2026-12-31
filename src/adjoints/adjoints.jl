@@ -46,6 +46,13 @@ than the rule's pullback.
 Use it to time the rule against plain AD, and to check the two gradients
 agree.
 
+With a [weight on lag 0](@ref explanation-same-step) and strata that mix or
+modifiers, a call repeats each step until its value settles.
+The rule repeats the reverse step until the gradient settles as well, and
+reverse mode without the rule does not, so it can stop slightly early.
+For weights from 0.1 to 0.85 either is at rounding error where the step is
+linear, and within about ``10^{-8}`` of the gradient's size with a depletion.
+
 It turns off the operator's rules, with two exceptions inside the call;
 rules for what is built before the call still apply.
 [Which rules are kept](@ref rule-policy) lists them, with their backends

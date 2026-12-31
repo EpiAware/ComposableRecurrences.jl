@@ -10,7 +10,7 @@ using ComposableRecurrences: ComposableRecurrences, _at_values,
     _check_no_mass_below_zero, _continuous_masses, _count_lags, _describe,
     _on_replay, _peak_value
 using Distributions: ContinuousUnivariateDistribution,
-    DiscreteUnivariateDistribution, UnivariateDistribution, ccdf, cdf, pdf, var
+    DiscreteUnivariateDistribution, UnivariateDistribution, cdf, pdf, var
 
 # The variance of an offspring law, for `second_moment`.
 ComposableRecurrences._offspring_var(d::UnivariateDistribution) = var(d)
@@ -28,16 +28,12 @@ end
 # A discrete delay off the integers: the mass in each lag is the difference of
 # the CDF just below its two ends, as a mass on an end belongs to the lag that
 # starts there. The step below the end is past the rounding of `l * width` and
-# of the delay's own values. `F(b) S(a) - F(a) S(b)`, with `S = 1 - F`, is that
-# difference with its digits kept where both CDFs are near one.
+# of the delay's own values.
 function _cdf_masses(d, lags, width)
     T = float(eltype(d))
     below(x) = x - 8 * max(eps(x), oftype(x, eps(T(x))))
-    ends = map(l -> below(float(l * width)), 1:lags)
-    F, S = map(x -> cdf(d, x), ends), map(x -> ccdf(d, x), ends)
-    return map(1:lags) do l
-        l == 1 ? F[1] : F[l] * S[l - 1] - F[l - 1] * S[l]
-    end
+    F = map(l -> cdf(d, below(float(l * width))), 1:lags)
+    return map(l -> l == 1 ? F[1] : F[l] - F[l - 1], 1:lags)
 end
 
 # A delay on the integers has mass on whole units only, so a lag holds a whole

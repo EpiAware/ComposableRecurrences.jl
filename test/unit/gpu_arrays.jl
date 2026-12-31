@@ -588,6 +588,33 @@ end
     end
 end
 
+# Enzyme frees the array of a view once too often on a GPU
+# (https://github.com/EpiAware/ComposableRecurrences.jl/issues/1387), so the
+# inputs of a run with a weight on lag 0 are not views there.
+@testitem "JLArrays: a weight on lag 0 reads no view of an input" begin
+    using ComposableRecurrences, JLArrays
+    CR = ComposableRecurrences
+    JLArrays.allowscalar(false)
+    x, X = collect(1.0:6.0), [i + 0.1t for i in 1:2, t in 1:6]
+    for A in (x, X)
+        d = JLArray(A)
+        @test CR._at_times(d, 1:6) === d
+        @test CR._at_times(d, 2:4) isa JLArray{Float64, ndims(A)}
+        @test Array(CR._at_times(d, 2:4)) == CR._at_times(A, 2:4)
+        @test CR._at_times(A, 1:6) isa SubArray
+    end
+    # Runs to the end and stopped early, against the host.
+    g, w, h = [0.3, 0.2], [0.1, 0.2], ones(2, 2)
+    moved(A, p::PerStratum) = PerStratum(A(p.x))
+    moved(A, p::TimeVarying) = TimeVarying(A(p.x))
+    for day in (PerStratum(w), TimeVarying(0.05 .* x)), stop in (6, 4)
+        run(A) = Recurrence(A(g); same_day = moved(A, day))(
+            A(X); history = A(h), stop
+        )
+        @test Array(run(JLArray)) ≈ run(identity)
+    end
+end
+
 @testitem "JLArrays: host parameters and ragged kernels on device inputs are errors" begin
     using ComposableRecurrences, JLArrays, SparseArrays
     using ComposableRecurrences: Depletion, Derived, Primary
@@ -608,6 +635,25 @@ end
     @test_throws ArgumentError Recurrence(g)(1.0; history = h, add = ones(2, 5))
     @test_throws ArgumentError Convolution([0.5, 0.5])(x)
     @test_throws ArgumentError Convolution(g)(x; gain = ones(2, 5))
+    # Weights that are integers are refused as well.
+    C = [1 0; 0 1]
+    for r in (
+            Recurrence([1]), Recurrence(PerStratum([1 0; 0 1])),
+            Recurrence(TimeVarying(ones(Int, 2, 5))),
+            Recurrence(ComposableRecurrences.Lags([2], [1])),
+            Recurrence(g; coupling = C), Recurrence(g; coupling = sparse(C)),
+            Recurrence(g; same_day = PerStratum([0, 0])),
+            Recurrence(g; same_day = PerStratum([0.0, 0.5])),
+            Recurrence(Pairwise(JLArray(1.0 .* C) => g, C => g)),
+            Recurrence(g; modifiers = (Depletion(PerStratum([50, 60])),)),
+        )
+        @test_throws "is a host array" r(x; history = h)
+    end
+    @test_throws "is a host array" Convolution([1, -1])(x)
+    @test_throws "is a host array" Convolution(g)(x; gain = ones(Int, 2, 5))
+    # Integers that are indices are copied to the device by the call.
+    lags = Recurrence(ComposableRecurrences.Lags([1, 2], g))
+    @test lags(x; history = h) isa JLArray
     # The opposite mix, host inputs with a device kernel, is refused too.
     @test_throws "lives on a device" Recurrence(g)(
         ones(2, 5); history = ones(2, 2)

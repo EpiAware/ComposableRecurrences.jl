@@ -53,8 +53,8 @@ censors the delay.
 A censored delay's extension reads its CDF once for each lag and takes the
 masses as the differences, an approach from primarycensored and Jessica Cox's
 WrenOpt (JuliaBayes/Wren.jl).
-The difference is taken from both tails, so that a small mass keeps its digits
-where the CDF rounds to one.
+In double precision each mass is right to about ``10^{-14}``, so a smaller one,
+far in the tail, has few right digits or is zero.
 
 # Arguments
 - `k`: the delay, or a vector of masses.

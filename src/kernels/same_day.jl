@@ -234,7 +234,9 @@ const _DayMatrix = Union{_DayPairs, _DayRoutes{<:Tuple{Vararg{_DayPairs}}}}
 @inline function _called(
         rec, r::_SameDayRecurrence, route, args, stop, own
     )
-    gain, add = args[1], args[2]
+    gain, add, h = args
+    # The weight joins the inputs before the checks of the run they go to.
+    _check_device(h, r.kernel.weight)
     stop = _stop(
         stop, (:gain => _extent(gain), :add => _extent(add)), r.kernel.kernel
     )
@@ -317,6 +319,9 @@ end
 @inline _day_input(f::F, strata, vals, xs) where {F} = Derived(f, xs...)
 _any_strata(x) = _has_strata(x)
 _any_strata(x, xs...) = _either(_has_strata(x), _any_strata(xs...))
+# The values of an array at times `ts`, its last dimension.
+@inline _at_times(x::AbstractVector, ts) = view(x, ts)
+@inline _at_times(x::AbstractMatrix, ts) = view(x, :, ts)
 # Parameter `x` up to time `stop`, for a broadcast over time, or over strata
 # × time where one of the parameters has a row for each stratum.
 @inline _day_columns(strata, x, stop) = nothing
@@ -325,12 +330,12 @@ _any_strata(x, xs...) = _either(_has_strata(x), _any_strata(xs...))
 @inline function _day_columns(
         strata, x::TimeVarying{<:Any, <:AbstractVector}, stop
     )
-    v = view(x.x, 1:stop)
+    v = _at_times(x.x, 1:stop)
     return strata === Val(true) ? transpose(v) : v
 end
 @inline function _day_columns(strata, x::TimeVarying{<:Any, <:PerStratum}, stop)
     X = x.x.x
-    return X isa AbstractMatrix ? view(X, :, 1:stop) : nothing
+    return X isa AbstractMatrix ? _at_times(X, 1:stop) : nothing
 end
 _as_input(strata, x) = x
 _as_input(::Val{true}, x::AbstractVector) = PerStratum(x)
@@ -456,11 +461,11 @@ Return parameter `x` over the `n` times from `τ0`, in the layout of `y`.
 _day_values(x::Number, y, τ0, n) = x
 _day_values(x::PerStratum, y, τ0, n) = x.x
 function _day_values(x::TimeVarying{<:Any, <:AbstractVector}, y, τ0, n)
-    v = view(x.x, τ0:(τ0 + n - 1))
+    v = _at_times(x.x, τ0:(τ0 + n - 1))
     return y isa AbstractVector ? v : transpose(v)
 end
 function _day_values(x::TimeVarying{<:Any, <:PerStratum}, y, τ0, n)
-    return view(x.x.x, :, τ0:(τ0 + n - 1))
+    return _at_times(x.x.x, τ0:(τ0 + n - 1))
 end
 
 # == Growth ==
