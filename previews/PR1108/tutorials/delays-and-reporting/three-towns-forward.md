@@ -106,7 +106,7 @@ draw(
 )
 ```
 
-![](ahmjdjz.png){width=640px height=300px}
+![](wfcatqh.png){width=640px height=300px}
 
 In town A the largest cell is infection day 36, the day of peak infections, at a delay of 3 days, the mode of $w$.
 
@@ -155,7 +155,7 @@ lines_by(
 )
 ```
 
-![](mlvcszh.png){width=640px height=300px}
+![](ngjkcct.png){width=640px height=300px}
 
 The case reproduction number is the instantaneous one averaged over the following generation interval, whose mean is 3.4 days. It falls below 1 on day 35 in town A, 49 in town B and 48 in town C, and the instantaneous reproduction number on days 38, 52 and 52.
 
@@ -195,7 +195,7 @@ lines_by(
 )
 ```
 
-![](tzwclfy.png){width=640px height=300px}
+![](iqgtnmh.png){width=640px height=300px}
 
 One infection on day 1 has 1,220 expected descendants by day 75 in town A, 12,669 in town B and 9,886 in town C. An infection on day 75 has 1, itself.
 

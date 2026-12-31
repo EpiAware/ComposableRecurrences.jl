@@ -21,6 +21,6 @@ axislegend(ax)
 fig
 ```
 
-![](dhybghv.png){width=640px height=300px}
+![](unmeper.png){width=640px height=300px}
 
 The reverse pass runs inside the package's own rule, so no AD backend needs FFT rules.

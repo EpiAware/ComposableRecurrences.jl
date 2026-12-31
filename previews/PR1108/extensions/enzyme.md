@@ -35,6 +35,12 @@ Turning runtime activity on works too.
 
 Enzyme's default mode also raises an `EnzymeRuntimeActivityError` for some losses that use a global array. The array is in a global that is not `const`, or the loss computes with a `const` one or wraps it, as `K .+ 0.05` and `Diagonal(d)` do. Pass the data to the loss as an argument, or turn runtime activity on.
 
+Take care where a function given to `sum` reads data of floats, as `sum(t -> (d[t] - y[t])^2, eachindex(d))` does. On Julia 1.13 Enzyme's reverse mode crashes Julia when `d` is a `const` global there, even with runtime activity on. When `d` is an argument it raises an `EnzymeRuntimeActivityError`. Write the sum as a generator, which works in both cases:
+
+```julia
+sum((d[t] - y[t])^2 for t in eachindex(d))
+```
+
 Enzyme's forward mode can crash Julia, after many gradients, when the loss itself makes a constant array, as in `r(R; history = fill(5.0, 12))`. Make the array once, outside the loss, or use reverse mode.
 
 Call [`convert_floats`](/lib/public#ComposableRecurrences.convert_floats) before the loss, not inside it. Julia cannot infer the type it returns, so most of Enzyme's modes stop with an error.

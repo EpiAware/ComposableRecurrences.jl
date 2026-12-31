@@ -572,7 +572,7 @@ Check that no coefficient in `x` indexed by cohort covers a cohort after `stop`.
 ComposableRecurrences._check_coef_times
 
 ```julia
-_check_coef_times(x, n, last)
+_check_coef_times(x, n, last) -> Any
 
 ```
 
@@ -840,7 +840,7 @@ Add the cotangents of `a` and `b` from the cotangent `c̄` of their convolution 
 ComposableRecurrences._copied
 
 ```julia
-_copied(x) -> Any
+_copied(x) -> ComposableRecurrences._SameDay
 
 ```
 
@@ -1911,7 +1911,11 @@ Return the masses of `d` from lag `origin`, on the `grid.lags` lags of `grid.wid
 ComposableRecurrences._masses_kernel
 
 ```julia
-_masses_kernel(x, grid, origin) -> Any
+_masses_kernel(
+    x,
+    grid,
+    origin
+) -> ComposableRecurrences.Moving
 
 ```
 
@@ -2712,7 +2716,7 @@ Return whether `rate` has one value per stratum, as a `Val`.
 ComposableRecurrences._stratified_type
 
 ```julia
-_stratified_type(_::Type) -> Union{Missing, Bool}
+_stratified_type(_::Type) -> Bool
 
 ```
 

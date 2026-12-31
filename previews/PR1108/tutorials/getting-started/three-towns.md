@@ -54,7 +54,7 @@ one_town = Recurrence(gi)(one_R; history = one_seed)
 end
 ```
 
-![](ksqyowo.png){width=600px height=280px}
+![](qxdpixu.png){width=600px height=280px}
 
 Infections grow by about 20% a day up to day 20, and fall once $R_t$ is below 1.
 
@@ -79,7 +79,7 @@ one_report = delay(one_town; gain = 0.4, history = one_seed)
 end
 ```
 
-![](eirfafi.png){width=600px height=280px}
+![](talodor.png){width=600px height=280px}
 
 While infections grow, the reports of a day are about a quarter of its infections, less than $\rho$, as they are a share of the smaller numbers of earlier days.
 
@@ -120,7 +120,7 @@ coupled = Recurrence(gi; coupling = K)(fill(1.8, 3, T); history = seed)
 end
 ```
 
-![](ljpbtqk.png){width=600px height=280px}
+![](shrzjmz.png){width=600px height=280px}
 
 Towns B and C start from the infections that town A passes on, and then grow at about the rate of town A.
 
@@ -144,7 +144,7 @@ one_depleted = depleting(fill(1.8, T); history = one_seed)
 end
 ```
 
-![](mzfohml.png){width=600px height=280px}
+![](dgvotce.png){width=600px height=280px}
 
 Infections peak on day 36, and 73% of the town is infected by day 75.
 
@@ -171,7 +171,7 @@ one_intervened = Recurrence(gi)(intervention; history = one_seed)
 end
 ```
 
-![](aprxolc.png){width=600px height=280px}
+![](smiefwm.png){width=600px height=280px}
 
 The two runs are equal to day 50. With the intervention infections peak on day 53, when the reproduction number is 1.3, and fall by about 6% a day once it is 0.8.
 
@@ -232,7 +232,7 @@ susceptible = 1 .- cumsum(infections; dims = 2) ./ pop
 end
 ```
 
-![](zzalyol.png){width=600px height=450px}
+![](cvtcqor.png){width=600px height=450px}
 
 Town A peaks on day 36, before the intervention. Towns B and C peak on day 50, against days 53 and 51 without the intervention. By day 75, 49% of town B and 54% of town C are infected, against 73% without it.
 
@@ -272,7 +272,7 @@ with_imports = extended(R; history = seed)
 end
 ```
 
-![](nfkwyol.png){width=600px height=450px}
+![](eycyltm.png){width=600px height=450px}
 
 ## Gradients
 
@@ -301,7 +301,7 @@ model = (; renewal, delay, seed)
 end
 ```
 
-![](owuqixs.png){width=600px height=450px}
+![](dtqkcrp.png){width=600px height=450px}
 
 The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention. It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 
