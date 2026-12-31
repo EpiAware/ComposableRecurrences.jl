@@ -35,6 +35,7 @@ Run the [use-case tests](@ref testing) with `julia --project=test test/runtests.
 
 Pages, tutorials and docstrings follow the [style sheet](@ref contributing-style).
 Docstrings describe the maths and name no other package.
+One that must point at another package links to its function, or to the docs page here that names it.
 Tutorials are Literate scripts under `docs/src/tutorials/`, registered in `docs/docs_config.jl`.
 A heavy tutorial runs on its own with `julia --project=docs docs/run_literate_tutorial.jl <tutorial.jl> <outdir>`.
 Navigation is generated into `docs/pages.jl`, which is not edited by hand.
