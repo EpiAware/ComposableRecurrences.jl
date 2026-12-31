@@ -22,6 +22,15 @@ function CR._resolve(
 end
 CR._on_gpu(::AnyGPUArray) = true
 
+# The array itself where every time is read, and a copy otherwise. One backend
+# frees the array of a view once too often, so the next use of it fails.
+@inline function CR._at_times(x::AbstractGPUArray{<:Any, 1}, ts)
+    return ts == axes(x, 1) ? x : x[ts]
+end
+@inline function CR._at_times(x::AbstractGPUArray{<:Any, 2}, ts)
+    return ts == axes(x, 2) ? x : x[:, ts]
+end
+
 function CR._seed_history(h::Number, like::AnyGPUArray{<:Any, 1})
     return fill!(similar(like, typeof(h), 1), h)
 end

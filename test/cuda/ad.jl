@@ -1,7 +1,8 @@
 # Reverse-mode AD backends end to end on CUDA arrays: Enzyme reverse and
 # Mooncake reverse gradients of a loss through each case, on `CuArray`s,
-# against ForwardDiff on the host. Prints a table of backend by case
-# and the first frame of each failure. Not part of `Pkg.test`.
+# against ForwardDiff on the host. Each gradient is taken twice. Prints a
+# table of backend by case and the first frame of each failure. Not part of
+# `Pkg.test`.
 # From the repository root:
 #
 #   julia --project=test/cuda --startup-file=no test/cuda/ad.jl
@@ -69,6 +70,16 @@ function cases(A, sp)
         ),
         "Recurrence, lag 0 weight, dense coupling" => (
             θ -> rec(θ; same_day = PerStratum(A(day)), coupling = A(C)), pmf,
+        ),
+        "Recurrence, lag 0 weight over time" => (
+            θ -> rec(θ; same_day = TimeVarying(A(hz))), pmf,
+        ),
+        "Recurrence, lag 0 weight, stopped early" => (
+            θ -> sum(
+                abs2, Recurrence(θ; same_day = PerStratum(A(day)))(
+                    R; history = h, stop = T ÷ 2
+                )
+            ), pmf,
         ),
         # Enzyme stops with an error for a number beside device arrays.
         "Recurrence, lag 0 weight, a number" =>
@@ -153,32 +164,49 @@ function where_failed(bt)
     return "?"
 end
 
+# How far the gradient `g` is from the reference `ref`.
+function compared(g, ref)
+    err = maximum(abs.(Array(g) .- ref)) / max(1, maximum(abs.(ref)))
+    err < 1.0e-8 && return "ok ($(round(err; sigdigits = 2)))"
+    return "WRONG (rel err $(round(err; sigdigits = 3)))"
+end
+
+# The result of `gradient(f, b, θ)` against `ref`, or its error.
+function result_of(f, b, θ, ref)
+    return try
+        compared(gradient(f, b, θ), ref)
+    catch e
+        msg = first(split(sprint(showerror, e), '\n'))
+        "error: $(first(msg, 100)) [$(where_failed(catch_backtrace()))]"
+    end
+end
+
 function run_all()
     host = cases(identity, identity)
-    dev = cases(CuArray, CuSparseMatrixCSR)
     rows = []
-    for ((name, (fh, θh)), (_, (fd, _))) in zip(host, dev)
+    for (i, (name, (fh, θh))) in enumerate(host)
         ref = try
             gradient(fh, AutoForwardDiff(), θh)
         catch e
             msg = first(sprint(showerror, e), 120)
-            push!(rows, (name, "host reference", "error: $msg"))
+            push!(rows, (name, "host reference", "error: $msg", ""))
             continue
         end
         for (bname, b) in BACKENDS
+            # New arrays each time, as a backend that frees an array it does
+            # not own makes every later use of that array fail.
+            _, (fd, _) = cases(CuArray, CuSparseMatrixCSR)[i]
             θd = CuArray(θh)
-            result = try
-                g = gradient(fd, b, θd)
-                scale = max(1, maximum(abs.(ref)))
-                err = maximum(abs.(Array(g) .- ref)) / scale
-                err < 1.0e-8 ? "ok ($(round(err; sigdigits = 2)))" :
-                    "WRONG (rel err $(round(err; sigdigits = 3)))"
-            catch e
-                msg = first(split(sprint(showerror, e), '\n'))
-                "error: $(first(msg, 100)) [$(where_failed(catch_backtrace()))]"
-            end
-            push!(rows, (name, bname, result))
-            println(rpad(name, 40), rpad(bname, 24), result)
+            first_call = result_of(fd, b, θd, ref)
+            # An array freed too often fails at its next use.
+            GC.gc(true)
+            CUDA.reclaim()
+            second_call = result_of(fd, b, θd, ref)
+            push!(rows, (name, bname, first_call, second_call))
+            println(
+                rpad(name, 48), rpad(bname, 24), first_call,
+                "; second call: ", second_call
+            )
             flush(stdout)
         end
     end
@@ -186,5 +214,5 @@ function run_all()
 end
 
 rows = run_all()
-println("\n| Case | Backend | Result |\n|:--|:--|:--|")
+println("\n| Case | Backend | First call | Second call |\n|:--|:--|:--|:--|")
 foreach(r -> println("| ", join(r, " | "), " |"), rows)
