@@ -1911,11 +1911,7 @@ Return the masses of `d` from lag `origin`, on the `grid.lags` lags of `grid.wid
 ComposableRecurrences._masses_kernel
 
 ```julia
-_masses_kernel(
-    x,
-    grid,
-    origin
-) -> ComposableRecurrences.Moving
+_masses_kernel(x, grid, origin) -> Any
 
 ```
 

@@ -748,9 +748,11 @@ over the strata when they share the kernel.
 A value whose estimate exceeds ``10^{-6}`` of it (``10^{-4}`` in `Float32`)
 has its sum taken directly instead, and once such sums would cost more than
 a quarter of the direct method, the whole pass takes the direct method.
-So the outputs and gradients match the direct method to that relative
-accuracy, and they cannot come out negative from a positive kernel and
-inputs.
+So each output matches the direct method to that relative accuracy, as does
+each cotangent for a given output cotangent, and neither can come out
+negative from positive terms.
+The gradient of a loss carries the error of the outputs too, so it can miss
+that accuracy a little where its terms nearly cancel.
 A series spanning many orders of magnitude, such as a long exponential
 growth, then costs up to both methods together.
 A `NaN` or `Inf` input makes every output its block's transform reaches
