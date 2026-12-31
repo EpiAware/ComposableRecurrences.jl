@@ -131,6 +131,14 @@ function cases(A, sp)
                 )
             ), pmf,
         ),
+        "growth, strata that do not mix" => (
+            θ -> sum(
+                A(cos.(1:S)) .* CR.growth(
+                    Recurrence(θ; coupling = Diagonal(A(0.9 .+ 0.01 .* (1:S)))),
+                    PerStratum(A(1 .+ 0.1 .* (1:S)))
+                ).rate
+            ), pmf,
+        ),
         "contributions, Primary reporting triangle" => (
             θ -> sum(
                 CR.contributions(
