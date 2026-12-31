@@ -253,10 +253,10 @@ end
                 loss(CR.Direct()), AutoForwardDiff(), θ
             )
             @test isapprox(ref, fd; rtol = 1.0e-10)
-            g = DifferentiationInterface.gradient(
+            gθ = DifferentiationInterface.gradient(
                 loss(CR.FFTMethod()), backend, θ
             )
-            @test within(g, ref)
+            @test within(gθ, ref)
         end
         # Two strata sharing a kernel, whose kernel gradients nearly cancel.
         X = permutedims(
