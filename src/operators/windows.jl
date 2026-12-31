@@ -17,6 +17,8 @@ cotangent to its times.
 - `ends`: the last time of each window; one not after the end before it
   gives an empty window, whose sum is zero, and the next window starts
   after it, so a time can fall in more than one window.
+
+# Keyword Arguments
 - `dims`: the dimension of `x` that is time; the last by default.
 
 # Examples
@@ -65,6 +67,8 @@ It is differentiable in `x`.
 - `starts`: the first time of each window.
 - `stops`: the last time of each window; one before its start gives an
   empty window, whose sum is zero.
+
+# Keyword Arguments
 - `dims`: the dimension of `x` that is time; the last by default.
 
 # Examples
