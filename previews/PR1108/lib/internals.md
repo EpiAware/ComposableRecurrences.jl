@@ -59,6 +59,7 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._convolve_masses!`](#ComposableRecurrences._convolve_masses!)
 - [`ComposableRecurrences._convolve_masses_back!`](#ComposableRecurrences._convolve_masses_back!)
 - [`ComposableRecurrences._copied`](#ComposableRecurrences._copied)
+- [`ComposableRecurrences._copied_input`](#ComposableRecurrences._copied_input)
 - [`ComposableRecurrences._correlate_masses!`](#ComposableRecurrences._correlate_masses!)
 - [`ComposableRecurrences._cotangent_column`](#ComposableRecurrences._cotangent_column)
 - [`ComposableRecurrences._cut`](#ComposableRecurrences._cut)
@@ -177,6 +178,7 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._no_record`](#ComposableRecurrences._no_record)
 - [`ComposableRecurrences._no_scale`](#ComposableRecurrences._no_scale)
 - [`ComposableRecurrences._no_walk`](#ComposableRecurrences._no_walk)
+- [`ComposableRecurrences._number_array`](#ComposableRecurrences._number_array)
 - [`ComposableRecurrences._one_step`](#ComposableRecurrences._one_step)
 - [`ComposableRecurrences._operator_lags`](#ComposableRecurrences._operator_lags)
 - [`ComposableRecurrences._over_same_day`](#ComposableRecurrences._over_same_day)
@@ -266,6 +268,7 @@ Documentation for `ComposableRecurrences`'s internal interface.
 - [`ComposableRecurrences._trusted`](#ComposableRecurrences._trusted)
 - [`ComposableRecurrences._uniform`](#ComposableRecurrences._uniform)
 - [`ComposableRecurrences._unit`](#ComposableRecurrences._unit)
+- [`ComposableRecurrences._unit_error`](#ComposableRecurrences._unit_error)
 - [`ComposableRecurrences._value`](#ComposableRecurrences._value)
 - [`ComposableRecurrences._value_type`](#ComposableRecurrences._value_type)
 - [`ComposableRecurrences._values_at`](#ComposableRecurrences._values_at)
@@ -328,7 +331,7 @@ For a map $y = f(x_1, \dots, x_n)$ of scalars, `pullback!(grads, f, Local(), y, 
 $$\left(\frac{\partial f}{\partial x_1}, \dots,
 \frac{\partial f}{\partial x_n}\right),$$
 
-one per argument and shaped as it is: a `Transform` map `f(v, θ)` with a tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as `θ`. `y` is the map's value there, from the forward pass. `grads` holds no cotangents for this role. The operators look for the method at the types of the arguments they pass, so it should accept any `Real` arguments. Without one the partials come from a local forward-mode derivative. The package's rules for `min` and `max` give the first argument the cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention, which also varies between its versions.
+one per argument and shaped as it is: a `Transform` map `f(v, θ)` with a tuple or NamedTuple `θ` returns `(∂f/∂v, ∂f/∂θ)`, the second shaped as `θ`. `y` is the map's value there, from the forward pass. `grads` holds no cotangents for this role. The operators look for the method at the types of the arguments they pass, so it should accept any `Real` arguments. Without one the partials come from a local forward-mode derivative. A composition `f ∘ g` takes the chain rule over the partials of `f` and `g`. The package's rules for `min` and `max` give the first argument the cotangent on a tie, so a tie can differ from `ForwardDiff`'s convention, which also varies between its versions.
 
 **Examples**
 
@@ -837,11 +840,20 @@ Add the cotangents of `a` and `b` from the cotangent `c̄` of their convolution 
 ComposableRecurrences._copied
 
 ```julia
-_copied(x) -> ComposableRecurrences._SameDay
+_copied(x) -> Any
 
 ```
 
 Return the kernel or coupling `x` with its float arrays copied.
+
+ComposableRecurrences._copied_input
+
+```julia
+_copied_input(name, x) -> Any
+
+```
+
+Return an input that is copied beside another, called `name` in an error, as [`_number_array`](/lib/internals#ComposableRecurrences._number_array) does, and with the one type its values promote to where its element type is abstract, such as `Real`.
 
 ComposableRecurrences._correlate_masses!
 
@@ -1704,7 +1716,7 @@ Return whether a coefficient of type `T` has a map other than `+`, `-`, `*` and 
 ComposableRecurrences._kernel_lags
 
 ```julia
-_kernel_lags(x, kw)
+_kernel_lags(x, kw) -> Any
 
 ```
 
@@ -1899,11 +1911,7 @@ Return the masses of `d` from lag `origin`, on the `grid.lags` lags of `grid.wid
 ComposableRecurrences._masses_kernel
 
 ```julia
-_masses_kernel(
-    x,
-    grid,
-    origin
-) -> ComposableRecurrences._Routes
+_masses_kernel(x, grid, origin) -> Any
 
 ```
 
@@ -2051,6 +2059,17 @@ _no_walk(x) -> Any
 
 Return the scratch of a walk that records nothing, built inside a kernel.
 
+ComposableRecurrences._number_array
+
+```julia
+_number_array(name, x) -> Any
+
+```
+
+Return the argument `x` of a call, called `name` in an error, with a plain number type for its elements where they are a union such as `Union{Missing, Float64}`.
+
+An entry that is not a number is an error.
+
 ComposableRecurrences._one_step
 
 ```julia
@@ -2073,12 +2092,12 @@ _operator_lags(
 
 ```
 
-Return the `lags` of an operator built with `max_delay`: those from lag 0 to the lag that holds `max_delay`, for every delay of `kernel`. Without it, return `lags` as given.
+Return the `lags` of an operator: as given, else for a kernel of delays those from lag 0 to the lag that holds `max_delay`, or without it the delays' own length, the longest of them.
 
 **Arguments**
 - `kernel`: the operator's kernel.
 
-- `lags`: the operator's own `lags`, `nothing` when `max_delay` is given.
+- `lags`: the operator's own `lags`, or `nothing`.
 
 - `max_delay`, `cutoff`, `width`: as in [`ComposableRecurrences.delay_lags`](/lib/public#ComposableRecurrences.delay_lags), with `nothing` for the default `cutoff`.
 
@@ -2693,7 +2712,7 @@ Return whether `rate` has one value per stratum, as a `Val`.
 ComposableRecurrences._stratified_type
 
 ```julia
-_stratified_type(_::Type) -> Union{Missing, Bool}
+_stratified_type(_::Type) -> Bool
 
 ```
 
@@ -2993,6 +3012,15 @@ _unit(_::Val{false}, lin, gain) -> Any
 ```
 
 Return the profile of strata that do not mix: one for a series, one per stratum.
+
+ComposableRecurrences._unit_error
+
+```julia
+_unit_error(p) -> Any
+
+```
+
+Return NaN when `p` is below 0 or above 1 by more than rounding, else zero.
 
 ComposableRecurrences._value
 

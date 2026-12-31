@@ -317,19 +317,13 @@ call covers the absolute times `start:stop`:
     that is zero from some time on can be passed up to that time, as in
     `c(x[:, 1:(t0 - 1)]; stop = T)`.
 
-  - `at`: the times to return, a vector of absolute times, in the order and
-    with the repeats given, in place of `start:stop`.
-    The output is the call's output at those times: a vector, or an `S × J`
-    matrix for `S × T` inputs.
-    For `S × T` inputs it may instead be a vector of `S` vectors of times, one
-    for each stratum, and the output is then a vector of `S` vectors.
-    Only the outputs asked for are summed when they are few, under a
-    sixty-fourth of the last time, and the call is otherwise one run to the
-    last time, kept at `at`.
-    It is not used with `start` or `stop`.
+An input whose element type allows `missing` is converted to plain numbers,
+and a missing value in it is an error.
+In a function to differentiate, pass such an array as it is, or convert it to
+plain numbers outside that function: a copy of it has a wrong gradient on
+[one backend](@ref extension-enzyme).
 
-The output has the layout of `x` and length `stop - start + 1`, or the times
-in `at`.
+The output has the layout of `x` and length `stop - start + 1`.
 
 # Arguments
 - `kernel`: the kernel, lag 0 first, or a kernel of
@@ -346,8 +340,11 @@ in `at`.
   to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
   `width` of 1.
   A delay with more than `cutoff` of it past `max_delay` is an error.
-- `cutoff`: the share of each delay that `max_delay` may leave out;
-  `1e-3` by default.
+  Without `lags` or `max_delay` the delays run for their
+  [own length](@ref ComposableRecurrences.delay_lags).
+  That length moves with the delays' parameters, so give `max_delay` when they
+  are estimated.
+- `cutoff`: the share of each delay that may be left out; `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 
@@ -369,21 +366,6 @@ Convolution(delay)(ones(8); history = ones(3), gain = 0.4, add = 1.0)
  1.4
  1.4
  1.4
-```
-
-The outputs at the times of the observations alone:
-
-```jldoctest
-using ComposableRecurrences
-delay = Convolution([0.0, 0.5, 0.3, 0.2])
-delay(collect(1.0:8.0); history = ones(3), at = [8, 2, 8])
-
-# output
-
-3-element Vector{Float64}:
- 6.3
- 1.0
- 6.3
 ```
 
 ## `ConvolutionMethod`
@@ -576,7 +558,9 @@ with the partial derivatives in closed form for `+`, `-`, `*` and `/` in a
 kernel, and otherwise from one local forward-mode derivative of `f`.
 Values captured inside `f` (a closure, or a callable struct with float
 fields) are not arguments: an operator with such a map is differentiated by
-the AD backend instead, so they keep their gradients.
+the AD backend instead, so they keep their gradients but the call is slower.
+For the faster rule, pass each such value as an argument: `Derived(f, x, c)`
+in place of `Derived(x -> f(x, c), x)`.
 
 Arithmetic with a `Derived` on either side builds another `Derived`, so
 `κ * x`, `x + c`, `x - c`, `x / N`, `x ^ p` and `-x` all work when `x` is
@@ -734,8 +718,11 @@ A block of the whole series is one transform.
 For a series much longer than the kernel the cost is ``O(n \log L)``
 rather than ``O(T L)``.
 It runs only when asked for with `method = FFTMethod()`.
-It is faster than the direct method from about 300 lags and 1000 outputs;
-time both on the sizes of a model before choosing it.
+The outputs come faster than from the direct method from about 300 lags
+over 1000 times.
+A gradient gains later: from about 300 lags over 5000 times, or 1000 lags
+over 1000 times.
+Time both on the sizes of a model before choosing it.
 The reverse pass uses the same transforms.
 
 It runs once the weak dependency of the
@@ -1214,6 +1201,7 @@ For a handful of strata whose weights and moves are fixed, the `Pairwise` array
 built once is the faster of the two.
 ``P`` is the same at every step.
 Its columns sum to one where nobody leaves, which is not checked.
+The kernel and the inputs are arrays on the host.
 
 # Arguments
 - `k`: the weights, a vector of lag weights shared by the strata, a
@@ -1252,6 +1240,13 @@ by a different route: the backend's derivative of the forward loop rather
 than the rule's pullback.
 Use it to time the rule against plain AD, and to check the two gradients
 agree.
+
+With a [weight on lag 0](@ref explanation-same-step) and strata that mix or
+modifiers, a call repeats each step until its value settles.
+The rule repeats the reverse step until the gradient settles as well, and
+reverse mode without the rule does not, so it can stop slightly early.
+For weights from 0.1 to 0.85 either is at rounding error where the step is
+linear, and within about ``10^{-8}`` of the gradient's size with a depletion.
 
 It turns off the operator's rules, with two exceptions inside the call;
 rules for what is built before the call still apply.
@@ -1393,13 +1388,14 @@ KernelAbstractions backend, such as a GPU's: thread `k` computes
 
 `backend` is a `KernelAbstractions` backend, such as `CUDABackend()`, and
 the arrays the loop reads and writes must live on it.
+On host arrays the backend is `KernelAbstractions.CPU()`, and the loop then
+runs as [`Threaded`](@ref) runs it, with no kernel.
 Kernel launches on one device run in order, so a loop reads the writes of
 the loop before it; reading the result on the host waits for them.
 A loop whose `work` is below `min_work` runs in order on the calling task,
 as [`Serial`](@ref) does.
-Set `min_work` only for a backend with arrays in host memory, such as the
-KernelAbstractions CPU backend: on a GPU that loop would read the device
-arrays one entry at a time from the host.
+Set `min_work` only for a backend with arrays in host memory: on a GPU that
+loop would read the device arrays one entry at a time from the host.
 The default `0` launches every loop.
 Needs `KernelAbstractions` to be loaded.
 Under the default [`Serial`](@ref) executor, or [`Threaded`](@ref),
@@ -1787,22 +1783,23 @@ A [`TimeVarying`](@ref) kernel reads its columns as its
 [`ComposableRecurrences.Secondary`](@ref) indexing sets, and only a kernel
 takes `Primary()`.
 
-Called as `r(gain = 1; history, state, add, start, stop, record,
-include_history)`, it covers the absolute times `start:stop` and returns
-`stop - start + 1` outputs for a single series, or `S` rows of them:
+Called as `r(gain = 1; history, state, add, start, stop, record)`, it covers
+the absolute times `start:stop` and returns `stop - start + 1` outputs for a
+single series, or `S` rows of them:
 
   - `gain`: a scalar, a length-`T` vector, `S × T` or a
     [parameter](@ref ComposableRecurrences.param), read at absolute time
     `t`; one when left out.
   - `history`: the outputs before `start`, oldest first, length `h`,
     `S × h`, `PerStratum(x)` for one output per stratum, or `S × B × h`
-    for [batches](@ref explanation-batches); zeros stand for any that are
-    missing, and a call with no history needs an `add` input or a modifier
+    for [batches](@ref explanation-batches); zeros stand for any before its
+    start, and a call with no history needs an `add` input or a modifier
     ([History and state](@ref explanation-history-state)).
   - `state`: a [`ComposableRecurrences.State`](@ref) to resume from, in
     place of `history`; [`ComposableRecurrences.advance!`](@ref) runs the
     same steps in the state's own buffer.
   - `add`: `nothing`, or an input of the forms `gain` takes.
+    A `missing` value in the `gain`, the `history` or `add` is an error.
   - `start`, `stop`: the first and last times; `start` is `1`, or `state.t`
     when resuming, and `stop` the common length of `gain` and `add`,
     required when neither has one or the kernel covers more times.
@@ -1811,12 +1808,6 @@ include_history)`, it covers the absolute times `start:stop` and returns
     [`Trace()`](@ref ComposableRecurrences.Trace), alone or in a tuple, for
     a named tuple of `y` and those parts
     ([What a call returns](@ref explanation-returns)).
-  - `include_history`: `true` for the history followed by the run.
-  - `at`: the times to return, a vector of absolute times, or for strata one
-    vector of times for each stratum, as for a
-    [`Convolution`](@ref).
-    The run goes to the last of the times and returns the outputs at them
-    only; it is not used with `stop`, `record` or `include_history`.
 
 # Arguments
 - `kernel`: the kernel, lag 1 first, or a kernel of
@@ -1842,8 +1833,11 @@ include_history)`, it covers the absolute times `start:stop` and returns
   to keep in the delays' own unit, so that `max_delay = 5` is `lags = 6` at a
   `width` of 1.
   A delay with more than `cutoff` of it past `max_delay` is an error.
-- `cutoff`: the share of each delay that `max_delay` may leave out;
-  `1e-3` by default.
+  Without `lags` or `max_delay` the delays run for their
+  [own length](@ref ComposableRecurrences.delay_lags).
+  That length moves with the delays' parameters, so give `max_delay` when they
+  are estimated.
+- `cutoff`: the share of each delay that may be left out; `1e-3` by default.
 - `width`: for a kernel of delays only, the width of a lag in the delays'
   own unit; `1` by default.
 - `same_day`: the kernel's weight ``k_{i,0}(t)`` on lag 0, a
@@ -1870,7 +1864,7 @@ y = r(R; history = ones(2, 3))
 # The seed followed by the run, with the seed at times 1 to 3: the seed's
 # 3 columns, then the run's 10.
 h = ones(2, 3)
-whole = r(hcat(h, R); history = h, start = 4, include_history = true)
+whole = hcat(h, r(hcat(h, R); history = h, start = 4))
 
 # Resume from the returned state over the same inputs.
 fit = r(R; history = ones(2, 3), stop = 5, record = CR.Resume())
@@ -2409,8 +2403,8 @@ it.
 Values and gradients equal those of the dense array that repeats each
 value over its segment.
 Inside a differentiated function, build the pairs as
-`Pair.(starts, values)` or a comma-separated literal, not by `vcat`,
-whose derivatives one backend loses.
+`Pair.(starts, values)` or a comma-separated literal, not by `vcat` or
+`push!`, whose derivatives [one backend](@ref extension-enzyme) loses.
 
 The indexing sets which time a kernel's column belongs to, and is held as
 a type parameter so nothing branches on it:
@@ -2643,7 +2637,8 @@ where ``v`` is the value asked for, ``s`` the pool before the step, ``v'``
 the value drawn and ``s'`` the pool after the step.
 The population is not read.
 The minimum has a kink at ``v = c`` and the floor one at ``s = 0``; the
-derivative takes the active branch, and the value asked for on a tie.
+derivative takes the active branch.
+On a tie it takes the value asked for, or the pool when both are zero.
 A NaN pool gives a NaN draw.
 
 `Truncate(κ)` replaces the minimum by a smooth one of softness ``\kappa``:
@@ -3191,14 +3186,14 @@ A delay that may never happen has ``F(\infty) < 1``, so its quantile is that
 of the delay when it happens.
 A `max_delay` that leaves out more than `cutoff` of the delay is an error.
 With `max_delay` the length does not depend on the delay's parameters, so give
-it where the parameters are estimated and a compiled gradient is reused.
+it where the parameters are estimated.
 A compiled gradient that is reused keeps the number of lags it was recorded
 with, and is an error where those leave out more than `cutoff` of the delay.
 
 The masses on those lags sum to the mass of the delay less at most `cutoff` of
-it, and an operator built on them is `Convolution(d; lags = delay_lags(d))`.
-A [`Convolution`](@ref) or a [`Recurrence`](@ref) takes `max_delay` and
-`cutoff` itself.
+it.
+`Convolution(d)` and `Recurrence(d)` run for this many lags, and take
+`max_delay` and `cutoff` themselves.
 
 The number of lags is read from the values of the delay's parameters and
 carries no derivative.
@@ -3209,6 +3204,8 @@ Where the parameters carry the numbers of an AD backend, an
 - `d`: the delay, with `cdf` and `maximum` methods from Distributions.
   A vector of masses has its own length, and a tuple of delays is a chain,
   which runs for the sum of its delays' longest lags.
+  An output after the chain needs the inputs of `delay_lags((a, b)) - 1` steps
+  before it.
 
 # Keyword Arguments
 - `max_delay`: the longest delay to keep, finite and in the delay's own unit;
@@ -3227,6 +3224,20 @@ delay_lags(d; width = 7), delay_lags(truncated(d; upper = 14))
 # output
 
 (25, 31, 13, 5, 15)
+```
+
+The days of infections needed before the first day of data, with an incubation
+period and then a delay to shedding:
+
+```jldoctest
+using ComposableRecurrences, Distributions
+using ComposableRecurrences: delay_lags
+incubation, shedding = LogNormal(1.6, 0.4), Gamma(2.0, 2.5)
+delay_lags((incubation, shedding)) - 1
+
+# output
+
+42
 ```
 
 ## `delay_masses`
@@ -3283,6 +3294,8 @@ censors the delay.
 A censored delay's extension reads its CDF once for each lag and takes the
 masses as the differences, an approach from primarycensored and Jessica Cox's
 WrenOpt (JuliaBayes/Wren.jl).
+In double precision each mass is right to about ``10^{-14}``, so a smaller one,
+far in the tail, has few right digits or is zero.
 
 # Arguments
 - `k`: the delay, or a vector of masses.
@@ -3472,81 +3485,6 @@ r(1.0; history = ones(2), stop = 4)
  3.0
  5.0
  8.0
-```
-
-## `gradient_routes`
-
-Time the gradient of the recurrence `r` by each route its pure steps can
-take, after checking that the routes agree.
-
-The gradient is of a weighted sum of the recurrence's output,
-
-```math
-\ell = \langle w, y \rangle, \qquad y = r(x; h),
-```
-
-in the recurrence's parameters, its input ``x`` and its history ``h``,
-where ``w`` holds fixed weights of the shape of ``y``.
-The routes are
-
-- `step_pullback`: the rule with each
-  [`ComposableRecurrences.step_pullback`](@ref) as written, when a modifier
-  of `r` has one;
-- `local derivative`: the rule with every pure
-  [`ComposableRecurrences.step`](@ref) differentiated by one forward-mode
-  pass, any `step_pullback` hidden;
-- `plain AD`: `backend` on the whole of
-  [`ComposableRecurrences.NoAdjoint`](@ref)`(r)`, without the rule.
-
-Each route is timed through `backend` on host arrays.
-The first two are also timed as the rule's forward and reverse pass alone,
-on host arrays and on each device.
-
-Before any time is taken, each `step_pullback` must pass the `step`
-component of [`ComposableRecurrences.PieceInterface`](@ref) at the first
-outputs and the starting state.
-The rule must pass [`ComposableRecurrences.test_adjoint`](@ref) where
-`backend` has a method, and the gradients of the routes must agree at
-`rtol`; a failed check throws.
-
-The method is defined when `ADTypes` and `DifferentiationInterface` are
-loaded.
-
-# Arguments
-- `backend`: the AD backend, an `ADTypes` type.
-- `r`: the recurrence.
-- `x`: its input.
-
-# Keyword arguments
-- `history`: the history of the call.
-- `devices`: a NamedTuple of functions, each moving an operator or an
-  array to a device, named as the rows are labelled.
-- `seconds`: the time spent on each row, whose fastest call is reported.
-- `rtol`: the relative tolerance of the gradient comparison, by default
-  the square root of the machine epsilon of the number type of `x`:
-  `1.5e-8` for `Float64` and `3.5e-4` for `Float32`.
-- `io`: where the table is printed, or `nothing`.
-
-# Returns
-A vector of rows `(; route, array, via, time_ns, allocs, bytes)`, where
-`via` is the backend or `"rule passes"`.
-
-# Examples
-```julia
-using ComposableRecurrences, ADTypes, DifferentiationInterface, Mooncake
-CR = ComposableRecurrences
-struct Scale{A}
-    a::A
-end
-CR.isstateless(::Scale) = true
-CR.step(::Scale, θ, v, s) = (θ.a * v, nothing)
-function CR.step_pullback(::Scale, θ, v, s, v̄′, s̄′)
-    return θ.a * v̄′, nothing, (; a = v * v̄′)
-end
-r = Recurrence(fill(0.1, 10); modifiers = (Scale(0.9),))
-CR.gradient_routes(
-    AutoMooncake(; config = nothing), r, fill(1.1, 100); history = ones(10)
-)
 ```
 
 ## `growth`
@@ -4187,6 +4125,8 @@ the role are untyped, as only such a method sets
 [`ComposableRecurrences.uses_adjoint`](@ref).
 Without one, the whole operator takes plain AD, unless the object is
 declared [linear](@ref ComposableRecurrences.islinear).
+[`NoAdjoint`](@ref ComposableRecurrences.NoAdjoint) says how close that is for
+a recurrence with a weight on lag 0.
 A modifier written as a pure [`ComposableRecurrences.step`](@ref) needs no
 `pullback!`: the rule takes its
 [local derivative](@ref adjoint-local-step).
@@ -4561,33 +4501,6 @@ CR.trace_rows(m, 3)
 # output
 
 (pattern = 3, imports = 3)
-```
-
-## `tuple_blocks`
-
-Return whether a modifier with [`ComposableRecurrences.blocks`](@ref) `(1, 1)`
-receives and returns 1-tuples `(v,)` and `(s,)` in
-[`ComposableRecurrences.init`](@ref), [`ComposableRecurrences.step`](@ref),
-[`ComposableRecurrences.step_pullback`](@ref) and
-[`ComposableRecurrences.trace`](@ref), instead of scalars.
-
-The default is `false`.
-Declare `ComposableRecurrences.tuple_blocks(::MyModifier) = true` for a
-modifier type with several group shapes, so that one set of methods serves
-them all.
-
-# Arguments
-- `m`: the modifier.
-
-# Examples
-```jldoctest
-using ComposableRecurrences
-CR = ComposableRecurrences
-CR.tuple_blocks(CR.Transform(clamp, 0.0, 1.0))
-
-# output
-
-false
 ```
 
 ## `window_sums`

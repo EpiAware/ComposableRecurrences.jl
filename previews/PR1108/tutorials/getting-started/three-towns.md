@@ -15,7 +15,7 @@ This page is for a first-time user who wants to see how the model on the [home p
 
 It then takes the gradient of the reports with respect to the reproduction number.
 
-You need the package installed and some familiarity with Julia arrays. The [API overview](/explanation/api-overview#api-overview) defines the terms used.
+You need some familiarity with Julia arrays. Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta, ADTypes, DifferentiationInterface and Mooncake. [Set up](/tutorials/index#setup) shows how to get them. The [API overview](/explanation/api-overview#api-overview) defines the terms used.
 
 ```julia
 using ComposableRecurrences
@@ -54,7 +54,7 @@ one_town = Recurrence(gi)(one_R; history = one_seed)
 end
 ```
 
-![](cmuifzw.png){width=600px height=280px}
+![](wyiurdy.png){width=600px height=280px}
 
 Infections grow by about 20% a day up to day 20, and fall once $R_t$ is below 1.
 
@@ -79,7 +79,7 @@ one_report = delay(one_town; gain = 0.4, history = one_seed)
 end
 ```
 
-![](qwuesjg.png){width=600px height=280px}
+![](oplxkfc.png){width=600px height=280px}
 
 While infections grow, the reports of a day are about a quarter of its infections, less than $\rho$, as they are a share of the smaller numbers of earlier days.
 
@@ -120,7 +120,7 @@ coupled = Recurrence(gi; coupling = K)(fill(1.8, 3, T); history = seed)
 end
 ```
 
-![](uitjrxe.png){width=600px height=280px}
+![](fgutvxp.png){width=600px height=280px}
 
 Towns B and C start from the infections that town A passes on, and then grow at about the rate of town A.
 
@@ -144,7 +144,7 @@ one_depleted = depleting(fill(1.8, T); history = one_seed)
 end
 ```
 
-![](sqzobju.png){width=600px height=280px}
+![](fwegkkd.png){width=600px height=280px}
 
 Infections peak on day 36, and 73% of the town is infected by day 75.
 
@@ -171,7 +171,7 @@ one_intervened = Recurrence(gi)(intervention; history = one_seed)
 end
 ```
 
-![](jnambif.png){width=600px height=280px}
+![](ixquscy.png){width=600px height=280px}
 
 The two runs are equal to day 50. With the intervention infections peak on day 53, when the reproduction number is 1.3, and fall by about 6% a day once it is 0.8.
 
@@ -232,7 +232,7 @@ susceptible = 1 .- cumsum(infections; dims = 2) ./ pop
 end
 ```
 
-![](vlvsusa.png){width=600px height=450px}
+![](naofnzr.png){width=600px height=450px}
 
 Town A peaks on day 36, before the intervention. Towns B and C peak on day 50, against days 53 and 51 without the intervention. By day 75, 49% of town B and 54% of town C are infected, against 73% without it.
 
@@ -272,20 +272,26 @@ with_imports = extended(R; history = seed)
 end
 ```
 
-![](onerzyi.png){width=600px height=450px}
+![](bnrfqbl.png){width=600px height=450px}
 
 ## Gradients
 
-The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day. Mooncake takes it here, and runs the [rule](/explanation/adjoints-and-backends#adjoint-routing) of each operator rather than differentiating its loop. [Differentiation and AD backends](/explanation/adjoints-and-backends#adjoint-backends) covers the other backends.
+The loss is the sum of the reports over towns and days, and its gradient is taken with respect to the reproduction number of every town on every day. The operators and the history are passed to the loss as constants, so the function reads no globals. Mooncake takes it here, and runs the [rule](/explanation/adjoints-and-backends#adjoint-routing) of each operator rather than differentiating its loop. [Differentiation and AD backends](/explanation/adjoints-and-backends#adjoint-backends) covers the other backends.
 
 ```julia
 using ADTypes: AutoMooncake
 import DifferentiationInterface as DI
 import Mooncake
 
-reports_of(R) = delay(renewal(R; history = seed); gain = 0.4, history = seed)
-loss(R) = sum(reports_of(R))
-∂R = DI.gradient(loss, AutoMooncake(; config = nothing), R)
+function loss(R, model)
+    (; renewal, delay, seed) = model
+    infections = renewal(R; history = seed)
+    return sum(delay(infections; gain = 0.4, history = seed))
+end
+model = (; renewal, delay, seed)
+∂R = DI.gradient(
+    loss, AutoMooncake(; config = nothing), R, DI.Constant(model)
+)
 ```
 
 ```julia
@@ -295,7 +301,7 @@ loss(R) = sum(reports_of(R))
 end
 ```
 
-![](aczebbm.png){width=600px height=450px}
+![](ygjrfmd.png){width=600px height=450px}
 
 The derivative is largest for town A around its peak, and for towns B and C in the days before the intervention. It is zero on the last day, as the delay has no weight on lag 0 and the infections of that day are not yet reported.
 

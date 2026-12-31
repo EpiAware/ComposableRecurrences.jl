@@ -31,7 +31,7 @@ A user-written coupling, modifier or depletion form takes the rule in one of two
 | modifier or depletion form written as a pure [`step`](/lib/public#ComposableRecurrences.step) | always, by its [local derivative](/explanation/adjoints-and-backends#adjoint-local-step) or its [`step_pullback`](/lib/public#ComposableRecurrences.step_pullback) |
 |    coupling or modifier written with [`forward!`](/lib/public#ComposableRecurrences.forward!) |                                                       with a `pullback!`, or declared [`islinear`](/lib/public#ComposableRecurrences.islinear); otherwise plain AD |
 
-The package finds a component's `pullback!` from its methods, so writing the method is enough. [`gradient_routes`](/lib/public#ComposableRecurrences.gradient_routes) gives the routes a recurrence can take, with the gradient time of each.
+The package finds a component's `pullback!` from its methods, so writing the method is enough.
 
 >
 > A component declared linear runs as the matrix its `forward!` gives, built once per call outside the rule. A modifier that sets its starting state with `forward!` for [`Init()`](/lib/public#ComposableRecurrences.Init) needs a `pullback!` for it too. A [`Derived`](/lib/public#ComposableRecurrences.Derived) parameter or kernel whose map holds floats sends the operator to plain AD, as no pullback reaches those floats.
@@ -81,7 +81,7 @@ The supported backends are ForwardDiff, ReverseDiff, Mooncake and Enzyme, and [R
 
 ## Which rules are kept
 
-A rule is kept only where it beats plain AD by about 10% in reverse mode on Mooncake or Enzyme. [`NoAdjoint`](/lib/public#ComposableRecurrences.NoAdjoint) wraps an operator so that its rules are turned off, which gives the plain AD time to compare with. The [rule timings](/developer/testing#rule-timings) give each rule's time over that of plain AD.
+A rule is kept only where it beats plain AD by about 10% in reverse mode on Mooncake or Enzyme. [`NoAdjoint`](/lib/public#ComposableRecurrences.NoAdjoint) wraps an operator so that its rules are turned off, which gives the plain AD time to compare with. [Rule timings](/developer/testing#rule-timings) says how to time a rule against plain AD.
 
 >
 > Two rules stay on inside a `NoAdjoint` call.
@@ -120,14 +120,14 @@ end
 
 The executors support the backends as follows.
 
-|            Executor | Forward run |        ForwardDiff | ReverseDiff | Mooncake and Enzyme forward |                                  Mooncake and Enzyme reverse |
-| -------------------:| -----------:| ------------------:| -----------:| ---------------------------:| ------------------------------------------------------------:|
-|          `Serial()` |         yes |                yes |         yes |                         yes |                                                          yes |
-|        `Threaded()` |         yes |      yes, threaded |           – |                 yes, serial |                  the rule's passes threaded, plain AD serial |
-| `Parallel(backend)` |         yes | dual-number inputs |           – |                           – | yes on CUDA (`CuArray`), when the call takes the device rule |
+|            Executor | Forward run |        ForwardDiff |                                 ReverseDiff | Mooncake and Enzyme forward |                                  Mooncake and Enzyme reverse |
+| -------------------:| -----------:| ------------------:| -------------------------------------------:| ---------------------------:| ------------------------------------------------------------:|
+|          `Serial()` |         yes |                yes |                                         yes |                         yes |                                                          yes |
+|        `Threaded()` |         yes |      yes, threaded | the rule's passes threaded, plain AD serial |                 yes, serial |                  the rule's passes threaded, plain AD serial |
+| `Parallel(backend)` |         yes | dual-number inputs |                                           – |                           – | yes on CUDA (`CuArray`), when the call takes the device rule |
 
 >
-> Mooncake and Enzyme do not differentiate tasks, so code they trace runs serially whatever executor is set. A rule's forward pass is not traced, so it uses the set executor, and its reverse pass splits the strata the same way. A coupling that mixes strata, a pairwise kernel, routes and modifiers that read across strata run their reverse steps on the calling task. Cotangents of parameters shared between threads are summed after the loop, so they agree with `Serial()` up to rounding. Cotangents of the inputs, the history and an `S × T` gain or `add` match exactly.
+> Code that a backend traces runs serially whatever executor is set. Mooncake does not differentiate tasks, ReverseDiff records on one tape, and Enzyme gives a wrong gradient for a value [read from a task with `fetch`](/extensions/enzyme#extension-enzyme). A rule's forward pass is not traced, so it uses the set executor, and its reverse pass splits the strata the same way. A coupling that mixes strata, a pairwise kernel, routes and modifiers that read across strata run their reverse steps on the calling task. Cotangents of parameters shared between threads are summed after the loop, so they agree with `Serial()` up to rounding. Cotangents of the inputs, the history and an `S × T` gain or `add` match exactly.
 >
 
 ## GPU arrays

@@ -10,6 +10,8 @@ It assumes you have read [Conjugate gamma–Poisson estimation](/tutorials/forec
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads Distributions, ReparameterisedDistributions, CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Transform, pressure, window_sums

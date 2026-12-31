@@ -8,6 +8,8 @@ It assumes you have read [Renewal models of places that mix](/tutorials/populati
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta, ADTypes, DifferentiationInterface, Enzyme, ForwardDiff and Mooncake. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Redistribute

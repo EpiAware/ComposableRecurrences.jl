@@ -1,6 +1,6 @@
 # The number of lags of a differentiated delay
 
-[`delay_lags`](/lib/public#ComposableRecurrences.delay_lags) counts the lags a delay runs for from the values of its parameters. Inside a gradient those parameters carry derivatives, which many distribution functions do not take. Loading EpiAwareADTools lets the count strip them first; CensoredDistributions loads it. A delay type of your own whose `params` do not rebuild it needs a method of `EpiAwareADTools.primal_distribution`.
+[`delay_lags`](/lib/public#ComposableRecurrences.delay_lags) counts the lags a delay runs for from the values of its parameters. Inside a gradient those parameters carry derivatives, which many distribution functions do not take. Loading EpiAwareADTools lets the count strip them first; CensoredDistributions loads it. A delay type of your own whose `params` do not rebuild it needs a method of `EpiAwareADTools.primal_distribution`. With ReverseDiff it needs one when you give `lags` too, as the check that a delay has no mass below zero reads the same plain values.
 
 ```julia
 using ComposableRecurrences, CensoredDistributions, Distributions, ForwardDiff

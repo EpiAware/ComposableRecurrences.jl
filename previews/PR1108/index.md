@@ -1,6 +1,6 @@
 # ComposableRecurrences
 
-Composable and differentiable recurrences and convolutions in Julia.
+Build models of infections, reporting delays and other daily series from recurrences and convolutions that you can combine and differentiate.
 
 ## Why ComposableRecurrences?
 - Many models can be expressed as discrete-time recurrences, where each value depends on earlier values, and convolutions, where a delay spreads one series into another.
@@ -13,7 +13,7 @@ Composable and differentiable recurrences and convolutions in Julia.
 
 - We focus on [efficiency](/benchmarks/performance#performance-summary), both for forward computation and on all modern automatic differentiation backends, with the aim of being on par with or beating hand-written gradients.
 
-- We also aim to run efficiently on CPU and GPU, and to keep forward models trimmable with `JuliaC` into standalone executables and C-callable [shared libraries](/developer/trimming#trimming).
+- The operators run on the CPU and on GPU arrays, and `JuliaC` can build a forward model into a standalone program or a [shared library](/developer/trimming#trimming) that other languages call.
 
 ## Getting started
 
@@ -43,7 +43,9 @@ one_town = Recurrence(gi)(one_R; history = one_seed)
 one_report = delay(one_town; gain = 0.4, history = one_seed)
 ```
 
-![Daily infections and reports in a single town, rising to about day 22 and then falling](assets/readme-one-town.png)
+Infections peak on day 23, soon after the reproduction number starts to fall, and reports peak three days later.
+
+![Daily infections and reports in a single town, rising to day 23 and then falling](assets/readme-one-town.png)
 
 ### Three towns
 
@@ -77,6 +79,8 @@ renewal = Recurrence(
 infections = renewal(R; history = seed)
 reports = delay(infections; gain = 0.4, history = seed)
 ```
+
+Town A peaks first, on day 36, as its susceptible pool runs down. The outbreak reaches the other towns later, and there it peaks on day 50, when the reproduction number starts to fall.
 
 ![Infections, reports and the remaining susceptible share in each town, with the intervention from day 50 to 56 shaded](assets/readme-example.png)
 

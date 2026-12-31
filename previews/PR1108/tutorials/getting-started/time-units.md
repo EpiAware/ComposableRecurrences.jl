@@ -1,6 +1,6 @@
 # Time units
 
-This page is for anyone whose delays, parameters or data are not on the same time unit as the model. It shows how to match them to the model's one time unit, its step. It assumes you have worked through [Three towns, step by step](/tutorials/getting-started/three-towns#tutorial-three-towns).
+This page is for anyone whose delays, parameters or data are not on the same time unit as the model. It shows how to match them to the model's one time unit, its step. It assumes you have worked through [Three towns, step by step](/tutorials/getting-started/three-towns#tutorial-three-towns). Besides ComposableRecurrences, this page loads Distributions, CensoredDistributions, CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
 
 ```julia
 using ComposableRecurrences, Distributions, CensoredDistributions
@@ -42,7 +42,7 @@ masses = ComposableRecurrences.delay_masses(gi, 15)
 end
 ```
 
-![](iktivgt.png){width=600px height=280px}
+![](fchugtr.png){width=600px height=280px}
 
 A `Recurrence` built from this delay takes the masses from lag 1 as its kernel, and the mass on lag 0 as the infections that lead to more [within the same step](/explanation/operators#explanation-same-step).
 
@@ -84,7 +84,7 @@ summed = Convolution(Gamma(7.0, 1.0); lags = 20).kernel
 end
 ```
 
-![](klxlgae.png){width=600px height=280px}
+![](nvgjejt.png){width=600px height=280px}
 
 The two are close. The tuple is a little wider, from the rounding that each separately censored delay carries.
 

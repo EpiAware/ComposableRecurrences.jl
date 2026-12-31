@@ -4,6 +4,17 @@ This page is for new users.
 
 ComposableRecurrences builds discrete-time models from two operators. A [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) computes each value of a series from its own past values, as infections arise from earlier infections. A [`Convolution`](/lib/public#ComposableRecurrences.Convolution) computes each value from the past values of another series, as reported cases follow infections after a delay. The [home page](../index.md) states one model built from both and lists the related packages.
 
+## Set up
+
+Each page names the packages it loads. The docs environment of the repository has them all, at versions that work together:
+
+```sh
+git clone https://github.com/EpiAware/ComposableRecurrences.jl
+cd ComposableRecurrences.jl
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+julia --project=docs
+```
+
 ## Reading order
 1. [Three towns, step by step](/tutorials/getting-started/three-towns#tutorial-three-towns) builds the model of the home page one part at a time.
 
@@ -41,23 +52,22 @@ The operators are ordinary differentiable Julia functions, so any fitting approa
 
 An extension loads when its packages are loaded with ComposableRecurrences. No extension is needed to build or run a model.
 
-| Load                                         | Adds                                                          | Page                                                                                                  |
-|:-------------------------------------------- |:------------------------------------------------------------- |:----------------------------------------------------------------------------------------------------- |
-| `Distributions`                              | Discrete distributions as kernels                             | [Distributions](/extensions/distributions#extension-distributions)                                    |
-| `CensoredDistributions`, `Distributions`     | Continuous distributions as kernels                           | [CensoredDistributions](/extensions/censored-distributions#extension-censored-distributions)          |
-| `Distributions`, `EpiAwareADTools`           | The number of lags of a delay with differentiated parameters  | [EpiAwareADTools](/extensions/epi-aware-adtools#extension-epiaware-ad-tools)                          |
-| `Enzyme`                                     | The rules of the operators for Enzyme                         | [Enzyme](/extensions/enzyme#extension-enzyme)                                                         |
-| `Mooncake`                                   | The rules of the operators for Mooncake                       | [Mooncake](/extensions/mooncake#extension-mooncake)                                                   |
-| `ReverseDiff`                                | One tape node for an operator's call                          | [ReverseDiff](/extensions/reverse-diff#extension-reversediff)                                         |
-| `ADTypes`, `Enzyme`, `EnzymeTestUtils`       | `test_adjoint` for Enzyme                                     | [EnzymeTestUtils](/extensions/enzyme-test-utils#extension-enzyme-test-utils)                          |
-| `ADTypes`, `DifferentiationInterface`        | `gradient_routes`, the gradient time of a recurrence by route | [DifferentiationInterface](/extensions/differentiation-interface#extension-differentiation-interface) |
-| `FFTW`                                       | Lag sums of a `Convolution` by fast Fourier transform         | [FFTW](/extensions/fftw#extension-fftw)                                                               |
-| `Functors`                                   | `convert_floats`, such as to `Float32`                        | [Functors](/extensions/functors#extension-functors)                                                   |
-| `LogExpFunctions`                            | Derivatives of `logistic`, `logit` and `log1pexp`             | [LogExpFunctions](/extensions/log-exp-functions#extension-log-exp-functions)                          |
-| `KernelAbstractions`                         | The `Parallel` executor                                       | [KernelAbstractions](/extensions/kernel-abstractions#extension-kernel-abstractions)                   |
-| `KernelAbstractions` and a GPU array package | Calls on GPU arrays                                           | [GPUArrays](/extensions/gpuarrays#extension-gpuarrays)                                                |
-| `Reactant`                                   | Compiled calls on traced arrays                               | [Reactant](/extensions/reactant#extension-reactant)                                                   |
-| `Reactant`, `KernelAbstractions`             | Traced loops over strata as one kernel                        | [Reactant kernels](/extensions/reactant-kernel-abstractions#extension-reactant-kernel-abstractions)   |
+| Load                                         | Adds                                                         | Page                                                                                                |
+|:-------------------------------------------- |:------------------------------------------------------------ |:--------------------------------------------------------------------------------------------------- |
+| `Distributions`                              | Discrete distributions as kernels                            | [Distributions](/extensions/distributions#extension-distributions)                                  |
+| `CensoredDistributions`, `Distributions`     | Continuous distributions as kernels                          | [CensoredDistributions](/extensions/censored-distributions#extension-censored-distributions)        |
+| `Distributions`, `EpiAwareADTools`           | The number of lags of a delay with differentiated parameters | [EpiAwareADTools](/extensions/epi-aware-adtools#extension-epiaware-ad-tools)                        |
+| `Enzyme`                                     | The rules of the operators for Enzyme                        | [Enzyme](/extensions/enzyme#extension-enzyme)                                                       |
+| `Mooncake`                                   | The rules of the operators for Mooncake                      | [Mooncake](/extensions/mooncake#extension-mooncake)                                                 |
+| `ReverseDiff`                                | One tape node for an operator's call                         | [ReverseDiff](/extensions/reverse-diff#extension-reversediff)                                       |
+| `ADTypes`, `Enzyme`, `EnzymeTestUtils`       | `test_adjoint` for Enzyme                                    | [EnzymeTestUtils](/extensions/enzyme-test-utils#extension-enzyme-test-utils)                        |
+| `FFTW`                                       | Lag sums of a `Convolution` by fast Fourier transform        | [FFTW](/extensions/fftw#extension-fftw)                                                             |
+| `Functors`                                   | `convert_floats`, such as to `Float32`                       | [Functors](/extensions/functors#extension-functors)                                                 |
+| `LogExpFunctions`                            | Derivatives of `logistic`, `logit` and `log1pexp`            | [LogExpFunctions](/extensions/log-exp-functions#extension-log-exp-functions)                        |
+| `KernelAbstractions`                         | The `Parallel` executor                                      | [KernelAbstractions](/extensions/kernel-abstractions#extension-kernel-abstractions)                 |
+| `KernelAbstractions` and a GPU array package | Calls on GPU arrays                                          | [GPUArrays](/extensions/gpuarrays#extension-gpuarrays)                                              |
+| `Reactant`                                   | Compiled calls on traced arrays                              | [Reactant](/extensions/reactant#extension-reactant)                                                 |
+| `Reactant`, `KernelAbstractions`             | Traced loops over strata as one kernel                       | [Reactant kernels](/extensions/reactant-kernel-abstractions#extension-reactant-kernel-abstractions) |
 
 ## Getting help
 

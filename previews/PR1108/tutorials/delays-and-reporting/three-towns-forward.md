@@ -9,6 +9,8 @@ This page is for a user who wants quantities indexed by the day of infection, su
 
 The first is the terms of a [`Convolution`](/lib/public#ComposableRecurrences.Convolution) before its sum over lags. The second is the transpose of a convolution, a sum over later times. The third is a [`Recurrence`](/lib/public#ComposableRecurrences.Recurrence) run backwards in time.
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ## Model and notation
 
 Infections $I_{t,i}$ in town $i$ on day $t$ follow a renewal equation with a coupling between towns and a finite susceptible pool. Reports $C_{t,i}$ are a delayed share of infections.
@@ -104,7 +106,7 @@ draw(
 )
 ```
 
-![](ahdmghv.png){width=640px height=300px}
+![](jodcqmo.png){width=640px height=300px}
 
 In town A the largest cell is infection day 36, the day of peak infections, at a delay of 3 days, the mode of $w$.
 
@@ -153,7 +155,7 @@ lines_by(
 )
 ```
 
-![](dbtmmgy.png){width=640px height=300px}
+![](quggydx.png){width=640px height=300px}
 
 The case reproduction number is the instantaneous one averaged over the following generation interval, whose mean is 3.4 days. It falls below 1 on day 35 in town A, 49 in town B and 48 in town C, and the instantaneous reproduction number on days 38, 52 and 52.
 
@@ -193,7 +195,7 @@ lines_by(
 )
 ```
 
-![](ljjhpco.png){width=640px height=300px}
+![](fiiwgnw.png){width=640px height=300px}
 
 One infection on day 1 has 1,220 expected descendants by day 75 in town A, 12,669 in town B and 9,886 in town C. An infection on day 75 has 1, itself.
 

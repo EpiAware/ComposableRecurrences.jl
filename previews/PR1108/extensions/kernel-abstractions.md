@@ -1,15 +1,17 @@
 # KernelAbstractions kernels
 
-Loading KernelAbstractions runs each loop of the [`Parallel`](/lib/public#ComposableRecurrences.Parallel) executor as one kernel on a backend. It also adds the Adapt.jl rules that carry coefficient wrappers and built-in modifiers into a kernel. It works without a GPU package, here on the CPU backend, though [`Threaded`](/lib/public#ComposableRecurrences.Threaded) is faster there. A new modifier type that holds arrays needs an `Adapt.adapt_structure` method.
+Loading KernelAbstractions runs each loop of the [`Parallel`](/lib/public#ComposableRecurrences.Parallel) executor as one kernel on a backend. It also adds the Adapt.jl rules that carry coefficient wrappers and built-in modifiers into a kernel. On host arrays `Parallel(CPU())` runs loops on threads as [`Threaded`](/lib/public#ComposableRecurrences.Threaded) does, so use `Threaded` there. A new modifier type that holds arrays needs an `Adapt.adapt_structure` method.
+
+The example runs on JLArrays, which stand in for a GPU.
 
 ```julia
-using ComposableRecurrences, KernelAbstractions
+using ComposableRecurrences, JLArrays, KernelAbstractions
 using ComposableRecurrences: EXECUTOR, Parallel
 using Base.ScopedValues: with
-r = Recurrence([0.5, 0.3])
-R, h = fill(1.5, 3, 4), [1.0 1.0; 2.0 2.0; 5.0 5.0]
-y = with(() -> r(R; history = h), EXECUTOR => Parallel(CPU()))
-round.(y; digits = 2)
+r = Recurrence(JLArray([0.5, 0.3]))
+R, h = JLArray(fill(1.5, 3, 4)), JLArray([1.0 1.0; 2.0 2.0; 5.0 5.0])
+y = with(() -> r(R; history = h), EXECUTOR => Parallel(get_backend(R)))
+round.(Array(y); digits = 2)
 
 # output
 
@@ -19,4 +21,4 @@ round.(y; digits = 2)
  6.0  6.75  7.76  8.86
 ```
 
-The default serial run gives the same values. Executors are compared in [Executors](/explanation/adjoints-and-backends#executors); device arrays need the [GPUArrays extension](/extensions/gpuarrays#extension-gpuarrays).
+The default serial executor runs the same kernels on device arrays, and gives the same values on the host. Executors are compared in [Executors](/explanation/adjoints-and-backends#executors); device arrays need the [GPUArrays extension](/extensions/gpuarrays#extension-gpuarrays).

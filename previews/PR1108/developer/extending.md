@@ -84,7 +84,7 @@ where a bar marks a cotangent, the gradient of a scalar loss with respect to tha
 The method takes the arguments of `step`, then the cotangents of the new value and state. It returns the cotangents of the value and state before the step, and a named tuple of the cotangents of the parameters, named as in `θ`.
 
 >
-> A typed `step_pullback` is not called. The forward-mode pass is used in its place, so the gradient is unchanged and only the speed differs. [`gradient_routes`](/lib/public#ComposableRecurrences.gradient_routes) and the `:step` check below report which of the two a modifier takes.
+> A typed `step_pullback` is not called. The forward-mode pass is used in its place, so the gradient is unchanged and only the speed differs. The `:step` check below fails such a method.
 >
 
 ```julia
@@ -213,26 +213,6 @@ typeof(y), Array(y) ≈ host(x; history = h)
 
 The output stays a `JLArray` and matches the host run.
 
-[`gradient_routes`](/lib/public#ComposableRecurrences.gradient_routes) with `devices` checks a modifier on a device. It runs the rule's forward and reverse pass on the host and on each device, and throws unless the cotangents agree. The rows with `rule passes` time those two passes.
-
-```julia
-devices = (; JLArray = a -> adapt(JLArray, a))
-CR.gradient_routes(backend, host, x; history = h, devices)
-```
-
-```ansi
-[0m[1mTest Summary:                                                                                                                                                                                                                                                          | [22m[32m[1mPass  [22m[39m[36m[1mTotal  [22m[39m[0m[1mTime[22m
-Tuple{typeof(ComposableRecurrences._ad), Recurrence{Vector{Float32}, LinearAlgebra.UniformScaling{Int64}, Tuple{Main.Smooth{PerStratum{Vector{Float32}}}}, nothing}, Matrix{Float32}, Nothing, Matrix{Float32}, Nothing, Int64, Nothing} | [32m  24  [39m[36m   24  [39m[0m1.4s
-route             array           via             time (µs)  allocs     bytes
-step_pullback     Array           AutoMooncake          1.0      49      2080
-local derivative  Array           AutoMooncake          1.1      52      2144
-plain AD          Array           AutoMooncake          9.2      50      2128
-step_pullback     Array           rule passes           0.5      36      1856
-local derivative  Array           rule passes           0.5      36      1856
-step_pullback     JLArray         rule passes          55.3    1652     66784
-local derivative  JLArray         rule passes          56.2    1652     66784
-```
-
 >
 > The device support has these limits.
 > - JLArrays runs each kernel as Julia code on the CPU, so it checks the kernel's result and not the conditions a device compiler sets. The OpenCL workflow compiles the pure steps of `test/device/rules.jl` as device code, on the CPU device of pocl.
@@ -256,7 +236,7 @@ CR.step(::Cap, θ, v, s) = (min(v, θ.c), nothing)
 ```
 
 >
-> A branch on a type, a size or an integer field is known when the model is built and is unaffected. Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected. Reactant differentiates the traced program, so a `step_pullback` is not called. Reading one entry of a traced array in the code around a model needs `Reactant.@allowscalar`.
+> A branch on a type, a size or an integer field is known when the model is built and is unaffected. Both arms of an `ifelse` are computed, so neither may throw, and for a gradient neither may be `NaN` or infinite where it is not selected. Enzyme differentiates the program that Reactant compiles, so a `step_pullback` is not called. Reading one entry of a traced array in the code around a model needs `Reactant.@allowscalar`.
 >
 > `Smooth` has no branch and compiles as written. At an exact tie, where both arguments of `min` are equal, the reverse-mode gradient under Reactant is that of the first argument and the gradient of the host run is that of the second. The Reactant support matrix in `test/reactant` lists what else runs ([Testing and benchmarking](/developer/testing#testing)).
 >

@@ -8,6 +8,8 @@ It assumes you have read [Three towns, step by step](/tutorials/getting-started/
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Resume, State, advance!

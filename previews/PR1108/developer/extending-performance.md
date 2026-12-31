@@ -30,7 +30,7 @@ The local derivative of a step costs one evaluation of the step on dual numbers,
 
 The second example is a step of a few operations. The saturation $v \kappa / (\kappa + v)$ in `benchmark/docs_modifier.jl` keeps no state and calls no special function.
 
-A `step_pullback` is therefore added only where a benchmark shows a gain, or where the local derivative fails ([A form at an empty pool](/developer/extending-forms#extending-form-empty)). [`gradient_routes`](/lib/public#ComposableRecurrences.gradient_routes) times the routes of a user's own model in one call. The cases above are in the tier the benchmark workflow times on each change, so a change in the cost of any route is reported there.
+A `step_pullback` is therefore added only where a benchmark shows a gain, or where the local derivative fails ([A form at an empty pool](/developer/extending-forms#extending-form-empty)). To time a user's own model, time its gradient with the method defined and without it, and with [`NoAdjoint`](/lib/public#ComposableRecurrences.NoAdjoint) for plain AD. The cases above are in the tier the benchmark workflow times on each change, so a change in the cost of any route is reported there.
 
 ## Parity with a built-in
 

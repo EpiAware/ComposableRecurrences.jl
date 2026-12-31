@@ -9,7 +9,7 @@
 
 - Build a sparse coupling matrix as a module `const` or from `SparseMatrixCSC` column pointers, because `SparseArrays.sparse` triplet assembly does not trim on Julia 1.12.
 
-- Operator calls run serially on Julia 1.12, because setting [`EXECUTOR`](/lib/public#ComposableRecurrences.EXECUTOR) with `ScopedValues.with` does not trim.
+- Operator calls run serially on Julia 1.12 and 1.13, because setting [`EXECUTOR`](/lib/public#ComposableRecurrences.EXECUTOR) with `ScopedValues.with` does not trim.
 
 - Automatic differentiation backends and optional package extensions are not trim-tested.
 

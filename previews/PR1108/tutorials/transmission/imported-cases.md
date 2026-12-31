@@ -11,6 +11,8 @@ It builds on [A renewal process with susceptible depletion and a reporting delay
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Transform

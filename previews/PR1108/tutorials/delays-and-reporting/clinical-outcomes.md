@@ -8,6 +8,8 @@ It assumes you have read [A renewal process with susceptible depletion and a rep
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta

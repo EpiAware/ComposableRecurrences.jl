@@ -13,7 +13,7 @@ Every argument after the modifier is untyped in `step`, `init`, `step_pullback` 
 | `trace`, for a modifier that keeps state |              an `ArgumentError` at a call with `record = Trace()` |
 |                          `step_pullback` | not called: the forward-mode pass is used, with the same gradient |
 
-A typed `step_pullback` therefore costs speed and not correctness. [`gradient_routes`](/lib/public#ComposableRecurrences.gradient_routes) times the gradient by each route a model can take, and so shows a `step_pullback` that is not used. The `:step` check of [`PieceInterface`](/lib/public#ComposableRecurrences.PieceInterface) fails a typed method of any of the four.
+A typed `step_pullback` therefore costs speed and not correctness. The `:step` check of [`PieceInterface`](/lib/public#ComposableRecurrences.PieceInterface) fails a typed method of any of the four.
 
 In `forward!` and `pullback!`, `grads` and the arguments after the role are untyped, so that the rule finds the method. A typed `forward!` for `Step()` is an `ArgumentError` at the call. A typed `forward!` for `Init()` or `Trace()` is not called, and the modifier starts from zero or records its state; the `:step` check fails it.
 

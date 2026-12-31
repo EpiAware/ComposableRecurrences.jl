@@ -10,6 +10,8 @@ It assumes you have read [Three towns, step by step](/tutorials/getting-started/
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads LowLevelParticleFilters, StaticArrays, Distributions, LogExpFunctions, SpecialFunctions, Adapt, JLArrays, CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Resume, State, advance!, select
@@ -344,7 +346,7 @@ end
 ```
 
 ```
-(by_particle = 16.4, by_stratum = 5.1)
+(by_particle = 19.7, by_stratum = 6.9)
 ```
 
 ### On a device array

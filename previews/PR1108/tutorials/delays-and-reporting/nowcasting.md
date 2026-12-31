@@ -19,6 +19,8 @@ It assumes you have read [Reporting triangle, case reproduction number and expec
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads Distributions, ForwardDiff, CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Depletion, Derived, Increments, Normalised,

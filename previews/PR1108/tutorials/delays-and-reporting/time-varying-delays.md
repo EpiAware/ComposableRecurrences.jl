@@ -15,6 +15,8 @@ It assumes you have read [Symptom onsets, hospital admissions and deaths as a ch
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics and DataFramesMeta. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Primary

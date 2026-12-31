@@ -15,6 +15,8 @@ It assumes you have read [A renewal process with susceptible depletion and a rep
 
 ## Packages used
 
+Besides ComposableRecurrences, this page loads CairoMakie, AlgebraOfGraphics, DataFramesMeta and ForwardDiff. [Set up](/tutorials/index#setup) shows how to get them.
+
 ```julia
 using ComposableRecurrences
 using ComposableRecurrences: Transform, Depletion, Flow, Hazard, Truncate,

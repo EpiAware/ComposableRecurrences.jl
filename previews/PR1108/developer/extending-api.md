@@ -80,11 +80,10 @@ A modifier written as a pure step is checked through the same roles: its `Step()
 
 [`NoAdjoint(op)`](/lib/public#ComposableRecurrences.NoAdjoint) is the same operator differentiated by plain automatic differentiation and not by its [rule](/explanation/adjoints-and-backends#adjoints-backends). Its gradient is the reference for the rule's gradient, and the ratio of the two times is the gain from the rule.
 
-The names below check a rule and say which route a call takes.
+The name below checks a rule.
 
-| Name                                                                                                                 | What it does                                                                                                   | Returns          |
-|:-------------------------------------------------------------------------------------------------------------------- |:-------------------------------------------------------------------------------------------------------------- |:---------------- |
-| [`ComposableRecurrences.gradient_routes(backend, r, x; history)`](/lib/public#ComposableRecurrences.gradient_routes) | times the gradient by each route a recurrence can take, after checking that the routes agree                   | a vector of rows |
-| [`ComposableRecurrences.test_adjoint(backend, op, args...)`](/lib/public#ComposableRecurrences.test_adjoint)         | runs the rule tester of an automatic differentiation package on an operator's rule at its positional arguments | a test result    |
+| Name                                                                                                         | What it does                                                                                                   | Returns       |
+|:------------------------------------------------------------------------------------------------------------ |:-------------------------------------------------------------------------------------------------------------- |:------------- |
+| [`ComposableRecurrences.test_adjoint(backend, op, args...)`](/lib/public#ComposableRecurrences.test_adjoint) | runs the rule tester of an automatic differentiation package on an operator's rule at its positional arguments | a test result |
 
-`gradient_routes` needs ADTypes and DifferentiationInterface loaded. `test_adjoint` needs Mooncake, or Enzyme with EnzymeTestUtils, loaded.
+`test_adjoint` needs Mooncake, or Enzyme with EnzymeTestUtils, loaded.

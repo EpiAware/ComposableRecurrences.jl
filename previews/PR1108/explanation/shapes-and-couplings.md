@@ -104,7 +104,7 @@ two_years = seasonal(; history = last_year, stop = 104)
 end
 ```
 
-![](bqtkldb.png){width=600px height=280px}
+![](ufkuvhd.png){width=600px height=280px}
 
 Each week follows the week before it and the same week of the year before.
 
@@ -264,7 +264,7 @@ round.(r([2.0 2.0 2.0; 1.0 1.0 1.0]; history = ones(2, 3)); digits = 3)
 
 ## Delay distributions as kernels
 
-A delay distribution can stand in for a kernel, given the longest delay to keep as `max_delay` or the number of lags as `lags`. The operator turns it into masses, the probability that the delay falls on each whole lag.
+A delay distribution can stand in for a kernel, as in `Convolution(d)`. The operator turns it into masses, the probability that the delay falls on each whole lag. It keeps the lags up to the delay's upper bound, or to its `1 - cutoff` quantile with a `cutoff` of 0.001 by default. That length moves with the delay's parameters, so give the longest delay to keep as `max_delay`, or the number of lags as `lags`, when the delay is estimated.
 
 ```julia
 using Distributions, CensoredDistributions
@@ -277,7 +277,7 @@ round(masses[1]; digits = 3), round(sum(masses[2:end]); digits = 3)
 (0.022, 0.957)
 ```
 
-Both operators keep every mass, 0.022 on lag 0 and 0.957 on lags 1 to 14, and nothing is rescaled. A convolution's kernel starts at lag 0. A recurrence's kernel [starts at lag 1](/explanation/operators#explanation-lag-origin), and its mass on lag 0 counts the cases that lead to more [within the same step](/explanation/operators#explanation-same-step). To leave lag 0 out, pass the later masses as a vector: `Recurrence(masses[2:end])`. [`delay_lags`](/lib/public#ComposableRecurrences.delay_lags) gives the number of lags a delay runs for, from `max_delay` when it is given, else from the delay's upper bound or its `1 - cutoff` quantile, as in `Recurrence(d; lags = delay_lags(d))`. `max_delay = 14` keeps the delays of 0 to 14 days, as `lags = 15` does, and is an error when it leaves out more than `cutoff` of a delay, 0.001 by default. The keyword `width` is the width of one lag in the delay's unit, 1 by default. A model with a weekly [time unit](/tutorials/getting-started/time-units#time-units) and delays in days takes `width = 7`.
+Both operators keep every mass, 0.022 on lag 0 and 0.957 on lags 1 to 14, and nothing is rescaled. A convolution's kernel starts at lag 0. A recurrence's kernel [starts at lag 1](/explanation/operators#explanation-lag-origin), and its mass on lag 0 counts the cases that lead to more [within the same step](/explanation/operators#explanation-same-step). To leave lag 0 out, pass the later masses as a vector: `Recurrence(masses[2:end])`. `max_delay = 14` keeps the delays of 0 to 14 days, as `lags = 15` does, and is an error when it leaves out more than `cutoff` of a delay. [`delay_lags`](/lib/public#ComposableRecurrences.delay_lags) gives the number of lags a delay, or a chain of them, runs for. To know the days of infections a model needs before its first day of data, take one from the length of its chain, as in `delay_lags((incubation, shedding)) - 1`. The keyword `width` is the width of one lag in the delay's unit, 1 by default. A model with a weekly [time unit](/tutorials/getting-started/time-units#time-units) and delays in days takes `width = 7`.
 
 Discrete distributions have masses with [Distributions.jl](/extensions/distributions#extension-distributions) loaded, and continuous ones with [CensoredDistributions.jl](/extensions/censored-distributions#extension-censored-distributions). Any other type works as a delay when it has a [`delay_masses`](/lib/public#ComposableRecurrences.delay_masses) method, which gives its masses on lags `0` to `lags - 1`. Here is a delay type with masses $p (1 - p)^l$ on whole units, and the masses of `width` units summed for a lag:
 

@@ -16,6 +16,8 @@ dR = (Reactant.@compile raise = true raise_first = true grad(R))(R)
 
 A loop over many strata runs as one kernel, which compiles through CUDA.jl, so load CUDA, on the CPU too. An Enzyme gradient through the loop's kernels compiles once Reactant raises them to array operations, so pass `raise = true raise_first = true` to `@compile`, as above. A user modifier follows the rules for [traced values](/developer/extending-rules#extending-traced).
 
+A traced value outside its range, such as a pool weight above 1, gives `NaN` where a plain one gives an error. The entries of a traced movement matrix or kernel of moves are not checked. Check those before the call, as impossible ones give numbers that look like a result.
+
 >
 > A traced call ignores the set [executor](/explanation/adjoints-and-backends#executors), and Enzyme differentiates the traced program rather than the package's rules. [`growth`](/lib/public#ComposableRecurrences.growth) solves for its root inside the compiled program, in a loop that stops when the root has settled.
 >
@@ -27,7 +29,7 @@ A sparse coupling built from traced nonzeros traces, and so do change points wri
 
 - **A Distributions.jl constructor given traced parameters.** The constructors take only real numbers. Build the kernel outside the traced function, or pass its weights. The scenarios with a Poisson or negative binomial delay fail for this reason. A continuous delay of a type of your own traces when its closed-form `convolved_cdf` with a uniform event does.
 
-- **A reverse pass over a value for each stratum as the history.** Reactant's optimiser gives an invalid program for that gradient. The forward call traces, and the bug is for Reactant to fix.
+- **A reverse pass over a value for each stratum as the history, when the strata mix.** Compiling that gradient stops with an error in one of Reactant's optimisation passes. The forward call traces, and so does the gradient when the strata do not mix.
 
 A recurrence with [a weight on lag 0](/explanation/operators#explanation-same-step) and strata that mix or modifiers repeats each step up to 30 times, where other calls stop once the step settles. A step that has not settled by then gives `NaN`, which can happen when each case leads to more than about 0.6 others on its own day.
 
